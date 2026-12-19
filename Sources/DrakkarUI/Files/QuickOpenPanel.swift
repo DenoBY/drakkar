@@ -188,7 +188,7 @@ package final class QuickOpenPanel: Surface, NSTextFieldDelegate, OverlayMenu {
 
     /// The Open file shortcut, ⇧⌘O unless the keymap changed it: pressed here, it flips Include excluded.
     private var openFileKeys: String? {
-        Keymap.keys(ofCommand: "openFile", in: store.project?.app?.settings.keymap ?? [:])
+        Keymap.keys(ofCommand: "openFile", in: store.project?.windowApp?.settings.keymap ?? [:])
     }
 
     private func setIncludesExcluded(_ on: Bool) {
@@ -198,7 +198,7 @@ package final class QuickOpenPanel: Surface, NSTextFieldDelegate, OverlayMenu {
     }
 
     override package func performKeyEquivalent(with event: NSEvent) -> Bool {
-        if Keymap.command("openFile", isPressedBy: event, in: store.project?.app?.settings.keymap ?? [:]) {
+        if Keymap.command("openFile", isPressedBy: event, in: store.project?.windowApp?.settings.keymap ?? [:]) {
             setIncludesExcluded(!includeExcluded.isOn)
             return true
         }

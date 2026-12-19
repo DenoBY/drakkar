@@ -139,13 +139,13 @@ struct WorkspaceSettingsPinTests {
             entry.setupCommand = "make up"
             entry.workspaceSetupAnswered = true
         }
-        project.runningSetups[Self.key(setup.path)] = "make up"
-        project.runningFullSetups[Self.key(full.path)] = "make full"
-        project.removingWorktrees.insert(Self.key(removed.path))
+        project.setups.running[Self.key(setup.path)] = "make up"
+        project.setups.runningFull[Self.key(full.path)] = "make full"
+        project.removals.removingWorktrees.insert(Self.key(removed.path))
         defer {
-            project.runningSetups = [:]
-            project.runningFullSetups = [:]
-            project.removingWorktrees = []
+            project.setups.running = [:]
+            project.setups.runningFull = [:]
+            project.removals.removingWorktrees = []
         }
 
         pin(
@@ -203,7 +203,7 @@ struct WorkspaceSettingsPinTests {
             )
             try await disk.commitAll("settings", in: disk.repo())
         }
-        let commands = try #require(fixture.project.workspaceSettings().approvable)
+        let commands = try #require(fixture.project.settings.snapshot().approvable)
         fixture.project.updatePreferences { $0.approvedCommands = [commands] }
 
         pin(
@@ -295,7 +295,7 @@ struct WorkspaceSettingsPinTests {
         ]
         let result = await fixture.call(DrakkarMCPTools.createWorkspaces, ["tasks": [task]])
         #expect(!result.isError, "\(result.text)")
-        #expect(await eventually { fixture.project.creatingWorkspaces.isEmpty })
+        #expect(await eventually { fixture.project.creations.pending.isEmpty })
         for member in fixture.project.members { await member.refreshGit() }
         let model = try #require(fixture.project.workspaces.first { fixture.project.toolName(of: $0) == name })
         #expect(await eventually { !fixture.project.tabs(for: model).isEmpty })
@@ -324,8 +324,8 @@ struct WorkspaceSettingsPinTests {
             as: .setup,
             in: Self.key(webTree)
         )
-        api.runningSetups[Self.key(apiTree)] = "make api"
-        defer { api.runningSetups = [:] }
+        api.setups.running[Self.key(apiTree)] = "make api"
+        defer { api.setups.running = [:] }
         let started = Self.started
 
         pin(

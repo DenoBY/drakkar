@@ -34,7 +34,7 @@ struct GroupAgentTests {
         try disk.write("compose.yml", "services: {}\n", in: disk.repo("ivroshe"))
         let root = await disk.open(disk.repo("ivroshe"))
         await root.newWorkspace(request(disk, ["api", "web"], branch: "login"))
-        #expect(root.workspaceError == nil)
+        #expect(root.creations.error == nil)
         let group = try #require(disk.app.workspaceGroups.first)
         let model = try #require(root.workspaces.first { $0.groupID == group.id })
         let tab = try #require(root.tabs(for: model).first)
@@ -88,7 +88,9 @@ struct GroupAgentTests {
     /// Waits until no store has removal checks pending, so "kept" is a result and not a race.
     func settled(_ fixture: Fixture) async -> Bool {
         await eventually {
-            (fixture.root.members + [fixture.root]).allSatisfy { $0.subagentCheckTask == nil && $0.refreshTask == nil }
+            (fixture.root.members + [fixture.root]).allSatisfy {
+                $0.agentCopies.removalCheckTask == nil && $0.watch.refreshTask == nil
+            }
         }
     }
 

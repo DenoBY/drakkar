@@ -142,7 +142,7 @@ extension NoticePresenter {
         let tab = place.tabStore
         if store.window(of: tab)?.selectedProject !== tab { store.select(tab) }
         tab.showPlace(place)
-        place.showFilesPanel()
+        place.viewState.showFilesPanel()
         hooks?.perform(.revealInFiles(place, item))
     }
 

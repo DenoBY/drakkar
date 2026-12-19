@@ -203,7 +203,7 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
         self.suggestedName = suggestedName
         self.refs = refs
         base = project.main.branch ?? "HEAD"
-        let types = project.app?.settings.branchTypes ?? BranchName.defaultTypes
+        let types = project.windowApp?.settings.branchTypes ?? BranchName.defaultTypes
         branchTypes = types
         // The last type chosen for this project, while it is still in the list.
         branchType = project.lastBranchType.flatMap { types.contains($0) ? $0 : nil } ?? types.first
@@ -264,7 +264,7 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
         // The setup the agent writes lands in `.drakkar/workspace/workspace.json`: the warning goes when it does.
         warningLoop = ObservationLoop { [weak self] in
             guard let project = self?.project else { return }
-            _ = project.workspaceConfigRevision
+            _ = project.settings.revision
             self?.refreshWarning()
         }
     }
@@ -284,7 +284,7 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
     /// Shows or hides the shared database warning and the "no setup yet" note, and resizes the form.
     private func refreshWarning() {
         guard let project else { return }
-        let shows = project.sharedDatabaseWarning
+        let shows = project.settings.sharedDatabaseWarning
         settingsSource.stringValue = sourceLine(project)
         showsWarning = shows
         [warningIcon, warningText, warningAsk, warningHide].forEach { $0.isHidden = !shows }
@@ -502,7 +502,7 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
 
     /// The right of the Workspace settings line: the setup of the chosen server, else where setup is stored.
     private func sourceLine(_ project: ProjectStore) -> String {
-        guard let server = serverPlace else { return Self.sourceText(project.workspaceSettings()) }
+        guard let server = serverPlace else { return Self.sourceText(project.settings.snapshot()) }
         return server.setup.map { "\($0) · on \(server.machine.name)" } ?? "no setup yet"
     }
 
@@ -530,7 +530,7 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
             )
         } else if base == project.main.branch {
             text.append(NSAttributedString(string: "Starts at the last commit of \(base). ", attributes: muted))
-            let count = project.uncommittedCount
+            let count = project.gitState.uncommittedCount
             if count > 0 {
                 let opener = "\(AgentKind.defaultAgent.mark) \(AgentKind.defaultAgent.name.capitalized)"
                 text.append(

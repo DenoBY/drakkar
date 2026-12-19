@@ -72,7 +72,7 @@ struct FileSendTests {
         let project = await harness.open()
         let result = try await server.add(to: harness, project: project)
         server.answers(harness, result)
-        let place = try #require(project.placeStores.first)
+        let place = try #require(project.places.stores.first)
         let services = FilesServices(files: FakeProjectFiles(), languageServers: { _ in NoLanguageServers() })
         return Setup(
             server: server,

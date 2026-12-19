@@ -70,7 +70,7 @@ struct BranchIntegrationTests {
             return
         }
         #expect(stop.conflictedPaths == ["a.txt"])
-        #expect(pushed.project.inProgress?.isSameStop(as: stop) == true)
+        #expect(pushed.project.gitState.inProgress?.isSameStop(as: stop) == true)
         #expect(OperationText.stopTitle(stop) == "Merge stopped on conflicts")
     }
 
@@ -85,6 +85,6 @@ struct BranchIntegrationTests {
         }
         #expect(message.title == "Merge failed")
         #expect(message.alert?.contains("t1.txt") == true)
-        #expect(pushed.project.inProgress == nil)
+        #expect(pushed.project.gitState.inProgress == nil)
     }
 }

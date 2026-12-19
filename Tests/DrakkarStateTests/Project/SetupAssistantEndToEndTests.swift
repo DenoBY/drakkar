@@ -30,7 +30,7 @@ struct SetupAssistantEndToEndTests {
         #expect(await eventually { mainPane.command != nil })
         let workspaceTab = try #require(project.tab(for: workspace))
         project.activate(workspaceTab)
-        project.mode = .review
+        project.viewState.mode = .review
         let before = project.tabs.map(\.id)
         let mainCommand = mainPane.command
         let mainGeneration = mainPane.generation
@@ -41,7 +41,7 @@ struct SetupAssistantEndToEndTests {
         let tab = try #require(project.tab(of: pane))
         #expect(project.tabs.map(\.id) == before + [tab.id])
         #expect(project.activeTab === tab)
-        #expect(project.mode == .workspaces)
+        #expect(project.viewState.mode == .workspaces)
         #expect(tab.workspacePath == project.main.path)
         #expect(tab.customTitle == "workspace setup")
         #expect(project.title(of: tab) == "workspace setup")
@@ -197,7 +197,7 @@ struct SetupAssistantEndToEndTests {
         #expect(fix.projects.map(\.name) == ["xyz-backend"])
         #expect(fix.projects.first?.code == 1)
         #expect(fix.projects.first?.output == "Unknown database 'app_auth'")
-        #expect(fix.projects.first?.settings?.setup == backend.workspaceSettings().setup)
+        #expect(fix.projects.first?.settings?.setup == backend.settings.snapshot().setup)
 
         let pane = folder.startSetupAssistant(prompt: Self.hostilePrompt)
         let tab = try #require(folder.tab(of: pane))
@@ -207,7 +207,7 @@ struct SetupAssistantEndToEndTests {
         #expect(backend.tabs.isEmpty)
         // The workspace's own pane stays its agent's, behind the strip.
         #expect(workspaceTab.orderedPanes.map(\.kind) == [.shell])
-        guard case .failed = folder.setupStatus(at: model.path) else {
+        guard case .failed = folder.setups.status(at: model.path) else {
             Issue.record("expected the Setup failed strip to stay")
             return
         }

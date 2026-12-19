@@ -68,7 +68,7 @@ enum BranchMergeRebaseScenario {
         } expect: {
             let menus = openMenus(in: window, s: s)
             try s.check(menus == 0, "both menus closed", got: "\(menus) open")
-            try ScenarioCheckFailure.requireEqual(project.mode, .review, "the mode")
+            try ScenarioCheckFailure.requireEqual(project.viewState.mode, .review, "the mode")
             let review = try s.found(s.app.store.reviews?.store(for: project), "the project's review")
             try s.check(review.target === project.main, "Review of your branch", got: review.target?.name ?? "none")
             try ScenarioCheckFailure.requireEqual(try s.ui.compareText(in: window), "main vs docs", "the vs side")
@@ -92,7 +92,7 @@ enum BranchMergeRebaseScenario {
         try await s.step("Click Merge 'clash' into 'main'") {
             try s.user.press(try s.ui.menuItem("Merge 'clash' into 'main'", in: window))
         } expect: {
-            let stop = try s.found(project.inProgress, "a merge stopped in the main checkout")
+            let stop = try s.found(project.gitState.inProgress, "a merge stopped in the main checkout")
             try ScenarioCheckFailure.requireEqual(stop.conflictedPaths, ["README.md"], "the files with conflicts")
             let notice = try s.notice(
                 "Merge stopped on conflicts",

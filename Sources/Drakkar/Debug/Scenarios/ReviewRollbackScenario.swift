@@ -53,7 +53,7 @@ enum ReviewRollbackScenario {
         try await s.step("Press ⌘4 (Review)") {
             try s.user.choose("View", "Review", in: window)
         } expect: {
-            try s.check(project.mode == .review, "the Review mode", got: "\(project.mode)")
+            try s.check(project.viewState.mode == .review, "the Review mode", got: "\(project.viewState.mode)")
             _ = try s.ui.changedFileRow(notes, in: window)
             _ = try s.ui.changedFileRow(todo, in: window)
             // notes.txt: two lines changed (+2 −2); todo.txt: one line added (+1).

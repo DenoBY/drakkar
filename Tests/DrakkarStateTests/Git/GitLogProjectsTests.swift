@@ -184,7 +184,7 @@ struct GitLogProjectsTests {
         let web = try #require(project.members.last)
         try disk.write("web.txt", "changed\n", in: disk.repo("ivroshe/web"))
         await web.refreshGit()
-        #expect(web.uncommittedCount == 1)
+        #expect(web.gitState.uncommittedCount == 1)
         #expect(log.gitSignature != before)
         withExtendedLifetime(disk) {}
     }

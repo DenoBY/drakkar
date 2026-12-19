@@ -18,7 +18,7 @@ extension AppStore {
             host: project.place.hostId,
             // A workspace of several repositories names the projects whose setup failed.
             command: failure.projects.isEmpty
-                ? ProjectStore.firstCommand(of: project.workspaceSettings().setup)
+                ? WorkspaceSetups.firstCommand(of: project.settings.snapshot().setup)
                 : failure.projects.joined(separator: ", "),
             code: failure.code,
             error: SetupFailedNotice.lastLine(of: failure.output)
@@ -37,14 +37,14 @@ extension AppStore {
     package func store(failedSetupOf notice: SetupFailedNotice) -> ProjectStore? {
         projects.flatMap(\.placeGroup).first { project in
             guard project.place.hostId == notice.host else { return false }
-            if case .failed = project.setupStatus(at: notice.path) { return true } else { return false }
+            if case .failed = project.setups.status(at: notice.path) { return true } else { return false }
         }
     }
 
     /// Whether Retry of `notice` still runs the setup again: its workspace's strip still says Setup failed, and no
     /// run of it goes on.
     func canRetry(_ notice: SetupFailedNotice) -> Bool {
-        guard case .failed(let failure)? = store(failedSetupOf: notice)?.setupStatus(at: notice.path) else {
+        guard case .failed(let failure)? = store(failedSetupOf: notice)?.setups.status(at: notice.path) else {
             return false
         }
         return !failure.isRunning

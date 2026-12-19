@@ -8,7 +8,7 @@ import Observation
 /// menu open, and its rows name the branch each project is on.
 @MainActor
 final class BranchMenuRefresh {
-    /// Makes the menu's rows from each project's ``ProjectStore/lastBranchRefs``.
+    /// Makes the menu's rows from each project's ``ProjectGitState/lastBranchRefs``.
     typealias Rows = @MainActor () -> [MenuEntry]
 
     /// What the rows show of a project's git; a change makes them again.
@@ -26,12 +26,12 @@ final class BranchMenuRefresh {
         init(_ store: ProjectStore) {
             self.store = ObjectIdentifier(store)
             branch = store.mainName
-            ahead = store.ahead
-            behind = store.behind
-            uncommitted = store.uncommittedCount
-            isUpToDate = store.isUpToDateWithUpstream
+            ahead = store.gitState.ahead
+            behind = store.gitState.behind
+            uncommitted = store.gitState.uncommittedCount
+            isUpToDate = store.gitState.isUpToDateWithUpstream
             holders = store.branchHolders
-            refsRevision = store.refsRevision
+            refsRevision = store.gitState.refsRevision
         }
     }
 
@@ -45,7 +45,7 @@ final class BranchMenuRefresh {
     /// Reads the branches of `stores`.
     static func readRefs(of stores: [ProjectStore]) async {
         for store in stores {
-            _ = await store.branchRefs()
+            _ = await store.gitState.branchRefs()
         }
     }
 
@@ -94,7 +94,7 @@ final class BranchMenuRefresh {
 
     /// The projects whose refs moved since their branches were read.
     private var staleStores: [ProjectStore] {
-        stores().filter(\.branchRefsAreStale)
+        stores().filter(\.gitState.branchRefsAreStale)
     }
 
     /// Reads the branches of the projects whose refs moved, then makes the rows again; one read at a time,

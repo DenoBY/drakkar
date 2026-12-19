@@ -743,7 +743,7 @@ extension InboxStoreTests {
         let fixture = try AutomationsFixture(root: try folderWithSetup())
         let id = try await report(fixture)
         let project = try #require(fixture.app.project(at: fixture.harness.root))
-        let commands = try #require(project.workspaceSettings().repositoryCommands)
+        let commands = try #require(project.settings.snapshot().repositoryCommands)
         fixture.harness.worktrees.createSetup.withLock { $0 = .needsApproval(command: "make up", commands: commands) }
         try await fixture.inbox.startAgent(id, point: 0, in: .newWorkspace)
 
@@ -753,7 +753,7 @@ extension InboxStoreTests {
         let workspace = try #require(project.workspaces.first)
         #expect(project.tab(for: workspace) == nil)
 
-        await project.approveSetup(hash: try #require(project.setupApproval).hash)
+        await project.approveSetup(hash: try #require(project.setups.approval).hash)
         let pane = try #require(project.tab(for: workspace)?.agentPane)
         let followed = await eventually {
             let taken = fixture.inbox.item(id)?.planPoints.first?.taken
@@ -767,12 +767,12 @@ extension InboxStoreTests {
         let fixture = try AutomationsFixture(root: try folderWithSetup())
         let id = try await report(fixture)
         let project = try #require(fixture.app.project(at: fixture.harness.root))
-        let commands = try #require(project.workspaceSettings().repositoryCommands)
+        let commands = try #require(project.settings.snapshot().repositoryCommands)
         fixture.harness.worktrees.createSetup.withLock { $0 = .needsApproval(command: "make up", commands: commands) }
         try await fixture.inbox.startAgent(id, point: 0, in: .newWorkspace)
         let workspace = try #require(project.workspaces.first)
         fixture.harness.worktrees.setupRunsUntilStopped.withLock { $0 = (command: "make up", output: "stopped") }
-        let hash = try #require(project.setupApproval).hash
+        let hash = try #require(project.setups.approval).hash
         let approved = Task { await project.approveSetup(hash: hash) }
         // Running as the setup itself, not only marked: Stop setup before then would find nothing to stop, and the
         // endless setup would hold `approved` forever.
@@ -809,7 +809,7 @@ extension InboxStoreTests {
         taken.sessionID = nil
         project.close(tab, answer: .stop)
         fixture.inbox.setTaken(taken, point: 0, of: id)
-        project.agentTasks[PathKey.normalized(workspace.path)] = AgentTask(
+        project.creations.agentTasks[PathKey.normalized(workspace.path)] = AgentTask(
             prompt: "Fix the 500",
             title: "fix-the-500",
             workspace: workspace
@@ -817,7 +817,7 @@ extension InboxStoreTests {
         await fixture.inbox.followTakenPoints()
         #expect(fixture.inbox.item(id)?.planPoints.first?.taken == taken)
 
-        project.agentTasks[PathKey.normalized(workspace.path)] = nil
+        project.creations.agentTasks[PathKey.normalized(workspace.path)] = nil
         await fixture.inbox.followTakenPoints()
         #expect(fixture.inbox.item(id)?.planPoints.first?.taken == nil)
     }
@@ -914,12 +914,12 @@ extension InboxStoreTests {
         agent.starts()
         let workspace = try #require(agent.project.workspaces.first)
         let key = PathKey.normalized(workspace.path)
-        agent.project.finishingByUser.insert(key)
+        agent.project.removals.finishingByUser.insert(key)
         let tab = try #require(agent.tab)
         agent.project.close(tab, answer: .stop)
         #expect(await agent.followedStatus() == .working)
 
-        agent.project.finishingByUser.remove(key)
+        agent.project.removals.finishingByUser.remove(key)
         await agent.inbox.followTakenPoints()
         #expect(agent.taken == nil)
     }
@@ -1155,12 +1155,12 @@ extension InboxStoreTests {
         let fixture = try AutomationsFixture()
         let agent = try await agent(in: .newWorkspace, fixture)
         let workspace = try #require(agent.project.workspaces.first)
-        #expect(await eventually { agent.project.mergeCheckTask == nil })
-        agent.project.mergeCheckTask = Task {}
+        #expect(await eventually { agent.project.removals.mergeCheckTask == nil })
+        agent.project.removals.mergeCheckTask = Task {}
         agent.project.close(try #require(agent.tab), answer: .stop)
         await agent.inbox.followTakenPoints()
         #expect(agent.taken != nil)
-        agent.project.mergeCheckTask = nil
+        agent.project.removals.mergeCheckTask = nil
         workspace.markMerged(tip: "abc")
         await agent.inbox.followTakenPoints()
         #expect(agent.taken?.isMerged == true)
@@ -1171,14 +1171,14 @@ extension InboxStoreTests {
         let fixture = try AutomationsFixture()
         let agent = try await agent(in: .newWorkspace, fixture)
         let workspace = try #require(agent.project.workspaces.first)
-        #expect(await eventually { agent.project.mergeCheckTask == nil })
+        #expect(await eventually { agent.project.removals.mergeCheckTask == nil })
         // The check asks this Mac's host, which this harness lacks, and would end at once: one under way stands in.
-        agent.project.mergeCheckTask = Task {}
+        agent.project.removals.mergeCheckTask = Task {}
         agent.project.close(try #require(agent.tab), answer: .stop)
         await agent.inbox.followTakenPoints()
         #expect(agent.taken != nil)
         // As a check's end does.
-        agent.project.mergeCheckTask = nil
+        agent.project.removals.mergeCheckTask = nil
         agent.project.scheduleMergeChecks(after: [workspace])
         #expect(await agent.isFreed())
     }
@@ -1194,7 +1194,7 @@ extension InboxStoreTests {
         // Yields, not a wait: the load must still be running when the project closes.
         while fixture.app.project(at: root) == nil { await Task.yield() }
         let store = try #require(fixture.app.project(at: root))
-        #expect(store.layoutToRestore == nil && store.tabs.isEmpty)
+        #expect(store.tabState.layoutToRestore == nil && store.tabs.isEmpty)
         store.close()
         try await starting.value
 

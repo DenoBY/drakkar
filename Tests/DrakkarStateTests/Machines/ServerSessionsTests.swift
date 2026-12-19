@@ -49,7 +49,7 @@ struct ServerSessionsTests {
         let project = await harness.open()
         let result = try await server.add(to: harness, project: project)
         server.answers(harness, result)
-        let place = try #require(project.placeStores.first)
+        let place = try #require(project.places.stores.first)
         #expect(await eventually { place.workspaceLayout != nil })
         let sessions = SessionsStore(project: project)
         sessions.resume()
@@ -64,10 +64,10 @@ struct ServerSessionsTests {
         #expect(sessions.summaries.map(\.id) == ["s-dev", "s-mac"])
         #expect(sessions.store(ofSession: "s-dev") === fixture.place)
         #expect(sessions.store(ofSession: "s-mac") === fixture.project)
-        #expect(fixture.place.listedSessions?.map(\.id) == ["s-dev"])
-        #expect(fixture.project.listedSessions == nil)
+        #expect(fixture.place.places.listedSessions?.map(\.id) == ["s-dev"])
+        #expect(fixture.project.places.listedSessions == nil)
         // Listed from the server: no more on their way.
-        #expect(fixture.place.sessionsListed)
+        #expect(fixture.place.places.sessionsListed)
         let rows = sessions.untimedRows()
         #expect(rows.first { $0.id == "s-dev" }?.place == .main)
         #expect(rows.first { $0.id == "s-mac" }?.place == .main)
@@ -86,7 +86,7 @@ struct ServerSessionsTests {
         #expect(fixture.place.tabs.count == tabs + 1)
         let pane = try #require(fixture.place.tabs.last?.agentPane)
         #expect(pane.sessionID == "s-dev")
-        #expect(fixture.place.mode == .workspaces)
+        #expect(fixture.place.viewState.mode == .workspaces)
         #expect(fixture.project.tabs.allSatisfy { $0.agentPane?.sessionID != "s-dev" })
     }
 
@@ -100,7 +100,7 @@ struct ServerSessionsTests {
 
         #expect(sessions.isOffline("s-dev"))
         // What it lists once it answers again comes anew.
-        #expect(!fixture.place.sessionsListed)
+        #expect(!fixture.place.places.sessionsListed)
         #expect(Set(sessions.summaries.map(\.id)) == ["s-mac", "s-dev"])
         let row = try #require(sessions.untimedRows().first { $0.id == "s-dev" })
         await sessions.continueSession(row)
@@ -138,7 +138,7 @@ struct ServerSessionsTests {
         #expect(await eventually { sessions.summaries.count == 3 })
         for id in ["s-mac", "s-dev", "s-moved"] { sessions.toggleFavourite(id) }
         fixture.server.sessions.publish([dev, moved])
-        #expect(await eventually { fixture.place.listedSessions?.map(\.id) == ["s-dev", "s-moved"] })
+        #expect(await eventually { fixture.place.places.listedSessions?.map(\.id) == ["s-dev", "s-moved"] })
 
         let new = summary("s-new", title: "Start over", in: fixture.harness.root, updated: 300)
         fixture.harness.sessions.publish([new])
@@ -171,7 +171,7 @@ struct ServerSessionsTests {
             sessions: [summary("s-old", title: "Daemon: one pty per session", in: fixture.server.root, updated: 50)]
         )
         fixture.place.showCached(snapshot)
-        #expect(fixture.place.listedSessions?.map(\.id) == ["s-old"])
+        #expect(fixture.place.places.listedSessions?.map(\.id) == ["s-old"])
         #expect(fixture.place.snapshot(home: URL(filePath: "/home/dev")).sessions?.map(\.id) == ["s-old"])
     }
 }

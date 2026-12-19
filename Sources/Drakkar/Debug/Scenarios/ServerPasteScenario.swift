@@ -173,7 +173,7 @@ enum ServerPasteScenario {
         try await s.step("Click New shell tab", within: .seconds(60)) {
             try s.user.press(try s.ui.menuItem("New shell tab", in: window))
         } expect: {
-            let place = try s.found(project.placeStores.first, "the place")
+            let place = try s.found(project.places.stores.first, "the place")
             let pane = try s.found(place.tabs.first?.orderedPanes.first, "the shell's pane on \(server.name)")
             try s.check(pane.serverSession != nil, "its session on \(server.name)", got: "none yet")
             try s.requireTyping(into: pane, in: window)

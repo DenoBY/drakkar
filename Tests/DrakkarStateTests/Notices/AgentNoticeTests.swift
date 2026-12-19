@@ -145,10 +145,10 @@ struct AgentNoticeTests {
         await harness.noticesTold()
         let notice = try #require(harness.store.notices.first)
         #expect(notice.body == "Finished")
-        project.mode = .review
+        project.viewState.mode = .review
         harness.store.openNotice(notice)
         #expect(harness.store.notices.isEmpty)
-        #expect(project.mode == .workspaces)
+        #expect(project.viewState.mode == .workspaces)
         #expect(project.activeTabID == tab.id)
         #expect(tab.focusedPaneID == pane.id)
 

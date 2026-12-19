@@ -112,7 +112,7 @@ extension ReviewStore {
     /// - Returns: The facts; `nil` when `workspace` is no such workspace.
     /// - Throws: Git's error, or why the host could not read them.
     func groupMergeFacts(of workspace: WorkspaceModel) async throws -> GroupMergeFacts? {
-        guard let project, let app = project.app, let group = project.workspaceGroup(of: workspace) else { return nil }
+        guard let project, let app, let group = project.workspaceGroup(of: workspace) else { return nil }
         await notesReady()
         let request = try await groupMergeRequest(of: workspace, group: group, caller: "")
         let read: GroupMergeDialogFacts
@@ -270,7 +270,7 @@ extension ReviewStore {
         isRunning = true
         defer {
             isRunning = false
-            for claim in claims { claim.store.finishingByUser.remove(claim.key) }
+            for claim in claims { claim.store.removals.finishingByUser.remove(claim.key) }
         }
         groupConflicts[Self.key(facts.workspace)] = nil
         let delete = UUID()
@@ -296,8 +296,8 @@ extension ReviewStore {
             [(project, PathKey.normalized(facts.workspace.path))]
             + projects.map { ($0.0, PathKey.normalized($0.1.path)) }
         for (store, key) in wanted where !claims.contains(where: { $0.store === store && $0.key == key }) {
-            guard store.finishingByUser.insert(key).inserted else {
-                for claim in claims { claim.store.finishingByUser.remove(claim.key) }
+            guard store.removals.finishingByUser.insert(key).inserted else {
+                for claim in claims { claim.store.removals.finishingByUser.remove(claim.key) }
                 return nil
             }
             claims.append((store, key))
@@ -314,7 +314,7 @@ extension ReviewStore {
         delete: UUID,
         dialog generation: Int
     ) async -> GroupMergeAsk {
-        guard let app = project?.app else { return GroupMergeAsk(lost: .offline, delete: delete) }
+        guard let app else { return GroupMergeAsk(lost: .offline, delete: delete) }
         let request: GroupMergeRequest
         do {
             request = try await groupMergeRequest(of: facts.workspace, group: group, caller: "")
@@ -576,7 +576,7 @@ extension ReviewStore {
                 )
             }
         case .kept(let refusal):
-            if let retired, let app = project?.app {
+            if let retired, let app {
                 await app.restoreRetiredTabs(batch: retired.batch, in: retired.folders)
             }
             report.kept = refusal.reason
@@ -717,7 +717,7 @@ extension ReviewStore {
         ask: HostChangeAsk
     ) async -> MCPToolResult {
         let name = project?.toolName(of: workspace) ?? workspace.name
-        guard let project, let app = project.app, let group = project.workspaceGroup(of: workspace) else {
+        guard let project, let app, let group = project.workspaceGroup(of: workspace) else {
             let result = GroupMergeResult(workspace: name, refusal: WorkspaceHold.gone.sentence(of: name))
             return MCPToolResult(text: result.answer(undo: TrashKeeper.undoWindow), isError: true)
         }
@@ -742,7 +742,7 @@ extension ReviewStore {
         defer {
             if let claims {
                 isRunning = false
-                for claim in claims { claim.store.finishingByUser.remove(claim.key) }
+                for claim in claims { claim.store.removals.finishingByUser.remove(claim.key) }
             }
         }
         let delete = UUID()
@@ -793,7 +793,7 @@ extension ReviewStore {
             change.hold = .kept(ErrorText.of(error))
             return change
         }
-        guard let app = project?.app else {
+        guard let app else {
             change.hold = .held(.gone)
             return change
         }

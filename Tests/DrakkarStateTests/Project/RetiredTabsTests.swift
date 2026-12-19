@@ -256,12 +256,12 @@ struct RetiredTabsTests {
         let batch = UUID()
         let folder = fixture.workspace.path
         project.retireTabs(at: [PathKey.normalized(folder)], batch: batch)
-        #expect(project.retiredTabs[batch] != nil)
+        #expect(project.tabState.retired[batch] != nil)
         _ = try await fixture.disk.git("worktree", "remove", "--force", folder.path, in: fixture.disk.repo())
         #expect(!fixture.disk.exists(folder))
 
         await fixture.disk.app.restoreRetiredTabs(batch: batch, in: [folder])
-        #expect(project.retiredTabs.isEmpty)
+        #expect(project.tabState.retired.isEmpty)
     }
 
     @Test("A merged child the host removed without the trash keeps no tab for an Undo it does not offer")
@@ -272,14 +272,14 @@ struct RetiredTabsTests {
         let batch = UUID()
         let folder = fixture.workspace.path
         let key = PathKey.normalized(folder)
-        project.removingMerged[key] = RemovingMerged(
+        project.removals.removingMerged[key] = RemovingMerged(
             name: fixture.workspace.name,
             into: project.mainName,
             batch: batch,
             folders: [folder]
         )
         project.retireTabs(at: [key], batch: batch)
-        #expect(project.retiredTabs[batch] != nil)
+        #expect(project.tabState.retired[batch] != nil)
         _ = try await fixture.disk.git("worktree", "remove", "--force", folder.path, in: fixture.disk.repo())
 
         await app.takeMerged(
@@ -292,7 +292,7 @@ struct RetiredTabsTests {
                 outcome: .removed(result: RemovalResult(), batch: batch)
             )
         )
-        #expect(project.retiredTabs.isEmpty)
+        #expect(project.tabState.retired.isEmpty)
     }
 
     // MARK: - Server places
@@ -303,7 +303,7 @@ struct RetiredTabsTests {
         let harness = Harness(servers: server.parts)
         let project = await harness.open()
         server.answers(harness, try await server.add(to: harness, project: project))
-        let place = try #require(project.placeStores.first)
+        let place = try #require(project.places.stores.first)
         #expect(await eventually { !place.workspaces.isEmpty })
         let workspace = place.workspaces[0]
         let tab = place.addTab(in: workspace.path, kind: .defaultAgent, start: .new(sessionID: UUID()))

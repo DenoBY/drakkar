@@ -17,7 +17,7 @@ struct SharedDatabaseEndToEndTests {
     private func newClaudeWorkspace(in project: ProjectStore, disk: DiskWorkspaces) async throws -> WorkspaceModel {
         let before = Set(project.workspaces.map(\.path))
         await project.newWorkspace(NewWorkspaceRequest(agent: .claude))
-        if let error = project.workspaceError {
+        if let error = project.creations.error {
             Issue.record("workspace not created: \(error.explanation) \(error.gitMessage ?? "")")
         }
         return try #require(project.workspaces.first { !before.contains($0.path) })
@@ -36,17 +36,17 @@ struct SharedDatabaseEndToEndTests {
         let env = "APP_NAME=shop\nDB_CONNECTION=mysql\nDB_DATABASE=\"shop\"\n"
         try disk.write(".env", env, in: repo)
         let project = await disk.open(repo)
-        #expect(project.sharedDatabaseWarning)
+        #expect(project.settings.sharedDatabaseWarning)
 
         let workspace = try await newClaudeWorkspace(in: project, disk: disk)
         #expect(text(".env", in: workspace.path) == env)
-        #expect(project.setupStatus(at: workspace.path) == .sharedDatabase)
+        #expect(project.setups.status(at: workspace.path) == .sharedDatabase)
 
         // A shell workspace copies the same .env but its tab runs no app: no strip.
         await project.newWorkspace(agent: .shell)
         let shell = try #require(project.workspaces.first { $0.path != workspace.path })
         #expect(text(".env", in: shell.path) == env)
-        #expect(project.setupStatus(at: shell.path) == nil)
+        #expect(project.setups.status(at: shell.path) == nil)
     }
 
     @Test("A setup from the repository or Drakkar, or no database key, means no warning and no strip")
@@ -54,9 +54,9 @@ struct SharedDatabaseEndToEndTests {
         let disk = try await DiskWorkspaces(repositories: ["plain", "drakkar", "file"])
         try disk.write(".env", "APP_NAME=shop\n# DB_HOST=127.0.0.1\nREDIS_HOST=r\n", in: disk.repo("plain"))
         let plain = await disk.open(disk.repo("plain"))
-        #expect(!plain.sharedDatabaseWarning)
+        #expect(!plain.settings.sharedDatabaseWarning)
         let plainWorkspace = try await newClaudeWorkspace(in: plain, disk: disk)
-        #expect(plain.setupStatus(at: plainWorkspace.path) == nil)
+        #expect(plain.setups.status(at: plainWorkspace.path) == nil)
 
         try disk.write(".env", "DB_DATABASE=shop\n", in: disk.repo("drakkar"))
         let drakkar = await disk.open(disk.repo("drakkar"))
@@ -67,19 +67,19 @@ struct SharedDatabaseEndToEndTests {
                 copy: AgentDefinitions.known.registry.defaultCopy
             )
         )
-        #expect(!drakkar.sharedDatabaseWarning)
+        #expect(!drakkar.settings.sharedDatabaseWarning)
         let drakkarWorkspace = try await newClaudeWorkspace(in: drakkar, disk: disk)
         #expect(disk.exists(drakkarWorkspace.path.appending(path: "ready")))
-        #expect(drakkar.setupStatus(at: drakkarWorkspace.path) == nil)
+        #expect(drakkar.setups.status(at: drakkarWorkspace.path) == nil)
 
         // An unapproved repository setup asks first; the question, not a warning strip, stands in.
         try disk.write(".env", "DB_DATABASE=shop\n", in: disk.repo("file"))
         try disk.write(".drakkar/workspace/workspace.json", #"{"setup": "touch ready"}"#, in: disk.repo("file"))
         let file = await disk.open(disk.repo("file"))
-        #expect(!file.sharedDatabaseWarning)
+        #expect(!file.settings.sharedDatabaseWarning)
         let fileWorkspace = try await newClaudeWorkspace(in: file, disk: disk)
-        #expect(file.setupApproval != nil)
-        #expect(file.setupStatus(at: fileWorkspace.path) == nil)
+        #expect(file.setups.approval != nil)
+        #expect(file.setups.status(at: fileWorkspace.path) == nil)
     }
 
     // MARK: Setup ready
@@ -91,27 +91,27 @@ struct SharedDatabaseEndToEndTests {
         try disk.write(".env", "DATABASE_URL=postgres://localhost/shop\n", in: repo)
         let project = await disk.open(repo)
         let workspace = try await newClaudeWorkspace(in: project, disk: disk)
-        #expect(project.setupStatus(at: workspace.path) == .sharedDatabase)
-        let revision = project.workspaceConfigRevision
+        #expect(project.setups.status(at: workspace.path) == .sharedDatabase)
+        let revision = project.settings.revision
 
         try disk.write(".drakkar/workspace/workspace.json", #"{"setup": "touch set-up"}"#, in: repo)
-        #expect(await eventually { project.workspaceConfigRevision > revision })
-        #expect(await eventually { project.setupStatus(at: workspace.path) != .sharedDatabase })
-        guard case .setupReady(let ready) = project.setupStatus(at: workspace.path) else {
-            Issue.record("expected Setup ready, got \(String(describing: project.setupStatus(at: workspace.path)))")
+        #expect(await eventually { project.settings.revision > revision })
+        #expect(await eventually { project.setups.status(at: workspace.path) != .sharedDatabase })
+        guard case .setupReady(let ready) = project.setups.status(at: workspace.path) else {
+            Issue.record("expected Setup ready, got \(String(describing: project.setups.status(at: workspace.path)))")
             return
         }
         #expect(ready.command == "touch set-up")
         // The form's line goes with the strip: a setup now exists.
-        #expect(!project.sharedDatabaseWarning)
+        #expect(!project.settings.sharedDatabaseWarning)
 
         await project.runSkippedSetup(in: workspace.path)
-        let question = try #require(project.setupApproval)
+        let question = try #require(project.setups.approval)
         #expect(!question.startsAgent)
         #expect(!disk.exists(workspace.path.appending(path: "set-up")))
         await project.approveSetup(hash: question.hash)
         #expect(disk.exists(workspace.path.appending(path: "set-up")))
-        #expect(project.setupStatus(at: workspace.path) == nil)
+        #expect(project.setups.status(at: workspace.path) == nil)
     }
 
     @Test("A setup saved in Drakkar turns the strip into Setup ready; Run setup now runs it without asking")
@@ -121,7 +121,7 @@ struct SharedDatabaseEndToEndTests {
         try disk.write(".env", "DB_HOST=127.0.0.1\n", in: repo)
         let project = await disk.open(repo)
         let workspace = try await newClaudeWorkspace(in: project, disk: disk)
-        #expect(project.setupStatus(at: workspace.path) == .sharedDatabase)
+        #expect(project.setups.status(at: workspace.path) == .sharedDatabase)
 
         #expect(
             project.saveWorkspaceSettings(
@@ -130,17 +130,17 @@ struct SharedDatabaseEndToEndTests {
                 copy: AgentDefinitions.known.registry.defaultCopy
             )
         )
-        guard case .setupReady(let ready) = project.setupStatus(at: workspace.path) else {
-            Issue.record("expected Setup ready, got \(String(describing: project.setupStatus(at: workspace.path)))")
+        guard case .setupReady(let ready) = project.setups.status(at: workspace.path) else {
+            Issue.record("expected Setup ready, got \(String(describing: project.setups.status(at: workspace.path)))")
             return
         }
         #expect(ready.command == "touch set-up")
-        #expect(!project.sharedDatabaseWarning)
+        #expect(!project.settings.sharedDatabaseWarning)
 
         await project.runSkippedSetup(in: workspace.path)
-        #expect(project.setupApproval == nil)
+        #expect(project.setups.approval == nil)
         #expect(disk.exists(workspace.path.appending(path: "set-up")))
-        #expect(project.setupStatus(at: workspace.path) == nil)
+        #expect(project.setups.status(at: workspace.path) == nil)
     }
 
     @Test("A removed workspace's strip does not come back as Setup ready")
@@ -158,7 +158,7 @@ struct SharedDatabaseEndToEndTests {
         await review.runDelete(choice: choice)
         await project.refreshGit()
         #expect(!project.workspaces.contains { $0.path == workspace.path })
-        #expect(project.setupStatus(at: workspace.path) == nil)
+        #expect(project.setups.status(at: workspace.path) == nil)
 
         #expect(
             project.saveWorkspaceSettings(
@@ -168,7 +168,7 @@ struct SharedDatabaseEndToEndTests {
             )
         )
         project.promoteSharedDatabaseStrips()
-        #expect(project.setupStatus(at: workspace.path) == nil)
+        #expect(project.setups.status(at: workspace.path) == nil)
     }
 
     // MARK: Don't show again
@@ -181,21 +181,21 @@ struct SharedDatabaseEndToEndTests {
         let second = await disk.open(disk.repo("b"))
         let firstWorkspace = try await newClaudeWorkspace(in: first, disk: disk)
         let secondWorkspace = try await newClaudeWorkspace(in: second, disk: disk)
-        #expect(first.setupStatus(at: firstWorkspace.path) == .sharedDatabase)
+        #expect(first.setups.status(at: firstWorkspace.path) == .sharedDatabase)
 
         first.dismissSharedDatabaseWarning()
-        #expect(!first.sharedDatabaseWarning)
-        #expect(first.setupStatus(at: firstWorkspace.path) == nil)
-        #expect(second.sharedDatabaseWarning)
-        #expect(second.setupStatus(at: secondWorkspace.path) == .sharedDatabase)
+        #expect(!first.settings.sharedDatabaseWarning)
+        #expect(first.setups.status(at: firstWorkspace.path) == nil)
+        #expect(second.settings.sharedDatabaseWarning)
+        #expect(second.setups.status(at: secondWorkspace.path) == .sharedDatabase)
         let another = try await newClaudeWorkspace(in: first, disk: disk)
-        #expect(first.setupStatus(at: another.path) == nil)
+        #expect(first.setups.status(at: another.path) == nil)
 
         await disk.relaunch()
         let reopenedFirst = await disk.open(disk.repo("a"))
         let reopenedSecond = await disk.open(disk.repo("b"))
-        #expect(!reopenedFirst.sharedDatabaseWarning)
-        #expect(reopenedSecond.sharedDatabaseWarning)
+        #expect(!reopenedFirst.settings.sharedDatabaseWarning)
+        #expect(reopenedSecond.settings.sharedDatabaseWarning)
     }
 
     // MARK: .env variants
@@ -248,9 +248,9 @@ struct SharedDatabaseEndToEndTests {
                 try data.write(to: repo.appending(path: name))
             }
             let project = await disk.open(repo)
-            #expect(project.sharedDatabaseWarning == envCase.warns, "\(envCase.name)")
+            #expect(project.settings.sharedDatabaseWarning == envCase.warns, "\(envCase.name)")
             let workspace = try await newClaudeWorkspace(in: project, disk: disk)
-            let strip = project.setupStatus(at: workspace.path)
+            let strip = project.setups.status(at: workspace.path)
             #expect((strip == .sharedDatabase) == envCase.warns, "\(envCase.name): \(String(describing: strip))")
             // Every warning stands for a database file that really reached the workspace.
             if envCase.warns {

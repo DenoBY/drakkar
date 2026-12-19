@@ -43,7 +43,7 @@ extension SiteShotsScenario {
             try (kept + ".env\n.claude/\n.venv/\n").write(to: exclude, atomically: true, encoding: .utf8)
         }
         try await s.prepare("The user types the setup and clears the teardown in Workspace settings") {
-            let shown = project.workspaceSettings()
+            let shown = project.settings.snapshot()
             let saved = project.saveWorkspaceSettings(
                 setup: workspaceSetup,
                 teardown: nil,
@@ -52,17 +52,17 @@ extension SiteShotsScenario {
             )
             try s.check(saved, "the settings saved", got: "refused")
             // The report of the Inbox was the picture before: the sidebar of workspaces comes back.
-            if project.isInboxOpen { project.toggleInbox() }
-            if project.isGitLogOpen { project.toggleGitLog() }
+            if project.viewState.isInboxOpen { project.viewState.toggleInbox() }
+            if project.viewState.isGitLogOpen { project.viewState.toggleGitLog() }
             project.showPlace(project)
-            project.show(.workspaces)
+            project.viewState.show(.workspaces)
         }
         try await s.step("Look at the sidebar of this Mac's workspaces", within: .seconds(30)) {
         } expect: {
             let more = s.ui.views(in: site.window).compactMap { $0 as? ChromeButton }
                 .first { $0.toolTip == "Shell or options" }
             let state =
-                "\(project.mode), inbox \(project.isInboxOpen), sidebars "
+                "\(project.viewState.mode), inbox \(project.viewState.isInboxOpen), sidebars "
                 + "\(s.ui.views(in: site.window).filter { $0 is WorkspacesSidebar }.count): \(s.ui.summary(of: site.window))"
             try s.check(more.map(UIProbe.isOnScreen) == true, "the ▾ of New workspace on screen", got: state)
         }
@@ -337,7 +337,7 @@ extension SiteShotsScenario {
             try await Task.sleep(for: .milliseconds(300))
             try s.user.press("n", .command, in: window)
         } expect: {
-            let made = site.project.creatingWorkspaces.count + site.project.workspaces.count - before.count
+            let made = site.project.creations.pending.count + site.project.workspaces.count - before.count
             try s.check(made >= 2, "two workspaces under way", got: "\(made)")
         }
         newWorkspaces = { Set(site.project.workspaces.map(\.path)).subtracting(before) }
@@ -361,7 +361,7 @@ extension SiteShotsScenario {
         let pane = try s.found(tab.agentPane, "the claude of \(agent.name)")
         try await s.step("Click the claude of \(agent.name)") {
             site.project.showPlace(site.project)
-            site.project.show(.workspaces)
+            site.project.viewState.show(.workspaces)
             site.project.activate(tab)
             site.window.makeFirstResponder(try s.ui.terminal(of: pane))
         } expect: {

@@ -71,7 +71,7 @@ enum NotificationsScenario {
         try await s.step("Press ⌘3 (Backlog)") {
             try s.user.press("3", .command, in: window)
         } expect: {
-            try ScenarioCheckFailure.requireEqual(project.mode, .backlog, "the mode")
+            try ScenarioCheckFailure.requireEqual(project.viewState.mode, .backlog, "the mode")
             _ = try BacklogScenario.row(1, in: window, s: s)
         }
         try await s.step("Click the #1 row") {
@@ -130,7 +130,7 @@ enum NotificationsScenario {
         try await s.step("Press ⌘1 (Workspaces)") {
             try s.user.press("1", .command, in: window)
         } expect: {
-            try ScenarioCheckFailure.requireEqual(project.mode, .workspaces, "the mode")
+            try ScenarioCheckFailure.requireEqual(project.viewState.mode, .workspaces, "the mode")
         }
         var first: PaneModel?
         try await s.step("Choose File › New Shell Tab", within: .seconds(30)) {

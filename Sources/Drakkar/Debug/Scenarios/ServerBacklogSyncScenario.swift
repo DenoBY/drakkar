@@ -106,7 +106,7 @@ enum ServerBacklogSyncScenario {
         await s.shot("backlog-together", of: window)
 
         let placeRow = try await s.prepare("Show the place on \(server.name)") {
-            try s.found(project.placeStores.first, "the store of the place on \(server.name)")
+            try s.found(project.places.stores.first, "the store of the place on \(server.name)")
         }
         var mainRow: WorkspaceRowView?
         try await s.step("Press ⌘1 (Workspaces)", within: .seconds(30)) {

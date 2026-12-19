@@ -36,7 +36,7 @@ struct SavedLayoutTests {
         harness.worktrees.failList.withLock { $0 = false }
         await project.refreshGit()
         #expect(project.tabs.map(\.customTitle) == ["server"])
-        #expect(project.unplacedLayouts.isEmpty)
+        #expect(project.tabState.unplacedLayouts.isEmpty)
     }
 
     @Test("Tabs of a workspace git no longer lists at all are dropped, as for a workspace removed meanwhile")
@@ -48,7 +48,7 @@ struct SavedLayoutTests {
         let project = try #require(harness.store.projects.first)
         // Restored after the load's own refresh: the next one tells it is gone for good.
         await project.refreshGit()
-        #expect(project.unplacedLayouts.isEmpty)
+        #expect(project.tabState.unplacedLayouts.isEmpty)
         #expect(harness.store.snapshot().windows.first?.projects.first?.workspaces.isEmpty == true)
     }
 
@@ -89,13 +89,13 @@ struct SavedLayoutTests {
         harness.git.failsRepositoryCheck.withLock { $0 = true }
         let project = await harness.open()
         #expect(project.repository == .unknown)
-        #expect(project.repositoryRetry != nil)
+        #expect(project.watch.repositoryRetry != nil)
 
         harness.git.failsRepositoryCheck.withLock { $0 = false }
         await project.refreshRepository()
         #expect(project.repository == .git(hasCommits: true))
         harness.store.closeProject(project)
-        #expect(project.repositoryRetry == nil)
+        #expect(project.watch.repositoryRetry == nil)
     }
 
     @Test("Quitting before the launch ends leaves the saved state as it was")

@@ -60,7 +60,7 @@ enum NewTabMachinesScenario {
         let project = try s.ui.project(at: repo)
         try await s.step("Look at the sidebar", within: .seconds(30)) {
         } expect: {
-            let place = try s.found(project.placeStores.first, "the store of the place on \(server.name)")
+            let place = try s.found(project.places.stores.first, "the store of the place on \(server.name)")
             try s.check(place.main.branch == "staging", "staging read on \(server.name)", got: place.mainName)
         }
         try await s.step("Choose File › New Shell Tab", within: .seconds(30)) {
@@ -93,7 +93,7 @@ enum NewTabMachinesScenario {
             let shell = try s.found(s.ui.menuItems(in: window).last, "Shell under \(server.name)")
             try s.user.press(shell)
         } expect: {
-            let place = try s.found(project.placeStores.first, "the store of the place")
+            let place = try s.found(project.places.stores.first, "the store of the place")
             try s.check(project.shownStore === place, "the tab shows the place on \(server.name)", got: "this Mac's")
             try ScenarioCheckFailure.requireEqual(project.openTabs.count, 1, "this Mac's open tabs")
             let tab = try s.found(place.tabs.first, "a tab on \(server.name)")

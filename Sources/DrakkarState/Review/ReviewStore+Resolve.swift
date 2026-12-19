@@ -39,14 +39,14 @@ extension ReviewStore {
             return
         }
         let key = PathKey.normalized(workspace.path)
-        guard project.finishingByUser.insert(key).inserted else {
+        guard project.removals.finishingByUser.insert(key).inserted else {
             notice = Self.busyNotice(workspace, "not merged")
             return
         }
         isRunning = true
         defer {
             isRunning = false
-            project.finishingByUser.remove(key)
+            project.removals.finishingByUser.remove(key)
         }
         let stage: ConflictsStage
         switch await resolveStep(for: facts, in: workspace, anyway: anyway, generation: generation) {
@@ -146,14 +146,14 @@ extension ReviewStore {
         guard canMerge(workspace), let project, !isRunning else { return }
         let key = PathKey.normalized(workspace.path)
         let generation = dialogGeneration
-        guard project.finishingByUser.insert(key).inserted else {
+        guard project.removals.finishingByUser.insert(key).inserted else {
             notice = Self.busyNotice(workspace, "not merged")
             return
         }
         isRunning = true
         defer {
             isRunning = false
-            project.finishingByUser.remove(key)
+            project.removals.finishingByUser.remove(key)
         }
         let session = conflictSessions[key]
         let stopped: GitOperation?
@@ -395,7 +395,7 @@ extension ReviewStore {
     /// Why Resolve myself asks before it starts in `workspace`, `nil` when it starts at once.
     private func resolveFirst(in workspace: WorkspaceModel, anyway: Bool) async throws -> ResolveFirst? {
         guard let project else { throw CancellationError() }
-        let nested = project.inventory.map { project.nested(in: $0, of: workspace.path) } ?? []
+        let nested = project.watch.nested(in: workspace.path)
         let status = try await project.services.git.status(in: workspace.path).excluding(nested: nested)
         if !status.changes.isEmpty { return .uncommitted(status.changes.map(\.path).sorted()) }
         if !anyway, hasWorkingAgent(in: workspace, besides: nil) { return .agentBusy }

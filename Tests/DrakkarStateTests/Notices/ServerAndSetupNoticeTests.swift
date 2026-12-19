@@ -75,7 +75,7 @@ struct ServerAndSetupNoticeTests {
         // Retry is over once the setup passes: the strip it acts on went.
         harness.worktrees.setupResult.withLock { $0 = .finished(ProcessResult(status: 0)) }
         await project.runFailedSetupAgain(in: workspace.path)
-        #expect(project.setupStatus(at: workspace.path) == nil)
+        #expect(project.setups.status(at: workspace.path) == nil)
         #expect(!harness.store.canAct(on: notice.content))
     }
 
@@ -85,8 +85,8 @@ struct ServerAndSetupNoticeTests {
         let project = await harness.open()
         harness.worktrees.setupRunsUntilStopped.withLock { $0 = ("npm run dev", "") }
         let creation = Task { await project.newWorkspace(agent: .claude) }
-        #expect(await eventually { project.creatingWorkspaces.first?.setupCommand == "npm run dev" })
-        project.stopSetup(ofCreating: try #require(project.creatingWorkspaces.first?.id))
+        #expect(await eventually { project.creations.pending.first?.setupCommand == "npm run dev" })
+        project.creations.stopSetup(of: try #require(project.creations.pending.first?.id))
         await creation.value
         let told = harness.store.noticeCenter.firstNotice { content in
             if case .setupFailed = content { true } else { false }

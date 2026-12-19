@@ -6,7 +6,7 @@ extension ProjectStore {
     /// server's place this Mac's project's: this Mac's replica, which the servers' come together with.
     package var rootBacklog: BacklogStore? {
         let store = owner ?? self
-        let root = store.home ?? store
+        let root = store.places.home ?? store
         return root.app?.backlog(for: root)
     }
 
@@ -14,26 +14,6 @@ extension ProjectStore {
     /// any other folder.
     package var backlogProjectNames: [String] {
         repository.isMultiRepo ? repository.projects.filter { !$0.isRoot }.map(\.name) : []
-    }
-
-    /// Keeps the width the user dragged the Backlog's task card to, with the project for the next launch.
-    ///
-    /// - Parameter width: Width in points, already within limits; `nil` goes back to the default.
-    package func resizeBacklogCard(to width: Double?) {
-        guard backlogCardWidth != width else { return }
-        backlogCardWidth = width
-        app?.scheduleSave()
-    }
-
-    /// Shows the Backlog with task `number` selected, its card beside the list.
-    package func showBacklogTask(_ number: Int) {
-        show(.backlog)
-        backlogTaskToShow = number
-    }
-
-    /// Forgets the task ``showBacklogTask(_:)`` asked for, once the Backlog selected it.
-    package func backlogTaskShown() {
-        backlogTaskToShow = nil
     }
 
     /// Hands an event of a workspace or a Delete to the backlog of this project's root and to the Inbox.
@@ -130,7 +110,7 @@ extension ProjectStore {
         if let tab = place.tab(for: workspace) {
             place.activate(tab)
         } else {
-            place.show(.workspaces)
+            place.viewState.show(.workspaces)
         }
     }
 

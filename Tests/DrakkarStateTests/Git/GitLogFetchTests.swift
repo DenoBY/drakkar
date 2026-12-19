@@ -79,13 +79,13 @@ struct GitLogFetchTests {
         let log = log(of: disk, project)
         await log.reload()
         let before = log.gitSignature
-        let counts = (project.ahead, project.behind)
+        let counts = (project.gitState.ahead, project.gitState.behind)
 
         try await disk.git("push", "--quiet", "origin", "main", in: repo)
         let ref = repo.appending(path: ".git/refs/remotes/origin/main").path(percentEncoded: false)
         await project.refreshGit(.paths([ref]))
 
-        #expect(project.ahead == counts.0 && project.behind == counts.1)
+        #expect(project.gitState.ahead == counts.0 && project.gitState.behind == counts.1)
         #expect(log.gitSignature != before)
         await log.reload()
         #expect(log.refs.first { $0.name == "origin/main" }?.target == head)

@@ -336,11 +336,11 @@ struct LiveClaudeTests {
 
         // 3: one question covers the batch; the agents wait for it.
         LiveClaude.report(
-            "3: questions \(project.setupApprovals.count), waiting with it \(project.setupApproval.map { 1 + $0.alsoWaiting.count } ?? 0)"
+            "3: questions \(project.setups.approvals.count), waiting with it \(project.setups.approval.map { 1 + $0.alsoWaiting.count } ?? 0)"
         )
-        #expect(project.setupApprovals.count == 1)
-        #expect(project.setupApproval.map { 1 + $0.alsoWaiting.count } == 3)
-        await project.approveSetup(hash: try #require(project.setupApproval).hash)
+        #expect(project.setups.approvals.count == 1)
+        #expect(project.setups.approval.map { 1 + $0.alsoWaiting.count } == 3)
+        await project.approveSetup(hash: try #require(project.setups.approval).hash)
         #expect(project.activeTabID == activeBefore)
         for child in children {
             let tab = try #require(project.tab(for: child))
@@ -508,9 +508,9 @@ struct LiveClaudeTests {
         // The watcher's own refreshes of the setup's changes would run git in other folders during the
         // measured passes: the test drives both passes itself, so it stops the watcher and waits them out.
         project.stopWatching()
-        await project.refreshTask?.value
-        await project.mergeCheckTask?.value
-        await project.subagentCheckTask?.value
+        await project.watch.refreshTask?.value
+        await project.removals.mergeCheckTask?.value
+        await project.agentCopies.removalCheckTask?.value
 
         runner.gitFolders.withLock { $0 = [] }
         var clock = ContinuousClock.now
@@ -1050,7 +1050,7 @@ struct LiveClaudeTests {
             agentID: fixture.agent
         )
         #expect(!created.isError, "\(created.text)")
-        #expect(await eventually { fixture.project.creatingWorkspaces.isEmpty })
+        #expect(await eventually { fixture.project.creations.pending.isEmpty })
         let child = try #require(fixture.project.children(of: fixture.parent).first)
         let childAgent = try #require(fixture.project.tabs(for: child).first?.agentPane)
         let creator = try #require(app.place(ofAgent: fixture.agent)?.pane)
@@ -1226,7 +1226,7 @@ struct LiveClaudeTests {
         #expect(PathKey.normalized(copy).hasPrefix(PathKey.normalized(URL(filePath: folder)) + "/agent-"))
         #expect(events.contains { $0.name == .subagentStop })
         #expect(await eventually { !disk.exists(copy) })
-        #expect(await eventually { fixture.project.subagentCheckTask == nil })
+        #expect(await eventually { fixture.project.agentCopies.removalCheckTask == nil })
         let listed = try await disk.listedWorktrees(in: disk.repo())
         #expect(!listed.contains { $0.hasPrefix(folder) })
         let branches = try await disk.git("branch", "--list", "drakkar/agent-*", in: disk.repo())

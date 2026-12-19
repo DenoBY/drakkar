@@ -26,7 +26,7 @@ struct SetupApprovalEndToEndTests {
         let project = await disk.open(repo)
 
         let first = try await disk.newWorkspace(in: project)
-        let question = try #require(project.setupApproval)
+        let question = try #require(project.setups.approval)
         #expect(question.workspace == first.path)
         #expect(question.changedFiles.isEmpty)
         #expect(!disk.exists(first.path.appending(path: "ran.txt")))
@@ -34,9 +34,9 @@ struct SetupApprovalEndToEndTests {
         #expect(read("ran.txt", in: first.path) == "approved\n")
 
         let second = try await disk.newWorkspace(in: project)
-        #expect(project.setupApprovals.isEmpty)
+        #expect(project.setups.approvals.isEmpty)
         #expect(read("ran.txt", in: second.path) == "approved\n")
-        #expect(project.setupStatus(at: second.path) == nil)
+        #expect(project.setups.status(at: second.path) == nil)
     }
 
     @Test("A changed command, script, added or removed file asks again and lists the files that changed")
@@ -50,7 +50,7 @@ struct SetupApprovalEndToEndTests {
         )
         let project = await disk.open(repo)
         let first = try await disk.newWorkspace(in: project)
-        await project.approveSetup(hash: try #require(project.setupApproval).hash)
+        await project.approveSetup(hash: try #require(project.setups.approval).hash)
         #expect(read("ran.txt", in: first.path) == "one\n")
 
         // The command's text alone.
@@ -72,7 +72,7 @@ struct SetupApprovalEndToEndTests {
         try FileManager.default.removeItem(at: repo.appending(path: ".drakkar/workspace/lib/helper.sh"))
         try disk.write(".drakkar/workspace/keep.sh", "true\n", in: repo)
         let approvedBefore = try await disk.newWorkspace(in: project)
-        #expect(project.setupApprovals.isEmpty)
+        #expect(project.setups.approvals.isEmpty)
         #expect(read("ran.txt", in: approvedBefore.path) == "two\n")
         // A mode change alone leaves the content, so it is not a change.
         try FileManager.default.setAttributes(
@@ -80,7 +80,7 @@ struct SetupApprovalEndToEndTests {
             ofItemAtPath: repo.appending(path: ".drakkar/workspace/setup.sh").path(percentEncoded: false)
         )
         let unchanged = try await disk.newWorkspace(in: project)
-        #expect(project.setupApprovals.isEmpty)
+        #expect(project.setups.approvals.isEmpty)
         #expect(read("ran.txt", in: unchanged.path) == "two\n")
     }
 
@@ -97,20 +97,20 @@ struct SetupApprovalEndToEndTests {
         let made = project.workspaces.filter { !$0.isMain }
         #expect(made.count == 3)
 
-        #expect(project.setupApprovals.count == 1)
-        let question = try #require(project.setupApproval)
+        #expect(project.setups.approvals.count == 1)
+        let question = try #require(project.setups.approval)
         #expect(question.workspaceCount == 3)
         let waiting = Set(question.waiting.map { PathKey.normalized($0.workspace) })
         #expect(waiting == Set(made.map { PathKey.normalized($0.path) }))
         await project.approveSetup(hash: question.hash)
-        #expect(project.setupApprovals.isEmpty)
+        #expect(project.setups.approvals.isEmpty)
         for workspace in made {
             #expect(read("ran.txt", in: workspace.path) != nil)
             #expect(project.tab(for: workspace) != nil)
         }
 
         let later = try await disk.newWorkspace(in: project)
-        #expect(project.setupApprovals.isEmpty)
+        #expect(project.setups.approvals.isEmpty)
         #expect(read("ran.txt", in: later.path) != nil)
     }
 
@@ -130,7 +130,7 @@ struct SetupApprovalEndToEndTests {
         let project = await disk.open(repo)
 
         let workspace = try await disk.newWorkspace(in: project, base: "other")
-        await project.approveSetup(hash: try #require(project.setupApproval).hash)
+        await project.approveSetup(hash: try #require(project.setups.approval).hash)
         #expect(read("ran.txt", in: workspace.path) == "approved\n")
         #expect(!disk.exists(workspace.path.appending(path: "injected.txt")))
         #expect(!disk.exists(workspace.path.appending(path: ".drakkar/workspace/extra.sh")))
@@ -152,9 +152,9 @@ struct SetupApprovalEndToEndTests {
         try disk.write("scripts/setup.sh", "echo approved > ran.txt\n", in: repo)
         let project = await disk.open(repo)
 
-        #expect(project.workspaceSettings().repositoryCommands?.files.keys.sorted() == [".drakkar/workspace/setup.sh"])
+        #expect(project.settings.snapshot().repositoryCommands?.files.keys.sorted() == [".drakkar/workspace/setup.sh"])
         let workspace = try await disk.newWorkspace(in: project)
-        await project.approveSetup(hash: try #require(project.setupApproval).hash)
+        await project.approveSetup(hash: try #require(project.setups.approval).hash)
         #expect(read("ran.txt", in: workspace.path) == "approved\n")
     }
 
@@ -174,16 +174,16 @@ struct SetupApprovalEndToEndTests {
             withDestinationPath: ".."
         )
         let project = await disk.open(repo)
-        let files = try #require(project.workspaceSettings().repositoryCommands?.files)
+        let files = try #require(project.settings.snapshot().repositoryCommands?.files)
         #expect(files.keys.sorted() == [".drakkar/workspace/lib/setup.sh"])
 
         let first = try await disk.newWorkspace(in: project)
-        await project.approveSetup(hash: try #require(project.setupApproval).hash)
+        await project.approveSetup(hash: try #require(project.setups.approval).hash)
         #expect(read("ran.txt", in: first.path) == "one\n")
 
         try disk.write("lib/setup.sh", "echo two > ran.txt\n", in: repo)
         let second = try await disk.newWorkspace(in: project)
-        let question = try #require(project.setupApproval)
+        let question = try #require(project.setups.approval)
         #expect(question.changedFiles == [".drakkar/workspace/lib/setup.sh"])
         await project.approveSetup(hash: question.hash)
         #expect(read("ran.txt", in: second.path) == "two\n")
@@ -196,17 +196,17 @@ struct SetupApprovalEndToEndTests {
         try configure(disk, setup: "sh .drakkar/workspace/setup.sh", scripts: ["setup.sh": "echo old > ran.txt\n"])
         let project = await disk.open(repo)
         let workspace = try await disk.newWorkspace(in: project)
-        let first = try #require(project.setupApproval)
+        let first = try #require(project.setups.approval)
 
         try disk.write(".drakkar/workspace/setup.sh", "echo new > ran.txt\n", in: repo)
         await project.approveSetup(hash: first.hash)
-        let again = try #require(project.setupApproval)
+        let again = try #require(project.setups.approval)
         #expect(again.changedFiles == [".drakkar/workspace/setup.sh"])
         #expect(!disk.exists(workspace.path.appending(path: "ran.txt")))
 
         await project.approveSetup(hash: again.hash)
         #expect(read("ran.txt", in: workspace.path) == "new\n")
-        #expect(project.setupStatus(at: workspace.path) == nil)
+        #expect(project.setups.status(at: workspace.path) == nil)
     }
 
     @Test("Run setup now after a skip brings the workspace main's new scripts before they run")
@@ -216,13 +216,14 @@ struct SetupApprovalEndToEndTests {
         try configure(disk, setup: "sh .drakkar/workspace/setup.sh", scripts: ["setup.sh": "echo one > ran.txt\n"])
         let project = await disk.open(repo)
         let workspace = try await disk.newWorkspace(in: project)
-        project.skipSetup(hash: try #require(project.setupApproval).hash)
+        project.skipSetup(hash: try #require(project.setups.approval).hash)
         #expect(
-            project.setupStatus(at: workspace.path) == .skipped(SkippedSetup(command: "sh .drakkar/workspace/setup.sh"))
+            project.setups.status(at: workspace.path)
+                == .skipped(SkippedSetup(command: "sh .drakkar/workspace/setup.sh"))
         )
 
         try disk.write(".drakkar/workspace/helper.sh", "echo helped > helped.txt\n", in: repo)
-        await project.reloadWorkspaceSettings()
+        await project.settings.reload()
         try disk.write(
             ".drakkar/workspace/setup.sh",
             "sh .drakkar/workspace/helper.sh && echo two > ran.txt\n",
@@ -230,7 +231,7 @@ struct SetupApprovalEndToEndTests {
         )
         await project.runSkippedSetup(in: workspace.path)
         // Skip approved nothing, so there is nothing to compare with.
-        let question = try #require(project.setupApproval)
+        let question = try #require(project.setups.approval)
         #expect(question.changedFiles.isEmpty)
         #expect(
             question.commands.files.keys.sorted() == [".drakkar/workspace/helper.sh", ".drakkar/workspace/setup.sh"]
@@ -238,7 +239,7 @@ struct SetupApprovalEndToEndTests {
         await project.approveSetup(hash: question.hash)
         #expect(read("ran.txt", in: workspace.path) == "two\n")
         #expect(read("helped.txt", in: workspace.path) == "helped\n")
-        #expect(project.setupStatus(at: workspace.path) == nil)
+        #expect(project.setups.status(at: workspace.path) == nil)
     }
 
     @Test("The purge runs the approved teardown script, not the agent's rewrite; Delete keeps the rewrite")
@@ -254,7 +255,7 @@ struct SetupApprovalEndToEndTests {
         )
         let project = await disk.open(repo)
         let workspace = try await disk.newWorkspace(in: project)
-        await project.approveSetup(hash: try #require(project.setupApproval).hash)
+        await project.approveSetup(hash: try #require(project.setups.approval).hash)
         try disk.write(".drakkar/workspace/teardown.sh", "echo agent > '\(mark)'\n", in: workspace.path)
 
         let review = disk.center.store(for: project)
@@ -300,8 +301,8 @@ struct SetupApprovalEndToEndTests {
         let project = await disk.open(repo)
 
         let workspace = try await disk.newWorkspace(in: project)
-        #expect(project.setupApprovals.isEmpty)
-        guard case .failed(let failure) = project.setupStatus(at: workspace.path) else {
+        #expect(project.setups.approvals.isEmpty)
+        guard case .failed(let failure) = project.setups.status(at: workspace.path) else {
             Issue.record("expected Setup failed")
             return
         }
@@ -327,16 +328,16 @@ struct SetupApprovalEndToEndTests {
         }
 
         let first = try await disk.newWorkspace(in: project)
-        let question = try #require(project.setupApproval)
+        let question = try #require(project.setups.approval)
         #expect(question.origin == .agent(.claude))
         #expect(!disk.exists(first.path.appending(path: "ran.txt")))
-        let shown = try #require(project.workspaceSettings().pending).commands
+        let shown = try #require(project.settings.snapshot().pending).commands
         #expect(await project.allowWorkspaceCommands(shown: shown))
-        #expect(project.setupApprovals.isEmpty)
+        #expect(project.setups.approvals.isEmpty)
         #expect(read("ran.txt", in: first.path) == "agent\n")
 
         let second = try await disk.newWorkspace(in: project)
-        #expect(project.setupApprovals.isEmpty)
+        #expect(project.setups.approvals.isEmpty)
         #expect(read("ran.txt", in: second.path) == "agent\n")
     }
 
@@ -357,7 +358,7 @@ struct SetupApprovalEndToEndTests {
         #expect(project.saveWorkspaceSettings(setup: "sh .drakkar/workspace/setup.sh", teardown: "echo bye", copy: []))
 
         let workspace = try await disk.newWorkspace(in: project)
-        let question = try #require(project.setupApproval)
+        let question = try #require(project.setups.approval)
         #expect(question.origin == .agent(.claude))
         #expect(question.commands.setup == "sh .drakkar/workspace/setup.sh" && question.commands.teardown == "echo bye")
         #expect(!disk.exists(workspace.path.appending(path: "ran.txt")))
@@ -375,7 +376,7 @@ struct SetupApprovalEndToEndTests {
         #expect(project.saveWorkspaceSettings(setup: "sh .drakkar/workspace/setup.sh", teardown: "echo bye", copy: []))
 
         let workspace = try await disk.newWorkspace(in: project)
-        #expect(project.setupApprovals.isEmpty)
+        #expect(project.setups.approvals.isEmpty)
         #expect(read("ran.txt", in: workspace.path) == "agent\n")
     }
 
@@ -385,7 +386,7 @@ struct SetupApprovalEndToEndTests {
         let repo = disk.repo()
         try disk.write(".drakkar/workspace/setup.sh", "echo agent > ran.txt\n", in: repo)
         let project = try await allowedSetup(in: disk)
-        let shown = project.workspaceSettings()
+        let shown = project.settings.snapshot()
         try disk.write(".drakkar/workspace/setup.sh", "echo changed > ran.txt\n", in: repo)
         #expect(
             project.saveWorkspaceSettings(
@@ -397,7 +398,7 @@ struct SetupApprovalEndToEndTests {
         )
 
         let workspace = try await disk.newWorkspace(in: project)
-        let question = try #require(project.setupApproval)
+        let question = try #require(project.setups.approval)
         #expect(question.origin == .thisMac)
         #expect(question.changedFiles == [".drakkar/workspace/setup.sh"])
         #expect(question.commands.teardown == "echo bye")
@@ -415,7 +416,7 @@ struct SetupApprovalEndToEndTests {
         try disk.write(".drakkar/workspace/setup.sh", "echo changed > ran.txt\n", in: repo)
 
         let workspace = try await disk.newWorkspace(in: project)
-        let question = try #require(project.setupApproval)
+        let question = try #require(project.setups.approval)
         #expect(question.origin == .thisMac)
         #expect(question.changedFiles == [".drakkar/workspace/setup.sh"])
         #expect(!disk.exists(workspace.path.appending(path: "ran.txt")))
@@ -431,7 +432,7 @@ struct SetupApprovalEndToEndTests {
         #expect(!disk.exists(repo.appending(path: WorkspaceConfig.relativePath)))
 
         let workspace = try await disk.newWorkspace(in: project)
-        let question = try #require(project.setupApproval)
+        let question = try #require(project.setups.approval)
         #expect(question.origin == .projectFile)
         #expect(!disk.exists(workspace.path.appending(path: "ran.txt")))
     }
@@ -443,12 +444,12 @@ struct SetupApprovalEndToEndTests {
         try configure(disk, setup: "sh .drakkar/workspace/setup.sh", scripts: ["setup.sh": "echo one > ran.txt\n"])
         let project = await disk.open(repo)
         let first = try await disk.newWorkspace(in: project)
-        await project.approveSetup(hash: try #require(project.setupApproval).hash)
+        await project.approveSetup(hash: try #require(project.setups.approval).hash)
         #expect(read("ran.txt", in: first.path) == "one\n")
 
         #expect(await project.moveWorkspaceSettingsToThisMac())
         let second = try await disk.newWorkspace(in: project)
-        #expect(project.setupApprovals.isEmpty)
+        #expect(project.setups.approvals.isEmpty)
         #expect(read("ran.txt", in: second.path) == "one\n")
 
         try disk.write(".drakkar/workspace/setup.sh", "echo two > ran.txt\n", in: repo)
@@ -467,7 +468,7 @@ struct SetupApprovalEndToEndTests {
                 teardown: nil
             )
         }
-        let shown = try #require(project.workspaceSettings().pending).commands
+        let shown = try #require(project.settings.snapshot().pending).commands
         #expect(await project.allowWorkspaceCommands(shown: shown))
         return project
     }
@@ -500,7 +501,7 @@ struct SetupApprovalEndToEndTests {
         await root.newWorkspace(
             NewWorkspaceRequest(branchType: "feature", branchName: name, agent: .shell, projects: projects)
         )
-        #expect(root.workspaceError == nil)
+        #expect(root.creations.error == nil)
         return try #require(root.workspaces.first { $0.branch == "feature/\(name)" })
     }
 
@@ -517,31 +518,31 @@ struct SetupApprovalEndToEndTests {
     func groupAsksOnce() async throws {
         let (disk, root) = try await folder()
         let model = try await groupWorkspace("login", in: disk, root)
-        let question = try #require(root.groupSetupApproval)
+        let question = try #require(root.setups.groupApproval)
         #expect(question.workspace == model.path)
         #expect(question.projects.map(\.name) == ["api", "web"])
         #expect(question.projects.map(\.commands.setup) == ["echo api >> ran.txt", "echo web >> ran.txt"])
         #expect(question.projects.map(\.origin) == [.repository, .repository])
-        #expect(root.groupSetup(at: model.path)?.phase == .waitingForApproval)
+        #expect(root.setups.group(at: model.path)?.phase == .waitingForApproval)
         #expect(root.agentStage(of: model) == .waitingForSetupApproval)
         #expect(root.isPreparing(model))
         #expect(root.tabs(for: model).isEmpty)
         #expect(try ran("api", in: model, of: root) == nil)
 
-        await root.approveGroupSetup(try #require(root.groupSetupApproval))
-        #expect(root.groupSetupApprovals.isEmpty)
+        await root.approveGroupSetup(try #require(root.setups.groupApproval))
+        #expect(root.setups.groupApprovals.isEmpty)
         #expect(try ran("api", in: model, of: root) == "api\n")
         #expect(try ran("web", in: model, of: root) == "web\n")
-        #expect(root.groupSetup(at: model.path) == nil)
+        #expect(root.setups.group(at: model.path) == nil)
         #expect(root.tabs(for: model).count == 1)
         // Allowed in each project's own data.
         for name in ["api", "web"] {
             let store = try #require(root.members.first { $0.project.name == name })
-            #expect(store.workspaceSettings().isApproved)
+            #expect(store.settings.snapshot().isApproved)
         }
 
         let next = try await groupWorkspace("signup", in: disk, root)
-        #expect(root.groupSetupApproval == nil)
+        #expect(root.setups.groupApproval == nil)
         #expect(try ran("api", in: next, of: root) == "api\n")
         #expect(root.tabs(for: next).count == 1)
     }
@@ -554,17 +555,17 @@ struct SetupApprovalEndToEndTests {
         let docs = try #require(root.members.first { $0.project.name == "docs" })
         docs.updatePreferences { $0.setupCommand = "echo docs >> ran.txt" }
         let model = try await groupWorkspace("login", in: disk, root)
-        #expect(try #require(root.groupSetupApproval).projects.map(\.name) == ["api", "web"])
+        #expect(try #require(root.setups.groupApproval).projects.map(\.name) == ["api", "web"])
 
-        await root.skipGroupSetup(try #require(root.groupSetupApproval))
-        #expect(root.groupSetupApprovals.isEmpty)
+        await root.skipGroupSetup(try #require(root.setups.groupApproval))
+        #expect(root.setups.groupApprovals.isEmpty)
         #expect(try ran("api", in: model, of: root) == nil)
         #expect(try ran("web", in: model, of: root) == nil)
         #expect(try ran("docs", in: model, of: root) == "docs\n")
         #expect(root.tabs(for: model).count == 1)
 
         let next = try await groupWorkspace("signup", in: disk, root)
-        #expect(root.groupSetupApproval == nil)
+        #expect(root.setups.groupApproval == nil)
         #expect(try ran("api", in: next, of: root) == nil)
         #expect(try ran("docs", in: next, of: root) == "docs\n")
     }
@@ -573,20 +574,20 @@ struct SetupApprovalEndToEndTests {
     func groupAnswerToChangedQuestion() async throws {
         let (disk, root) = try await folder()
         let model = try await groupWorkspace("login", in: disk, root)
-        let current = try #require(root.groupSetupApproval)
+        let current = try #require(root.setups.groupApproval)
         var shown = current
         shown.projects.removeLast()
 
         await root.approveGroupSetup(shown)
-        #expect(root.groupSetupApproval == current)
+        #expect(root.setups.groupApproval == current)
         #expect(try ran("api", in: model, of: root) == nil)
         for name in ["api", "web"] {
             let store = try #require(root.members.first { $0.project.name == name })
-            #expect(!store.workspaceSettings().isApproved)
+            #expect(!store.settings.snapshot().isApproved)
         }
 
         await root.approveGroupSetup(current)
-        #expect(root.groupSetupApprovals.isEmpty)
+        #expect(root.setups.groupApprovals.isEmpty)
         #expect(try ran("api", in: model, of: root) == "api\n")
     }
 
@@ -595,10 +596,10 @@ struct SetupApprovalEndToEndTests {
         let (disk, root) = try await folder()
         let first = try await groupWorkspace("login", in: disk, root)
         let second = try await groupWorkspace("signup", in: disk, root)
-        #expect(root.groupSetupApprovals.map(\.workspace) == [first.path, second.path])
+        #expect(root.setups.groupApprovals.map(\.workspace) == [first.path, second.path])
 
-        await root.approveGroupSetup(try #require(root.groupSetupApprovals.first))
-        #expect(root.groupSetupApprovals.isEmpty)
+        await root.approveGroupSetup(try #require(root.setups.groupApprovals.first))
+        #expect(root.setups.groupApprovals.isEmpty)
         #expect(try ran("web", in: second, of: root) == "web\n")
         #expect(root.tabs(for: second).count == 1)
     }
@@ -609,7 +610,7 @@ struct SetupApprovalEndToEndTests {
     func groupAsksWhenScriptsChange() async throws {
         let (disk, root) = try await folder()
         let model = try await groupWorkspace("login", in: disk, root)
-        await root.approveGroupSetup(try #require(root.groupSetupApproval))
+        await root.approveGroupSetup(try #require(root.setups.groupApproval))
         #expect(root.tabs(for: model).count == 1)
         let group = try #require(root.workspaceGroup(of: model))
         let targets = await root.groupSetupTargets(of: group)
@@ -621,21 +622,21 @@ struct SetupApprovalEndToEndTests {
             .value
         #expect(runs?.map { $0.run?.result } == [.notApproved, .succeeded])
         let api = try #require(root.members.first { $0.project.name == "api" })
-        #expect(api.setupApprovals.isEmpty)
-        let question = try #require(root.groupSetupApproval)
+        #expect(api.setups.approvals.isEmpty)
+        let question = try #require(root.setups.groupApproval)
         #expect(question.projects.map(\.name) == ["api"])
         #expect(question.runs == ["api"])
         #expect(!question.agentRuns)
-        #expect(root.groupSetup(at: model.path)?.phase == .waitingForApproval)
+        #expect(root.setups.group(at: model.path)?.phase == .waitingForApproval)
         #expect(try ran("web", in: model, of: root) == "web\nweb\n")
         // The agent waits for the answer.
         #expect(root.tabs(for: model).count == 1)
 
-        await root.approveGroupSetup(try #require(root.groupSetupApproval))
-        #expect(root.groupSetupApprovals.isEmpty)
+        await root.approveGroupSetup(try #require(root.setups.groupApproval))
+        #expect(root.setups.groupApprovals.isEmpty)
         #expect(try ran("api", in: model, of: root) == "api\napi\n")
         #expect(try ran("web", in: model, of: root) == "web\nweb\n")
-        #expect(root.groupSetup(at: model.path) == nil)
+        #expect(root.setups.group(at: model.path) == nil)
         #expect(root.tabs(for: model).count == 2)
     }
 
@@ -667,11 +668,11 @@ struct SetupApprovalEndToEndTests {
         sourceLocation: SourceLocation = #_sourceLocation
     ) async throws {
         let workspace = try await disk.newWorkspace(in: project)
-        let question = try #require(project.setupApproval, sourceLocation: sourceLocation)
+        let question = try #require(project.setups.approval, sourceLocation: sourceLocation)
         #expect(question.changedFiles == changed, sourceLocation: sourceLocation)
         #expect(!disk.exists(workspace.path.appending(path: "ran.txt")), sourceLocation: sourceLocation)
         await project.approveSetup(hash: question.hash)
-        #expect(project.setupApprovals.isEmpty, sourceLocation: sourceLocation)
+        #expect(project.setups.approvals.isEmpty, sourceLocation: sourceLocation)
         #expect(read("ran.txt", in: workspace.path) == ran, sourceLocation: sourceLocation)
     }
 

@@ -114,9 +114,9 @@ enum ScratchScenario {
             let size = NSSize(width: 760, height: 520)
             try ScenarioCheckFailure.requireEqual(scratchWindow.frame.size, size, "the window's size")
             try s.check(project.activeTab === tabBefore, "the project's tab as it was", got: "another")
-            try ScenarioCheckFailure.requireEqual(project.mode, .workspaces, "the project's mode")
+            try ScenarioCheckFailure.requireEqual(project.viewState.mode, .workspaces, "the project's mode")
             try ScenarioCheckFailure.requireEqual(project.openTabs.count, 1, "the project's tabs")
-            try s.check(!project.isSidebarHidden, "the project's side panel as it was", got: "hidden")
+            try s.check(!project.viewState.isSidebarHidden, "the project's side panel as it was", got: "hidden")
             try s.requireTyping(into: run.projectAgent, in: window)
             try s.requireInsideRoot(agent.directory, "Scratch's folder")
             try run.requireStatus("starting", .idle)
@@ -292,7 +292,7 @@ enum ScratchScenario {
         } expect: {
             try run.requireOpen()
             try requireAgentAlive()
-            try ScenarioCheckFailure.requireEqual(project.mode, .workspaces, "the mode")
+            try ScenarioCheckFailure.requireEqual(project.viewState.mode, .workspaces, "the mode")
         }
 
         try await s.step("Press ⌘J with the keyboard in the project: the window stays and takes it") {
@@ -441,14 +441,14 @@ enum ScratchScenario {
                 refusal = error
             }
             try ScenarioCheckFailure.requireEqual(refusal?.actual, "none in the responder chain", "⇧⌘E in Scratch")
-            try ScenarioCheckFailure.requireEqual(project.mode, .workspaces, "the mode")
+            try ScenarioCheckFailure.requireEqual(project.viewState.mode, .workspaces, "the mode")
         }
 
         try await s.step("Press ⇧⌘E in the project: Files beside the window") {
             try s.user.press("e", [.command, .shift], in: window)
         } expect: {
-            try ScenarioCheckFailure.requireEqual(project.mode, .workspaces, "the mode")
-            try s.check(project.isFilesPanelShown, "the Files panel shown", got: "hidden")
+            try ScenarioCheckFailure.requireEqual(project.viewState.mode, .workspaces, "the mode")
+            try s.check(project.viewState.isFilesPanelShown, "the Files panel shown", got: "hidden")
             try run.requireOpen()
             try s.requireTyping(into: agent, in: scratchWindow)
         }
@@ -456,7 +456,7 @@ enum ScratchScenario {
         try await s.step("Press ⌘2 in the project: its session in Sessions, the window stays") {
             try s.user.press("2", .command, in: window)
         } expect: {
-            try ScenarioCheckFailure.requireEqual(project.mode, .sessions, "the mode")
+            try ScenarioCheckFailure.requireEqual(project.viewState.mode, .sessions, "the mode")
             _ = try s.ui.drawnRow(oldTitle, inListLabeled: "Sessions", in: window)
             try run.requireOpen()
             try s.requireTyping(into: agent, in: scratchWindow)
@@ -465,7 +465,7 @@ enum ScratchScenario {
         try await s.step("Press ⌘1 in the project") {
             try s.user.press("1", .command, in: window)
         } expect: {
-            try ScenarioCheckFailure.requireEqual(project.mode, .workspaces, "the mode")
+            try ScenarioCheckFailure.requireEqual(project.viewState.mode, .workspaces, "the mode")
             try s.requireTyping(into: run.projectAgent, in: window)
             try run.requireOpen()
         }

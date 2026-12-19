@@ -166,7 +166,7 @@ extension ReviewStore {
         let place =
             status.existingUpstream.map { "\(branch) tracks \($0), and git pushes it to \(goes)." }
             ?? "git pushes \(branch) to \(goes)."
-        let push = NamedCommand.push.tip("Push…", keys: project.app?.commandKeys ?? { _ in nil })
+        let push = NamedCommand.push.tip("Push…", keys: app?.commandKeys ?? { _ in nil })
         return .refused(place + " Push it with \(push), which shows where it goes.")
     }
 
@@ -179,7 +179,7 @@ extension ReviewStore {
     /// title, or `type/ws-N` without one; `nil` when the branch has a name.
     package func proposedBranchName(for workspace: WorkspaceModel) -> BranchProposal? {
         guard canPush(workspace), let branch = workspace.branch, Self.isUnnamed(branch) else { return nil }
-        let types = project?.app?.settings.branchTypes ?? BranchName.defaultTypes
+        let types = app?.settings.branchTypes ?? BranchName.defaultTypes
         let type = types.contains(Self.defaultBranchType) ? Self.defaultBranchType : types.first
         let title = project?.tab(for: workspace)?.agentPane?.sessionTitle
         let slug = title.map { BranchName.slug(from: $0) } ?? ""

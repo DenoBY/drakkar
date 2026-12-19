@@ -43,10 +43,11 @@ enum WorkspaceSettingsScenario {
             "Sources/DrakkarUI/WorkspaceSettings/",
             "Sources/DrakkarUI/Settings/SettingsAllowBox.swift",
             "Sources/DrakkarUI/Components/PopupMenu.swift",
-            "Sources/DrakkarState/Project/ProjectStore+WorkspaceSettings.swift",
-            "Sources/DrakkarState/Project/ProjectStore+WorkspaceFile.swift",
-            "Sources/DrakkarState/Project/WorkspaceSettingsDraft.swift",
-            "Sources/DrakkarState/Project/ProjectStore+SharedDatabase.swift",
+            "Sources/DrakkarState/Project/WorkspaceSettings/ProjectStore+WorkspaceSettings.swift",
+            "Sources/DrakkarState/Project/WorkspaceSettings/WorkspaceSettingsState.swift",
+            "Sources/DrakkarState/Project/WorkspaceSettings/ProjectStore+WorkspaceFile.swift",
+            "Sources/DrakkarState/Project/WorkspaceSettings/WorkspaceSettingsDraft.swift",
+            "Sources/DrakkarState/Project/WorkspaceSettings/ProjectStore+SharedDatabase.swift",
             "Sources/DrakkarState/Agents/WorkspaceSettingsToolBroker.swift",
             "Sources/DrakkarState/Agents/WorkspaceSettingsToolBroker+Facts.swift",
             "Sources/DrakkarHost/Tools/HostEngine+SettingsTools.swift",
@@ -130,7 +131,7 @@ enum WorkspaceSettingsScenario {
         }
 
         try await s.prepare("Add vendor/ with Add file or folder: the system's open panel is beyond a scenario") {
-            let shown = project.workspaceSettings()
+            let shown = project.settings.snapshot()
             let saved = project.saveWorkspaceSettings(
                 setup: shown.setup,
                 teardown: shown.teardown,
@@ -186,7 +187,7 @@ enum WorkspaceSettingsScenario {
                 "<?php // lib\n",
                 "its vendor/lib/a.php"
             )
-            try s.check(project.isWorkspaceSetUp, "shop set up", got: "not set up")
+            try s.check(project.settings.isSetUp, "shop set up", got: "not set up")
             made = workspace
         }
         let workspace = try s.found(made, "the new workspace")
@@ -222,7 +223,7 @@ enum WorkspaceSettingsScenario {
         } expect: {
             try requireSheet(head, in: window, s: s)
             try requireSheet("Changed since you approved: .drakkar/workspace/serve.sh", in: window, s: s)
-            try s.check(!project.workspaceSettings().runsWithoutAsking, "the setup not allowed", got: "allowed")
+            try s.check(!project.settings.snapshot().runsWithoutAsking, "the setup not allowed", got: "allowed")
         }
         await s.shot("scripts-changed", of: window)
 
@@ -230,7 +231,7 @@ enum WorkspaceSettingsScenario {
             try s.user.press(try s.ui.accessibleButton("Allow", in: window))
         } expect: {
             try s.check(!s.ui.showsText(head, in: window), "the yellow box gone", got: "still there")
-            try s.check(project.workspaceSettings().runsWithoutAsking, "the setup allowed", got: "not allowed")
+            try s.check(project.settings.snapshot().runsWithoutAsking, "the setup allowed", got: "not allowed")
         }
 
         try await s.step("Click Done") {
@@ -244,7 +245,7 @@ enum WorkspaceSettingsScenario {
     /// Keep editing leaves the line in the field, Discard closes the sheet without it, and the sheet opened again has
     /// no edits, so Esc closes it at once.
     private static func escapeInSetup(project: ProjectStore, window: NSWindow, s: ScenarioContext) async throws {
-        let setup = project.workspaceSettings().setup
+        let setup = project.settings.snapshot().setup
         try await openSheet(in: window, s: s)
         // SwiftUI puts the editor's text view in the window a pass after the sheet shows.
         try await s.step("Look at the Setup field") {
@@ -292,7 +293,7 @@ enum WorkspaceSettingsScenario {
         } expect: {
             try s.check(s.ui.dialog(discardTitle, in: window) == nil, "the question gone", got: "shown")
             try s.check(!s.ui.showsText("Only you see these settings.", in: window), "the sheet closed", got: "open")
-            try ScenarioCheckFailure.requireEqual(project.workspaceSettings().setup, setup, "the setup, not saved")
+            try ScenarioCheckFailure.requireEqual(project.settings.snapshot().setup, setup, "the setup, not saved")
         }
 
         try await openSheet(in: window, s: s)
@@ -419,7 +420,7 @@ enum WorkspaceSettingsScenario {
             )
             try s.check(!s.disk.exists(file), "\(WorkspaceConfig.relativePath) deleted", got: "still there")
             try requireSheet("Only you see these settings.", in: window, s: s)
-            let copy = project.workspaceSettings().copy
+            let copy = project.settings.snapshot().copy
             try s.check(copy.contains("vendor/"), "vendor/ kept in Drakkar", got: copy.joined(separator: ", "))
         }
 
@@ -457,7 +458,7 @@ enum WorkspaceSettingsScenario {
             _ = try s.ui.label("Workspaces set up · shop", in: window)
             _ = try s.ui.button("Show", in: window)
             _ = try s.ui.button("Undo", in: window)
-            let pending = try s.found(project.workspaceSettings().pending, "commands waiting for Allow")
+            let pending = try s.found(project.settings.snapshot().pending, "commands waiting for Allow")
             try ScenarioCheckFailure.requireEqual(pending.commands.setup, agentSetup, "the waiting setup")
         }
         await s.shot("notice", of: window)
@@ -475,7 +476,7 @@ enum WorkspaceSettingsScenario {
             try s.user.press(try s.ui.accessibleButton("Allow", in: window))
         } expect: {
             try s.check(!s.ui.showsText(agentChangedSetup, in: window), "the yellow box gone", got: "still there")
-            let settings = project.workspaceSettings()
+            let settings = project.settings.snapshot()
             try s.check(settings.pending == nil, "nothing waiting", got: "still waiting")
             try ScenarioCheckFailure.requireEqual(settings.setup, agentSetup, "the setup")
         }
@@ -522,7 +523,7 @@ enum WorkspaceSettingsScenario {
                 "“Saved on this Mac.” in the pane",
                 got: s.tail(screen)
             )
-            let pending = try s.found(project.workspaceSettings().pending, "commands waiting for Allow")
+            let pending = try s.found(project.settings.snapshot().pending, "commands waiting for Allow")
             try ScenarioCheckFailure.requireEqual(pending.commands.setup, nextAgentSetup, "the waiting setup")
         }
         try await openSheet(in: window, s: s)
@@ -569,7 +570,7 @@ enum WorkspaceSettingsScenario {
         } expect: {
             try s.check(!s.ui.showsText(agentChangedSetup, in: window), "the yellow box gone", got: "still there")
             try s.check(!s.ui.showsText(yourEdit, in: window), "no “\(yourEdit)”", got: "still there")
-            let settings = project.workspaceSettings()
+            let settings = project.settings.snapshot()
             try s.check(settings.pending == nil, "nothing waiting", got: "still waiting")
             let stored = try await storedPreferences(s)
             try s.check(stored.pendingCommands == nil, "no pendingCommands in project-preferences.json", got: "some")
@@ -581,7 +582,7 @@ enum WorkspaceSettingsScenario {
             try s.user.press(try s.ui.accessibleButton("Done", in: window))
         } expect: {
             try s.check(!s.ui.showsText("Only you see these settings.", in: window), "the sheet closed", got: "open")
-            try ScenarioCheckFailure.requireEqual(project.workspaceSettings().setup, edited, "the setup after Done")
+            try ScenarioCheckFailure.requireEqual(project.settings.snapshot().setup, edited, "the setup after Done")
         }
     }
 
@@ -677,7 +678,7 @@ enum WorkspaceSettingsScenario {
             "Put serve.sh in .drakkar/workspace/ and .drakkar/workspace/ in the copy list, as an agent did"
         ) {
             try s.disk.write("#!/bin/sh\necho serve\n", to: ".drakkar/workspace/serve.sh", in: repo)
-            let shown = project.workspaceSettings()
+            let shown = project.settings.snapshot()
             let saved = project.saveWorkspaceSettings(
                 setup: shown.setup,
                 teardown: shown.teardown,

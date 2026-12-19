@@ -138,9 +138,9 @@ enum FilesCompareScenario {
             try s.user.press("e", [.command, .shift], in: window)
         } expect: {
             try s.check(
-                project.mode == .workspaces && project.isFilesPanelShown,
+                project.viewState.mode == .workspaces && project.viewState.isFilesPanelShown,
                 "the Files panel",
-                got: "\(project.mode)"
+                got: "\(project.viewState.mode)"
             )
             _ = try s.ui.treeRow(file, in: window)
         }

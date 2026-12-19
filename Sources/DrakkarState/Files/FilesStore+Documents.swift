@@ -360,7 +360,7 @@ extension FilesStore {
     /// True while the files are on a server that does not answer.
     var isPlaceOffline: Bool {
         guard let project else { return false }
-        return project.isServerPlace && !project.isPlaceLive
+        return project.isServerPlace && !project.places.isLive
     }
 
     /// The place's server answers again: the files that did not open are read, and the edits that waited for it are

@@ -31,10 +31,9 @@ struct BacklogRefusalTests {
         }
 
         init() async throws {
-            folder = try BenchProject(name: "refusal")
+            folder = try BenchProject(name: "refusal", app: BenchProject.app)
             let project = folder.store
-            app = AppStore(services: project.services, thisMac: .inProcess(), commandShortcut: Keymap.keys(ofNamed:in:))
-            project.app = app
+            app = try #require(folder.app)
             let backlog = try #require(project.rootBacklog)
             await backlog.load()
             try backlog.add(title: "Task 1")

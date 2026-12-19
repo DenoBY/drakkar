@@ -40,7 +40,7 @@ struct ConflictsSyncedOnDiskTests {
         try disk.write("work.txt", "work\n", in: workspace.path)
         try await disk.commitAll("work", in: workspace.path)
         await project.refreshGit()
-        await project.agentFileCheckTask?.value
+        await project.agentCopies.agentFileCheckTask?.value
         let fixture = Fixture(disk: disk, project: project, workspace: workspace)
         let review = fixture.review
         await review.beginMerge(workspace)

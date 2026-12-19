@@ -85,7 +85,7 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         self.project = project
         self.fileList = fileList
         self.actions = actions
-        openMode = ReviewOpenModeFollow(project.app?.settings.reviewOpenMode ?? .diff)
+        openMode = ReviewOpenModeFollow(project.windowApp?.settings.reviewOpenMode ?? .diff)
         super.init(frame: .zero)
         wantsLayer = true
         layer?.backgroundColor = Theme.Color.surfaceTerminal.nsColor.cgColor
@@ -244,7 +244,7 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         let notes = store.notes
         let selection = store.selection
         // As Settings promises, a new Open files as applies to the file shown at once.
-        if let mode = openMode.take(project.app?.settings.reviewOpenMode ?? .diff) {
+        if let mode = openMode.take(project.windowApp?.settings.reviewOpenMode ?? .diff) {
             diffView.switchMode(to: mode)
         }
         showOffline(actions.machines()?.offline(place: project.project.root.path))
@@ -382,7 +382,7 @@ final class ReviewView: FlippedView, DiffViewDelegate {
     private func reloadWhenChanged(_ project: ProjectStore, _ target: WorkspaceModel) {
         var signature = [
             target.gitRevision, target.additions, target.deletions,
-            target.isMain ? project.uncommittedCount : target.uncommittedCount ?? -1, target.isMerged ? 1 : 0,
+            target.isMain ? project.gitState.uncommittedCount : target.uncommittedCount ?? -1, target.isMerged ? 1 : 0,
             // A carry or a check of the agent files changes what SYNCED FILES lists.
             target.syncsAgentFiles ? 1 : 0, target.agentFileConflicts.count,
         ]
@@ -1143,7 +1143,7 @@ final class ReviewView: FlippedView, DiffViewDelegate {
     }
 
     private var keymap: [String: String] {
-        project?.app?.settings.keymap ?? [:]
+        project?.windowApp?.settings.keymap ?? [:]
     }
 
     private var treeMenuLinks: ReviewTreeMenu.Links {

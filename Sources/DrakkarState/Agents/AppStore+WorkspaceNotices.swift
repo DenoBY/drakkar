@@ -185,7 +185,7 @@ extension AppStore {
             if case .workspace(let workspace) = notice.content { isNotice(workspace) } else { false }
         }
         guard !shown.isEmpty, let project = projectOrMember(at: entry.root),
-            ProjectWorkspaceSettings.isSetUp(project.workspaceSettingsFiles, preferences: entry)
+            ProjectWorkspaceSettings.isSetUp(project.settings.files, preferences: entry)
         else { return }
         for notice in shown { noticeCenter.dismiss(notice.id, reason: .replaced) }
     }
@@ -316,11 +316,10 @@ extension AppStore {
         }
         workspaceSettingsChanges.removeAll { $0.id == id }
         if let project = project(at: root) {
-            project.setupCommand = preferences(for: root).setupCommand
-            let revision = project.workspaceConfigRevision
-            await project.reloadWorkspaceSettings()
+            let revision = project.settings.revision
+            await project.settings.reload()
             // Settings read again only when the file changed; the preferences changed either way.
-            if project.workspaceConfigRevision == revision { project.workspaceConfigRevision += 1 }
+            if project.settings.revision == revision { project.settings.revision += 1 }
         }
     }
 

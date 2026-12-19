@@ -78,7 +78,7 @@ extension ProjectStore {
     /// True for the project's main branch: the one `origin/HEAD` names, else `main` or `master` until that is
     /// read.
     package func isMainBranch(_ name: String) -> Bool {
-        BranchFavourites.defaults(defaultBranch: defaultBranch, remote: Self.favouritesRemote)
+        BranchFavourites.defaults(defaultBranch: gitState.defaultBranch, remote: ProjectGitState.favouritesRemote)
             .contains("refs/heads/\(name)")
     }
 

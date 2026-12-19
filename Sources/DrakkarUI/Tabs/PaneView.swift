@@ -271,7 +271,7 @@ package final class PaneView: Surface {
                 guard let self, let project = self.project else { return }
                 // In a workspace of several repositories, the first project whose setup failed.
                 var failed: String?
-                if let path = path(), case .failed(let failure) = project.setupStatus(at: path) {
+                if let path = path(), case .failed(let failure) = project.setups.status(at: path) {
                     failed = failure.projects.first
                 }
                 let shown = failed.flatMap { name in project.members.first { $0.project.name == name } }
@@ -304,7 +304,7 @@ package final class PaneView: Surface {
             kind,
             missing: missing,
             choose: { [weak self] in
-                guard let self, let window, let app = project?.app else { return }
+                guard let self, let window, let app = project?.windowApp else { return }
                 AgentProgramPanel.ask(for: kind, over: window, app: app)
             },
             openSettings: { [weak self] in self?.hooks.perform(.openSettings(page: "agents")) }

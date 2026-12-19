@@ -27,7 +27,7 @@ enum RebaseInProgressScenario {
             "Sources/DrakkarState/Git/OperationText.swift",
             "Sources/DrakkarState/App/NamedCommand.swift",
             "Sources/DrakkarState/Review/FileChecks.swift",
-            "Sources/DrakkarState/Project/ProjectStore+GitOperation.swift",
+            "Sources/DrakkarState/Project/Git/ProjectStore+GitOperation.swift",
             "Sources/DrakkarState/TreeNavigation.swift",
         ),
         summary: "A rebase stopped at commit 2 of 3: main · rebasing 2/3, the bar in Commit, Abort puts main back"
@@ -54,7 +54,7 @@ enum RebaseInProgressScenario {
         } expect: {
             let project = try s.ui.project(at: repo)
             try s.check(project.repository.isGit, "shop read as git", got: "\(project.repository)")
-            try s.check(project.inProgress != nil, "the stopped rebase read", got: "not yet")
+            try s.check(project.gitState.inProgress != nil, "the stopped rebase read", got: "not yet")
             opened = try s.ui.projectWindow(of: repo)
         }
         let window = try s.found(opened, "the project window")

@@ -278,12 +278,12 @@ struct FilesStoreTests {
     @Test("Opening a file loads it in a tab of the strip, in Workspaces; ⌘S writes the edit and the tab is saved")
     func openAndSave() async {
         let (store, project) = await makeStore()
-        project.show(.sessions)
+        project.viewState.show(.sessions)
         files.put(url(project, "a.py"), "one\n")
         let document = store.open("a.py", in: project.main.path)
-        #expect(project.mode == .workspaces)
+        #expect(project.viewState.mode == .workspaces)
         #expect(project.activeTabID == document.id && project.activeTab?.isFile == true)
-        #expect(!project.isFilesPanelShown)
+        #expect(!project.viewState.isFilesPanelShown)
         #expect(await eventually { document.content == .text })
         #expect(document.replacement?.text == "one\n")
         store.edited(document, text: "two\n")
@@ -554,7 +554,7 @@ struct FilesStoreTests {
     @Test("Showing a tab opens the folders above its file while the Files panel is shown")
     func activeExpandsParents() async {
         let (store, project) = await makeStore()
-        project.isFilesPanelShown = true
+        project.viewState.isFilesPanelShown = true
         await onDisk(["src/app/a.py", "src/c.py", "z.py"], store, project)
         #expect(store.rows.map(\.id) == ["src/", "z.py"])
         store.open("src/app/a.py", in: project.main.path)
@@ -566,7 +566,7 @@ struct FilesStoreTests {
     @Test("Showing the active file's copy again opens the folders above it")
     func copyExpandsActiveParents() async {
         let (store, project) = await makeStore()
-        project.isFilesPanelShown = true
+        project.viewState.isFilesPanelShown = true
         let other = project.main.path.appending(path: "other-copy")
         await onDisk(["src/app/a.py", "z.py"], store, project)
         store.open("src/app/a.py", in: project.main.path)
@@ -579,7 +579,7 @@ struct FilesStoreTests {
     @Test("Opening the shown tab again with Open file opens the folders closed since and asks the tree to scroll")
     func reopenShownTabExpandsParents() async {
         let (store, project) = await makeStore()
-        project.isFilesPanelShown = true
+        project.viewState.isFilesPanelShown = true
         await onDisk(["docs/faq/overview.md", "docs/intro.md", "z.py"], store, project)
         store.open("docs/faq/overview.md", in: project.main.path)
         #expect(await eventually { store.rows.count == 5 })
@@ -595,7 +595,7 @@ struct FilesStoreTests {
     @Test("Opening a file of a copy not listed yet asks the tree to scroll to it in that copy")
     func openUnlistedCopyRequestsReveal() async {
         let (store, project) = await makeStore()
-        project.isFilesPanelShown = true
+        project.viewState.isFilesPanelShown = true
         let other = project.main.path.appending(path: "other-copy", directoryHint: .isDirectory)
         store.open("README.md", in: project.main.path)
         let first = store.treeReveal
@@ -629,7 +629,7 @@ struct FilesStoreTests {
         let (store, project) = await makeStore()
         await onDisk(["src/app/a.py", "z.py"], store, project)
         store.open("src/app/a.py", in: project.main.path)
-        #expect(!project.isFilesPanelShown)
+        #expect(!project.viewState.isFilesPanelShown)
         #expect(store.treeReveal == nil)
         #expect(store.rows.map(\.id) == ["src/", "z.py"])
     }

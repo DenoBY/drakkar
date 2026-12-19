@@ -36,7 +36,7 @@ enum BacklogHarness {
         guard let backlog = project.rootBacklog else { return }
         if state == "backlog-loading" {
             // As at launch: the mode shows while the backlog is read.
-            project.show(.backlog)
+            project.viewState.show(.backlog)
             return
         }
         await backlog.load()
@@ -55,7 +55,7 @@ enum BacklogHarness {
             )
             return
         }
-        project.show(.backlog)
+        project.viewState.show(.backlog)
         let look = looks[state] ?? Look(selected: nil)
         screen.status = look.status
         screen.label = look.label
@@ -64,7 +64,7 @@ enum BacklogHarness {
         screen.opened = look.opened ? look.selected : nil
         screen.editing = look.edits ? look.selected : nil
         if look.unfolds { screen.folded = [] }
-        if let width = look.cardWidth { project.resizeBacklogCard(to: width) }
+        if let width = look.cardWidth { project.viewState.resizeBacklogCard(to: width) }
         if look.menu, let number = look.selected {
             try? await Task.sleep(for: .seconds(1))
             showRowMenu(of: number, in: window)

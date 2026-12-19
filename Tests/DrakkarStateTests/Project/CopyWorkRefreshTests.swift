@@ -147,9 +147,9 @@ struct CopyWorkRefreshTests {
         let copy = fixture.copy
         try fixture.disk.write("work.txt", "one\n", in: fixture.copyPath)
         try await fixture.disk.commitAll("copy work", in: fixture.copyPath)
-        let older = await fixture.project.readCopyRefs()
+        let older = await fixture.project.agentCopies.readRefs()
         try await fixture.disk.git("merge", "--ff-only", "--quiet", "worktree-agent-a1", in: fixture.repo)
-        let newer = await fixture.project.readCopyRefs()
+        let newer = await fixture.project.agentCopies.readRefs()
 
         await fixture.project.refreshCounts(of: copy, refs: newer)
         #expect(copy.commitsAhead == 0)
@@ -212,7 +212,7 @@ struct CopyWorkRefreshTests {
             #expect(copy.additions == 2, "brings: \(brings)")
             #expect(copy.commitsAhead == 1, "brings: \(brings)")
             if brings {
-                #expect(project.behind == 1)
+                #expect(project.gitState.behind == 1)
             } else {
                 // The copy alone: neither the main checkout nor the worktree list, and no commit counts.
                 #expect(runner.counts["git status", default: 0] == 1)

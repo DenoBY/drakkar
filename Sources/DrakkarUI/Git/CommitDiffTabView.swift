@@ -39,7 +39,7 @@ final class CommitDiffTabView: FlippedView, DiffViewDelegate, CustomTabView {
         self.project = project
         self.tab = tab
         self.openInReview = openInReview
-        openMode = ReviewOpenModeFollow(project.app?.settings.reviewOpenMode ?? .diff)
+        openMode = ReviewOpenModeFollow(project.windowApp?.settings.reviewOpenMode ?? .diff)
         super.init(frame: .zero)
         wantsLayer = true
         layer?.backgroundColor = Theme.Color.surfaceTerminal.nsColor.cgColor
@@ -48,8 +48,8 @@ final class CommitDiffTabView: FlippedView, DiffViewDelegate, CustomTabView {
         diffView.mode = openMode.openingMode
         diffView.isHidden = true
         pictures.mode = diffView.mode
-        pictures.keymap = { [weak project] in project?.app?.settings.keymap ?? [:] }
-        diffView.keymap = { [weak project] in project?.app?.settings.keymap ?? [:] }
+        pictures.keymap = { [weak project] in project?.windowApp?.settings.keymap ?? [:] }
+        diffView.keymap = { [weak project] in project?.windowApp?.settings.keymap ?? [:] }
         pictures.isHidden = true
         header.isHidden = true
         header.modes.onChange = { [weak self] index in
@@ -84,7 +84,7 @@ final class CommitDiffTabView: FlippedView, DiffViewDelegate, CustomTabView {
     private func render() {
         let phase = model.phase
         // As Settings promises, a new Open files as applies to the file shown at once.
-        if let mode = openMode.take(project?.app?.settings.reviewOpenMode ?? .diff) {
+        if let mode = openMode.take(project?.windowApp?.settings.reviewOpenMode ?? .diff) {
             diffView.mode = mode
             pictures.mode = mode
             header.modes.selectedIndex = CommitDiffHeader.modes.firstIndex(of: mode) ?? 1

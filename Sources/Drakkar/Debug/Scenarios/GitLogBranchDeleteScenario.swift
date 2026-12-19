@@ -71,7 +71,7 @@ enum GitLogBranchDeleteScenario {
         try await s.step("Press ⌘9 (Git Log)") {
             try s.user.press("9", .command, in: window)
         } expect: {
-            try s.check(project.isGitLogOpen, "the Git log open", got: "closed")
+            try s.check(project.viewState.isGitLogOpen, "the Git log open", got: "closed")
             let rows = try commits(in: window, s: s)
             try s.check(
                 Set(rows.map(\.name)) == [couponsCommit, pushed, "Start shop"],

@@ -76,7 +76,7 @@ extension ReviewStore {
             openCommits[key] = nil
             pick(main)
         }
-        project.show(.review)
+        project.viewState.show(.review)
     }
 
     /// The branch a copy is measured against by default: its parent's branch for a child workspace, else
@@ -89,7 +89,7 @@ extension ReviewStore {
     /// the main checkout, in the order of ``ReviewBaseLookup/base(remote:)``.
     func findBase(of workspace: WorkspaceModel, branch: String?) async -> ReviewBase? {
         guard let project else { return nil }
-        let refs = await project.branchRefs()
+        let refs = await project.gitState.branchRefs()
         let defaultBranch = await readDefaultBranch(in: project.project.root, branch: branch)
         let lookup = ReviewBaseLookup(
             branch: branch,
@@ -137,7 +137,7 @@ extension ReviewStore {
     package func baseChoices() async -> [BaseBranch] {
         if let shown = shownSlice { return await baseChoices(inProject: shown.project.prefix) }
         guard let project, let target else { return [] }
-        let refs = await project.branchRefs()
+        let refs = await project.gitState.branchRefs()
         // Re-check after await: the review may have moved to another copy.
         guard self.target === target else { return [] }
         return Self.baseChoices(refs, branch: target.branch, found: foundBase?.name, busy: project.busyBranches)

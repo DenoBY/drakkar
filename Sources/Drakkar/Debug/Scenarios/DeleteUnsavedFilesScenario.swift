@@ -82,7 +82,7 @@ enum DeleteUnsavedFilesScenario {
         try await s.step("Press ⇧⌘E (Files)") {
             try s.user.press("e", [.command, .shift], in: window)
         } expect: {
-            try s.check(project.isFilesPanelShown, "the Files panel", got: "\(project.mode)")
+            try s.check(project.viewState.isFilesPanelShown, "the Files panel", got: "\(project.viewState.mode)")
             _ = try s.ui.treeRow(file, in: window)
         }
         try await s.step("Click \(file) in the tree") {

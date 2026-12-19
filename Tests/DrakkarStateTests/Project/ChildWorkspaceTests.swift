@@ -255,7 +255,7 @@ struct ChildWorkspaceTests {
         await project.refreshGit()
         await project.forgetMissing(parent)
         await project.refreshGit()
-        let layout = try #require(project.worktreeLayout)
+        let layout = try #require(project.watch.worktreeLayout)
         _ = try await project.services.worktrees.create(
             WorkspaceOptions(name: path.lastPathComponent, base: "main", branch: "feature/other-task"),
             in: project.project.root,
@@ -278,7 +278,7 @@ struct ChildWorkspaceTests {
     func setupApproval() async throws {
         let harness = Harness(root: try folderWithSetup())
         let project = await harness.open()
-        let commands = try #require(project.workspaceSettings().repositoryCommands)
+        let commands = try #require(project.settings.snapshot().repositoryCommands)
         harness.worktrees.createSetup.withLock { $0 = .needsApproval(command: "make up", commands: commands) }
         let shell = project.addTab(in: project.main.path, kind: .shell, start: nil)
         let results = await project.newChildWorkspaces(
@@ -290,11 +290,11 @@ struct ChildWorkspaceTests {
         )
         let children = try created(results)
         #expect(children.allSatisfy { $0.stage == .waitingForSetupApproval })
-        #expect(project.setupApprovals.count == 1)
+        #expect(project.setups.approvals.count == 1)
         #expect(project.workspaces.allSatisfy { project.tab(for: $0) == nil })
         #expect(project.topLevelWorkspaces.count == 2)
 
-        await project.approveSetup(hash: try #require(project.setupApproval).hash)
+        await project.approveSetup(hash: try #require(project.setups.approval).hash)
         #expect(project.activeTabID == shell.id)
         for (child, task) in zip(children, ["One", "Two"]) {
             let tab = try #require(project.tab(for: child.workspace))

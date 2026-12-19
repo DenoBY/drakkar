@@ -156,7 +156,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         }
 
         let places = listedPlaces(of: project)
-        if let (id, row) = tabRenameRow, !places.contains(where: { $0.renaming == .tabRow(id) }) {
+        if let (id, row) = tabRenameRow, !places.contains(where: { $0.viewState.renaming == .tabRow(id) }) {
             row.removeFromSuperview()
             tabRenameRow = nil
         }
@@ -169,7 +169,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
                     + (placeMachine(of: project).map { " on \($0.name)" } ?? "")
                 : "Choose the projects of a new workspace",
             command: "newWorkspace",
-            in: project.app?.settings.keymap ?? [:]
+            in: project.windowApp?.settings.keymap ?? [:]
         )
         appendBanners(project, into: &order)
         order.append(
@@ -201,7 +201,8 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         prunePlaceRows(keeping: order)
         copyGroups[project].keepTabs(Set(project.tabs.map(\.id)))
         for view in order.map(\.view) where view.superview !== self { addSubview(view) }
-        let reviewTip = Keymap.tip("Review changes", command: "reviewMode", in: project.app?.settings.keymap ?? [:])
+        let keymap = project.windowApp?.settings.keymap ?? [:]
+        let reviewTip = Keymap.tip("Review changes", command: "reviewMode", in: keymap)
         for case let row as WorkspaceRowView in subviews { row.reviewTip = reviewTip }
         self.order = order
         needsLayout = true
@@ -316,7 +317,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         let listed = order[firstRow...].count { $0.view is WorkspaceRowView || $0.view is WorkspaceRenameRow }
         workspacesCount.stringValue = listed == 0 ? "" : "\(listed)"
         // A workspace whose ws-N is still being picked has no row yet.
-        noWorkspaces.isHidden = listed > 0 || project.creatingWorkspaces.contains { $0.name.isEmpty }
+        noWorkspaces.isHidden = listed > 0 || project.creations.pending.contains { $0.name.isEmpty }
         if !noWorkspaces.isHidden {
             order.insert(Slot(noWorkspaces, WorkspacesSidebarMetrics.labelHeight, 0), at: firstRow)
         }
@@ -336,9 +337,9 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         for pending in project.namedPending(under: nil) {
             order.append(pendingRow(pending, depth: 0))
         }
-        if errorCard?.0 != project.workspaceError {
+        if errorCard?.0 != project.creations.error {
             errorCard?.1.removeFromSuperview()
-            errorCard = project.workspaceError.map { ($0, makeErrorCard($0, project: project)) }
+            errorCard = project.creations.error.map { ($0, makeErrorCard($0, project: project)) }
         }
         if let card = errorCard?.1 {
             order.append(Slot(card, card.height(forWidth: bounds.width), WorkspacesSidebarMetrics.cardGap))
@@ -348,7 +349,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
     /// The workspaces being made that have a row: the name is not known until the next free ws-N
     /// comes back.
     private static func namedPending(of project: ProjectStore) -> [PendingWorkspace] {
-        project.creatingWorkspaces.filter { !$0.name.isEmpty }
+        project.creations.pending.filter { !$0.name.isEmpty }
     }
 
     /// The "creating…" row of a workspace being made: one an agent asked for has a grey ring.
@@ -380,7 +381,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
 
     /// The workspace being renamed, `nil` when none is.
     private static func renamingPath(of project: ProjectStore) -> URL? {
-        if case .workspace(let path) = project.renaming { return path }
+        if case .workspace(let path) = project.viewState.renaming { return path }
         return nil
     }
 
@@ -499,7 +500,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             content.status = .waiting
             content.noteColor = Theme.Color.statusWaiting
         }
-        switch project.setupStatus(at: workspace.path) {
+        switch project.setups.status(at: workspace.path) {
         // Running again it reads "setting up · …".
         case .failed(let failure) where !failure.isRunning:
             let projects = failure.projects.joined(separator: ", ")
@@ -522,7 +523,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
     /// The row of a tab of `store` under its copy's row, by the tab's title; its rename field while it is renamed
     /// from the row's menu.
     private func tabRow(_ tab: TabModel, of store: ProjectStore, isCurrent: Bool) -> Slot {
-        if store.renaming == .tabRow(tab.id) {
+        if store.viewState.renaming == .tabRow(tab.id) {
             tabRows.removeValue(forKey: tab.id)?.removeFromSuperview()
             let row = tabRenameRow.flatMap { $0.0 == tab.id ? $0.1 : nil } ?? makeTabRenameRow(tab, of: store)
             return Slot(row, row.height(forWidth: bounds.width), 0)
@@ -550,7 +551,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             guard let store, let tab else { return }
             store.rename(tab, to: title)
         }
-        row.field.onCancel = { [weak store] in store?.cancelRename() }
+        row.field.onCancel = { [weak store] in store?.viewState.cancelRename() }
         tabRenameRow = (tab.id, row)
         addSubview(row)
         DispatchQueue.main.async { [weak row] in row?.field.beginEditing() }
@@ -594,7 +595,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
 
     private func makeCreatingRow(_ id: UUID) -> WorkspaceRowView {
         let row = WorkspaceRowView()
-        row.onStopSetup = { [weak self] in self?.project?.stopSetup(ofCreating: id) }
+        row.onStopSetup = { [weak self] in self?.project?.creations.stopSetup(of: id) }
         creatingRows[id] = row
         addSubview(row)
         return row
@@ -645,7 +646,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             guard let workspace = Self.workspace(at: path, in: project) else { return }
             project?.rename(workspace, to: name)
         }
-        row.field.onCancel = { [weak project] in project?.cancelRename() }
+        row.field.onCancel = { [weak project] in project?.viewState.cancelRename() }
         renameRow = (workspace.path, row)
         addSubview(row)
         DispatchQueue.main.async { [weak row] in row?.field.beginEditing() }
@@ -669,7 +670,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             case .deleteLeftBehind:
                 self.deleteLeftBehind(of: error, from: project)
             case .dismiss:
-                project.dismissWorkspaceError()
+                project.creations.dismissError()
             }
         }
         addSubview(card)
@@ -687,7 +688,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         Task { [weak self, weak project] in
             await project?.refreshGitWithMembers()
             // Re-check after await: the card may have been dismissed or the project closed meanwhile.
-            guard let self, let project, project.workspaceError?.leftBehind == worktrees else { return }
+            guard let self, let project, project.creations.error?.leftBehind == worktrees else { return }
             _ = self.openDelete(of: worktrees, from: project)
         }
     }
@@ -695,8 +696,8 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
     /// Opens Delete of the first of `worktrees` some project lists; false when none lists any.
     private func openDelete(of worktrees: [URL], from project: ProjectStore) -> Bool {
         guard let (owner, model) = project.listedWorkspace(at: worktrees) else { return false }
-        project.dismissWorkspaceError()
-        if (owner.owner ?? owner) !== project { project.app?.select(owner) }
+        project.creations.dismissError()
+        if (owner.owner ?? owner) !== project { project.windowApp?.select(owner, keepsInbox: false) }
         hooks.perform(.deleteWorkspace(owner, model))
         return true
     }
@@ -766,7 +767,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         create: ((AgentKind) -> Void)?
     ) {
         guard let window, let project else { return }
-        let keymap = project.app?.settings.keymap ?? [:]
+        let keymap = project.windowApp?.settings.keymap ?? [:]
         let newKey = Keymap.keys(ofCommand: "newWorkspace", in: keymap)
         let kinds: [MenuEntry] = (AgentKind.agents + [.shell]).map { kind in
             var item = MenuItem(kind.name.capitalized, glyph: kind.mark, key: kind == .defaultAgent ? newKey : nil) {
@@ -798,7 +799,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
     /// checkout of its own, so the Review mode shows its projects.
     private func reviewMain(of project: ProjectStore) {
         guard project.repository.isGit else {
-            project.show(.review)
+            project.viewState.show(.review)
             return
         }
         hooks.perform(.reviewChanges(project, project.main))
@@ -850,7 +851,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
                     MenuItem(
                         "Commit…",
                         icon: .commit,
-                        key: Keymap.keys(ofCommand: "commit", in: project.app?.settings.keymap ?? [:]),
+                        key: Keymap.keys(ofCommand: "commit", in: project.windowApp?.settings.keymap ?? [:]),
                         action: inPlace(of: project) { [weak project] in
                             guard let project else { return }
                             hooks.perform(
@@ -905,7 +906,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
     /// Run full setup, disabled with the reason on the right while it cannot run; none without a full
     /// setup or while it runs.
     private func fullSetupItems(for path: URL, in project: ProjectStore) -> [MenuEntry] {
-        guard project.workspaceSettings().fullSetup != nil, !project.runsFullSetup(at: path) else { return [] }
+        guard project.settings.snapshot().fullSetup != nil, !project.setups.runsFullSetup(at: path) else { return [] }
         var item = MenuItem(
             "Run full setup",
             icon: .update,
@@ -914,7 +915,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
                 Task { await project.runFullSetup(in: path) }
             }
         )
-        if let block = project.fullSetupBlock(at: path) {
+        if let block = project.setups.fullSetupBlock(at: path) {
             item.isEnabled = false
             item.note = block.reason
         }
@@ -931,7 +932,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         let path = workspace.path
         let stopTitle =
             project.runningSetup(at: path) != nil
-            ? "Stop setup" : project.runsFullSetup(at: path) ? "Stop full setup" : nil
+            ? "Stop setup" : project.setups.runsFullSetup(at: path) ? "Stop full setup" : nil
         let stopSetup: [MenuEntry] =
             stopTitle.map { title in
                 [
@@ -1007,7 +1008,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
                         hint: "Renames it in the list and its tab; the branch and folder stay",
                         action: inPlace(of: project) { [weak project, weak workspace] in
                             guard let workspace else { return }
-                            project?.beginRename(.workspace(workspace.path))
+                            project?.viewState.beginRename(.workspace(workspace.path))
                         }
                     )
                 )
@@ -1029,7 +1030,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
                 ),
             ]
         // Room for a reason on the right of "Push branch" or "Run full setup".
-        let fullSetupBlocked = !fullSetup.isEmpty && project.fullSetupBlock(at: path) != nil
+        let fullSetupBlocked = !fullSetup.isEmpty && project.setups.fullSetupBlock(at: path) != nil
         let blocked = workspace.mergeBlock != nil || workspace.pushBlock != nil || fullSetupBlocked
         let menu = PopupMenu(
             offlineEntries(entries, for: .workspace(workspace.path.path)),

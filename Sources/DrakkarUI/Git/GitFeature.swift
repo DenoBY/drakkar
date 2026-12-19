@@ -175,7 +175,7 @@ package final class GitFeature {
     ///   - parent: The parent of a merge commit to show it against; `nil` for its first parent.
     package func openFile(_ project: ProjectStore, commit: Commit, path: String, parent: String? = nil) {
         let window = host(of: project)
-        if window.mode == .review {
+        if window.viewState.mode == .review {
             openInReview(project, commit: commit, path: path, parent: parent)
             return
         }
@@ -191,7 +191,7 @@ package final class GitFeature {
     /// commit is selected, read back to and shown through any filter.
     func showLog(_ project: ProjectStore, focus: GitLogFocus? = nil) {
         let window = host(of: project)
-        if !window.isGitLogOpen { window.toggleGitLog() }
+        if !window.viewState.isGitLogOpen { window.viewState.toggleGitLog() }
         focusCommits(of: project)
         let log = state(of: project).log
         if case .commit(let hash, let name) = focus {
@@ -809,8 +809,8 @@ package final class GitFeature {
 
     /// Add to favourites or Remove from favourites, the star from the keyboard and the right click.
     static func favouriteItem(_ project: ProjectStore, ref: BranchRef) -> MenuItem {
-        let title = project.isFavourite(ref) ? "Remove from favourites" : "Add to favourites"
-        return MenuItem(title, icon: .star) { [weak project] in project?.toggleFavourite(ref) }
+        let title = project.gitState.isFavourite(ref) ? "Remove from favourites" : "Add to favourites"
+        return MenuItem(title, icon: .star) { [weak project] in project?.gitState.toggleFavourite(ref) }
     }
 }
 

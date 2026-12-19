@@ -49,19 +49,16 @@ struct MachineOwnFilesTests {
     }
 
     private func fixture() throws -> Fixture {
-        let benches = try (0..<2).map { _ in try BenchProject(name: "sundial") }
         let thisMac = LocalHost.inProcess(trash: { _ in })
         Task { _ = try? await thisMac.client.connect(over: await thisMac.connect()) }
-        let app = AppStore(
-            services: benches[0].store.services,
-            thisMac: thisMac,
-            commandShortcut: Keymap.keys(ofNamed:in:)
-        )
-        for bench in benches { bench.store.app = app }
+        let benches = try BenchProject.sharingApp(["sundial", "sundial"]) { services in
+            AppStore(services: services, thisMac: thisMac, commandShortcut: Keymap.keys(ofNamed:in:))
+        }
+        let app = try #require(benches[0].app)
         let fixture = Fixture(benches: benches, app: app)
         for store in [fixture.mac, fixture.box] {
             try fixture.write("{}\n", to: ".claude/settings.local.json", on: store)
-            let shown = store.workspaceSettings()
+            let shown = store.settings.snapshot()
             store.saveWorkspaceSettings(
                 setup: nil,
                 teardown: nil,

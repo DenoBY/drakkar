@@ -59,8 +59,8 @@ struct DeletingInHost {
 
         /// Takes back the marks of its folders being removed.
         func unmark(in project: ProjectStore?) {
-            project?.removingWorktrees.subtract(marked)
-            for other in elsewhere { other.store.removingWorktrees.subtract(other.marked) }
+            project?.removals.removingWorktrees.subtract(marked)
+            for other in elsewhere { other.store.removals.removingWorktrees.subtract(other.marked) }
         }
     }
 }
@@ -148,8 +148,8 @@ extension AppStore {
             // Being removed now: a Merge, Delete or setup of it waits for the outcome (``take(_:)``).
             let asked = retiring.delete == nil ? project.review?.deferredInHost[retiring.caller] : nil
             if asked != nil {
-                project.finishingByUser.insert(PathKey.normalized(retiring.workspace))
-                project.removingWorktrees.formUnion(keys)
+                project.removals.finishingByUser.insert(PathKey.normalized(retiring.workspace))
+                project.removals.removingWorktrees.formUnion(keys)
                 project.review?.deferredInHost[retiring.caller]?.retired = (retiring.batch, retiring.folders)
             } else {
                 // Another client's: what retires for it comes back should it keep the workspace.
@@ -199,8 +199,8 @@ extension AppStore {
             if own?.dialog != nil { review.closeDialog() }
             // Being removed now: a setup there waits for the outcome. Only the paths this Delete adds: another removal
             // may hold some of them too.
-            let marked = keys.subtracting(project.removingWorktrees)
-            project.removingWorktrees.formUnion(marked)
+            let marked = keys.subtracting(project.removals.removingWorktrees)
+            project.removals.removingWorktrees.formUnion(marked)
             review.deletingInHost[id]?.retired = DeletingInHost.Retired(
                 batch: retiring.batch,
                 folders: retiring.folders,
@@ -251,12 +251,12 @@ extension AppStore {
         if kept == nil {
             // Being removed now: a setup there waits for the outcome, in every project's store. Only the paths this
             // Delete adds.
-            let marked = keys.subtracting(project.removingWorktrees)
-            project.removingWorktrees.formUnion(marked)
+            let marked = keys.subtracting(project.removals.removingWorktrees)
+            project.removals.removingWorktrees.formUnion(marked)
             var retired = DeletingInHost.Retired(batch: retiring.batch, folders: retiring.folders, marked: marked)
             for store in stores.all where store !== project {
-                let added = keys.subtracting(store.removingWorktrees)
-                store.removingWorktrees.formUnion(added)
+                let added = keys.subtracting(store.removals.removingWorktrees)
+                store.removals.removingWorktrees.formUnion(added)
                 retired.elsewhere.append((store, added))
             }
             review.deletingInHost[id]?.retired = retired
@@ -432,8 +432,8 @@ extension AppStore {
             return nil
         }
         if let retired = asked.retired {
-            project.finishingByUser.remove(PathKey.normalized(ended.workspace))
-            project.removingWorktrees.subtract(retired.folders.map(PathKey.normalized))
+            project.removals.finishingByUser.remove(PathKey.normalized(ended.workspace))
+            project.removals.removingWorktrees.subtract(retired.folders.map(PathKey.normalized))
         }
         return asked
     }

@@ -234,27 +234,27 @@ struct WorktreeEndToEndTests {
         var project = await disk.open(repo)
 
         _ = try await disk.newWorkspace(in: project)
-        let first = try #require(project.setupApproval)
+        let first = try #require(project.setups.approval)
         #expect(!disk.exists(marker))
         await project.approveSetup(hash: first.hash)
         #expect(try String(contentsOf: marker, encoding: .utf8) == "one\n")
 
         _ = try await disk.newWorkspace(in: project)
-        #expect(project.setupApproval == nil)
+        #expect(project.setups.approval == nil)
         #expect(try String(contentsOf: marker, encoding: .utf8) == "one\none\n")
 
         try disk.write(".drakkar/workspace/workspace.json", config("two"), in: repo)
-        await project.reloadWorkspaceSettings()
+        await project.settings.reload()
         _ = try await disk.newWorkspace(in: project)
-        let changed = try #require(project.setupApproval)
+        let changed = try #require(project.setups.approval)
         #expect(changed.hash != first.hash)
         project.skipSetup(hash: changed.hash)
-        #expect(project.workspaceSettings().isSkipped)
+        #expect(project.settings.snapshot().isSkipped)
 
         await disk.relaunch()
         project = await disk.open(repo)
-        #expect(project.workspaceSettings().isSkipped)
-        #expect(!project.workspaceSettings().isApproved)
+        #expect(project.settings.snapshot().isSkipped)
+        #expect(!project.settings.snapshot().isApproved)
         #expect(try String(contentsOf: marker, encoding: .utf8) == "one\none\n")
     }
 
@@ -268,7 +268,7 @@ struct WorktreeEndToEndTests {
         try disk.write(".drakkar/workspace/workspace.json", #"{"setup": "", "teardown": "  ", "copy": []}"#, in: repo)
         let project = await disk.open(repo)
         let workspace = try await disk.newWorkspace(in: project)
-        #expect(project.setupApproval == nil)
+        #expect(project.setups.approval == nil)
         #expect(!disk.exists(workspace.path.appending(path: ".env")))
         let review = disk.center.store(for: project)
         await review.beginDelete(workspace)
@@ -340,7 +340,7 @@ struct WorktreeEndToEndTests {
         let legacy = try #require(project.workspaces.first)
         #expect(legacy.kind == .inRepositoryWorkspace)
         #expect(legacy.folderName == "ws-1")
-        #expect(project.uncommittedCount == 0)
+        #expect(project.gitState.uncommittedCount == 0)
 
         let next = try await disk.newWorkspace(in: project)
         #expect(next.folderName == "ws-4")
@@ -392,7 +392,7 @@ struct WorktreeEndToEndTests {
         try disk.write("work.txt", "work\n", in: copy)
         try disk.write("mine.txt", "mine\n", in: repo)
         let project = await disk.open(repo)
-        #expect(project.uncommittedCount == 1)
+        #expect(project.gitState.uncommittedCount == 1)
 
         let review = disk.center.store(for: project)
         review.review(project.main)

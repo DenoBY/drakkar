@@ -11,7 +11,7 @@ import Testing
 extension SubagentCopiesTests {
     /// Refreshes as the folder watch does when git writes the ref of `branch`.
     private func refreshAfterMove(of branch: String, _ fixture: Fixture) async throws {
-        let commonDir = try #require(fixture.project.commonDir)
+        let commonDir = try #require(fixture.project.watch.commonDir)
         let ref = commonDir.appending(path: "refs/heads/\(branch)")
         await fixture.project.refreshGit(.paths([ref.path(percentEncoded: false)]))
     }

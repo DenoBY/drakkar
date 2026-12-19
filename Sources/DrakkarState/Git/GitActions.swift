@@ -284,7 +284,7 @@ package final class GitActions {
         work: @escaping () async -> BranchIntegration.Outcome,
         then: @escaping (BranchIntegration.Outcome) async -> Void
     ) -> Task<Void, Never>? {
-        guard !isBusy, project.inProgress == nil else { return nil }
+        guard !isBusy, project.gitState.inProgress == nil else { return nil }
         isIntegrating = true
         let activity = Self.begin(title, of: project, detail: detail)
         return Task {
@@ -330,7 +330,7 @@ package struct PushQueue {
 
     /// Queues those of `projects` ahead of their upstream, in their order.
     package init(_ projects: [ProjectStore]) {
-        waiting = projects.filter { $0.ahead > 0 }[...]
+        waiting = projects.filter { $0.gitState.ahead > 0 }[...]
     }
 
     /// True when no project has commits to push.

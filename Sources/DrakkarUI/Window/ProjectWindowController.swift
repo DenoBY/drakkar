@@ -180,6 +180,7 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
             }
             let view = ProjectView(
                 project: project,
+                app: store,
                 pool: pool,
                 hooks: hooks,
                 copyGroups: copyGroups,
@@ -247,7 +248,7 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
     }
 
     private func updateSetupApproval(_ project: ProjectStore?) {
-        let wanted = project?.setupApproval
+        let wanted = project?.setups.approval
         // One question at a time: a workspace's of this project first, then one of its folder's workspaces.
         updateGroupSetupApproval(wanted == nil ? project : nil)
         // The same question by its commands: a workspace joining it updates the sheet instead of
@@ -265,7 +266,7 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
     }
 
     private func updateGroupSetupApproval(_ project: ProjectStore?) {
-        let wanted = project?.groupSetupApproval
+        let wanted = project?.setups.groupApproval
         if presentedGroupSetup?.approval == wanted { return }
         presentedGroupSetup?.dialog.close()
         presentedGroupSetup = nil
@@ -355,7 +356,7 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         // `project` is held for the work, while the dialog's actions hold it weakly.
         Task { [weak self, project] in
             let name = await project.suggestedWorkspaceName()
-            let refs = await project.branchRefs()
+            let refs = await project.gitState.branchRefs()
             // Re-check after await: the project may have closed or another one been selected meanwhile.
             guard let self, let window = self.window, self.project === project else { return }
             let dialog = NewWorkspaceDialog(
@@ -481,8 +482,8 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
 
     /// Opens the "+" menu of the tab strip (⌘T).
     @objc package func newTab(_ sender: Any?) {
-        guard project?.mode == .workspaces else {
-            project?.show(.workspaces)
+        guard project?.viewState.mode == .workspaces else {
+            project?.viewState.show(.workspaces)
             return
         }
         projectView?.workspacesArea.tabStrip.showNewTabMenu()
@@ -533,7 +534,7 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
 
     /// Closes the focused pane, or its tab when it is the last, or the file tab in front (⌘W).
     @objc package func closePane(_ sender: Any?) {
-        guard let project, project.mode == .workspaces else { return }
+        guard let project, project.viewState.mode == .workspaces else { return }
         pool.closeFocusedPane(in: project)
     }
 
@@ -544,22 +545,22 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
 
     /// Shows or hides the side panel (⌘B); Sessions and Backlog have none.
     @objc package func toggleProjectSidebar(_ sender: Any?) {
-        project?.toggleSidebar()
+        project?.viewState.toggleSidebar()
     }
 
     /// Switches to the Workspaces mode (⌘1); in it, shows or hides its panel.
     @objc package func showWorkspaces(_ sender: Any?) {
-        project?.pick(.workspaces)
+        project?.viewState.pick(.workspaces)
     }
 
     /// Switches to the Sessions mode (⌘2); in it, shows or hides its panel.
     @objc package func showSessions(_ sender: Any?) {
-        project?.pick(.sessions)
+        project?.viewState.pick(.sessions)
     }
 
     /// Shows or hides the Files panel (⇧⌘E); from another mode, goes to Workspaces with it shown.
     @objc package func showFiles(_ sender: Any?) {
-        project?.toggleFilesPanel()
+        project?.viewState.toggleFilesPanel()
     }
 
     /// Moves the keyboard between the code and the Ask panel's field (⇧⌘A).
@@ -572,7 +573,7 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
 
     /// Switches to the Backlog mode (⌘3); in it, shows or hides its panel.
     @objc package func showBacklog(_ sender: Any?) {
-        project?.pick(.backlog)
+        project?.viewState.pick(.backlog)
     }
 
     /// Opens Add to Backlog over the window, in any mode (⇧⌘B).
@@ -587,8 +588,8 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
     /// In the Review mode it shows or hides the panel: the review stays on its copy, file and line.
     @objc package func showReview(_ sender: Any?) {
         guard let project, project.repository.hasRepositories else { return }
-        if project.mode == .review {
-            project.pick(.review)
+        if project.viewState.mode == .review {
+            project.viewState.pick(.review)
         } else {
             hooks.perform(.review(project, hooks.currentCopy(of: project)))
         }
@@ -596,12 +597,12 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
 
     /// Opens or closes the Inbox (⌘8).
     @objc package func toggleInbox(_ sender: Any?) {
-        project?.toggleInbox()
+        project?.viewState.toggleInbox()
     }
 
     /// Shows or hides the Git log (⌘9).
     @objc package func toggleGitLog(_ sender: Any?) {
-        project?.toggleGitLog()
+        project?.viewState.toggleGitLog()
     }
 
     /// Opens the Split right menu (⌘D).
@@ -616,7 +617,9 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
 
     /// Moves the focused pane into a new tab right after its own (⌃⌘T).
     @objc package func movePaneToNewTab(_ sender: Any?) {
-        guard let project, project.mode == .workspaces, let tab = project.activeTab, let pane = tab.focusedPane else {
+        guard let project, project.viewState.mode == .workspaces, let tab = project.activeTab,
+            let pane = tab.focusedPane
+        else {
             return
         }
         project.move(pane, to: .newTabAfter(tab.id))
@@ -624,7 +627,9 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
 
     /// Opens the Move to tab list under the focused pane's header (⇧⌃⌘T).
     @objc package func movePaneToTab(_ sender: Any?) {
-        guard let project, project.mode == .workspaces, let pane = project.activeTab?.focusedPane else { return }
+        guard let project, project.viewState.mode == .workspaces, let pane = project.activeTab?.focusedPane else {
+            return
+        }
         projectView?.workspacesArea.showMoveList(for: pane)
     }
 
@@ -755,22 +760,22 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         switch menuItem.action {
         case #selector(closePane(_:)):
             // Only the tabs of Workspaces close: a hidden terminal pane must not close from another mode.
-            return project.mode == .workspaces
+            return project.viewState.mode == .workspaces
         case #selector(movePaneToNewTab(_:)):
-            guard project.mode == .workspaces, let pane = project.activeTab?.focusedPane else { return false }
+            guard project.viewState.mode == .workspaces, let pane = project.activeTab?.focusedPane else { return false }
             return project.canMoveToNewTab(pane)
         case #selector(movePaneToTab(_:)):
-            guard project.mode == .workspaces, let pane = project.activeTab?.focusedPane else { return false }
+            guard project.viewState.mode == .workspaces, let pane = project.activeTab?.focusedPane else { return false }
             return !project.moveTargets(for: pane).isEmpty
         case #selector(focusPaneLeft(_:)), #selector(focusPaneRight(_:)),
             #selector(focusPaneUp(_:)), #selector(focusPaneDown(_:)),
             #selector(swapPaneLeft(_:)), #selector(swapPaneRight(_:)),
             #selector(swapPaneUp(_:)), #selector(swapPaneDown(_:)):
             // Disabled elsewhere, so ⇧⌘←/→ stay text selection in the editor and fields.
-            return project.mode == .workspaces && projectView?.workspacesArea.hasTerminalFocus == true
+            return project.viewState.mode == .workspaces && projectView?.workspacesArea.hasTerminalFocus == true
         case #selector(toggleProjectSidebar(_:)):
-            let hasPanel = project.mode.hasPanel
-            menuItem.title = hasPanel && project.isSidebarHidden ? "Show Sidebar" : "Hide Sidebar"
+            let hasPanel = project.viewState.mode.hasPanel
+            menuItem.title = hasPanel && project.viewState.isSidebarHidden ? "Show Sidebar" : "Hide Sidebar"
             return hasPanel
         default:
             return true

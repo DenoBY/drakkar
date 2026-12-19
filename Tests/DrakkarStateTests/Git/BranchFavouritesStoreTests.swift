@@ -15,25 +15,25 @@ struct BranchFavouritesStoreTests {
     func savedStars() async {
         let harness = Harness(repository: FakeRepository(branches: ["main", "feature/x", "release"]))
         let project = await harness.open()
-        let refs = await project.branchRefs()
-        #expect(refs.filter(project.isFavourite).map(\.name) == ["main"])
-        project.toggleFavourite(Self.local("feature/x"))
-        project.toggleFavourite(Self.local("main"))
-        #expect(refs.filter(project.isFavourite).map(\.name) == ["feature/x"])
+        let refs = await project.gitState.branchRefs()
+        #expect(refs.filter(project.gitState.isFavourite).map(\.name) == ["main"])
+        project.gitState.toggleFavourite(Self.local("feature/x"))
+        project.gitState.toggleFavourite(Self.local("main"))
+        #expect(refs.filter(project.gitState.isFavourite).map(\.name) == ["feature/x"])
         let saved = harness.store.preferences(for: project.project.root)
         #expect(saved.favouriteBranches == ["refs/heads/feature/x"])
         #expect(saved.unstarredBranches == ["refs/heads/main"])
 
         let again = ProjectStore(project: project.project, services: project.services, app: harness.store)
-        #expect(refs.filter(again.isFavourite).map(\.name) == ["feature/x"])
+        #expect(refs.filter(again.gitState.isFavourite).map(\.name) == ["feature/x"])
     }
 
     @Test("Favourites come first, the default branch ahead of the others")
     func order() async {
         let harness = Harness(repository: FakeRepository(branches: ["feature/x", "main", "release"]))
         let project = await harness.open()
-        project.toggleFavourite(Self.local("feature/x"))
-        let parts = project.favouritesFirst(await project.branchRefs())
+        project.gitState.toggleFavourite(Self.local("feature/x"))
+        let parts = project.gitState.favouritesFirst(await project.gitState.branchRefs())
         #expect(parts.favourites.map(\.name) == ["main", "feature/x"])
         #expect(parts.others.map(\.name) == ["release"])
     }
@@ -42,13 +42,13 @@ struct BranchFavouritesStoreTests {
     func deletedBranch() async {
         let harness = Harness(repository: FakeRepository(branches: ["main", "old"]))
         let project = await harness.open()
-        project.toggleFavourite(Self.local("old"))
+        project.gitState.toggleFavourite(Self.local("old"))
         harness.git.repository.withLock { $0.branches = ["main"] }
-        _ = await project.branchRefs()
-        #expect(project.branchFavourites.starred.isEmpty)
+        _ = await project.gitState.branchRefs()
+        #expect(project.gitState.branchFavourites.starred.isEmpty)
         #expect(harness.store.preferences(for: project.project.root).favouriteBranches.isEmpty)
         harness.git.repository.withLock { $0.branches = ["main", "old"] }
-        #expect(!project.isFavourite(Self.local("old")))
+        #expect(!project.gitState.isFavourite(Self.local("old")))
     }
 
     private static let keys: CommandKeys = { ["push": "⇧⌘K", "update": "⌥⌘T"][$0.rawValue] }

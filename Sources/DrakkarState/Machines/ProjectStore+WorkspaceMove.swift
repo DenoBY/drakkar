@@ -96,7 +96,7 @@ extension ProjectStore {
 
     /// Where the place keeps its workspaces, once it read its repository.
     package var workspaceLayout: WorktreeLayout? {
-        worktreeLayout
+        watch.worktreeLayout
     }
 
     /// The client of the host the store's checkout is on.
@@ -136,7 +136,7 @@ extension ProjectStore {
     ///
     /// - Throws: Why git did not list them.
     package func copiedFiles(of workspace: WorkspaceModel) async throws -> [String] {
-        let patterns = workspaceSettings().copy
+        let patterns = settings.snapshot().copy
         guard !patterns.isEmpty else { return [] }
         let found = try await services.git.untrackedPaths(matching: patterns, in: workspace.path)
         guard !found.isEmpty else { return [] }
@@ -217,7 +217,7 @@ extension ProjectStore {
     /// The setup this place runs in a workspace a move brings here, as the Move sheet shows it; `nil` for none, and
     /// for one the user chose to skip here.
     package var movedSetup: String? {
-        let settings = workspaceSettings()
+        let settings = settings.snapshot()
         guard !settings.isSkipped else { return nil }
         return settings.setup.flatMap { $0.isEmpty ? nil : $0 }
     }
@@ -230,20 +230,20 @@ extension ProjectStore {
     ///
     /// - Returns: How it ended: it did not run when it waits for the question or is no longer what the sheet showed.
     package func runMovedSetup(at path: URL, shown: String, agent: AgentKind) async -> MovedSetup {
-        _ = await reloadWorkspaceSettings()
+        _ = await settings.reload()
         // Re-check after await: the settings were read again.
-        let settings = workspaceSettings()
+        let settings = settings.snapshot()
         guard settings.setup == shown, !settings.isSkipped else { return .notRun }
         if let commands = settings.approvable, !settings.isApproved, Self.showsAll(settings) {
             updatePreferences { entry in
                 if !entry.approvedCommands.contains(commands) { entry.approvedCommands.append(commands) }
             }
         }
-        guard markSetupRunning(at: path) else { return .notRun }
+        guard setups.markRunning(at: path) else { return .notRun }
         guard let run = await runSetup(in: path, agent: agent, agentRuns: true) else { return .notRun }
         switch run.result {
         case .succeeded: return .passed
-        case .notApproved: return setupApprovals.contains { $0.asks(about: path) } ? .waits : .notRun
+        case .notApproved: return setups.approvals.contains { $0.asks(about: path) } ? .waits : .notRun
         default: return .failed
         }
     }
@@ -251,10 +251,10 @@ extension ProjectStore {
     /// How the setup of the workspace at `path` went once its "Run this setup?" was answered: `nil` while the question
     /// is open or the setup runs; ``MovedSetup/notRun`` after Skip.
     package func answeredSetup(at path: URL) -> MovedSetup? {
-        guard !setupApprovals.contains(where: { $0.asks(about: path) }), runningSetup(at: path) == nil else {
+        guard !setups.approvals.contains(where: { $0.asks(about: path) }), runningSetup(at: path) == nil else {
             return nil
         }
-        switch setupStatus(at: path) {
+        switch setups.status(at: path) {
         case nil, .sharedDatabase, .setupReady, .fullSetupFailed, .fullSetupStopped: return .passed
         case .failed, .stopped: return .failed
         case .skipped: return .notRun

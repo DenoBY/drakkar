@@ -101,7 +101,7 @@ extension ProjectStore {
     /// open; the window shows Workspaces with it, the Inbox closing as on a click on a tab.
     @discardableResult
     package func openCommitFile(_ file: CommitFileTab) -> TabModel {
-        closeInbox()
+        viewState.closeInbox()
         return openCustomTab(file.content)
     }
 

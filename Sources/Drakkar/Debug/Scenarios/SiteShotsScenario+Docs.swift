@@ -256,7 +256,7 @@ extension SiteShotsScenario {
         let project = site.project
         let workspace = try s.found(handedOutWorkspace(deletedWorkspace, site), "the workspace \(deletedWorkspace)")
         try await s.prepare("Workspace settings of bookmarks: a teardown that stops the dev server; Undo lasts 5 s") {
-            let shown = project.workspaceSettings()
+            let shown = project.settings.snapshot()
             try s.check(
                 project.saveWorkspaceSettings(setup: nil, teardown: teardown, copy: shown.copy, shown: shown),
                 "the teardown saved",
@@ -266,7 +266,7 @@ extension SiteShotsScenario {
             undoWindow = s.app.store.trashUndoWindow
             s.app.store.trashUndoWindow = .seconds(5)
             project.showPlace(project)
-            project.show(.workspaces)
+            project.viewState.show(.workspaces)
         }
         try await s.step("Right-click \(deletedWorkspace) in the sidebar") {
             try s.user.rightClick(try s.ui.workspaceRow(workspace.name, in: site.window))
@@ -396,7 +396,11 @@ extension SiteShotsScenario {
         try await s.step("Press ⌘2 (Sessions)", within: .seconds(30)) {
             try s.user.press("2", .command, in: window)
         } expect: {
-            try s.check(site.project.mode == .sessions, "the Sessions mode", got: "\(site.project.mode)")
+            try s.check(
+                site.project.viewState.mode == .sessions,
+                "the Sessions mode",
+                got: "\(site.project.viewState.mode)"
+            )
             // The film of the sessions left a transcript open; the list reads yesterday's sessions too.
             if s.ui.transcript(in: window) == nil {
                 _ = try s.ui.drawnRow(starred, inListLabeled: "Sessions", in: window)
@@ -678,7 +682,11 @@ extension SiteShotsScenario {
         try await s.step("Choose View › Review", within: .seconds(30)) {
             try s.user.choose("View", "Review", in: window)
         } expect: {
-            try s.check(site.project.mode == .review, "the Review mode", got: "\(site.project.mode)")
+            try s.check(
+                site.project.viewState.mode == .review,
+                "the Review mode",
+                got: "\(site.project.viewState.mode)"
+            )
         }
         try await closeCommit(site, s: s)
         try await s.step("Look at Merge into main…", within: .seconds(30)) {
@@ -826,9 +834,9 @@ extension SiteShotsScenario {
             return item
         }
         try await s.step("Press ⌘8 (Inbox)", within: .seconds(30)) {
-            if !site.project.isInboxOpen { try s.user.press("8", .command, in: window) }
+            if !site.project.viewState.isInboxOpen { try s.user.press("8", .command, in: window) }
         } expect: {
-            try s.check(site.project.isInboxOpen, "the Inbox open", got: "closed")
+            try s.check(site.project.viewState.isInboxOpen, "the Inbox open", got: "closed")
             _ = try reportRow(in: window, s: s)
         }
         try await s.step("Click the report") {

@@ -41,7 +41,7 @@ enum ProjectTrashScenario {
         let window = try await s.openProject(doomed)
         let project = try s.ui.project(at: doomed)
         try await s.prepare("Give doomed a teardown that leaves a mark; Undo lasts a minute") {
-            let shown = project.workspaceSettings()
+            let shown = project.settings.snapshot()
             try s.check(
                 project.saveWorkspaceSettings(
                     setup: nil,

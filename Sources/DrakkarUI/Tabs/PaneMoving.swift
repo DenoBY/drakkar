@@ -345,7 +345,7 @@ extension WorkspacesArea: PaneHeaderDelegate {
 
     /// The shortcut text of an app menu command by its Keymap id, as the user set it.
     private func shortcuts(in project: ProjectStore) -> (String) -> String? {
-        let keymap = project.app?.settings.keymap ?? [:]
+        let keymap = project.windowApp?.settings.keymap ?? [:]
         return { Keymap.keys(ofCommand: $0, in: keymap) }
     }
 

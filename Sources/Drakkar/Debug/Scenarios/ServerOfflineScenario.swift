@@ -24,7 +24,7 @@ enum ServerOfflineScenario {
         block: .machines,
         covers: ScenarioPaths(
             "Sources/DrakkarState/Review/ReviewStore+Offline.swift",
-            "Sources/DrakkarState/Machines/ProjectStore+MachineCache.swift",
+            "Sources/DrakkarState/Project/Places/ProjectStore+MachineCache.swift",
             "Sources/DrakkarServices/Persistence/MachineCacheStore.swift",
             "Sources/DrakkarUI/Machines/OfflineStrip.swift",
             "Sources/DrakkarUI/Machines/MachineBannerView.swift",
@@ -66,7 +66,7 @@ enum ServerOfflineScenario {
         try await s.step("Look at the tab strip", within: .seconds(30)) {
         } expect: {
             let project = try s.found(store.projects.first, "sundial open again")
-            let place = try s.found(project.placeStores.first, "the place on \(server.name) from the cache")
+            let place = try s.found(project.places.stores.first, "the place on \(server.name) from the cache")
             try s.check(store.machines.reached[server.name] == nil, "\(server.name) not answering", got: "answering")
             let pane = try s.found(place.tabs.first?.orderedPanes.first, "the place's tab of the last launch")
             try s.check(pane.command == nil, "its pane waiting for \(server.name)", got: "started")
@@ -171,7 +171,7 @@ enum ServerOfflineScenario {
         var placeRow: WorkspaceRowView?
         try await s.step("Look at the sidebar", within: .seconds(30)) {
         } expect: {
-            let place = try s.found(project.placeStores.first, "the store of the place on \(server.name)")
+            let place = try s.found(project.places.stores.first, "the store of the place on \(server.name)")
             try s.check(place.workspaceLayout != nil, "its repository read", got: "not yet")
             placeRow = try ServerPlaceScenario.mainRow(on: server.name, in: window)
         }
@@ -185,12 +185,12 @@ enum ServerOfflineScenario {
         try await s.step("Click New shell tab", within: .seconds(30)) {
             try s.user.press(try s.ui.menuItem("New shell tab", in: window))
         } expect: {
-            let place = try s.found(project.placeStores.first, "the store of the place")
+            let place = try s.found(project.places.stores.first, "the store of the place")
             try s.check(project.shownStore === place, "the tab shows the place on \(server.name)", got: "this Mac's")
             let pane = try s.found(place.tabs.first?.orderedPanes.first, "a pane in the place's tab")
             try s.check(pane.serverSession != nil, "a session on \(server.name)", got: "none yet")
         }
-        let place = try s.found(project.placeStores.first, "the store of the place on \(server.name)")
+        let place = try s.found(project.places.stores.first, "the store of the place on \(server.name)")
         try await s.prepare("A workspace of sundial on \(server.name) with a shell tab") {
             await place.newWorkspace(NewWorkspaceRequest(branchName: "notes", agent: .shell))
         }

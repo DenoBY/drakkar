@@ -135,7 +135,7 @@ package final class WorkspacesArea: FlippedView {
             empty = nil
             return
         }
-        let newTab = Keymap.keys(ofCommand: "newTab", in: project.app?.settings.keymap ?? [:]).map { " or \($0)" }
+        let newTab = Keymap.keys(ofCommand: "newTab", in: project.windowApp?.settings.keymap ?? [:]).map { " or \($0)" }
         let message = "Open a tab with +\(newTab ?? ""), or click a workspace in the sidebar."
         guard empty == nil || message != emptyMessage else { return }
         empty?.removeFromSuperview()

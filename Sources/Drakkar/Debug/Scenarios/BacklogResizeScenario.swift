@@ -48,7 +48,7 @@ enum BacklogResizeScenario {
         try await s.step("Press ⌘3 (Backlog)") {
             try s.user.press("3", .command, in: window)
         } expect: {
-            try ScenarioCheckFailure.requireEqual(project.mode, .backlog, "the mode")
+            try ScenarioCheckFailure.requireEqual(project.viewState.mode, .backlog, "the mode")
         }
 
         var shown: MarkdownPreviewView?
@@ -86,7 +86,7 @@ enum BacklogResizeScenario {
             try s.user.release(try s.found(handle, "the card's edge"), at: end, in: window)
         } expect: {
             try ScenarioCheckFailure.requireEqual(
-                project.backlogCardWidth,
+                project.viewState.backlogCardWidth,
                 Double(startWidth + widening),
                 "the card's width kept"
             )

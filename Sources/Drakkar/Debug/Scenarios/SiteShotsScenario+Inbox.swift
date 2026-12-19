@@ -139,7 +139,7 @@ extension SiteShotsScenario {
         try await s.step("Press ⌘8 (Inbox)", within: .seconds(30)) {
             try s.user.press("8", .command, in: window)
         } expect: {
-            try s.check(site.project.isInboxOpen, "the Inbox open", got: "closed")
+            try s.check(site.project.viewState.isInboxOpen, "the Inbox open", got: "closed")
             _ = try inboxRow(testFlakesTitle, in: window, s: s)
         }
         try await s.step("Click “\(testFlakesTitle)”") {

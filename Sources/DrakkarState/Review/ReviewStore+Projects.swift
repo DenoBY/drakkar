@@ -92,7 +92,7 @@ extension ReviewStore {
             let key = PathKey.normalized(place.folder)
             let copy = target.isMain ? store.main : store.copies.first { PathKey.normalized($0.path) == key }
             guard let copy else { return [] }
-            let uncommitted = copy.isMain ? store.uncommittedCount : copy.uncommittedCount ?? -1
+            let uncommitted = copy.isMain ? store.gitState.uncommittedCount : copy.uncommittedCount ?? -1
             return [copy.gitRevision, uncommitted, copy.additions, copy.deletions, copy.changedFiles]
         }
     }
@@ -222,7 +222,7 @@ extension ReviewStore {
     package func baseChoices(inProject prefix: String) async -> [BaseBranch] {
         guard let project, let target, let slice = slice(of: prefix), let store = project.store(of: slice.project)
         else { return [] }
-        let refs = await store.branchRefs()
+        let refs = await store.gitState.branchRefs()
         // Re-check after await: the review may have moved to another copy.
         guard self.target === target else { return [] }
         return Self.baseChoices(
@@ -239,7 +239,7 @@ extension ReviewStore {
     private func findBase(of place: CopyProject, isMain: Bool, branch: String?) async -> ReviewBase? {
         guard let project else { return nil }
         let store = project.store(of: place)
-        let refs = await store?.branchRefs() ?? []
+        let refs = await store?.gitState.branchRefs() ?? []
         let defaultBranch = await readDefaultBranch(in: place.root, branch: branch)
         let lookup = ReviewBaseLookup(
             branch: branch,

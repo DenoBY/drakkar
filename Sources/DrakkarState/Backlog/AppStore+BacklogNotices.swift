@@ -75,7 +75,8 @@ extension AppStore {
     package func showBacklog(of notice: BacklogNotice) {
         guard let project = project(at: notice.projectRoot) else { return }
         select(project)
-        if let number = notice.shownTask { project.showBacklogTask(number) } else { project.show(.backlog) }
+        let view = project.viewState
+        if let number = notice.shownTask { view.showBacklogTask(number) } else { view.show(.backlog) }
     }
 
     /// Puts back the tasks an agent deleted, each where it was: Undo on the notice.

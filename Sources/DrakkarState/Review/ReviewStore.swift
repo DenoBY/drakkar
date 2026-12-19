@@ -39,7 +39,7 @@ package final class ReviewStore {
         didSet {
             let before = oldValue.flatMap { Self.subject(of: $0) }
             if openDialog?.workspace !== before?.workspace || openDialog?.name != before?.name {
-                project?.app?.tellDialogs()
+                app?.tellDialogs()
             }
         }
     }
@@ -100,6 +100,8 @@ package final class ReviewStore {
 
     @ObservationIgnored package private(set) weak var project: ProjectStore?
     @ObservationIgnored weak var center: ReviewCenter?
+    /// The app the project is open in, as its center tells.
+    @ObservationIgnored weak let app: AppStore?
     var notesByCopy: [String: [LineNote]] = [:]
     /// Where the drafts of each copy are, by file; their text is apart, so typing does not redraw Review.
     var draftPlaces: [String: [String: NoteDraft.Place]] = [:]
@@ -160,6 +162,7 @@ package final class ReviewStore {
     init(project: ProjectStore, center: ReviewCenter) {
         self.project = project
         self.center = center
+        app = center.app
         noticeRelay = NoticeRelay { [weak project] notice in project?.post(.review(notice), category: .gitReview) }
         project.review = self
         restoreNotes()
@@ -347,7 +350,7 @@ package final class ReviewStore {
     package func review(_ workspace: WorkspaceModel) {
         guard let project, project.repository.hasRepositories else { return }
         pick(workspace)
-        project.show(.review)
+        project.viewState.show(.review)
     }
 
     /// Shows `file` of `workspace` in the Review mode; the requested file wins over the one the copy left selected.
@@ -364,7 +367,7 @@ package final class ReviewStore {
         pick(workspace)
         // Set after `pick`, which drops a file asked for in the copy it leaves.
         requestedFile = file
-        project.show(.review)
+        project.viewState.show(.review)
     }
 
     /// Points the review at `workspace` without changing the mode: the target picker of the sidebar.
@@ -435,7 +438,7 @@ package final class ReviewStore {
     /// Does nothing once a target is set.
     package func resume() {
         guard let project, target == nil, project.repository.hasRepositories else { return }
-        let saved = project.reviewPosition
+        let saved = project.viewState.reviewPosition
         guard let saved, let workspace = project.workspace(at: saved.target) else {
             pick(project.main)
             return
@@ -449,9 +452,9 @@ package final class ReviewStore {
     private func rememberPosition(file: String?) {
         guard let project, let target, comparison.commit == nil else { return }
         let position = ReviewPosition(target: target.path, file: file)
-        guard project.reviewPosition != position else { return }
-        project.reviewPosition = position
-        project.app?.scheduleSave()
+        guard project.viewState.reviewPosition != position else { return }
+        project.viewState.reviewPosition = position
+        app?.scheduleSave()
     }
 
     /// Reads the target's changes again, keeping the selected file when it is still changed.
@@ -559,7 +562,7 @@ package final class ReviewStore {
         do {
             var facts = try await copyFacts(of: workspace, base: mainBranch)
             // Worktrees nested in the copy show up as untracked folders; they are not its work.
-            let nested = project.inventory.map { project.nested(in: $0, of: workspace.path) } ?? []
+            let nested = project.watch.nested(in: workspace.path)
             facts.status = facts.status.excluding(nested: nested)
             let base = await findBase(of: workspace, branch: facts.branch)
             let compared = pickedBases[Self.branchKey(workspace)] ?? base?.name
@@ -1054,7 +1057,7 @@ package final class ReviewStore {
     /// Stops the merge the dialog shown now asked this Mac's host for, which goes on only up to right before git: the
     /// dialog no longer waits for it.
     private func stopMergeOfDialog() {
-        guard let merging = mergingInHost, merging.dialog == dialogGeneration, let app = project?.app else { return }
+        guard let merging = mergingInHost, merging.dialog == dialogGeneration, let app else { return }
         mergingInHost = nil
         let deletes = app.hostDeletes(of: project)
         Task { await deletes.stopMerge(merging.id) }

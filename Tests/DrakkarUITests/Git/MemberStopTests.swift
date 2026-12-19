@@ -15,7 +15,7 @@ import Testing
 struct MemberStopTests {
     @Test("The title bar and the Git log tell the stop with its project, and the log's Abort ends it there")
     func stopInAMember() async throws {
-        let folder = try BenchProject(name: "shop")
+        let folder = try BenchProject(name: "shop", app: BenchProject.app)
         defer { folder.remove() }
         for name in ["api", "web"] {
             try await folder.run(["init", "-q", "-b", "main", name])
@@ -38,14 +38,9 @@ struct MemberStopTests {
 
         let stop = try #require(root.mainStop)
         #expect(stop.project == "web")
-        #expect(root.inProgress == nil)
+        #expect(root.gitState.inProgress == nil)
 
-        let app = AppStore(
-            services: folder.store.services,
-            thisMac: .inProcess(),
-            commandShortcut: Keymap.keys(ofNamed:in:)
-        )
-        root.app = app
+        let app = try #require(folder.app)
         let model = WindowModel()
         model.projects = [root]
         app.windows = [model]

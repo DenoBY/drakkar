@@ -69,7 +69,7 @@ struct GroupAgentToolsTests {
         let entry = try #require(try json(result).arrayValue?.first)
         #expect(entry["workspace"] == .string(name))
         #expect(entry["branch"] == .string("feature/\(name)"))
-        #expect(await eventually { fixture.root.creatingWorkspaces.isEmpty })
+        #expect(await eventually { fixture.root.creations.pending.isEmpty })
         for member in fixture.root.members { await member.refreshGit() }
         let model = try #require(fixture.root.workspaces.first { fixture.root.toolName(of: $0) == name })
         // Listed before its projects' setups ran: its agent starts once they ended.
@@ -197,7 +197,7 @@ struct GroupAgentToolsTests {
         #expect(try runs(of: "api", in: group, fixture) == ["ran", "ran"])
         #expect(try runs(of: "web", in: group, fixture) == ["ran", "ran"])
         #expect(!fixture.disk.exists(group.folder.appending(path: "folder-ran")))
-        #expect(fixture.root.groupSetup(at: model.path) == nil)
+        #expect(fixture.root.setups.group(at: model.path) == nil)
 
         let one = await tools.call(
             tool: WorkspaceSettingsMCPTools.runWorkspaceSetup,
@@ -245,7 +245,7 @@ struct GroupAgentToolsTests {
         #expect(projects.map { $0["result"] } == ["failed with exit status 3", "succeeded"])
         #expect(projects.first?["output"] == "broken")
         #expect(try runs(of: "web", in: group, fixture) == ["ran", "ran"])
-        let state = try #require(fixture.root.groupSetup(at: model.path))
+        let state = try #require(fixture.root.setups.group(at: model.path))
         #expect(state.phase == .failed)
         #expect(state.projects == ["api", "web"])
         #expect(state.failures.map(\.project) == ["api"])
@@ -257,9 +257,9 @@ struct GroupAgentToolsTests {
             agentID: fixture.agent
         )
         #expect(!again.isError, "\(again.text)")
-        #expect(fixture.root.groupSetup(at: model.path) == nil)
+        #expect(fixture.root.setups.group(at: model.path) == nil)
         // The run that passed from the main checkout, as Ask claude to fix makes it, starts the waiting agent.
-        #expect(fixture.root.setupStatus(at: model.path) == nil)
+        #expect(fixture.root.setups.status(at: model.path) == nil)
         #expect(fixture.root.tab(for: model)?.orderedPanes.map(\.kind) == [.claude])
     }
 
@@ -282,9 +282,9 @@ struct GroupAgentToolsTests {
             agentID: fixture.agent
         )
         #expect(!result.isError && result.text.contains("still runs"), "\(result.text)")
-        #expect(fixture.root.runsFullSetup(at: model.path))
+        #expect(fixture.root.setups.runsFullSetup(at: model.path))
         #expect(fixture.root.rowNote(for: model) == "full setup…")
-        #expect(fixture.root.runsCommand(at: model.path))
+        #expect(fixture.root.setups.runsCommand(at: model.path))
         let again = await tools.call(
             tool: WorkspaceSettingsMCPTools.runWorkspaceSetup,
             arguments: ["workspace": "form", "full": true],
@@ -293,11 +293,11 @@ struct GroupAgentToolsTests {
         #expect(again.text == "form's full setup is already running; call workspace_settings once it ends.")
 
         await fixture.root.stopSetup(at: model.path)
-        #expect(!fixture.root.runsFullSetup(at: model.path))
-        #expect(!fixture.root.runsCommand(at: model.path))
+        #expect(!fixture.root.setups.runsFullSetup(at: model.path))
+        #expect(!fixture.root.setups.runsCommand(at: model.path))
         let apiWorktree = try #require(group.member(of: fixture.disk.repo("ivroshe/api"))).worktree
         let webWorktree = try #require(group.member(of: fixture.disk.repo("ivroshe/web"))).worktree
-        #expect(!api.runsFullSetup(at: apiWorktree) && !web.runsFullSetup(at: webWorktree))
+        #expect(!api.setups.runsFullSetup(at: apiWorktree) && !web.setups.runsFullSetup(at: webWorktree))
         // web's full setup, still to run, does not.
         #expect(!fixture.disk.exists(webWorktree.appending(path: "full.txt")))
         let logged = [(api, apiWorktree), (web, webWorktree)].map { (store: ProjectStore, worktree: URL) in
@@ -374,17 +374,17 @@ struct GroupAgentToolsTests {
         )
         #expect(!result.isError, "\(result.text)")
         #expect(try json(result).arrayValue?.first?["status"] == "waiting_for_setup_approval")
-        #expect(await eventually { fixture.root.creatingWorkspaces.isEmpty })
+        #expect(await eventually { fixture.root.creations.pending.isEmpty })
         let model = try #require(fixture.root.workspaces.first { fixture.root.toolName(of: $0) == "form" })
         let group = try #require(fixture.root.workspaceGroup(of: model))
         // Asked once the projects' settings files are read again.
-        #expect(await eventually { fixture.root.groupSetupApproval != nil })
-        #expect(try #require(fixture.root.groupSetupApproval).projects.map(\.name) == ["api"])
+        #expect(await eventually { fixture.root.setups.groupApproval != nil })
+        #expect(try #require(fixture.root.setups.groupApproval).projects.map(\.name) == ["api"])
         #expect(fixture.root.tabs(for: model).isEmpty)
         let status = await fixture.call(DrakkarMCPTools.workspaceStatus, ["workspace": "form"])
         #expect(status.text.contains("waiting_for_approval"), "\(status.text)")
 
-        await fixture.root.approveGroupSetup(try #require(fixture.root.groupSetupApproval))
+        await fixture.root.approveGroupSetup(try #require(fixture.root.setups.groupApproval))
         #expect(try runs(of: "api", in: group, fixture) == ["ran"])
         #expect(!fixture.root.tabs(for: model).isEmpty)
         #expect(fixture.root.agentStage(of: model) == .agentStarted)
@@ -403,7 +403,7 @@ struct GroupAgentToolsTests {
         #expect(lines.contains { $0.hasPrefix("Workspaces of api aren't set up:") })
         #expect(lines.contains { $0.hasSuffix("asks you to with save_workspace_settings and project api.") })
         #expect(!lines.contains { $0.hasPrefix("Workspaces of web") || $0.hasPrefix("Workspaces of ivroshe") })
-        #expect(await eventually { fixture.root.creatingWorkspaces.isEmpty })
+        #expect(await eventually { fixture.root.creations.pending.isEmpty })
     }
 
     @Test(
@@ -417,7 +417,7 @@ struct GroupAgentToolsTests {
             ["tasks": [Self.task("form", projects: ["api", "web"])]]
         )
         #expect(!created.isError, "\(created.text)")
-        #expect(await eventually { fixture.root.creatingWorkspaces.isEmpty })
+        #expect(await eventually { fixture.root.creations.pending.isEmpty })
         let titles = { app.workspaceNotices.map(\.title) }
         #expect(titles() == ["Workspaces of api aren’t set up", "Workspaces of web aren’t set up"])
         #expect(app.workspaceNotices.allSatisfy { $0.windowID == app.window(of: fixture.root)?.id })

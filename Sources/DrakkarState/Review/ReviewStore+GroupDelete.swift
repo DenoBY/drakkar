@@ -67,7 +67,7 @@ extension ReviewStore {
     /// - Returns: The facts, `nil` when the row is no such workspace.
     /// - Throws: Why the host could not read them.
     package func groupDeleteFacts(of workspace: WorkspaceModel) async throws -> GroupDeleteFacts? {
-        guard let project, let app = project.app, let group = project.workspaceGroup(of: workspace) else {
+        guard let project, let app, let group = project.workspaceGroup(of: workspace) else {
             return nil
         }
         let request = try await groupDeleteRequest(of: workspace, group: group, caller: "")
@@ -114,7 +114,7 @@ extension ReviewStore {
     func groupDeleteRequest(of workspace: WorkspaceModel, group: WorkspaceGroup, caller: String) async throws
         -> GroupDeleteRequest
     {
-        guard let project, let app = project.app else { throw CancellationError() }
+        guard let project, let app else { throw CancellationError() }
         // The host names a deleted workspace to its creator by the names it keeps: a rename a moment ago goes first.
         await app.flushPreferences(of: project)
         var members: [GroupDeleteTold.Member] = []
@@ -176,15 +176,15 @@ extension ReviewStore {
         }
         let workspace = facts.workspace
         let key = PathKey.normalized(workspace.path)
-        guard let project, project.app != nil, !isRunning, let hostKey = facts.hostKey else { return }
-        guard project.finishingByUser.insert(key).inserted else {
+        guard let project, app != nil, !isRunning, let hostKey = facts.hostKey else { return }
+        guard project.removals.finishingByUser.insert(key).inserted else {
             notice = Self.busyNotice(workspace, "not deleted")
             return
         }
         isRunning = true
         defer {
             isRunning = false
-            project.finishingByUser.remove(key)
+            project.removals.finishingByUser.remove(key)
         }
         // The Add would keep the record of a workspace gone; while Delete holds it, no Add starts.
         if let hold = project.removalHold(
@@ -220,7 +220,7 @@ extension ReviewStore {
         confirmed: GroupDeleteConfirmation?,
         run: HostGroupDeleteRun? = nil
     ) async -> GroupDeleteAsk {
-        guard let project, let app = project.app else { return .notAsked }
+        guard let project, let app else { return .notAsked }
         let request: GroupDeleteRequest
         do {
             request = try await groupDeleteRequest(of: workspace, group: group, caller: caller)
@@ -284,7 +284,7 @@ extension ReviewStore {
     ///   - retired: The folders whose tabs the window retired as the host asked before they went; `nil` when it did
     ///     not ask.
     func show(_ removal: GroupRemoval, of workspace: WorkspaceModel, group: WorkspaceGroup, retired: [URL]?) async {
-        guard let project, let app = project.app else { return }
+        guard let project, let app else { return }
         let batch = removal.batch
         let worktrees = retired ?? removal.combined.folders + [group.folder]
         let keys = Set(worktrees.map(PathKey.normalized))
@@ -347,7 +347,7 @@ extension ReviewStore {
     ///
     /// - Returns: The first project's failure.
     private func report(_ removal: GroupRemoval, of workspace: WorkspaceModel, group: WorkspaceGroup) -> ReviewNotice? {
-        guard let app = project?.app else { return nil }
+        guard let app else { return nil }
         var firstProblem: ReviewNotice?
         for part in removal.parts {
             app.trash.keepElsewhere(

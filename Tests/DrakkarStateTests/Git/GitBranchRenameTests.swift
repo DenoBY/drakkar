@@ -262,7 +262,7 @@ struct GitBranchRenameTests {
         await fixture.project.refreshGit()
         await fixture.log.reload()
         for defaultBranch in ["main", nil] {
-            fixture.project.defaultBranch = defaultBranch
+            fixture.project.gitState.defaultBranch = defaultBranch
             let store = BranchRenameStore(log: fixture.log, key: Self.local("fix"))
             await store.load()
             #expect(!store.offersOrigin)
@@ -343,7 +343,7 @@ struct GitBranchRenameTests {
         let key = Self.local("main")
         #expect(fixture.log.renameRefusal(of: key) == .mainBranch("main"))
         #expect(fixture.log.renameRefusal(of: key)?.note == "main branch")
-        fixture.project.defaultBranch = nil
+        fixture.project.gitState.defaultBranch = nil
         #expect(fixture.log.renameRefusal(of: key) == .mainBranch("main"))
         await #expect(throws: BranchRenameError.self) {
             try await fixture.log.renameBranch(key, to: "trunk", onOrigin: false)
@@ -397,7 +397,7 @@ struct GitBranchRenameTests {
         let fixture = try await fixture()
         let (project, log) = (fixture.project, fixture.log)
         for name in ["feature/a", "origin/feature/a"] {
-            project.toggleFavourite(try #require(log.refs.first { $0.name == name }))
+            project.gitState.toggleFavourite(try #require(log.refs.first { $0.name == name }))
         }
         var filters = LogFilters()
         filters.branches = [LogBranch(ref: "feature/a"), LogBranch(ref: "main")]
@@ -405,9 +405,9 @@ struct GitBranchRenameTests {
 
         _ = try await log.renameBranch(Self.local("feature/a"), to: "feature/b", onOrigin: true)
         #expect(log.filters.branches == [LogBranch(ref: "feature/b"), LogBranch(ref: "main")])
-        #expect(project.branchFavourites.starred == ["refs/heads/feature/b", "refs/remotes/origin/feature/b"])
+        #expect(project.gitState.branchFavourites.starred == ["refs/heads/feature/b", "refs/remotes/origin/feature/b"])
         let renamed = try #require(log.refs.first { $0.name == "feature/b" })
-        #expect(project.isFavourite(renamed))
+        #expect(project.gitState.isFavourite(renamed))
         withExtendedLifetime(fixture.disk) {}
     }
 }
@@ -440,7 +440,7 @@ extension GitBranchRenameTests {
                 projects: ["api", "web"].map { GroupProject(projectRoot: setup.disk.repo("ivroshe/\($0)")) }
             )
         )
-        #expect(setup.root.workspaceError == nil)
+        #expect(setup.root.creations.error == nil)
         for member in setup.root.members { await member.refreshGit() }
         await setup.log.reload()
         return try #require(setup.root.workspaces.first { $0.groupID != nil })

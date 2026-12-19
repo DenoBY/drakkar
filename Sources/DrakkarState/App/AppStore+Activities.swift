@@ -66,11 +66,11 @@ extension AppStore {
                         onServer: onServer
                     )
                 }
-                if let command = store.runningSetups[key] { setup(false, command, false) }
-                if let command = store.runningFullSetups[key] { setup(true, command, false) }
+                if let command = store.setups.running[key] { setup(false, command, false) }
+                if let command = store.setups.runningFull[key] { setup(true, command, false) }
                 if let server = store.serverSetup(at: workspace.path) { setup(server.isFull, server.command, true) }
             }
-            for pending in store.creatingWorkspaces where !pending.name.isEmpty {
+            for pending in store.creations.pending where !pending.name.isEmpty {
                 guard let command = pending.setupCommand else { continue }
                 running["\(ObjectIdentifier(store)):creating:\(pending.id)"] = RunningSetupActivity(
                     store: store,
@@ -99,7 +99,7 @@ extension AppStore {
             cancel: ActivityCancel(title: "\(name) of \(setup.workspace) stopped") { [weak store] in
                 switch place {
                 case .workspace(let path): Task { await store?.stopSetup(at: path) }
-                case .creating(let id): store?.stopSetup(ofCreating: id)
+                case .creating(let id): store?.creations.stopSetup(of: id)
                 }
             }
         )

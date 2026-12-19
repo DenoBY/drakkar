@@ -204,7 +204,7 @@ final class GitHarness {
     /// filter's range by Select… and with a range picked).
     private func showLog(_ project: ProjectStore, state: String) async {
         let log = feature.log(of: project)
-        project.toggleGitLog()
+        project.viewState.toggleGitLog()
         await settle()
         switch state {
         case "log-filtered":
@@ -247,7 +247,7 @@ final class GitHarness {
     private func openCommitFile(_ project: ProjectStore, log: GitLogStore, gone: Bool) async {
         project.newTab(.shell)
         guard !gone else {
-            project.toggleGitLog()
+            project.viewState.toggleGitLog()
             let hash = "a41c9e2" + String(repeating: "0", count: 33)
             project.openCommitFile(
                 CommitFileTab(hash: hash, path: "daemon/session.py", subject: "feat(daemon): ring buffer per session")
@@ -275,11 +275,11 @@ final class GitHarness {
         store.resizeGitLog(to: 480)
         guard state == "log-toggled" else { return }
         await settle()
-        project.toggleSidebar()
-        project.toggleGitLog()
+        project.viewState.toggleSidebar()
+        project.viewState.toggleGitLog()
         await settle()
-        project.toggleSidebar()
-        project.toggleGitLog()
+        project.viewState.toggleSidebar()
+        project.viewState.toggleGitLog()
     }
 
     /// New workspace in a repository without commits, then Commit all files… as its dialog does.

@@ -48,7 +48,7 @@ struct MergedGroupAgentFilesTests {
         let result = await AgentWorkspaceBroker(app: disk.app)
             .call(tool: DrakkarMCPTools.createWorkspaces, arguments: ["tasks": [task]], agentID: pane.agentID)
         #expect(!result.isError, "\(result.text)")
-        #expect(await eventually { root.creatingWorkspaces.isEmpty })
+        #expect(await eventually { root.creations.pending.isEmpty })
         for member in root.members { await member.refreshGit() }
         let model = try #require(root.workspaces.first { root.toolName(of: $0) == "form" })
         #expect(await eventually { !root.tabs(for: model).isEmpty })
@@ -88,7 +88,7 @@ struct MergedGroupAgentFilesTests {
 
     private func settle(_ root: ProjectStore) async {
         for store in root.members { await store.refreshGit() }
-        await root.mergeCheckTask?.value
+        await root.removals.mergeCheckTask?.value
     }
 
     @Test("A merged workspace whose project's skill without a record differs from its target's stays, its edit kept")
@@ -115,7 +115,8 @@ struct MergedGroupAgentFilesTests {
         try await mergeAndStop(fixture)
         #expect(await eventually { !fixture.disk.exists(fixture.group.folder) })
         #expect(!fixture.disk.exists(fixture.api))
-        #expect(fixture.disk.app.workspaceGroups.isEmpty)
+        // The record goes once the window took the host's word, after the folders.
+        #expect(await eventually { fixture.disk.app.workspaceGroups.isEmpty })
     }
 
     @Test("The agent's Delete of a workspace whose project's skill without a record differs deletes it, as before")

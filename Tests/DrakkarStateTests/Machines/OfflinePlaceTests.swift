@@ -57,8 +57,8 @@ struct OfflinePlaceTests {
         let project = await harness.open()
         let result = try await server.add(to: harness, project: project)
         server.answers(harness, result)
-        let place = try #require(project.placeStores.first)
-        #expect(await eventually { !place.workspaces.isEmpty && place.isPlaceLive })
+        let place = try #require(project.places.stores.first)
+        #expect(await eventually { !place.workspaces.isEmpty && place.places.isLive })
         return Opened(harness: harness, server: server, place: place, result: result)
     }
 
@@ -67,11 +67,11 @@ struct OfflinePlaceTests {
         var texts: [String] = []
     }
 
-    private static func review(of place: ProjectStore, typed: Typed? = nil) -> ReviewStore {
-        center(typed: typed).store(for: place)
+    private static func review(of place: ProjectStore, in app: AppStore, typed: Typed? = nil) -> ReviewStore {
+        center(of: app, typed: typed).store(for: place)
     }
 
-    private static func center(typed: Typed? = nil) -> ReviewCenter {
+    private static func center(of app: AppStore, typed: Typed? = nil) -> ReviewCenter {
         let center = ReviewCenter(
             services: ReviewServices(
                 trash: { _, _ in },
@@ -79,7 +79,8 @@ struct OfflinePlaceTests {
                 fileSize: { _, _ in nil },
                 rollBackBlocks: { _ in .changedOnDisk },
                 details: FakeDetails()
-            )
+            ),
+            app: app
         )
         let terminals = AgentTerminals()
         terminals.send = { text, _ in
@@ -110,7 +111,7 @@ struct OfflinePlaceTests {
         )
         #expect(await eventually { pane.status == .error })
         pane.command = PaneCommand(command: "attach s-9", directory: URL(filePath: "/"))
-        let review = Self.review(of: place, typed: typed)
+        let review = Self.review(of: place, in: opened.harness.store, typed: typed)
         await review.notesReady()
         review.review(workspace)
         return Agent(workspace: workspace, key: PathKey.normalized(workspace.path), pane: pane, review: review)
@@ -126,7 +127,7 @@ struct OfflinePlaceTests {
         #expect(opened.server.notes.texts(of: key) == ["Seen online"])
 
         opened.harness.store.machines.noteUnreached(opened.server.name)
-        #expect(!opened.place.isPlaceLive)
+        #expect(!opened.place.places.isLive)
         review.addNote(path: "a.py", line: 1, onRemovedLine: false, code: "one", text: "Written offline")
         // Nothing reaches the server: the note waits here, over what the server last kept.
         #expect(opened.server.notes.texts(of: key) == ["Seen online"])
@@ -195,8 +196,8 @@ struct OfflinePlaceTests {
             onRemovedLine: false
         )
         opened.harness.store.machines.noteUnreached(opened.server.name)
-        opened.harness.store.reviews = Self.center()
-        place.cachedHeldNotes = HeldReviewNotes(
+        opened.harness.store.reviews = Self.center(of: opened.harness.store)
+        place.places.cachedHeldNotes = HeldReviewNotes(
             base: [:],
             notes: [:],
             waiting: [WaitingReviewNotes(copy: key, pane: pane.id, notes: [note])]
@@ -231,13 +232,13 @@ struct OfflinePlaceTests {
             onRemovedLine: false
         )
         opened.harness.store.machines.noteUnreached(opened.server.name)
-        place.cachedHeldNotes = HeldReviewNotes(
+        place.places.cachedHeldNotes = HeldReviewNotes(
             base: [:],
             notes: [:],
             waiting: [WaitingReviewNotes(copy: key, pane: nil, notes: [note])]
         )
         #expect(place.waitingNoteCount(in: pane) == 0)
-        let review = Self.review(of: place)
+        let review = Self.review(of: place, in: opened.harness.store)
         await review.notesReady()
         #expect(review.notesByCopy[key] == nil)
         #expect(review.waitingNoteCount(of: pane) == 1)
@@ -248,14 +249,14 @@ struct OfflinePlaceTests {
     @Test func notesHeldWhenTheProjectClosesAreKeptAtOnce() async throws {
         let opened = try await opened()
         let place = opened.place
-        let review = Self.review(of: place)
+        let review = Self.review(of: place, in: opened.harness.store)
         await review.notesReady()
         review.review(place.workspaces[0])
         opened.harness.store.machines.noteUnreached(opened.server.name)
         // Wait for the write of going offline, then write a note and close before the next one.
         #expect(await eventually { await opened.server.cache.saved[opened.result.hostId] != nil })
         review.addNote(path: "a.py", line: 1, onRemovedLine: false, code: "one", text: "Closed at once")
-        let project = try #require(place.home)
+        let project = try #require(place.places.home)
         opened.harness.store.closeProject(project)
         let kept = await eventually {
             await opened.server.cache.saved[opened.result.hostId]?.places.first?.heldNotes?.notes.values
@@ -280,9 +281,9 @@ struct OfflinePlaceTests {
         _ = try await opened.server.add(to: relaunch, project: reopened)
         relaunch.store.machines.caches[opened.result.hostId] = MachineCache(places: [snapshot])
         relaunch.store.syncPlaces(of: reopened)
-        let cached = try #require(reopened.placeStores.first)
-        #expect(!cached.isPlaceLive)
-        let review = Self.review(of: cached)
+        let cached = try #require(reopened.places.stores.first)
+        #expect(!cached.places.isLive)
+        let review = Self.review(of: cached, in: relaunch.store)
         await review.notesReady()
         #expect(review.notesByCopy[key]?.map(\.note.text) == ["From the last run"])
         #expect(review.heldNotes != nil)

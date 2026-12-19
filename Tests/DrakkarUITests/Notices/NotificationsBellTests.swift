@@ -23,10 +23,9 @@ private struct BellFixture {
     var center: NoticeCenter { app.noticeCenter }
 
     init(git: Bool = false) async throws {
-        bench = try BenchProject(name: "drakkar")
+        bench = try BenchProject(name: "drakkar", app: BenchProject.app)
         if git { try await bench.fill(commits: 1, local: 1, remote: 0, tags: 0) }
-        app = AppStore(services: bench.store.services, thisMac: .inProcess(), commandShortcut: Keymap.keys(ofNamed:in:))
-        bench.store.app = app
+        app = try #require(bench.app)
         model = WindowModel()
         model.projects = [bench.store]
         app.windows = [model]

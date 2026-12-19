@@ -62,7 +62,7 @@ struct CommitCherryPickTests {
             Issue.record("expected a stop, got \(outcome)")
             return
         }
-        #expect(pushed.project.inProgress?.kind == .cherryPick)
+        #expect(pushed.project.gitState.inProgress?.kind == .cherryPick)
         #expect(OperationText.stopTitle(stop) == "Cherry-pick stopped on conflicts")
         #expect(OperationText.sentence(stop) == "Cherry-picking \(clash.prefix(7)) · 1 file with conflicts")
         #expect(OperationText.branchState(stop) == "· cherry-picking")

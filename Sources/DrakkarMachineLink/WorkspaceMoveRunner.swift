@@ -224,7 +224,7 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
     /// that would stay behind, and no room as the blocker; while it lacks room, it reads the target's again until
     /// the sheet goes or the move starts.
     func checkRoom() async {
-        guard let copy = route.source?.workspaceSettings().copy else { return }
+        guard let copy = route.source?.settings.snapshot().copy else { return }
         let source = HostWorkspaceMove(client: route.sourceClient)
         let estimate: MoveEstimate
         do {
@@ -389,7 +389,7 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
 
     /// What moves to the place of `target`; `nil` when the move ended: its project closed, or the place is not read.
     private func plan(to target: ProjectStore) -> MovePlan? {
-        guard let copy = route.source?.workspaceSettings().copy else {
+        guard let copy = route.source?.settings.snapshot().copy else {
             projectClosed()
             return nil
         }
@@ -581,7 +581,7 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
     ///   - target: The store of the project's place the workspace went to.
     ///   - path: The workspace's folder there.
     private func tellMoved(_ setup: MovedSetup?, to target: ProjectStore, at path: URL) {
-        guard let model, let app = target.app else { return }
+        guard let model, let app = places?.app else { return }
         if model.isShown {
             let ranThrough = setup == nil || setup == .passed
             guard ranThrough, model.facts.left.isEmpty else { return }
@@ -619,8 +619,8 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
     /// It holds neither the sheet nor the target's store while it waits, and ends once either is gone or the target's
     /// place leaves the window: a sheet closed meanwhile ends it at the target's next change.
     private func follow(setupAt path: URL, in target: ProjectStore) {
-        Task { @MainActor [weak model = self.model, weak target] in
-            while model != nil, let state = Self.setupState(at: path, in: target) {
+        Task { @MainActor [weak model = self.model, weak target, weak app = places?.app] in
+            while model != nil, let state = Self.setupState(at: path, in: target, of: app) {
                 if let answered = state {
                     switch answered {
                     case .passed: model?.setupPassed()
@@ -631,7 +631,7 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
                 }
                 await withCheckedContinuation { (changed: CheckedContinuation<Void, Never>) in
                     withObservationTracking {
-                        _ = Self.setupState(at: path, in: target)
+                        _ = Self.setupState(at: path, in: target, of: app)
                     } onChange: {
                         changed.resume()
                     }
@@ -642,8 +642,8 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
 
     /// How the setup of the workspace at `path` went, `.some(nil)` while it waits or runs; `nil` once `target` is gone
     /// or no longer shown, as its answer would never come.
-    private static func setupState(at path: URL, in target: ProjectStore?) -> MovedSetup?? {
-        guard let target, let app = target.app,
+    private static func setupState(at path: URL, in target: ProjectStore?, of app: AppStore?) -> MovedSetup?? {
+        guard let target, let app,
             app.placeStores.contains(where: { $0 === target })
                 || app.projects.contains(where: { $0 === target })
         else { return nil }

@@ -36,9 +36,10 @@ struct PlaceDeletesTests {
     ) async throws -> (place: ProjectStore, review: ReviewStore) {
         let project = await harness.open()
         server.answers(harness, try await server.add(to: harness, project: project))
-        let place = try #require(project.placeStores.first)
+        let place = try #require(project.places.stores.first)
         #expect(await eventually { !place.workspaces.isEmpty })
-        let review = ReviewCenter(services: try #require(place.services.screens?.review)).store(for: place)
+        let review = ReviewCenter(services: try #require(place.services.screens?.review), app: harness.store)
+            .store(for: place)
         return (place, review)
     }
 

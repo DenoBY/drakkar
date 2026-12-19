@@ -45,7 +45,7 @@ final class InboxScreen: FlippedView, InboxCardActions {
         list.onSelect = { [weak self] id in self?.select(id) }
         list.onMenu = { [weak self] id, event in self?.showRowMenu(of: id, at: event) }
         list.onDelete = { [weak self] ids in self?.delete(ids) }
-        list.onClose = { [weak project] in project?.closeInbox() }
+        list.onClose = { [weak project] in project?.viewState.closeInbox() }
         scroll.drawsBackground = true
         scroll.backgroundColor = Theme.Color.surfaceTerminal.nsColor
         scroll.hasVerticalScroller = true
@@ -548,7 +548,7 @@ final class InboxScreen: FlippedView, InboxCardActions {
 
     func openSetup(atPath path: String) {
         guard let target = store.project(at: URL(filePath: path, directoryHint: .isDirectory)) else { return }
-        project.closeInbox()
+        project.viewState.closeInbox()
         store.select(target)
         hooks.perform(.openWorkspaceSettings(target))
     }
@@ -558,7 +558,7 @@ final class InboxScreen: FlippedView, InboxCardActions {
     }
 
     func cancelled() {
-        project.closeInbox()
+        project.viewState.closeInbox()
     }
 
     /// The pages of Settings the Inbox leads to.

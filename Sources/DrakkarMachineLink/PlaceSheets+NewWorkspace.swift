@@ -20,7 +20,7 @@ extension PlaceSheets: ProjectPlaces {
                 machine: summary,
                 path: store.project.root.path(percentEncoded: false),
                 workspacesFolder: store.workspacesFolder.path(percentEncoded: false),
-                branches: store.localBranches
+                branches: store.gitState.localBranches
             )
         }
         let taken = Set(places.map(\.machine.name))
@@ -43,7 +43,8 @@ extension PlaceSheets: ProjectPlaces {
     /// Backlog, or no tab open), then the one a workspace of the project was last created on.
     private func chosenHost(for project: ProjectStore, projectAt root: URL, in app: AppStore) -> HostID {
         let shown = project.tabStore.shownStore
-        let namesNone = shown.mode == .backlog || (shown.activeTab == nil && project.tabStore.shownPlace == nil)
+        let namesNone =
+            shown.viewState.mode == .backlog || (shown.activeTab == nil && project.tabStore.places.shown == nil)
         if namesNone, let last = app.knownProject(at: root)?.lastWorkspaceHost,
             project.placeGroup.contains(where: { $0.place.hostId == last })
         {

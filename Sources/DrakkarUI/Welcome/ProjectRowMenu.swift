@@ -125,7 +125,7 @@ final class ProjectRowMenu {
         if let server, machines?.machine(named: server)?.health.isReachable != true {
             return "\(server) is offline"
         }
-        if let open = app.project(at: root), !open.runningSetups.isEmpty || !open.runningFullSetups.isEmpty {
+        if let open = app.project(at: root), !open.setups.running.isEmpty || !open.setups.runningFull.isEmpty {
             return "Its setup is running; try again once it ends"
         }
         // The user's own work on it that can still be stopped, such as Add to or a Move of its workspace: the purge

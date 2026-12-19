@@ -250,9 +250,9 @@ extension ScenarioContext {
             try user.press("e", [.command, .shift], in: window)
         } expect: {
             try check(
-                project.mode == .workspaces && project.isFilesPanelShown,
+                project.viewState.mode == .workspaces && project.viewState.isFilesPanelShown,
                 "the Files panel",
-                got: "\(project.mode)"
+                got: "\(project.viewState.mode)"
             )
             _ = try ui.treeRow(startingWith: file, in: window)
         }

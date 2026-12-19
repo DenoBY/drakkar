@@ -132,7 +132,9 @@ struct SubagentCopiesTests {
 
     /// Waits until the store has no pending checks, so "kept" is a result and not a race.
     func settled(_ fixture: Fixture) async -> Bool {
-        await eventually { fixture.project.subagentCheckTask == nil && fixture.project.refreshTask == nil }
+        await eventually {
+            fixture.project.agentCopies.removalCheckTask == nil && fixture.project.watch.refreshTask == nil
+        }
     }
 
     // MARK: - Tests
@@ -462,7 +464,7 @@ struct SubagentCopiesTests {
 
         send(fixture, .subagentStop, subagent: "a14", cwd: path)
         // Its name asks for a refresh; without a marker the refresh leaves it alone.
-        #expect(fixture.project.refreshTask != nil)
+        #expect(fixture.project.watch.refreshTask != nil)
         #expect(await settled(fixture))
         #expect(fixture.disk.exists(URL(filePath: path)))
         #expect(try await branchExists(fixture, "agent-a14"))
@@ -474,7 +476,7 @@ struct SubagentCopiesTests {
         #expect(await settled(fixture))
         send(fixture, .subagentStart, subagent: "a15", cwd: fixture.disk.repo().path(percentEncoded: false))
         send(fixture, .subagentStop, subagent: "a15", cwd: fixture.disk.repo().path(percentEncoded: false))
-        #expect(fixture.project.refreshTask == nil)
+        #expect(fixture.project.watch.refreshTask == nil)
     }
 
     @Test("A clean copy whose session no pane runs is swept; one of a live session waits for SessionEnd")
@@ -687,9 +689,9 @@ struct SubagentCopiesTests {
         let path = try await makeCopy(fixture, name: "agent-a9")
         await fixture.project.refreshGit()
         send(fixture, .subagentStop, subagent: "a9")
-        #expect(fixture.project.subagentCheckTask != nil)
+        #expect(fixture.project.agentCopies.removalCheckTask != nil)
         fixture.project.close()
-        #expect(fixture.project.subagentCheckTask == nil)
+        #expect(fixture.project.agentCopies.removalCheckTask == nil)
         try await Task.sleep(for: .milliseconds(500))
         #expect(fixture.disk.exists(URL(filePath: path)))
     }
@@ -707,7 +709,7 @@ struct SubagentCopiesTests {
         #expect(await settled(fixture))
         #expect(fixture.disk.exists(URL(filePath: path)))
 
-        project.removingWorktrees.insert(PathKey.normalized(model.path))
+        project.removals.removingWorktrees.insert(PathKey.normalized(model.path))
         project.removeTab(copyTab)
         #expect(await settled(fixture))
         #expect(fixture.disk.exists(URL(filePath: path)))
@@ -1293,7 +1295,7 @@ struct SubagentCopiesTests {
         try fixture.disk.write("notes.txt", "wip\n", in: URL(filePath: path))
         await fixture.disk.relaunch()
         let reopened = try #require(fixture.disk.app.projects.first)
-        #expect(await eventually { reopened.refreshTask == nil && !reopened.subagentCopies().isEmpty })
+        #expect(await eventually { reopened.watch.refreshTask == nil && !reopened.subagentCopies().isEmpty })
         // The restored tab resumes the session that asked for the copy.
         let pane = try #require(reopened.tabs.first?.orderedPanes.first)
         fixture.disk.app.handle(ClaudeHookEvent(name: .sessionStart, sessionID: Self.session, agentID: pane.agentID))
@@ -1548,7 +1550,7 @@ struct SubagentCopiesTests {
 
         await fixture.disk.relaunch()
         let reopened = try #require(fixture.disk.app.projects.first)
-        #expect(await eventually { reopened.refreshTask == nil && reopened.subagentCheckTask == nil })
+        #expect(await eventually { reopened.watch.refreshTask == nil && reopened.agentCopies.removalCheckTask == nil })
         #expect(fixture.disk.exists(URL(filePath: path)))
     }
 

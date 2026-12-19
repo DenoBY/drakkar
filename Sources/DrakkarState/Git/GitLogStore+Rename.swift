@@ -80,7 +80,7 @@ extension GitLogStore {
         // A reload in flight read the refs before the rename: it would take the stars off both names.
         dropReloadsInFlight()
         for place in target.places {
-            place.store.moveFavourite(from: "refs/heads/\(old)", to: "refs/heads/\(newName)")
+            place.store.gitState.moveFavourite(from: "refs/heads/\(old)", to: "refs/heads/\(newName)")
         }
         moveBranchFilter(from: old, to: newName, renamedIn: Set(target.places.map(\.project)))
         var ends: [BranchRenameEnd] = []
@@ -343,7 +343,7 @@ extension GitLogStore {
         let remote = "refs/remotes/\(ProjectStore.originRemote)/"
         for end in ends where end.origin == .renamed {
             guard let branch = end.originBranch, branch != name else { continue }
-            store(of: end.project)?.moveFavourite(from: remote + branch, to: remote + name)
+            store(of: end.project)?.gitState.moveFavourite(from: remote + branch, to: remote + name)
         }
     }
 

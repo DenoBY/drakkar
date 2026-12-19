@@ -27,13 +27,13 @@ struct SharedDatabaseWarningStateTests {
     func condition() async throws {
         let harness = Harness(root: try folder())
         let project = await harness.open()
-        #expect(project.sharedDatabaseWarning)
+        #expect(project.settings.sharedDatabaseWarning)
         project.saveWorkspaceSettings(setup: "npm i", teardown: nil, copy: AgentDefinitions.known.registry.defaultCopy)
-        #expect(!project.sharedDatabaseWarning)
+        #expect(!project.settings.sharedDatabaseWarning)
         project.saveWorkspaceSettings(setup: nil, teardown: nil, copy: [".claude/settings.local.json"])
-        #expect(!project.sharedDatabaseWarning)
+        #expect(!project.settings.sharedDatabaseWarning)
         project.saveWorkspaceSettings(setup: nil, teardown: nil, copy: AgentDefinitions.known.registry.defaultCopy)
-        #expect(project.sharedDatabaseWarning)
+        #expect(project.settings.sharedDatabaseWarning)
     }
 
     @Test("Don't show again is kept for the project and survives encoding")
@@ -41,7 +41,7 @@ struct SharedDatabaseWarningStateTests {
         let harness = Harness(root: try folder())
         let project = await harness.open()
         project.dismissSharedDatabaseWarning()
-        #expect(!project.sharedDatabaseWarning)
+        #expect(!project.settings.sharedDatabaseWarning)
         let saved = harness.store.preferences(for: project.project.root)
         #expect(saved.hideSharedDatabaseWarning)
         let decoded = try JSONDecoder().decode(ProjectPreferences.self, from: try JSONEncoder().encode(saved))
@@ -56,24 +56,24 @@ struct SharedDatabaseWarningStateTests {
         let project = await harness.open()
         await project.newWorkspace(agent: .claude)
         let path = project.workspaces[0].path
-        #expect(project.setupStatus(at: path) == .sharedDatabase)
+        #expect(project.setups.status(at: path) == .sharedDatabase)
         project.dismissSetupStatus(at: path)
-        #expect(project.setupStatus(at: path) == nil)
-        project.setSetupStatus(.sharedDatabase, at: path)
+        #expect(project.setups.status(at: path) == nil)
+        project.setups.setStatus(.sharedDatabase, at: path)
         project.dismissSharedDatabaseWarning()
-        #expect(project.setupStatus(at: path) == nil)
+        #expect(project.setups.status(at: path) == nil)
         await project.newWorkspace(agent: .claude)
-        #expect(project.setupStatus(at: project.workspaces[1].path) == nil)
+        #expect(project.setups.status(at: project.workspaces[1].path) == nil)
     }
 
     @Test("No strip for a shell workspace or a project without a database in .env")
     func noStrip() async throws {
         let shell = await Harness(root: try folder()).open()
         await shell.newWorkspace(agent: .shell)
-        #expect(shell.setupStatus(at: shell.workspaces[0].path) == nil)
+        #expect(shell.setups.status(at: shell.workspaces[0].path) == nil)
         let plain = await Harness(root: try folder(env: "APP=1\n")).open()
         await plain.newWorkspace(agent: .claude)
-        #expect(plain.setupStatus(at: plain.workspaces[0].path) == nil)
+        #expect(plain.setups.status(at: plain.workspaces[0].path) == nil)
     }
 
     @Test("When a setup appears the strip becomes Setup ready; Run setup now asks, runs it there and clears")
@@ -84,23 +84,23 @@ struct SharedDatabaseWarningStateTests {
         await project.newWorkspace(agent: .claude)
         let path = project.workspaces[0].path
         project.promoteSharedDatabaseStrips()
-        #expect(project.setupStatus(at: path) == .sharedDatabase)
+        #expect(project.setups.status(at: path) == .sharedDatabase)
 
         try writeConfig(#"{"setup": "make up"}"#, in: root)
-        await project.reloadWorkspaceSettings()
+        await project.settings.reload()
         project.promoteSharedDatabaseStrips()
-        guard case .setupReady(let ready) = project.setupStatus(at: path) else {
+        guard case .setupReady(let ready) = project.setups.status(at: path) else {
             Issue.record("expected Setup ready")
             return
         }
         #expect(ready.command == "make up")
 
         await project.runSkippedSetup(in: path)
-        let question = try #require(project.setupApproval)
+        let question = try #require(project.setups.approval)
         #expect(!question.startsAgent)
         await project.approveSetup(hash: question.hash)
         #expect(harness.worktrees.setupRuns.withLock { $0 } == [path])
-        #expect(project.setupStatus(at: path) == nil)
+        #expect(project.setups.status(at: path) == nil)
         #expect(project.tabs(for: project.workspaces[0]).count == 1)
     }
 }

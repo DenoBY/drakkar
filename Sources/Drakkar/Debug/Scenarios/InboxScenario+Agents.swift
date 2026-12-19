@@ -75,7 +75,7 @@ extension InboxScenario {
     private static func startInMain(_ run: InboxRun, _ point: PointOnCard) async throws -> PaneModel {
         let (s, window, project) = (run.s, run.window, run.project)
         try await point.openMenu()
-        let (active, mode, tabs) = (project.activeTab, project.mode, project.tabs.count)
+        let (active, mode, tabs) = (project.activeTab, project.viewState.mode, project.tabs.count)
         let workspaces = project.workspaces.count
         var started: PaneModel?
         try await s.step("Choose Main checkout: a new tab starts, and the Inbox stays", within: .seconds(30)) {
@@ -84,8 +84,8 @@ extension InboxScenario {
             try point.requireLine("Working in main", link: "Go to session")
             let taken = try point.taken()
             try ScenarioCheckFailure.requireEqual(taken.mainCheckout?.branch, "main", "the branch the agent starts on")
-            try s.check(project.isInboxOpen, "the Inbox still open", got: "closed")
-            try ScenarioCheckFailure.requireEqual(project.mode, mode, "the mode under the Inbox")
+            try s.check(project.viewState.isInboxOpen, "the Inbox still open", got: "closed")
+            try ScenarioCheckFailure.requireEqual(project.viewState.mode, mode, "the mode under the Inbox")
             try ScenarioCheckFailure.requireEqual(run.inbox.selectedID, point.report, "the selection")
             try s.check(project.activeTab === active, "the tab in front as it was", got: "another")
             try s.check(
@@ -161,7 +161,7 @@ extension InboxScenario {
         try await s.step("Press ⌘8: the same report") {
             try s.user.press("8", .command, in: window)
         } expect: {
-            try s.check(project.isInboxOpen, "the Inbox open", got: "closed")
+            try s.check(project.viewState.isInboxOpen, "the Inbox open", got: "closed")
             try point.requireLine("Agent finished", link: "Go to session")
         }
     }
@@ -187,7 +187,7 @@ extension InboxScenario {
         try await s.step("Press ⌘8: its agent did not finish, so the point's buttons are back") {
             try s.user.press("8", .command, in: window)
         } expect: {
-            try s.check(project.isInboxOpen, "the Inbox open", got: "closed")
+            try s.check(project.viewState.isInboxOpen, "the Inbox open", got: "closed")
             try point.requireFree()
         }
     }
@@ -208,7 +208,7 @@ extension InboxScenario {
             let taken = try point.taken()
             let name = try s.found(taken.workspace, "the point's workspace")
             try point.requireLine("Working in \(name)", link: "Go to workspace")
-            try s.check(project.isInboxOpen, "the Inbox still open", got: "closed")
+            try s.check(project.viewState.isInboxOpen, "the Inbox still open", got: "closed")
             let path = try s.found(taken.workspacePath, "the workspace's folder")
             let folder = URL(filePath: path, directoryHint: .isDirectory)
             let workspace = try s.found(project.workspace(at: folder), "the workspace")
@@ -230,7 +230,7 @@ extension InboxScenario {
         try await s.step("Press ⌘8: its agent did not finish, so the buttons are back and the workspace stays") {
             try s.user.press("8", .command, in: window)
         } expect: {
-            try s.check(project.isInboxOpen, "the Inbox open", got: "closed")
+            try s.check(project.viewState.isInboxOpen, "the Inbox open", got: "closed")
             try point.requireFree()
             try s.check(project.workspaces.contains { $0 === workspace }, "the workspace listed", got: "gone")
             try s.check(s.disk.exists(workspace.path), "its folder there", got: "gone")
@@ -275,7 +275,7 @@ extension InboxScenario {
         try await s.step("Press ⌘2 (Sessions)") {
             try s.user.press("2", .command, in: window)
         } expect: {
-            try ScenarioCheckFailure.requireEqual(project.mode, .sessions, "the mode")
+            try ScenarioCheckFailure.requireEqual(project.viewState.mode, .sessions, "the mode")
             let rows = try s.found(s.ui.drawnRows(inListLabeled: "Sessions", in: window), "the Sessions list")
             try s.check(rows.count > otherSessions, "the sessions listed", got: "\(rows.count)")
         }
@@ -292,8 +292,8 @@ extension InboxScenario {
         try await s.step("Press ⌘8: the Inbox over Sessions, and with the pane gone the link is Go to session") {
             try s.user.press("8", .command, in: window)
         } expect: {
-            try s.check(project.isInboxOpen, "the Inbox open", got: "closed")
-            try ScenarioCheckFailure.requireEqual(project.mode, .sessions, "the mode under the Inbox")
+            try s.check(project.viewState.isInboxOpen, "the Inbox open", got: "closed")
+            try ScenarioCheckFailure.requireEqual(project.viewState.mode, .sessions, "the mode under the Inbox")
             try point.requireLine("Agent finished", link: "Go to session")
         }
         await s.shot("inbox-status-finished-tab-closed", of: window)
@@ -313,7 +313,7 @@ extension InboxScenario {
         try await s.step("Press ⌘8: the same report") {
             try s.user.press("8", .command, in: window)
         } expect: {
-            try s.check(project.isInboxOpen, "the Inbox open", got: "closed")
+            try s.check(project.viewState.isInboxOpen, "the Inbox open", got: "closed")
             try point.requireLine("Agent finished", link: "Go to session")
         }
     }
@@ -334,7 +334,7 @@ extension InboxScenario {
         try await s.step("Press ⌘8: Done, and no link") {
             try s.user.press("8", .command, in: window)
         } expect: {
-            try s.check(project.isInboxOpen, "the Inbox open", got: "closed")
+            try s.check(project.viewState.isInboxOpen, "the Inbox open", got: "closed")
             try point.requireLine("Done", link: nil)
             try s.check(try point.taken().isMerged, "the point merged", got: "not merged")
         }
@@ -412,7 +412,7 @@ extension InboxScenario {
         } expect: {
             _ = try s.ui.label("Working in main checkout", in: window)
             _ = try s.ui.button("Go to session", in: window)
-            try s.check(project.isInboxOpen, "the Inbox still open", got: "closed")
+            try s.check(project.viewState.isInboxOpen, "the Inbox still open", got: "closed")
             try s.check(
                 s.app.store.window(of: project)?.selectedProject === project,
                 "billing in front",
@@ -442,8 +442,8 @@ extension InboxScenario {
         try await s.step("Click \(link): the Inbox gives way to the agent's pane") {
             try s.user.press(try point.button(link))
         } expect: {
-            try s.check(!project.isInboxOpen, "the Inbox closed", got: "open")
-            try ScenarioCheckFailure.requireEqual(project.mode, .workspaces, "the mode")
+            try s.check(!project.viewState.isInboxOpen, "the Inbox closed", got: "open")
+            try ScenarioCheckFailure.requireEqual(project.viewState.mode, .workspaces, "the mode")
             // Under the screen the tab counts as on screen too.
             try s.check(!s.ui.views(in: window).contains { $0 is InboxCardView }, "the card off screen", got: "there")
             let tab = try s.found(project.tab(of: pane), "the agent's tab")
@@ -496,7 +496,7 @@ extension InboxScenario {
         try await s.step("Press ⌘8: “\(words)” on the point, its link \(link)") {
             try s.user.press("8", .command, in: window)
         } expect: {
-            try s.check(project.isInboxOpen, "the Inbox open", got: "closed")
+            try s.check(project.viewState.isInboxOpen, "the Inbox open", got: "closed")
             try point.requireLine(words, link: link)
         }
     }
@@ -504,8 +504,8 @@ extension InboxScenario {
     /// Throws unless Sessions is on screen with the row titled `title` selected and in sight, its buttons on it.
     private static func requireSessionShown(_ title: String, _ run: InboxRun) throws {
         let (s, window, project) = (run.s, run.window, run.project)
-        try ScenarioCheckFailure.requireEqual(project.mode, .sessions, "the mode")
-        try s.check(!project.isInboxOpen, "the Inbox closed", got: "open")
+        try ScenarioCheckFailure.requireEqual(project.viewState.mode, .sessions, "the mode")
+        try s.check(!project.viewState.isInboxOpen, "the Inbox closed", got: "open")
         let row = try s.ui.drawnRow(title, inListLabeled: "Sessions", in: window)
         try s.check(row.object.isAccessibilitySelected?() == true, "“\(title)” selected", got: "not selected")
         let list = try s.found((row.object.accessibilityParent?() ?? nil) as? NSView, "the Sessions list")

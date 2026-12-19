@@ -52,7 +52,7 @@ struct GroupPushTests {
                 projects: ["api", "web"].map { GroupProject(projectRoot: disk.repo("ivroshe/\($0)")) }
             )
         )
-        #expect(root.workspaceError == nil)
+        #expect(root.creations.error == nil)
         let model = try #require(root.workspaces.first { $0.groupID != nil })
         let unnamed = try #require(model.branch)
         #expect(ReviewStore.isUnnamed(unnamed))

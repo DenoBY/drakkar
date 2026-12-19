@@ -5,6 +5,7 @@ import DrakkarHostDarwin
 import DrakkarModel
 import DrakkarProtocol
 import DrakkarServices
+import DrakkarUI
 import Foundation
 import QuartzCore
 import Synchronization
@@ -108,6 +109,8 @@ struct BenchProject {
     let git: any GitClient & GitDetails
     /// The in-process host git goes through, held so its engine stays; `nil` when git runs directly.
     let thisMac: LocalHost?
+    /// The app the project is open in, held here as the project's link to it is weak; `nil` for a project of none.
+    let app: AppStore?
     let store: ProjectStore
 
     /// Makes the project in a new temporary folder, or on the repository at `existing`, which stays where it is.
@@ -118,13 +121,17 @@ struct BenchProject {
     ///   - runner: Runs the project's processes.
     ///   - sessions: The agent's sessions; `nil` reads the transcripts in the sandbox's Claude folder.
     ///   - throughHost: Reaches git through this Mac's in-process host, as the app does, rather than directly.
+    ///   - home: The store of the project's tab, for the store of a server's place it shows.
+    ///   - makeApp: Makes the app the project opens in, on the project's services; `nil` opens it in none.
     /// - Throws: An error of the file system when the folders cannot be made.
     init(
         name: String,
         existing: URL? = nil,
         runner: any ProcessRunner = SystemProcessRunner(),
         sessions: (any SessionStore)? = nil,
-        throughHost: Bool = false
+        throughHost: Bool = false,
+        home: ProjectStore? = nil,
+        app makeApp: (@MainActor (StoreServices) -> AppStore)? = nil
     ) throws {
         base = FileManager.default.temporaryDirectory
             .appending(path: "drakkar-bench-\(UUID().uuidString.prefix(8))", directoryHint: .isDirectory)
@@ -200,7 +207,29 @@ struct BenchProject {
             leftBehind: MachineProcesses(table: DarwinProcessTable()),
             createFolder: { try FolderMaker().make(at: $0) }
         )
-        store = ProjectStore(project: Project(root: root), services: services, app: nil)
+        let app = makeApp?(services)
+        self.app = app
+        store = ProjectStore(project: Project(root: root), services: services, app: app, home: home)
+    }
+
+    /// The app of this Mac a project of a bench opens in, on the project's `services`.
+    static func app(_ services: StoreServices) -> AppStore {
+        AppStore(services: services, thisMac: .inProcess(), commandShortcut: Keymap.keys(ofNamed:in:))
+    }
+
+    /// Benches named `names` whose projects open in one app, made on the services of the first.
+    static func sharingApp(
+        _ names: [String],
+        app makeApp: @escaping @MainActor (StoreServices) -> AppStore = BenchProject.app
+    ) throws -> [BenchProject] {
+        var made: AppStore?
+        return try names.map { name in
+            try BenchProject(name: name) { services in
+                let app = made ?? makeApp(services)
+                made = app
+                return app
+            }
+        }
     }
 
     func remove() {

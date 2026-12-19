@@ -129,7 +129,7 @@ package final class NewBranchStore {
         var lists: [[BranchBase]] = []
         var existing: [String: String?] = [:]
         for store in projects {
-            let refs = await store.branchRefs()
+            let refs = await store.gitState.branchRefs()
             for ref in refs where ref.kind == .local && existing[ref.name] == nil {
                 existing.updateValue(store.repositoryName, forKey: ref.name)
             }

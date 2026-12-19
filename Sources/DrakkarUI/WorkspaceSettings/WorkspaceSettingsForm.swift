@@ -130,7 +130,7 @@ final class WorkspaceSettingsForm {
         self.project = project
         self.place = place
         agents = project.agents
-        draft = WorkspaceSettingsDraft(project.workspaceSettings())
+        draft = WorkspaceSettingsDraft(project.settings.snapshot())
         disk = CopyListDisk(
             presets: project.agents.presets,
             defaultCopy: project.agents.defaultCopy,
@@ -287,18 +287,18 @@ final class WorkspaceSettingsForm {
     /// The deleted workspaces of the project whose teardown failed when the trash was purged, newest first:
     /// they stay in the trash until it runs.
     var failedTeardowns: [TrashedWorktree] {
-        guard let project, let app = project.app else { return [] }
+        guard let project, let app = project.windowApp else { return [] }
         return app.failedTeardowns(of: project.project.root)
     }
 
     /// True while Run teardown again or Erase anyway works on `entry`.
     func isRunningTeardown(_ entry: TrashedWorktree) -> Bool {
-        project?.app?.isRunningTeardown(entry) ?? false
+        project?.windowApp?.isRunningTeardown(entry) ?? false
     }
 
     /// `running` while the teardown of `entry` runs again, `erasing` while Erase anyway erases it.
     func workWord(_ entry: TrashedWorktree) -> String? {
-        switch project?.app?.trashEntryWork[entry.recordFile] {
+        switch project?.windowApp?.trashEntryWork[entry.recordFile] {
         case .teardown: "running"
         case .erase: "erasing"
         case nil: nil
@@ -306,12 +306,12 @@ final class WorkspaceSettingsForm {
     }
 
     func runTeardownAgain(_ entry: TrashedWorktree) {
-        guard let app = project?.app else { return }
+        guard let app = project?.windowApp else { return }
         Task { await app.runTeardownAgain(entry) }
     }
 
     func eraseWithoutTeardown(_ entry: TrashedWorktree) {
-        guard let app = project?.app else { return }
+        guard let app = project?.windowApp else { return }
         Task { await app.eraseWithoutTeardown(entry) }
     }
 
@@ -341,10 +341,13 @@ final class WorkspaceSettingsForm {
         return "\(outcome) · \(when)"
     }
 
+    private func readFailedTeardowns() async {
+        await project?.windowApp?.failedTeardowns()
+    }
+
     private func load() async {
         guard let project else { return }
-        let app = project.app
-        async let teardowns: Void = { await app?.failedTeardowns() }()
+        async let teardowns: Void = readFailedTeardowns()
         // On this Mac the folder is kept out of git before the card says so.
         let folder = await project.keepDrakkarFolderOutOfGit()
         let facts = await readFacts()
@@ -560,7 +563,7 @@ final class WorkspaceSettingsForm {
     /// Shows the settings again after the repository's file changed on disk; edits the file takes
     /// over from stay in view until Reload (``WorkspaceSettingsDraft/diskChanged(to:)``).
     func diskChanged() {
-        guard let project, draft.diskChanged(to: project.workspaceSettings()) else { return }
+        guard let project, draft.diskChanged(to: project.settings.snapshot()) else { return }
         Task { await load() }
     }
 
@@ -584,7 +587,7 @@ final class WorkspaceSettingsForm {
             // The shared lines live in Drakkar whatever keeps the machine's own settings.
             if draft.isSharedListEdited {
                 project.saveSharedCopyList(draft.sharedList)
-                draft = WorkspaceSettingsDraft(project.workspaceSettings())
+                draft = WorkspaceSettingsDraft(project.settings.snapshot())
             }
             return true
         }
@@ -600,10 +603,10 @@ final class WorkspaceSettingsForm {
             )
         else {
             // The file appeared before its change on disk reached the card.
-            draft.diskChanged(to: project.workspaceSettings())
+            draft.diskChanged(to: project.settings.snapshot())
             return false
         }
-        draft = WorkspaceSettingsDraft(project.workspaceSettings())
+        draft = WorkspaceSettingsDraft(project.settings.snapshot())
         if staysOnThisMac { Task { await project.keepDrakkarFolderOutOfGit() } }
         return true
     }
@@ -617,7 +620,7 @@ final class WorkspaceSettingsForm {
         Task {
             guard let project, await project.saveWorkspaceFile(sharing: sharing) else { return }
             // Edits made meanwhile stay in view (``WorkspaceSettingsDraft/diskChanged(to:)``).
-            draft.diskChanged(to: project.workspaceSettings())
+            draft.diskChanged(to: project.settings.snapshot())
             self.sharing = await project.workspaceFileSharing()
             drakkarFolder = await project.drakkarFolder()
         }
@@ -628,7 +631,7 @@ final class WorkspaceSettingsForm {
     func moveToThisMac() {
         Task {
             guard let project, await project.moveWorkspaceSettingsToThisMac() else { return }
-            draft.diskChanged(to: project.workspaceSettings())
+            draft.diskChanged(to: project.settings.snapshot())
             drakkarFolder = await project.drakkarFolder()
         }
     }
@@ -951,7 +954,7 @@ final class WorkspaceSettingsForm {
         let edited = commands == nil ? [:] : editedWaitingCommands
         let allowed = await project.allowWaitingSettings(commands: commands, edited: edited, sync: sync, copy: copy)
         // Re-read after await: only an edit still as it was sent and now saved stops being one.
-        if !edited.isEmpty { draft.allowSaved(edited, fresh: project.workspaceSettings()) }
+        if !edited.isEmpty { draft.allowSaved(edited, fresh: project.settings.snapshot()) }
         return allowed
     }
 }

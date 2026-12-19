@@ -315,7 +315,7 @@ struct ReviewCompareTests {
         #expect(review.compareLabel?.branch == review.name(of: opened.project.main))
         #expect(review.compareLabel?.base == "release")
         #expect(opened.lastDiff == .sinceMergeBase(base: "release"))
-        #expect(opened.project.mode == .review)
+        #expect(opened.project.viewState.mode == .review)
     }
 
     @Test("Without a base your branch shows only Uncommitted and cannot switch")

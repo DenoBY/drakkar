@@ -29,13 +29,13 @@ struct RemovalContext {
     init(project: ProjectStore, base: String) {
         root = project.project.root
         services = project.services
-        layout = project.worktreeLayout
+        layout = project.watch.worktreeLayout
         settings = project.app?.settings ?? Settings()
         preferences = project.app?.preferences(for: root) ?? ProjectPreferences(root: root)
         tabPaths = Set(project.tabs.map { PathKey.normalized($0.workspacePath) })
         // A full setup never runs beside the setup: Delete stops it the same way.
-        runningSetups = project.runningSetups.merging(project.runningFullSetups) { setup, _ in setup }
-        runningFullSetups = Set(project.runningFullSetups.keys).subtracting(project.runningSetups.keys)
+        runningSetups = project.setups.running.merging(project.setups.runningFull) { setup, _ in setup }
+        runningFullSetups = Set(project.setups.runningFull.keys).subtracting(project.setups.running.keys)
         self.base = base
         agentTokens = project.app?.agentTokens ?? []
     }
@@ -130,7 +130,7 @@ extension ReviewStore {
             member.busy.contains { if case .setup = $0 { true } else { false } }
         }
         for member in running {
-            for store in project?.app?.allStores ?? [] {
+            for store in app?.allStores ?? [] {
                 await store.stopSetup(at: member.path)
             }
         }
@@ -152,7 +152,7 @@ extension ReviewStore {
     @discardableResult
     func stopLeftBehind(in snapshot: RemovalSnapshot) async -> (stopped: [String], running: [String]) {
         let found = snapshot.leftBehind
-        guard !found.isEmpty, let app = project?.app else { return ([], []) }
+        guard !found.isEmpty, let app else { return ([], []) }
         let running = await app.services.leftBehind.stop(
             Set(found.map(\.pid)),
             carrying: DrakkarEnvironment.token,
@@ -186,7 +186,7 @@ extension ReviewStore {
     /// The teardown has not run: it waits for the purge. Tabs the user closed do not reopen; the agents' tabs the
     /// Delete closed do, their agents stopped.
     package func undoDelete(_ undo: DeleteUndo) async {
-        guard let app = project?.app else { return }
+        guard let app else { return }
         guard let failures = await app.undoDelete(undo.batch) else {
             notice = .failure(
                 title: "\(undo.name) not restored",
@@ -300,7 +300,7 @@ extension ReviewStore {
     /// What a teardown that ran printed, for Show full output; `nil` when it did not run or printed nothing.
     private static func teardownOutput(_ outcome: SetupOutcome, workspace: String) -> TeardownOutput? {
         guard case .finished(let result) = outcome else { return nil }
-        let printed = ProjectStore.tail(result.stdoutText + result.stderrText)
+        let printed = WorkspaceSetups.tail(result.stdoutText + result.stderrText)
         return printed.isEmpty ? nil : TeardownOutput(workspace: workspace, text: printed)
     }
 

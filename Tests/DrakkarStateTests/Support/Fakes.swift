@@ -1526,7 +1526,7 @@ extension ProjectStore {
     /// Done in a Workspace settings card that read the settings just now.
     @discardableResult
     func saveWorkspaceSettings(setup: String?, teardown: String?, copy: [String]) -> Bool {
-        saveWorkspaceSettings(setup: setup, teardown: teardown, copy: copy, shown: workspaceSettings())
+        saveWorkspaceSettings(setup: setup, teardown: teardown, copy: copy, shown: settings.snapshot())
     }
 }
 

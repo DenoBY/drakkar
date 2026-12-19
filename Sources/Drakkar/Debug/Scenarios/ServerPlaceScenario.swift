@@ -29,14 +29,17 @@ enum ServerPlaceScenario {
         covers: ScenarioPaths(
             "Sources/Drakkar/ServerPlaces.swift",
             "Sources/DrakkarState/Machines/AppStore+PlaceStores.swift",
-            "Sources/DrakkarState/Machines/ProjectStore+MachineCache.swift",
+            "Sources/DrakkarState/Project/Places/ProjectStore+MachineCache.swift",
             "Sources/DrakkarServices/Persistence/MachineCacheStore.swift",
             "Sources/DrakkarState/Agents/AppStore+ServerAgents.swift",
+            "Sources/DrakkarState/Agents/AppStore+StartedAgents.swift",
             "Sources/DrakkarState/Machines/ServerPlaceServices.swift",
-            "Sources/DrakkarState/Project/ProjectStore+Places.swift",
-            "Sources/DrakkarState/Project/ProjectStore+PlaceStrip.swift",
+            "Sources/DrakkarState/Project/Places/ProjectStore+Places.swift",
+            "Sources/DrakkarState/Project/Places/ProjectStore+PlaceStrip.swift",
+            "Sources/DrakkarState/Project/Places/TabPlaces.swift",
+            "Sources/DrakkarState/Project/Tabs/ProjectStore+SavedLayout.swift",
             "Sources/DrakkarUI/Tabs/TabStripView.swift",
-            "Sources/DrakkarState/Project/ProjectStore+ServerTerminals.swift",
+            "Sources/DrakkarState/Project/Tabs/ProjectStore+ServerTerminals.swift",
             "Sources/DrakkarUI/Workspaces/WorkspacesSidebar+Places.swift",
             "Sources/DrakkarUI/Workspaces/WorkspacesSidebar+Machines.swift",
             "Sources/DrakkarMachineLink/PlaceMarks.swift",
@@ -110,7 +113,7 @@ enum ServerPlaceScenario {
         var placeRow: WorkspaceRowView?
         try await s.step("Look at the sidebar", within: .seconds(30)) {
         } expect: {
-            let place = try s.found(project.placeStores.first, "the store of the place on \(server.name)")
+            let place = try s.found(project.places.stores.first, "the store of the place on \(server.name)")
             try s.check(
                 place.main.branch == "main",
                 "main read on \(server.name)",
@@ -161,7 +164,7 @@ enum ServerPlaceScenario {
         try await s.step("Click New shell tab", within: .seconds(30)) {
             try s.user.press(try s.ui.menuItem("New shell tab", in: window))
         } expect: {
-            let place = try s.found(project.placeStores.first, "the store of the place")
+            let place = try s.found(project.places.stores.first, "the store of the place")
             try s.check(project.shownStore === place, "the tab shows the place on \(server.name)", got: "this Mac's")
             let pane = try s.found(place.tabs.first?.orderedPanes.first, "a pane in the place's tab")
             try s.check(pane.serverSession != nil, "a session on \(server.name)", got: "none yet")
@@ -216,7 +219,7 @@ enum ServerPlaceScenario {
             try s.user.press(try s.ui.accessibleButton("Use this folder", in: window))
         } expect: {
             try s.check(s.ui.showsText("sundial is on \(server.name)", in: window), "the place made", got: "not yet")
-            _ = try s.found(project.placeStores.first, "the place of sundial on \(server.name)")
+            _ = try s.found(project.places.stores.first, "the place of sundial on \(server.name)")
             _ = try s.ui.accessibleButton("Done", in: window)
         }
         try await s.step("Click Done") {
@@ -283,7 +286,7 @@ enum ServerPlaceScenario {
 
     /// This Mac's tab and the server's in one strip: a click on either shows its place with it in front.
     private static func oneStrip(project: ProjectStore, in window: NSWindow, s: ScenarioContext) async throws {
-        let place = try s.found(project.placeStores.first, "the store of the place")
+        let place = try s.found(project.places.stores.first, "the store of the place")
         let macTab = try s.found(project.openTabs.first, "this Mac's tab")
         let placeTab = try s.found(place.openTabs.first, "the place's tab")
         try await s.step("Look at the tab strip") {
@@ -332,7 +335,7 @@ enum ServerPlaceScenario {
     /// Checks that the Files panel is on screen in `window` with its icon lit.
     private static func requireFilesShown(in window: NSWindow, s: ScenarioContext) throws(ScenarioCheckFailure) {
         let project = try s.found(s.app.store.projects.first, "the project")
-        try s.check(project.shownStore.isFilesPanelShown, "the Files panel shown", got: "hidden")
+        try s.check(project.shownStore.viewState.isFilesPanelShown, "the Files panel shown", got: "hidden")
         try s.check(
             s.ui.views(in: window).contains { $0 is FilesSidebarView },
             "the Files tree on screen",
@@ -382,7 +385,7 @@ enum ServerPlaceScenario {
         try await s.step("Wait for the place's tab on \(server.name) to come back", within: .seconds(60)) {
         } expect: {
             let project = try s.found(store.projects.first, "sundial open again")
-            let place = try s.found(project.placeStores.first, "the store of the place on \(server.name)")
+            let place = try s.found(project.places.stores.first, "the store of the place on \(server.name)")
             let pane = try s.found(place.tabs.first?.orderedPanes.first, "the place's tab")
             try s.check(pane.serverSession != nil, "a new shell on \(server.name)", got: "none yet")
             let command = pane.command?.command ?? ""
@@ -401,7 +404,7 @@ enum ServerPlaceScenario {
         try await s.step("Look at the tab strip") {
         } expect: {
             let macTab = try s.found(project.openTabs.first, "this Mac's tab back")
-            let place = try s.found(project.placeStores.first, "the place")
+            let place = try s.found(project.places.stores.first, "the place")
             let placeTab = try s.found(place.openTabs.first, "the place's tab back")
             // The place on show at the last quit is on show again, its tab the selected one.
             try s.check(project.shownStore === place, "the server's place on show again", got: "this Mac's")
@@ -421,7 +424,7 @@ enum ServerPlaceScenario {
         try await s.step("Wait for sundial's place on \(server.name)", within: .seconds(60)) {
         } expect: {
             let project = try s.found(store.projects.first, "sundial open again")
-            let found = try s.found(project.placeStores.first, "the store of the place on \(server.name)")
+            let found = try s.found(project.places.stores.first, "the store of the place on \(server.name)")
             place = found
             try s.check(store.machines.reached[server.name] != nil, "\(server.name) answering", got: "not yet")
             // The tab of the last launch comes back once the place read the server: Logs adds one to it.
@@ -545,7 +548,7 @@ enum ServerPlaceScenario {
         try await s.step("Click Close other tabs", within: .seconds(30)) {
             try s.user.press(try s.ui.menuItem("Close other tabs", in: window))
         } expect: {
-            let place = try s.found(project.placeStores.first, "the place")
+            let place = try s.found(project.places.stores.first, "the place")
             let dialog = project.dialog ?? place.dialog
             try s.check(dialog == nil, "no question", got: "\(String(describing: dialog))")
             try s.check(place.openTabs.isEmpty, "the server's tab closed", got: "\(place.openTabs.count) open")
@@ -610,7 +613,7 @@ enum ServerPlaceScenario {
         try await s.step("Click Remove", within: .seconds(30)) {
             try s.user.press(try s.ui.accessibleButton("Remove", in: window))
         } expect: {
-            try s.check(project.placeStores.isEmpty, "the place gone from the tab", got: "still there")
+            try s.check(project.places.stores.isEmpty, "the place gone from the tab", got: "still there")
             let folder = try await server.run("test -e projects/sundial && echo there || echo gone")
             try ScenarioCheckFailure.requireEqual(folder, "gone", "projects/sundial on \(server.name)")
             _ = try s.ui.button(
@@ -625,7 +628,7 @@ enum ServerPlaceScenario {
         } expect: {
             let folder = try await server.run("test -e projects/sundial && echo there || echo gone")
             try ScenarioCheckFailure.requireEqual(folder, "there", "projects/sundial back on \(server.name)")
-            let place = try s.found(project.placeStores.first, "the place back in the tab")
+            let place = try s.found(project.places.stores.first, "the place back in the tab")
             try s.check(place.main.branch == "main", "its main read again", got: place.main.branch ?? "none")
             _ = try mainRow(on: server.name, in: window)
         }

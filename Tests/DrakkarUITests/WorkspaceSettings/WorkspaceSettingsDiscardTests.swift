@@ -58,7 +58,7 @@ struct WorkspaceSettingsDiscardTests {
         again.onDefault?()
         #expect(sheet.discardQuestion == nil)
         #expect(!host.isPresenting)
-        #expect(bench.store.workspaceSettings().setup == nil)
+        #expect(bench.store.settings.snapshot().setup == nil)
     }
 
     @Test("With an edit the window asks before it closes: Keep editing keeps it, Discard lets it close")
@@ -83,7 +83,7 @@ struct WorkspaceSettingsDiscardTests {
         host.window?.close()
         #expect(sheet.discardQuestion == nil)
         #expect(!host.isPresenting)
-        #expect(bench.store.workspaceSettings().teardown == nil)
+        #expect(bench.store.settings.snapshot().teardown == nil)
     }
 
     @Test("A quit asks the card with edits first: Keep editing stays, the quit not asked; Discard goes on to it")

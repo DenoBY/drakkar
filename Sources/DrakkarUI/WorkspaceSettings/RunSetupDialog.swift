@@ -70,7 +70,7 @@ final class RunSetupSheet {
     }
 }
 
-/// Builds "Run this setup?" for ``ProjectStore/setupApproval`` and the Show output window.
+/// Builds "Run this setup?" for ``WorkspaceSetups/approval`` and the Show output window.
 @MainActor
 enum RunSetupDialog {
     /// "Run this setup?": setup, full setup and teardown the user did not type (the repository's, an
