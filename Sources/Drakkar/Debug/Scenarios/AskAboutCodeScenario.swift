@@ -45,7 +45,7 @@ enum AskAboutCodeScenario {
             "Sources/DrakkarModel/Process/ProcessStop.swift",
             "Sources/Drakkar/MacAskParts.swift",
             "Sources/DrakkarUI/Window/ProjectView.swift",
-            "Sources/DrakkarState/Project/ProjectStore+Places.swift",
+            "Sources/DrakkarState/Project/Places/ProjectStore+Places.swift",
         ),
         summary: "Ask about code: lines selected in Review's diff go with ⇧⌘A and ⌘↵ to a new read-only session, "
             + "its answer links to code, a follow-up from another file resumes it, Finish leaves it to Sessions "
