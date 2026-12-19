@@ -32,7 +32,7 @@ enum MergedChildScenario {
             "Sources/DrakkarState/Project/Removals/ProjectStore+MergedChildren.swift",
             "Sources/DrakkarState/Project/Removals/ProjectStore+RemovalHold.swift",
             "Sources/DrakkarState/Project/Removals/WorkspaceRemovals.swift",
-            "Sources/DrakkarState/Project/AgentCopies/ProjectStore+AgentFiles.swift",
+            "Sources/DrakkarState/Project/AgentCopies/AgentCopies+Files.swift",
             "Sources/DrakkarState/Agents/AgentWorkspaceBroker+Create.swift",
             "Sources/DrakkarState/Agents/AgentWorkspaceBroker+Merge.swift",
             "Sources/DrakkarState/Review/ReviewStore+AgentMerge.swift",
