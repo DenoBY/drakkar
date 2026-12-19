@@ -46,7 +46,7 @@ package struct ServerConnectionsBook: ConnectionsBook {
         do throws(HostError) {
             return ConnectionsSnapshot(synced: try await store.list())
         } catch {
-            log.error("The server's connections do not read", detail: "\(error)")
+            log.error("The server's connections do not read", error: error)
             throw Self.unreadable
         }
     }
