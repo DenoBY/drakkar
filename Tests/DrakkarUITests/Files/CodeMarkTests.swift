@@ -48,20 +48,9 @@ struct CodeMarkTests {
     }
 
     /// True when the colour drawn at `point` of `view` is `token`.
-    ///
-    /// The token is drawn the way the view is, into a bitmap of the same kind: drawing converts colours.
     private func isDrawn(_ token: RGBA, at point: NSPoint, in view: NSView) throws -> Bool {
-        let rect = NSRect(x: point.x, y: point.y, width: 1, height: 1)
-        let drawn = try #require(view.bitmapImageRepForCachingDisplay(in: rect))
-        view.cacheDisplay(in: rect, to: drawn)
-        let filled = try #require(view.bitmapImageRepForCachingDisplay(in: rect))
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: filled)
-        token.nsColor.setFill()
-        NSRect(x: 0, y: 0, width: 4, height: 4).fill()
-        NSGraphicsContext.restoreGraphicsState()
-        let one = try #require(drawn.colorAt(x: 0, y: 0)?.usingColorSpace(.sRGB))
-        let other = try #require(filled.colorAt(x: 0, y: 0)?.usingColorSpace(.sRGB))
+        let one = try view.color(at: point, scale: 2)
+        let other = token.nsColor
         let tolerance = 2.0 / 255
         return abs(one.redComponent - other.redComponent) <= tolerance
             && abs(one.greenComponent - other.greenComponent) <= tolerance
@@ -138,7 +127,8 @@ struct CodeMarkTests {
         window.contentView = view
         let spaces = NSRange(location: 3, length: 6)
         let box = try #require(view.rects(for: spaces).first)
-        let line = NSPoint(x: box.midX, y: box.minY + CodeTextView.strikeOffset)
+        // The middle of the strike, one point high: its pixels at a scale of 2 lie whole inside it.
+        let line = NSPoint(x: box.midX, y: box.minY + CodeTextView.strikeOffset + 0.5)
         #expect(try isDrawn(Theme.Color.surfaceTerminal, at: line, in: view))
         view.marks = [mark(spaces.location, spaces.length, deprecated: true)]
         #expect(try isDrawn(Theme.Color.textTerminal, at: line, in: view))

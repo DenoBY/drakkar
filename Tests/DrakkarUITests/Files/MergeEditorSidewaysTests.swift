@@ -74,17 +74,12 @@ private struct OpenEditor {
 
     /// The image of `rect` of the rows.
     func image(of rect: NSRect) throws -> Data {
-        let rep = try #require(canvas.bitmapImageRepForCachingDisplay(in: rect))
-        canvas.cacheDisplay(in: rect, to: rep)
-        return try #require(rep.representation(using: .png, properties: [:]))
+        try #require(canvas.picture(of: rect, scale: 2).representation(using: .png, properties: [:]))
     }
 
     /// The colour drawn at `point` of the rows.
     func color(at point: NSPoint) throws -> NSColor {
-        let rect = NSRect(x: point.x.rounded(.down), y: point.y.rounded(.down), width: 1, height: 1)
-        let rep = try #require(canvas.bitmapImageRepForCachingDisplay(in: rect))
-        canvas.cacheDisplay(in: rect, to: rep)
-        return try #require(rep.colorAt(x: 0, y: 0)?.usingColorSpace(.sRGB))
+        try canvas.color(at: point, scale: 2)
     }
 }
 
@@ -257,9 +252,8 @@ struct MergeEditorSidewaysTests {
         }
         // The knob is drawn across its middle.
         let knob = scrollers[0].knobFrame
-        let rep = try #require(scrollers[0].bitmapImageRepForCachingDisplay(in: scrollers[0].bounds))
-        scrollers[0].cacheDisplay(in: scrollers[0].bounds, to: rep)
-        let scale = CGFloat(rep.pixelsWide) / scrollers[0].bounds.width
+        let scale: CGFloat = 2
+        let rep = try scrollers[0].picture(scale: scale)
         let inked = (0..<rep.pixelsHigh).filter { row in
             (rep.colorAt(x: Int(knob.midX * scale), y: row)?.alphaComponent ?? 0) > 0
         }

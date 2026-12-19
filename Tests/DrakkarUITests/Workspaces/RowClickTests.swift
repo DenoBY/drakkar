@@ -120,11 +120,8 @@ struct RowClickTests {
 
     /// The colour drawn at `point` (in the view's flipped points), in sRGB.
     private func color(of view: NSView, at point: NSPoint) throws -> NSColor {
-        let rep = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
-        view.cacheDisplay(in: view.bounds, to: rep)
-        let scale = CGFloat(rep.pixelsWide) / view.bounds.width
-        let pixel = try #require(rep.colorAt(x: Int(point.x * scale), y: Int(point.y * scale)))
-        return try #require(pixel.usingColorSpace(.sRGB))
+        let flipped = view.isFlipped ? point : NSPoint(x: point.x, y: view.bounds.height - point.y)
+        return try view.color(at: flipped, scale: 2)
     }
 
     private func matches(_ color: NSColor, _ token: RGBA) -> Bool {

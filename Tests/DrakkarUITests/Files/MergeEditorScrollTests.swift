@@ -255,10 +255,7 @@ private struct OpenInsertion {
 
     /// The colour drawn at `point` of the rows.
     func color(at point: NSPoint) throws -> NSColor {
-        let rect = NSRect(x: point.x.rounded(.down), y: point.y.rounded(.down), width: 1, height: 1)
-        let rep = try #require(canvas.bitmapImageRepForCachingDisplay(in: rect))
-        canvas.cacheDisplay(in: rect, to: rep)
-        return try #require(rep.colorAt(x: 0, y: 0)?.usingColorSpace(.sRGB))
+        try canvas.color(at: point, scale: 2)
     }
 
     /// Whether the caret is on screen, its whole row.
