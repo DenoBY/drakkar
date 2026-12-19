@@ -46,7 +46,7 @@ enum WorkspaceWaitScenario {
             "Scripts/fake-claude.sh",
             "Sources/DrakkarState/Agents/AgentWorkspaceBroker+Create.swift",
             "Sources/DrakkarState/Agents/CreationCall.swift",
-            "Sources/DrakkarState/Project/ProjectStore+ChildWorkspaces.swift",
+            "Sources/DrakkarState/Project/Creation/ProjectStore+ChildWorkspaces.swift",
             "Sources/Drakkar/Debug/Scenarios/AgentStatusScenario.swift",
             "Sources/Drakkar/Debug/Scenarios/MergeToolScenario.swift",
             "Sources/DrakkarModel/Claude/Hooks/ClaudeHookTranslator.swift",

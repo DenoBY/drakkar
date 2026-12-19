@@ -227,10 +227,10 @@ enum Scenarios {
         "Sources/DrakkarState/Project/RepositoryState.swift",
         "Sources/DrakkarState/Project/WorkMode.swift",
         "Sources/DrakkarState/Project/RenameTarget.swift",
-        "Sources/DrakkarState/Project/NewWorkspaceRequest.swift",
-        "Sources/DrakkarState/Project/PendingWorkspace.swift",
-        "Sources/DrakkarState/Project/WorkspaceCreationFailure.swift",
-        "Sources/DrakkarState/Project/WorkspaceCreationError.swift",
+        "Sources/DrakkarState/Project/Creation/NewWorkspaceRequest.swift",
+        "Sources/DrakkarState/Project/Creation/PendingWorkspace.swift",
+        "Sources/DrakkarState/Project/Creation/WorkspaceCreationFailure.swift",
+        "Sources/DrakkarState/Project/Creation/WorkspaceCreationError.swift",
         "Sources/DrakkarState/Project/ProjectDialog.swift",
         "Sources/DrakkarState/Project/WorkspaceSettings/WorkspaceSetupQuestion.swift",
         "Sources/DrakkarServices/Claude/SandboxHomes.swift",
@@ -258,11 +258,11 @@ enum Scenarios {
 
     /// ⌘N and the question that sets workspaces up.
     static let newWorkspace = [
-        "Sources/DrakkarState/Project/ProjectStore+Workspaces.swift",
+        "Sources/DrakkarState/Project/Creation/ProjectStore+Workspaces.swift",
         "Sources/DrakkarState/Project/WorkspaceSettings/ProjectStore+WorkspaceSetupQuestion.swift",
         "Sources/DrakkarState/Project/Setup/ProjectStore+Setup.swift",
         "Sources/DrakkarState/Project/Setup/WorkspaceSetups.swift",
-        "Sources/DrakkarState/Project/BranchNameProblem.swift",
+        "Sources/DrakkarState/Project/Creation/BranchNameProblem.swift",
         "Sources/DrakkarServices/Worktree/GitWorktreeManager.swift",
         "Sources/DrakkarProtocol/Workspaces/HostWorkspaceMaker.swift",
         "Sources/DrakkarProtocol/Workspaces/WorkspaceCall.swift",

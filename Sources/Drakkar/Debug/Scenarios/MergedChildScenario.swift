@@ -46,7 +46,7 @@ enum MergedChildScenario {
             "Sources/DrakkarModel/Worktrees/WorkspaceMerge.swift",
             "Sources/DrakkarState/Review/MergeTarget.swift",
             "Sources/DrakkarState/Project/Removals/ProjectStore+Merged.swift",
-            "Sources/DrakkarState/Project/ProjectStore+ChildWorkspaces.swift",
+            "Sources/DrakkarState/Project/Creation/ProjectStore+ChildWorkspaces.swift",
             "Sources/DrakkarHost/Workspaces/AgentFilesSync.swift",
             "Sources/DrakkarHost/Workspaces/AgentFileTree.swift",
             "Sources/DrakkarProtocol/Workspaces/HostAgentFiles.swift",

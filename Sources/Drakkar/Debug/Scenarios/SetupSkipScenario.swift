@@ -21,7 +21,7 @@ enum SetupSkipScenario {
             "Sources/DrakkarUI/WorkspaceSettings/RunSetupDialog.swift",
             "Sources/DrakkarUI/WorkspaceSettings/SetupStrip.swift",
             "Sources/DrakkarUI/Window/ProjectWindowController.swift",
-            "Sources/DrakkarState/Project/ProjectStore+ChildWorkspaces.swift",
+            "Sources/DrakkarState/Project/Creation/ProjectStore+ChildWorkspaces.swift",
             "Sources/DrakkarState/Project/Setup/SetupApproval.swift",
         ).adding(Scenarios.tabs, Scenarios.newWorkspace),
         summary:

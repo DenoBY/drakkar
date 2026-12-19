@@ -23,7 +23,7 @@ enum WorkspaceNameReuseScenario {
             "Sources/DrakkarState/Project/Setup/ProjectStore+Setup.swift",
             "Sources/DrakkarState/Project/Setup/WorkspaceSetups.swift",
             "Sources/DrakkarState/App/TrashKeeper.swift",
-            "Sources/DrakkarState/Project/ProjectStore+ChildWorkspaces.swift",
+            "Sources/DrakkarState/Project/Creation/ProjectStore+ChildWorkspaces.swift",
             "Sources/DrakkarModel/MCP/WorkspaceCreationWords.swift",
             "Sources/DrakkarModel/Worktrees/WorkspaceReport.swift",
             "Sources/DrakkarHost/Agents/WorkspaceWork.swift",

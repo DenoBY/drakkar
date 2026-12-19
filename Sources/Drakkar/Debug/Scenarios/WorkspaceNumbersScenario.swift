@@ -28,8 +28,8 @@ enum WorkspaceNumbersScenario {
         "Sources/DrakkarModel/Worktrees/WorkspaceEnvironment.swift",
         "Sources/DrakkarState/Project/Setup/ProjectStore+Setup.swift",
         "Sources/DrakkarState/Project/Setup/WorkspaceSetups.swift",
-        "Sources/DrakkarState/Project/ProjectStore+Workspaces.swift",
-        "Sources/DrakkarState/Project/GroupWorkspaceForm.swift",
+        "Sources/DrakkarState/Project/Creation/ProjectStore+Workspaces.swift",
+        "Sources/DrakkarState/Project/Creation/GroupWorkspaceForm.swift",
     )
 
     static let scenario = Scenario(

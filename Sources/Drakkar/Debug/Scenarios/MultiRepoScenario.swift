@@ -40,7 +40,7 @@ enum MultiRepoScenario {
             "Sources/DrakkarState/Project/ProjectStore+Groups.swift",
             "Sources/DrakkarState/Project/ProjectStore+GroupRows.swift",
             "Sources/DrakkarState/Project/ProjectStore+CopyProjects.swift",
-            "Sources/DrakkarState/Project/GroupWorkspaceForm.swift",
+            "Sources/DrakkarState/Project/Creation/GroupWorkspaceForm.swift",
             "Sources/DrakkarUI/Dialogs/NewGroupWorkspaceDialog.swift",
             "Sources/DrakkarUI/Components/PopupMenu.swift",
             "Sources/DrakkarUI/Components/SubmenuPanel.swift",
