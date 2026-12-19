@@ -48,6 +48,8 @@ package actor AttachBroker {
     /// The panes whose session was gone when the machine answered again with a host started anew, with when the
     /// connection dropped.
     private var endedWithMachine: [String: Date] = [:]
+    /// The relays' waits for their machine's client to connect, by pane: a move to another client ends one.
+    private var clientWaits: [String: Task<(InitializeResult, Compatibility)?, Never>] = [:]
     /// How many times a relay found its machine's host about to be updated and waited for the update.
     private(set) var waitsForUpdatedHost = 0
     private var listener: DispatchSourceRead?
@@ -122,6 +124,15 @@ package actor AttachBroker {
         let token = bytes.map { String(format: "%02x", $0) }.joined()
         panes[pane] = Registered(pane: target, token: token)
         return token
+    }
+
+    /// Gives `pane` the client its machine is reached through from now on, as after the machine's link was replaced:
+    /// its helper stays, and the broker attaches it through the new client from where its screen is.
+    package func move(_ pane: String, to client: HostClient) {
+        guard let registered = panes[pane], registered.pane.client !== client else { return }
+        panes[pane]?.pane.client = client
+        // The old client may never connect again.
+        clientWaits.removeValue(forKey: pane)?.cancel()
     }
 
     /// Forgets a pane; its helper's next attach is refused.
@@ -245,7 +256,15 @@ package actor AttachBroker {
         // The state an attach was refused in for a reason that passes with it: the next attach waits for a change.
         var passing: HostClient.State?
         while !Task.isCancelled, let waiting = panes[pane] {
-            guard let (host, compatibility) = await attachable(waiting.pane.client, other: passing) else { return }
+            let wait = Task { [passing] in await self.attachable(waiting.pane.client, other: passing) }
+            clientWaits[pane] = wait
+            let reached = await withTaskCancellationHandler { await wait.value } onCancel: { wait.cancel() }
+            if clientWaits[pane] == wait { clientWaits[pane] = nil }
+            guard let (host, compatibility) = reached else {
+                // A move to another client ended the wait: the pane waits for that one.
+                if Task.isCancelled || panes[pane]?.pane.client === waiting.pane.client { return }
+                continue
+            }
             // Re-check after await: the pane may have gone, or been given another machine, meanwhile.
             guard let registered = panes[pane], registered.pane.client === waiting.pane.client else { continue }
             let client = registered.pane.client
@@ -317,7 +336,7 @@ package actor AttachBroker {
     /// - Parameters:
     ///   - client: The machine's client.
     ///   - passing: A state the client is in now that the attach should not take, until another came.
-    /// - Returns: The host's answer and how the client may use it; `nil` when the relay was cancelled meanwhile.
+    /// - Returns: The host's answer and how the client may use it; `nil` when the wait was cancelled meanwhile.
     private func attachable(_ client: HostClient, other passing: HostClient.State?) async
         -> (InitializeResult, Compatibility)?
     {

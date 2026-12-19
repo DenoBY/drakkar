@@ -88,6 +88,40 @@ struct AttachTests {
     }
 
     @Test
+    func paneMovedToANewClientOfItsMachineAttachesThroughItWhereItsScreenIs() async throws {
+        try await client.connect(over: await engine.connectInMemory())
+        try await broker.start()
+        let token = await broker.register("pane", AttachBroker.Pane(client: client, session: session))
+        let helper = try helper(pane: "pane", token: token)
+        #expect(await eventually { helper.written == "\u{1B}cscreen" })
+        await terminals.send(Array("live".utf8))
+        #expect(await eventually { helper.written == "\u{1B}cscreenlive" })
+
+        // The machine's link was replaced, as when the server was removed and added again: its old client never
+        // connects again, a new one reaches the same host.
+        await client.disconnect()
+        let next = HostClient(
+            identity: HostClient.Identity(
+                build: "attach",
+                client: ClientInfo(kind: .mac, id: "attach", name: "Attach"),
+                requiresExactBuild: true
+            )
+        )
+        try await next.connect(over: await engine.connectInMemory())
+        await broker.move("pane", to: next)
+        #expect(await eventually { terminals.attaches.count == 2 })
+        #expect(terminals.attaches.last?.resume == TerminalPosition(epoch: 1, offset: 4))
+        await terminals.send(Array(" again".utf8))
+        #expect(await eventually { helper.written == "\u{1B}cscreenlive again" })
+        try helper.type("x")
+        #expect(await eventually { terminals.typed == "x" })
+        await terminals.end()
+        #expect(await helper.status() == 0)
+        await next.disconnect()
+        await broker.stop()
+    }
+
+    @Test
     func paneWaitsThroughAHostOfAnotherBuildForItsUpdate() async throws {
         try await client.connect(over: await engine.connectInMemory())
         try await broker.start()
