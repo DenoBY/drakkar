@@ -224,11 +224,8 @@ final class EngineHookRelay: HookReceiver, Sendable {
 
     /// Waits for the reports of the workspaces the agent in the pane `agentID` created, as the app's hook server has
     /// the engine do for `/reports`.
-    func waitForReports(ofAgent agentID: String) async -> WorkspaceReportAnswer? {
-        guard let engine = engine.withLock({ $0 }), let answer = await engine.waitForReports(ofAgent: agentID) else {
-            return nil
-        }
-        return WorkspaceReportAnswer(text: answer.text, settle: answer.settle)
+    func waitForReports(ofAgent agentID: String) async -> WorkspaceReportsAnswer? {
+        await engine.withLock({ $0 })?.waitForReports(ofAgent: agentID)
     }
 
     /// Runs the check of the flow line a hook posted to `/flow`, as the app's hook server has the engine do.

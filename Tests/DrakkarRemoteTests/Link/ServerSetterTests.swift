@@ -190,6 +190,28 @@ struct ServerSetterTests {
         await remote.stop()
     }
 
+    @Test("The keys of settings.json that stayed on the Mac, its own and those the host left, are kept by name")
+    func keepsTheSettingsLeftOnTheMac() async throws {
+        try await host.answer(
+            "agentSetup.settings.sync",
+            with: ClaudeSettingsSyncResult(skipped: [
+                ClaudeSettingsSkip(key: "hooks", reason: .macProgram),
+                ClaudeSettingsSkip(key: "model", reason: .macOnly),
+            ])
+        )
+        let setter = try setter()
+        let model = setter.makeModel()
+        model.confirm()
+        #expect(await eventually { model.isInstalled })
+        #expect(
+            setter.settingsLeft == [
+                ClaudeSettingsSkip(key: "hooks", reason: .macProgram),
+                ClaudeSettingsSkip(key: "model", reason: .macOnly),
+            ]
+        )
+        await remote.stop()
+    }
+
     @Test("Continue setup at the sign-in shows the server's key at Git access, as the first run does")
     func resumeAtSignInShowsTheKey() async throws {
         let setter = try setter()

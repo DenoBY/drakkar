@@ -173,7 +173,7 @@ extension DiskFiles {
     }
 
     private static func outside(_ path: String) -> ProjectFilesError {
-        .failed("\(path) is outside the project")
+        .outsideProject(path)
     }
 
     /// The facts of the file at `file` a send compares, read whole.

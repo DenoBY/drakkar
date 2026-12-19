@@ -43,8 +43,8 @@ package struct DiskWorkspaceMaker: WorkspaceMaker {
     /// The indexes of the host's language servers, which go with the folders they index; `nil` for a host that
     /// runs none.
     let languageServerIndexes: LanguageServerIndexes?
-    /// Told of a project whose new worktrees and their markers are on the disk, before their creation tells of them.
-    let worktreesAdded: @Sendable (_ project: URL) async -> Void
+    /// Told of a project whose worktrees or markers it just changed on the disk, before it tells of them.
+    let worktreesChanged: @Sendable (_ project: URL) async -> Void
     /// The setup and teardown commands running, which the engine's stop ends.
     let scripts = ScriptProcesses()
 
@@ -58,9 +58,9 @@ package struct DiskWorkspaceMaker: WorkspaceMaker {
     ///   - teardowns: Keeps the teardowns Delete readied for the purge, in the host's data folder; `nil` keeps them
     ///     in memory only.
     ///   - languageServerIndexes: The indexes of the host's language servers, removed with the folders they index.
-    ///   - worktreesAdded: Told of a project whose new worktrees and their markers are on the disk, before their
-    ///     creation tells of them: the host's lists read them now, so whoever learns of a new workspace finds it
-    ///     listed with its marker, however late the watches tell of the marker.
+    ///   - worktreesChanged: Told of a project whose worktrees or markers it just changed on the disk, before it tells
+    ///     of them: the host's lists read them now, so whoever learns of a new workspace or a marker's change finds it
+    ///     in the list, however late the watches tell of the marker.
     package init(
         platform: any HostPlatform,
         agents: AgentRegistry,
@@ -68,7 +68,7 @@ package struct DiskWorkspaceMaker: WorkspaceMaker {
         trash: WorktreeTrash = WorktreeTrash(),
         teardowns: TrashTeardownLedger? = nil,
         languageServerIndexes: LanguageServerIndexes? = nil,
-        worktreesAdded: @escaping @Sendable (_ project: URL) async -> Void = { _ in }
+        worktreesChanged: @escaping @Sendable (_ project: URL) async -> Void = { _ in }
     ) {
         let git = CLIGitClient(runner: platform.processes, trash: { try platform.trash($0) }, log: platform.log)
         self.git = git
@@ -81,7 +81,7 @@ package struct DiskWorkspaceMaker: WorkspaceMaker {
         markers = WorktreeMarkers(log: platform.log)
         numbers = WorkspaceNumbers(log: platform.log)
         self.languageServerIndexes = languageServerIndexes
-        self.worktreesAdded = worktreesAdded
+        self.worktreesChanged = worktreesChanged
     }
 
     package func layout(for project: URL, root: URL?, inRepositoryFolder: String, isRepository: Bool) async throws
@@ -129,7 +129,7 @@ package struct DiskWorkspaceMaker: WorkspaceMaker {
         let (workspace, block) = try await addGate.run {
             try await addWorkspace(options, in: project, layout: layout)
         }
-        await worktreesAdded(project)
+        await worktreesChanged(project)
         events(.added(workspace))
         return await prepare(
             workspace,
@@ -244,7 +244,8 @@ package struct DiskWorkspaceMaker: WorkspaceMaker {
 
     package func changeMarker(of worktree: URL, _ change: MarkerChange) async throws {
         let file = try await git.gitPath(DrakkarWorktreeMarker.fileName, in: worktree)
-        try await markers.update(at: file) { change.apply(to: &$0) }
+        guard let marker = try await markers.update(at: file, { change.apply(to: &$0) }) else { return }
+        await worktreesChanged(URL(filePath: marker.projectRoot, directoryHint: .isDirectory))
     }
 
     /// Copies the chosen files into a worktree that was just added and gives it its own copy of the synced files

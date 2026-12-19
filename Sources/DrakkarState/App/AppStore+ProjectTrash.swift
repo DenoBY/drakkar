@@ -175,7 +175,7 @@ extension AppStore {
         guard let (_, client) = machineParts(of: facts.root, on: serverOnlyHost(ofProjectAt: facts.root)) else {
             return facts
         }
-        let files = HostProjectFiles(client: client)
+        let files = HostProjectFiles(client: client).serving(project: facts.root)
         func bytes(_ folders: [URL]) async -> Int64? {
             var total: Int64 = 0
             for folder in folders { total += (try? await files.folderSize(of: folder)) ?? 0 }
@@ -362,7 +362,7 @@ extension AppStore {
         guard !isWantedAgain(record) else { return .over }
         tellPurge(ProjectPurgeProgress(id: record.id, name: record.project.name, step: .folder))
         do {
-            try await HostProjectFiles(client: machines.thisMac.client).trash(root)
+            try await HostProjectFiles(client: machines.thisMac.client).serving(project: root).trash(root)
         } catch {
             projectTrashLog.error("A project's folder did not go to the Trash", error: error)
             tell(.folder, at: root, of: record)

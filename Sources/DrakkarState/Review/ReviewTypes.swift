@@ -6,13 +6,14 @@ import Foundation
 
 /// Services Review needs beyond the project's: reading files of a working copy, moving them to the Trash,
 /// rolling back blocks of changes, reading where Push sends a branch and keeping notes between launches.
+///
+/// The files are those of the project ``serving(project:)`` names, which their machine keeps the calls in.
 package nonisolated struct ReviewServices: Sendable {
-    /// Moves a file of a working copy to the Trash.
-    package var trash: @Sendable (URL) async throws -> Void
-    /// Reads a file of a working copy, `nil` when there is none.
-    package var readFile: @Sendable (URL) async throws -> Data?
-    /// The size in bytes of a file of a working copy, `nil` when it is not known.
-    package var fileSize: @Sendable (URL) async throws -> Int?
+    /// Each takes a file and the root of the project it serves, `nil` before ``serving(project:)``.
+    private let trashing: @Sendable (URL, URL?) async throws -> Void
+    private let reading: @Sendable (URL, URL?) async throws -> Data?
+    private let sizing: @Sendable (URL, URL?) async throws -> Int?
+    private var project: URL?
     /// Rolls blocks of changes of a file back: ``BlockRollbacker/rollBack(_:)``.
     package var rollBackBlocks: @Sendable (BlockRollbackRequest) async throws -> BlockRollbackOutcome
     /// Upstream, remotes and push config, which Push follows as the Push window does.
@@ -20,20 +21,51 @@ package nonisolated struct ReviewServices: Sendable {
     /// Keeps notes and drafts for the next launch; `nil` keeps them only while Drakkar runs.
     package var notes: (any ReviewNotesStore)?
 
+    /// Creates the services; the file calls take a file and the root of its project.
+    ///
+    /// - Parameters:
+    ///   - trash: Moves a file of a working copy to the Trash.
+    ///   - readFile: Reads a file of a working copy, `nil` when there is none.
+    ///   - fileSize: The size in bytes of a file of a working copy, `nil` when it is not known.
+    ///   - rollBackBlocks: Rolls blocks of changes of a file back.
+    ///   - details: Upstream, remotes and push config.
+    ///   - notes: Keeps notes and drafts for the next launch.
     package init(
-        trash: @escaping @Sendable (URL) async throws -> Void,
-        readFile: @escaping @Sendable (URL) async throws -> Data?,
-        fileSize: @escaping @Sendable (URL) async throws -> Int?,
+        trash: @escaping @Sendable (_ file: URL, _ project: URL?) async throws -> Void,
+        readFile: @escaping @Sendable (_ file: URL, _ project: URL?) async throws -> Data?,
+        fileSize: @escaping @Sendable (_ file: URL, _ project: URL?) async throws -> Int?,
         rollBackBlocks: @escaping @Sendable (BlockRollbackRequest) async throws -> BlockRollbackOutcome,
         details: any GitDetails,
         notes: (any ReviewNotesStore)? = nil
     ) {
-        self.trash = trash
-        self.readFile = readFile
-        self.fileSize = fileSize
+        trashing = trash
+        reading = readFile
+        sizing = fileSize
         self.rollBackBlocks = rollBackBlocks
         self.details = details
         self.notes = notes
+    }
+
+    /// The same services for the files of the project at `root`.
+    package func serving(project root: URL) -> ReviewServices {
+        var services = self
+        services.project = root
+        return services
+    }
+
+    /// Moves a file of a working copy to the Trash.
+    package func trash(_ file: URL) async throws {
+        try await trashing(file, project)
+    }
+
+    /// Reads a file of a working copy, `nil` when there is none.
+    package func readFile(_ file: URL) async throws -> Data? {
+        try await reading(file, project)
+    }
+
+    /// The size in bytes of a file of a working copy, `nil` when it is not known.
+    package func fileSize(_ file: URL) async throws -> Int? {
+        try await sizing(file, project)
     }
 }
 

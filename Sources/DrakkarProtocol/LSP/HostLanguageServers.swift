@@ -21,15 +21,20 @@ package struct HostLanguageServers: LanguageServerMachine {
         try await call(.find(programs: programs), as: LanguageServerSearch.self)
     }
 
-    package func projectRoot(of file: String, repositoryRoot: String, markers: [String]) async throws -> String {
+    package func projectRoot(of file: String, repositoryRoot: String, markers: [String], project: String)
+        async throws -> String
+    {
         try await call(
-            .projectRoot(file: file, repositoryRoot: repositoryRoot, markers: markers),
+            .projectRoot(file: file, repositoryRoot: repositoryRoot, markers: markers, project: project),
             as: LanguageServerRoot.self
         ).root
     }
 
-    package func hasProjectIndex(language: String, root: String) async throws -> Bool {
-        try await call(.projectIndex(language: language, root: root), as: LanguageServerProjectIndex.self).ready
+    package func hasProjectIndex(language: String, root: String, project: String) async throws -> Bool {
+        try await call(
+            .projectIndex(language: language, root: root, project: project),
+            as: LanguageServerProjectIndex.self
+        ).ready
     }
 
     /// Starts a server on the host; its stdio goes both ways on the connection the call went out on.

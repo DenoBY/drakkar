@@ -85,6 +85,42 @@ struct ConnectionFailureTests {
         #expect(ConnectionFailure(.notMCP, detail: "").short == "Not an MCP server")
     }
 
+    @Test("A stdio server that did not answer: its program, or how it ended")
+    func stdioServerFailures() {
+        let missing = ConnectionFailure.programNotFound("/opt/sk-1/server").hiding(["sk-1"])
+        #expect(missing.short.hasPrefix("Didn't start: /opt/"))
+        #expect(!missing.short.contains("sk-1"))
+        #expect(!missing.detail.contains("sk-1"))
+        #expect(ConnectionFailure.programDidNotStart("npx").detail == "npx could not start.")
+        let exited = ConnectionFailure.serverStopped(code: 3, output: "boom")
+        #expect(exited.cause == .exited(code: 3))
+        #expect(exited.output == "boom")
+        #expect(ConnectionFailure.serverStopped(code: nil, output: "").short == "Stopped")
+        #expect(ConnectionFailure.serverStoppedWords(output: "") == "The server stopped before it answered.")
+        #expect(ConnectionFailure.serverStoppedWords(output: "boom") == "The server stopped: boom")
+    }
+
+    @Test("A server's refusal of initialize is no MCP server; a later one is its own, in its first words")
+    func refusals() {
+        let initialize = ConnectionFailure.refused(method: "initialize", message: "unknown method", fix: "Check it.")
+        #expect(initialize.cause == .notMCP)
+        #expect(initialize.detail == "The server refused initialize: unknown method")
+        #expect(initialize.fix == "Check it.")
+        let call = ConnectionFailure.refused(method: "tools/call", message: "no such tool")
+        #expect(call.cause == .other("The server refused tools/call"))
+        #expect(call.detail == "The server refused tools/call: no such tool")
+    }
+
+    @Test("A silent server and one that asks to sign in read alike wherever they fail")
+    func silenceAndSignIn() {
+        let silent = ConnectionFailure.noAnswer(seconds: 30, fix: "Check it.")
+        #expect(silent.cause == .noAnswer(seconds: 30))
+        #expect(silent.detail == "The server did not answer within 30 s.")
+        #expect(silent.fix == "Check it.")
+        #expect(ConnectionFailure.needsSignIn.cause == .needsSignIn)
+        #expect(ConnectionFailure.needsSignIn.fix == "Sign in to it in Settings › Connections.")
+    }
+
     @Test("A failure after a success starts a new run of failures; one after a failure keeps its start")
     func runsOfFailures() {
         let start = Date(timeIntervalSince1970: 1_800_000_000)

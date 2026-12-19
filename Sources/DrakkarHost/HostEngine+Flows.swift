@@ -119,20 +119,18 @@ extension HostEngine {
         return context.text
     }
 
-    /// Answers the check of the flow line `request` names, within its line's budget: the empty answer once it passed,
-    /// and the check stopped.
+    /// Answers the check of the flow line `request` names, within its line's budget (``HookWaits/flow(within:check:)``).
     ///
-    /// - Returns: The agent's JSON output, empty when the line may not run or has nothing to say; 400 for a request
-    ///   that names no line.
+    /// - Returns: The agent's JSON output, empty when the line may not run, has nothing to say or outlasted its
+    ///   budget; 400 for a request that names no line.
     nonisolated func flowCheckAnswer(_ request: HookRequest) async -> HookAnswer {
         guard let call = request.flow else { return .badRequest }
-        return await Self.answer(within: call.deadline, else: .empty) {
-            await self.flowCheckReply(request).map { .json([UInt8]($0)) } ?? .empty
-        }
+        let output = await HookWaits.flow(within: call.deadline) { await self.flowCheckReply(request) }
+        return output.map { .json([UInt8]($0)) } ?? .empty
     }
 
-    /// Runs the check of the flow line `request` names until the caller stops waiting, for a hook server that keeps
-    /// the line's deadline itself, such as this Mac's.
+    /// Runs the check of the flow line `request` names until it is cancelled, for a hook server that keeps the line's
+    /// deadline itself, such as this Mac's.
     ///
     /// - Returns: The agent's JSON output, `nil` for an empty answer: the line does not apply, may not run, or has
     ///   nothing to say.

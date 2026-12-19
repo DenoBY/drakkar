@@ -396,12 +396,14 @@ private final class HeldStarts: LanguageServerMachine {
         try await machine.find(programs)
     }
 
-    func projectRoot(of file: String, repositoryRoot: String, markers: [String]) async throws -> String {
-        try await machine.projectRoot(of: file, repositoryRoot: repositoryRoot, markers: markers)
+    func projectRoot(of file: String, repositoryRoot: String, markers: [String], project: String) async throws
+        -> String
+    {
+        try await machine.projectRoot(of: file, repositoryRoot: repositoryRoot, markers: markers, project: project)
     }
 
-    func hasProjectIndex(language: String, root: String) async throws -> Bool {
-        try await machine.hasProjectIndex(language: language, root: root)
+    func hasProjectIndex(language: String, root: String, project: String) async throws -> Bool {
+        try await machine.hasProjectIndex(language: language, root: root, project: project)
     }
 
     func start(_ launch: LanguageServerLaunch) async throws -> any LanguageServerChannel {
@@ -430,12 +432,14 @@ private final class HeldAliveChecks: LanguageServerMachine {
         try await machine.find(programs)
     }
 
-    func projectRoot(of file: String, repositoryRoot: String, markers: [String]) async throws -> String {
-        try await machine.projectRoot(of: file, repositoryRoot: repositoryRoot, markers: markers)
+    func projectRoot(of file: String, repositoryRoot: String, markers: [String], project: String) async throws
+        -> String
+    {
+        try await machine.projectRoot(of: file, repositoryRoot: repositoryRoot, markers: markers, project: project)
     }
 
-    func hasProjectIndex(language: String, root: String) async throws -> Bool {
-        try await machine.hasProjectIndex(language: language, root: root)
+    func hasProjectIndex(language: String, root: String, project: String) async throws -> Bool {
+        try await machine.hasProjectIndex(language: language, root: root, project: project)
     }
 
     func start(_ launch: LanguageServerLaunch) async throws -> any LanguageServerChannel {
@@ -492,11 +496,13 @@ private final class IndexAnswers: LanguageServerMachine {
         try await machine.find(programs)
     }
 
-    func projectRoot(of file: String, repositoryRoot: String, markers: [String]) async throws -> String {
-        try await machine.projectRoot(of: file, repositoryRoot: repositoryRoot, markers: markers)
+    func projectRoot(of file: String, repositoryRoot: String, markers: [String], project: String) async throws
+        -> String
+    {
+        try await machine.projectRoot(of: file, repositoryRoot: repositoryRoot, markers: markers, project: project)
     }
 
-    func hasProjectIndex(language: String, root: String) async throws -> Bool {
+    func hasProjectIndex(language: String, root: String, project: String) async throws -> Bool {
         asked.withLock { $0.append(language + " " + root) }
         return ready
     }
@@ -537,13 +543,13 @@ struct LanguageServerLifecycleTests {
         defer { sandbox.remove() }
         let (machine, _) = try await sandbox.host.connect()
 
-        #expect(try await machine.hasProjectIndex(language: "fake", root: sandbox.root))
-        #expect(try await !machine.hasProjectIndex(language: "swift", root: sandbox.root))
+        #expect(try await machine.hasProjectIndex(language: "fake", root: sandbox.root, project: sandbox.root))
+        #expect(try await !machine.hasProjectIndex(language: "swift", root: sandbox.root, project: sandbox.root))
         try FileManager.default.createDirectory(
             atPath: sandbox.root + "/.build/debug/index/store",
             withIntermediateDirectories: true
         )
-        #expect(try await machine.hasProjectIndex(language: "swift", root: sandbox.root))
+        #expect(try await machine.hasProjectIndex(language: "swift", root: sandbox.root, project: sandbox.root))
     }
 
     @Test("A server stopped while a request checks it is not handed out: a new one starts")
@@ -783,11 +789,9 @@ struct LanguageServerCopyTests {
             command: ["python3", "$ROOT/server.py"],
             extraFiles: ["backend/fake.project": "", "backend/app/main.fake": ""]
         )
-        let workspace = sandbox.root + "-ws-1"
-        defer {
-            sandbox.remove()
-            try? FileManager.default.removeItem(atPath: workspace)
-        }
+        // A workspace in the checkout's `.worktrees`: the host serves only the places of the project.
+        let workspace = sandbox.root + "/.worktrees/ws-1"
+        defer { sandbox.remove() }
         try FileManager.default.createDirectory(atPath: workspace + "/backend/app", withIntermediateDirectories: true)
         try FileManager.default.createDirectory(atPath: workspace + "/frontend", withIntermediateDirectories: true)
         FileManager.default.createFile(atPath: workspace + "/backend/fake.project", contents: nil)
@@ -832,25 +836,29 @@ struct LanguageServerLocatorTests {
         let nested = try await machine.projectRoot(
             of: sandbox.root + "/packages/api/src/main.fake",
             repositoryRoot: sandbox.root,
-            markers: markers
+            markers: markers,
+            project: sandbox.root
         )
         #expect(nested == sandbox.root + "/packages/api")
         let vendored = try await machine.projectRoot(
             of: sandbox.root + "/vendor/acme/lib/src/Lib.fake",
             repositoryRoot: sandbox.root,
-            markers: markers
+            markers: markers,
+            project: sandbox.root
         )
         #expect(vendored == sandbox.root)
         let outside = try await machine.projectRoot(
             of: "/usr/lib/thing.fake",
             repositoryRoot: sandbox.root,
-            markers: markers
+            markers: markers,
+            project: sandbox.root
         )
         #expect(outside == sandbox.root)
         let folder = try await machine.projectRoot(
             of: sandbox.root + "/packages/api",
             repositoryRoot: sandbox.root,
-            markers: markers
+            markers: markers,
+            project: sandbox.root
         )
         #expect(folder == sandbox.root + "/packages/api")
     }

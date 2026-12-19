@@ -443,7 +443,7 @@ package actor MacConnectionGateway: ConnectionGateway {
     /// The words an agent gets for `error`, the connection's values hidden in what the server wrote.
     fileprivate static func words(of error: MCPClientError, hiding secrets: ConnectionSecretSet) -> String {
         switch error {
-        case .needsSignIn: "Needs sign-in: ask the user to sign in in Settings › Connections."
+        case .needsSignIn: ConnectionFailure.needsSignInWords
         default: secrets.hiding(in: error.text)
         }
     }

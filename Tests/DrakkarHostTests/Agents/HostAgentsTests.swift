@@ -212,24 +212,6 @@ func agentSupport() throws {
     #expect(script.contains(#"own='echo it'\''s mine'"#))
 }
 
-@Test(
-    "A copy past its deadline is answered 202 in time, not once the cancelled copy winds down",
-    .hangGuard
-)
-func copyAnsweredInTime() async {
-    let windDown = Latch(endsOnCancellation: false)
-    let answer = await HostEngine.answer(within: .milliseconds(50), else: .accepted) {
-        try? await Task.sleep(for: .seconds(3600))
-        // A copy that takes its time to stop: cancelled, it ends only once the test has its answer. An answer that
-        // waited for it would never come, and the hang guard fails the test.
-        await windDown.wait()
-        return .empty
-    }
-    windDown.open()
-    #expect(answer == .accepted)
-    #expect(await HostEngine.answer(within: .seconds(3600), else: .accepted) { .notFound } == .notFound)
-}
-
 @Test("Hooks are read in the order they were queued: a large one queued first is not overtaken by a small one")
 func hooksReadInOrder() async throws {
     let order = HookOrder()

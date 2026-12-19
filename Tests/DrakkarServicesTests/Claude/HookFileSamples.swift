@@ -1341,12 +1341,19 @@ no_proxy_hosts=${no_proxy_hosts:+$no_proxy_hosts,}127.0.0.1,localhost
 export NO_PROXY="$no_proxy_hosts" no_proxy="$no_proxy_hosts"
 # The plain secrets bound to the pane's project, as `export NAME='value'` lines; the token stays off
 # the command line.
-secrets=$(curl -s -f -m 10 -d '' -K /dev/fd/3 \
+answer=$(curl -s -m 10 -d '' -w '\n%{http_code}' -K /dev/fd/3 \
   "${DRAKKAR_HOOK_URL%/hook}/env" 2>/dev/null 3<<DRAKKAR_HEADERS
 header = "X-Drakkar-Token: $DRAKKAR_TOKEN"
 header = "X-Drakkar-Agent: $DRAKKAR_AGENT_ID"
 DRAKKAR_HEADERS
-) || secrets=
+) || answer=
+nl='
+'
+case $answer in
+  *"$nl"200) secrets=${answer%"$nl"200} ;;
+  *"$nl"403) secrets=; printf '%s\n' 'Drakkar: no connection secrets outside the pane'\''s own terminal (tmux, screen).' >&2 ;;
+  *) secrets= ;;
+esac
 set -- --mcp-config '/Users/someone/Library/Application Support/Drakkar/claude-mcp.json' --settings '/Users/someone/Library/Application Support/Drakkar/claude-hooks.json' "$@"
 flow_plugins=${DRAKKAR_FLOW_PLUGINS-}
 if [ -n "$flow_plugins" ] && [ -d "$flow_plugins" ]; then

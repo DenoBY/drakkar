@@ -168,6 +168,13 @@ package enum ProjectFilesError: Error, Codable, Sendable, Hashable {
     case permissionDenied(String)
 }
 
+extension ProjectFilesError {
+    /// A path a call named that lies outside the project it serves.
+    package static func outsideProject(_ path: String) -> Self {
+        .failed("\(path) is outside the project")
+    }
+}
+
 extension ProjectFilesError: UserFacingError {
     package var sentence: String {
         switch self {
@@ -182,7 +189,7 @@ extension ProjectFilesError: UserFacingError {
 /// Reads, writes and searches the files of a working copy; the tree's and the editor's only way to the disk.
 ///
 /// The machine's host runs it on its own disk; its clients reach it through `files.*` and `search.text`.
-package protocol ProjectFiles: Sendable {
+package protocol ProjectFiles: ProjectScoped {
     /// Lists the files of a copy: from git in a repository, from the disk in a plain folder, where the folders of
     /// `excluded` stand for ignored ones and are not entered.
     func list(in root: URL, isRepository: Bool, excluded: ExcludedFolders) async throws -> FileListing
@@ -269,7 +276,7 @@ package protocol ProjectFiles: Sendable {
 }
 
 /// Reads the start of a file, for showing files git does not track yet.
-package protocol FileReader: Sendable {
+package protocol FileReader: ProjectScoped {
     /// Returns at most `limit` bytes of `file`, `nil` when it cannot be read.
     func read(_ file: URL, limit: Int) async -> Data?
 }

@@ -29,7 +29,8 @@ package struct StoreServices: Sendable {
     package var notifier: any Notifier
     /// Follows the app's own data, such as automations and the Inbox.
     package var fileWatcher: any FileWatcher
-    /// Follows the folders of projects on their machine: `files.watch` of its host.
+    /// Follows the folders of projects on their machine: `files.watch` of its host; a project's store keeps the one
+    /// serving its project.
     package var folderWatcher: any FolderWatcher
     /// Tells whether files and folders exist.
     package var files: any FileProbe

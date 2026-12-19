@@ -20,9 +20,8 @@ enum MCPClientError: Error, Sendable, Hashable {
 
     /// A JSON-RPC error answer; its message is the server's, in which ``MCPClient`` hides values.
     static func refused(_ method: String, _ error: RPCResponseError) -> MCPClientError {
-        // A program that does not know `initialize` is no MCP server; a later refusal is the server's own.
-        let words = "The server refused \(method): \(error.message)"
-        return method == "initialize" ? .notMCP(words) : .failed(words)
+        let failure = ConnectionFailure.refused(method: method, message: error.message)
+        return failure.cause == .notMCP ? .notMCP(failure.detail) : .failed(failure.detail)
     }
 
     /// Returns the error with each of `values` hidden in what the server wrote.
@@ -33,20 +32,21 @@ enum MCPClientError: Error, Sendable, Hashable {
         case .failed(let words): return .failed(hidden.hiding(in: words))
         case .notMCP(let words): return .notMCP(hidden.hiding(in: words))
         case .exited(let code, let output): return .exited(code: code, output: hidden.hiding(in: output))
-        case .needsSignIn, .notFound, .couldNotStart, .timedOut: return self
+        case .notFound(let program): return .notFound(program: hidden.hiding(in: program))
+        case .couldNotStart(let program): return .couldNotStart(program: hidden.hiding(in: program))
+        case .needsSignIn, .timedOut: return self
         }
     }
 
     /// The words for whoever reads why, an agent or the user.
     var text: String {
         switch self {
-        case .needsSignIn: "The server asks you to sign in."
+        case .needsSignIn: ConnectionFailure.needsSignIn.detail
         case .failed(let reason), .notMCP(let reason): reason
-        case .notFound(let program): "\(program) was not found. Check the command, or install it."
-        case .couldNotStart(let program): "\(program) could not start."
-        case .exited(_, let output):
-            output.isEmpty ? "The server stopped before answering." : "The server stopped: \(output)"
-        case .timedOut(let seconds): "The server did not answer within \(seconds) seconds."
+        case .notFound(let program): ConnectionFailure.programNotFound(program).detail
+        case .couldNotStart(let program): ConnectionFailure.programDidNotStart(program).detail
+        case .exited(_, let output): ConnectionFailure.serverStoppedWords(output: output)
+        case .timedOut(let seconds): ConnectionFailure.noAnswer(seconds: seconds).detail
         }
     }
 
@@ -60,37 +60,15 @@ enum MCPClientError: Error, Sendable, Hashable {
         let fix = Self.fix(for: kind)
         switch self {
         case .needsSignIn:
-            return ConnectionFailure(
-                .needsSignIn,
-                detail: "The server asks you to sign in.",
-                fix: "Sign in to it in Settings › Connections."
-            )
+            return .needsSignIn
         case .notFound(let program):
-            return ConnectionFailure(.notFound(program: program), detail: "\(program) was not found.", fix: fix)
+            return .programNotFound(secrets.hiding(in: program))
         case .couldNotStart(let program):
-            return ConnectionFailure(.other("Didn't start"), detail: "\(program) could not start.", fix: fix)
+            return .programDidNotStart(secrets.hiding(in: program))
         case .exited(let code, let output):
-            let hidden = secrets.hiding(in: output)
-            guard let code else {
-                return ConnectionFailure(
-                    .other("Stopped"),
-                    detail: "The server stopped before it answered.",
-                    fix: fix,
-                    output: hidden
-                )
-            }
-            return ConnectionFailure(
-                .exited(code: code),
-                detail: "The server exited with code \(code) before it answered.",
-                fix: fix,
-                output: hidden
-            )
+            return .serverStopped(code: code, output: secrets.hiding(in: output))
         case .timedOut(let seconds):
-            return ConnectionFailure(
-                .noAnswer(seconds: seconds),
-                detail: "The server did not answer within \(seconds) s.",
-                fix: fix
-            )
+            return .noAnswer(seconds: seconds, fix: fix)
         case .notMCP(let words):
             return ConnectionFailure(.notMCP, detail: secrets.hiding(in: words), fix: fix)
         case .failed(let words):

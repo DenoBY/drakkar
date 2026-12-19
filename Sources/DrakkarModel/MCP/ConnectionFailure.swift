@@ -214,6 +214,71 @@ extension ConnectionFailure {
     /// What to do about a stdio MCP server that was not reached.
     package static let stdioServerFix = "Install the server, or check \"command\" in the config."
 
+    /// A stdio server whose program is not there.
+    package static func programNotFound(_ program: String) -> ConnectionFailure {
+        ConnectionFailure(.notFound(program: program), detail: "\(program) was not found.", fix: stdioServerFix)
+    }
+
+    /// A stdio server whose program is there but did not start.
+    package static func programDidNotStart(_ program: String) -> ConnectionFailure {
+        ConnectionFailure(.other("Didn't start"), detail: "\(program) could not start.", fix: stdioServerFix)
+    }
+
+    /// A stdio server that ended before it answered.
+    ///
+    /// - Parameters:
+    ///   - code: The code it exited with; `nil` when it ended otherwise.
+    ///   - output: The last lines it wrote to stderr.
+    /// - Returns: The failure, with the code when there is one.
+    package static func serverStopped(code: Int32?, output: String) -> ConnectionFailure {
+        guard let code else {
+            return ConnectionFailure(
+                .other("Stopped"),
+                detail: "The server stopped before it answered.",
+                fix: stdioServerFix,
+                output: output
+            )
+        }
+        return ConnectionFailure(
+            .exited(code: code),
+            detail: "The server exited with code \(code) before it answered.",
+            fix: stdioServerFix,
+            output: output
+        )
+    }
+
+    /// A server that asks to be signed in to.
+    package static let needsSignIn = ConnectionFailure(
+        .needsSignIn,
+        detail: "The server asks you to sign in.",
+        fix: "Sign in to it in Settings › Connections."
+    )
+
+    /// How a server that asks to be signed in to reads to an agent, who can't sign in itself.
+    package static let needsSignInWords = "The server needs sign-in: ask the user to sign in in Settings › Connections."
+
+    /// An MCP server that said nothing within `seconds`.
+    package static func noAnswer(seconds: Int, fix: String = "") -> ConnectionFailure {
+        ConnectionFailure(
+            .noAnswer(seconds: seconds),
+            detail: "The server did not answer within \(seconds) s.",
+            fix: fix
+        )
+    }
+
+    /// A server's JSON-RPC error answer to `method`, with the server's own `message`: a program that does not know
+    /// `initialize` is no MCP server, a later refusal is the server's own.
+    package static func refused(method: String, message: String, fix: String = "") -> ConnectionFailure {
+        let words = "The server refused \(method): \(message)"
+        guard method != "initialize" else { return ConnectionFailure(.notMCP, detail: words, fix: fix) }
+        return ConnectionFailure(.other(firstWords(of: words)), detail: words, fix: fix)
+    }
+
+    /// How the end of a stdio server reads to its caller: the last lines it wrote to stderr, when it wrote any.
+    package static func serverStoppedWords(output: String) -> String {
+        output.isEmpty ? "The server stopped before it answered." : "The server stopped: \(output)"
+    }
+
     /// The first sentence of `text`, or what comes before its colon, without the full stop: a few words for a line.
     package static func firstWords(of text: String) -> String {
         var words = text.split(separator: "\n").first.map(String.init) ?? text

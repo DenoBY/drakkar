@@ -147,6 +147,13 @@ extension AppStore {
         }
     }
 
+    /// The process session of the terminal of this Mac's pane `agentID`, which a process asking for its secrets
+    /// must run in; `nil` for a pane of no project on this Mac or without a running terminal.
+    func shellPaneSession(ofPane agentID: String) -> Int32? {
+        guard let place = place(ofAgent: agentID), place.project.services.server == nil else { return nil }
+        return paneTerminals?.processSession(ofPane: place.pane.id)
+    }
+
     /// The plain secrets of the agent a shell's `claude` starts in the pane `agentID`, by variable: as for an agent
     /// pane of its project; none for a pane of no project on this Mac.
     func shellAgentEnvironment(ofPane agentID: String) async -> [String: String] {

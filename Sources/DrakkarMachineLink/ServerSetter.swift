@@ -98,6 +98,8 @@ package final class ServerSetter: MachineSetting {
         didSet { model?.claudeDownloadFailed = claudeDownloadFailed }
     }
     private var login: (id: UUID, task: Task<Void, Never>)?
+    /// What of this Mac's `settings.json` stayed on the Mac at the last sync, by key, with why.
+    package private(set) var settingsLeft: [ClaudeSettingsSkip] = []
     /// How long the host may take to answer after the install: it may install itself too.
     static let onlineLimit: Duration = .seconds(180)
     private static let log = DrakkarLog(.machines)
@@ -446,7 +448,14 @@ package final class ServerSetter: MachineSetting {
     private func syncSettings() async throws {
         guard let settings = try await mac.settings() else { return }
         let carried = ClaudeSettingsTransfer.carried(from: settings.objectValue ?? [:])
-        _ = try await claude.syncSettings(.object(carried.settings))
+        let refused = try await claude.syncSettings(.object(carried.settings)).skipped
+        let kept = Set(carried.skipped.map(\.key))
+        settingsLeft = carried.skipped + refused.filter { !kept.contains($0.key) }
+        guard !settingsLeft.isEmpty else { return }
+        Self.log.notice(
+            "settings.json: \(settingsLeft.count) keys stayed on the Mac",
+            detail: settingsLeft.map { "\($0.key) (\($0.reason.rawValue))" }.joined(separator: ", ")
+        )
     }
 
     // MARK: - Git

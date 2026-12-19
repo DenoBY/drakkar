@@ -50,9 +50,10 @@ private struct WindowTaken {
 // branches, bases) and words the answer, past the workspaces the window is making (`WorkspaceRowsFacts`), with the
 // user's Settings the window tells (`CreationToolFacts`). The window makes the children as it makes its agents' (its
 // "creating…" rows with Stop, "Run this setup?", the agents in background tabs, notices) on the answer's apply
-// (`WorkspaceToolApply.createChildren`), and reports once each child's worktree is added or its creation failed. The
-// engine keeps the call: the same call again gets the same children with their status now, by the window's rows,
-// while they are made and for ten minutes after their setups ended.
+// (`WorkspaceToolApply.createChildren`), and reports once each child's worktree is added or its creation failed, and
+// again for a child whose creation fails after its add (`childFailed`). The engine keeps the call: the same call again
+// gets the same children with their status now, by the window's rows, while they are made and for ten minutes after
+// their setups ended.
 extension HostEngine {
     /// `create_workspaces` for the agent of `window`: refused, answered from an earlier same call, or the children for
     /// the window to make.
@@ -121,6 +122,14 @@ extension HostEngine {
             childStarts.calls[words.key] = nil
         }
         return made.answer
+    }
+
+    /// Keeps why the creation of the child at `path` failed after the window `origin` reported it added under
+    /// `apply`: the same call again answers it.
+    func createFailedLate(_ apply: UUID, path: URL, reason: String, origin: String?) -> AgentToolAnswer {
+        let call = childStarts.calls.values.first { $0.apply == apply && $0.origin == origin }
+        call?.failures.note(reason, at: PathKey.normalized(path))
+        return AgentToolAnswer(text: "")
     }
 
     /// Ends the calls whose children the client `origin`, gone, was making: nothing reports them any more, and a call
@@ -319,7 +328,7 @@ extension HostEngine {
         guard let answeredAt = call.answeredAt else { return await call.made.value.answer }
         let made = await call.made.value
         guard made.entries != nil else { return made.answer }
-        let now = Self.shown(made, in: rows).map { entry in
+        let now = Self.shown(made, failures: call.failures, in: rows).map { entry in
             guard case .object(var object) = entry, let path = object["path"]?.stringValue,
                 let name = object["workspace"]?.stringValue
             else { return entry }
@@ -345,22 +354,29 @@ extension HostEngine {
             guard let answeredAt = call.answeredAt, ContinuousClock.now - answeredAt >= EngineChildStarts.retryWindow
             else { continue }
             let made = await call.made.value
-            guard await !isGoing(Self.shown(made, in: rows), answeredAt: answeredAt) else { continue }
+            guard await !isGoing(Self.shown(made, failures: call.failures, in: rows), answeredAt: answeredAt) else {
+                continue
+            }
             // Re-check after await: the same call may have started again meanwhile.
             if childStarts.calls[key] === call { childStarts.calls[key] = nil }
         }
     }
 
-    /// The objects of the tasks `made` made, each child with its status as the window shows it in `rows`.
-    private static func shown(_ made: CreationMade, in rows: WorkspaceRowsFacts) -> [JSONValue] {
+    /// The objects of the tasks `made` made, each child with its status as the window shows it in `rows`; one whose
+    /// row went after its creation failed, with why, as `failures` keep it.
+    private static func shown(_ made: CreationMade, failures: ChildFailures, in rows: WorkspaceRowsFacts)
+        -> [JSONValue]
+    {
         (made.entries ?? []).map { entry in
             guard case .object(var object) = entry, let path = object["path"]?.stringValue,
                 let name = object["workspace"]?.stringValue
             else { return entry }
             let folder = PathKey.normalized(URL(filePath: path, directoryHint: .isDirectory))
-            object["status"] = .string(
-                windowStatus(of: folder, name: name, waits: made.waits.contains(folder), in: rows)
-            )
+            let status = windowStatus(of: folder, name: name, waits: made.waits.contains(folder), in: rows)
+            if status == "removed", let reason = failures.reason(at: folder) {
+                return ChildEntry.failed(object, reason)
+            }
+            object["status"] = .string(status)
             return .object(object)
         }
     }

@@ -29,9 +29,10 @@ extension HostSuites.HostConformanceTests {
     @Test(arguments: HostKind.allCases)
     func aSendTakesTheFilesOfAFolderInsideTheProjectWithTheirExecutableBit(kind: HostKind) async throws {
         let host = try kind.start()
-        let (files, _) = try await files(of: host)
+        let (machine, _) = try await files(of: host)
         let disk = host.disk
         let root = try await scripts(on: disk)
+        let files = machine.serving(project: root)
         let folder = root.appending(path: ".drakkar/workspace")
         let elsewhere = try await disk.makeFolder(named: "elsewhere")
         try await disk.write("secret\n", to: elsewhere.appending(path: "secret.txt"))
@@ -79,9 +80,10 @@ extension HostSuites.HostConformanceTests {
     @Test(arguments: HostKind.allCases)
     func aSendNeverTakesAnAgentsCopyNorGitsFolderInsideTheFolderItSends(kind: HostKind) async throws {
         let host = try kind.start()
-        let (files, _) = try await files(of: host)
+        let (machine, _) = try await files(of: host)
         let disk = host.disk
         let root = try await disk.makeFolder(named: "copies")
+        let files = machine.serving(project: root)
         let claude = root.appending(path: ".claude")
         try await disk.write([
             (claude.appending(path: "skills/build/SKILL.md"), Data("Build it.\n".utf8)),
@@ -100,9 +102,10 @@ extension HostSuites.HostConformanceTests {
     @Test(arguments: HostKind.allCases)
     func aReceivedFileMakesItsFoldersTakesItsBitAndKeepsAFileChangedSince(kind: HostKind) async throws {
         let host = try kind.start()
-        let (files, _) = try await files(of: host)
+        let (machine, _) = try await files(of: host)
         let disk = host.disk
         let root = try await disk.makeFolder(named: "receive")
+        let files = machine.serving(project: root)
         let path = ".drakkar/workspace/setup.sh"
         let file = root.appending(path: path)
         let first = Data("echo one\n".utf8)
@@ -187,7 +190,8 @@ extension HostSuites.HostConformanceTests {
         try await server.disk.write("echo edited there\n", to: there.appending(path: "setup.sh"))
         await #expect(throws: FileSendFailure.self) { try await send.run(next) }
         #expect(
-            try await serverFiles.read(there.appending(path: "setup.sh")) == Data("echo edited there\n".utf8)
+            try await serverFiles.serving(project: target).read(there.appending(path: "setup.sh"))
+                == Data("echo edited there\n".utf8)
         )
         await macClient.disconnect()
         await serverClient.disconnect()

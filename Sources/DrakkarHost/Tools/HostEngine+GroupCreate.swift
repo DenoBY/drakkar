@@ -687,7 +687,7 @@ extension HostEngine {
                 AddedProjectWords.notAdded(name, to: words.workspace, AddedProjectWords.wentAway(words.workspace))
             )
         case .addFailed(let reason): return refuse(AddedProjectWords.notAdded(name, to: words.workspace, reason))
-        case .setupRan, .groupRan, .alreadyRunning, .stillRuns, .trialMade, .trialFailed, .children:
+        case .setupRan, .groupRan, .alreadyRunning, .stillRuns, .trialMade, .trialFailed, .children, .childFailed:
             return refuse(WorkspaceToolAction.callForgotten)
         }
         let group = await groups.load().first { $0.id == words.group.id } ?? words.group

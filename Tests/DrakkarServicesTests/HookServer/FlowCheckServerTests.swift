@@ -156,7 +156,7 @@ struct FlowCheckServerTests {
         await server.stop()
     }
 
-    @Test("A check past its line's limit plus the margin is dropped and cancelled")
+    @Test("A check past its line's limit plus the margin is answered empty and cancelled")
     func deadline() async throws {
         // The default request timeout, 10 s, does not cut the request before it is read, as 200 ms did
         // under load; once it is read, only the check's deadline, 1 s plus FlowCheckCall.margin, ends it. The check and
@@ -175,7 +175,8 @@ struct FlowCheckServerTests {
         let endpoint = try await server.start()
         let started = ContinuousClock.now
         let url = endpoint.flowURL(line: "tests", check: "c0ffee", limit: .seconds(1))
-        await #expect(throws: (any Error).self) { try await post(url, token: "t0k", timeout: 3600) }
+        let (status, reply) = try await post(url, token: "t0k", timeout: 3600)
+        #expect(status == 200 && reply.isEmpty)
         // Not before the deadline; a loaded machine only makes the wait longer.
         #expect(ContinuousClock.now - started >= .seconds(1) + FlowCheckCall.margin)
         // The check ends as soon as it is cancelled; uncancelled, only after its hour.

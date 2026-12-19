@@ -222,21 +222,61 @@ struct WorkspaceToolApplyTests {
         await fixture.server.finish()
     }
 
-    @Test("A full setup not allowed as it is when it ran is refused by the commands now; a setup is told as it ran")
+    @Test("A setup or full setup not allowed as it is when it ran is refused by the commands now, as on a server")
     func notApprovedMeanwhile() async throws {
         let fixture = try await fixture()
-        let full = try #require(await fixture.run(["workspace": "fix-it", "full": true]).apply)
-        let refused = await fixture.run(
-            [:],
-            applied: WorkspaceToolApplied(id: full.id, outcome: .setupRan(Self.ran("", result: .notApproved)))
-        )
-        #expect(refused.isError && refused.text == WorkspaceSettingsWords.notRun(.usersOwn), "\(refused.text)")
-        let setup = try #require(await fixture.run(["workspace": "fix-it"]).apply)
-        let told = await fixture.run(
-            [:],
-            applied: WorkspaceToolApplied(id: setup.id, outcome: .setupRan(Self.ran("", result: .notApproved)))
-        )
-        #expect(!told.isError && told.text.contains("not run: waiting for the user's Allow"), "\(told.text)")
+        let notRun = WorkspaceSettingsWords.notRun(.usersOwn)
+        for full in [true, false] {
+            let apply = try #require(await fixture.run(["workspace": "fix-it", "full": .bool(full)]).apply)
+            let refused = await fixture.run(
+                [:],
+                applied: WorkspaceToolApplied(id: apply.id, outcome: .setupRan(Self.ran("", result: .notApproved)))
+            )
+            #expect(refused.isError && refused.text == notRun, "\(refused.text)")
+            let words = RunSetupWords(
+                name: "fix-it",
+                full: full,
+                projects: nil,
+                project: fixture.server.repository,
+                preferences: nil,
+                wait: .seconds(1),
+                onRow: false
+            )
+            let onServer = await fixture.server.engine.runSetupAnswer(
+                words,
+                .setupRan(Self.ran("", result: .notApproved))
+            )
+            #expect(onServer == refused)
+        }
+        await fixture.server.finish()
+    }
+
+    @Test("A project of a folder whose setup or full setup was not allowed as it is when it ran did not run, as alone")
+    func groupNotApprovedMeanwhile() async throws {
+        let fixture = try await fixture()
+        for full in [true, false] {
+            let words = RunSetupWords(
+                name: "fix-it",
+                full: full,
+                projects: ["api", "web"],
+                project: fixture.server.repository,
+                preferences: nil,
+                wait: .seconds(1),
+                onRow: !full
+            )
+            let answer = await fixture.server.engine.runSetupAnswer(
+                words,
+                .groupRan([
+                    WorkspaceToolApplied.ProjectRun(project: "api", run: Self.ran("", result: .notApproved)),
+                    WorkspaceToolApplied.ProjectRun(project: "web", run: Self.ran("done")),
+                ])
+            )
+            let reply = try JSONDecoder().decode(JSONValue.self, from: Data(answer.text.utf8))
+            let projects = reply.objectValue?["projects"]?.arrayValue
+            #expect(!answer.isError)
+            #expect(projects?.first == WorkspaceSettingsWords.groupRunNotRun("api", notAllowed: true), "\(answer.text)")
+            #expect(projects?.last?.objectValue?["project"] == "web")
+        }
         await fixture.server.finish()
     }
 
@@ -576,6 +616,31 @@ struct WorkspaceToolApplyTests {
         #expect(stopped.text.contains(#""status":"setup_stopped""#))
         let removed = await Self.create(fixture, tasks)
         #expect(removed.apply == nil && removed.text.contains(#""status":"removed""#) && !removed.isError)
+        await fixture.server.finish()
+    }
+
+    @Test("A child whose creation failed after the window reported it added is failed with why on the repeat")
+    func childFailedAfterTheReport() async throws {
+        let fixture = try await fixture()
+        let tasks = [Self.task("form")]
+        let apply = try #require(await Self.create(fixture, tasks).apply)
+        let folder = fixture.folder.deletingLastPathComponent().appending(path: "form", directoryHint: .isDirectory)
+        let added = WorkspaceToolApplied.AddedChild(name: "form", branch: "feature/form", path: folder, waits: false)
+        _ = await Self.create(
+            fixture,
+            tasks,
+            rows: [Self.childRow(folder, setup: .running)],
+            applied: WorkspaceToolApplied(id: apply.id, outcome: .children([.added(added)]))
+        )
+        let told = await Self.create(
+            fixture,
+            tasks,
+            applied: WorkspaceToolApplied(id: apply.id, outcome: .childFailed(path: folder, reason: "Git broke."))
+        )
+        #expect(!told.isError && told.text.isEmpty && told.apply == nil)
+        let again = await Self.create(fixture, tasks)
+        #expect(again.text == #"[{"error":"Git broke.","status":"failed","workspace":"form"}]"#, "\(again.text)")
+        #expect(again.isError && again.apply == nil)
         await fixture.server.finish()
     }
 

@@ -49,9 +49,10 @@ extension HostSuites.HostConformanceTests {
     @Test(arguments: HostKind.allCases)
     func theRepositoriesOfAFolderAreItsOwnCheckoutsNotPlainFoldersOrWorktrees(kind: HostKind) async throws {
         let host = try kind.start()
-        let (files, client) = try await files(of: host)
+        let (machine, client) = try await files(of: host)
         let git = HostGitClient(client: client)
         let fixture = try await repository(with: git, on: host)
+        let files = machine.serving(project: fixture.repository)
         let folder = fixture.repository.deletingLastPathComponent().appending(path: "group-\(UUID().uuidString)")
         try await fixture.disk.makeFolders(folder.appending(path: "notes"))
         try await fixture.disk.move(fixture.repository, to: folder.appending(path: "api"))
@@ -69,9 +70,10 @@ extension HostSuites.HostConformanceTests {
     @Test(arguments: HostKind.allCases)
     func filesListReadAndMeasure(kind: HostKind) async throws {
         let host = try kind.start()
-        let (files, client) = try await files(of: host)
+        let (machine, client) = try await files(of: host)
         let git = HostGitClient(client: client)
         let fixture = try await repository(with: git, on: host)
+        let files = machine.serving(project: fixture.repository)
         try await fixture.write("src/a.swift", "let a = 1\n")
         try await fixture.write("build/out.o", "x")
         try await fixture.write(".gitignore", "build/\n")
@@ -94,9 +96,10 @@ extension HostSuites.HostConformanceTests {
     @Test(arguments: HostKind.allCases)
     func readLargerThanAnRPCFrameComesWhole(kind: HostKind) async throws {
         let host = try kind.start()
-        let (files, client) = try await files(of: host)
+        let (machine, client) = try await files(of: host)
         let git = HostGitClient(client: client)
         let fixture = try await repository(with: git, on: host)
+        let files = machine.serving(project: fixture.repository)
         let text = String(repeating: "a line far longer than it needs to be, to fill frames\n", count: 40_000)
         try await fixture.write("large.txt", text)
         let read = try await files.read(fixture.repository.appending(path: "large.txt"))
@@ -106,9 +109,10 @@ extension HostSuites.HostConformanceTests {
     @Test(arguments: HostKind.allCases)
     func writeKeepsAnEditMadeSinceTheRead(kind: HostKind) async throws {
         let host = try kind.start()
-        let (files, client) = try await files(of: host)
+        let (machine, client) = try await files(of: host)
         let git = HostGitClient(client: client)
         let fixture = try await repository(with: git, on: host)
+        let files = machine.serving(project: fixture.repository)
         let file = fixture.repository.appending(path: "README.md")
         let read = try await files.snapshot(file, readingAtMost: DiskSnapshot.largestRead)
         #expect(try await files.write(Data("mine\n".utf8), to: file, ifUnchangedFrom: read) == .written)
@@ -131,9 +135,10 @@ extension HostSuites.HostConformanceTests {
     @Test(arguments: HostKind.allCases)
     func createMoveAndRefuseAsTheDiskDoes(kind: HostKind) async throws {
         let host = try kind.start()
-        let (files, client) = try await files(of: host)
+        let (machine, client) = try await files(of: host)
         let git = HostGitClient(client: client)
         let fixture = try await repository(with: git, on: host)
+        let files = machine.serving(project: fixture.repository)
         let file = fixture.repository.appending(path: "deep/new.txt")
         try await files.createFile(file)
         #expect(try await files.size(of: file) == 0)
@@ -153,9 +158,10 @@ extension HostSuites.HostConformanceTests {
     @Test(arguments: HostKind.allCases)
     func searchFindsLinesAndRefusesABrokenPattern(kind: HostKind) async throws {
         let host = try kind.start()
-        let (files, client) = try await files(of: host)
+        let (machine, client) = try await files(of: host)
         let git = HostGitClient(client: client)
         let fixture = try await repository(with: git, on: host)
+        let files = machine.serving(project: fixture.repository)
         try await fixture.write("a.txt", "one needle\ntwo\nthree needle\n")
         let found = try await files.search(
             TextSearchRequest(pattern: "needle"),
@@ -192,7 +198,7 @@ extension HostSuites.HostConformanceTests {
         let client = try await files(of: host).client
         let git = HostGitClient(client: client)
         let fixture = try await repository(with: git, on: host)
-        let watcher = HostFolderWatcher(client: client)
+        let watcher = HostFolderWatcher(client: client).serving(project: fixture.repository)
         let writer = Task {
             // The platform's watcher starts a moment after the stream: a fresh file until one is seen.
             for index in 0... {
@@ -223,7 +229,8 @@ extension HostSuites.HostConformanceTests {
         let git = HostGitClient(client: client)
         let fixture = try await repository(with: git, on: host)
         let root = fixture.repository.path(percentEncoded: false)
-        let changes = HostFolderWatcher(client: client).changes(under: fixture.repository, latency: .milliseconds(50))
+        let changes = HostFolderWatcher(client: client).serving(project: fixture.repository)
+            .changes(under: fixture.repository, latency: .milliseconds(50))
         var events = changes.makeAsyncIterator()
         #expect(await events.next() == [FileEvent(path: root, flags: .mustRescan)])
         await client.disconnect()
@@ -249,7 +256,12 @@ extension HostSuites.HostConformanceTests {
         let bytes = [UInt8](repeating: 7, count: 32 << 20)
         let writing = Task {
             try await client.open(uploading: bytes) { stream in
-                let call = FilesCall.write(file: file, expected: DiskExpectation(.missing), upload: stream)
+                let call = FilesCall.write(
+                    file: file,
+                    expected: DiskExpectation(.missing),
+                    upload: stream,
+                    project: fixture.repository.path(percentEncoded: false)
+                )
                 return (RPCMethod<FilesCall, StreamedAnswer>(call.method, changesState: true), call)
             }
         }
@@ -265,9 +277,10 @@ extension HostSuites.HostConformanceTests {
     @Test(arguments: HostKind.allCases)
     func rollbackHunkWritesTheBlockBackAndRefusesAChangedFile(kind: HostKind) async throws {
         let host = try kind.start()
-        let (files, client) = try await files(of: host)
+        let (machine, client) = try await files(of: host)
         let git = HostGitClient(client: client)
         let fixture = try await repository(with: git, on: host)
+        let files = machine.serving(project: fixture.repository)
         try await fixture.write("README.md", "hello\nadded\n")
         let head = try await fixture.git("rev-parse", "HEAD")
         let diff = try await git.diff(.workingTree, paths: ["README.md"], contextLines: 0, in: fixture.repository)
@@ -299,9 +312,10 @@ extension HostSuites.HostConformanceTests {
     @Test(arguments: HostKind.allCases)
     func rollbackHunkOfAFileLargerThanAFrameGoesUpOnAStream(kind: HostKind) async throws {
         let host = try kind.start()
-        let (files, client) = try await files(of: host)
+        let (machine, client) = try await files(of: host)
         let git = HostGitClient(client: client)
         let fixture = try await repository(with: git, on: host)
+        let files = machine.serving(project: fixture.repository)
         // Over 256 KiB of expected lines: the request does not fit a frame.
         let lines = (0..<30_000).map { String(format: "line number %06d", $0) }
         try await fixture.write("big.txt", lines.joined(separator: "\n") + "\n")

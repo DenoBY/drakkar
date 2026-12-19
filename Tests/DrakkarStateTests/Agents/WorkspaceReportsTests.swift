@@ -61,7 +61,7 @@ struct WorkspaceReportsTests {
         }
 
         /// Starts the wait of the creator's `Stop` hook, once it is held.
-        func waitForReports() async -> Task<WorkspaceReportAnswer?, Never> {
+        func waitForReports() async -> Task<WorkspaceReportsAnswer?, Never> {
             let wait = Task { await harness.hooks.waitForReports(ofAgent: pane.agentID) }
             #expect(await eventually { store.waitsForReports(pane) })
             return wait
@@ -83,7 +83,7 @@ struct WorkspaceReportsTests {
         }
 
         /// The text of `answer`, written to the hook as the server writes it.
-        func sent(_ answer: WorkspaceReportAnswer?) -> String? {
+        func sent(_ answer: WorkspaceReportsAnswer?) -> String? {
             answer?.settle(true)
             return answer?.text
         }
@@ -146,7 +146,7 @@ struct WorkspaceReportsTests {
     }
 
     /// Wakes the creator with what its Stop hook was sent and ends its turn: its next Stop waits again.
-    private func takeUp(_ creator: Creator) async -> Task<WorkspaceReportAnswer?, Never> {
+    private func takeUp(_ creator: Creator) async -> Task<WorkspaceReportsAnswer?, Never> {
         await creator.wake()
         creator.send(.stop)
         return await creator.waitForReports()

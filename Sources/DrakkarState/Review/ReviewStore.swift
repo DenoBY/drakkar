@@ -205,7 +205,11 @@ package final class ReviewStore {
         }
     }
 
-    var services: ReviewServices? { project?.placeScreens?.review ?? center?.services }
+    /// The services of the place's machine, serving its project.
+    var services: ReviewServices? {
+        guard let project else { return center?.services }
+        return (project.placeScreens?.review ?? center?.services)?.serving(project: project.project.root)
+    }
 
     // MARK: - Derived
 
