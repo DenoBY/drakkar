@@ -53,12 +53,11 @@ extension HostEngine {
     /// besides the engine.
     nonisolated func followConnectionsFile(watcher: (any FolderWatcher)?) {
         guard let file = connections?.connectionsFile, let watcher else { return }
-        let name = "/" + file.lastPathComponent
         let changes = watcher.changes(under: file.deletingLastPathComponent(), latency: Self.connectionCallsLatency)
         background.follow { [weak self] in
             await self?.noteConnectionsFile()
             for await events in changes
-            where events.contains(where: { $0.path.hasSuffix(name) || $0.flags.contains(.mustRescan) }) {
+            where events.contains(where: { $0.touches(file) }) {
                 guard let self else { return }
                 await connectionsFileChanged()
             }

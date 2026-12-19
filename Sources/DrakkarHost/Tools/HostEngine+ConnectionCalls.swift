@@ -18,7 +18,6 @@ extension HostEngine {
     nonisolated func followConnectionCalls(watcher: (any FolderWatcher)?) {
         guard let journal = connections?.callJournal else { return }
         let folder = journal.deletingLastPathComponent()
-        let name = "/" + journal.lastPathComponent
         // A folder that is not there yet is not watched: it is made before the journal is written in it.
         try? FileManager.default.createDirectory(
             at: folder,
@@ -30,7 +29,7 @@ extension HostEngine {
             await self?.primeConnectionCalls()
             guard let changes else { return }
             for await events in changes
-            where events.contains(where: { $0.path.hasSuffix(name) || $0.flags.contains(.mustRescan) }) {
+            where events.contains(where: { $0.touches(journal) }) {
                 guard let self else { return }
                 await tellConnectionCalls()
             }

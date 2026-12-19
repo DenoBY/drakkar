@@ -133,9 +133,4 @@ package struct ServerConnectionCalls: Sendable {
         flock(descriptor, LOCK_UN)
         close(descriptor)
     }
-
-    /// True for a change of the journal itself, not of its lock or of a file on its way in.
-    package func isJournal(_ event: FileEvent) -> Bool {
-        event.path.hasSuffix("/" + Self.fileName) || event.flags.contains(.mustRescan)
-    }
 }
