@@ -867,7 +867,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             createFolder: { try FolderMaker().make(at: $0) },
             automations: automations
         )
-        services.connectionsSource = KeychainConnectionsSource(config: automations.connections)
+        services.connectionsSource = KeychainConnectionsSource(config: connections.config)
         let claudeHome = environment.claudeHome
         services.agentProxy = AgentProxyServices(
             keychain: environment.proxyKeychain,

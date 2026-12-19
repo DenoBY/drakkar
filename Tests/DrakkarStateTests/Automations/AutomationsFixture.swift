@@ -364,7 +364,7 @@ struct AutomationsFixture {
         hostAutomations.watcher = UnchangingFolders()
         hostAutomations.connections = MacAutomationConnections(
             folder: support,
-            connections: services.connections,
+            connections: connections.config,
             program: "/Applications/Drakkar.app/Contents/MacOS/Drakkar"
         )
         harness = Harness(
@@ -372,7 +372,7 @@ struct AutomationsFixture {
             root: project,
             automations: services,
             turns: turns,
-            connectionsSource: syncsConnections ? KeychainConnectionsSource(config: services.connections) : nil,
+            connectionsSource: syncsConnections ? KeychainConnectionsSource(config: connections.config) : nil,
             hostAutomations: hostAutomations,
             connectionBook: MacConnectionsBook(services: connections, folder: support, removesLeftValues: ownsJob)
         )

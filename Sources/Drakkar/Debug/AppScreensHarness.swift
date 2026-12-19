@@ -66,6 +66,8 @@ final class AppScreensHarness {
     private var window: WelcomeWindowController?
     /// What Settings › Automations runs on, on its own states only.
     private let automations: AutomationServices?
+    /// The connections of the automations' pages, which the fixture writes as the user would have.
+    private let automationConnections: ConnectionServices?
     /// The sample machines of the machine states (``MachinesHarnessFixture``).
     private var machines: MachinesModel?
     private var machineCard: MachineCard?
@@ -104,19 +106,22 @@ final class AppScreensHarness {
             : nil
         self.connections = connections
         var automations: AutomationServices?
+        var automationConnections: ConnectionServices?
         // The window reads and changes the connections through this Mac's host, as the app's does.
         var book: MacConnectionsBook? = connections?.book
         if state.hasPrefix("settings-automations") {
-            let automationConnections = AutomationsHarnessFixture.connections(of: folder)
+            let made = AutomationsHarnessFixture.connections(of: folder)
+            automationConnections = made
             automations = AutomationsHarnessFixture.services(
                 folder: folder,
-                connections: automationConnections,
+                connections: made,
                 trash: url.appending(path: "Trash", directoryHint: .isDirectory),
                 turnedOff: state == "settings-automations-login-items"
             )
-            book = MacConnectionsBook(services: automationConnections, folder: folder, removesLeftValues: false)
+            book = MacConnectionsBook(services: made, folder: folder, removesLeftValues: false)
         }
         self.automations = automations
+        self.automationConnections = automationConnections
         let (thisMac, thisMacHooks) = AppDelegate.makeThisMacEngine(
             trash: { _ = try trash($0) },
             storage: ThisMacHost.storage(in: folder),
@@ -274,9 +279,13 @@ final class AppScreensHarness {
     }
 
     private func writeAutomations() async {
-        guard let automations else { return }
+        guard let automations, let automationConnections else { return }
         do {
-            try await AutomationsHarnessFixture.write(state: state, services: automations)
+            try await AutomationsHarnessFixture.write(
+                state: state,
+                services: automations,
+                connections: automationConnections.config
+            )
         } catch {
             Self.log.error("Automations fixture not written", error: error)
         }

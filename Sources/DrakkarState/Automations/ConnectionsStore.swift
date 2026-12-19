@@ -102,31 +102,25 @@ package final class ConnectionsStore {
         snapshot.entry(named: name)
     }
 
-    /// This Mac's gateway, which calls connections for the agents in panes; `nil` without automations.
-    package var gateway: MacConnectionGateway? {
-        services?.gateway
-    }
-
     /// The plain secrets the agents of `target` start with, by variable, as ``MacConnectionsBook`` gives them.
     ///
     /// - Parameter target: The project, by root, or Scratch.
     /// - Returns: The values by variable.
     package func agentEnvironment(for target: ConnectionTarget) async -> [String: String] {
-        guard let config = services?.connections else { return [:] }
-        return await MacConnectionsBook.environment(for: target, in: snapshot, secrets: config.secrets)
+        await services?.connections.agentEnvironment(for: target, in: snapshot) ?? [:]
     }
 
     /// The plain secrets `automation` turned on in Tools, by variable, as a session that goes on from its run gets them;
     /// none of two that clash, and for one of a project none not bound to it.
     package func automationEnvironment(of automation: Automation) async -> [String: String] {
-        guard let config = services?.connections else { return [:] }
+        guard let reads = services?.connections else { return [:] }
         let reach = ConnectionReach.project(automation.projectPath)
         let pick = ConnectionEnv.pick(names: automation.turnedOnSecrets.filter { snapshot.reaches($0, as: reach) })
         var environment: [String: String] = [:]
         for (variable, name) in pick.connections {
             guard let connection = snapshot.entry(named: name)?.allowed, connection.kind == .secret else { continue }
             do throws(ConnectionRefusal) {
-                if let value = try await config.secrets.select(for: connection).values[connection.shortName] {
+                if let value = try await reads.values(of: connection)[connection.shortName] {
                     environment[variable] = value
                 }
             } catch {

@@ -83,7 +83,7 @@ enum AutomationsHarnessFixture {
     // MARK: - Files
 
     /// Writes what `state` shows; called before the store starts, so it reads all of it at once.
-    static func write(state: String, services: AutomationServices) async throws {
+    static func write(state: String, services: AutomationServices, connections: ConnectionsConfig) async throws {
         let folder = services.folder
         for project in projects(in: folder) {
             try FileManager.default.createDirectory(at: project.root, withIntermediateDirectories: true)
@@ -91,7 +91,9 @@ enum AutomationsHarnessFixture {
         if state == "settings-automations-open" { try AutomationModeStore(folder: folder.url).write(.whileOpen) }
         if state == "settings-automations-off" { try AutomationModeStore(folder: folder.url).write(.off) }
         guard state != "settings-automations-empty" else { return }
-        if state != "settings-automations-no-connections" { try await writeConnections(services, state: state) }
+        if state != "settings-automations-no-connections" {
+            try await writeConnections(connections, folder: folder, state: state)
+        }
         let store = services.store
         try await add(morning(state, folder: folder), files: morningFiles, store: store)
         try await add(prices(folder: folder), files: priceFiles, store: store)
@@ -345,8 +347,10 @@ enum AutomationsHarnessFixture {
         return MCPStdioServer(command: "/bin/sh", args: [path, #"{"tools":[\#(items.joined(separator: ","))]}"#])
     }
 
-    private static func writeConnections(_ services: AutomationServices, state: String) async throws {
-        let script = services.folder.url.appending(path: "fake-server.sh")
+    private static func writeConnections(_ connections: ConnectionsConfig, folder: AppSupportFolder, state: String)
+        async throws
+    {
+        let script = folder.url.appending(path: "fake-server.sh")
         try serverScript.write(to: script, atomically: true, encoding: .utf8)
         let path = script.path(percentEncoded: false)
         let servers: [(String, [(String, String)])] = [
@@ -356,31 +360,31 @@ enum AutomationsHarnessFixture {
             ("metrics", [("query", "Query a metric")]),
         ]
         for (name, list) in servers {
-            _ = try await services.connections.saveFromForm(
+            _ = try await connections.saveFromForm(
                 Connection(name: name, kind: .mcpStdio(server(script: path, tools: list))),
                 replacing: nil
             )
         }
-        _ = try await services.connections.saveFromForm(
+        _ = try await connections.saveFromForm(
             Connection(
                 name: "prod-logs",
                 kind: .ssh(SSHServer(host: "logs.example.com", user: "deploy", key: .file("~/.ssh/id_ed25519")))
             ),
             replacing: nil
         )
-        _ = try await services.connections.saveFromForm(
+        _ = try await connections.saveFromForm(
             Connection(name: "TELEGRAM_TOKEN", kind: .secret),
             replacing: nil
         )
         guard ["settings-automations-tools-folders", "settings-automations-tools-bound"].contains(state) else {
             return
         }
-        try await services.connections.addFolder("primrose")
+        try await connections.addFolder("primrose")
         for (name, host) in [
             ("primrose.landing", "landing.primrose.example"), ("primrose.prod", "10.0.4.12"),
             ("prod", "prod.drakkar.dev"),
         ] {
-            _ = try await services.connections.saveFromForm(
+            _ = try await connections.saveFromForm(
                 Connection(
                     name: name,
                     kind: .ssh(SSHServer(host: host, user: "deploy", key: .file("~/.ssh/id_ed25519")))
@@ -389,9 +393,9 @@ enum AutomationsHarnessFixture {
             )
         }
         if state == "settings-automations-tools-bound" {
-            try await services.connections.bind(
+            try await connections.bind(
                 folder: "primrose",
-                to: ConnectionBinding(projects: [Self.path(of: "Primrose", in: services.folder)])
+                to: ConnectionBinding(projects: [Self.path(of: "Primrose", in: folder)])
             )
         }
     }
