@@ -1,4 +1,8 @@
-import Foundation
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
 
 /// An item of the top level of the connections list: a connection outside folders, or a folder.
 package enum ConnectionListItem: Sendable, Hashable {
@@ -72,11 +76,13 @@ package struct ConnectionLayout: Sendable, Hashable {
     ///     connections outside folders by kind and name, then the folders by name, each sorted inside.
     ///   - folders: The folders as kept.
     ///   - connections: Every connection the page shows.
+    ///   - names: How names sort when `order` is `nil`.
     /// - Returns: The layout.
     package static func resolved(
         order: [ConnectionListItem]?,
         folders: [ConnectionFolder],
-        connections: [Connection]
+        connections: [Connection],
+        sortingNames names: NameOrder = .caseless
     ) -> ConnectionLayout {
         var seen = Set<String>()
         let known = connections.filter { seen.insert($0.name).inserted }
@@ -89,12 +95,15 @@ package struct ConnectionLayout: Sendable, Hashable {
         }
         let unfiled = known.filter { !filed.contains($0.name) }
         guard let order else {
-            let rank = Dictionary(sorted(known).enumerated().map { ($1.name, $0) }) { first, _ in first }
+            let ranked = sorted(known, sortingNames: names).enumerated().map { ($1.name, $0) }
+            let rank = Dictionary(ranked) { first, _ in first }
             for index in kept.indices {
                 kept[index].connections.sort { rank[$0, default: 0] < rank[$1, default: 0] }
             }
-            let byName = kept.map(\.name).sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
-            let top = sorted(unfiled).map { ConnectionListItem.connection($0.name) } + byName.map { .folder($0) }
+            let byName = kept.map(\.name).sorted(by: names.precedes)
+            let top =
+                sorted(unfiled, sortingNames: names).map { ConnectionListItem.connection($0.name) }
+                + byName.map { .folder($0) }
             return ConnectionLayout(order: top, folders: kept)
         }
         let folderNames = Set(kept.map(\.name))
@@ -112,12 +121,12 @@ package struct ConnectionLayout: Sendable, Hashable {
     }
 
     /// Returns connections in the order the list had before the user could set it: servers, then SSH, then plain
-    /// secrets, each by name whatever the case.
-    package static func sorted(_ connections: [Connection]) -> [Connection] {
+    /// secrets, each by name in the order `names` gives.
+    package static func sorted(_ connections: [Connection], sortingNames names: NameOrder = .caseless) -> [Connection] {
         connections.sorted { left, right in
             let (leftRank, rightRank) = (rank(of: left.kind), rank(of: right.kind))
             guard leftRank == rightRank else { return leftRank < rightRank }
-            return left.name.localizedCaseInsensitiveCompare(right.name) == .orderedAscending
+            return names.precedes(left.name, right.name)
         }
     }
 

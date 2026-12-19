@@ -1,4 +1,3 @@
-import DrakkarCore
 import DrakkarModel
 import Foundation
 import Testing
@@ -31,11 +30,11 @@ struct ConnectionNameTests {
 
     @Test("A folder's name is what was typed made kebab-case, as a connection's; a blank one is none")
     func folderNames() {
-        #expect(ConnectionName.folderName(from: "My servers") == "my-servers")
-        #expect(ConnectionName.folderName(from: "  Edge boxes ") == "edge-boxes")
-        #expect(ConnectionName.folderName(from: "primrose") == "primrose")
-        #expect(ConnectionName.folderName(from: "   ") == nil)
-        #expect(ConnectionFolder.cleanName("Prod") == "prod")
+        #expect(ConnectionName.folderName(from: "My servers", folding: { $0.lowercased() }) == "my-servers")
+        #expect(ConnectionName.folderName(from: "  Edge boxes ", folding: { $0.lowercased() }) == "edge-boxes")
+        #expect(ConnectionName.folderName(from: "primrose", folding: { $0.lowercased() }) == "primrose")
+        #expect(ConnectionName.folderName(from: "   ", folding: { $0.lowercased() }) == nil)
+        #expect(ConnectionFolder.cleanName("Prod", folding: { $0.lowercased() }) == "prod")
     }
 
     @Test("A full name holds valid parts, and a plain secret's env name must be one too")

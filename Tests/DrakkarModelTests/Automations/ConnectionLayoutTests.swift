@@ -1,4 +1,3 @@
-import DrakkarCore
 import DrakkarModel
 import Foundation
 import Testing
@@ -21,6 +20,25 @@ struct ConnectionLayoutTests {
     func sorted() {
         let names = ConnectionLayout.sorted([secret("TOKEN"), ssh("logs"), http("open"), http("chats")]).map(\.name)
         #expect(names == ["chats", "open", "logs", "TOKEN"])
+    }
+
+    @Test("Names sort in the order given, as the Mac gives its locale's")
+    func givenOrder() {
+        let backwards = NameOrder { $1.precedesIgnoringCase($0) }
+        let connections = [http("alpha"), http("bravo"), secret("ZED")]
+        let sorted = ConnectionLayout.sorted(connections, sortingNames: backwards).map(\.name)
+        #expect(sorted == ["bravo", "alpha", "ZED"])
+        let layout = ConnectionLayout.resolved(
+            order: nil,
+            folders: [ConnectionFolder(name: "a"), ConnectionFolder(name: "B")],
+            connections: connections,
+            sortingNames: backwards
+        )
+        #expect(
+            layout.order == [
+                .connection("bravo"), .connection("alpha"), .connection("ZED"), .folder("B"), .folder("a"),
+            ]
+        )
     }
 
     @Test("A file from before the order was kept lists as it did: connections by kind and name, then folders by name")

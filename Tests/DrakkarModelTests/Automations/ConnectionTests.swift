@@ -1,4 +1,3 @@
-import DrakkarCore
 import DrakkarModel
 import Foundation
 import Testing
@@ -6,10 +5,11 @@ import Testing
 @Suite("Connections")
 struct ConnectionTests {
     private static let secretValue = "s3cr3t-v4lu3"
+    private static let fold: @Sendable (String) -> String = { $0.lowercased() }
 
     private static func reason(_ text: String) -> ConnectionConfigError? {
         do {
-            _ = try Connection.parseMCPServers(text)
+            _ = try Connection.parseMCPServers(text, folding: Self.fold)
             return nil
         } catch {
             return error
@@ -26,7 +26,8 @@ struct ConnectionTests {
               "Tracker API": {"url": "https://tracker.example/mcp", "headers": {"Authorization": "Bearer ${TRACKER_KEY}"}},
               "logs": {"command": "npx", "args": ["logs-mcp", "--verbose"], "env": {"LOGS_TOKEN": "${LOGS_TOKEN}"}}
             }}
-            """#
+            """#,
+            folding: Self.fold
         )
         #expect(Set(connections.map(\.name)) == ["tracker-api", "logs"])
         let tracker = try #require(connections.first { $0.name == "tracker-api" })
@@ -56,7 +57,8 @@ struct ConnectionTests {
     @Test("Settings of other clients in a README are left out")
     func otherClientKeys() throws {
         let connections = try Connection.parseMCPServers(
-            #"{"mcpServers": {"a": {"type": "stdio", "command": "x", "disabled": false, "autoApprove": []}}, "other": 1}"#
+            #"{"mcpServers": {"a": {"type": "stdio", "command": "x", "disabled": false, "autoApprove": []}}, "other": 1}"#,
+            folding: Self.fold
         )
         #expect(connections == [Connection(name: "a", kind: .mcpStdio(MCPStdioServer(command: "x")))])
     }
@@ -64,7 +66,8 @@ struct ConnectionTests {
     @Test("Names that come to the same slug stay apart")
     func sameSlug() throws {
         let connections = try Connection.parseMCPServers(
-            #"{"mcpServers": {"My Server": {"command": "a"}, "my-server": {"command": "b"}}}"#
+            #"{"mcpServers": {"My Server": {"command": "a"}, "my-server": {"command": "b"}}}"#,
+            folding: Self.fold
         )
         #expect(Set(connections.map(\.name)).count == 2)
     }
@@ -289,7 +292,13 @@ struct ConnectionTests {
     @Test("SSH takes a port and a key, and refuses what would read as an option")
     func ssh() throws {
         let key = SSHServer.Key.file("~/.ssh/id")
-        let connection = try Connection.ssh(name: "Prod Logs", host: "example.com", user: "deploy", key: key)
+        let connection = try Connection.ssh(
+            name: "Prod Logs",
+            host: "example.com",
+            user: "deploy",
+            key: key,
+            folding: Self.fold
+        )
         #expect(connection.name == "prod-logs")
         #expect(connection.kind == .ssh(SSHServer(host: "example.com", port: 22, user: "deploy", key: key)))
         let refused = [
@@ -305,7 +314,13 @@ struct ConnectionTests {
         ]
         for server in refused {
             #expect(throws: ConnectionConfigError.self) {
-                try Connection.ssh(name: "a", host: server.host, port: server.port, user: server.user, key: server.key)
+                try SSHServer.checked(
+                    host: server.host,
+                    port: server.port,
+                    user: server.user,
+                    key: server.key,
+                    machineKeys: [:]
+                )
             }
         }
     }

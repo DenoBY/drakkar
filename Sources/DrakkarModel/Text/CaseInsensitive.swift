@@ -4,6 +4,12 @@ extension StringProtocol {
     package func equalsIgnoringCase(_ other: some StringProtocol) -> Bool {
         caseless(self) == caseless(other)
     }
+
+    /// Whether the text comes before `other` with case folded as ``equalsIgnoringCase(_:)`` folds it, scalar by
+    /// scalar; unlike `localizedCaseInsensitiveCompare` it knows no locale's collation.
+    package func precedesIgnoringCase(_ other: some StringProtocol) -> Bool {
+        caseless(self).unicodeScalars.lexicographicallyPrecedes(caseless(other).unicodeScalars)
+    }
 }
 
 /// `text` with each scalar folded as Foundation folds it: to the lowercase of its uppercase of its lowercase,

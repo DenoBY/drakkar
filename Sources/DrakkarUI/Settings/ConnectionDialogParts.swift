@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 
 /// Sizes of the dialogs of Settings › Connections: Add connection 560 wide, a form 520, a list 480; rows of a form
 /// a 76-point label column with `gap: 10px 12px`; the secret rows `minmax(0, 170px) 1fr auto`, `gap: 8px`; the

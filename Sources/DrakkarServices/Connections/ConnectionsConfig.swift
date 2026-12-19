@@ -132,7 +132,8 @@ package actor ConnectionsConfig {
             layout = ConnectionLayout.resolved(
                 order: nil,
                 folders: ConnectionFolder.derived([], connections: allowed),
-                connections: allowed
+                connections: allowed,
+                sortingNames: .localized
             )
         }
         let names = Set(current.map(\.name)).union(allowed.map(\.name)).sorted()
@@ -927,7 +928,12 @@ package actor ConnectionsConfig {
         let names = Set(live.map(\.name))
         let connections = live + allowed.filter { !names.contains($0.name) }
         let folders = ConnectionFolder.derived(stored.folders, connections: connections)
-        return ConnectionLayout.resolved(order: stored.order, folders: folders, connections: connections)
+        return ConnectionLayout.resolved(
+            order: stored.order,
+            folders: folders,
+            connections: connections,
+            sortingNames: .localized
+        )
     }
 
     /// The list's order as the files stand before a change: what the change adds is not in it, so it comes last.

@@ -1,5 +1,8 @@
-import DrakkarModel
-import Foundation
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
 
 /// A host commands run on, with a key the agent never sees.
 package struct SSHServer: Sendable, Hashable {

@@ -1,5 +1,8 @@
-import DrakkarModel
-import Foundation
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
 
 /// Who reaches which connections.
 ///
@@ -24,7 +27,7 @@ package enum ConnectionReach: Sendable, Hashable {
 
     /// Returns `path` as bindings compare it: without a `/` at its end, `nil` for an empty one.
     package static func key(_ path: String) -> String? {
-        let trimmed = path.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = path.trimming(.whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
         return PathKey.standard(URL(filePath: trimmed, directoryHint: .isDirectory))
     }
