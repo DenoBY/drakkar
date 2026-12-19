@@ -32,15 +32,12 @@ package struct MacConnectionsBook: ConnectionsBook, ConnectionsBookEdits {
         await config.snapshot()
     }
 
-    package func secretsSet(of connections: [Connection]) async -> [String: [String: Bool]] {
+    package func secretsSet(of secrets: [String: [String]]) async -> [String: [String: Bool]] {
         var set: [String: [String: Bool]] = [:]
-        for connection in connections {
-            for secret in connection.secretNames {
+        for (connection, names) in secrets {
+            for secret in names {
                 do throws(ConnectionSecretError) {
-                    set[connection.name, default: [:]][secret] = try await config.secrets.hasValue(
-                        secret,
-                        in: connection.name
-                    )
+                    set[connection, default: [:]][secret] = try await config.secrets.hasValue(secret, in: connection)
                 } catch {
                     // Keychain can't tell: the user sees it in Settings.
                     continue
@@ -147,7 +144,7 @@ package struct MacConnectionsBook: ConnectionsBook, ConnectionsBookEdits {
         }
     }
 
-    package func addFolder(_ name: String, moving connection: String, freeing: @escaping ConnectionNamesFreeing)
+    package func addFolder(_ name: String, moving connection: String?, freeing: @escaping ConnectionNamesFreeing)
         async throws(ConnectionsBookError) -> [ConnectionRename]
     {
         try await relocating { () async throws(ConnectionsConfigError) in
@@ -155,10 +152,118 @@ package struct MacConnectionsBook: ConnectionsBook, ConnectionsBookEdits {
         }
     }
 
+    package func renameFolder(_ name: String, to newName: String, freeing: @escaping ConnectionNamesFreeing)
+        async throws(ConnectionsBookError) -> [ConnectionRename]
+    {
+        try await relocating { () async throws(ConnectionsConfigError) in
+            try await config.renameFolder(name, to: newName, freeing: Self.bridged(freeing))
+        }
+    }
+
+    package func removeFolder(_ name: String, freeing: @escaping ConnectionNamesFreeing)
+        async throws(ConnectionsBookError) -> [ConnectionRename]
+    {
+        try await relocating { () async throws(ConnectionsConfigError) in
+            try await config.removeFolder(name, freeing: Self.bridged(freeing))
+        }
+    }
+
+    package func move(
+        _ item: ConnectionListItem,
+        to place: ConnectionListPlace,
+        freeing: @escaping ConnectionNamesFreeing
+    ) async throws(ConnectionsBookError) -> [ConnectionRename] {
+        try await relocating { () async throws(ConnectionsConfigError) in
+            try await config.move(item, to: place, freeing: Self.bridged(freeing))
+        }
+    }
+
     package func bind(connection: String, to binding: ConnectionBinding) async throws(ConnectionsBookError) {
         try await Self.refusing { () async throws(ConnectionsConfigError) in
             try await config.bind(connection: connection, to: binding)
         }
+    }
+
+    package func bind(folder: String, to binding: ConnectionBinding) async throws(ConnectionsBookError) {
+        try await Self.refusing { () async throws(ConnectionsConfigError) in
+            try await config.bind(folder: folder, to: binding)
+        }
+    }
+
+    package func save(_ connection: Connection, replacing shown: Connection?) async throws(ConnectionsBookError)
+        -> ConnectionSaveResult
+    {
+        try await Self.refusing { () async throws(ConnectionsConfigError) in
+            try await config.saveFromForm(connection, replacing: shown)
+        }
+    }
+
+    package func allow(_ name: String, shown: Connection?) async throws(ConnectionsBookError) {
+        try await Self.refusing { () async throws(ConnectionsConfigError) in
+            try await config.allow(name, shown: shown)
+        }
+    }
+
+    package func add(_ imported: ImportedConnection) async throws(ConnectionsBookError) {
+        try await Self.refusing { () async throws(ConnectionsConfigError) in
+            try await config.add(imported)
+        }
+    }
+
+    package func authors(of waiting: [Connection]) async -> [String: AgentChangeAuthor] {
+        waiting.isEmpty ? [:] : agentChanges.authors(ofConnections: waiting)
+    }
+
+    package func setValues(_ values: [String: SecretValue], in connection: String) async throws(ConnectionsBookError) {
+        do throws(ConnectionSecretError) {
+            for (secret, value) in values.sorted(by: { $0.key < $1.key }) {
+                try await config.secrets.set(value.revealed, for: secret, in: connection)
+            }
+        } catch {
+            throw ConnectionsBookError(ErrorText.of(error))
+        }
+    }
+
+    package func values(of secrets: [String], in connection: String) async throws(ConnectionsBookError)
+        -> SecretValuesBefore
+    {
+        do throws(KeychainError) {
+            let values = try await config.secrets.values(of: secrets, in: connection, asking: true)
+            return SecretValuesBefore(connection: connection, secrets: secrets, values: SecretValue.wrapping(values))
+        } catch {
+            throw ConnectionsBookError(ErrorText.of(error))
+        }
+    }
+
+    package func putBack(_ before: SecretValuesBefore) async {
+        do throws(ConnectionSecretError) {
+            for secret in before.secrets {
+                if let value = before.values[secret] {
+                    try await config.secrets.set(value.revealed, for: secret, in: before.connection)
+                } else {
+                    try await config.secrets.remove(secret, in: before.connection)
+                }
+            }
+        } catch {
+            Self.log.error("A key the user gave up on stayed", error: error)
+        }
+    }
+
+    package func noteCalls(_ calls: [String: ConnectionCallRecord], madeOn machine: String?) async
+        -> [String: ConnectionCallRecord]
+    {
+        let journal = services.callJournal
+        var kept: [String: ConnectionCallRecord] = [:]
+        for (name, call) in calls.sorted(by: { $0.key < $1.key }) {
+            guard let machine else {
+                await journal.note(name, failure: call.failure, caller: call.caller, at: call.at)
+                kept[name] = journal.records()[name]
+                continue
+            }
+            let caller = "\(call.caller ?? "a call") on \(machine)"
+            kept[name] = await journal.merge(name, failure: call.failure, caller: caller, at: call.at)
+        }
+        return kept
     }
 
     package func remove(_ name: String) async throws(ConnectionsBookError) -> RemovedConnection {

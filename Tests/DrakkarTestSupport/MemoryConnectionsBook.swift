@@ -18,6 +18,8 @@ package final class MemoryConnectionsBook: ConnectionsBook, ConnectionsBookEdits
         package var erased: [String] = []
         /// How many times the values no connection names were erased: once a launch.
         package var leftRemovals = 0
+        /// The last call of each connection.
+        package var calls: [String: ConnectionCallRecord] = [:]
     }
 
     package let state: Mutex<State>
@@ -64,20 +66,18 @@ package final class MemoryConnectionsBook: ConnectionsBook, ConnectionsBookEdits
         snapshotNow
     }
 
-    package func secretsSet(of connections: [Connection]) async -> [String: [String: Bool]] {
+    package func secretsSet(of secrets: [String: [String]]) async -> [String: [String: Bool]] {
         let values = state.withLock { $0.values }
         var set: [String: [String: Bool]] = [:]
-        for connection in connections {
-            for secret in connection.secretNames {
-                set[connection.name, default: [:]][secret] = values.contains(
-                    SecretKey(connection: connection.name, name: secret)
-                )
+        for (connection, names) in secrets {
+            for secret in names {
+                set[connection, default: [:]][secret] = values.contains(SecretKey(connection: connection, name: secret))
             }
         }
         return set
     }
 
-    package func callRecords() -> [String: ConnectionCallRecord] { [:] }
+    package func callRecords() -> [String: ConnectionCallRecord] { state.withLock { $0.calls } }
 
     package var callJournal: URL? { nil }
 
@@ -125,14 +125,125 @@ package final class MemoryConnectionsBook: ConnectionsBook, ConnectionsBookEdits
         }
     }
 
-    package func addFolder(_ name: String, moving connection: String, freeing: @escaping ConnectionNamesFreeing)
+    package func addFolder(_ name: String, moving connection: String?, freeing: @escaping ConnectionNamesFreeing)
         async throws(ConnectionsBookError) -> [ConnectionRename]
     {
-        let newName = ConnectionName.full(ConnectionName.short(of: connection), in: name)
-        try await freeing([newName])
+        let newName = connection.map { ConnectionName.full(ConnectionName.short(of: $0), in: name) }
+        if let newName { try await freeing([newName]) }
         return try state.withLock { state throws(ConnectionsBookError) -> [ConnectionRename] in
             state.snapshot.folders.append(ConnectionFolder(name: name))
+            guard let connection, let newName else { return [] }
             return try Self.rename(connection, to: newName, in: &state)
+        }
+    }
+
+    package func renameFolder(_ name: String, to newName: String, freeing: @escaping ConnectionNamesFreeing)
+        async throws(ConnectionsBookError) -> [ConnectionRename]
+    {
+        try await refile(folder: name, to: newName, freeing: freeing)
+    }
+
+    package func removeFolder(_ name: String, freeing: @escaping ConnectionNamesFreeing)
+        async throws(ConnectionsBookError) -> [ConnectionRename]
+    {
+        try await refile(folder: name, to: nil, freeing: freeing)
+    }
+
+    package func move(
+        _ item: ConnectionListItem,
+        to place: ConnectionListPlace,
+        freeing: @escaping ConnectionNamesFreeing
+    ) async throws(ConnectionsBookError) -> [ConnectionRename] {
+        guard case .connection(let name) = item, ConnectionName.folder(of: name) != place.folder else { return [] }
+        return try await move(name, toFolder: place.folder, freeing: freeing)
+    }
+
+    package func bind(folder: String, to binding: ConnectionBinding) async throws(ConnectionsBookError) {
+        state.withLock { $0.snapshot.bindings = $0.snapshot.bindings.binding(folder: folder, to: binding) }
+    }
+
+    package func save(_ connection: Connection, replacing shown: Connection?) async throws(ConnectionsBookError)
+        -> ConnectionSaveResult
+    {
+        try state.withLock { state throws(ConnectionsBookError) -> ConnectionSaveResult in
+            let index = state.snapshot.entries.firstIndex { $0.name == connection.name }
+            if shown == nil, index != nil { throw ConnectionsBookError.nameTaken(connection.name) }
+            let entry = ConnectionEntry(name: connection.name, current: connection, allowed: connection)
+            if let index { state.snapshot.entries[index] = entry } else { state.snapshot.entries.append(entry) }
+            Self.refile(&state.snapshot)
+            return .allowed
+        }
+    }
+
+    package func allow(_ name: String, shown: Connection?) async throws(ConnectionsBookError) {
+        try state.withLock { state throws(ConnectionsBookError) in
+            guard let index = state.snapshot.entries.firstIndex(where: { $0.name == name }),
+                state.snapshot.entries[index].current == shown
+            else { throw ConnectionsBookError("\(name) changed since it was shown.") }
+            state.snapshot.entries[index].allowed = shown
+            if shown == nil { state.snapshot.entries.remove(at: index) }
+            Self.refile(&state.snapshot)
+        }
+    }
+
+    package func add(_ imported: ImportedConnection) async throws(ConnectionsBookError) {
+        _ = try await save(imported.connection, replacing: nil)
+        let name = imported.connection.name
+        state.withLock { state in
+            for secret in imported.secrets.values.keys { state.values.insert(SecretKey(connection: name, name: secret)) }
+        }
+    }
+
+    package func authors(of waiting: [Connection]) async -> [String: AgentChangeAuthor] { [:] }
+
+    package func setValues(_ values: [String: SecretValue], in connection: String) async throws(ConnectionsBookError) {
+        state.withLock { state in
+            for secret in values.keys { state.values.insert(SecretKey(connection: connection, name: secret)) }
+        }
+    }
+
+    package func values(of secrets: [String], in connection: String) async throws(ConnectionsBookError)
+        -> SecretValuesBefore
+    {
+        let set = state.withLock { $0.values }
+        let had = secrets.filter { set.contains(SecretKey(connection: connection, name: $0)) }
+        return SecretValuesBefore(
+            connection: connection,
+            secrets: secrets,
+            values: Dictionary(uniqueKeysWithValues: had.map { ($0, SecretValue("set")) })
+        )
+    }
+
+    package func putBack(_ before: SecretValuesBefore) async {
+        state.withLock { state in
+            for secret in before.secrets {
+                let key = SecretKey(connection: before.connection, name: secret)
+                if before.values[secret] == nil { state.values.remove(key) } else { state.values.insert(key) }
+            }
+        }
+    }
+
+    package func noteCalls(_ calls: [String: ConnectionCallRecord], madeOn machine: String?) async
+        -> [String: ConnectionCallRecord]
+    {
+        state.withLock { $0.calls.merge(calls) { _, new in new } }
+        return calls
+    }
+
+    /// Gives the connections of the folder `name` the folder `newName`, `nil` for none.
+    private func refile(folder name: String, to newName: String?, freeing: @escaping ConnectionNamesFreeing)
+        async throws(ConnectionsBookError) -> [ConnectionRename]
+    {
+        let members = state.withLock { $0.snapshot.folders.first { $0.name == name }?.connections ?? [] }
+        let moves = members.map { ($0, ConnectionName.full(ConnectionName.short(of: $0), in: newName)) }
+        try await freeing(moves.map(\.1))
+        return try state.withLock { state throws(ConnectionsBookError) -> [ConnectionRename] in
+            var renames: [ConnectionRename] = []
+            for (from, to) in moves { renames += try Self.rename(from, to: to, in: &state) }
+            state.snapshot.folders.removeAll { $0.name == name }
+            if let newName { state.snapshot.folders.append(ConnectionFolder(name: newName)) }
+            Self.refile(&state.snapshot)
+            return renames
         }
     }
 

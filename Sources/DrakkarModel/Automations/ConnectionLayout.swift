@@ -38,7 +38,7 @@ extension ConnectionListItem: Codable {
 }
 
 /// Where a connection or a folder goes in the list.
-package struct ConnectionListPlace: Sendable, Hashable {
+package struct ConnectionListPlace: Sendable, Hashable, Codable {
     /// The folder a connection goes into, `nil` for the top level, the only level a folder goes to.
     package var folder: String?
     /// What it goes before at that level, `nil` for the end of it.

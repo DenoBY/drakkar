@@ -34,7 +34,7 @@ package enum ConnectionsConfigError: Error, Sendable, Hashable, UserFacingError,
         case .invalidName(let name):
             "\(name) can't be a connection's name. Use letters, digits, - and _."
         case .nameTaken(let name):
-            "There is already a connection \(name). Choose another name."
+            ConnectionsBookError.nameTaken(name).sentence
         case .noSuchConnection(let name):
             "There is no connection \(name) any more."
         case .changedSinceShown(let name):

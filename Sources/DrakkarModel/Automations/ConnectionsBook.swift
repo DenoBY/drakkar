@@ -15,9 +15,11 @@ package protocol ConnectionsBook: Sendable {
     /// - Throws: ``ConnectionsBookError`` when the machine can't read them.
     func snapshot() async throws(ConnectionsBookError) -> ConnectionsSnapshot
 
-    /// Whether each secret of each of `connections` has a value, by connection and secret; a secret the machine can't
-    /// tell of is left out.
-    func secretsSet(of connections: [Connection]) async -> [String: [String: Bool]]
+    /// Whether each of the secrets has a value, by connection and secret; a secret the machine can't tell of is left
+    /// out.
+    ///
+    /// - Parameter secrets: The secrets' names, by connection.
+    func secretsSet(of secrets: [String: [String]]) async -> [String: [String: Bool]]
 
     /// Calls the connections for the machine's agents.
     var gateway: any ConnectionGateway { get }
@@ -35,7 +37,19 @@ package protocol ConnectionsBook: Sendable {
     var edits: (any ConnectionsBookEdits)? { get }
 }
 
-/// The changes an agent's connection tools make on the machine whose connections they are.
+extension ConnectionsBook {
+    /// Whether each secret of each of `connections` has a value, by connection and secret; a secret the machine can't
+    /// tell of is left out.
+    package func secretsSet(of connections: [Connection]) async -> [String: [String: Bool]] {
+        let secrets = Dictionary(connections.map { ($0.name, $0.secretNames) }) { first, _ in first }
+        return await secretsSet(of: secrets)
+    }
+}
+
+/// The changes the agents' connection tools and the user's Settings › Connections make on the machine whose
+/// connections they are, through its engine.
+///
+/// Values only come in: of a secret it tells whether it is set, and ``SecretValuesBefore`` stays on the machine.
 package protocol ConnectionsBookEdits: Sendable {
     /// Saves what an agent proposes: only the file, so it waits for the user's Allow and what was allowed goes on
     /// working.
@@ -72,18 +86,80 @@ package protocol ConnectionsBookEdits: Sendable {
     func move(_ connection: String, toFolder folder: String?, freeing: @escaping ConnectionNamesFreeing)
         async throws(ConnectionsBookError) -> [ConnectionRename]
 
-    /// Makes the folder `name`, moving `connection` into it.
+    /// Makes the folder `name`, empty or moving `connection` into it.
     ///
     /// - Parameters:
     ///   - name: The folder's name as asked.
-    ///   - connection: The connection.
+    ///   - connection: The connection, `nil` for an empty folder.
     ///   - freeing: Clears the new name before the values move there.
     /// - Returns: The new names.
-    func addFolder(_ name: String, moving connection: String, freeing: @escaping ConnectionNamesFreeing)
+    func addFolder(_ name: String, moving connection: String?, freeing: @escaping ConnectionNamesFreeing)
+        async throws(ConnectionsBookError) -> [ConnectionRename]
+
+    /// Renames a folder; its connections take the new name.
+    ///
+    /// - Returns: The connections' new names.
+    func renameFolder(_ name: String, to newName: String, freeing: @escaping ConnectionNamesFreeing)
+        async throws(ConnectionsBookError) -> [ConnectionRename]
+
+    /// Deletes a folder; its connections stay outside folders under the names they have in it.
+    ///
+    /// - Returns: The connections' new names.
+    func removeFolder(_ name: String, freeing: @escaping ConnectionNamesFreeing)
+        async throws(ConnectionsBookError) -> [ConnectionRename]
+
+    /// Moves a connection or a folder to another place in the list.
+    ///
+    /// - Returns: The connection's new name when it changed folder.
+    func move(_ item: ConnectionListItem, to place: ConnectionListPlace, freeing: @escaping ConnectionNamesFreeing)
         async throws(ConnectionsBookError) -> [ConnectionRename]
 
     /// Binds a connection to the agents of projects beside its folder's.
     func bind(connection: String, to binding: ConnectionBinding) async throws(ConnectionsBookError)
+
+    /// Binds a folder to the agents of projects.
+    func bind(folder: String, to binding: ConnectionBinding) async throws(ConnectionsBookError)
+
+    /// Saves what the user wrote in a form.
+    ///
+    /// - Parameters:
+    ///   - connection: The settings, under the name they are saved as.
+    ///   - shown: What the form showed for that name, `nil` when it adds one.
+    /// - Returns: Whether it runs now or waits for Allow, the file having changed outside the form.
+    func save(_ connection: Connection, replacing shown: Connection?) async throws(ConnectionsBookError)
+        -> ConnectionSaveResult
+
+    /// Allows the version the user was shown, if the file still holds it.
+    ///
+    /// - Parameters:
+    ///   - name: The connection.
+    ///   - shown: What the yellow block showed; `nil` for a connection that left the file.
+    func allow(_ name: String, shown: Connection?) async throws(ConnectionsBookError)
+
+    /// Adds a server the user chose in Import, its values first.
+    func add(_ imported: ImportedConnection) async throws(ConnectionsBookError)
+
+    /// The agents whose saves made `waiting` wait for Allow, by connection.
+    func authors(of waiting: [Connection]) async -> [String: AgentChangeAuthor]
+
+    /// Keeps values of secrets of `connection`, by secret.
+    func setValues(_ values: [String: SecretValue], in connection: String) async throws(ConnectionsBookError)
+
+    /// The values `secrets` of `connection` have now, to put back with ``putBack(_:)``.
+    func values(of secrets: [String], in connection: String) async throws(ConnectionsBookError) -> SecretValuesBefore
+
+    /// Gives the secrets the values they had, removing those that had none; a failure is only logged.
+    func putBack(_ before: SecretValuesBefore) async
+
+    /// Notes calls in the machine's journal of calls.
+    ///
+    /// - Parameters:
+    ///   - calls: The last call of each connection.
+    ///   - machine: The server that made them, its name put after the caller, unless the journal holds a later one;
+    ///     `nil` for this machine's own, kept as they come.
+    /// - Returns: What the journal holds of each connection after a call it took.
+    func noteCalls(_ calls: [String: ConnectionCallRecord], madeOn machine: String?) async
+        -> [String: ConnectionCallRecord]
 
     /// Deletes a connection from the files; its values stay, for ``restore(_:)``, until ``eraseValues(of:)``.
     ///
@@ -129,7 +205,7 @@ package struct RemovedConnection: Sendable, Hashable {
 }
 
 /// Why a machine could not read or change its connections, in words for the agent and the user; never a value.
-package struct ConnectionsBookError: Error, Sendable, Hashable, UserFacingError, CustomStringConvertible {
+package struct ConnectionsBookError: Error, Sendable, Hashable, Codable, UserFacingError, CustomStringConvertible {
     package var sentence: String
 
     package init(_ sentence: String) {
@@ -137,6 +213,11 @@ package struct ConnectionsBookError: Error, Sendable, Hashable, UserFacingError,
     }
 
     package var description: String { sentence }
+
+    /// Why a connection can't take a name another one has.
+    package static func nameTaken(_ name: String) -> Self {
+        Self("There is already a connection \(name). Choose another name.")
+    }
 
     /// Why a deleted connection's name can't be used yet: its values stayed.
     package static func deletedValuesStayed(_ name: String, _ failure: ConnectionsBookError) -> Self {

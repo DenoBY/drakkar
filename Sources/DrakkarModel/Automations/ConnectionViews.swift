@@ -5,7 +5,7 @@
 #endif
 
 /// One connection as the two files see it.
-package struct ConnectionEntry: Sendable, Hashable {
+package struct ConnectionEntry: Sendable, Hashable, Codable {
     /// How the file differs from what was last allowed.
     package enum Change: Sendable, Hashable {
         case added
@@ -42,7 +42,7 @@ package struct ConnectionEntry: Sendable, Hashable {
 
 /// A connection of the files that this Drakkar leaves out, such as one of a kind a newer Drakkar added; the files keep
 /// it as it is.
-package struct SkippedConnection: Sendable, Hashable {
+package struct SkippedConnection: Sendable, Hashable, Codable {
     /// Its name as the file has it, `nil` for none.
     package var name: String?
     /// The kind this Drakkar does not know.
@@ -60,7 +60,7 @@ package struct SkippedConnection: Sendable, Hashable {
 }
 
 /// Everything the page shows about connections.
-package struct ConnectionsSnapshot: Sendable, Hashable {
+package struct ConnectionsSnapshot: Sendable, Hashable, Codable {
     /// Every connection of either file, by name.
     package var entries: [ConnectionEntry]
     /// Why `connections.json` cannot be read; the entries then show the last allowed config, which keeps working.
@@ -201,7 +201,7 @@ package struct ConnectionFolder: Sendable, Hashable, Codable {
 }
 
 /// What a form's save left behind.
-package enum ConnectionSaveResult: Sendable, Hashable {
+package enum ConnectionSaveResult: String, Sendable, Hashable, Codable {
     /// It runs from now on.
     case allowed
     /// The file had changed outside the form or was already waiting, so the save waits for Allow too.

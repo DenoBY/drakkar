@@ -51,15 +51,13 @@ package struct ServerConnectionsBook: ConnectionsBook {
         }
     }
 
-    package func secretsSet(of connections: [Connection]) async -> [String: [String: Bool]] {
+    package func secretsSet(of secrets: [String: [String]]) async -> [String: [String: Bool]] {
         guard let kept = try? await store.secrets() else { return [:] }
         let keys = Set(kept.map(\.key))
         var set: [String: [String: Bool]] = [:]
-        for connection in connections {
-            for secret in connection.secretNames {
-                set[connection.name, default: [:]][secret] = keys.contains(
-                    SecretKey(connection: connection.name, name: secret)
-                )
+        for (connection, names) in secrets {
+            for secret in names {
+                set[connection, default: [:]][secret] = keys.contains(SecretKey(connection: connection, name: secret))
             }
         }
         return set

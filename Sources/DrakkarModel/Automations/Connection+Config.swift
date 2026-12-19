@@ -7,7 +7,7 @@
 /// Why a connection's settings cannot be used: what is wrong and what to do about it.
 ///
 /// It may name a server or a key but never quotes a value: the text it describes can hold secrets.
-package struct ConnectionConfigError: Error, Sendable, Hashable, UserFacingError, CustomStringConvertible {
+package struct ConnectionConfigError: Error, Sendable, Hashable, Codable, UserFacingError, CustomStringConvertible {
     package var message: String
     package var fix: String
 
