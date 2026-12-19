@@ -10,7 +10,10 @@ struct ConnectionBookCallCodingTests {
         name: "ops.tracker",
         kind: .mcpHTTP(MCPHTTPServer(url: "https://tracker.example/mcp", headers: ["Authorization": "Bearer ${TOKEN}"]))
     )
-    private static let box = Connection(name: "box", kind: .ssh(SSHServer(host: "h", port: 2222, user: "u", key: .stored)))
+    private static let box = Connection(
+        name: "box",
+        kind: .ssh(SSHServer(host: "h", port: 2222, user: "u", key: .stored))
+    )
 
     @Test("Each call has its method, changes what it should and decodes as it was encoded")
     func calls() throws {

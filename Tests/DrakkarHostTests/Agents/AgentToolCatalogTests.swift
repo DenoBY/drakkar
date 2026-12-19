@@ -38,7 +38,10 @@ struct AgentToolCatalogTests {
         -> (server: ToolServer, temp: TempFolder)
     {
         let temp = try TempFolder()
-        let parts = AutomationMoveTests.Machine.parts(folder: try temp.folder("support"), trash: try temp.folder("trash"))
+        let parts = AutomationMoveTests.Machine.parts(
+            folder: try temp.folder("support"),
+            trash: try temp.folder("trash")
+        )
         let server = try await ToolServer(
             projects: projects,
             role: role,
@@ -84,7 +87,10 @@ struct AgentToolCatalogTests {
         await server.finish()
     }
 
-    @Test("The agent of Scratch has what its machine answers it, and is told so in the machine's words", arguments: roles)
+    @Test(
+        "The agent of Scratch has what its machine answers it, and is told so in the machine's words",
+        arguments: roles
+    )
     func scratch(role: HostEngine.Role) async throws {
         let (server, temp) = try await Self.machine(role)
         defer { _ = temp }
@@ -99,7 +105,8 @@ struct AgentToolCatalogTests {
             )
         }
         let projectTools = [
-            "flows_list", "flow_get", "flow_line_save", "flow_line_delete", "flow_save", "flow_set_save", "backlog_list",
+            "flows_list", "flow_get", "flow_line_save", "flow_line_delete", "flow_save", "flow_set_save",
+            "backlog_list",
             "backlog_get", "backlog_add", "backlog_update", "backlog_delete",
         ]
         let expected =

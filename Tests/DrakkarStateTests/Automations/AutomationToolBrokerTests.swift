@@ -227,7 +227,8 @@ struct AutomationToolBrokerTests {
         // The window learns it from this Mac's host: its notice offers the Undo, which puts it back.
         #expect(await eventually { store.entry(named: "UNUSED") == nil && store.canUndoDelete("UNUSED") })
         let center = setup.fixture.app.noticeCenter
-        let notices = center.history + center.stack(in: .settings)
+        let notices =
+            center.history + center.stack(in: .settings)
             + setup.fixture.app.windows.flatMap { center.stack(in: .project($0.id)) }
         let told = notices.contains { notice in
             if case .automation(.connectionDeleted("UNUSED", _)) = notice.content { true } else { false }

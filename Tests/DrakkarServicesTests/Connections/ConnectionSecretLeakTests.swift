@@ -8,8 +8,10 @@ import Testing
 @testable import DrakkarHost
 @testable import DrakkarServices
 
-/// The hard rule of the Mac's connections in its engine: a value only goes in. No answer of `connectionBook.*` or of
-/// `connection_*`, no event and no line of the log carries one, failures and servers that echo the key included.
+/// The hard rule of the Mac's connections in its engine: a value only goes in.
+///
+/// No answer of `connectionBook.*` or of `connection_*`, no event and no line of the log carries one, failures and
+/// servers that echo the key included.
 @Suite(.hangGuard)
 struct ConnectionSecretLeakTests {
     /// The values the user's Keychain holds, one of them the key a server echoes back.
@@ -105,10 +107,16 @@ struct ConnectionSecretLeakTests {
         _ = try? await book.setValues(["OWN": SecretValue(typed)], in: "OWN")
         fixture.keychain.failStores(of: "OWN/OWN", with: nil)
 
-        let addition = ConnectionAddition(connection: Connection(name: "NEW", kind: .secret), values: ["NEW": .init(staged)])
+        let addition = ConnectionAddition(
+            connection: Connection(name: "NEW", kind: .secret),
+            values: ["NEW": .init(staged)]
+        )
         try await book.commit(try await book.stage([addition]))
         _ = try? await book.stage([addition])
-        let gone = ConnectionAddition(connection: Connection(name: "GONE", kind: .secret), values: ["GONE": .init(staged)])
+        let gone = ConnectionAddition(
+            connection: Connection(name: "GONE", kind: .secret),
+            values: ["GONE": .init(staged)]
+        )
         try await book.takeBack(try await book.stage([gone]))
         _ = try? await book.commit(ConnectionStaging(id: UUID()))
 
@@ -119,8 +127,14 @@ struct ConnectionSecretLeakTests {
         _ = try? await book.stageKey(keyValues, of: box, replacing: box)
         fixture.keychain.failReads(of: nil as String?)
 
-        try await book.importConnection(Connection(name: "IMPORTED", kind: .secret), values: ["IMPORTED": .init(imported)])
-        _ = try? await book.importConnection(Connection(name: "IMPORTED", kind: .secret), values: ["IMPORTED": .init(imported)])
+        try await book.importConnection(
+            Connection(name: "IMPORTED", kind: .secret),
+            values: ["IMPORTED": .init(imported)]
+        )
+        _ = try? await book.importConnection(
+            Connection(name: "IMPORTED", kind: .secret),
+            values: ["IMPORTED": .init(imported)]
+        )
 
         _ = try await book.save(Connection(name: "PLAIN", kind: .secret), replacing: nil)
         try await book.allow("PLAIN", shown: Connection(name: "PLAIN", kind: .secret))

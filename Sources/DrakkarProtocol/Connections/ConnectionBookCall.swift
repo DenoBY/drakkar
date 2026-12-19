@@ -150,7 +150,10 @@ package struct HostConnectionBook: Sendable {
     /// The connections with who saved what waits and the deletes whose Undo works.
     package func view() async throws(HostError) -> ConnectionBookView {
         let call = ConnectionBookCall.view
-        let opened = try await client.open(RPCMethod<ConnectionBookCall, StreamedAnswer>(call.method, changesState: false), call)
+        let opened = try await client.open(
+            RPCMethod<ConnectionBookCall, StreamedAnswer>(call.method, changesState: false),
+            call
+        )
         return try await StreamedAnswer.read(ConnectionBookView.self, from: opened.stream)
     }
 
@@ -220,7 +223,7 @@ package struct HostConnectionBook: Sendable {
         _ = try await call(.undoDelete(name: name), as: Empty.self)
     }
 
-    /// Keeps values of `connection`'s secrets.
+    /// Keeps values of the secrets of `connection`.
     package func setValues(_ values: [String: SecretValue], in connection: String) async throws(HostError) {
         _ = try await call(.setValues(connection: connection, values: values), as: Empty.self)
     }
@@ -260,6 +263,7 @@ package struct HostConnectionBook: Sendable {
     ///   - calls: The last call of each connection.
     ///   - machine: The server that made them, `nil` for the Mac's own.
     /// - Returns: What the journal holds after each call it took.
+    /// - Throws: `HostError` when the host did not note them.
     package func noteCalls(_ calls: [String: ConnectionCallRecord], madeOn machine: String?) async throws(HostError)
         -> [String: ConnectionCallRecord]
     {

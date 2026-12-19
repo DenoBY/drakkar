@@ -32,6 +32,7 @@ struct AgentToolCatalog: Sendable {
     /// - Parameters:
     ///   - branchTypes: The branch types the Mac's Settings offer, which `create_workspaces` takes.
     ///   - agent: The pane's agent.
+    /// - Returns: The tools, in the order `tools/list` gives them.
     func projectTools(branchTypes: [String], agent: AgentKind) -> [MCPTool] {
         DrakkarMCPTools.definitions(branchTypes: branchTypes, agents: agents) + FlowMCPTools.definitions(for: agent)
             + WorkspaceSettingsMCPTools.definitions(agents: agents) + BacklogMCPTools.definitions()
@@ -137,8 +138,13 @@ extension HostEngine {
     /// The tools and instructions of the agent of the pane `agentID`, placed in `place`.
     ///
     /// - Parameters:
+    ///   - agentID: The pane of the agent.
+    ///   - place: Where the engine placed the pane.
+    ///   - agent: The pane's agent.
+    ///   - branchTypes: The branch types the Mac's Settings offer, which `create_workspaces` takes.
     ///   - preferences: The preferences of the project at a root, as the caller's machine has them; `nil` while they are
     ///     not known.
+    /// - Returns: The list; none when the pane left `place` meanwhile.
     private func projectToolList(
         of agentID: String,
         at place: AgentWorkspace,

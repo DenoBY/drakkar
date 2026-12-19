@@ -284,8 +284,11 @@ struct FullSetupTests {
     }
 
     /// A project whose own full setup is `make full`, with one workspace whose claude runs.
+    ///
     /// - Parameter hostKeeps: Keeps the preferences and the last runs on this Mac's host, which words the agents'
     ///   instructions from them, as the app does.
+    /// - Returns: The harness, the project and its workspace.
+    /// - Throws: When the project has no workspace.
     private func workspaceWithFullSetup(hostKeeps: Bool = false) async throws -> Fixture {
         let harness = Harness(hostPreferences: hostKeeps, hostRunLog: hostKeeps)
         let project = await harness.open()

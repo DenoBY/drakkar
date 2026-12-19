@@ -217,8 +217,10 @@ struct ConnectionsBookContractTests {
         #expect(try await fixture.snapshot().entry(named: "OWN") != nil)
     }
 
-    @Test("A deleted connection keeps its values until they are erased, and comes back as it stood",
-        arguments: Kind.changing)
+    @Test(
+        "A deleted connection keeps its values until they are erased, and comes back as it stood",
+        arguments: Kind.changing
+    )
     func removeAndRestore(_ kind: Kind) async throws {
         let fixture = try await Fixture(kind)
         let removed = try await fixture.edits.remove("OWN")
