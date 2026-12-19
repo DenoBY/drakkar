@@ -21,14 +21,15 @@ enum ServerConnectionsSyncScenario {
             "Sources/DrakkarMachineLink/SettingsConnectionsSync.swift",
             "Sources/DrakkarState/MachineScreens/ConnectionsSyncFacts.swift",
             "Sources/DrakkarUI/Machines/ConnectionsSyncLine.swift",
+            "Sources/DrakkarState/MachineScreens/MachineKeyFiles.swift",
             "Sources/DrakkarHost/Connections/",
             "Sources/DrakkarProtocol/Connections/",
         ),
         summary:
             "Connections on a Docker server: none while its setup never asked, Sync connections on in Settings › "
             + "Machines puts the allowed ones there with each value in a 0600 file and no SSH key, Settings › "
-            + "Connections reads Synced to dev-1, a connection added after follows, and Sync connections off deletes "
-            + "them all there",
+            + "Connections reads Synced to dev-1, Key on dev-1 of the SSH server refuses a path with no file there and "
+            + "keeps one that is, a connection added after follows, and Sync connections off deletes them all there",
         launches: 2,
         needsServer: true
     ) { s in
@@ -121,6 +122,7 @@ enum ServerConnectionsSyncScenario {
             _ = try s.ui.accessibleButton("Manage", in: settings)
         }
         await s.shot("connections-synced", of: settings)
+        try await setKey(on: server, s: s, in: settings)
 
         try await s.prepare("A connection added from the page") {
             try await store.connections.save(try Connection.secret(name: "LATER_TOKEN"), replacing: nil)
@@ -149,6 +151,46 @@ enum ServerConnectionsSyncScenario {
         await s.shot("sync-off-again", of: settings)
     }
 
+    /// Key on <server> of the SSH server: a path with no file there is refused with the server's reason, one that is
+    /// there is kept.
+    private static func setKey(on server: ScenarioServer, s: ScenarioContext, in settings: NSWindow) async throws {
+        let title = "Key on \(server.name)"
+        let path = "~/.ssh/box_key"
+        try await s.step("Click box") {
+            try s.user.press(try s.ui.accessibleButton("box", in: settings))
+        } expect: {
+            try s.check(s.ui.showsText(title, in: settings), "the row \(title)", got: "not there")
+            _ = try s.ui.accessibleButton("Set…", in: settings)
+        }
+        try await s.step("Click Set… of \(title)") {
+            try s.user.press(try s.ui.accessibleButton("Set…", in: settings))
+        } expect: {
+            _ = try s.ui.requireDialog(title, in: settings)
+            _ = try ConnectionsSettingsScenario.field("Path on \(server.name)", s, in: settings)
+        }
+        try await s.step("Type \(path), with no file there, and click Save", within: .seconds(30)) {
+            let box = try ConnectionsSettingsScenario.field("Path on \(server.name)", s, in: settings)
+            try s.user.focus(box.field)
+            s.user.type(path, in: settings)
+            let dialog = try s.ui.requireDialog(title, in: settings)
+            try s.user.press(try s.ui.button("Save", in: settings, inside: dialog))
+        } expect: {
+            _ = try s.ui.label("There's no file at \(path) on \(server.name).", in: settings)
+            _ = try s.ui.requireDialog(title, in: settings)
+        }
+        await s.shot("key-refused", of: settings)
+        try await s.prepare("A key file at \(path) on \(server.name), only its user reads") {
+            _ = try await server.run("mkdir -p ~/.ssh && printf 'key\\n' > \(path) && chmod 600 \(path)")
+        }
+        try await s.step("Click Save again", within: .seconds(30)) {
+            let dialog = try s.ui.requireDialog(title, in: settings)
+            try s.user.press(try s.ui.button("Save", in: settings, inside: dialog))
+        } expect: {
+            try s.check(s.ui.dialog(title, in: settings) == nil, "the dialog closed", got: "still up")
+            try s.check(s.ui.showsText(path, in: settings), "\(path) in the row \(title)", got: "not there")
+        }
+    }
+
     /// Opens Settings with ⌘, and its Machines page, with the server online.
     private static func openMachines(
         from welcome: NSWindow,
@@ -159,10 +201,13 @@ enum ServerConnectionsSyncScenario {
         try await s.step("Press ⌘, (Settings…)") {
             try s.user.press(",", .command, in: welcome)
         } expect: {
-            shown = try s.found(
+            let found = try s.found(
                 NSApp.windows.first { $0.isVisible && $0.windowController is SettingsWindowController },
                 "the Settings window"
             )
+            // Its pages are SwiftUI's, laid out after the window shows.
+            _ = try s.ui.accessibleButton("Machines", in: found)
+            shown = found
         }
         let settings = try s.found(shown, "the Settings window")
         try await s.step("Click Machines", within: .seconds(45)) {
