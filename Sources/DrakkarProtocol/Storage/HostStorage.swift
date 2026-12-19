@@ -301,11 +301,7 @@ package struct HostProjectPreferences: ProjectPreferencesStorage {
         let unconfirmed = sent.takeUnconfirmed()
         let waiting = outbox.takeWaiting()
         // The older first: those that went out once, then those still waiting for their moment.
-        if !unconfirmed.isEmpty {
-            next.outbox.then {
-                for change in unconfirmed { await next.sent.send(change.call, key: change.key) }
-            }
-        }
+        if !unconfirmed.isEmpty { next.outbox.then { await next.sent.send(taken: unconfirmed) } }
         for change in waiting { next.outbox.keep(change.latest, key: change.key, previous: change.previous) }
     }
 
