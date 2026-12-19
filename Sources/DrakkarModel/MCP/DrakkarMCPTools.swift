@@ -30,6 +30,16 @@ package enum DrakkarMCPTools {
         "Drakkar has no tool \(tool)."
     }
 
+    /// The error of a call by the agent of Scratch to a tool of projects' workspaces or their settings.
+    package static func notInScratch(_ tool: String) -> String {
+        "\(tool) isn't for you, the agent in Scratch: Scratch is away from projects and workspaces."
+    }
+
+    /// The error of a call by the agent of Scratch to a tool it does not have: why for a tool of workspaces.
+    package static func scratchRefusal(_ tool: String) -> String {
+        names.union(WorkspaceSettingsMCPTools.names).contains(tool) ? notInScratch(tool) : noTool(tool)
+    }
+
     /// Every tool name, for checking a `tools/call` before it reaches the handler.
     package static let names: Set<String> = [
         createWorkspaces, listWorkspaces, workspaceStatus, workspaceInfo, mergeWorkspace, deleteWorkspace,

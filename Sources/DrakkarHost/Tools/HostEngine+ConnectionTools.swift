@@ -47,14 +47,6 @@ extension HostEngine {
         return rules.snapshot.catalog(for: rules.caller)
     }
 
-    /// The definitions of the tools of the agent of Scratch.
-    func scratchToolDefinitions() -> [MCPTool] {
-        guard connections != nil else { return [] }
-        let list = AutomationMCPTools.definitions(inScratch: true, on: role.machine)
-            .filter { $0.name == AutomationMCPTools.connectionList }
-        return list + [ConnectionCallTool.definition()]
-    }
-
     /// Answers a connection tool for the agent working at `place`.
     func answerConnectionTool(_ params: AgentToolParams, at place: AgentWorkspace, agent: AgentKind) async
         -> AgentToolAnswer

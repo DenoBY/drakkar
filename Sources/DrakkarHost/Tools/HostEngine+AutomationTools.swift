@@ -44,11 +44,6 @@ extension HostEngine {
         }
     }
 
-    /// The automation tools the agent gets: none on a machine without automations.
-    func automationToolDefinitions() -> [MCPTool] {
-        automationParts == nil ? [] : AutomationMCPTools.definitions(on: role.machine)
-    }
-
     /// Runs one of the automation tools for the agent working at `place`.
     func answerAutomationTool(_ params: AgentToolParams, at place: AgentWorkspace) async -> AgentToolAnswer {
         await answerAutomationTool(params, as: .project(place))

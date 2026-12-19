@@ -48,10 +48,13 @@ extension HostEngine {
     {
         if let origin, let answer = await answerWindowCall(params, origin: origin, agent: agent) { return answer }
         guard let place = toolPlace(of: params.agentID) else {
-            if let folder = scratchAgents[params.agentID], Self.scratchToolNames.contains(params.tool) {
-                return await answerScratchConnectionTool(params, folder: folder, agent: agent)
+            guard let folder = scratchAgents[params.agentID] else {
+                return AgentToolAnswer(text: Self.unknownPane(params.agentID), isError: true)
             }
-            return AgentToolAnswer(text: Self.unknownPane(params.agentID), isError: true)
+            guard Self.scratchToolNames.contains(params.tool) else {
+                return AgentToolAnswer(text: DrakkarMCPTools.scratchRefusal(params.tool), isError: true)
+            }
+            return await answerScratchConnectionTool(params, folder: folder, agent: agent)
         }
         guard Self.engineToolNames.contains(params.tool),
             origin == nil || !Self.agentOnlyToolNames.contains(params.tool)
@@ -108,7 +111,7 @@ extension HostEngine {
         origin: String,
         agent: AgentKind
     ) async -> AgentToolAnswer {
-        let noTool = AgentToolAnswer(text: DrakkarMCPTools.noTool(params.tool), isError: true)
+        let noTool = AgentToolAnswer(text: DrakkarMCPTools.scratchRefusal(params.tool), isError: true)
         if places.workspace(of: params.agentID) != nil {
             return AgentToolAnswer(text: Self.notScratch(params.agentID), isError: true)
         }
@@ -142,19 +145,6 @@ extension HostEngine {
         return places.workspace(of: agentID)
     }
 
-    /// The tools the agent of the pane `agentID` gets from the engine: none for a pane it does not know or one outside
-    /// every project.
-    func tools(forAgent agentID: String) -> [MCPTool] {
-        guard toolPlace(of: agentID) != nil else {
-            return scratchAgents[agentID] != nil ? scratchToolDefinitions() : []
-        }
-        let branchTypes = flows.macSettings?.branchTypes ?? BranchName.defaultTypes
-        return Self.workspaceToolDefinitions(agents: deleter.agents, branchTypes: branchTypes)
-            + FlowMCPTools.definitions()
-            + BacklogMCPTools.definitions() + automationToolDefinitions()
-            + WorkspaceSettingsMCPTools.definitions(agents: deleter.agents)
-    }
-
     /// The error of a call from a pane the engine does not know.
     static func unknownPane(_ agentID: String) -> String {
         DrakkarMCPTools.noPane(agentID)
@@ -186,11 +176,11 @@ private struct EngineMCPTools: MCPToolHandler {
     let agent: AgentKind
 
     func tools(forAgent agentID: String) async -> [MCPTool] {
-        await engine.tools(forAgent: agentID)
+        await engine.toolList(forAgent: agentID, agent: agent).tools
     }
 
     func instructions(forAgent agentID: String) async -> String? {
-        await engine.instructions(forAgent: agentID)
+        await engine.toolList(forAgent: agentID, agent: agent).instructions
     }
 
     func call(tool: String, arguments: [String: JSONValue], agentID: String) async -> MCPToolResult {

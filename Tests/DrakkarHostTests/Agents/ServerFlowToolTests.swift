@@ -129,8 +129,8 @@ struct ServerFlowToolTests {
     @Test("The outputs of its flow tools name no other flow and no other project")
     func namesNothingElse() async throws {
         let server = try await Self.server(own: "mine")
-        var outputs = await server.engine.tools(forAgent: "main").filter { FlowMCPTools.names.contains($0.name) }
-            .map(\.description)
+        var outputs = await server.engine.toolList(forAgent: "main", agent: .claude).tools
+            .filter { FlowMCPTools.names.contains($0.name) }.map(\.description)
         for (tool, arguments) in [
             (FlowMCPTools.flowsList, "{}"), (FlowMCPTools.flowGet, "{}"), (FlowMCPTools.flowGet, #"{"flow":"x"}"#),
             (FlowMCPTools.flowSave, #"{"action":"create","name":"New"}"#),

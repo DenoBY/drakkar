@@ -31,6 +31,10 @@ extension HostEngine {
         /// Whether the agent of Scratch reaches backlogs and flows here: only the user's Mac keeps those.
         var servesScratchBacklogAndFlows: Bool { self != .server }
 
+        /// Whether its own agent of Scratch has the automation tools: the user's Mac's is the window's, which asks
+        /// every machine for theirs; a server's calls its engine only for connections.
+        var scratchHasAutomationTools: Bool { self != .server }
+
         /// Whether the journal of notices goes to the data folder: not the scheduler's, whose notices no client reads.
         var keepsNotices: Bool { self != .scheduler }
 
