@@ -133,7 +133,9 @@ package actor LanguageServerPool: LanguageServerProvider {
         }
         // No await from the checks above to here: a second request for the key waits for this start.
         serials += 1
-        let server = LanguageServer(spec: spec, root: key.root, serial: serials) { [sink] event in sink.yield(event) }
+        let server = LanguageServer(spec: spec, root: key.root, project: repositoryRoot, serial: serials) { [sink] in
+            sink.yield($0)
+        }
         let machine = machine
         let missing = missingMessage(spec)
         let serial = server.serial
@@ -262,7 +264,8 @@ package actor LanguageServerPool: LanguageServerProvider {
         return try await machine.projectRoot(
             of: (file as NSString).standardizingPath,
             repositoryRoot: copy,
-            markers: spec.roots
+            markers: spec.roots,
+            project: repositoryRoot
         )
     }
 

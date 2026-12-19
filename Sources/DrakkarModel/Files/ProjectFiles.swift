@@ -168,6 +168,13 @@ package enum ProjectFilesError: Error, Codable, Sendable, Hashable {
     case permissionDenied(String)
 }
 
+extension ProjectFilesError {
+    /// A path a call named that lies outside the project it serves.
+    package static func outsideProject(_ path: String) -> Self {
+        .failed("\(path) is outside the project")
+    }
+}
+
 extension ProjectFilesError: UserFacingError {
     package var sentence: String {
         switch self {

@@ -8,14 +8,17 @@ import DrakkarModel
 
 /// A call of `lsp.*`: the language servers a host runs for its clients' editors, a server's stdio carried both ways
 /// on one connection.
+///
+/// A call that reads the disk or starts a server names the project it serves: a path outside the project's places,
+/// or a call without one, is refused.
 package enum LanguageServerCall: Codable, Hashable, Sendable {
     /// Where the host keeps what its servers need, and which of `programs` it has: ``LanguageServerSearch``.
     case find(programs: [String])
     /// The root of the project `file` belongs to (``ProjectRoot``), found on the host's disk: ``LanguageServerRoot``.
-    case projectRoot(file: String, repositoryRoot: String, markers: [String])
+    case projectRoot(file: String, repositoryRoot: String, markers: [String], project: String?)
     /// Whether the server of `language` for the project at `root` can find references across it, by what the host's
     /// disk holds: ``LanguageServerProjectIndex``.
-    case projectIndex(language: String, root: String)
+    case projectIndex(language: String, root: String, project: String?)
     /// Starts a server: its stdout comes on the live stream the answer names, and the client's stream `input`, which
     /// opened the call, goes to its stdin, both under the connection's credits. The stream ends with the server's
     /// stdout; the client's `end` closes its stdin. The server is the connection's: it stops when the connection

@@ -452,7 +452,11 @@ package actor HostEngine {
                     setup: languageServers,
                     processes: platform.processes,
                     runs: serverRuns,
-                    indexes: indexes
+                    indexes: indexes,
+                    places: LanguageServerPlaces(
+                        layout: { [lists, scopes] in await lists.layout(of: $0) ?? scopes.folderLayout(of: $0) },
+                        worktrees: { [git] in (try? await git.worktrees(in: $0))?.map(\.path) ?? [] }
+                    )
                 )
             )
         }

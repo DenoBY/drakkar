@@ -99,6 +99,7 @@ package actor LanguageServer: LanguageServerSession {
     package nonisolated let key: LanguageServerKey
     package nonisolated let serial: Int
     private let spec: LanguageServerSpec
+    private let project: String
     private let report: @Sendable (LanguageServerEvent) -> Void
     private var channel: (any LanguageServerChannel)?
     private var connection: RPCConnection?
@@ -119,16 +120,19 @@ package actor LanguageServer: LanguageServerSession {
     /// - Parameters:
     ///   - spec: The registry entry with placeholders expanded.
     ///   - root: The project root.
+    ///   - project: The root of the project whose places the server's root lies in, which the machine checks.
     ///   - serial: Grows with every start in the pool, so a newer server under the key has a higher one.
     ///   - report: Receives state changes and diagnostics; called on the actor, must be quick.
     package init(
         spec: LanguageServerSpec,
         root: String,
+        project: String,
         serial: Int,
         report: @escaping @Sendable (LanguageServerEvent) -> Void
     ) {
         self.spec = spec
         self.key = LanguageServerKey(language: spec.language, root: root)
+        self.project = project
         self.serial = serial
         self.report = report
     }
@@ -194,7 +198,8 @@ package actor LanguageServer: LanguageServerSession {
             throw LSPError.serverExited(reason)
         }
         // A machine that cannot tell leaves the server's zero references unbelieved.
-        projectIndexed = (try? await machine.hasProjectIndex(language: key.language, root: key.root)) ?? false
+        let indexed = try? await machine.hasProjectIndex(language: key.language, root: key.root, project: project)
+        projectIndexed = indexed ?? false
         // Re-check after await: stop() may have run while the handshake was in flight, and
         // progress notifications may already have moved the state on.
         guard !stopped else { throw LSPError.notRunning }
@@ -226,6 +231,7 @@ package actor LanguageServer: LanguageServerSession {
                     executable: executable,
                     arguments: Array(spec.command.dropFirst()),
                     directory: key.root,
+                    project: project,
                     environment: spec.env,
                     language: key.language
                 )
