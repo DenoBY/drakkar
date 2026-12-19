@@ -218,6 +218,23 @@ struct AutomationsStoreTests {
         #expect(fixture.requests.pending().contains { $0.action == .runNow(automationID: id) })
     }
 
+    @Test("A Run now a program on its way out left wakes the program again at the next tick, whatever the mode")
+    func leftRunNowWakesTheProgram() async throws {
+        let fixture = try AutomationsFixture()
+        await fixture.app.start(launchDirectory: nil)
+        let entry = try await fixture.create()
+        let id = try #require(entry.automation?.id)
+        try await fixture.automations.setMode(.off)
+        await fixture.automations.tick()
+        let woken = fixture.processes.requests.count
+
+        // The copy the click woke found the old one still there and ended; the old one left the request.
+        try fixture.requests.submit(.runNow(automationID: id), now: Date())
+        await fixture.automations.tick()
+
+        #expect(fixture.processes.requests.count == woken + 1)
+    }
+
     @Test("1 running comes from the program's records; Stop all asks and tells; 1 running leads to that run")
     func oneRunning() async throws {
         let fixture = try AutomationsFixture()
