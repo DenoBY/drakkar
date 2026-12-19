@@ -31,7 +31,8 @@ struct ServerConnectorTests {
         signIns: [FakeSession.SignIn] = [],
         route: SSHRoute = .direct,
         publicKey: @escaping () throws -> String = { "ssh-ed25519 AAAAmac me@mac\n" },
-        onKeyFile: @escaping (ConnectTarget, String) -> Void = { _, _ in }
+        onKeyFile: @escaping (ConnectTarget, String) -> Void = { _, _ in },
+        connected: @escaping (ConnectTarget) -> Void = { _ in }
     ) -> (ServerConnector, ConnectServerModel) {
         let made = made
         let connector = ServerConnector(
@@ -54,16 +55,20 @@ struct ServerConnectorTests {
         )
         let model = ConnectServerModel(
             hosts: [SSHHostChoice(name: "dev-4", address: "deploy@dev-4")],
-            connector: connector
+            connector: connector,
+            connected: connected,
+            closed: {}
         )
         connector.model = model
         return (connector, model)
     }
 
     @Test func questionsGoThroughTheCardAndTheServerIsLookedAt() async throws {
-        let (connector, model) = connector(signIns: [.init(asks: [Self.hostKeyQuestion, Self.passwordQuestion])])
         var connected: ConnectTarget?
-        model.onConnected = { connected = $0 }
+        let (connector, model) = connector(
+            signIns: [.init(asks: [Self.hostKeyQuestion, Self.passwordQuestion])],
+            connected: { connected = $0 }
+        )
         model.pick(model.hosts[0])
         #expect(await eventually { model.stage == .hostKey(type: "ED25519", fingerprint: "SHA256:k3Yx9") })
         model.confirm()

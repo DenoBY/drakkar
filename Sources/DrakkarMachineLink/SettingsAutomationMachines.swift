@@ -6,7 +6,7 @@ import Foundation
 /// Tells Settings › Automations which machine each automation runs on, which ones move and which machines cannot run
 /// commands without a sandbox, and makes the move Where to run asks for.
 @MainActor
-package final class SettingsAutomationMachines {
+package final class SettingsAutomationMachines: AutomationMachinesDelegate, MachineFilePicking {
     private weak var app: AppStore?
     private weak var machines: ServerMachines?
     private weak var settings: (any MachineSettings)?
@@ -39,21 +39,16 @@ package final class SettingsAutomationMachines {
     /// Gives Settings the machines of the automations, and tells it again whenever they change.
     package func start() {
         guard let machines else { return }
-        let model = AutomationMachines(machines: machines.model)
-        model.makeMove = { [weak self] row, name, target in self?.makeMove(row, named: name, to: target) }
-        model.refusal = { [weak self] row, name in self?.refusal(of: row, named: name) }
-        model.setKey = { [weak settings] connection, machine in settings?.askMachineKey(of: connection, on: machine) }
+        let model = AutomationMachines(machines: machines.model, delegate: self)
         self.model = model
         settings?.automationMachines = model
-        settings?.chooseMachineFile = { [weak self] machine, typed, chosen in
-            self?.chooseKeyFile(on: machine, from: typed, chosen)
-        }
+        settings?.machineFiles = self
         loop = ObservationLoop { [weak self] in self?.tell() }
     }
 
     /// Choose… of Key on <machine>: the picker of the files of that server alone over Settings, from the folder of the
     /// path typed (`~/.ssh/` for none), its Choose handing back the file's path.
-    private func chooseKeyFile(on machine: String, from typed: String, _ chosen: @escaping (String) -> Void) {
+    package func chooseFile(on machine: String, from typed: String, _ chosen: @escaping (String) -> Void) {
         guard let app, let machines, let summary = machines.model.servers.first(where: { $0.name == machine }) else {
             return
         }
@@ -69,12 +64,6 @@ package final class SettingsAutomationMachines {
         )
         browser.model = picker
         _ = machines.kit.show(.remoteFolder(picker))
-        // The card holds the picker, the picker its browser.
-        let close = picker.onClose
-        picker.onClose = { [browser] in
-            close()
-            _ = browser
-        }
         picker.load()
     }
 
@@ -96,8 +85,14 @@ package final class SettingsAutomationMachines {
         if model.noSandbox != lacking { model.noSandbox = lacking }
     }
 
+    package func setKey(of connection: String, on machine: String) {
+        settings?.askMachineKey(of: connection, on: machine)
+    }
+
     /// The move of the automation in `row` to the machine `target`; `nil` when a machine of it is not known.
-    private func makeMove(_ row: String, named name: String, to target: String) -> MoveAutomationModel? {
+    package func move(_ row: String, named name: String, to target: String, closed: @escaping () -> Void)
+        -> MoveAutomationModel?
+    {
         guard let app, let machines, let model, let automation = app.automations.entry(slug: row)?.automation
         else { return nil }
         let thisMac = machines.model.thisMac.name
@@ -140,7 +135,7 @@ package final class SettingsAutomationMachines {
             guard let arrived else { return }
             self?.settings?.automationMoved(from: row, to: arrived)
         }
-        let sheet = MoveAutomationModel(facts: facts, mover: runner)
+        let sheet = MoveAutomationModel(facts: facts, mover: runner, closed: closed)
         runner.model = sheet
         runners[row] = runner
         runner.followBlockers(blockerNow)
@@ -174,7 +169,7 @@ package final class SettingsAutomationMachines {
 
     /// Why the automation in `row` can't move now, known before a move: a run of it goes on, or a question of it waits
     /// for an answer in the Inbox; the machine refuses the export of either as well.
-    private func refusal(of row: String, named name: String) -> AutomationMoveProblem? {
+    package func refusal(of row: String, named name: String) -> AutomationMoveProblem? {
         guard let app, let id = app.automations.entry(slug: row)?.automation?.id else { return nil }
         if !app.automations.runningRuns(of: id).isEmpty { return .runsNow(row, name: name) }
         let asks = app.inbox.items.contains { item in

@@ -337,6 +337,12 @@ private final class MachineRoundTrip {
     var value: RoundTrip?
 }
 
+/// Runs what the user asks of the machines: Connect a server…, Reconnect, Sign in again….
+@MainActor
+package protocol MachineActing: AnyObject {
+    func perform(_ action: MachineAction)
+}
+
 /// The machines Welcome and Settings › Machines show, and what the user asks of them.
 ///
 /// Without servers there are no machine labels anywhere: Welcome shows only Connect a server… and the projects
@@ -371,21 +377,24 @@ package final class MachinesModel {
     ///
     /// Each is observed on its own, so a heartbeat redraws only the numbers of its server, not the views around them.
     @ObservationIgnored private var roundTrips: [String: MachineRoundTrip] = [:]
-    /// Runs what the user asks.
-    @ObservationIgnored package var perform: (MachineAction) -> Void
+    /// Runs what the user asks; nothing is run without one, as in a harness.
+    @ObservationIgnored package weak var delegate: (any MachineActing)?
 
     package init(
         thisMac: MachineSummary,
         servers: [MachineSummary] = [],
         places: [URL: [MachinePlace]] = [:],
-        details: [String: MachineDetail] = [:],
-        perform: @escaping (MachineAction) -> Void = { _ in }
+        details: [String: MachineDetail] = [:]
     ) {
         self.thisMac = thisMac
         self.servers = servers
         self.places = places
         self.details = details
-        self.perform = perform
+    }
+
+    /// Runs what the user asks.
+    package func perform(_ action: MachineAction) {
+        delegate?.perform(action)
     }
 
     /// This Mac, then the servers.

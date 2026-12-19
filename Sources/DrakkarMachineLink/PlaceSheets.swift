@@ -147,11 +147,6 @@ package final class PlaceSheets {
             }
             open = (model, adder)
             _ = machines?.kit.show(.addTo(model))
-            let close = model.onClose
-            model.onClose = { [weak self] in
-                close()
-                self?.open = nil
-            }
         }
     }
 

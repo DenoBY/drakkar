@@ -79,8 +79,11 @@ package final class AddToMachineModel {
     package private(set) var problem: AddProblem?
     /// What the check of a folder found: `drakkar: shares the first commit, origin … · on main, clean`.
     package private(set) var folderCheck: String?
-    @ObservationIgnored package var onClose: () -> Void = {}
+    /// The card that shows the sheet, which closing takes down.
+    @ObservationIgnored package weak var card: (any MachineCardShown)?
     @ObservationIgnored private let adder: any PlaceAdding
+    /// Runs once the sheet went: Cancel, or Close once the place is there.
+    @ObservationIgnored private let closed: () -> Void
 
     package init(
         project: String,
@@ -90,7 +93,8 @@ package final class AddToMachineModel {
         path: String,
         severalRepositories: Bool = false,
         folderWithoutGit: String? = nil,
-        adder: any PlaceAdding
+        adder: any PlaceAdding,
+        closed: @escaping () -> Void
     ) {
         self.project = project
         self.machine = machine
@@ -100,7 +104,14 @@ package final class AddToMachineModel {
         self.severalRepositories = severalRepositories
         self.folderWithoutGit = folderWithoutGit
         self.adder = adder
+        self.closed = closed
         if severalRepositories { way = .folder }
+    }
+
+    /// Takes the sheet down.
+    package func onClose() {
+        card?.close()
+        closed()
     }
 
     /// Why a way cannot be picked, `nil` when it can.

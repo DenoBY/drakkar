@@ -101,10 +101,9 @@ custom_rules:
   state_closure_var:
     included: "Sources/DrakkarState/.*\\.swift"
     excluded:
-      # The machine screens' models: the card that shows one and the link that fills it each wire its Close and its
-      # actions once it is made, one after the other.
-      - "Sources/DrakkarState/MachineScreens/(AddToMachineModel|AutomationMachines|MoveAutomationModel|MoveWorkspaceModel|RemoteFolderModel|RemoveFromMachineModel|ScratchMachineModel)\\.swift"
-    regex: "^\\s*(@\\w+\\s+)*((package|internal)\\s+)?var\\s+(?!now\\b)\\w+\\s*:([^=\\n]*->[^=\\n]*=\\s*\\{|[^=\\n]+=\\s*\\{\\s*(\\[[^\\]]*\\]\\s*)?\\w+(\\s*,\\s*\\w+)*\\s+in\\b)"
+      # What the composition root hands a store before it is made, not a callback of the store.
+      - "Sources/DrakkarState/StoreServices\\.swift"
+    regex: "^\\s*(@\\w+\\s+)*(((package|internal)\\s+)?var\\s+(?!now\\b)\\w+\\s*:([^=\\n]*->[^=\\n]*=\\s*\\{|[^=\\n]+=\\s*\\{\\s*(\\[[^\\]]*\\]\\s*)?\\w+(\\s*,\\s*\\w+)*\\s+in\\b)|(package|internal)\\s+var\\s+\\w+\\s*:\\s*\\([^\\n]*->[^\\n]*\\)\\?[ \\t]*(=[ \\t]*nil[ \\t]*)?$)"
     message: "ARCH-6: a store's callback is a parameter of its init, a weak …Delegate or an AsyncStream, not a closure var set after init: a forgotten assignment loses the event silently"
     severity: error
   host_copy_comment:

@@ -24,7 +24,7 @@ struct MachineCardTests {
         let window = OffscreenWindow(size: NSSize(width: 1100, height: 800))
         window.contentView = FlippedView(frame: NSRect(x: 0, y: 0, width: 1100, height: 800))
         let connector = SilentConnector()
-        let model = ConnectServerModel(hosts: [], connector: connector)
+        let model = ConnectServerModel(hosts: [], connector: connector, connected: { _ in }, closed: {})
         let card = MachineCard.connectServer(model)
         card.show(in: window)
         defer { card.close() }

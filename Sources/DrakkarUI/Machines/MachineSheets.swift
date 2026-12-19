@@ -29,11 +29,7 @@ package final class MachineSheets {
     /// The card of the move sheet of `model`, up once shown: Cancel and Close take it down.
     package static func card(of model: MoveWorkspaceModel) -> MachineCard {
         let card = MachineCard.move(model)
-        model.onClose = { [weak card, weak model] in
-            model?.isShown = false
-            card?.close()
-        }
-        model.isShown = true
+        model.card = card
         return card
     }
 
@@ -46,7 +42,7 @@ package final class MachineSheets {
     package static func card(of model: AddToMachineModel) -> MachineCard {
         let card = MachineCard(width: AddToMachineMetrics.width) { AnyView(AddToMachineView(model: model)) }
         card.onCancel = { model.cancel() }
-        model.onClose = { [weak card] in card?.close() }
+        model.card = card
         return card
     }
 
@@ -59,7 +55,7 @@ package final class MachineSheets {
     package static func card(of model: RemoveFromMachineModel) -> MachineCard {
         let card = MachineCard(width: MachineMetrics.removeWidth) { AnyView(RemoveFromMachineView(model: model)) }
         card.onCancel = { model.onClose() }
-        model.onClose = { [weak card] in card?.close() }
+        model.card = card
         return card
     }
 
@@ -72,7 +68,7 @@ package final class MachineSheets {
     package static func card(of model: RemoteFolderModel) -> MachineCard {
         let card = MachineCard(width: RemoteFolderMetrics.width) { AnyView(RemoteFolderView(model: model)) }
         card.onCancel = { model.onClose() }
-        model.onClose = { [weak card] in card?.close() }
+        model.card = card
         return card
     }
 }

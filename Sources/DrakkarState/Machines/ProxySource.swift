@@ -83,6 +83,13 @@ package struct ProxyDraft: Hashable, Sendable {
     }
 }
 
+/// Who is told when the fields of a machine's proxy are saved.
+@MainActor
+package protocol ProxyEditorDelegate: AnyObject {
+    /// What was typed is saved, and changed the proxy.
+    func proxyEditorSaved(_ editor: ProxyEditor)
+}
+
 /// The Custom fields of one machine while the user types: kept apart until ↵ or leaving a field saves them all, so a
 /// check runs what is typed.
 @Observable
@@ -93,7 +100,7 @@ package final class ProxyEditor {
     /// What is typed and not saved yet; `nil` shows what is kept.
     private var draft: ProxyDraft?
     /// Told after what was typed is saved, when it changed anything.
-    @ObservationIgnored package var onCommit: (() -> Void)?
+    @ObservationIgnored package weak var delegate: (any ProxyEditorDelegate)?
 
     package init(machine: ProxyMachine, source: any AgentProxyEditing) {
         self.machine = machine
@@ -120,7 +127,7 @@ package final class ProxyEditor {
         case .thisMac: source.setMac(fields: draft.fields, password: draft.password)
         case .server(let name): source.setServer(name, fields: draft.fields, password: draft.password)
         }
-        onCommit?()
+        delegate?.proxyEditorSaved(self)
     }
 
     /// Esc: what is kept comes back.
