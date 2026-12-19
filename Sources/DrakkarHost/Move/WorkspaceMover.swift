@@ -284,7 +284,8 @@ struct WorkspaceMover: Sendable {
 
     /// Takes back what the move made on this host and forgets it.
     ///
-    /// - Throws: `MoveRefusal.committed` once the target took the workspace or the source released it.
+    /// - Throws: `MoveRefusal.committed` once the target took the workspace or the source released it, and when the
+    ///   target takes on a commit cut short whose workspace holds work done since (``takeBack(_:)``).
     func abort(_ id: UUID) async throws {
         try await gates.run(id) {
             guard let journal = folders.journal(of: id) else {
@@ -292,7 +293,11 @@ struct WorkspaceMover: Sendable {
                 return
             }
             guard journal.step < .committed else { throw MoveRefusal.committed }
-            if journal.role == .target { try await takeBack(journal) }
+            if journal.role == .target {
+                try await takeBack(journal)
+                // From the commit on, the sessions laid wait for the workspace's answer (``SessionMover/abort(_:)``).
+                if journal.placing == true { SessionMover.takeBack(laidBy: id, in: folders) }
+            }
             folders.remove(id)
         }
     }

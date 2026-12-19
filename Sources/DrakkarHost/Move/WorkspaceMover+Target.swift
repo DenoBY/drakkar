@@ -322,25 +322,36 @@ extension WorkspaceMover {
                 note(of: &journal, arrival: arrival, from: from, to: to)
                 return arrival
             }
-            guard let draft = journal.draft, let project = journal.project, let layout = journal.layout else {
+            guard journal.draft != nil, journal.project != nil, journal.layout != nil else {
                 throw MoveRefusal.outOfOrder
             }
-            let workspace = journal.workspace
-            let source = journal.source
-            if journal.placing != true {
+            if journal.placing != true || journal.from != from || journal.to != to {
                 journal.placing = true
+                journal.from = from
+                journal.to = to
                 try folders.write(journal)
             }
-            let arrival = try await maker.addGate.run {
-                try await place(draft, at: workspace, of: source, in: project, layout: layout)
-            }
-            journal.arrival = arrival
-            journal.step = .committed
-            try folders.write(journal)
-            for part in MovePart.allCases { try? FileManager.default.removeItem(at: folders.part(part, of: id)) }
+            let arrival = try await take(&journal)
             note(of: &journal, arrival: arrival, from: from, to: to)
             return arrival
         }
+    }
+
+    /// Makes the draft the workspace, wherever a commit cut short got it to, and writes the move committed.
+    private func take(_ journal: inout MoveJournal) async throws -> MoveArrival {
+        guard let draft = journal.draft, let project = journal.project, let layout = journal.layout else {
+            throw MoveRefusal.outOfOrder
+        }
+        let workspace = journal.workspace
+        let source = journal.source
+        let arrival = try await maker.addGate.run {
+            try await place(draft, at: workspace, of: source, in: project, layout: layout)
+        }
+        journal.arrival = arrival
+        journal.step = .committed
+        try folders.write(journal)
+        for part in MovePart.allCases { try? FileManager.default.removeItem(at: folders.part(part, of: journal.id)) }
+        return arrival
     }
 
     /// Keeps the note of the move for the agents of the sessions it laid here, once: their conversations name the
@@ -403,7 +414,18 @@ extension WorkspaceMover {
     }
 
     /// Takes back what the target made: its draft, wherever the commit got it to, and the branch it made.
+    ///
+    /// A draft a commit cut short placed is the workspace there: when it, or a session laid for it, holds work done
+    /// since, the move is taken on instead, its commit done.
+    ///
+    /// - Throws: `MoveRefusal.committed` once the move was taken on so.
     func takeBack(_ journal: MoveJournal) async throws {
+        if try await holdsWork(journal) {
+            var journal = journal
+            let arrival = try await take(&journal)
+            if let from = journal.from, let to = journal.to { note(of: &journal, arrival: arrival, from: from, to: to) }
+            throw MoveRefusal.committed
+        }
         try await removeDraft(of: journal)
         try await removePlaced(journal)
         if journal.madeBranch, let project = journal.project {
@@ -414,6 +436,24 @@ extension WorkspaceMover {
                 platform.log.error("Removing a move's branch failed", detail: "\(branch): \(output)")
             }
         }
+    }
+
+    /// True when a commit cut short placed the draft at the workspace's place, and it or the sessions laid for it
+    /// changed since: what is not on the machine the workspace leaves would go with them.
+    private func holdsWork(_ journal: MoveJournal) async throws -> Bool {
+        guard journal.placing == true, let project = journal.project else { return false }
+        let workspace = PathKey.normalized(journal.workspace)
+        guard try await git.worktrees(in: project).contains(where: { PathKey.normalized($0.path) == workspace }) else {
+            return false
+        }
+        if !SessionMover.changed(laidBy: journal.id, in: folders, sha256: platform.sha256).isEmpty { return true }
+        let changes = try await MoveSnapshot.changes(
+            in: journal.workspace,
+            since: journal.source.fingerprint,
+            git: git,
+            sha256: platform.sha256
+        )
+        return !changes.isEmpty
     }
 
     /// Removes the draft a commit cut short moved to the workspace's place: the worktree there on the move's branch,

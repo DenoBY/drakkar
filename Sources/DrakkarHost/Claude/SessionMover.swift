@@ -274,20 +274,9 @@ struct SessionMover: AgentSessionMoving {
     func release(_ move: UUID) async throws {
         try await gates.run(move) {
             guard var record = record(of: move), record.role == .source else { return }
-            var changed = record.files.filter { path, entry in
-                WorkspaceMover.exists(URL(filePath: path))
-                    && (try? MoveSnapshot.fileEntry(URL(filePath: path), sha256: platform.sha256)) != entry
-            }
-            .map(\.key)
             // A file a session wrote after the pack is not on the other machine.
-            for path in record.files.keys {
-                let file = URL(filePath: path)
-                guard let session = Self.session(ofTranscript: file.lastPathComponent) else { continue }
-                var inside: [String: URL] = [:]
-                Self.walk(session, in: file.deletingLastPathComponent(), into: &inside)
-                changed += inside.values.map { $0.path(percentEncoded: false) }.filter { record.files[$0] == nil }
-            }
-            guard changed.isEmpty else { throw MoveRefusal.changed(changed.sorted()) }
+            let changed = Self.changes(of: record, sha256: platform.sha256)
+            guard changed.isEmpty else { throw MoveRefusal.changed(changed) }
             // Each session goes whole, its transcript and its folder, as the user would find it in the trash.
             let sessions = Set(record.sessions)
             for path in record.files.keys.sorted() {
@@ -307,13 +296,49 @@ struct SessionMover: AgentSessionMoving {
         }
     }
 
+    /// The files of `record` that changed since they were packed or laid, and those a session wrote beside them
+    /// since: its agent went on with it.
+    private static func changes(of record: Record, sha256: SHA256Source) -> [String] {
+        var changed = record.files.filter { path, entry in
+            WorkspaceMover.exists(URL(filePath: path))
+                && (try? MoveSnapshot.fileEntry(URL(filePath: path), sha256: sha256)) != entry
+        }
+        .map(\.key)
+        for path in record.files.keys {
+            let file = URL(filePath: path)
+            guard let session = session(ofTranscript: file.lastPathComponent) else { continue }
+            var inside: [String: URL] = [:]
+            walk(session, in: file.deletingLastPathComponent(), into: &inside)
+            changed += inside.values.map { $0.path(percentEncoded: false) }.filter { record.files[$0] == nil }
+        }
+        return changed.sorted()
+    }
+
+    /// The files of the sessions `move` laid on this machine, the one the workspace moves to, that changed since.
+    static func changed(laidBy move: UUID, in folders: MoveFolders, sha256: SHA256Source) -> [String] {
+        guard let record = record(of: move, in: folders), record.role == .target else { return [] }
+        return changes(of: record, sha256: sha256)
+    }
+
+    /// Removes the files `move` laid on this machine, the one the workspace moves to, as an abort does.
+    static func takeBack(laidBy move: UUID, in folders: MoveFolders) {
+        guard let record = record(of: move, in: folders), record.role == .target else { return }
+        remove(laid: record)
+    }
+
     /// Takes back what `export` or `import` did: the pack, and on the machine the workspace moves to the files laid.
+    ///
+    /// From the target's commit on, the files laid go back with the workspace or stay with it: the abort of the
+    /// workspace's move decides (``WorkspaceMover/abort(_:)``).
     ///
     /// - Throws: `MoveRefusal.committed` once the target took the workspace or the source released it: the
     ///   sessions are the workspace's there.
     func abort(_ move: UUID) async throws {
         try await gates.run(move) {
-            if let journal = folders.journal(of: move), journal.step >= .committed { throw MoveRefusal.committed }
+            if let journal = folders.journal(of: move) {
+                guard journal.step < .committed else { throw MoveRefusal.committed }
+                if journal.role == .target, journal.placing == true { return }
+            }
             guard let record = record(of: move) else { return }
             if record.role == .target { Self.remove(laid: record) }
             try? FileManager.default.removeItem(at: recordFile(of: move))
