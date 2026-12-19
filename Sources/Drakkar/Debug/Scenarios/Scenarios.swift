@@ -265,7 +265,7 @@ enum Scenarios {
     static let newWorkspace = [
         "Sources/DrakkarState/Project/Creation/ProjectStore+Workspaces.swift",
         "Sources/DrakkarState/Project/Creation/WorkspaceCreation.swift",
-        "Sources/DrakkarState/Project/WorkspaceSettings/ProjectStore+WorkspaceSetupQuestion.swift",
+        "Sources/DrakkarState/Project/Creation/ProjectStore+WorkspaceSetupQuestion.swift",
         "Sources/DrakkarState/Project/Setup/WorkspaceSetups+Run.swift",
         "Sources/DrakkarState/Project/Setup/WorkspaceSetups.swift",
         "Sources/DrakkarState/Project/Creation/BranchNameProblem.swift",
