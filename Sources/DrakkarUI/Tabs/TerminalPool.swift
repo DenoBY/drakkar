@@ -12,7 +12,7 @@ import DrakkarTerminal
 /// agent's pane is in no project: it counts for as long as it is that agent's current one, an Inbox session's and a
 /// host's log's for as long as they live.
 @MainActor
-package final class TerminalPool {
+package final class TerminalPool: PaneTerminals {
     private let app: TerminalApp
     private let store: AppStore
     private let link: TerminalLink
@@ -129,6 +129,10 @@ package final class TerminalPool {
     /// The terminal of a pane if it exists, without creating one.
     package func existingTerminal(for paneID: UUID) -> TerminalView? {
         terminals[paneID]?.view
+    }
+
+    package func processSession(ofPane id: UUID) -> Int32? {
+        existingTerminal(for: id)?.processSession
     }
 
     /// Returns what runs in the terminal of the focused pane as known now: a server's session as its host last told.

@@ -12,11 +12,13 @@ struct NoLanguageServerMachine: LanguageServerMachine {
         )
     }
 
-    func projectRoot(of file: String, repositoryRoot: String, markers: [String]) async throws -> String {
+    func projectRoot(of file: String, repositoryRoot: String, markers: [String], project: String) async throws
+        -> String
+    {
         repositoryRoot
     }
 
-    func hasProjectIndex(language: String, root: String) async throws -> Bool {
+    func hasProjectIndex(language: String, root: String, project: String) async throws -> Bool {
         true
     }
 

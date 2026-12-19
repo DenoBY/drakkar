@@ -109,7 +109,11 @@ extension HostSuites {
                 }
                 #expect(tookOver, "\(machine)")
                 #expect(after?.hostId == before.hostId, "\(machine)")
-                #expect(try await home.processes(of: new, running: "daemon").count == 1, "\(machine)")
+                // A process the new daemon starts reads as one more of its daemons until it runs its own program.
+                #expect(
+                    await eventually { (try? await home.processes(of: new, running: "daemon"))?.count == 1 },
+                    "\(machine)"
+                )
                 // The old daemon ends once the new one hangs up on it, a moment after the handover.
                 #expect(
                     await eventually { (try? await home.processes(of: old, running: "daemon"))?.isEmpty == true },

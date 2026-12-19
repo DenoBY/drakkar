@@ -45,6 +45,23 @@ struct GroupSettingsToolTests {
         await server.finish()
     }
 
+    @Test("workspace_settings of one project lists its worktrees in the folder's workspaces by their names")
+    func namedProjectListsItsWorktrees() async throws {
+        let server = try await ToolServer(projects: ["api": Self.setup, "web": nil])
+        try await Self.tellApproved(server)
+        let made = await server.create(#"[{"task":"T.","name":"endpoint","projects":["api"]}]"#)
+        #expect(!made.isError, "\(made.text)")
+        _ = try #require(await eventuallyRead { await server.engine.childStarts.started.values.first })
+
+        let api = await server.call(WorkspaceSettingsMCPTools.workspaceSettings, #"{"project":"api"}"#)
+        let web = await server.call(WorkspaceSettingsMCPTools.workspaceSettings, #"{"project":"web"}"#)
+
+        #expect(api.text.contains(#""workspaces":[{"#) && api.text.contains(#""workspace":"endpoint""#), "\(api.text)")
+        #expect(api.text.contains(#""command":"echo ran >> setup-ran.txt""#), "\(api.text)")
+        #expect(web.text.contains(#""workspaces":[]"#), "\(web.text)")
+        await server.finish()
+    }
+
     @Test("run_workspace_setup runs the setups of a workspace's projects; a project not in it is refused")
     func runsAGroupsSetups() async throws {
         let server = try await ToolServer(projects: ["api": Self.setup, "web": nil])

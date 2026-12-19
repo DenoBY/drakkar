@@ -13,11 +13,15 @@ import DrakkarProtocol
 /// stream under the connection's credits, the client's stream goes to its stdin as fast as the server reads it. It
 /// is the connection's: it stops when the connection ends, `lsp.close` stops it, and the end of its stdout ends the
 /// stream. Whether a project's servers may run at all the client asks its user, as it does on a Mac.
+///
+/// A call that reads the disk or starts a server stays in the places of the project it names
+/// (``ProjectPlaces``).
 struct LanguageServerService: CallService {
     let setup: LanguageServerSetup
     let processes: any ProcessRunner
     let runs: LanguageServerRuns
     let indexes: LanguageServerIndexes
+    let places: ProjectPlaces
 
     /// The longest `lsp.stderr` waits for a server's stderr to close.
     static let longestErrorWait: Duration = .seconds(10)
@@ -32,12 +36,14 @@ struct LanguageServerService: CallService {
         switch request {
         case .find(let programs):
             return .value(find(programs))
-        case .projectRoot(let file, let repositoryRoot, let markers):
+        case .projectRoot(let file, let repositoryRoot, let markers, let project):
+            let inside = try await places.inside([repositoryRoot, file], of: project)
+            guard inside[0] else { throw HostError.files(.outsideProject(repositoryRoot)) }
+            // A definition may lead out of the project: its file gets the copy's server, and its disk stays unread.
+            guard inside[1] else { return .value(LanguageServerRoot(root: repositoryRoot)) }
             return .value(LanguageServerRoot(root: Self.projectRoot(of: file, in: repositoryRoot, markers: markers)))
-        case .projectIndex(let language, let root):
-            guard root.hasPrefix("/") else {
-                throw RPCErrorObject(code: RPCErrorObject.invalidParams, message: "the root is no absolute path")
-            }
+        case .projectIndex(let language, let root, let project):
+            try await places.check(root, of: project)
             return .value(LanguageServerProjectIndex(ready: ProjectIndex.isReady(language: language, root: root)))
         case .open(let id, let launch, let inputStream):
             return try await open(id, launch, input: await call.connection.inboundStream(inputStream))
@@ -70,6 +76,7 @@ struct LanguageServerService: CallService {
             throw HostError.refused(.notInstalled)
         }
         guard LanguageServerSetup.isFolder(launch.directory) else { throw HostError.notFound }
+        try await places.check(launch.directory, of: launch.project)
         let program = program(for: launch)
         // Known before the answer goes: a close that comes before the stream starts still stops it. A close or a
         // cancel that came before this call got here, as calls run side by side, starts nothing.

@@ -20,6 +20,8 @@ final class RemovalSpy: WorktreeManager, WorkspaceRemover {
     let afterTrashRead = Mutex<(@Sendable () async -> Void)?>(nil)
     /// The plans removed, in order, the app's and the host's alike.
     let plans = Mutex<[[RemovalStep]]>([])
+    /// Makes the next creation fail with this error once its worktree is added and its setup ran.
+    let nextCreationFails = Mutex<WorktreeError?>(nil)
 
     init(_ inner: GitWorktreeManager, remover: any WorkspaceRemover) {
         self.remover = remover
@@ -51,7 +53,15 @@ final class RemovalSpy: WorktreeManager, WorkspaceRemover {
         preferences: ProjectPreferences,
         reports: CreationReports
     ) async throws -> CreatedWorkspace {
-        try await inner.create(options, in: project, layout: layout, preferences: preferences, reports: reports)
+        let created = try await inner.create(
+            options,
+            in: project,
+            layout: layout,
+            preferences: preferences,
+            reports: reports
+        )
+        if let error = nextCreationFails.withLock({ $0.take() }) { throw error }
+        return created
     }
 
     func setup(

@@ -15,8 +15,13 @@ import Synchronization
 /// The stream holds at most ``bufferedBatchLimit`` batches for a consumer that is behind, and takes no line longer
 /// than ``HostLiveLines/lineByteLimit``: what it leaves out comes as one rescan of the root, as the host does with
 /// the events of a client that does not read.
+///
+/// It watches only for a project (``serving(project:)``), in the project's places: the host refuses a watch
+/// otherwise.
 package struct HostFolderWatcher: FolderWatcher {
     private let client: HostClient
+    /// The root of the project the watches serve, which every watch names.
+    private var project: String?
 
     /// The pause before the watch opens again after a failure, and the longest it grows to.
     static let firstRetryDelay = Duration.milliseconds(100)
@@ -27,6 +32,12 @@ package struct HostFolderWatcher: FolderWatcher {
     /// Reaches the machine through `client`.
     package init(client: HostClient) {
         self.client = client
+    }
+
+    package func serving(project root: URL) -> HostFolderWatcher {
+        var watcher = self
+        watcher.project = root.path(percentEncoded: false)
+        return watcher
     }
 
     package func changes(under root: URL, latency: Duration) -> AsyncStream<[FileEvent]> {
@@ -40,7 +51,8 @@ package struct HostFolderWatcher: FolderWatcher {
         let call = FilesCall.watch(
             root: root,
             latencyMilliseconds: Int((latency / .milliseconds(1)).rounded()),
-            id: watch.id
+            id: watch.id,
+            project: project
         )
         let task = Task {
             var delay = Self.firstRetryDelay

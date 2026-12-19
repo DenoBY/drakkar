@@ -83,6 +83,8 @@ package final class FilesStore {
 
     /// Creates the files of `project`.
     package init(project: ProjectStore, services: FilesServices) {
+        var services = services
+        services.files = services.files.serving(project: project.project.root)
         self.project = project
         self.services = project.services
         filesServices = services

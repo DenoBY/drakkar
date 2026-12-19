@@ -254,6 +254,12 @@ private final class RunningProcess: Sendable {
         var finished = false
         /// The process leads a process group of its own, which `terminate` stops whole.
         var leadsGroup = false
+        /// When the group a stop reached gets SIGKILL.
+        var groupKill: DispatchTime?
+        /// The process exited, but the group a stop reached still had a member: the run ends once it is gone.
+        var awaitsGroup = false
+        /// The pipes still open after the exit were given up.
+        var drained = false
         /// Descriptors of the pipes not read while the caller has ``ProcessOutput/limit`` bytes to read.
         var paused: Set<Int32> = []
     }
@@ -272,6 +278,9 @@ private final class RunningProcess: Sendable {
     /// The longest a run waits after the exit for pipes that keep bringing data: a grandchild
     /// writing all the time would otherwise keep it open forever.
     private static let drainLimit: Duration = .seconds(5)
+    /// The longest a run waits for its group to be gone after SIGKILL.
+    private static let groupEndLimit: Duration = .seconds(2)
+    private static let groupLook: Duration = .milliseconds(10)
 
     init(
         process: Process,
@@ -316,11 +325,8 @@ private final class RunningProcess: Sendable {
             return
         }
         handle.readabilityHandler = nil
-        let done = state.withLock { state in
-            state.openPipes.remove(handle.fileDescriptor)
-            return state.openPipes.isEmpty && state.status != nil
-        }
-        if done { finish() }
+        state.withLock { _ = $0.openPipes.remove(handle.fileDescriptor) }
+        finish()
     }
 
     /// Stops reading `handle` until the caller has read enough: the program then waits on a full pipe.
@@ -336,16 +342,48 @@ private final class RunningProcess: Sendable {
         }
     }
 
+    /// Notes the exit and ends the run once the pipes are read.
+    ///
+    /// A group a stop reached and that still has a member gets the rest of its stop first: the run ends only once
+    /// the group is gone, so an owner that ends its process after it leaves none of them behind.
     func exited(_ status: Int32, drainFor drain: Duration) {
-        let done = state.withLock { state in
+        let pid = process.processIdentifier
+        let (pipesOpen, groupKill) = state.withLock { state in
             state.status = status
-            return state.openPipes.isEmpty
+            if state.leadsGroup, state.groupKill != nil { state.awaitsGroup = true }
+            return (!state.openPipes.isEmpty, state.awaitsGroup ? state.groupKill : nil)
         }
-        if done {
+        if let groupKill {
+            if ProcessLiveness.groupRuns(pid) {
+                DispatchQueue.processDeadlines.asyncAfter(deadline: groupKill) { [self] in
+                    kill(-pid, SIGKILL)
+                    awaitGroupEnd(until: .now + Self.groupEndLimit)
+                }
+            } else {
+                groupEnded()
+            }
+        }
+        if pipesOpen {
+            endDrain(after: drain, deadline: .now + Self.drainLimit)
+        } else {
             finish()
+        }
+    }
+
+    /// Looks until the group that got SIGKILL is gone, or `deadline` passed, and ends the run then.
+    private func awaitGroupEnd(until deadline: ContinuousClock.Instant) {
+        guard ProcessLiveness.groupRuns(process.processIdentifier), ContinuousClock.now < deadline else {
+            groupEnded()
             return
         }
-        endDrain(after: drain, deadline: .now + Self.drainLimit)
+        DispatchQueue.processDeadlines.asyncAfter(deadline: .now() + Self.groupLook.timeInterval) { [self] in
+            awaitGroupEnd(until: deadline)
+        }
+    }
+
+    private func groupEnded() {
+        state.withLock { $0.awaitsGroup = false }
+        finish()
     }
 
     /// Ends the run `drain` from now unless an open pipe still holds unread bytes.
@@ -363,6 +401,7 @@ private final class RunningProcess: Sendable {
             for pipe in pipes {
                 pipe.readabilityHandler = nil
             }
+            state.withLock { $0.drained = true }
             finish()
         }
     }
@@ -399,11 +438,16 @@ private final class RunningProcess: Sendable {
     func terminate(grace: Duration) {
         guard isRunning else { return }
         let pid = process.processIdentifier
-        if state.withLock({ $0.leadsGroup }) {
+        let groupKill = DispatchTime.now() + grace.timeInterval
+        let leadsGroup = state.withLock { state in
+            if state.leadsGroup, state.groupKill == nil { state.groupKill = groupKill }
+            return state.leadsGroup
+        }
+        if leadsGroup {
             kill(-pid, SIGTERM)
             // Children may outlive the shell that led them, so the group gets SIGKILL whatever the
             // shell did; a group that is gone already gives ESRCH.
-            DispatchQueue.processDeadlines.asyncAfter(deadline: .now() + grace.timeInterval) {
+            DispatchQueue.processDeadlines.asyncAfter(deadline: groupKill) {
                 kill(-pid, SIGKILL)
             }
             return
@@ -423,7 +467,9 @@ private final class RunningProcess: Sendable {
 
     private func finish() {
         let outcome: (status: Int32, timedOut: Bool)? = state.withLock { state in
-            guard !state.finished, let status = state.status else { return nil }
+            guard !state.finished, let status = state.status, !state.awaitsGroup,
+                state.openPipes.isEmpty || state.drained
+            else { return nil }
             state.finished = true
             return (status, state.timedOut)
         }

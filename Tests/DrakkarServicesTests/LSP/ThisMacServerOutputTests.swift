@@ -26,6 +26,7 @@ struct ThisMacServerOutputTests {
                 executable: "/bin/sh",
                 arguments: ["-c", ServerOutput.script(mebibytes: mebibytes, progress: progress.path, done: done.path)],
                 directory: folder.path,
+                project: folder.path,
                 environment: [:]
             )
         )

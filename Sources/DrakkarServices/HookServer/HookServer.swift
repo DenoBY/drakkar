@@ -7,24 +7,24 @@ import Synchronization
 /// wakes it with them; `nil` when there are none to wait for, or the wait ended without one.
 ///
 /// Cancelled when the hook's connection goes away.
-package typealias WorkspaceReportsProvider = @Sendable (_ agentID: String) async -> WorkspaceReportAnswer?
+package typealias WorkspaceReportsProvider = @Sendable (_ agentID: String) async -> WorkspaceReportsAnswer?
 
-/// Reports for a hook waiting since the agent's turn ended; they count as given only once the reply went out.
-package struct WorkspaceReportAnswer: Sendable {
-    /// The text that wakes the agent.
-    package var text: String
-    /// Called once: true when the reply was written to the hook's connection, false when it never was, such
-    /// as when the hook went away first.
-    package var settle: @Sendable (_ sent: Bool) -> Void
+/// Gives the plain secrets the agent of a pane starts with, to a process of that pane only.
+package struct AgentEnvironmentProvider: Sendable {
+    /// The process session of the terminal of the pane `agentID`; `nil` without a running terminal, which gives
+    /// no secrets.
+    package var paneSession: @Sendable (_ agentID: String) async -> Int32?
+    /// The secrets of the agent in the pane `agentID`, by variable.
+    package var secrets: @Sendable (_ agentID: String) async -> [String: String]
 
-    package init(text: String, settle: @escaping @Sendable (_ sent: Bool) -> Void) {
-        self.text = text
-        self.settle = settle
+    package init(
+        paneSession: @escaping @Sendable (_ agentID: String) async -> Int32?,
+        secrets: @escaping @Sendable (_ agentID: String) async -> [String: String]
+    ) {
+        self.paneSession = paneSession
+        self.secrets = secrets
     }
 }
-
-/// Gives the plain secrets the agent of the pane `agentID` starts with, by variable.
-package typealias AgentEnvironmentProvider = @Sendable (_ agentID: String) async -> [String: String]
 
 /// A hook of a flow line, posted to `/flow` by a flow plugin's `hooks.json`.
 package struct FlowCheckRequest: Sendable, Hashable {
@@ -93,7 +93,7 @@ package protocol HookServer: Sendable {
 
     /// Sets who gives the plain secrets of the agent a shell's `claude` starts in a pane, posted to `/env`; until then
     /// none.
-    func provideAgentEnvironment(_ provider: @escaping AgentEnvironmentProvider) async
+    func provideAgentEnvironment(_ provider: AgentEnvironmentProvider) async
 
     /// Forgets what the hooks told of the session `session`, whose process is gone without telling, such as one of
     /// a pane that closed or exited.
@@ -116,7 +116,7 @@ extension HookServer {
     package func forget(session: String) {}
 
     /// A server no shell's `claude` reaches, such as a fake in a harness, gives no secrets.
-    package func provideAgentEnvironment(_ provider: @escaping AgentEnvironmentProvider) async {}
+    package func provideAgentEnvironment(_ provider: AgentEnvironmentProvider) async {}
 }
 
 /// Why the hook server is not running.
@@ -139,9 +139,9 @@ package enum HookServerError: Error, Sendable, Hashable {
 ///
 /// `POST /flow?line=<id>&check=<fingerprint>&limit=<s>` runs a flow line's check (`FlowCheckProvider`, this Mac's
 /// host) and answers with its decision. It is not a hook event: nothing reaches the receiver. A check may run a test
-/// suite, so such a request waits up to its line's limit plus 5 s instead of the 10 s of the others,
-/// and once its head is read it moves to a pool of its own (``HookPool``), as MCP calls and waits for reports do:
-/// busy checks never take the slots status hooks need.
+/// suite, so such a request waits up to its line's limit plus 5 s, then is answered empty, instead of the 10 s of the
+/// others, and once its head is read it moves to a pool of its own (``HookPool``), as MCP calls and waits for reports
+/// do: busy checks never take the slots status hooks need.
 ///
 /// `POST /copy` with `{"copy": "<absolute path>", "reused": false}` comes from the hook that made an agent's
 /// copy: the reply, empty, waits until this Mac's host gave the agent copy the project's synced and copied
@@ -154,6 +154,8 @@ package enum HookServerError: Error, Sendable, Hashable {
 /// the agent created: the reply, plain text, holds them once they are in, and is empty when there are none
 /// to wait for or the wait ends. It may wait for hours, so it takes a slot of a pool of its own, apart from
 /// the flow checks' and the status hooks'; a hook that goes away ends its wait.
+///
+/// What `/flow`, `/copy` and `/reports` answer, and when, ``HookWaits`` decides, as on a server; this server writes it.
 package actor LocalHookServer: HookServer {
     private static let log = DrakkarLog(.hooks)
 
@@ -169,7 +171,7 @@ package actor LocalHookServer: HookServer {
     private let mcpTools = MCPToolSource()
     private let flowChecks = FlowCheckSource()
     private let workspaceReports = WorkspaceReportSource()
-    private let agentEnvironments = AgentEnvironmentSource()
+    private let agentEnvironments: AgentEnvironmentSource
     private let timing: HookServerTiming
     private let version: String
     private let agents: AgentDefinitions
@@ -190,6 +192,8 @@ package actor LocalHookServer: HookServer {
     ///   - workspaceReports: Answers the waits for workspace reports, this Mac's host; `nil` answers each empty,
     ///     waking no agent.
     ///   - flowChecks: Runs the checks of flow lines, this Mac's host; `nil` answers each empty.
+    ///   - peers: The processes on the other ends of this Mac's connections, which prove the caller of `/env`;
+    ///     none known refuses every caller.
     package init(
         receiver: any HookReceiver,
         token: String = HookGate.makeToken(),
@@ -198,8 +202,10 @@ package actor LocalHookServer: HookServer {
         timing: HookServerTiming = HookServerTiming(),
         agents: AgentDefinitions = .known,
         workspaceReports: WorkspaceReportsProvider? = nil,
-        flowChecks: FlowCheckProvider? = nil
+        flowChecks: FlowCheckProvider? = nil,
+        peers: any LoopbackPeers = UnknownLoopbackPeers()
     ) {
+        agentEnvironments = AgentEnvironmentSource(callers: HookCallerCheck(peers: peers))
         if let workspaceReports { self.workspaceReports.set(workspaceReports) }
         if let flowChecks { self.flowChecks.set(flowChecks) }
         self.receiver = receiver
@@ -314,7 +320,7 @@ package actor LocalHookServer: HookServer {
         mcpTools.set(handler)
     }
 
-    package func provideAgentEnvironment(_ provider: @escaping AgentEnvironmentProvider) async {
+    package func provideAgentEnvironment(_ provider: AgentEnvironmentProvider) async {
         agentEnvironments.set(provider)
     }
 
@@ -441,11 +447,11 @@ struct RequestHandler: Sendable {
         case status(HookStatus)
         /// A flow line's check; the reply is its decision, given within `deadline`.
         case flow(FlowCheckRequest, deadline: Duration)
-        /// An agent's copy to give the copy list; the empty reply comes once it is copied, within `deadline`.
-        case copy(AgentCopyPost, deadline: Duration)
-        /// A wait for reports of the workspaces the agent in the pane `agentID` created; the reply holds
-        /// them, or is empty by `deadline`.
-        case reports(agentID: String, deadline: Duration)
+        /// The body of a copy into an agent's copy, answered within `deadline` (``HookWaits/copy(_:within:fill:)``).
+        case copy(Data, deadline: Duration)
+        /// A wait for reports of the workspaces the agent in the pane `agentID` created, answered within `deadline`
+        /// (``HookWaits/reports(of:within:wait:)``).
+        case reports(agentID: String?, deadline: Duration)
         /// A hook of `agent` in the pane `agentID`; the reply may carry context for a session that starts, or
         /// refuse a file edit.
         case hook(agent: AgentKind, agentID: String?, body: Data)
@@ -454,7 +460,8 @@ struct RequestHandler: Sendable {
         case mcp(HTTPRequest, agent: AgentKind, agentID: String?)
         /// The status line input `body` of `agent` in the pane `agentID`; the reply is empty.
         case statusLine(agent: AgentKind, agentID: String?, body: Data)
-        /// The plain secrets of the agent a shell's `claude` starts in the pane `agentID`.
+        /// The plain secrets of the agent a shell's `claude` starts in the pane `agentID`, for a caller that
+        /// ``HookCallerCheck`` finds in that pane.
         case env(agentID: String)
     }
 
@@ -484,11 +491,10 @@ struct RequestHandler: Sendable {
             // Not a hook event of the agent: the line's own hook, so the receiver never sees it.
             return flowCheck(request, of: kind, agentID: agent)
         case .copy:
-            guard let post = AgentCopyPost(json: request.body) else { return .status(.badRequest) }
-            return .copy(post, deadline: timing.copyDeadline)
+            return .copy(request.body, deadline: timing.copyDeadline)
         case .reports:
             // Not a hook event either: the agent's Stop came to `/hook` on its own.
-            return agent.map { .reports(agentID: $0, deadline: timing.reportWait) } ?? .status(.ok)
+            return .reports(agentID: agent, deadline: timing.reportWait)
         case .env:
             return agent.map(Reply.env(agentID:)) ?? .status(.badRequest)
         case .statusLine:
@@ -537,24 +543,34 @@ struct RequestHandler: Sendable {
 
 /// The secrets of a shell's `claude`, from the window, read by every connection.
 final class AgentEnvironmentSource: Sendable {
-    private struct Provider {
-        let call: AgentEnvironmentProvider
+    private static let log = DrakkarLog(.hooks)
+
+    private let provider = Mutex<AgentEnvironmentProvider?>(nil)
+    private let callers: HookCallerCheck
+
+    init(callers: HookCallerCheck) {
+        self.callers = callers
     }
 
-    private let provider = Mutex<Provider?>(nil)
-
-    func set(_ provider: @escaping AgentEnvironmentProvider) {
-        self.provider.withLock { $0 = Provider(call: provider) }
+    func set(_ provider: AgentEnvironmentProvider) {
+        self.provider.withLock { $0 = provider }
     }
 
     /// The variables the shim sets itself, which a secret never takes the place of.
     private static let shimsOwn: Set<String> = ["NO_PROXY", "no_proxy"]
 
     /// The secrets of the agent in the pane `agentID` as lines a shell runs: `export NAME='value'`, each value
-    /// quoted and each name an env name; empty until a provider is set.
-    func response(agentID: String) async -> Data {
-        guard let provider = provider.withLock({ $0 }) else { return HookStatus.ok.response }
-        let variables = await provider.call(agentID)
+    /// quoted and each name an env name; empty until a provider is set and for a pane without a terminal; 403 for a
+    /// caller from `peerPort` to `port` that runs outside the pane.
+    func response(agentID: String, peerPort: UInt16?, port: UInt16?) async -> Data {
+        guard let provider = provider.withLock({ $0 }), let session = await provider.paneSession(agentID) else {
+            return HookStatus.ok.response
+        }
+        guard callers.admits(paneSession: session, peerPort: peerPort, port: port) else {
+            Self.log.error("Secrets asked by a process outside the pane it named refused")
+            return HookStatus.forbidden.response
+        }
+        let variables = await provider.secrets(agentID)
         let lines = variables.keys.sorted().compactMap { name -> String? in
             guard SecretReference.isValidName(name), !name.hasPrefix("DRAKKAR_"), !Self.shimsOwn.contains(name),
                 let value = variables[name]
@@ -577,12 +593,10 @@ final class FlowCheckSource: Sendable {
         self.provider.withLock { $0 = Provider(call: provider) }
     }
 
-    /// The check's decision as the hook's JSON output; empty without a provider.
-    func response(to request: FlowCheckRequest) async -> Data {
-        guard let provider = provider.withLock({ $0 }), let output = await provider.call(request) else {
-            return HookStatus.ok.response
-        }
-        return HookStatus.ok.response(json: output)
+    /// The check's decision as the hook's JSON output; `nil` for none, and without a provider.
+    func output(of request: FlowCheckRequest) async -> Data? {
+        guard let provider = provider.withLock({ $0 }) else { return nil }
+        return await provider.call(request)
     }
 }
 
@@ -598,13 +612,10 @@ final class WorkspaceReportSource: Sendable {
         self.provider.withLock { $0 = Provider(call: provider) }
     }
 
-    /// The reports for the agent in the pane `agentID` as a plain-text reply once they are in, with what to
-    /// call once it is written or not; empty when there are none to wait for, and without a provider.
-    func response(agentID: String) async -> LongAnswer {
-        guard let provider = provider.withLock({ $0 }), let answer = await provider.call(agentID) else {
-            return LongAnswer(HookStatus.ok.response)
-        }
-        return LongAnswer(HookStatus.ok.response(text: answer.text), settle: answer.settle)
+    /// Waits for the reports of the agent in the pane `agentID`; `nil` when there are none to wait for, and without
+    /// a provider.
+    func wait(agentID: String) async -> WorkspaceReportsAnswer? {
+        await provider.withLock({ $0 })?.call(agentID)
     }
 }
 
@@ -654,6 +665,9 @@ private final class HookConnection: Sendable {
     /// own limit on a silent call bounds (`MCPConfig.toolIdleLimit`).
     private static let connectionCallTimeout = DispatchTimeInterval.seconds(1800)
     private static let readSize = 64 * 1024
+    /// How long past its own deadline a flow check, a copy or a wait for reports may take to answer before the
+    /// connection drops.
+    private static let deadlineGrace = Duration.seconds(5)
 
     private let connection: NWConnection
     private let handler: RequestHandler
@@ -714,6 +728,11 @@ private final class HookConnection: Sendable {
         if first { connection.cancel() }
     }
 
+    private static func port(of endpoint: NWEndpoint?) -> UInt16? {
+        guard case .hostPort(_, let port) = endpoint else { return nil }
+        return port.rawValue
+    }
+
     private static func dispatchInterval(_ duration: Duration) -> DispatchTimeInterval {
         let (seconds, attoseconds) = duration.components
         return .milliseconds(Int(seconds) * 1000 + Int(attoseconds / 1_000_000_000_000_000))
@@ -772,7 +791,9 @@ private final class HookConnection: Sendable {
             }
         case .env(let agentID):
             let source = handler.agentEnvironments
-            Task { self.respond(await source.response(agentID: agentID)) }
+            let peerPort = Self.port(of: connection.endpoint)
+            let port = Self.port(of: connection.currentPath?.localEndpoint)
+            Task { self.respond(await source.response(agentID: agentID, peerPort: peerPort, port: port)) }
         case .statusLine(let agent, let agentID, let body):
             let read = handler.receiver.queueStatusLine(body, of: agent, agentID: agentID)
             Task {
@@ -797,17 +818,24 @@ private final class HookConnection: Sendable {
             watchHangUp()
         case .flow(let request, let deadline):
             let source = handler.flowChecks
-            answerLong(within: deadline, on: queue) { LongAnswer(await source.response(to: request)) }
-        case .copy(let request, let deadline):
+            answerLong(within: deadline + Self.deadlineGrace, on: queue) {
+                let output = await HookWaits.flow(within: deadline) { await source.output(of: request) }
+                return LongAnswer(output.map { HookStatus.ok.response(json: $0) } ?? HookStatus.ok.response)
+            }
+        case .copy(let body, let deadline):
             let receiver = handler.receiver
-            answerLong(within: deadline, on: queue, atDeadline: HookStatus.accepted.response) {
-                let filled = await receiver.fillAgentCopy(request)
-                return LongAnswer(filled ? HookStatus.ok.response : HookStatus.notFound.response)
+            answerLong(within: deadline + Self.deadlineGrace, on: queue) {
+                let status = await HookWaits.copy(body, within: deadline) { await receiver.fillAgentCopy($0) }
+                return LongAnswer(status.response)
             }
         case .reports(let agentID, let deadline):
             let source = handler.workspaceReports
-            answerLong(within: deadline, on: queue, atDeadline: HookStatus.ok.response) {
-                await source.response(agentID: agentID)
+            answerLong(within: deadline + Self.deadlineGrace, on: queue) {
+                let answer = await HookWaits.reports(of: agentID, within: deadline) { await source.wait(agentID: $0) }
+                return LongAnswer(
+                    answer.map { HookStatus.ok.response(text: $0.text) } ?? HookStatus.ok.response,
+                    settle: answer?.settle
+                )
             }
             watchHangUp()
         }
@@ -826,14 +854,12 @@ private final class HookConnection: Sendable {
         }
     }
 
-    /// Answers with what `work` returns; past `deadline` cancels `work` and answers `atDeadline`, or drops
-    /// the connection without one.
+    /// Answers with what `work` returns; past `deadline` cancels `work` and drops the connection without an answer.
     ///
     /// The answer's `settle` learns whether it went out.
     private func answerLong(
         within deadline: Duration,
         on queue: DispatchQueue,
-        atDeadline: Data? = nil,
         _ work: @escaping @Sendable () async -> LongAnswer
     ) {
         answeringLong.withLock { $0 = true }
@@ -846,16 +872,11 @@ private final class HookConnection: Sendable {
             }
         }
         self.work.withLock { $0 = task }
-        // Past the deadline the caller is about to give up, or waits only for `atDeadline`: stop the check's
-        // command or the copy too.
+        // Past the deadline the caller is about to give up: stop the check's command or the copy too.
         queue.asyncAfter(deadline: .now() + Self.dispatchInterval(deadline)) { [weak self] in
             task.cancel()
-            guard let self else { return }
-            if let atDeadline, self.claimAnswer() {
-                self.respond(atDeadline)
-            } else {
-                self.close()
-            }
+            guard let self, self.claimAnswer() else { return }
+            self.close()
         }
     }
 

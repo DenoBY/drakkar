@@ -34,7 +34,7 @@ package struct FileEvent: Codable, Sendable, Hashable {
 }
 
 /// Watches folders without polling: FSEvents on macOS, inotify on Linux.
-package protocol FolderWatcher: Sendable {
+package protocol FolderWatcher: ProjectScoped {
     /// Streams batches of changes under `root`, coalesced over `latency`.
     ///
     /// Watching starts before the stream is returned: a change made after that comes in it. A watcher that

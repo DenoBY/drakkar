@@ -278,6 +278,7 @@ struct RemovedWorktreeIndexTests {
                 executable: "/bin/sh",
                 arguments: ["-c", "cat >/dev/null; mkdir -p \"$INDEX/saved\""],
                 directory: root(of: folder),
+                project: root(of: folder),
                 environment: ["INDEX": index(of: folder)],
                 language: "php"
             )

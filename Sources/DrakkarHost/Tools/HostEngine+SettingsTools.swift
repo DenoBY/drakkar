@@ -88,14 +88,13 @@ struct RunSetupWords: Sendable {
     let full: Bool
     /// The projects of a workspace of several repositories whose setups run; `nil` for one repository.
     let projects: [String]?
-    /// The project whose commands a full setup not allowed as they are is refused by.
+    /// The project whose commands a setup not allowed as they are is refused by.
     let project: URL
     /// The preferences the engine ran it by; `nil` when this Mac's window ran it, by those this Mac's host keeps.
     let preferences: ProjectPreferences?
     /// How long the call waited for it.
     let wait: Duration
-    /// True when it runs on the workspace's row in this Mac's window, which asks "Run this setup?" of a setup not
-    /// allowed as it is.
+    /// True when it runs on the workspace's row in this Mac's window.
     let onRow: Bool
 }
 
@@ -351,25 +350,31 @@ extension HostEngine {
             }
             return .object(json)
         }
-        // A project of a folder lists its own workspaces, as its window does.
+        // A project of a folder lists its own workspaces, then its worktrees in the folder's workspaces by their names,
+        // as its window does.
+        let isMember = target.root != project.root
         let listed =
-            target.root == project.root
-            ? project
-            : await toolProject(
+            isMember
+            ? await toolProject(
                 of: AgentWorkspace(
                     project: target.root.path(percentEncoded: false),
                     folder: target.root.path(percentEncoded: false),
                     projectName: target.name
                 )
-            )
+            ) : project
+        var shown = listed.workspaces.map { (name: $0.name, key: $0.key) }
+        if isMember {
+            shown += project.workspaces.compactMap { workspace in
+                guard let member = workspace.group?.member(of: target.root) else { return nil }
+                return (name: workspace.name, key: PathKey.normalized(member.worktree))
+            }
+        }
         let runs = await runLog.load()
         let now = await runningNow()
         var json: [String: JSONValue] = [
             "settings": .object(object),
             "workspaces": .array(
-                listed.workspaces.map { workspace in
-                    Self.lastRuns(of: workspace.name, runs.workspaces[workspace.key], now: now.at(workspace.key))
-                }
+                shown.map { Self.lastRuns(of: $0.name, runs.workspaces[$0.key], now: now.at($0.key)) }
             ),
         ]
         if let removed = runs.removed[listed.key] {
@@ -550,8 +555,9 @@ extension HostEngine {
         switch outcome {
         case .setupRan(nil):
             return AgentToolAnswer(text: WorkspaceSettingsWords.wentAway(words.name, full: words.full), isError: true)
-        case .setupRan(let run?) where run.result == .notApproved && (words.full || !words.onRow):
-            // The commands or their approval changed since they were read. On a row, Run this setup? asks of a setup.
+        case .setupRan(let run?) where run.result == .notApproved:
+            // The commands or their approval changed since they were read: refused as the check before the run would
+            // have, on this Mac's row and on a server alike.
             let kept: ProjectPreferences
             if let told = words.preferences { kept = told } else { kept = await preferences.entry(for: words.project) }
             let now = await maker.settings(of: words.project, preferences: kept)
@@ -563,7 +569,7 @@ extension HostEngine {
         case .groupRan(let runs):
             object = [
                 "workspace": .string(words.name),
-                "projects": .array(runs.map { Self.facts(of: $0.run, project: $0.project, full: words.full) }),
+                "projects": .array(runs.map { Self.facts(of: $0.run, project: $0.project) }),
             ]
         case .alreadyRunning(let full):
             return AgentToolAnswer(text: WorkspaceSettingsWords.alreadyRunning(words.name, full: full), isError: true)
@@ -575,7 +581,7 @@ extension HostEngine {
             return AgentToolAnswer(
                 text: WorkspaceSettingsWords.stillRuns(subject, seconds: seconds, onRow: words.onRow)
             )
-        case .projectAdded, .addFailed, .trialMade, .trialFailed, .children:
+        case .projectAdded, .addFailed, .trialMade, .trialFailed, .children, .childFailed:
             return AgentToolAnswer(text: WorkspaceToolAction.callForgotten, isError: true)
         }
         if words.full { object["full_setup"] = true }

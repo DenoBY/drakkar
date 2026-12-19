@@ -172,6 +172,8 @@ package struct WorkspaceToolApplied: Codable, Hashable, Sendable {
         /// How each child of ``WorkspaceToolApply/CreateChildren/children`` got on, in their order: its worktree is
         /// added, or why it was not made.
         case children([MadeChild])
+        /// The creation of a child ``children(_:)`` told as added failed after, for `reason`; its folder is `path`.
+        case childFailed(path: URL, reason: String)
     }
 
     /// One child workspace of `create_workspaces` as the window reports it.

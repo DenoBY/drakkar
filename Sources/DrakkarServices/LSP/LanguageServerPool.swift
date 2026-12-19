@@ -77,7 +77,8 @@ package actor LanguageServerPool: LanguageServerProvider {
     ///     copy.
     ///   - locator: The user's `lsp.json` and environment, `LanguageServerLocator.standard()` in the app.
     ///   - machine: The machine the repository is on, which runs its servers.
-    ///   - files: The files of that machine, where the repository's `lsp.json` is read.
+    ///   - files: The files of that machine, where the repository's `lsp.json` is read; the pool serves the
+    ///     repository with them.
     ///   - machineName: The name of a server the repository is on; `nil` for this Mac.
     ///   - agents: The agents whose copy folders servers skip.
     package init(
@@ -91,7 +92,7 @@ package actor LanguageServerPool: LanguageServerProvider {
         self.repositoryRoot = (repositoryRoot as NSString).standardizingPath
         self.locator = locator
         self.machine = machine
-        self.files = files
+        self.files = files.serving(project: URL(filePath: self.repositoryRoot, directoryHint: .isDirectory))
         self.machineName = machineName
         worktreeFolders = WorktreeExcludes.folders(agents: agents)
         (events, sink) = AsyncStream.makeStream(of: LanguageServerEvent.self)
@@ -133,7 +134,9 @@ package actor LanguageServerPool: LanguageServerProvider {
         }
         // No await from the checks above to here: a second request for the key waits for this start.
         serials += 1
-        let server = LanguageServer(spec: spec, root: key.root, serial: serials) { [sink] event in sink.yield(event) }
+        let server = LanguageServer(spec: spec, root: key.root, project: repositoryRoot, serial: serials) { [sink] in
+            sink.yield($0)
+        }
         let machine = machine
         let missing = missingMessage(spec)
         let serial = server.serial
@@ -262,7 +265,8 @@ package actor LanguageServerPool: LanguageServerProvider {
         return try await machine.projectRoot(
             of: (file as NSString).standardizingPath,
             repositoryRoot: copy,
-            markers: spec.roots
+            markers: spec.roots,
+            project: repositoryRoot
         )
     }
 
