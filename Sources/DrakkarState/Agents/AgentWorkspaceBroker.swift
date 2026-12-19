@@ -122,7 +122,7 @@ final class AgentWorkspaceBroker: MCPToolHandler {
     func call(tool: String, arguments: [String: JSONValue], agentID: String) async -> MCPToolResult {
         guard let found = info(forAgent: agentID) else { return refusal(forAgent: agentID) }
         // The agent may have just edited the files of workspace settings: the tools see them as they are now.
-        for project in [found.project] + found.project.members { await project.reloadWorkspaceSettings() }
+        for project in [found.project] + found.project.members { await project.settings.reload() }
         // Re-check after await: the pane may have closed or retired meanwhile, or moved to another workspace's tab.
         guard info(forAgent: agentID) != nil else { return refusal(forAgent: agentID) }
         return await run(tool, arguments, agentID: agentID)

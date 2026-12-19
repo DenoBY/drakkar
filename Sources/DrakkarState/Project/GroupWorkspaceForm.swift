@@ -132,7 +132,7 @@ extension ProjectStore {
                 isRoot: repository.project.isRoot,
                 branch: repository.store.main.branch ?? "HEAD",
                 uncommitted: repository.store.uncommittedCount,
-                hasSetup: repository.store.workspaceSettings().setup != nil
+                hasSetup: repository.store.settings.snapshot().setup != nil
             )
         }
         let layout = try? await services.worktrees.groupLayout(

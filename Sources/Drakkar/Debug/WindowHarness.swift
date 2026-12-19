@@ -182,7 +182,7 @@ final class WindowHarness {
         }
         prepareWorkspaceFiles()
         // The project read its settings before they were written, and the demo's folder tells it of no change.
-        await drakkar.reloadWorkspaceSettings()
+        await drakkar.settings.reload()
         store.select(drakkar)
         await fillDrakkar(drakkar)
         await settle()
@@ -1068,13 +1068,13 @@ final class WindowHarness {
                     setup: setup,
                     teardown: "./vendor/bin/sail down -v",
                     copy: AgentDefinitions.known.registry.defaultCopy + ["node_modules/"],
-                    shown: drakkar.workspaceSettings()
+                    shown: drakkar.settings.snapshot()
                 )
             }
             guard let controller = coordinator.frontController ?? anyController() else { return true }
             controller.showWorkspaceSettings(for: drakkar)
         case "runsetup", "runsetup-full", "setupskipped":
-            guard let commands = drakkar.workspaceSettings().repositoryCommands else { return true }
+            guard let commands = drakkar.settings.snapshot().repositoryCommands else { return true }
             await demo.setCreateSetup(.needsApproval(command: "uv sync\ncp .env.example .env", commands: commands))
             await drakkar.newWorkspace(agent: .claude)
             if state == "setupskipped", let approval = drakkar.setups.approval {
@@ -1119,7 +1119,7 @@ final class WindowHarness {
             teardown: "./vendor/bin/sail down -v",
             fullSetup: .set(Self.fullSetup),
             copy: AgentDefinitions.known.registry.defaultCopy + ["node_modules/"],
-            shown: drakkar.workspaceSettings()
+            shown: drakkar.settings.snapshot()
         )
         guard let controller = coordinator.frontController ?? anyController(), let window = controller.window,
             let ring = drakkar.workspaces.first(where: { $0.folderName == "ring-buffer" })
@@ -1240,7 +1240,7 @@ final class WindowHarness {
                     removedPresets: copy.removed,
                     presets: AgentDefinitions.known.registry.presets
                 ),
-                shown: drakkar.workspaceSettings()
+                shown: drakkar.settings.snapshot()
             )
         }
         guard let controller = coordinator.frontController ?? anyController() else { return true }
@@ -1336,7 +1336,7 @@ final class WindowHarness {
             setup: "cp .env.example .env\ncomposer install",
             teardown: "./vendor/bin/sail down -v",
             copy: AgentDefinitions.known.registry.defaultCopy + ["node_modules/", ".env.testing", key],
-            shown: drakkar.workspaceSettings()
+            shown: drakkar.settings.snapshot()
         )
         let machines = [
             WorkspaceSettingsMachine(name: "This Mac", isThisMac: true, store: mac),
@@ -1477,7 +1477,7 @@ final class WindowHarness {
             )
         }
         // The projects read their settings before these were written, and the demo's folder tells them of no change.
-        for member in ivroshe.members { await member.reloadWorkspaceSettings() }
+        for member in ivroshe.members { await member.settings.reload() }
         let projects = files.map { GroupProject(projectRoot: path("\(DemoMultiRepo.rootName)/\($0.project)")) }
         await ivroshe.newWorkspace(
             NewWorkspaceRequest(branchType: "feature", branchName: "auth", agent: .claude, projects: projects)
@@ -1598,7 +1598,7 @@ final class WindowHarness {
             teardown: nil,
             copy: [".idea/"],
             sync: ["notes"],
-            shown: ivroshe.workspaceSettings()
+            shown: ivroshe.settings.snapshot()
         )
         for member in ivroshe.members {
             let setup = Self.memberSetups[member.project.name]
@@ -1607,7 +1607,7 @@ final class WindowHarness {
                 teardown: nil,
                 fullSetup: setup?.fullSetup.map { .set($0) } ?? .clear,
                 copy: setup?.copy ?? [],
-                shown: member.workspaceSettings()
+                shown: member.settings.snapshot()
             )
         }
     }

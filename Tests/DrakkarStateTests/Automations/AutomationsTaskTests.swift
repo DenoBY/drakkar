@@ -305,7 +305,7 @@ struct AutomationsTaskTests {
         #expect(await eventually { fixture.inbox.items.first?.title == item.title })
         #expect(project.workspaces.isEmpty)
 
-        let commands = try #require(project.workspaceSettings().approvable)
+        let commands = try #require(project.settings.snapshot().approvable)
         var preferences = fixture.app.preferences(for: project.project.root)
         preferences.approvedCommands.append(commands)
         fixture.app.remember(preferences)
@@ -422,7 +422,7 @@ struct AutomationsTaskTests {
     func deletedWhileSetupWaitsForAllow() async throws {
         let fixture = try AutomationsFixture(root: try folderWithSetup())
         let project = await fixture.harness.open()
-        let commands = try #require(project.workspaceSettings().approvable)
+        let commands = try #require(project.settings.snapshot().approvable)
         var preferences = fixture.app.preferences(for: project.project.root)
         preferences.approvedCommands.append(commands)
         fixture.app.remember(preferences)
@@ -458,7 +458,7 @@ struct AutomationsTaskTests {
     func deletedAfterSetupFailed() async throws {
         let fixture = try AutomationsFixture(root: try folderWithSetup())
         let project = await fixture.harness.open()
-        let commands = try #require(project.workspaceSettings().approvable)
+        let commands = try #require(project.settings.snapshot().approvable)
         var preferences = fixture.app.preferences(for: project.project.root)
         preferences.approvedCommands.append(commands)
         fixture.app.remember(preferences)

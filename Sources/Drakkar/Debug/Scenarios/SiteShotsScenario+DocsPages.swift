@@ -43,7 +43,7 @@ extension SiteShotsScenario {
             try (kept + ".env\n.claude/\n.venv/\n").write(to: exclude, atomically: true, encoding: .utf8)
         }
         try await s.prepare("The user types the setup and clears the teardown in Workspace settings") {
-            let shown = project.workspaceSettings()
+            let shown = project.settings.snapshot()
             let saved = project.saveWorkspaceSettings(
                 setup: workspaceSetup,
                 teardown: nil,

@@ -131,7 +131,7 @@ struct MultiRepoRootTests {
         try disk.write("README.md", "x\n", in: root)
         let project = await disk.open(root)
         let api = try #require(project.members.first { $0.project.name == "api" })
-        api.saveWorkspaceSettings(setup: "npm ci", teardown: nil, copy: [], shown: api.workspaceSettings())
+        api.saveWorkspaceSettings(setup: "npm ci", teardown: nil, copy: [], shown: api.settings.snapshot())
         #expect(project.isPlainRoot)
         let choices = project.workspaceSettingsChoices
         #expect(choices.map(\.name) == ["ivroshe", "api", "infra", "web"])

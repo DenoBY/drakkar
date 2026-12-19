@@ -84,7 +84,7 @@ extension ProjectStore {
                 WorkspaceSettingsChoice(
                     name: repository.project.name,
                     store: repository.store,
-                    kind: .project(hasSetup: repository.store.workspaceSettings().setup != nil)
+                    kind: .project(hasSetup: repository.store.settings.snapshot().setup != nil)
                 )
             }
     }

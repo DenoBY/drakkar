@@ -51,7 +51,7 @@ extension ProjectStore {
     /// The project's full setup when it may run without asking, `nil` without one or while it waits for
     /// Allow or "Run this setup?".
     var allowedFullSetup: String? {
-        let settings = workspaceSettings()
+        let settings = settings.snapshot()
         return settings.runsWithoutAsking ? settings.fullSetup : nil
     }
 
@@ -61,11 +61,11 @@ extension ProjectStore {
     /// Nothing runs while ``WorkspaceSetups/fullSetupBlock(at:)`` gives a reason. Commands the user did not allow as
     /// they are now are asked about first ("Run this setup?"): Run runs the full setup, Skip nothing.
     package func runFullSetup(in path: URL) async {
-        await reloadWorkspaceSettings()
+        await settings.reload()
         let key = PathKey.normalized(path)
         guard workspaces.contains(where: { PathKey.normalized($0.path) == key }), setups.fullSetupBlock(at: path) == nil
         else { return }
-        let settings = workspaceSettings()
+        let settings = settings.snapshot()
         guard let command = settings.fullSetup else { return }
         if let commands = settings.approvable, !settings.runsWithoutAsking {
             let agent = workspace(at: path)?.lastAgent ?? .defaultAgent

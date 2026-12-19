@@ -136,7 +136,7 @@ extension ProjectStore {
     ///
     /// - Throws: Why git did not list them.
     package func copiedFiles(of workspace: WorkspaceModel) async throws -> [String] {
-        let patterns = workspaceSettings().copy
+        let patterns = settings.snapshot().copy
         guard !patterns.isEmpty else { return [] }
         let found = try await services.git.untrackedPaths(matching: patterns, in: workspace.path)
         guard !found.isEmpty else { return [] }
@@ -217,7 +217,7 @@ extension ProjectStore {
     /// The setup this place runs in a workspace a move brings here, as the Move sheet shows it; `nil` for none, and
     /// for one the user chose to skip here.
     package var movedSetup: String? {
-        let settings = workspaceSettings()
+        let settings = settings.snapshot()
         guard !settings.isSkipped else { return nil }
         return settings.setup.flatMap { $0.isEmpty ? nil : $0 }
     }
@@ -230,9 +230,9 @@ extension ProjectStore {
     ///
     /// - Returns: How it ended: it did not run when it waits for the question or is no longer what the sheet showed.
     package func runMovedSetup(at path: URL, shown: String, agent: AgentKind) async -> MovedSetup {
-        _ = await reloadWorkspaceSettings()
+        _ = await settings.reload()
         // Re-check after await: the settings were read again.
-        let settings = workspaceSettings()
+        let settings = settings.snapshot()
         guard settings.setup == shown, !settings.isSkipped else { return .notRun }
         if let commands = settings.approvable, !settings.isApproved, Self.showsAll(settings) {
             updatePreferences { entry in

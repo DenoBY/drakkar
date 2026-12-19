@@ -244,17 +244,17 @@ struct WorktreeEndToEndTests {
         #expect(try String(contentsOf: marker, encoding: .utf8) == "one\none\n")
 
         try disk.write(".drakkar/workspace/workspace.json", config("two"), in: repo)
-        await project.reloadWorkspaceSettings()
+        await project.settings.reload()
         _ = try await disk.newWorkspace(in: project)
         let changed = try #require(project.setups.approval)
         #expect(changed.hash != first.hash)
         project.skipSetup(hash: changed.hash)
-        #expect(project.workspaceSettings().isSkipped)
+        #expect(project.settings.snapshot().isSkipped)
 
         await disk.relaunch()
         project = await disk.open(repo)
-        #expect(project.workspaceSettings().isSkipped)
-        #expect(!project.workspaceSettings().isApproved)
+        #expect(project.settings.snapshot().isSkipped)
+        #expect(!project.settings.snapshot().isApproved)
         #expect(try String(contentsOf: marker, encoding: .utf8) == "one\none\n")
     }
 

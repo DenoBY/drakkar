@@ -7,7 +7,7 @@ import Observation
 /// In the window of a folder of several repositories the card lists the folder and its projects over the
 /// form (``ProjectStore/workspaceSettingsChoices``); each one picked keeps its form, edits and all, until Done
 /// or Cancel. While the card is open, the project shown is counted in its
-/// ``ProjectStore/workspaceSettingsOpenCount``, and only it: an agent's save to another one shows a notice.
+/// ``WorkspaceSettingsState/openCount``, and only it: an agent's save to another one shows a notice.
 @Observable
 final class WorkspaceSettingsSelection {
     /// The entries of the list; empty outside a folder of several repositories, where the card has none.
@@ -144,9 +144,9 @@ final class WorkspaceSettingsSelection {
     }
 
     private func count(_ project: ProjectStore?) {
-        counted?.workspaceSettingsOpenCount -= 1
+        counted?.settings.openCount -= 1
         counted = project
-        project?.workspaceSettingsOpenCount += 1
+        project?.settings.openCount += 1
     }
 
     /// Keeps the edits of every entry shown; one the repository's file took over from is shown instead.
@@ -229,7 +229,7 @@ final class WorkspaceSettingsSelection {
         let copy = await store.copyAwaitingAllow()
         // Re-check after await: a later read has the last word.
         guard waitReads[index] == read else { return }
-        let settings = store.workspaceSettings()
+        let settings = store.settings.snapshot()
         let changed = settings.pending == nil ? ChangedScripts(settings) : nil
         show(ProjectWaits(commands: settings.pending, changedScripts: changed, sync: sync, copy: copy), of: index)
     }

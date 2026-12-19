@@ -50,7 +50,7 @@ enum TeardownAtPurgeScenario {
         let window = try await s.openProject(repo)
         let project = try s.ui.project(at: repo)
         try await s.prepare("Set up shop with a teardown that fails; Undo lasts 3 s") {
-            let shown = project.workspaceSettings()
+            let shown = project.settings.snapshot()
             try s.check(
                 project.saveWorkspaceSettings(setup: nil, teardown: teardown, copy: shown.copy, shown: shown),
                 "the teardown saved",

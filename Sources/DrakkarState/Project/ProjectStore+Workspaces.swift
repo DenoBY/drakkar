@@ -93,7 +93,7 @@ extension ProjectStore {
     /// `BranchName.compose` with the type, or `ws-N` itself. Several creations may run at once: the
     /// branch is reserved before the first await and the folder name as soon as it is chosen, so two
     /// never take the same one. Setup, teardown and the copied files are the project's
-    /// ``workspaceSettings()``. A setup from the repository that is not approved yet waits in
+    /// ``WorkspaceSettingsState/snapshot()``. A setup from the repository that is not approved yet waits in
     /// ``WorkspaceSetups/approvals``: the agent starts once ``approveSetup(hash:)`` or ``skipSetup(hash:)`` answers. A
     /// failed setup keeps the agent from starting: a shell tab opens with the Setup failed strip
     /// (``WorkspaceSetups/status(at:)``). Nothing is shown for a failure; the caller decides.

@@ -905,7 +905,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
     /// Run full setup, disabled with the reason on the right while it cannot run; none without a full
     /// setup or while it runs.
     private func fullSetupItems(for path: URL, in project: ProjectStore) -> [MenuEntry] {
-        guard project.workspaceSettings().fullSetup != nil, !project.setups.runsFullSetup(at: path) else { return [] }
+        guard project.settings.snapshot().fullSetup != nil, !project.setups.runsFullSetup(at: path) else { return [] }
         var item = MenuItem(
             "Run full setup",
             icon: .update,

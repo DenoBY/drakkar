@@ -111,7 +111,7 @@ extension ProjectStore {
                     setup.cancel()
                 }
                 // Refused for files changed since they were read: the question shows them as they are now.
-                if run?.result == .notApproved { await target.store.reloadWorkspaceSettings() }
+                if run?.result == .notApproved { await target.store.settings.reload() }
                 runs.append(GroupSetupRun(project: target.name, run: run))
             }
             setups.groupTasks[key] = nil
@@ -145,7 +145,7 @@ extension ProjectStore {
             }
             marked.append(target)
         }
-        setups.runningFull[key] = WorkspaceSetups.firstCommand(of: projects.first?.store.workspaceSettings().fullSetup)
+        setups.runningFull[key] = WorkspaceSetups.firstCommand(of: projects.first?.store.settings.snapshot().fullSetup)
         // Unstructured: the full setups must outlive the MCP request when they take longer than the answer may wait.
         let task = Task {
             var runs: [GroupSetupRun] = []
@@ -157,7 +157,7 @@ extension ProjectStore {
                 }
                 if setups.runningFull[key] != nil {
                     setups.runningFull[key] = WorkspaceSetups.firstCommand(
-                        of: target.store.workspaceSettings().fullSetup
+                        of: target.store.settings.snapshot().fullSetup
                     )
                 }
                 let run = await target.store.setups.runFullSetup(in: target.worktree, asksApproval: false)
@@ -183,7 +183,7 @@ extension ProjectStore {
                 ? "Drakkar did not find this worktree among \(target.name)'s workspaces, so its setup did not start."
                 : "Its setup did not start: one of this workspace's projects was not ready for it in Drakkar."
             let run = WorkspaceCommandRun(
-                command: target.store.workspaceSettings().setup ?? "",
+                command: target.store.settings.snapshot().setup ?? "",
                 started: Date(),
                 duration: nil,
                 result: .couldNotStart(reason: reason + " Run again tries again."),
@@ -272,8 +272,8 @@ extension ProjectStore {
             guard let member = group.member(of: project.path), let store = projectStore(at: project.path) else {
                 continue
             }
-            await store.reloadWorkspaceSettings()
-            let settings = store.workspaceSettings()
+            await store.settings.reload()
+            let settings = store.settings.snapshot()
             // Allowed as they are now, an agent's still waiting for Allow on the sheet too once "Run this setup?"
             // ran them: the run approves exactly these, as a workspace of one runs them after its question.
             guard settings.setup != nil, settings.isApproved, !settings.isSkipped else { continue }

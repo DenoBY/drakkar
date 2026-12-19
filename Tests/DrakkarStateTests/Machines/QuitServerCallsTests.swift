@@ -25,7 +25,7 @@ struct QuitServerCallsTests {
         let place = try #require(project.placeStores.first)
         #expect(await eventually { place.isPlaceLive })
         await harness.store.readPlacePreferences(of: place)
-        let shown = place.workspaceSettings()
+        let shown = place.settings.snapshot()
         #expect(place.saveWorkspaceSettings(setup: "make server", teardown: nil, copy: shown.copy, shown: shown))
         harness.store.placePurges[UUID()] = (server.client, Task {})
         let storage = try #require(harness.store.serverPreferences.values.first?.storage)

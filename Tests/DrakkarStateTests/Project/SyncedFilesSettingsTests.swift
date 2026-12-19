@@ -25,7 +25,7 @@ struct SyncedFilesSettingsTests {
         let (project, harness) = try await project(gitignore: "CLAUDE.md\n.claude/\nCLAUDE.local.md\n")
         defer { withExtendedLifetime(harness) {} }
         project.updatePreferences { $0.copyPaths = [".env", "CLAUDE.local.md"] }
-        let shown = project.workspaceSettings()
+        let shown = project.settings.snapshot()
         #expect(shown.copy == [".env"] && shown.sync == ["CLAUDE.local.md"])
         #expect(shown.copyList.syncedRoots == ["CLAUDE.local.md", "CLAUDE.md", ".claude"])
 
@@ -44,7 +44,7 @@ struct SyncedFilesSettingsTests {
         )
         let saved = project.app?.preferences(for: project.project.root)
         #expect(saved?.copyPaths == [".env"] && saved?.syncPaths == ["CLAUDE.local.md"])
-        #expect(project.workspaceSettings().copyList.syncedRoots == ["CLAUDE.local.md", "CLAUDE.md", ".claude"])
+        #expect(project.settings.snapshot().copyList.syncedRoots == ["CLAUDE.local.md", "CLAUDE.md", ".claude"])
     }
 
     @Test("A removed preset is not synced again on its own; Add file or folder suggests it")
@@ -54,7 +54,7 @@ struct SyncedFilesSettingsTests {
         let root = project.project.root
         try write(".claude/skills/build/SKILL.md", "skill\n", in: root)
         try write("CLAUDE.md", "rules\n", in: root)
-        var draft = WorkspaceSettingsDraft(project.workspaceSettings())
+        var draft = WorkspaceSettingsDraft(project.settings.snapshot())
         let before = await project.copyListFacts(for: draft.rows.map(\.path))
         #expect(before.shownPresets(of: draft.list).map(\.path) == ["CLAUDE.md", ".claude"])
         #expect(before.suggestedPresets(for: draft.list).isEmpty)
@@ -70,7 +70,7 @@ struct SyncedFilesSettingsTests {
                 shown: draft.snapshot
             )
         )
-        let saved = project.workspaceSettings()
+        let saved = project.settings.snapshot()
         #expect(saved.removedPresets == [".claude"])
         #expect(saved.copyList.syncedRoots == ["CLAUDE.md", "CLAUDE.local.md"])
 
@@ -86,7 +86,7 @@ struct SyncedFilesSettingsTests {
                 shown: saved
             )
         )
-        #expect(project.workspaceSettings().removedPresets == [".claude"])
+        #expect(project.settings.snapshot().removedPresets == [".claude"])
         let facts = await project.copyListFacts(for: again.rows.map(\.path))
         #expect(facts.suggestedPresets(for: again.list).map(\.path) == [".claude"])
         #expect(facts.shownPresets(of: again.list).map(\.path) == ["CLAUDE.md"])
@@ -140,20 +140,20 @@ struct SyncedFilesSettingsTests {
             entry.syncPaths = [".env", "notes", "docs", "own.md"]
             entry.pendingLines = [".env", "notes", "docs", "gone"]
         }
-        let shown = project.workspaceSettings()
+        let shown = project.settings.snapshot()
         #expect(shown.pendingSync == [".env", "notes", "docs"])
         #expect(await project.syncAwaitingAllow() == [".env", "notes", "docs"])
         let facts = await project.copyListFacts(for: shown.sync)
         #expect(facts.awaitsAllow(".env") && facts.awaitsAllow("notes/") && !facts.awaitsAllow("own.md"))
         #expect(facts.isVisibleToGit("own.md"))
 
-        let revision = project.workspaceConfigRevision
+        let revision = project.settings.revision
         #expect(await project.ignoreOnThisMac(".env"))
-        #expect(project.workspaceConfigRevision == revision + 1)
+        #expect(project.settings.revision == revision + 1)
         #expect(project.app?.preferences(for: root).pendingLines == ["notes", "docs", "gone"])
         #expect(await project.syncAwaitingAllow() == ["notes", "docs"])
 
-        var draft = WorkspaceSettingsDraft(project.workspaceSettings())
+        var draft = WorkspaceSettingsDraft(project.settings.snapshot())
         draft.setMode(.copy, of: "notes")
         draft.removeRow("docs")
         #expect(
@@ -185,7 +185,7 @@ struct SyncedFilesSettingsTests {
                 waiting: [.setup]
             )
         }
-        let commands = try #require(project.workspaceSettings().pending?.commands)
+        let commands = try #require(project.settings.snapshot().pending?.commands)
         let paths = await project.syncAwaitingAllow()
         #expect(paths == [".env"])
         // The agent saves another synced path after the box showed.
@@ -197,9 +197,9 @@ struct SyncedFilesSettingsTests {
         #expect(await !project.allowWaitingSettings(commands: changed, sync: paths))
         #expect(await project.syncAwaitingAllow() == [".env", "notes"])
 
-        let revision = project.workspaceConfigRevision
+        let revision = project.settings.revision
         #expect(await project.allowWaitingSettings(commands: commands, sync: paths))
-        #expect(project.workspaceConfigRevision > revision)
+        #expect(project.settings.revision > revision)
         let saved = try #require(project.app?.preferences(for: root))
         #expect(saved.pendingCommands == nil && saved.setupCommand == "npm ci")
         #expect(saved.pendingLines == ["notes"])
@@ -220,7 +220,7 @@ struct SyncedFilesSettingsTests {
             // A mark names a copied line exactly as written: `.env.testing` is not `/.env.testing`.
             entry.pendingLines = [".env*", ".env.testing"]
         }
-        let shown = project.workspaceSettings()
+        let shown = project.settings.snapshot()
         #expect(shown.pendingCopy == [".env*"] && shown.pendingSync.isEmpty)
         let facts = await project.copyListFacts(for: shown.copy, copied: shown.copy)
         #expect(facts.copyVisibleToGit == [".env*": [".env.testing"], "/.env.testing": [".env.testing"]])
@@ -228,9 +228,9 @@ struct SyncedFilesSettingsTests {
         #expect(!facts.awaitsAllow(".env*"))
         #expect(await project.copyAwaitingAllow() == [CopyLinePaths(line: ".env*", paths: [".env.testing"])])
 
-        let revision = project.workspaceConfigRevision
+        let revision = project.settings.revision
         #expect(await project.ignoreOnThisMac(copyLine: ".env*", paths: facts.visiblePaths(copyLine: ".env*")))
-        #expect(project.workspaceConfigRevision == revision + 1)
+        #expect(project.settings.revision == revision + 1)
         #expect(try excludedEnvLines(in: root) == ["/.env.testing"])
         #expect(project.app?.preferences(for: root).pendingLines == [".env.testing"])
         #expect(await project.copyAwaitingAllow().isEmpty)
@@ -293,7 +293,7 @@ struct SyncedFilesSettingsTests {
             entry.copyPaths = [".env*", "keep.txt", "gone*"]
             entry.pendingLines = ["notes", "docs", ".env*", "keep.txt", "gone*"]
         }
-        var draft = WorkspaceSettingsDraft(project.workspaceSettings())
+        var draft = WorkspaceSettingsDraft(project.settings.snapshot())
         #expect(draft.snapshot.pendingSync == ["notes", "docs"])
         #expect(draft.snapshot.pendingCopy == [".env*", "keep.txt", "gone*"])
         // A synced line turned copied keeps its text, which a copied mark would name as written.
@@ -310,7 +310,7 @@ struct SyncedFilesSettingsTests {
             )
         )
         #expect(project.app?.preferences(for: root).pendingLines == ["docs", ".env*"])
-        let saved = project.workspaceSettings()
+        let saved = project.settings.snapshot()
         #expect(saved.pendingSync == ["docs"] && saved.pendingCopy == [".env*"])
     }
 

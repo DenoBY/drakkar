@@ -27,13 +27,13 @@ struct SharedDatabaseWarningStateTests {
     func condition() async throws {
         let harness = Harness(root: try folder())
         let project = await harness.open()
-        #expect(project.sharedDatabaseWarning)
+        #expect(project.settings.sharedDatabaseWarning)
         project.saveWorkspaceSettings(setup: "npm i", teardown: nil, copy: AgentDefinitions.known.registry.defaultCopy)
-        #expect(!project.sharedDatabaseWarning)
+        #expect(!project.settings.sharedDatabaseWarning)
         project.saveWorkspaceSettings(setup: nil, teardown: nil, copy: [".claude/settings.local.json"])
-        #expect(!project.sharedDatabaseWarning)
+        #expect(!project.settings.sharedDatabaseWarning)
         project.saveWorkspaceSettings(setup: nil, teardown: nil, copy: AgentDefinitions.known.registry.defaultCopy)
-        #expect(project.sharedDatabaseWarning)
+        #expect(project.settings.sharedDatabaseWarning)
     }
 
     @Test("Don't show again is kept for the project and survives encoding")
@@ -41,7 +41,7 @@ struct SharedDatabaseWarningStateTests {
         let harness = Harness(root: try folder())
         let project = await harness.open()
         project.dismissSharedDatabaseWarning()
-        #expect(!project.sharedDatabaseWarning)
+        #expect(!project.settings.sharedDatabaseWarning)
         let saved = harness.store.preferences(for: project.project.root)
         #expect(saved.hideSharedDatabaseWarning)
         let decoded = try JSONDecoder().decode(ProjectPreferences.self, from: try JSONEncoder().encode(saved))
@@ -87,7 +87,7 @@ struct SharedDatabaseWarningStateTests {
         #expect(project.setups.status(at: path) == .sharedDatabase)
 
         try writeConfig(#"{"setup": "make up"}"#, in: root)
-        await project.reloadWorkspaceSettings()
+        await project.settings.reload()
         project.promoteSharedDatabaseStrips()
         guard case .setupReady(let ready) = project.setups.status(at: path) else {
             Issue.record("expected Setup ready")

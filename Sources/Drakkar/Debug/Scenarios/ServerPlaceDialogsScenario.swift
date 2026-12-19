@@ -212,9 +212,9 @@ enum ServerPlaceDialogsScenario {
         }
         let place = try s.found(project.placeStores.first, "the store of the place on \(server.name)")
         try await s.prepare("Each machine sets workspaces up with a command of its own and copies \(envFile)") {
-            let there = place.workspaceSettings()
+            let there = place.settings.snapshot()
             place.saveWorkspaceSettings(setup: serverSetup, teardown: nil, copy: there.copy + [envFile], shown: there)
-            let here = project.workspaceSettings()
+            let here = project.settings.snapshot()
             project.saveWorkspaceSettings(setup: macSetup, teardown: nil, copy: here.copy + [envFile], shown: here)
         }
         return (project, window)
@@ -356,9 +356,9 @@ enum ServerPlaceDialogsScenario {
             try s.user.press(try s.ui.accessibleButton("Done", in: window))
         } expect: {
             try s.check(!s.ui.showsText("Workspace settings", in: window), "the sheet closed", got: "open")
-            try ScenarioCheckFailure.requireEqual(place.workspaceSettings().setup, setup, "the place's setup")
+            try ScenarioCheckFailure.requireEqual(place.settings.snapshot().setup, setup, "the place's setup")
             try ScenarioCheckFailure.requireEqual(
-                place.tabStore.workspaceSettings().setup,
+                place.tabStore.settings.snapshot().setup,
                 macSetup,
                 "this Mac's setup"
             )

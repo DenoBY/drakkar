@@ -105,7 +105,7 @@ extension ProjectStore {
     /// - Returns: False, with a notice, when the file exists or could not be written.
     @discardableResult
     package func saveWorkspaceFile(sharing: WorkspaceFileSharing? = nil) async -> Bool {
-        let settings = workspaceSettings()
+        let settings = settings.snapshot()
         guard settings.source == .drakkar else { return false }
         let config = WorkspaceConfig(
             setup: settings.setup,
@@ -117,7 +117,7 @@ extension ProjectStore {
             removedPresets: settings.own.removedPresets.isEmpty ? nil : settings.own.removedPresets
         )
         do {
-            try await writeWorkspaceConfig(.create(config))
+            try await self.settings.writeConfig(.create(config))
         } catch WorkspaceFilesError.configExists {
             notice = .failure(
                 title: "Not saved",
@@ -141,7 +141,7 @@ extension ProjectStore {
         updatePreferences { $0.pendingCommands = $0.pendingCommands?.holdingRemovedTexts(written) }
         guard !settings.waitsForNewText, settings.isApproved else { return true }
         // The scripts are read again after the write: allowed commands must still be what runs.
-        guard let scripts = try? await readWorkspaceSettingsFiles().scripts else { return true }
+        guard let scripts = try? await self.settings.readFiles().scripts else { return true }
         let commands = WorkspaceCommands(
             setup: config.setup,
             teardown: config.teardown,
@@ -173,7 +173,7 @@ extension ProjectStore {
         let config: WorkspaceConfig
         let files: [String: String]
         do {
-            let read = try await readWorkspaceSettingsFiles()
+            let read = try await settings.readFiles()
             guard let held = try read.configToChange() else { return false }
             bytes = held
             files = read.scripts
@@ -185,7 +185,7 @@ extension ProjectStore {
         // Kept local is remembered, so moving to the project again starts on it.
         let wasKeptLocal = await workspaceFileSharing() == .keptLocal
         let before = app?.preferences(for: project.root) ?? ProjectPreferences(root: project.root)
-        let removals = workspaceSettings().pending?.removals ?? []
+        let removals = settings.snapshot().pending?.removals ?? []
         let setup = WorkspaceConfig.normalizedCommand(config.setup)
         let teardown = WorkspaceConfig.normalizedCommand(config.teardown)
         let fullSetup = WorkspaceConfig.normalizedCommand(config.fullSetup)
@@ -251,7 +251,7 @@ extension ProjectStore {
             }
         }
         do {
-            try await writeWorkspaceConfig(.remove(expecting: bytes))
+            try await settings.writeConfig(.remove(expecting: bytes))
         } catch {
             updatePreferences { entry in
                 entry.copyPaths = before.copyPaths
@@ -270,7 +270,7 @@ extension ProjectStore {
         if wasKeptLocal { updatePreferences { $0.drakkarFolderKeptLocal = true } }
         // Scripts git does not track stay on this Mac, out of git again; tracked ones stay in git.
         await keepDrakkarFolderOutOfGit()
-        workspaceConfigRevision += 1
+        settings.revision += 1
         return true
     }
 
@@ -316,7 +316,7 @@ extension ProjectStore {
         async let presetMatches = (try? settingsFiles.copyMatches(presets, in: root)) ?? [:]
         let (ignored, visible, copyVisible, found) = await (askedIgnored, askedVisible, copiedVisible, presetMatches)
         // Read after the awaits: the marks are those of the settings now.
-        let settings = workspaceSettings()
+        let settings = settings.snapshot()
         return CopyListFacts(
             syncable: Set(lines.filter { ignored.contains(WorkspaceCopyList.normalizedPath($0)) }),
             presets: allPresets.map { preset in
@@ -338,11 +338,11 @@ extension ProjectStore {
     ///
     /// - Returns: The paths in the order of the copy list; none when git cannot tell.
     package func syncAwaitingAllow() async -> [String] {
-        let marked = workspaceSettings().pendingSync
+        let marked = settings.snapshot().pendingSync
         guard !marked.isEmpty, !isPlainRoot else { return [] }
         let visible = await services.workspaceFiles.visibleToGit(marked, in: project.root)
         // Re-read after await: the settings may have changed meanwhile.
-        return workspaceSettings().pendingSync.filter(visible.contains)
+        return settings.snapshot().pendingSync.filter(visible.contains)
     }
 
     /// Reads the copied lines an agent saved that still wait for the user's Allow, with the files of each
@@ -350,16 +350,16 @@ extension ProjectStore {
     ///
     /// - Returns: The lines in the order of the copy list; none when git cannot tell.
     package func copyAwaitingAllow() async -> [CopyLinePaths] {
-        var settings = workspaceSettings()
+        var settings = settings.snapshot()
         guard !settings.pendingCopy.isEmpty, !isPlainRoot else { return [] }
         var copied = settings.copy
         var visible = await services.workspaceFiles.visibleCopyPaths(copied, in: project.root) ?? [:]
         // Re-read after await: each line's files depend on the whole list, which may have changed meanwhile.
-        settings = workspaceSettings()
+        settings = self.settings.snapshot()
         while settings.copy != copied {
             copied = settings.copy
             visible = await services.workspaceFiles.visibleCopyPaths(copied, in: project.root) ?? [:]
-            settings = workspaceSettings()
+            settings = self.settings.snapshot()
         }
         return settings.pendingCopy.compactMap { line in visible[line].map { CopyLinePaths(line: line, paths: $0) } }
     }
@@ -397,7 +397,7 @@ extension ProjectStore {
                 if await !ignoreOnThisMac(path) { ignored = false }
             }
         }
-        for shown in copy where workspaceSettings().pendingCopy.contains(shown.line) {
+        for shown in copy where settings.snapshot().pendingCopy.contains(shown.line) {
             if await !ignoreOnThisMac(copyLine: shown.line, paths: shown.paths) { ignored = false }
         }
         return ignored
@@ -423,7 +423,7 @@ extension ProjectStore {
         if app?.preferences(for: project.root).pendingLines.contains(path) == true {
             updatePreferences { $0.pendingLines.removeAll { $0 == path } }
         }
-        workspaceConfigRevision += 1
+        settings.revision += 1
         return true
     }
 
@@ -446,14 +446,14 @@ extension ProjectStore {
                 try await services.workspaceFiles.ignoreOnThisMac(path, in: project.root)
             } catch {
                 notice = .failure(title: "Not ignored", detail: Self.fileMessage(of: error))
-                workspaceConfigRevision += 1
+                settings.revision += 1
                 return false
             }
         }
         if app?.preferences(for: project.root).pendingLines.contains(line) == true {
             updatePreferences { $0.pendingLines.removeAll { $0 == line } }
         }
-        workspaceConfigRevision += 1
+        settings.revision += 1
         return true
     }
 
@@ -472,7 +472,7 @@ extension ProjectStore {
         case .sync:
             return await ignoreOnThisMac(line)
         case .copy:
-            let copied = workspaceSettings().copy
+            let copied = settings.snapshot().copy
             guard let visible = await services.workspaceFiles.visibleCopyPaths(copied, in: project.root) else {
                 notice = .failure(title: "Not ignored", detail: "Git could not tell which files \(line) brings.")
                 return false

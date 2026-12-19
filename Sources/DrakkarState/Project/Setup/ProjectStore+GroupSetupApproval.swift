@@ -61,7 +61,7 @@ extension ProjectStore {
             // creator does not take it, without an agent yet, for one whose agent stopped.
             let key = PathKey.normalized(model.path)
             setups.running[key] = ""
-            for project in groupSetupProjects(of: group) { await project.store.reloadWorkspaceSettings() }
+            for project in groupSetupProjects(of: group) { await project.store.settings.reload() }
             if setups.running[key] == "" { setups.running[key] = nil }
             // Re-check after await: the workspace may have gone, or its record changed, meanwhile.
             guard workspaces.contains(where: { $0 === model }), let fresh = workspaceGroup(of: model) else { return }
@@ -75,7 +75,7 @@ extension ProjectStore {
             )
             setups.groups[PathKey.normalized(model.path)] = GroupSetupState(
                 phase: .waitingForApproval,
-                projects: projects.filter { $0.store.workspaceSettings().setup != nil }.map(\.project.name),
+                projects: projects.filter { $0.store.settings.snapshot().setup != nil }.map(\.project.name),
                 failures: []
             )
             return
@@ -129,7 +129,7 @@ extension ProjectStore {
         else { return }
         for project in question.projects {
             let commands = project.commands
-            guard let store = projectStore(at: project.root), store.holdsTexts(of: commands) else { continue }
+            guard let store = projectStore(at: project.root), store.settings.holdsTexts(of: commands) else { continue }
             store.updatePreferences { entry in
                 entry.skippedCommands.removeAll { $0 == commands }
                 if !entry.approvedCommands.contains(commands) { entry.approvedCommands.append(commands) }
@@ -178,7 +178,7 @@ extension ProjectStore {
             root: project.path,
             commands: commands,
             origin: origin,
-            changedFiles: projectStore(at: project.path)?.changedFiles(of: commands) ?? []
+            changedFiles: projectStore(at: project.path)?.settings.changedFiles(of: commands) ?? []
         )
         if let index = setups.groupApprovals.firstIndex(where: { PathKey.normalized($0.workspace) == key }) {
             guard !setups.groupApprovals[index].projects.contains(where: { PathKey.normalized($0.root) == rootKey })
@@ -237,14 +237,14 @@ extension ProjectStore {
     /// the user skipped its commands.
     private func question(for project: RootProject, of store: ProjectStore) -> GroupSetupQuestionProject? {
         guard store.setupNeedsApproval() else { return nil }
-        let settings = store.workspaceSettings()
+        let settings = store.settings.snapshot()
         guard let commands = settings.approvable else { return nil }
         return GroupSetupQuestionProject(
             name: project.name,
             root: project.path,
             commands: commands,
             origin: settings.origin,
-            changedFiles: store.changedFiles(of: commands)
+            changedFiles: store.settings.changedFiles(of: commands)
         )
     }
 

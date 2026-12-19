@@ -359,7 +359,7 @@ extension ProjectStore {
     /// True when a new workspace's setup is one the user did not type and neither approved as it is now
     /// nor skipped without a question about it open, so it waits for "Run this setup?".
     func setupNeedsApproval() -> Bool {
-        let settings = workspaceSettings()
+        let settings = settings.snapshot()
         return settings.setup != nil && setupGate(for: settings.approvable) == .waits
     }
 

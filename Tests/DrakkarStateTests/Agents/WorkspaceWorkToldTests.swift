@@ -37,7 +37,7 @@ struct WorkspaceWorkToldTests {
         let log = HostCallLog()
         let harness = Harness(root: try folderWithSetup(), transport: log.wrap)
         let project = await harness.open()
-        let commands = try #require(project.workspaceSettings().repositoryCommands)
+        let commands = try #require(project.settings.snapshot().repositoryCommands)
         harness.worktrees.createSetup.withLock { $0 = .needsApproval(command: "make up", commands: commands) }
         let results = await project.newChildWorkspaces(
             parent: project.main,

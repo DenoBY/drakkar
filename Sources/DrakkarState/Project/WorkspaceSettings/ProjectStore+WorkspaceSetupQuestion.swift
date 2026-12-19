@@ -4,26 +4,20 @@ import DrakkarServices
 import Foundation
 
 extension ProjectStore {
-    /// True when the project's workspaces are set up, so New workspace makes one without asking first.
-    package var isWorkspaceSetUp: Bool {
-        let preferences = app?.preferences(for: project.root) ?? ProjectPreferences(root: project.root)
-        return ProjectWorkspaceSettings.isSetUp(workspaceSettingsFiles, preferences: preferences)
-    }
-
     /// Asks "Set up workspaces for …?" in place of making the workspace `request` asks for, when the
     /// question is on and the project is not set up.
     ///
     /// - Returns: True when the request went to the question: it is asked, or another dialog came while
     ///   the files were looked at and the request is dropped.
     func asksWorkspaceSetup(before request: NewWorkspaceRequest) async -> Bool {
-        guard services.asksFirstWorkspaceSetup, !isWorkspaceSetUp else { return false }
+        guard services.asksFirstWorkspaceSetup, !settings.isSetUp else { return false }
         // Asked of the files as they are now, not as last read: a `.worktreeinclude` written a moment ago sets the
         // project up before its machine told the change.
-        await reloadWorkspaceSettings()
-        guard !isWorkspaceSetUp else { return false }
-        let notCopied = await services.workspaceFiles.notCopied(in: project.root, copy: workspaceSettings().copy)
+        await settings.reload()
+        guard !settings.isSetUp else { return false }
+        let notCopied = await services.workspaceFiles.notCopied(in: project.root, copy: settings.snapshot().copy)
         // Re-check after await: Workspace settings may have been saved meanwhile.
-        guard !isWorkspaceSetUp else { return false }
+        guard !settings.isSetUp else { return false }
         switch dialog {
         case .none, .setUpWorkspaces?:
             dialog = .setUpWorkspaces(WorkspaceSetupQuestion(request: request, notCopied: notCopied))

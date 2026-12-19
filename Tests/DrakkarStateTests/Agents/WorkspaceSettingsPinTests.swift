@@ -203,7 +203,7 @@ struct WorkspaceSettingsPinTests {
             )
             try await disk.commitAll("settings", in: disk.repo())
         }
-        let commands = try #require(fixture.project.workspaceSettings().approvable)
+        let commands = try #require(fixture.project.settings.snapshot().approvable)
         fixture.project.updatePreferences { $0.approvedCommands = [commands] }
 
         pin(

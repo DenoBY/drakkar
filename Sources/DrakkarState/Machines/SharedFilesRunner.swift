@@ -135,7 +135,7 @@ package final class SharedFilesRunner {
         for tab in tabs(holding: store) {
             // FSEvents spells `/private/var/…` where the project may say `/var/…`.
             let root = WorktreeEventFilter.spellings(of: store.project.root)
-            let lines = Self.lines(of: tab.workspaceSettings().shared)
+            let lines = Self.lines(of: tab.settings.snapshot().shared)
             let touched: Set<String>? =
                 events.isEmpty || events.contains { $0.flags.contains(.mustRescan) }
                 ? nil
@@ -275,7 +275,7 @@ package final class SharedFilesRunner {
     private func pass(_ tab: ProjectStore, lines only: Set<String>?) async {
         let key = Self.key(of: tab)
         let machines = machines(of: tab)
-        let lines = Self.lines(of: tab.workspaceSettings().shared)
+        let lines = Self.lines(of: tab.settings.snapshot().shared)
         let kept = Set(lines.map(\.key))
         forgetLines(of: tab, keeping: kept)
         guard machines.count > 1 else {
@@ -292,7 +292,7 @@ package final class SharedFilesRunner {
         let key = Self.key(of: tab)
         let current = await Self.readAll(line, on: machines)
         // Re-check after await: the line may have stopped being shared meanwhile.
-        guard Self.lines(of: tab.workspaceSettings().shared).contains(where: { $0.key == line.key }) else { return }
+        guard Self.lines(of: tab.settings.snapshot().shared).contains(where: { $0.key == line.key }) else { return }
         var baselines = baselines(of: line.key, in: tab)
         let chosenOne = chosen[key]?[line.key]
         let step = SharedFilesSync.step(

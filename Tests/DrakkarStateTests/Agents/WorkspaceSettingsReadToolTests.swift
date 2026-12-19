@@ -157,7 +157,7 @@ struct WorkspaceSettingsReadToolTests {
             let config = #"{"setup": "true", "teardown": "true --down"}"#
             try disk.write(WorkspaceConfig.relativePath, config, in: disk.repo())
         }
-        let running = try #require(fixture.project.workspaceSettings().approvable)
+        let running = try #require(fixture.project.settings.snapshot().approvable)
         fixture.project.updatePreferences { $0.approvedCommands = [running] }
 
         let saved = await fixture.call(WorkspaceSettingsMCPTools.saveWorkspaceSettings, ["teardown": ""])

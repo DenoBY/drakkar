@@ -743,7 +743,7 @@ extension InboxStoreTests {
         let fixture = try AutomationsFixture(root: try folderWithSetup())
         let id = try await report(fixture)
         let project = try #require(fixture.app.project(at: fixture.harness.root))
-        let commands = try #require(project.workspaceSettings().repositoryCommands)
+        let commands = try #require(project.settings.snapshot().repositoryCommands)
         fixture.harness.worktrees.createSetup.withLock { $0 = .needsApproval(command: "make up", commands: commands) }
         try await fixture.inbox.startAgent(id, point: 0, in: .newWorkspace)
 
@@ -767,7 +767,7 @@ extension InboxStoreTests {
         let fixture = try AutomationsFixture(root: try folderWithSetup())
         let id = try await report(fixture)
         let project = try #require(fixture.app.project(at: fixture.harness.root))
-        let commands = try #require(project.workspaceSettings().repositoryCommands)
+        let commands = try #require(project.settings.snapshot().repositoryCommands)
         fixture.harness.worktrees.createSetup.withLock { $0 = .needsApproval(command: "make up", commands: commands) }
         try await fixture.inbox.startAgent(id, point: 0, in: .newWorkspace)
         let workspace = try #require(project.workspaces.first)

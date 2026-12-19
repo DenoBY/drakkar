@@ -88,8 +88,8 @@ enum WorkspaceSettingsIgnoreMachinesScenario {
         ) {
             let mac = try s.ui.project(at: repos.mac)
             let box = try s.ui.project(at: repos.box)
-            for place in [mac, box] where !place.workspaceSettings().own.syncedRoots.contains(todo) {
-                let shown = place.workspaceSettings()
+            for place in [mac, box] where !place.settings.snapshot().own.syncedRoots.contains(todo) {
+                let shown = place.settings.snapshot()
                 let saved = place.saveWorkspaceSettings(
                     setup: shown.setup,
                     teardown: shown.teardown,

@@ -239,11 +239,11 @@ struct SharePartsTests {
         #expect(card.pendingParts == nil)
 
         #expect(card.save())
-        let settings = fixture.mac.workspaceSettings()
+        let settings = fixture.mac.settings.snapshot()
         #expect(settings.shared.sync == [".claude/skills", ".claude/commands"])
         // .claude/ stays this Mac's own, synced as before.
         #expect(settings.own.syncedRoots.contains(".claude"))
-        #expect(fixture.box.workspaceSettings().shared.sync == [".claude/skills", ".claude/commands"])
+        #expect(fixture.box.settings.snapshot().shared.sync == [".claude/skills", ".claude/commands"])
     }
 
     @Test("A folder that differs on the machines asks which version stays after Share; one the same goes at once")

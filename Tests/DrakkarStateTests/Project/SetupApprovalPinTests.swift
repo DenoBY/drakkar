@@ -52,7 +52,7 @@ struct SetupApprovalPinTests {
         try folder.write(#"{"setup": "make up"}"#, to: ".drakkar/workspace/workspace.json")
         let harness = Harness(root: folder.url)
         let project = await harness.open()
-        let commands = try #require(project.workspaceSettings().repositoryCommands)
+        let commands = try #require(project.settings.snapshot().repositoryCommands)
         harness.worktrees.createSetup.withLock { $0 = .needsApproval(command: "make up", commands: commands) }
         let pane = try #require(project.addTab(in: project.main.path, kind: .shell, start: nil).orderedPanes.first)
         return Fixture(

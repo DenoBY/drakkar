@@ -130,20 +130,20 @@ struct TrySetupToolTests {
         let fixture = try await fixture()
         let repo = fixture.disk.repo()
         try fixture.disk.write(".drakkar/workspace/setup.sh", "echo one\n", in: repo)
-        await fixture.project.reloadWorkspaceSettings()
+        await fixture.project.settings.reload()
         let saved = await fixture.tools.call(
             tool: WorkspaceSettingsMCPTools.saveWorkspaceSettings,
             arguments: ["setup": "sh .drakkar/workspace/setup.sh"],
             agentID: fixture.agent
         )
         #expect(!saved.isError, "\(saved.text)")
-        let waiting = try #require(fixture.project.workspaceSettings().pending)
+        let waiting = try #require(fixture.project.settings.snapshot().pending)
         #expect(await fixture.project.allowWorkspaceCommands(shown: waiting.commands))
-        #expect(fixture.project.workspaceSettings().runsWithoutAsking)
+        #expect(fixture.project.settings.snapshot().runsWithoutAsking)
 
         try fixture.disk.write(".drakkar/workspace/setup.sh", "echo two\n", in: repo)
-        await fixture.project.reloadWorkspaceSettings()
-        let settings = fixture.project.workspaceSettings()
+        await fixture.project.settings.reload()
+        let settings = fixture.project.settings.snapshot()
         #expect(settings.pending == nil && !settings.runsWithoutAsking)
         let trial = await fixture.trial()
         #expect(trial.isError)

@@ -39,7 +39,7 @@ extension ProjectStore {
                 name: project.name,
                 code: failure.code,
                 output: failure.output,
-                settings: workspaceSettings()
+                settings: settings.snapshot()
             )
             return SetupFix(workspace: name, folderOfSeveral: false, projects: [only])
         }
@@ -53,7 +53,7 @@ extension ProjectStore {
                 name: failed,
                 code: code,
                 output: run.map(\.failureText) ?? (alone ? failure.output : ""),
-                settings: root.flatMap { projectStore(at: $0.path) }?.workspaceSettings()
+                settings: root.flatMap { projectStore(at: $0.path) }?.settings.snapshot()
             )
         }
         return SetupFix(workspace: name, folderOfSeveral: true, projects: projects)

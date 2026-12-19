@@ -68,7 +68,7 @@ struct DrakkarFolderTests {
             entry.copyPaths = [".env*", ".drakkar/workspace/", "vendor/"]
         }
         #expect(await eventually { fixture.exclude == Self.opened + "/.drakkar/workspace/\n" }, "\(fixture.exclude)")
-        #expect(fixture.project.workspaceSettings().copy == [".env*", "vendor/"])
+        #expect(fixture.project.settings.snapshot().copy == [".env*", "vendor/"])
         let folder = await fixture.project.drakkarFolder()
         #expect(folder.scripts == ["lib.sh", "serve.sh", "setup.sh", "teardown.sh"] && folder.isUntracked)
     }
@@ -144,7 +144,7 @@ struct DrakkarFolderTests {
         #expect(await fixture.project.saveWorkspaceFile(sharing: .committed))
         #expect(fixture.exclude == Self.opened)
         #expect(await fixture.project.workspaceFileSharing() == .committed)
-        #expect(fixture.project.workspaceSettings().source == .repoFile)
+        #expect(fixture.project.settings.snapshot().source == .repoFile)
     }
 
     @Test("Move to the project, Kept local: all of .drakkar/workspace/ stays out of git; back to this Mac it stays out")
@@ -167,7 +167,7 @@ struct DrakkarFolderTests {
         #expect(untracked.exclude == Self.opened)
         #expect(await untracked.project.moveWorkspaceSettingsToThisMac())
         #expect(untracked.exclude == Self.opened + "/.drakkar/workspace/\n")
-        #expect(untracked.project.workspaceSettings().source == .drakkar)
+        #expect(untracked.project.settings.snapshot().source == .drakkar)
 
         let committed = [
             ".drakkar/workspace/setup.sh": "setup\n",

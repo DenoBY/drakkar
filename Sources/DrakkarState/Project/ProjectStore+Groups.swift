@@ -638,7 +638,7 @@ extension ProjectStore {
                 to: workspace,
                 branch: group.branch,
                 base: base,
-                setup: member?.workspaceSettings().setup
+                setup: member?.settings.snapshot().setup
             )
         }
         member?.scheduleRefresh()

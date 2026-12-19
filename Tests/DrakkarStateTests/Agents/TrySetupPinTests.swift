@@ -191,10 +191,10 @@ struct TrySetupPinTests {
             "Not tried: repo's commands are waiting for the user's Allow in Workspace settings: they do not run until "
                 + "then. Tell the user; Drakkar tries only commands the user allowed."
         )
-        let shown = try #require(project.workspaceSettings().pending)
+        let shown = try #require(project.settings.snapshot().pending)
         #expect(await project.allowWorkspaceCommands(shown: shown.commands))
         try disk.write(".drakkar/workspace/s.sh", "echo two\n", in: disk.repo())
-        await project.reloadWorkspaceSettings()
+        await project.settings.reload()
         refusal(
             await fixture.trial(),
             "Not tried: repo's commands are not allowed as they are: .drakkar/workspace/s.sh changed since the user "

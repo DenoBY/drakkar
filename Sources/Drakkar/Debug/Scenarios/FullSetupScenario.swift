@@ -47,7 +47,7 @@ enum FullSetupScenario {
         let window = try await s.openProject(repo)
         let project = try s.ui.project(at: repo)
         try await s.prepare("Set up shop with a light setup of the user's own") {
-            let shown = project.workspaceSettings()
+            let shown = project.settings.snapshot()
             try s.check(
                 project.saveWorkspaceSettings(setup: setup, teardown: nil, copy: shown.copy, shown: shown),
                 "the setup saved",
@@ -96,7 +96,7 @@ enum FullSetupScenario {
         try await s.step("claude saves the full setup with save_workspace_settings", within: .seconds(30)) {
             s.user.type("mcp \(tool) {\"full_setup\":\"\(fullSetup)\"}\n", in: window)
         } expect: {
-            let pending = try s.found(project.workspaceSettings().pending, "commands waiting for Allow")
+            let pending = try s.found(project.settings.snapshot().pending, "commands waiting for Allow")
             try ScenarioCheckFailure.requireEqual(pending.commands.fullSetup, fullSetup, "the waiting full setup")
         }
         try await s.step("claude runs it with run_workspace_setup full: true before Allow", within: .seconds(30)) {
@@ -127,7 +127,7 @@ enum FullSetupScenario {
         try await s.step("Click Allow") {
             try s.user.press(try s.ui.accessibleButton("Allow", in: window))
         } expect: {
-            let settings = project.workspaceSettings()
+            let settings = project.settings.snapshot()
             try s.check(settings.pending == nil, "nothing waiting", got: "still waiting")
             try ScenarioCheckFailure.requireEqual(settings.fullSetup, fullSetup, "the full setup")
         }

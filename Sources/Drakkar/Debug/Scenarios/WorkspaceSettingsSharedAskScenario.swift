@@ -103,7 +103,7 @@ enum WorkspaceSettingsSharedAskScenario {
                 "the refusal naming it each machine's own",
                 got: s.tail(screen)
             )
-            try s.check(project.workspaceSettings().pendingShared.isEmpty, "nothing waiting", got: "a line waits")
+            try s.check(project.settings.snapshot().pendingShared.isEmpty, "nothing waiting", got: "a line waits")
         }
         try await s.step("claude asks \(tool) to share .claude/skills/", within: .seconds(30)) {
             s.user.type(#"mcp \#(tool) {"shared":[{"path":".claude/skills/","mode":"sync"}]}"# + "\n", in: window)
@@ -114,7 +114,7 @@ enum WorkspaceSettingsSharedAskScenario {
                 "“\(WorkspaceSettingsWords.sharedSavedNote)” in the pane",
                 got: s.tail(screen)
             )
-            let settings = project.workspaceSettings()
+            let settings = project.settings.snapshot()
             try s.check(
                 settings.pendingShared.sync == [".claude/skills"] && !settings.shared.contains(".claude/skills"),
                 ".claude/skills waiting, not shared",
@@ -160,7 +160,7 @@ enum WorkspaceSettingsSharedAskScenario {
             try s.user.press(try s.ui.accessibleButton("Allow .claude/skills/", in: window))
         } expect: {
             try s.check(!s.ui.showsText(waits, in: window), "the warning gone", got: "still there")
-            let settings = project.workspaceSettings()
+            let settings = project.settings.snapshot()
             try s.check(
                 settings.shared.sync == [".claude/skills"] && settings.pendingShared.isEmpty,
                 ".claude/skills shared, nothing waiting",
@@ -179,9 +179,9 @@ enum WorkspaceSettingsSharedAskScenario {
         } expect: {
             try s.check(!s.ui.showsText("Workspace settings", in: window), "the card closed", got: "open")
             try s.check(
-                project.workspaceSettings().shared.sync == [".claude/skills"],
+                project.settings.snapshot().shared.sync == [".claude/skills"],
                 ".claude/skills still shared",
-                got: "\(project.workspaceSettings().shared.rows)"
+                got: "\(project.settings.snapshot().shared.rows)"
             )
         }
     }

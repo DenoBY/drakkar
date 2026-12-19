@@ -288,7 +288,7 @@ extension ProjectStore: WorkspaceSetupsDelegate {
             setups.running[key] = nil
             return nil
         }
-        let setup = workspaceSettings().setup
+        let setup = settings.snapshot().setup
         setups.running[key] = WorkspaceSetups.firstCommand(of: setup)
         let started = Date()
         let clock = ContinuousClock()
@@ -358,7 +358,7 @@ extension ProjectStore: WorkspaceSetupsDelegate {
     /// agent, asking "Run this setup?" again first.
     package func runSkippedSetup(in path: URL) async {
         // Whether the commands may run is told by the files as they are now.
-        await reloadWorkspaceSettings()
+        await settings.reload()
         var skipped: SkippedSetup
         let isReady: Bool
         switch setups.status(at: path) {
@@ -369,7 +369,7 @@ extension ProjectStore: WorkspaceSetupsDelegate {
         guard !setups.runsCommand(at: path) else { return }
         // A skip happens only when the agent starts, and it starts only the default agent.
         let agent = AgentKind.defaultAgent
-        let settings = workspaceSettings()
+        let settings = settings.snapshot()
         // Run setup now is not "Run this setup?": commands the user did not type are asked about again.
         if let commands = settings.approvable, !settings.isApproved {
             setups.askApproval(
@@ -393,7 +393,7 @@ extension ProjectStore: WorkspaceSetupsDelegate {
     /// names, through ``runGroupSetup(at:projects:waiter:)``; when the commands of one of them wait for the user's
     /// approval, the folder's "Run this setup?" asks first and its answer runs them.
     package func runFailedSetupAgain(in path: URL) async {
-        await reloadWorkspaceSettings()
+        await settings.reload()
         switch setups.status(at: path) {
         case .fullSetupFailed, .fullSetupStopped:
             await runFullSetup(in: path)

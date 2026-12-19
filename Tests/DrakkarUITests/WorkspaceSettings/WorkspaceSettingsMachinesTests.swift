@@ -87,7 +87,7 @@ struct WorkspaceSettingsMachinesTests {
         for store in [fixture.mac, fixture.dev, fixture.home] {
             store.saveSharedCopyList(SharedCopyList(sync: ["notes.md"]))
         }
-        let shown = fixture.mac.workspaceSettings()
+        let shown = fixture.mac.settings.snapshot()
         fixture.mac.saveWorkspaceSettings(setup: nil, teardown: nil, copy: shown.copy + [".env.local"], shown: shown)
         let card = fixture.card(showing: fixture.mac)
         await card.firstRead()
@@ -118,13 +118,13 @@ struct WorkspaceSettingsMachinesTests {
         defer { fixture.remove() }
         let card = fixture.card(showing: fixture.mac)
         card.startCounting()
-        #expect(fixture.mac.workspaceSettingsOpenCount == 1)
+        #expect(fixture.mac.settings.openCount == 1)
         card.form.setup = "make mac"
         let mac = card.form
         card.select(1)
         #expect(card.form.project === fixture.dev)
         #expect(card.form.setup.isEmpty)
-        #expect(fixture.mac.workspaceSettingsOpenCount == 0 && fixture.dev.workspaceSettingsOpenCount == 1)
+        #expect(fixture.mac.settings.openCount == 0 && fixture.dev.settings.openCount == 1)
         card.form.setup = "make dev"
         card.select(2)
         #expect(card.selected == 1)
@@ -137,7 +137,7 @@ struct WorkspaceSettingsMachinesTests {
         #expect(fixture.app.preferences(for: fixture.dev.project.root).setupCommand == "make dev")
         #expect(fixture.app.preferences(for: fixture.home.project.root).setupCommand == nil)
         card.stopCounting()
-        #expect([fixture.mac, fixture.dev, fixture.home].allSatisfy { $0.workspaceSettingsOpenCount == 0 })
+        #expect([fixture.mac, fixture.dev, fixture.home].allSatisfy { $0.settings.openCount == 0 })
     }
 
     @Test("Picking another machine saves nothing: only Done does")
@@ -440,7 +440,7 @@ struct WorkspaceSettingsMachinesTests {
         for bench in fixture.benches { try await bench.run(["init", "-q", "-b", "main"]) }
         for store in [fixture.mac, fixture.dev] {
             try Data("todo\n".utf8).write(to: store.project.root.appending(path: "todo.txt"))
-            let shown = store.workspaceSettings()
+            let shown = store.settings.snapshot()
             store.saveWorkspaceSettings(setup: nil, teardown: nil, copy: shown.copy + ["todo.txt"], shown: shown)
         }
         let card = fixture.card(showing: fixture.dev)

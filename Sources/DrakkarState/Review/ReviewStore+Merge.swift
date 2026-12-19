@@ -98,7 +98,7 @@ extension ReviewStore {
         guard let project = store ?? project else { throw CancellationError() }
         let git = project.services.git
         var roots = project.services.agents.presets.map(\.path)
-        roots += project.workspaceSettings().sync.filter { !roots.contains($0) }
+        roots += project.settings.snapshot().sync.filter { !roots.contains($0) }
         let added = try await git.symbolicLinks(roots, at: revision, in: folder)
         guard !added.isEmpty else { return nil }
         let kept = try await git.symbolicLinks(roots, at: target, in: folder)

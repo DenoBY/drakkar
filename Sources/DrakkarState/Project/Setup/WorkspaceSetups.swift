@@ -15,8 +15,8 @@ protocol WorkspaceSetupsDelegate: AnyObject {
     func isBeingCreated(_ workspace: WorkspaceModel) -> Bool
     /// True while a removal plan takes down the worktree at the normalized path `key`.
     func isRemovingWorktree(_ key: String) -> Bool
-    func workspaceSettings() -> WorkspaceSettingsSnapshot
-    func changedFiles(of commands: WorkspaceCommands) -> [String]
+    /// The project's workspace settings, which the setups run.
+    var settings: WorkspaceSettingsState { get }
     func groupProjectNames(at path: URL) -> [String]?
 }
 
@@ -148,7 +148,7 @@ package final class WorkspaceSetups {
                     runs: waiter.runs,
                     startsOnHost: waiter.startsOnHost,
                     origin: origin,
-                    changedFiles: delegate?.changedFiles(of: commands) ?? []
+                    changedFiles: delegate?.settings.changedFiles(of: commands) ?? []
                 )
             )
             return
@@ -245,7 +245,7 @@ package final class WorkspaceSetups {
             !delegate.isBeingCreated(workspace), !delegate.isRemovingWorktree(key),
             running[key] == nil, runningFull[key] == nil
         else { return false }
-        running[key] = Self.firstCommand(of: delegate.workspaceSettings().setup)
+        running[key] = Self.firstCommand(of: delegate.settings.snapshot().setup)
         return true
     }
 
@@ -275,7 +275,7 @@ package final class WorkspaceSetups {
         let key = PathKey.normalized(worktree)
         running[key] = nil
         let run = WorkspaceCommandRun(
-            command: delegate?.workspaceSettings().setup ?? "",
+            command: delegate?.settings.snapshot().setup ?? "",
             started: Date(),
             duration: nil,
             result: .cancelled,
@@ -367,7 +367,7 @@ package final class WorkspaceSetups {
     private func performFullSetup(in path: URL, asksApproval: Bool) async -> WorkspaceCommandRun? {
         let key = PathKey.normalized(path)
         guard let delegate, let workspace = delegate.workspaces.first(where: { PathKey.normalized($0.path) == key }),
-            let command = delegate.workspaceSettings().fullSetup
+            let command = delegate.settings.snapshot().fullSetup
         else {
             // Nothing runs, so nothing may show as running there.
             stopShowingFullSetupRunning(at: path)
@@ -455,7 +455,7 @@ package final class WorkspaceSetups {
         let key = PathKey.normalized(path)
         guard delegate.workspaces.contains(where: { PathKey.normalized($0.path) == key }),
             fullSetupBlock(at: path) == nil,
-            let command = delegate.workspaceSettings().fullSetup
+            let command = delegate.settings.snapshot().fullSetup
         else { return false }
         runningFull[key] = Self.firstCommand(of: command)
         switch status(at: path) {
@@ -494,7 +494,7 @@ package final class WorkspaceSetups {
     func stopBeforeFullSetup(at worktree: URL) -> WorkspaceCommandRun {
         stopShowingFullSetupRunning(at: worktree)
         let run = WorkspaceCommandRun(
-            command: delegate?.workspaceSettings().fullSetup ?? "",
+            command: delegate?.settings.snapshot().fullSetup ?? "",
             started: Date(),
             duration: nil,
             result: .cancelled,

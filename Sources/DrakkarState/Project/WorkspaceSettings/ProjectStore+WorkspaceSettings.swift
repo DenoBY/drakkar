@@ -84,106 +84,6 @@ package struct WorkspaceSettingsSnapshot: Sendable, Hashable {
 }
 
 extension ProjectStore {
-    /// Reads the files of the project's workspace settings again from its machine; open Workspace settings reload
-    /// when they changed.
-    ///
-    /// - Returns: False when the machine could not be asked: what was read before stays.
-    @discardableResult
-    package func reloadWorkspaceSettings() async -> Bool {
-        do {
-            _ = try await readWorkspaceSettingsFiles()
-            return true
-        } catch {
-            Self.log.error("Reading the workspace settings failed", error: error)
-            return false
-        }
-    }
-
-    /// Reads the files of the project's workspace settings from its machine as they are now, and keeps them as
-    /// ``workspaceSettingsFiles``.
-    ///
-    /// - Returns: The files read.
-    /// - Throws: When the machine cannot be asked.
-    func readWorkspaceSettingsFiles() async throws -> WorkspaceSettingsFiles {
-        workspaceSettingsReads.began += 1
-        let read = workspaceSettingsReads.began
-        let files = try await services.workspaceSettings.files(
-            of: project.root,
-            copyListFiles: services.agents.copyListFiles
-        )
-        // Re-check after await: a read that began later may have ended first.
-        guard read > workspaceSettingsReads.taken else { return files }
-        workspaceSettingsReads.taken = read
-        if files != workspaceSettingsFiles {
-            workspaceSettingsFiles = files
-            workspaceConfigRevision += 1
-        }
-        return files
-    }
-
-    /// Writes the project's `.drakkar/workspace/workspace.json` on its machine, then reads its settings files again.
-    ///
-    /// - Returns: The bytes written, `nil` when the file was deleted.
-    /// - Throws: `WorkspaceFilesError`, or the machine's error.
-    @discardableResult
-    func writeWorkspaceConfig(_ write: WorkspaceConfigWrite) async throws -> Data? {
-        let written = try await services.workspaceSettings.write(write, in: project.root)
-        await reloadWorkspaceSettings()
-        return written
-    }
-
-    /// The project's settings as its files, last read, and its preferences make them.
-    func projectWorkspaceSettings(preferences: ProjectPreferences) -> ProjectWorkspaceSettings {
-        ProjectWorkspaceSettings.read(workspaceSettingsFiles, preferences: preferences, agents: services.agents)
-    }
-
-    /// Reads the project's setup, full setup, teardown and copy list from the repository's file, else from Drakkar,
-    /// as the files were last read (``reloadWorkspaceSettings()``).
-    package func workspaceSettings() -> WorkspaceSettingsSnapshot {
-        let preferences = app?.preferences(for: project.root) ?? ProjectPreferences(root: project.root)
-        let settings = projectWorkspaceSettings(preferences: preferences)
-        let approvable = settings.commandSource.approvable
-        var snapshot = WorkspaceSettingsSnapshot(
-            source: .drakkar,
-            setup: settings.setup,
-            teardown: settings.teardown,
-            fullSetup: settings.fullSetup,
-            copy: settings.copy,
-            sync: settings.sync,
-            removedPresets: settings.removedPresets,
-            copyFromRepository: settings.copyFromRepository,
-            repositoryCommands: nil,
-            isApproved: approvable.map(preferences.approvedCommands.contains) ?? true,
-            isSkipped: approvable.map(preferences.skippedCommands.contains) ?? false,
-            approvable: approvable,
-            origin: settings.commandSource.origin
-        )
-        snapshot.presets = settings.presets
-        snapshot.shared = settings.shared
-        snapshot.pendingShared = settings.pendingShared
-        snapshot.ownList = settings.own
-        snapshot.copyListFile = settings.copyListFile
-        snapshot.copyListFiles = services.agents.copyListFiles
-        let marked = snapshot.copyList.rows(marked: preferences.pendingLines)
-        snapshot.pendingSync = marked.filter { $0.mode == .sync }.map(\.path)
-        snapshot.pendingCopy = marked.filter { $0.mode == .copy }.map(\.path)
-        snapshot.pending = settings.awaiting
-        if case .repository(let commands) = settings.commandSource {
-            snapshot.source = .repoFile
-            snapshot.repositoryCommands = commands
-        }
-        if let approvable, !snapshot.waitsForNewText, !snapshot.isApproved, !snapshot.isSkipped {
-            snapshot.changedScripts = approvable.changedFiles(since: preferences.approvedCommands)
-        }
-        return snapshot
-    }
-
-    /// The files of `.drakkar/workspace/` that changed since the user last approved commands of this project.
-    func changedFiles(of commands: WorkspaceCommands) -> [String] {
-        let approved = app?.preferences(for: project.root).approvedCommands ?? []
-        return commands.changedFiles(since: approved)
-    }
-
     /// Done in Workspace settings: keeps the commands and the copy list in Drakkar.
     ///
     /// Each command on its own: a setup, full setup or teardown that differs from what the card showed
@@ -266,13 +166,13 @@ extension ProjectStore {
     ///
     /// - Parameter shared: The shared lines as edited.
     package func saveSharedCopyList(_ shared: SharedCopyList) {
-        let current = workspaceSettings()
+        let current = settings.snapshot()
         guard shared != current.shared else { return }
         updatePreferences { entry in
             entry.sharedCopyList = shared.isEmpty ? nil : shared
             Self.dropShared(shared, fromOwnOf: &entry, defaultCopy: services.agents.defaultCopy)
         }
-        workspaceConfigRevision += 1
+        settings.revision += 1
         app?.sharedFiles.settingsChanged(of: self)
     }
 
@@ -283,7 +183,7 @@ extension ProjectStore {
     @discardableResult
     package func allowSharedLine(_ row: CopyRow) -> Bool {
         guard let entry = app?.preferences(for: project.root),
-            workspaceSettings().pendingShared.rows.contains(row)
+            settings.snapshot().pendingShared.rows.contains(row)
         else { return false }
         let kept = entry.sharedCopyList ?? SharedCopyList()
         let shared = SharedCopyList(
@@ -297,7 +197,7 @@ extension ProjectStore {
             entry.pendingSharedList = Self.proposals(entry.pendingSharedList, without: row)
             Self.dropShared(shared, fromOwnOf: &entry, defaultCopy: services.agents.defaultCopy)
         }
-        workspaceConfigRevision += 1
+        settings.revision += 1
         app?.sharedFiles.settingsChanged(of: self)
         return true
     }
@@ -306,7 +206,7 @@ extension ProjectStore {
     package func dismissSharedLine(_ row: CopyRow) {
         guard app?.preferences(for: project.root).pendingSharedList?.rows.contains(row) == true else { return }
         updatePreferences { $0.pendingSharedList = Self.proposals($0.pendingSharedList, without: row) }
-        workspaceConfigRevision += 1
+        settings.revision += 1
     }
 
     /// The lines an agent asked to share, `proposals`, without `row`; `nil` when none is left.
@@ -356,7 +256,7 @@ extension ProjectStore {
         shared: SharedCopyList? = nil,
         shown: WorkspaceSettingsSnapshot
     ) -> Bool {
-        let current = workspaceSettings()
+        let current = settings.snapshot()
         guard current.source == .drakkar else { return false }
         let setup = WorkspaceConfig.normalizedCommand(setup)
         let teardown = WorkspaceConfig.normalizedCommand(teardown)
@@ -405,7 +305,7 @@ extension ProjectStore {
             let lists = CopyListsEdit(copy: copy, sync: sync, removedPresets: removedPresets, shared: shared)
             Self.keep(lists, in: &entry, current: current, agents: services.agents)
         }
-        workspaceConfigRevision += 1
+        settings.revision += 1
         if (shared ?? current.shared) != current.shared { app?.sharedFiles.settingsChanged(of: self) }
         // A setup typed here is the project's setup as much as one from the file: strips offer it.
         promoteSharedDatabaseStrips()
@@ -458,8 +358,8 @@ extension ProjectStore {
     @discardableResult
     package func allowWorkspaceCommands(shown: WorkspaceCommands) async -> Bool {
         // What is allowed is compared with the files as they are now, not as last read.
-        guard await reloadWorkspaceSettings() else { return false }
-        let settings = workspaceSettings()
+        guard await settings.reload() else { return false }
+        let settings = settings.snapshot()
         guard let pending = settings.pending, Self.normalized(pending.commands) == Self.normalized(shown) else {
             return false
         }
@@ -467,7 +367,7 @@ extension ProjectStore {
         let keptInDrakkar = settings.source == .drakkar
         let approvesNewText =
             pending.hasNewText && (keptInDrakkar || !hasCommandUnseen(by: pending))
-            && changedFiles(of: pending.commands).isEmpty
+            && self.settings.changedFiles(of: pending.commands).isEmpty
         if !keptInDrakkar, !pending.removals.isEmpty {
             guard let running else { return false }
             return await allowRemovalsInFile(
@@ -493,7 +393,7 @@ extension ProjectStore {
             entry.skippedCommands.removeAll { $0 == commands }
             if !entry.approvedCommands.contains(commands) { entry.approvedCommands.append(commands) }
         }
-        workspaceConfigRevision += 1
+        self.settings.revision += 1
         await settleSetupQuestions()
         return true
     }
@@ -528,8 +428,8 @@ extension ProjectStore {
             pending.removals.contains(command) ? .clear : .unchanged
         }
         do {
-            guard let bytes = try await readWorkspaceSettingsFiles().configToChange() else {
-                workspaceConfigRevision += 1
+            guard let bytes = try await settings.readFiles().configToChange() else {
+                settings.revision += 1
                 return false
             }
             let config = try WorkspaceConfig.decode(bytes)
@@ -537,10 +437,10 @@ extension ProjectStore {
                 config.fullSetup == running.fullSetup
             else {
                 // The card shows what the refused Allow did not apply.
-                workspaceConfigRevision += 1
+                settings.revision += 1
                 return false
             }
-            try await writeWorkspaceConfig(
+            try await settings.writeConfig(
                 .replace(
                     WorkspaceConfigEdit(
                         setup: change(.setup),
@@ -552,7 +452,7 @@ extension ProjectStore {
             )
         } catch {
             notice = .failure(title: "Not allowed", detail: Self.fileMessage(of: error))
-            workspaceConfigRevision += 1
+            settings.revision += 1
             return false
         }
         let approves = approvesNewText || isApproved
@@ -564,7 +464,7 @@ extension ProjectStore {
             entry.skippedCommands.removeAll { $0 == commands }
             if !entry.approvedCommands.contains(commands) { entry.approvedCommands.append(commands) }
         }
-        workspaceConfigRevision += 1
+        settings.revision += 1
         await settleSetupQuestions()
         return true
     }
@@ -582,7 +482,7 @@ extension ProjectStore {
     ///
     /// - Returns: The workspaces that waited on the questions taken.
     private func takeSettledSetupQuestions() -> [SetupWaiter] {
-        let settings = workspaceSettings()
+        let settings = settings.snapshot()
         let settled = setups.approvals.filter { settings.runsWithoutAsking || $0.commands != settings.approvable }
         setups.approvals.removeAll(where: settled.contains)
         return settled.flatMap(\.waiting)
@@ -597,15 +497,15 @@ extension ProjectStore {
     /// - Returns: False, nothing allowed, when the commands or the scripts changed since they were shown.
     @discardableResult
     package func allowChangedScripts(shown: WorkspaceCommands) async -> Bool {
-        guard await reloadWorkspaceSettings() else { return false }
-        let settings = workspaceSettings()
+        guard await settings.reload() else { return false }
+        let settings = settings.snapshot()
         guard !settings.changedScripts.isEmpty, settings.approvable == shown else {
             // The card shows what the refused Allow did not approve.
-            workspaceConfigRevision += 1
+            self.settings.revision += 1
             return false
         }
         updatePreferences { $0.approvedCommands.append(shown) }
-        workspaceConfigRevision += 1
+        self.settings.revision += 1
         if let question = setups.approvals.first(where: { $0.commands == shown }) {
             await approveSetup(hash: question.hash)
         }
@@ -635,14 +535,14 @@ extension ProjectStore {
         edited: [PendingWorkspaceCommands.Command: String]
     ) async -> Bool {
         // What is allowed is compared with the files as they are now, not as last read.
-        guard await reloadWorkspaceSettings() else { return false }
+        guard await settings.reload() else { return false }
         return await allowEdited(shown: shown, edited: edited)
     }
 
     /// ``allowWorkspaceCommands(shown:edited:)`` once the files were read again.
     private func allowEdited(shown: WorkspaceCommands, edited: [PendingWorkspaceCommands.Command: String]) async -> Bool
     {
-        let settings = workspaceSettings()
+        let settings = settings.snapshot()
         guard let pending = settings.pending, Self.normalized(pending.commands) == Self.normalized(shown) else {
             return false
         }
@@ -662,7 +562,7 @@ extension ProjectStore {
             files: pending.commands.files
         )
         let keepsNewText = !pending.waiting.subtracting(typed.keys).subtracting(pending.removals).isEmpty
-        let approves = keepsNewText && changedFiles(of: commands).isEmpty
+        let approves = keepsNewText && self.settings.changedFiles(of: commands).isEmpty
         // As in Done: with no new text waiting, an approval carries over to the new set.
         let carries = !pending.hasNewText && settings.approvable != nil && settings.isApproved
         updatePreferences { entry in
@@ -685,7 +585,7 @@ extension ProjectStore {
             entry.skippedCommands.removeAll { $0 == commands }
             if !entry.approvedCommands.contains(commands) { entry.approvedCommands.append(commands) }
         }
-        workspaceConfigRevision += 1
+        self.settings.revision += 1
         if typed[.setup] != nil { promoteSharedDatabaseStrips() }
         await settleSetupQuestions()
         return true
@@ -723,32 +623,22 @@ extension ProjectStore {
     /// removal began or whose setup started another way while the question waited runs nothing
     /// (``WorkspaceSetups/markRunning(at:)``). The teardown of the same file may run from now on. An answer to a
     /// question no longer pending approves nothing, nor does one about a text replaced since it was asked
-    /// (``holdsTexts(of:)``).
+    /// (``WorkspaceSettingsState/holdsTexts(of:)``).
     ///
     /// - Parameter hash: ``SetupApproval/hash`` of the question answered.
     package func approveSetup(hash: String) async {
         // Whether the question still holds is told by the files as they are now.
-        await reloadWorkspaceSettings()
+        await settings.reload()
         guard let index = setups.approvals.firstIndex(where: { $0.hash == hash }) else { return }
         let pending = setups.approvals.remove(at: index)
         let commands = pending.commands
-        if holdsTexts(of: commands) {
+        if settings.holdsTexts(of: commands) {
             updatePreferences { entry in
                 entry.skippedCommands.removeAll { $0 == commands }
                 if !entry.approvedCommands.contains(commands) { entry.approvedCommands.append(commands) }
             }
         }
         await startWaiters(pending.waiting)
-    }
-
-    /// True when `commands`, as a question showed them, are the texts that need approval now, whatever the scripts.
-    ///
-    /// Run on a replaced text must not approve it: an agent saving that text again would then pass without Allow.
-    /// One about scripts that changed since does approve what it showed: the next question names what changed.
-    func holdsTexts(of commands: WorkspaceCommands) -> Bool {
-        guard let current = workspaceSettings().approvable else { return false }
-        return current.setup == commands.setup && current.teardown == commands.teardown
-            && current.fullSetup == commands.fullSetup
     }
 
     /// Starts what each workspace that waited on a "Run this setup?" asked for, side by side.
@@ -824,3 +714,5 @@ extension ProjectStore {
         return taken
     }
 }
+
+extension ProjectStore: WorkspaceSettingsStateDelegate {}

@@ -112,7 +112,7 @@ final class WorkspaceSettingsToolBroker {
             return await askHost(tool, arguments, agentID: agentID, place: found.project, app: app)
         }
         // The agent may have just edited the files: what the tools read and compare is how they are now.
-        for project in [found.project] + found.project.members { await project.reloadWorkspaceSettings() }
+        for project in [found.project] + found.project.members { await project.settings.reload() }
         // Re-check after await: the pane may have closed meanwhile, or moved to another workspace's tab.
         guard let place = app.place(ofAgent: agentID) else {
             return AgentWorkspaceBroker.noPane(agentID)
@@ -201,7 +201,7 @@ final class WorkspaceSettingsToolBroker {
             let copied = patterns.filter { !WorkspaceConfig.namesDrakkarFolder($0) }
             arguments.copy = .set(copied)
             arguments.synced = synced.saved
-            let shown = await Self.visibleFiles(of: caller.project.workspaceSettings().copy, app: app, for: caller)
+            let shown = await Self.visibleFiles(of: caller.project.settings.snapshot().copy, app: app, for: caller)
             waiting.files = await Self.visibleFiles(of: copied, app: app, for: caller)
             waiting.widened = Set(
                 copied.filter { line in
@@ -216,7 +216,7 @@ final class WorkspaceSettingsToolBroker {
         let folderNote: String?
         do {
             // As `ProjectWorkspaceSettings.read`: a file that is a JSON object holds the settings.
-            let bytes = try await caller.project.readWorkspaceSettingsFiles().configToChange()
+            let bytes = try await caller.project.settings.readFiles().configToChange()
             if let bytes, let config = try? WorkspaceConfig.decode(bytes) {
                 saved = try await saveToFile(
                     arguments,
@@ -236,7 +236,7 @@ final class WorkspaceSettingsToolBroker {
             return .error(Self.text(of: error))
         }
         if let undo = saved.undo {
-            caller.project.workspaceConfigRevision += 1
+            caller.project.settings.revision += 1
             let change = app.rememberWorkspaceSettings(undo, in: caller.root)
             notify(change, app: app, for: caller)
         }
@@ -324,7 +324,7 @@ final class WorkspaceSettingsToolBroker {
         }
         // Without the project file a repository's copy list is an agent's copy-list file's: `copyPaths` waits
         // behind it.
-        let listFile = caller.project.workspaceSettings().copyListFile
+        let listFile = caller.project.settings.snapshot().copyListFile
         let waiting = listFile == nil ? waiting.rows : waiting.rows.filter { $0.mode == .sync }
         if case .set(let copied) = arguments.copy {
             let agents = caller.project.services.agents
@@ -444,7 +444,7 @@ final class WorkspaceSettingsToolBroker {
         // Rewriting would change the file's format even with nothing to change in it.
         let writtenBytes =
             rewritesFile
-            ? try await caller.project.writeWorkspaceConfig(
+            ? try await caller.project.settings.writeConfig(
                 .replace(
                     WorkspaceConfigEdit(
                         setup: setup,
@@ -528,7 +528,7 @@ final class WorkspaceSettingsToolBroker {
                 return .failure(Refusal(message: WorkspaceSettingsWords.sharedMachineOwn(row.path, own)))
             }
         }
-        let shared = caller.project.workspaceSettings().shared
+        let shared = caller.project.settings.snapshot().shared
         ask.already = rows.filter { shared.contains($0.path) }.map(\.path)
         ask.asked = rows.filter { !shared.contains($0.path) }
         return .success(ask)
@@ -563,9 +563,9 @@ final class WorkspaceSettingsToolBroker {
         }
         guard case .set(let copied) = arguments.copy else { return nil }
         var settings = ProjectWorkspaceSettings(
-            copy: folder.workspaceSettings().copy,
-            sync: folder.workspaceSettings().sync,
-            removedPresets: folder.workspaceSettings().removedPresets,
+            copy: folder.settings.snapshot().copy,
+            sync: folder.settings.snapshot().sync,
+            removedPresets: folder.settings.snapshot().removedPresets,
             agents: folder.services.agents
         )
         let list = settings.copyList.replacingLines(copied: copied, synced: arguments.synced)
@@ -583,7 +583,7 @@ final class WorkspaceSettingsToolBroker {
 
     /// Shows the save in the window of the caller's pane, unless its Workspace settings show the project.
     private func notify(_ change: UUID, app: AppStore, for caller: Caller) {
-        guard caller.project.workspaceSettingsOpenCount == 0,
+        guard caller.project.settings.openCount == 0,
             case .project(let window)? = app.noticeWindow(for: caller.place)
         else { return }
         // The workspace (its branch's name), not the tab: a tab may be titled "workspace setup".

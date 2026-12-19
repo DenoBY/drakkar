@@ -48,7 +48,7 @@ struct WorkspaceSettingsMoveTests {
         #expect(await eventually { form.isOverridden || form.isFromRepository })
         #expect(form.isOverridden)
         #expect(form.setup == "npm ci")
-        #expect(fixture.project.workspaceSettings().source == .repoFile)
+        #expect(fixture.project.settings.snapshot().source == .repoFile)
     }
 
     @Test("A shared line added while Project → This Mac moves the file back stays in the card")

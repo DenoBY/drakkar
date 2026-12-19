@@ -110,7 +110,7 @@ enum WorkspaceMoveScenario {
         let kept = try await fill(workspace, in: project, version: version, s: s)
         try await s.prepare("Both machines copy .env into a workspace") {
             for place in project.placeGroup {
-                let shown = place.workspaceSettings()
+                let shown = place.settings.snapshot()
                 place.saveWorkspaceSettings(setup: shown.setup, teardown: nil, copy: [".env"], shown: shown)
             }
         }

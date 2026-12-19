@@ -130,7 +130,7 @@ final class WorkspaceSettingsForm {
         self.project = project
         self.place = place
         agents = project.agents
-        draft = WorkspaceSettingsDraft(project.workspaceSettings())
+        draft = WorkspaceSettingsDraft(project.settings.snapshot())
         disk = CopyListDisk(
             presets: project.agents.presets,
             defaultCopy: project.agents.defaultCopy,
@@ -560,7 +560,7 @@ final class WorkspaceSettingsForm {
     /// Shows the settings again after the repository's file changed on disk; edits the file takes
     /// over from stay in view until Reload (``WorkspaceSettingsDraft/diskChanged(to:)``).
     func diskChanged() {
-        guard let project, draft.diskChanged(to: project.workspaceSettings()) else { return }
+        guard let project, draft.diskChanged(to: project.settings.snapshot()) else { return }
         Task { await load() }
     }
 
@@ -584,7 +584,7 @@ final class WorkspaceSettingsForm {
             // The shared lines live in Drakkar whatever keeps the machine's own settings.
             if draft.isSharedListEdited {
                 project.saveSharedCopyList(draft.sharedList)
-                draft = WorkspaceSettingsDraft(project.workspaceSettings())
+                draft = WorkspaceSettingsDraft(project.settings.snapshot())
             }
             return true
         }
@@ -600,10 +600,10 @@ final class WorkspaceSettingsForm {
             )
         else {
             // The file appeared before its change on disk reached the card.
-            draft.diskChanged(to: project.workspaceSettings())
+            draft.diskChanged(to: project.settings.snapshot())
             return false
         }
-        draft = WorkspaceSettingsDraft(project.workspaceSettings())
+        draft = WorkspaceSettingsDraft(project.settings.snapshot())
         if staysOnThisMac { Task { await project.keepDrakkarFolderOutOfGit() } }
         return true
     }
@@ -617,7 +617,7 @@ final class WorkspaceSettingsForm {
         Task {
             guard let project, await project.saveWorkspaceFile(sharing: sharing) else { return }
             // Edits made meanwhile stay in view (``WorkspaceSettingsDraft/diskChanged(to:)``).
-            draft.diskChanged(to: project.workspaceSettings())
+            draft.diskChanged(to: project.settings.snapshot())
             self.sharing = await project.workspaceFileSharing()
             drakkarFolder = await project.drakkarFolder()
         }
@@ -628,7 +628,7 @@ final class WorkspaceSettingsForm {
     func moveToThisMac() {
         Task {
             guard let project, await project.moveWorkspaceSettingsToThisMac() else { return }
-            draft.diskChanged(to: project.workspaceSettings())
+            draft.diskChanged(to: project.settings.snapshot())
             drakkarFolder = await project.drakkarFolder()
         }
     }
@@ -951,7 +951,7 @@ final class WorkspaceSettingsForm {
         let edited = commands == nil ? [:] : editedWaitingCommands
         let allowed = await project.allowWaitingSettings(commands: commands, edited: edited, sync: sync, copy: copy)
         // Re-read after await: only an edit still as it was sent and now saved stops being one.
-        if !edited.isEmpty { draft.allowSaved(edited, fresh: project.workspaceSettings()) }
+        if !edited.isEmpty { draft.allowSaved(edited, fresh: project.settings.snapshot()) }
         return allowed
     }
 }

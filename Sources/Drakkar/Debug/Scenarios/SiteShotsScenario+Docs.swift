@@ -256,7 +256,7 @@ extension SiteShotsScenario {
         let project = site.project
         let workspace = try s.found(handedOutWorkspace(deletedWorkspace, site), "the workspace \(deletedWorkspace)")
         try await s.prepare("Workspace settings of bookmarks: a teardown that stops the dev server; Undo lasts 5 s") {
-            let shown = project.workspaceSettings()
+            let shown = project.settings.snapshot()
             try s.check(
                 project.saveWorkspaceSettings(setup: nil, teardown: teardown, copy: shown.copy, shown: shown),
                 "the teardown saved",

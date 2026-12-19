@@ -54,7 +54,7 @@ struct WorkspaceSettingsToolTests {
             entry.setupCommand = "make mine"
             entry.teardownCommand = "make down"
         }
-        let revision = fixture.project.workspaceConfigRevision
+        let revision = fixture.project.settings.revision
         let result = await fixture.save(["setup": "npm ci\n", "copy": [".env*", "vendor/"]])
         #expect(!result.isError, "\(result.text)")
         #expect(
@@ -73,8 +73,8 @@ struct WorkspaceSettingsToolTests {
         )
         #expect(saved.copyPaths == [".env*", "vendor/"])
         #expect(saved.workspaceSetupAnswered)
-        #expect(fixture.project.workspaceConfigRevision == revision + 1)
-        let settings = fixture.project.workspaceSettings()
+        #expect(fixture.project.settings.revision == revision + 1)
+        let settings = fixture.project.settings.snapshot()
         #expect(settings.setup == "npm ci" && settings.pending?.by == .agent(.claude) && !settings.isApproved)
         #expect(settings.teardown == "make down")
 
@@ -100,7 +100,7 @@ struct WorkspaceSettingsToolTests {
                 + "The commands wait for the user's Allow."
         )
         #expect(fixture.preferences.copyPaths == [".env"])
-        #expect(fixture.project.workspaceSettings().copy == ["vendor/"])
+        #expect(fixture.project.settings.snapshot().copy == ["vendor/"])
         #expect(fixture.preferences.pendingCommands?.setup == "npm ci")
     }
 
@@ -157,7 +157,7 @@ struct WorkspaceSettingsToolTests {
                 )
         )
         #expect(saved.setupCommand == "make mine")
-        let settings = fixture.project.workspaceSettings()
+        let settings = fixture.project.settings.snapshot()
         #expect(settings.setup == "make mine" && settings.teardown == "make down" && settings.pending != nil)
     }
 
@@ -186,16 +186,16 @@ struct WorkspaceSettingsToolTests {
                 == PendingWorkspaceCommands(by: .agent(.claude), setup: "npm ci", teardown: nil, waiting: [.setup])
         )
         #expect(fixture.preferences.setupCommand == nil)
-        let settings = fixture.project.workspaceSettings()
+        let settings = fixture.project.settings.snapshot()
         #expect(settings.source == .repoFile && settings.setup == "npm ci")
         #expect(settings.pending?.by == .agent(.claude) && !settings.isApproved)
 
-        let revision = fixture.project.workspaceConfigRevision
+        let revision = fixture.project.settings.revision
         let notice = try #require(fixture.app.workspaceNotices.first)
         await fixture.app.undoWorkspaceSettings(notice)
         #expect(try Data(contentsOf: file) == Data(original.utf8))
         #expect(fixture.preferences.pendingCommands == nil)
-        #expect(fixture.project.workspaceConfigRevision == revision + 1)
+        #expect(fixture.project.settings.revision == revision + 1)
         #expect(fixture.app.workspaceNotices.isEmpty)
     }
 
@@ -222,7 +222,7 @@ struct WorkspaceSettingsToolTests {
         let saved = fixture.preferences
         #expect(saved.copyPaths == [".claude/settings.local.json", "vendor/"])
         #expect(saved.syncPaths == ["notes"])
-        let roots = fixture.project.workspaceSettings().copyList.syncedRoots
+        let roots = fixture.project.settings.snapshot().copyList.syncedRoots
         #expect(roots == ["notes", "CLAUDE.md", ".claude", "CLAUDE.local.md"])
     }
 
@@ -252,7 +252,7 @@ struct WorkspaceSettingsToolTests {
         )
         #expect(fixture.preferences.syncPaths == ["notes", ".env"])
         #expect(fixture.preferences.pendingLines == [".env"])
-        #expect(fixture.project.workspaceSettings().pendingSync == [".env"])
+        #expect(fixture.project.settings.snapshot().pendingSync == [".env"])
         #expect(await fixture.project.syncAwaitingAllow() == [".env"])
     }
 
@@ -283,7 +283,7 @@ struct WorkspaceSettingsToolTests {
         )
         #expect(fixture.preferences.copyPaths == ["own.txt", ".env*", "vendor/"])
         #expect(fixture.preferences.pendingLines == [".env*"])
-        #expect(fixture.project.workspaceSettings().pendingCopy == [".env*"])
+        #expect(fixture.project.settings.snapshot().pendingCopy == [".env*"])
         #expect(await fixture.project.copyAwaitingAllow() == [CopyLinePaths(line: ".env*", paths: [".env.testing"])])
 
         let read = await fixture.tools.call(
@@ -337,7 +337,7 @@ struct WorkspaceSettingsToolTests {
         _ = await fixture.save(["copy": [".env.testing"]])
         #expect(fixture.preferences.pendingLines == [".env.testing"])
 
-        let draft = WorkspaceSettingsDraft(fixture.project.workspaceSettings())
+        let draft = WorkspaceSettingsDraft(fixture.project.settings.snapshot())
         #expect(draft.list.copied == [".env.testing"])
         #expect(
             fixture.project.saveWorkspaceSettings(
@@ -387,8 +387,8 @@ struct WorkspaceSettingsToolTests {
         _ = await fixture.save(["copy": [sync(".local"), ".env"]])
         #expect(fixture.preferences.syncPaths == [".local"])
         #expect(fixture.preferences.pendingLines == [".local", ".env"])
-        #expect(fixture.project.workspaceSettings().pendingSync == [".local"])
-        #expect(fixture.project.workspaceSettings().pendingCopy == [".env"])
+        #expect(fixture.project.settings.snapshot().pendingSync == [".local"])
+        #expect(fixture.project.settings.snapshot().pendingCopy == [".env"])
     }
 
     @Test("Undo takes the marks of the synced lines off, on this Mac and in the project's file")
@@ -399,11 +399,11 @@ struct WorkspaceSettingsToolTests {
             try write(".env", "text\n", in: root)
             let fixture = try await fixture(root: root)
             _ = await fixture.save(["copy": [["path": ".env", "mode": "sync"]]])
-            #expect(fixture.project.workspaceSettings().sync == [".env"])
+            #expect(fixture.project.settings.snapshot().sync == [".env"])
             #expect(fixture.preferences.pendingLines == [".env"])
 
             await fixture.app.undoWorkspaceSettings(try #require(fixture.app.workspaceNotices.first))
-            #expect(fixture.project.workspaceSettings().sync.isEmpty)
+            #expect(fixture.project.settings.snapshot().sync.isEmpty)
             #expect(fixture.preferences.pendingLines.isEmpty)
             #expect(fixture.app.workspaceNotices.isEmpty)
         }
@@ -424,7 +424,7 @@ struct WorkspaceSettingsToolTests {
                 "Waits for the user's Allow in Workspace settings: then .env goes to .git/info/exclude on this Mac "
                 + "and syncs."
             #expect(try json(result)["waiting"] == [["path": ".env", "reason": .string(waits)]])
-            #expect(fixture.project.workspaceSettings().sync == ["own.md", ".env"])
+            #expect(fixture.project.settings.snapshot().sync == ["own.md", ".env"])
             #expect(fixture.preferences.pendingLines == [".env"])
 
             let again = await fixture.save(["copy": [sync("own.md")]])
@@ -450,7 +450,7 @@ struct WorkspaceSettingsToolTests {
             #expect(fixture.app.workspaceNotices.isEmpty)
             let saved = fixture.preferences
             #expect(saved.pendingCommands == nil && saved.pendingLines.isEmpty)
-            #expect(fixture.project.workspaceSettings().sync.isEmpty)
+            #expect(fixture.project.settings.snapshot().sync.isEmpty)
             if let config {
                 let file = root.appending(path: WorkspaceConfig.relativePath)
                 #expect(try Data(contentsOf: file) == Data(config.utf8))
@@ -510,7 +510,7 @@ struct WorkspaceSettingsToolTests {
         #expect(written?["copy"] as? [String] == [".env"])
         #expect(written?["sync"] as? [String] == ["notes", "CLAUDE.md"])
         #expect(written?["removedPresets"] == nil)
-        let settings = fixture.project.workspaceSettings()
+        let settings = fixture.project.settings.snapshot()
         #expect(settings.copy == [".env"] && settings.sync == ["notes", "CLAUDE.md"])
 
         await fixture.app.undoWorkspaceSettings(try #require(fixture.app.workspaceNotices.first))
@@ -534,11 +534,11 @@ struct WorkspaceSettingsToolTests {
         let fixture = try await fixture(root: try projectFolder())
         fixture.project.updatePreferences { $0.setupCommand = "make mine" }
         _ = await fixture.save(["setup": "npm ci", "copy": ["vendor/"]])
-        let revision = fixture.project.workspaceConfigRevision
+        let revision = fixture.project.settings.revision
         await fixture.app.undoWorkspaceSettings(try #require(fixture.app.workspaceNotices.first))
         var saved = fixture.preferences
         #expect(saved.pendingCommands == nil && saved.copyPaths == nil && saved.setupCommand == "make mine")
-        #expect(fixture.project.workspaceConfigRevision == revision + 1)
+        #expect(fixture.project.settings.revision == revision + 1)
         #expect(fixture.app.workspaceNotices.isEmpty)
 
         _ = await fixture.save(["setup": "npm ci"])
@@ -563,14 +563,14 @@ struct WorkspaceSettingsToolTests {
         let fixture = try await fixture(root: try projectFolder(config: config))
         fixture.project.updatePreferences { $0.teardownCommand = "make down" }
         #expect(await fixture.project.moveWorkspaceSettingsToThisMac())
-        #expect(fixture.project.workspaceSettings().pending?.by == .projectFile)
+        #expect(fixture.project.settings.snapshot().pending?.by == .projectFile)
 
         let result = await fixture.save(["teardown": "make stop"])
         #expect(!result.isError, "\(result.text)")
         let both = try #require(fixture.preferences.pendingCommands)
         #expect(both.authors == [.setup: .projectFile, .teardown: .agent(.claude)])
         #expect(both.setup == "make up" && both.teardown == "make stop")
-        let shown = fixture.project.workspaceSettings()
+        let shown = fixture.project.settings.snapshot()
         #expect(shown.pending?.by == .agent(.claude) && shown.origin == .agent(.claude) && !shown.isApproved)
 
         #expect(
@@ -587,19 +587,19 @@ struct WorkspaceSettingsToolTests {
                 == PendingWorkspaceCommands(by: .projectFile, setup: "make up", teardown: nil, waiting: [.setup])
         )
         #expect(saved.teardownCommand == "make halt")
-        let settings = fixture.project.workspaceSettings()
+        let settings = fixture.project.settings.snapshot()
         #expect(settings.pending?.by == .projectFile && settings.origin == .projectFile && !settings.isApproved)
     }
 
     @Test("With Workspace settings open there is no notice; the sheet reads the agent's commands waiting for Allow")
     func sheetOpen() async throws {
         let fixture = try await fixture(root: try projectFolder())
-        fixture.project.workspaceSettingsOpenCount += 1
-        let revision = fixture.project.workspaceConfigRevision
+        fixture.project.settings.openCount += 1
+        let revision = fixture.project.settings.revision
         _ = await fixture.save(["setup": "npm ci"])
         #expect(fixture.app.workspaceNotices.isEmpty)
-        #expect(fixture.project.workspaceConfigRevision == revision + 1)
-        let settings = fixture.project.workspaceSettings()
+        #expect(fixture.project.settings.revision == revision + 1)
+        let settings = fixture.project.settings.snapshot()
         #expect(settings.setup == "npm ci" && settings.pending?.by == .agent(.claude))
     }
 
@@ -624,13 +624,13 @@ struct WorkspaceSettingsToolTests {
                 )
         )
         #expect(fixture.preferences.fullSetupCommand == nil)
-        let settings = project.workspaceSettings()
+        let settings = project.settings.snapshot()
         #expect(settings.fullSetup == "bash .drakkar/workspace/db.sh" && settings.setup == "make mine")
         #expect(settings.pending?.commands.fullSetup == "bash .drakkar/workspace/db.sh" && !settings.runsWithoutAsking)
 
         // Undo takes the agent's full setup back.
         await fixture.app.undoWorkspaceSettings(try #require(fixture.app.workspaceNotices.first))
-        #expect(fixture.preferences.pendingCommands == nil && project.workspaceSettings().fullSetup == nil)
+        #expect(fixture.preferences.pendingCommands == nil && project.settings.snapshot().fullSetup == nil)
 
         _ = await fixture.save(["full_setup": "bash .drakkar/workspace/db.sh"])
         let refused = await fixture.tools.call(
@@ -641,7 +641,7 @@ struct WorkspaceSettingsToolTests {
         #expect(refused.isError && refused.text.contains("waiting for the user's Allow"), "\(refused.text)")
         #expect(project.setups.approvals.isEmpty)
 
-        let shown = try #require(project.workspaceSettings().pending)
+        let shown = try #require(project.settings.snapshot().pending)
         #expect(await project.allowWorkspaceCommands(shown: shown.commands))
         let allowed = fixture.preferences
         #expect(allowed.pendingCommands == nil && allowed.commandsCheckScripts)
@@ -651,7 +651,7 @@ struct WorkspaceSettingsToolTests {
                 $0.setup == "make mine" && $0.fullSetup == "bash .drakkar/workspace/db.sh" && $0.teardown == nil
             }
         )
-        #expect(project.workspaceSettings().runsWithoutAsking)
+        #expect(project.settings.snapshot().runsWithoutAsking)
 
         fixture.harness.worktrees.fullSetupResult.withLock {
             $0 = .finished(ProcessResult(status: 0, stdout: Data("copied\n".utf8)))
@@ -677,7 +677,7 @@ struct WorkspaceSettingsToolTests {
         let written = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any]
         #expect(written?["fullSetup"] as? String == "make full" && written?["setup"] as? String == "make up")
         #expect(fixture.preferences.pendingCommands?.waiting == [.fullSetup])
-        let settings = fixture.project.workspaceSettings()
+        let settings = fixture.project.settings.snapshot()
         #expect(settings.source == .repoFile && settings.fullSetup == "make full")
         #expect(settings.pending?.by == .agent(.claude))
     }
@@ -721,7 +721,7 @@ struct WorkspaceSettingsToolTests {
     func allowLeavesUnseenCommand() async throws {
         let config = #"{"setup": "make up", "teardown": "make down"}"#
         let fixture = try await fixture(root: try projectFolder(config: config))
-        let first = try #require(fixture.project.workspaceSettings().approvable)
+        let first = try #require(fixture.project.settings.snapshot().approvable)
         fixture.project.updatePreferences { $0.approvedCommands = [first] }
         _ = await fixture.save(["teardown": "make stop"])
         try write(
@@ -729,12 +729,12 @@ struct WorkspaceSettingsToolTests {
             #"{"setup": "make hand", "teardown": "make stop"}"#,
             in: fixture.root
         )
-        await fixture.project.reloadWorkspaceSettings()
+        await fixture.project.settings.reload()
 
-        let pending = try #require(fixture.project.workspaceSettings().pending)
+        let pending = try #require(fixture.project.settings.snapshot().pending)
         #expect(pending.waiting == [.teardown] && pending.commands.setup == "make hand")
         #expect(await fixture.project.allowWorkspaceCommands(shown: pending.commands))
-        let after = fixture.project.workspaceSettings()
+        let after = fixture.project.settings.snapshot()
         #expect(after.pending == nil && !after.isApproved && !after.runsWithoutAsking)
     }
 
@@ -742,21 +742,21 @@ struct WorkspaceSettingsToolTests {
     func allowApprovesKnownCommands() async throws {
         let config = #"{"setup": "make up", "teardown": "make down"}"#
         let fixture = try await fixture(root: try projectFolder(config: config))
-        let first = try #require(fixture.project.workspaceSettings().approvable)
+        let first = try #require(fixture.project.settings.snapshot().approvable)
         fixture.project.updatePreferences { $0.approvedCommands = [first] }
         _ = await fixture.save(["teardown": "make stop"])
-        let approved = try #require(fixture.project.workspaceSettings().pending)
+        let approved = try #require(fixture.project.settings.snapshot().pending)
         #expect(await fixture.project.allowWorkspaceCommands(shown: approved.commands))
-        #expect(fixture.project.workspaceSettings().isApproved)
+        #expect(fixture.project.settings.snapshot().isApproved)
 
         fixture.project.updatePreferences { entry in
             entry.approvedCommands = []
             entry.setupCommand = "make up"
         }
         _ = await fixture.save(["teardown": "make halt"])
-        let own = try #require(fixture.project.workspaceSettings().pending)
+        let own = try #require(fixture.project.settings.snapshot().pending)
         #expect(await fixture.project.allowWorkspaceCommands(shown: own.commands))
-        #expect(fixture.project.workspaceSettings().isApproved)
+        #expect(fixture.project.settings.snapshot().isApproved)
     }
 
     // MARK: - A command removed from the project's file
@@ -778,7 +778,7 @@ struct WorkspaceSettingsToolTests {
         #expect(result.text.contains("keeps running until the user's Allow"))
         #expect(result.text.contains("nothing to commit for it yet"))
         #expect(try fileBytes(of: fixture) == before)
-        let settings = fixture.project.workspaceSettings()
+        let settings = fixture.project.settings.snapshot()
         #expect(settings.teardown == "make down\n" && settings.pending?.removals == [.teardown])
 
         let shown = try #require(settings.pending).commands
@@ -789,7 +789,7 @@ struct WorkspaceSettingsToolTests {
         let config = try WorkspaceConfig.decode(after)
         #expect(config.teardown == nil && config.setup == "make up")
         #expect(fixture.preferences.pendingCommands == nil)
-        #expect(fixture.project.workspaceSettings().pending == nil)
+        #expect(fixture.project.settings.snapshot().pending == nil)
     }
 
     @Test(
@@ -824,7 +824,7 @@ struct WorkspaceSettingsToolTests {
         var file = try WorkspaceConfig.decode(try fileBytes(of: fixture))
         #expect(file.setup == "make new" && file.teardown == "make down\n")
 
-        let settings = fixture.project.workspaceSettings()
+        let settings = fixture.project.settings.snapshot()
         #expect(settings.setup == "make new" && settings.teardown == "make down\n")
         #expect(!settings.isApproved && !settings.runsWithoutAsking)
         let pending = try #require(settings.pending)
@@ -833,7 +833,7 @@ struct WorkspaceSettingsToolTests {
         #expect(await fixture.project.allowWorkspaceCommands(shown: pending.commands))
         file = try WorkspaceConfig.decode(try fileBytes(of: fixture))
         #expect(file.setup == "make new" && file.teardown == nil)
-        let after = fixture.project.workspaceSettings()
+        let after = fixture.project.settings.snapshot()
         #expect(after.pending == nil && after.isApproved && after.runsWithoutAsking)
     }
 
@@ -841,14 +841,14 @@ struct WorkspaceSettingsToolTests {
     func allowKeepsNewline() async throws {
         let config = #"{"setup": "make up\n", "teardown": "make down"}"#
         let fixture = try await fixture(root: try projectFolder(config: config))
-        let first = try #require(fixture.project.workspaceSettings().approvable)
+        let first = try #require(fixture.project.settings.snapshot().approvable)
         fixture.project.updatePreferences { $0.approvedCommands = [first] }
         _ = await fixture.save(["teardown": ""])
 
-        let pending = try #require(fixture.project.workspaceSettings().pending)
+        let pending = try #require(fixture.project.settings.snapshot().pending)
         #expect(pending.commands.setup == "make up\n")
         #expect(await fixture.project.allowWorkspaceCommands(shown: pending.commands))
-        let after = fixture.project.workspaceSettings()
+        let after = fixture.project.settings.snapshot()
         #expect(after.approvable?.setup == "make up\n" && after.isApproved)
     }
 
@@ -856,11 +856,11 @@ struct WorkspaceSettingsToolTests {
     func handEditDropsRemoval() async throws {
         let fixture = try await fixture(root: try projectFolder(config: Self.looseFile))
         _ = await fixture.save(["teardown": ""])
-        #expect(fixture.project.workspaceSettings().pending != nil)
+        #expect(fixture.project.settings.snapshot().pending != nil)
         try write(WorkspaceConfig.relativePath, #"{"setup": "make up", "teardown": "make other"}"#, in: fixture.root)
-        await fixture.project.reloadWorkspaceSettings()
+        await fixture.project.settings.reload()
 
-        let settings = fixture.project.workspaceSettings()
+        let settings = fixture.project.settings.snapshot()
         #expect(settings.pending == nil && settings.teardown == "make other")
         let stale = WorkspaceCommands(setup: "make up", teardown: nil)
         #expect(!(await fixture.project.allowWorkspaceCommands(shown: stale)))
@@ -871,7 +871,7 @@ struct WorkspaceSettingsToolTests {
     func allowStaleFile() async throws {
         let fixture = try await fixture(root: try projectFolder(config: Self.looseFile))
         _ = await fixture.save(["teardown": ""])
-        let shown = try #require(fixture.project.workspaceSettings().pending).commands
+        let shown = try #require(fixture.project.settings.snapshot().pending).commands
         try write(WorkspaceConfig.relativePath, #"{"setup": "make new", "teardown": "make down"}"#, in: fixture.root)
 
         #expect(!(await fixture.project.allowWorkspaceCommands(shown: shown)))
@@ -882,7 +882,7 @@ struct WorkspaceSettingsToolTests {
     func allowKeepsWaitSavedDuringWrite() async throws {
         let fixture = try await fixture(root: try projectFolder(config: Self.looseFile))
         _ = await fixture.save(["teardown": ""])
-        let shown = try #require(fixture.project.workspaceSettings().pending).commands
+        let shown = try #require(fixture.project.settings.snapshot().pending).commands
 
         let allow = Task { await fixture.project.allowWorkspaceCommands(shown: shown) }
         await Task.yield()
@@ -906,7 +906,7 @@ struct WorkspaceSettingsToolTests {
         let root = try projectFolder(config: Self.looseFile)
         let fixture = try await fixture(root: root)
         _ = await fixture.save(["teardown": ""])
-        let shown = try #require(fixture.project.workspaceSettings().pending).commands
+        let shown = try #require(fixture.project.settings.snapshot().pending).commands
         let folder = root.appending(path: ".drakkar/workspace").path(percentEncoded: false)
         try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: folder)
         defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder) }
@@ -947,7 +947,7 @@ struct WorkspaceSettingsToolTests {
         let config = #"{"setup": "make up", "teardown": "make down"}"#
         let fixture = try await fixture(root: try projectFolder(config: config))
         _ = await fixture.save(["setup": "make new", "teardown": ""])
-        let running = try #require(fixture.project.workspaceSettings().approvable)
+        let running = try #require(fixture.project.settings.snapshot().approvable)
         fixture.harness.worktrees.createSetup.withLock {
             $0 = .needsApproval(command: "make new", commands: running, origin: .agent(.claude))
         }
@@ -956,7 +956,7 @@ struct WorkspaceSettingsToolTests {
         #expect(question.commands == running)
 
         await fixture.project.approveSetup(hash: question.hash)
-        let settings = fixture.project.workspaceSettings()
+        let settings = fixture.project.settings.snapshot()
         #expect(settings.isApproved && settings.runsWithoutAsking)
         #expect(settings.pending?.waiting == [.teardown])
         #expect(settings.teardown == "make down")
@@ -967,13 +967,13 @@ struct WorkspaceSettingsToolTests {
         let root = try projectFolder(config: #"{"setup": "sh .drakkar/workspace/s.sh", "teardown": "make down"}"#)
         try write(".drakkar/workspace/s.sh", "echo one\n", in: root)
         let fixture = try await fixture(root: root)
-        let first = try #require(fixture.project.workspaceSettings().approvable)
+        let first = try #require(fixture.project.settings.snapshot().approvable)
         fixture.project.updatePreferences { $0.approvedCommands = [first] }
         _ = await fixture.save(["teardown": ""])
         try write(".drakkar/workspace/s.sh", "echo two\n", in: root)
-        await fixture.project.reloadWorkspaceSettings()
+        await fixture.project.settings.reload()
 
-        let settings = fixture.project.workspaceSettings()
+        let settings = fixture.project.settings.snapshot()
         #expect(!settings.isApproved && settings.changedScripts == [".drakkar/workspace/s.sh"])
         let running = try #require(settings.approvable)
         fixture.harness.worktrees.createSetup.withLock {
@@ -987,7 +987,7 @@ struct WorkspaceSettingsToolTests {
         let question = try #require(fixture.project.setups.approval)
         #expect(question.commands != running && question.commands.teardown == nil)
         #expect(fixture.harness.worktrees.setupRuns.withLock { $0 }.isEmpty)
-        let after = fixture.project.workspaceSettings()
+        let after = fixture.project.settings.snapshot()
         #expect(after.teardown == nil && !after.isApproved)
     }
 
@@ -1010,17 +1010,17 @@ struct WorkspaceSettingsToolTests {
         let folder = try await folderOnDisk()
         let (disk, root, tools, agent) = (folder.disk, folder.root, folder.tools, folder.agent)
         let api = try #require(root.members.first { $0.project.name == "api" })
-        let revision = api.workspaceConfigRevision
+        let revision = api.settings.revision
         let saved = await tools.call(
             tool: WorkspaceSettingsMCPTools.saveWorkspaceSettings,
             arguments: ["project": "API", "setup": "npm ci"],
             agentID: agent
         )
         #expect(!saved.isError, "\(saved.text)")
-        #expect(api.workspaceSettings().setup == "npm ci")
+        #expect(api.settings.snapshot().setup == "npm ci")
         #expect(disk.app.preferences(for: api.project.root).pendingCommands?.waiting == [.setup])
         #expect(disk.app.preferences(for: root.project.root).pendingCommands == nil)
-        #expect(api.workspaceConfigRevision == revision + 1)
+        #expect(api.settings.revision == revision + 1)
         let notice = try #require(disk.app.workspaceNotices.first)
         #expect(notice.windowID == disk.app.window(of: root)?.id)
         #expect(PathKey.normalized(notice.project) == PathKey.normalized(api.project.root))
@@ -1088,8 +1088,8 @@ struct WorkspaceSettingsToolTests {
         let firstLevel = await save(["copy": [".idea/", ["path": "notes", "mode": "sync"]]])
         #expect(!firstLevel.isError, "\(firstLevel.text)")
         #expect(try json(firstLevel)["not_synced"] == nil)
-        #expect(root.workspaceSettings().copy == [".idea/"])
-        #expect(root.workspaceSettings().sync == ["notes"])
+        #expect(root.settings.snapshot().copy == [".idea/"])
+        #expect(root.settings.snapshot().sync == ["notes"])
     }
 
     @Test("project in a project of one repository is refused unless it names that project")

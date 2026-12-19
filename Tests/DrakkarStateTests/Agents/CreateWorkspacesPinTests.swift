@@ -283,7 +283,7 @@ struct CreateWorkspacesPinTests {
             try disk.write(".drakkar/workspace/workspace.json", #"{"setup":"echo ready"}"#, in: disk.repo())
             _ = try await disk.commitAll("Workspace settings", in: disk.repo())
         }
-        await fixture.project.reloadWorkspaceSettings()
+        await fixture.project.settings.reload()
         let result = await fixture.create([Self.task("form")])
         let made = try fixture.workspacePath(of: result, at: 0)
         pin(

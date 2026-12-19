@@ -68,26 +68,26 @@ struct WorkspaceSettingsSelectionTests {
         defer { fixture.remove() }
         let selection = fixture.selection(showing: fixture.folder)
         selection.startCounting()
-        #expect(fixture.folder.workspaceSettingsOpenCount == 1)
+        #expect(fixture.folder.settings.openCount == 1)
         selection.select(2)
         #expect(selection.form.project === fixture.admin)
-        #expect(fixture.folder.workspaceSettingsOpenCount == 0)
-        #expect(fixture.admin.workspaceSettingsOpenCount == 1)
+        #expect(fixture.folder.settings.openCount == 0)
+        #expect(fixture.admin.settings.openCount == 1)
         selection.form.setup = "npm ci"
         #expect(selection.mark(of: 2) == "setup")
         #expect(selection.projectsWithSetup.map(\.name) == ["xyz-backend", "xyz-admin"])
         let admin = selection.form
         selection.select(fixture.backend)
         #expect(selection.form.project === fixture.backend)
-        #expect(fixture.admin.workspaceSettingsOpenCount == 0)
-        #expect(fixture.backend.workspaceSettingsOpenCount == 1)
+        #expect(fixture.admin.settings.openCount == 0)
+        #expect(fixture.backend.settings.openCount == 1)
         selection.select(2)
         #expect(selection.form === admin)
         #expect(selection.form.setup == "npm ci")
         #expect(selection.shownForms.count == 3)
         #expect(selection.shownForms.first === admin)
         selection.stopCounting()
-        #expect([fixture.folder, fixture.backend, fixture.admin].allSatisfy { $0.workspaceSettingsOpenCount == 0 })
+        #expect([fixture.folder, fixture.backend, fixture.admin].allSatisfy { $0.settings.openCount == 0 })
     }
 
     @Test("The form read at first has its list whole: a preset that exists shows")
@@ -223,16 +223,16 @@ struct WorkspaceSettingsSelectionTests {
         await selection.allowNow(waiting)
         let backend = app.preferences(for: fixture.backend.project.root)
         #expect(backend.setupCommand == "make up --build" && backend.teardownCommand == "make down")
-        #expect(backend.pendingCommands == nil && fixture.backend.workspaceSettings().isApproved)
+        #expect(backend.pendingCommands == nil && fixture.backend.settings.snapshot().isApproved)
         let admin = app.preferences(for: fixture.admin.project.root)
         #expect(admin.setupCommand == "npm ci" && admin.pendingCommands == nil)
-        #expect(fixture.admin.workspaceSettings().isApproved)
+        #expect(fixture.admin.settings.snapshot().isApproved)
         #expect(selection.waitingProjects.isEmpty)
 
         // Allow saved the edit: Done saves nothing again, and Cancel, which saves nothing, keeps it.
-        let revision = fixture.backend.workspaceConfigRevision
+        let revision = fixture.backend.settings.revision
         #expect(selection.save())
-        #expect(fixture.backend.workspaceConfigRevision == revision)
+        #expect(fixture.backend.settings.revision == revision)
         #expect(app.preferences(for: fixture.backend.project.root).setupCommand == "make up --build")
     }
 
@@ -249,7 +249,7 @@ struct WorkspaceSettingsSelectionTests {
         let scripts = fixture.benches[1].root.appending(path: ".drakkar/workspace", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: scripts, withIntermediateDirectories: true)
         try Data("echo one\n".utf8).write(to: scripts.appending(path: "setup.sh"))
-        await fixture.backend.reloadWorkspaceSettings()
+        await fixture.backend.settings.reload()
         fixture.backend.updatePreferences {
             $0.pendingCommands = PendingWorkspaceCommands(
                 by: .agent(.claude),
@@ -257,14 +257,14 @@ struct WorkspaceSettingsSelectionTests {
                 teardown: nil
             )
         }
-        let allowed = try #require(fixture.backend.workspaceSettings().pending).commands
+        let allowed = try #require(fixture.backend.settings.snapshot().pending).commands
         #expect(await fixture.backend.allowWorkspaceCommands(shown: allowed))
         let selection = fixture.selection(showing: fixture.folder)
         await selection.readWaits(of: 1)
         #expect(selection.mark(of: 1) == "setup")
 
         try Data("echo two\n".utf8).write(to: scripts.appending(path: "setup.sh"))
-        await fixture.backend.reloadWorkspaceSettings()
+        await fixture.backend.settings.reload()
         await selection.readWaits(of: 1)
         #expect(selection.mark(of: 1) == "waits")
         let waits = try #require(selection.waitingProjects.first?.waits)
@@ -277,7 +277,7 @@ struct WorkspaceSettingsSelectionTests {
         await selection.allowNow(selection.waitingProjects)
         #expect(selection.waitingProjects.isEmpty)
         #expect(selection.mark(of: 1) == "setup")
-        let settings = fixture.backend.workspaceSettings()
+        let settings = fixture.backend.settings.snapshot()
         #expect(settings.isApproved && settings.changedScripts.isEmpty)
     }
 

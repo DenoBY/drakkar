@@ -365,7 +365,7 @@ extension ProjectStore {
         app?.sharedFiles.filesChanged(in: self, events)
         if events.isEmpty || events.contains(where: { holdsWorkspaceSettings($0.path) }) {
             Task {
-                await reloadWorkspaceSettings()
+                await settings.reload()
                 promoteSharedDatabaseStrips()
             }
         }

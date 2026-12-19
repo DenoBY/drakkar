@@ -224,7 +224,7 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
     /// that would stay behind, and no room as the blocker; while it lacks room, it reads the target's again until
     /// the sheet goes or the move starts.
     func checkRoom() async {
-        guard let copy = route.source?.workspaceSettings().copy else { return }
+        guard let copy = route.source?.settings.snapshot().copy else { return }
         let source = HostWorkspaceMove(client: route.sourceClient)
         let estimate: MoveEstimate
         do {
@@ -389,7 +389,7 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
 
     /// What moves to the place of `target`; `nil` when the move ended: its project closed, or the place is not read.
     private func plan(to target: ProjectStore) -> MovePlan? {
-        guard let copy = route.source?.workspaceSettings().copy else {
+        guard let copy = route.source?.settings.snapshot().copy else {
             projectClosed()
             return nil
         }

@@ -43,7 +43,7 @@ extension MultiRepoWorkspaceScenario {
         ) {
             try s.disk.write(ideaText, to: ".idea/workspace.xml", in: root)
             try s.disk.write(notesText, to: "notes/todo.md", in: root)
-            let shown = project.workspaceSettings()
+            let shown = project.settings.snapshot()
             let saved = project.saveWorkspaceSettings(
                 setup: nil,
                 teardown: nil,

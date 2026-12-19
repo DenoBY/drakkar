@@ -18,7 +18,7 @@ extension AppStore {
             host: project.place.hostId,
             // A workspace of several repositories names the projects whose setup failed.
             command: failure.projects.isEmpty
-                ? WorkspaceSetups.firstCommand(of: project.workspaceSettings().setup)
+                ? WorkspaceSetups.firstCommand(of: project.settings.snapshot().setup)
                 : failure.projects.joined(separator: ", "),
             code: failure.code,
             error: SetupFailedNotice.lastLine(of: failure.output)

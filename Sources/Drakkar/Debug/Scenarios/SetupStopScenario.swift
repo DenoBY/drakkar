@@ -47,7 +47,7 @@ enum SetupStopScenario {
         let window = try await s.openProject(repo)
         let project = try s.ui.project(at: repo)
         try await s.prepare("Set up shop with a setup that starts a server and never ends") {
-            let shown = project.workspaceSettings()
+            let shown = project.settings.snapshot()
             try s.check(
                 project.saveWorkspaceSettings(setup: command, teardown: nil, copy: shown.copy, shown: shown),
                 "the setup saved",
@@ -198,7 +198,7 @@ enum SetupStopScenario {
     /// workspace setup tab of its own in the main checkout with the failure in its request, the strip kept.
     private static func askToFix(repo: URL, project: ProjectStore, window: NSWindow, s: ScenarioContext) async throws {
         try await s.prepare("shop's setup now fails: \(failing)") {
-            let shown = project.workspaceSettings()
+            let shown = project.settings.snapshot()
             try s.check(
                 project.saveWorkspaceSettings(setup: failing, teardown: nil, copy: shown.copy, shown: shown),
                 "the setup saved",

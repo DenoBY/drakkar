@@ -197,7 +197,7 @@ struct SetupAssistantEndToEndTests {
         #expect(fix.projects.map(\.name) == ["xyz-backend"])
         #expect(fix.projects.first?.code == 1)
         #expect(fix.projects.first?.output == "Unknown database 'app_auth'")
-        #expect(fix.projects.first?.settings?.setup == backend.workspaceSettings().setup)
+        #expect(fix.projects.first?.settings?.setup == backend.settings.snapshot().setup)
 
         let pane = folder.startSetupAssistant(prompt: Self.hostilePrompt)
         let tab = try #require(folder.tab(of: pane))

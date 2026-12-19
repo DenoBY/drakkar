@@ -61,7 +61,7 @@ struct MachineOwnFilesTests {
         let fixture = Fixture(benches: benches, app: app)
         for store in [fixture.mac, fixture.box] {
             try fixture.write("{}\n", to: ".claude/settings.local.json", on: store)
-            let shown = store.workspaceSettings()
+            let shown = store.settings.snapshot()
             store.saveWorkspaceSettings(
                 setup: nil,
                 teardown: nil,

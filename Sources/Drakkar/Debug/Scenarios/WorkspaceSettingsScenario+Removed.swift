@@ -29,7 +29,7 @@ extension WorkspaceSettingsScenario {
         let mark = repo.appending(path: "teardown-ran")
         let teardown = "touch '\(mark.path(percentEncoded: false))'"
         try await s.prepare("Set up halt with a teardown; Undo lasts 3 s") {
-            let shown = project.workspaceSettings()
+            let shown = project.settings.snapshot()
             try s.check(
                 project.saveWorkspaceSettings(setup: nil, teardown: teardown, copy: shown.copy, shown: shown),
                 "the teardown saved",
@@ -92,7 +92,7 @@ extension WorkspaceSettingsScenario {
             try s.user.press(try s.ui.accessibleButton("Allow", in: window))
         } expect: {
             try s.check(!s.ui.showsText(removedTeardown, in: window), "the yellow box gone", got: "still there")
-            let settings = project.workspaceSettings()
+            let settings = project.settings.snapshot()
             try s.check(settings.pending == nil, "nothing waiting", got: "still waiting")
             try s.check(settings.teardown == nil, "no teardown", got: settings.teardown ?? "")
         }
@@ -159,7 +159,7 @@ extension WorkspaceSettingsScenario {
             let read = try config()
             try ScenarioCheckFailure.requireEqual(read.setup, "touch .new", "the setup in the file")
             try s.check(read.teardown == nil, "no teardown in the file", got: read.teardown ?? "")
-            let settings = project.workspaceSettings()
+            let settings = project.settings.snapshot()
             try s.check(settings.pending == nil && settings.isApproved, "allowed", got: "still waiting")
         }
         await s.shot("mix-allowed", of: window)
@@ -241,7 +241,7 @@ extension WorkspaceSettingsScenario {
         }
         let question = "Run this setup?"
         let known = Set(project.workspaces.map(\.path))
-        let asked = try s.found(project.workspaceSettings().approvable, "the commands asked about")
+        let asked = try s.found(project.settings.snapshot().approvable, "the commands asked about")
         try await s.prepare("Meanwhile an agent's request makes a workspace") {
             await project.newWorkspace(agent: .claude)
         }

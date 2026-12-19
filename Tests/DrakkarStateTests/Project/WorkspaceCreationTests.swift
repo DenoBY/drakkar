@@ -142,7 +142,7 @@ struct WorkspaceCreationTests {
     func quickWorkspaceCopies() async {
         let harness = Harness()
         let project = await harness.open()
-        #expect(project.workspaceSettings().copy == AgentDefinitions.known.registry.defaultCopy)
+        #expect(project.settings.snapshot().copy == AgentDefinitions.known.registry.defaultCopy)
         await project.newWorkspace(agent: .claude)
         #expect(harness.worktrees.createdPreferences.withLock { $0.first?.copyPaths } == nil)
 
@@ -195,7 +195,7 @@ struct WorkspaceCreationTests {
     func firstWorkspaceAsks() async throws {
         let harness = asking()
         let project = await harness.open()
-        #expect(!project.isWorkspaceSetUp)
+        #expect(!project.settings.isSetUp)
         await project.newWorkspace(NewWorkspaceRequest(branchType: "feature", branchName: "login"))
         guard case .setUpWorkspaces(let question) = project.dialog else {
             Issue.record("expected the setup question")
@@ -213,7 +213,7 @@ struct WorkspaceCreationTests {
         #expect(created(harness) == 1)
         #expect(harness.worktrees.createdOptions.withLock { $0.first?.branch } == "feature/login")
         #expect(harness.store.preferences(for: project.project.root).workspaceSetupAnswered)
-        #expect(project.isWorkspaceSetUp)
+        #expect(project.settings.isSetUp)
         await project.newWorkspace(agent: .shell)
         #expect(project.dialog == nil)
         #expect(created(harness) == 2)
@@ -238,7 +238,7 @@ struct WorkspaceCreationTests {
         // An answer with no question open does nothing.
         await project.answerWorkspaceSetup(.nothing)
         #expect(created(harness) == 0)
-        #expect(!project.isWorkspaceSetUp)
+        #expect(!project.settings.isSetUp)
     }
 
     @Test("Settings kept in Drakkar, .worktreeinclude or .drakkar/workspace/workspace.json: no question")
@@ -273,7 +273,7 @@ struct WorkspaceCreationTests {
         let harness = asking()
         let project = await harness.open()
         project.updatePreferences { $0.setupCommand = "  " }
-        #expect(!project.isWorkspaceSetUp)
+        #expect(!project.settings.isSetUp)
     }
 
     @Test("Off, as in tests by default, New workspace never asks")
@@ -300,19 +300,19 @@ struct WorkspaceSettingsTests {
     func ownSettings() async throws {
         let harness = Harness(root: try repositoryFolder(config: nil))
         let project = await harness.open()
-        var settings = project.workspaceSettings()
+        var settings = project.settings.snapshot()
         #expect(settings.source == .drakkar)
         #expect(settings.setup == nil)
         #expect(settings.isApproved)
         #expect(project.saveWorkspaceSettings(setup: " npm i ", teardown: "npm run down", copy: [".env"]))
-        settings = project.workspaceSettings()
+        settings = project.settings.snapshot()
         #expect(settings.setup == "npm i")
         #expect(settings.teardown == "npm run down")
         #expect(settings.copy == [".env"])
         #expect(
             project.saveWorkspaceSettings(setup: "  ", teardown: nil, copy: AgentDefinitions.known.registry.defaultCopy)
         )
-        settings = project.workspaceSettings()
+        settings = project.settings.snapshot()
         #expect(settings.setup == nil)
         #expect(settings.copy == AgentDefinitions.known.registry.defaultCopy)
         let saved = harness.store.preferences(for: project.project.root)
@@ -324,7 +324,7 @@ struct WorkspaceSettingsTests {
         let config = #"{"setup": "make up", "teardown": "make down", "copy": [".env"]}"#
         let harness = Harness(root: try repositoryFolder(config: config))
         let project = await harness.open()
-        let settings = project.workspaceSettings()
+        let settings = project.settings.snapshot()
         #expect(settings.source == .repoFile)
         #expect(settings.setup == "make up")
         #expect(settings.teardown == "make down")
@@ -332,7 +332,7 @@ struct WorkspaceSettingsTests {
         #expect(settings.copyFromRepository)
         #expect(!settings.isApproved)
         #expect(!project.saveWorkspaceSettings(setup: "other", teardown: nil, copy: []))
-        #expect(project.workspaceSettings().setup == "make up")
+        #expect(project.settings.snapshot().setup == "make up")
         // The card holding the edits says so (WorkspaceSettingsDraft); the window gets no notice.
         #expect(project.notice == nil)
     }
@@ -342,7 +342,7 @@ struct WorkspaceSettingsTests {
         let config = #"{"setup": "make up"}"#
         let harness = Harness(root: try repositoryFolder(config: config))
         let project = await harness.open()
-        let commands = try #require(project.workspaceSettings().repositoryCommands)
+        let commands = try #require(project.settings.snapshot().repositoryCommands)
         let hash = commands.hash
         harness.worktrees.createSetup.withLock { $0 = .needsApproval(command: "make up", commands: commands) }
         await project.newWorkspace(agent: .claude)
@@ -359,14 +359,14 @@ struct WorkspaceSettingsTests {
         #expect(harness.store.preferences(for: project.project.root).approvedCommands == [commands])
         #expect(harness.worktrees.setupRuns.withLock { $0 } == [pending.workspace])
         #expect(project.tab(for: project.workspaces[0]) != nil)
-        #expect(project.workspaceSettings().isApproved)
+        #expect(project.settings.snapshot().isApproved)
     }
 
     @Test("A setup that fails keeps claude waiting in a shell tab with the Setup failed strip")
     func approvedSetupFails() async throws {
         let harness = Harness(root: try repositoryFolder(config: #"{"setup": "make up"}"#))
         let project = await harness.open()
-        let commands = try #require(project.workspaceSettings().repositoryCommands)
+        let commands = try #require(project.settings.snapshot().repositoryCommands)
         let hash = commands.hash
         harness.worktrees.createSetup.withLock { $0 = .needsApproval(command: "make up", commands: commands) }
         harness.worktrees.setupResult.withLock {
@@ -424,7 +424,7 @@ struct WorkspaceSettingsTests {
     func skip() async throws {
         let harness = Harness(root: try repositoryFolder(config: #"{"setup": "make up", "teardown": "make down"}"#))
         let project = await harness.open()
-        let commands = try #require(project.workspaceSettings().repositoryCommands)
+        let commands = try #require(project.settings.snapshot().repositoryCommands)
         let hash = commands.hash
         harness.worktrees.createSetup.withLock { $0 = .needsApproval(command: "make up", commands: commands) }
         await project.newWorkspace(agent: .claude)
@@ -434,7 +434,7 @@ struct WorkspaceSettingsTests {
         #expect(harness.worktrees.setupRuns.withLock { $0.isEmpty })
         #expect(project.tab(for: project.workspaces[0]) != nil)
         #expect(harness.store.preferences(for: project.project.root).approvedCommands.isEmpty)
-        let settings = project.workspaceSettings()
+        let settings = project.settings.snapshot()
         #expect(settings.isSkipped)
         #expect(!settings.isApproved)
         #expect(harness.store.preferences(for: project.project.root).skippedCommands == [commands])
@@ -450,7 +450,7 @@ struct WorkspaceSettingsTests {
         let again = try #require(project.setups.approval)
         #expect(!again.startsAgent)
         await project.approveSetup(hash: hash)
-        #expect(!project.workspaceSettings().isSkipped)
+        #expect(!project.settings.snapshot().isSkipped)
         #expect(harness.worktrees.setupRuns.withLock { $0 } == [workspace.path])
         #expect(project.setups.status(at: workspace.path) == nil)
         #expect(project.tabs(for: workspace).count == 1)
@@ -460,7 +460,7 @@ struct WorkspaceSettingsTests {
     func skipRemembered() async throws {
         let harness = Harness(root: try repositoryFolder(config: #"{"setup": "make up", "teardown": "make down"}"#))
         let project = await harness.open()
-        let commands = try #require(project.workspaceSettings().repositoryCommands)
+        let commands = try #require(project.settings.snapshot().repositoryCommands)
         harness.worktrees.createSetup.withLock { $0 = .needsApproval(command: "make up", commands: commands) }
         await project.newWorkspace(agent: .claude)
         let first = try #require(project.workspaces.first)
@@ -489,7 +489,7 @@ struct WorkspaceSettingsTests {
     func skippedJoinsOpenQuestion() async throws {
         let harness = Harness(root: try repositoryFolder(config: #"{"setup": "make up"}"#))
         let project = await harness.open()
-        let commands = try #require(project.workspaceSettings().repositoryCommands)
+        let commands = try #require(project.settings.snapshot().repositoryCommands)
         harness.worktrees.createSetup.withLock { $0 = .needsApproval(command: "make up", commands: commands) }
         await project.newWorkspace(agent: .claude)
         let first = try #require(project.workspaces.first)
@@ -513,7 +513,7 @@ struct WorkspaceSettingsTests {
     func approvedWhileRemoved() async throws {
         let harness = Harness(root: try repositoryFolder(config: #"{"setup": "make up"}"#))
         let project = await harness.open()
-        let commands = try #require(project.workspaceSettings().repositoryCommands)
+        let commands = try #require(project.settings.snapshot().repositoryCommands)
         harness.worktrees.createSetup.withLock { $0 = .needsApproval(command: "make up", commands: commands) }
         await project.newWorkspace(agent: .claude)
         let workspace = try #require(project.workspaces.first)
@@ -537,7 +537,7 @@ struct WorkspaceSettingsTests {
         project.updatePreferences { entry in
             entry.pendingCommands = PendingWorkspaceCommands(by: .agent(.claude), setup: "make up", teardown: nil)
         }
-        let commands = try #require(project.workspaceSettings().approvable)
+        let commands = try #require(project.settings.snapshot().approvable)
         harness.worktrees.createSetup.withLock {
             $0 = .needsApproval(command: "make up", commands: commands, origin: .agent(.claude))
         }
