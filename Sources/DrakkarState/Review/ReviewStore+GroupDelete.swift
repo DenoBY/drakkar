@@ -177,14 +177,14 @@ extension ReviewStore {
         let workspace = facts.workspace
         let key = PathKey.normalized(workspace.path)
         guard let project, project.app != nil, !isRunning, let hostKey = facts.hostKey else { return }
-        guard project.finishingByUser.insert(key).inserted else {
+        guard project.removals.finishingByUser.insert(key).inserted else {
             notice = Self.busyNotice(workspace, "not deleted")
             return
         }
         isRunning = true
         defer {
             isRunning = false
-            project.finishingByUser.remove(key)
+            project.removals.finishingByUser.remove(key)
         }
         // The Add would keep the record of a workspace gone; while Delete holds it, no Add starts.
         if let hold = project.removalHold(

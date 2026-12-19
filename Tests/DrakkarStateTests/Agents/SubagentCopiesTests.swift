@@ -707,7 +707,7 @@ struct SubagentCopiesTests {
         #expect(await settled(fixture))
         #expect(fixture.disk.exists(URL(filePath: path)))
 
-        project.removingWorktrees.insert(PathKey.normalized(model.path))
+        project.removals.removingWorktrees.insert(PathKey.normalized(model.path))
         project.removeTab(copyTab)
         #expect(await settled(fixture))
         #expect(fixture.disk.exists(URL(filePath: path)))

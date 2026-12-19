@@ -948,7 +948,7 @@ struct MergeWorkspaceToolTests {
     @Test("A workspace being merged or removed is refused, and nothing is merged")
     func busy() async throws {
         let fixture = try await fixture()
-        fixture.project.finishingByUser.insert(PathKey.normalized(fixture.workspace.path))
+        fixture.project.removals.finishingByUser.insert(PathKey.normalized(fixture.workspace.path))
         let result = await merge(fixture, ["workspace": .string(fixture.name)])
         #expect(result.isError)
         #expect(result.text.contains("\(fixture.workspace.name) is being merged or removed right now."))

@@ -509,7 +509,7 @@ struct LiveClaudeTests {
         // measured passes: the test drives both passes itself, so it stops the watcher and waits them out.
         project.stopWatching()
         await project.refreshTask?.value
-        await project.mergeCheckTask?.value
+        await project.removals.mergeCheckTask?.value
         await project.agentCopies.removalCheckTask?.value
 
         runner.gitFolders.withLock { $0 = [] }

@@ -549,7 +549,7 @@ extension ProjectStore {
         }
         // Before the first await: a second Add of the same project, or one into a workspace being merged or
         // deleted, is refused here; Delete in turn waits for the Add.
-        if finishingByUser.contains(PathKey.normalized(workspace.path)) {
+        if removals.finishingByUser.contains(PathKey.normalized(workspace.path)) {
             return .failure(.unavailable("\(workspace.name) is being merged or deleted. Try again when that is done."))
         }
         let adding = Self.addingKey(project.path, to: group.id)

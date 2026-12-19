@@ -188,14 +188,14 @@ struct DeleteWorkspacePinTests {
         )
         fixture.review.isRunning = false
         let key = PathKey.normalized(fixture.workspace.path)
-        fixture.project.finishingByUser.insert(key)
+        fixture.project.removals.finishingByUser.insert(key)
         refused(
             await fixture.deleteByName(),
             "\(fixture.workspace.name) is being merged or removed right now. Try again when that is done.",
             fixture,
             notice: "It is being merged or removed right now. Try again when that is done."
         )
-        fixture.project.finishingByUser.remove(key)
+        fixture.project.removals.finishingByUser.remove(key)
         #expect(!fixture.review.isRunning)
     }
 

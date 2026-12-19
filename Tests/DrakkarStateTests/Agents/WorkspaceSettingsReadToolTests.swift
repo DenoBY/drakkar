@@ -444,10 +444,10 @@ struct WorkspaceSettingsReadToolTests {
         #expect(creating.isError && creating.text.contains("still being created"), "\(creating.text)")
         fixture.project.creatingWorkspaces.removeAll()
 
-        fixture.project.removingWorktrees.insert(key)
+        fixture.project.removals.removingWorktrees.insert(key)
         let removing = await fixture.run(workspace.name)
         #expect(removing.isError && removing.text.contains("is being deleted"), "\(removing.text)")
-        fixture.project.removingWorktrees.remove(key)
+        fixture.project.removals.removingWorktrees.remove(key)
         #expect(fixture.project.setups.running.isEmpty)
     }
 

@@ -692,7 +692,7 @@ extension ProjectStore: AgentCopiesDelegate {
     /// True while a Delete removes the copy's folder or one it lies in: the copy goes, or stays, with that Delete.
     private func isBeingRemoved(_ copy: WorkspaceModel) -> Bool {
         let key = PathKey.normalized(copy.path)
-        return removingWorktrees.contains { PathKey.isWithin(key, $0) }
+        return removals.removesFolder(around: key)
     }
 
     /// Removes a copy ``cleanForRemoval(_:)`` found clean while its HEAD is still the commit that check read:

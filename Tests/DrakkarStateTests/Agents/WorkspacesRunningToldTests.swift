@@ -25,7 +25,7 @@ struct WorkspacesRunningToldTests {
         let removed = PathKey.normalized(try await disk.newWorkspace(in: project, type: "feature", name: "gone").path)
         project.setups.running[setup] = "make up"
         project.setups.runningFull[full] = "make full"
-        project.removingWorktrees.insert(removed)
+        project.removals.removingWorktrees.insert(removed)
 
         _ = await tools.call(tool: DrakkarMCPTools.workspaceInfo, arguments: [:], agentID: pane.agentID)
         let now = await engine.runningNow()
@@ -35,7 +35,7 @@ struct WorkspacesRunningToldTests {
 
         project.setups.running = [:]
         project.setups.runningFull = [:]
-        project.removingWorktrees = []
+        project.removals.removingWorktrees = []
         _ = await tools.call(tool: DrakkarMCPTools.workspaceInfo, arguments: [:], agentID: pane.agentID)
         let after = await engine.runningNow()
         #expect([setup, full, removed].allSatisfy { after.at($0) == nil })

@@ -7,7 +7,7 @@ struct RemovalChecks: OptionSet {
 
     /// Review runs another merge, push or delete.
     static let reviewBusy = Self(rawValue: 1 << 0)
-    /// A Merge or removal of the workspace runs (``ProjectStore/finishingByUser``).
+    /// A Merge or removal of the workspace runs (``WorkspaceRemovals/finishingByUser``).
     static let finishing = Self(rawValue: 1 << 1)
     /// A creation, removal, setup, full setup or teardown runs in one of its folders.
     static let running = Self(rawValue: 1 << 2)
@@ -40,7 +40,7 @@ extension ProjectStore {
         agreedUnsaved: Set<UUID> = []
     ) -> WorkspaceHold? {
         if checks.contains(.reviewBusy), review?.isRunning == true { return .reviewBusy }
-        if checks.contains(.finishing), finishingByUser.contains(PathKey.normalized(workspace.path)) {
+        if checks.contains(.finishing), removals.finishingByUser.contains(PathKey.normalized(workspace.path)) {
             return .beingFinished
         }
         if let group, isAddingProject(to: group) { return .addingProject }
@@ -64,7 +64,7 @@ extension ProjectStore {
     private static func running(in folders: [URL], stores: [ProjectStore]) -> WorkspaceHold? {
         for folder in folders {
             let key = PathKey.normalized(folder)
-            if stores.contains(where: { $0.removingWorktrees.contains(key) }) { return .beingDeleted }
+            if stores.contains(where: { $0.removals.removingWorktrees.contains(key) }) { return .beingDeleted }
             if stores.contains(where: { store in store.workspace(at: folder).map(store.isBeingCreated) == true }) {
                 return .beingCreated
             }

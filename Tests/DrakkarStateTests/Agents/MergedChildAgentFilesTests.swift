@@ -84,7 +84,7 @@ struct MergedChildAgentFilesTests {
     private func settle(_ project: ProjectStore) async {
         await project.refreshGit()
         await project.agentCopies.agentFileCheckTask?.value
-        await project.mergeCheckTask?.value
+        await project.removals.mergeCheckTask?.value
     }
 
     private func isListed(_ child: WorkspaceModel, in project: ProjectStore) -> Bool {

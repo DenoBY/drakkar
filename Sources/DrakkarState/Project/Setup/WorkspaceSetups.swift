@@ -13,7 +13,8 @@ protocol WorkspaceSetupsDelegate: AnyObject {
     var workspaces: [WorkspaceModel] { get }
     func workspace(at path: URL) -> WorkspaceModel?
     func isBeingCreated(_ workspace: WorkspaceModel) -> Bool
-    var removingWorktrees: Set<String> { get }
+    /// True while a removal plan takes down the worktree at the normalized path `key`.
+    func isRemovingWorktree(_ key: String) -> Bool
     func workspaceSettings() -> WorkspaceSettingsSnapshot
     func changedFiles(of commands: WorkspaceCommands) -> [String]
     func groupProjectNames(at path: URL) -> [String]?
@@ -241,7 +242,7 @@ package final class WorkspaceSetups {
         guard let delegate else { return false }
         let key = PathKey.normalized(path)
         guard let workspace = delegate.workspaces.first(where: { PathKey.normalized($0.path) == key }),
-            !delegate.isBeingCreated(workspace), !delegate.removingWorktrees.contains(key),
+            !delegate.isBeingCreated(workspace), !delegate.isRemovingWorktree(key),
             running[key] == nil, runningFull[key] == nil
         else { return false }
         running[key] = Self.firstCommand(of: delegate.workspaceSettings().setup)
@@ -252,7 +253,7 @@ package final class WorkspaceSetups {
     /// runs one, a removal of it is under way or it is still being created.
     func runsCommand(at path: URL) -> Bool {
         let key = PathKey.normalized(path)
-        if running[key] != nil || runningFull[key] != nil || delegate?.removingWorktrees.contains(key) == true {
+        if running[key] != nil || runningFull[key] != nil || delegate?.isRemovingWorktree(key) == true {
             return true
         }
         if groups[key]?.phase == .running { return true }
@@ -294,7 +295,7 @@ package final class WorkspaceSetups {
         guard let delegate else { return nil }
         let key = PathKey.normalized(path)
         if let workspace = delegate.workspace(at: path), delegate.isBeingCreated(workspace) { return .creating }
-        if delegate.removingWorktrees.contains(key) { return .deleting }
+        if delegate.isRemovingWorktree(key) { return .deleting }
         if runningFull[key] != nil { return .running }
         if running[key] != nil || waitsForApproval(path) { return .setupRunning }
         if let block = Self.fullSetupBlock(by: status(at: path)) { return block }

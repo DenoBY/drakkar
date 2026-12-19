@@ -423,8 +423,8 @@ extension ProjectStore {
         let copy = going.copy
         let key = PathKey.normalized(copy.path)
         // A Delete of the user's on the same copy has it already.
-        guard finishingByUser.insert(key).inserted else { return .changed }
-        defer { finishingByUser.remove(key) }
+        guard removals.finishingByUser.insert(key).inserted else { return .changed }
+        defer { removals.finishingByUser.remove(key) }
         // Its merged agent files go to its parent first; edits still not carried keep it.
         await syncAgentFiles(of: copy)
         guard await !uncarriedAgentFiles(of: copy).keepsCopy else { return .changed }

@@ -39,14 +39,14 @@ extension ReviewStore {
             return
         }
         let key = PathKey.normalized(workspace.path)
-        guard project.finishingByUser.insert(key).inserted else {
+        guard project.removals.finishingByUser.insert(key).inserted else {
             notice = Self.busyNotice(workspace, "not merged")
             return
         }
         isRunning = true
         defer {
             isRunning = false
-            project.finishingByUser.remove(key)
+            project.removals.finishingByUser.remove(key)
         }
         let stage: ConflictsStage
         switch await resolveStep(for: facts, in: workspace, anyway: anyway, generation: generation) {
@@ -146,14 +146,14 @@ extension ReviewStore {
         guard canMerge(workspace), let project, !isRunning else { return }
         let key = PathKey.normalized(workspace.path)
         let generation = dialogGeneration
-        guard project.finishingByUser.insert(key).inserted else {
+        guard project.removals.finishingByUser.insert(key).inserted else {
             notice = Self.busyNotice(workspace, "not merged")
             return
         }
         isRunning = true
         defer {
             isRunning = false
-            project.finishingByUser.remove(key)
+            project.removals.finishingByUser.remove(key)
         }
         let session = conflictSessions[key]
         let stopped: GitOperation?

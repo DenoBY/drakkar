@@ -170,7 +170,7 @@ extension AppStore {
     /// Whether the window still makes `workspace` or deletes it.
     private static func busy(_ workspace: WorkspaceModel, in project: ProjectStore) -> WorkspaceRowsFacts.Busy? {
         if project.isBeingCreated(workspace) { return .creating }
-        if project.removingWorktrees.contains(PathKey.normalized(workspace.path)) { return .deleting }
+        if project.removals.removingWorktrees.contains(PathKey.normalized(workspace.path)) { return .deleting }
         return nil
     }
 

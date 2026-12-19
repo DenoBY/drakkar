@@ -690,12 +690,12 @@ struct GroupWorkspaceTests {
         #expect(group.members.map(\.project.lastPathComponent) == ["api", "docs"])
         #expect(disk.exists(group.folder))
 
-        root.finishingByUser.insert(PathKey.normalized(model.path))
+        root.removals.finishingByUser.insert(PathKey.normalized(model.path))
         guard case .failure(let failure) = await root.addProject(disk.repo("ivroshe/web"), to: model) else {
             Issue.record("web was added to a workspace being merged or deleted")
             return
         }
-        root.finishingByUser.remove(PathKey.normalized(model.path))
+        root.removals.finishingByUser.remove(PathKey.normalized(model.path))
         #expect(failure.message == "\(model.name) is being merged or deleted. Try again when that is done.")
         #expect(disk.app.workspaceGroups.first?.member(of: disk.repo("ivroshe/web")) == nil)
     }

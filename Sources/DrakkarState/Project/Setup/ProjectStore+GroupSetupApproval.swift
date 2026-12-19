@@ -265,7 +265,7 @@ extension ProjectStore {
         let targets = await groupSetupTargets(of: group, only: names)
         if workspaces.contains(where: { $0 === model }) { setups.running[key] = nil }
         // Re-check after await: the workspace may have gone meanwhile.
-        guard workspaces.contains(where: { $0 === model }), !removingWorktrees.contains(key) else { return }
+        guard workspaces.contains(where: { $0 === model }), !removals.removingWorktrees.contains(key) else { return }
         if !targets.isEmpty {
             if let started = runGroupSetup(at: folder, projects: targets, waiter: waiter) {
                 _ = await started.value

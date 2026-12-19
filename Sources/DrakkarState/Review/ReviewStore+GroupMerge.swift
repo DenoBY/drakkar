@@ -270,7 +270,7 @@ extension ReviewStore {
         isRunning = true
         defer {
             isRunning = false
-            for claim in claims { claim.store.finishingByUser.remove(claim.key) }
+            for claim in claims { claim.store.removals.finishingByUser.remove(claim.key) }
         }
         groupConflicts[Self.key(facts.workspace)] = nil
         let delete = UUID()
@@ -296,8 +296,8 @@ extension ReviewStore {
             [(project, PathKey.normalized(facts.workspace.path))]
             + projects.map { ($0.0, PathKey.normalized($0.1.path)) }
         for (store, key) in wanted where !claims.contains(where: { $0.store === store && $0.key == key }) {
-            guard store.finishingByUser.insert(key).inserted else {
-                for claim in claims { claim.store.finishingByUser.remove(claim.key) }
+            guard store.removals.finishingByUser.insert(key).inserted else {
+                for claim in claims { claim.store.removals.finishingByUser.remove(claim.key) }
                 return nil
             }
             claims.append((store, key))
@@ -742,7 +742,7 @@ extension ReviewStore {
         defer {
             if let claims {
                 isRunning = false
-                for claim in claims { claim.store.finishingByUser.remove(claim.key) }
+                for claim in claims { claim.store.removals.finishingByUser.remove(claim.key) }
             }
         }
         let delete = UUID()

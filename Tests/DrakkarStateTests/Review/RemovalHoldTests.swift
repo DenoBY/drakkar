@@ -32,7 +32,7 @@ struct RemovalHoldTests {
         let (project, workspace) = (fixture.project, fixture.workspace)
         let quiet = Self.every.subtracting(.onlyIdleAgents)
         #expect(project.removalHold(of: workspace, folders: [workspace.path], checking: quiet) == nil)
-        project.finishingByUser.insert(PathKey.normalized(workspace.path))
+        project.removals.finishingByUser.insert(PathKey.normalized(workspace.path))
         #expect(project.removalHold(of: workspace, folders: [workspace.path], checking: [.running, .unsaved]) == nil)
     }
 
@@ -40,7 +40,7 @@ struct RemovalHoldTests {
     func reviewAndFinishing() async throws {
         let fixture = try await fixture()
         let (project, workspace, review) = (fixture.project, fixture.workspace, fixture.review)
-        project.finishingByUser.insert(PathKey.normalized(workspace.path))
+        project.removals.finishingByUser.insert(PathKey.normalized(workspace.path))
         #expect(project.removalHold(of: workspace, folders: [], checking: Self.every) == .beingFinished)
         review.isRunning = true
         #expect(project.removalHold(of: workspace, folders: [], checking: Self.every) == .reviewBusy)
@@ -58,10 +58,10 @@ struct RemovalHoldTests {
         #expect(hold() == .setupRunning)
         project.creatingWorkspaces.append(PendingWorkspace(name: workspace.folderName, agent: .claude))
         #expect(hold() == .beingCreated)
-        project.removingWorktrees.insert(key)
+        project.removals.removingWorktrees.insert(key)
         #expect(hold() == .beingDeleted)
         #expect(project.removalHold(of: workspace, folders: [], checking: .running) == nil)
-        project.removingWorktrees.remove(key)
+        project.removals.removingWorktrees.remove(key)
         project.creatingWorkspaces.removeAll()
         project.setups.runningFull[key] = nil
         #expect(hold() == nil)

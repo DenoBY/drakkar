@@ -141,11 +141,11 @@ struct WorkspaceSettingsPinTests {
         }
         project.setups.running[Self.key(setup.path)] = "make up"
         project.setups.runningFull[Self.key(full.path)] = "make full"
-        project.removingWorktrees.insert(Self.key(removed.path))
+        project.removals.removingWorktrees.insert(Self.key(removed.path))
         defer {
             project.setups.running = [:]
             project.setups.runningFull = [:]
-            project.removingWorktrees = []
+            project.removals.removingWorktrees = []
         }
 
         pin(

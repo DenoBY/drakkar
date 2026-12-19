@@ -169,7 +169,7 @@ struct FullSetupTests {
         let question = try #require(project.setups.approval)
         // A full setup waiting for the answer does not hold a Delete back.
         #expect(!project.setups.runsCommand(at: path))
-        project.removingWorktrees.insert(PathKey.normalized(path))
+        project.removals.removingWorktrees.insert(PathKey.normalized(path))
         await project.approveSetup(hash: question.hash)
         #expect(harness.worktrees.fullSetupRuns.withLock { $0 }.isEmpty)
         #expect(!project.setups.runsFullSetup(at: path) && project.setups.tasks.isEmpty)

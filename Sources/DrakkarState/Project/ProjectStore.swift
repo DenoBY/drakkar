@@ -157,6 +157,8 @@ package final class ProjectStore: Identifiable {
     @ObservationIgnored package let setups: WorkspaceSetups
     /// The checks, watches and caches that follow the agents' copies.
     @ObservationIgnored let agentCopies: AgentCopies
+    /// The merges and removals of the project's workspaces under way, and the checks of agents' merged children.
+    @ObservationIgnored let removals = WorkspaceRemovals()
 
     /// The app the project belongs to.
     @ObservationIgnored package internal(set) weak var app: AppStore?
@@ -209,23 +211,11 @@ package final class ProjectStore: Identifiable {
     @ObservationIgnored var refreshTask: Task<Void, Never>?
     /// What the next git refresh reads, gathered from the requests since the last one started.
     @ObservationIgnored var pendingRefresh: GitRefreshScope?
-    /// Agents' child workspaces to check for a merge into their parent, by normalized path.
-    @ObservationIgnored var pendingMergeChecks: Set<String> = []
-    @ObservationIgnored var mergeCheckTask: Task<Void, Never>?
-    /// Merged children this Mac's host is removing once the window retired their tabs, by normalized path.
-    @ObservationIgnored var removingMerged: [String: RemovingMerged] = [:]
-    /// Worktrees a removal plan tears down, removes or drops while it is under way, by normalized path.
-    @ObservationIgnored var removingWorktrees: Set<String> = []
     /// True once the project closed: it checks no more copies.
     @ObservationIgnored private(set) var isClosed = false
     /// The local branches as last read for where workspaces merge, `nil` before any read
     /// (``readLocalBranches()``): a base checked out nowhere is merged into only once found here.
     package internal(set) var localBranches: Set<String>?
-    /// Workspaces being merged or removed right now, by normalized path.
-    ///
-    /// The user's Merge or Delete from Review claims one, and so does Drakkar's removal of a merged
-    /// child once its last check passed. Whoever claims it first has it; the other leaves it alone.
-    @ObservationIgnored var finishingByUser: Set<String> = []
     /// `ws-N` names promised to workspaces being created when the store has no app; with one,
     /// ``AppStore/reservedWorkspaceNames`` holds them for every project (``reservedWorkspaceNames``).
     @ObservationIgnored var ownReservedNames: Set<String> = []
@@ -294,6 +284,7 @@ package final class ProjectStore: Identifiable {
         )
         setups.delegate = self
         agentCopies.delegate = self
+        removals.delegate = self
     }
 
     /// Takes what was saved about the project again, as its start does: a server's place once its server's word is
@@ -664,7 +655,7 @@ package final class ProjectStore: Identifiable {
         watchTask?.cancel()
         refreshTask?.cancel()
         // A closed project removes nothing by itself: no window would show the notice or its Undo.
-        mergeCheckTask?.cancel()
+        removals.stop()
         agentCopies.stop()
         repositoryRetry?.cancel()
         repositoryRetry = nil
@@ -676,8 +667,6 @@ package final class ProjectStore: Identifiable {
         folderWatchTasks = [:]
         watchTask = nil
         refreshTask = nil
-        mergeCheckTask = nil
-        pendingMergeChecks = []
     }
 
     /// Notes that ``AppStore`` began loading the project and placing its tabs.

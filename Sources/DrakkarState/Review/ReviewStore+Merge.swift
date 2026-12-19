@@ -148,7 +148,7 @@ extension ReviewStore {
             return
         }
         let key = PathKey.normalized(workspace.path)
-        guard project.finishingByUser.insert(key).inserted else {
+        guard project.removals.finishingByUser.insert(key).inserted else {
             closeDialog()
             notice = Self.busyNotice(workspace, "not merged")
             return
@@ -156,7 +156,7 @@ extension ReviewStore {
         isRunning = true
         defer {
             isRunning = false
-            project.finishingByUser.remove(key)
+            project.removals.finishingByUser.remove(key)
         }
         await merge(facts, way: way, deleteAfter: deleteAfter, generation: generation)
     }

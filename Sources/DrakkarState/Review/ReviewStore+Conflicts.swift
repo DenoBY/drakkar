@@ -290,14 +290,14 @@ extension ReviewStore {
     package func abortStopped(_ workspace: WorkspaceModel, operation: GitOperation) async {
         guard let project, !isRunning, isCurrent(workspace) else { return }
         let key = Self.key(workspace)
-        guard project.finishingByUser.insert(key).inserted else {
+        guard project.removals.finishingByUser.insert(key).inserted else {
             notice = Self.busyNotice(workspace, "not aborted")
             return
         }
         isRunning = true
         defer {
             isRunning = false
-            project.finishingByUser.remove(key)
+            project.removals.finishingByUser.remove(key)
         }
         if let failure = await project.abortOperation(operation, in: workspace) {
             notice = .failure(title: "Not aborted", detail: failure)
@@ -490,14 +490,14 @@ extension ReviewStore {
         guard case .conflicts(let facts) = dialog, let project, !isRunning else { return }
         let generation = dialogGeneration
         let key = PathKey.normalized(facts.workspace.path)
-        guard project.finishingByUser.insert(key).inserted else {
+        guard project.removals.finishingByUser.insert(key).inserted else {
             notice = Self.busyNotice(facts.workspace, "not merged")
             return
         }
         isRunning = true
         defer {
             isRunning = false
-            project.finishingByUser.remove(key)
+            project.removals.finishingByUser.remove(key)
         }
         await body(facts, project, generation)
     }

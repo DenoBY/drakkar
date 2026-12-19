@@ -503,7 +503,7 @@ struct DeleteWorkspaceToolTests {
         )
         #expect(!fixture.project.tabs.contains { $0.workspacePath == path })
         #expect(fixture.review.deletingInHost.isEmpty)
-        #expect(!fixture.project.removingWorktrees.contains(PathKey.normalized(path)))
+        #expect(!fixture.project.removals.removingWorktrees.contains(PathKey.normalized(path)))
         cut.heal()
         // The host did run it, and tells how it ended once the window is back: the notice says it went, with Undo.
         #expect(await eventually { !fixture.disk.exists(path) })

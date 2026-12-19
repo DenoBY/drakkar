@@ -182,12 +182,12 @@ struct RunSetupPinTests {
         let search = try await disk.newWorkspace(in: project, type: "feature", name: "search")
         let key = PathKey.normalized(search.path)
         project.creatingWorkspaces.append(PendingWorkspace(name: search.folderName, agent: .claude))
-        project.removingWorktrees.insert(key)
+        project.removals.removingWorktrees.insert(key)
         project.setups.runningFull[key] = "echo full"
         project.setups.running[key] = "echo ok"
         defer {
             project.creatingWorkspaces.removeAll()
-            project.removingWorktrees = []
+            project.removals.removingWorktrees = []
             project.setups.runningFull = [:]
             project.setups.running = [:]
         }
@@ -198,7 +198,7 @@ struct RunSetupPinTests {
         )
         project.creatingWorkspaces.removeAll()
         refusal(await fixture.run(["workspace": "search"]), "search is being deleted, so its setup does not run.")
-        project.removingWorktrees = []
+        project.removals.removingWorktrees = []
         refusal(
             await fixture.run(["workspace": "search"]),
             "search's full setup is already running; call workspace_settings once it ends."
@@ -454,9 +454,9 @@ struct RunSetupPinTests {
         let form = try await group(fixture, "form", projects: ["api", "web"])
         let key = PathKey.normalized(form.path)
 
-        project.removingWorktrees.insert(key)
+        project.removals.removingWorktrees.insert(key)
         refusal(await fixture.run(["workspace": "form"]), "form is being deleted, so its setup does not run.")
-        project.removingWorktrees = []
+        project.removals.removingWorktrees = []
         project.setups.runningFull[key] = "echo full"
         refusal(
             await fixture.run(["workspace": "form"]),

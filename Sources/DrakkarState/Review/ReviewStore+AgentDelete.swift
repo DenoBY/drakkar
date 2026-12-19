@@ -48,7 +48,7 @@ extension ReviewStore {
             return Self.notDeleted(WorkspaceHold.gone.sentence(of: name), name: name)
         }
         let key = PathKey.normalized(workspace.path)
-        let holds = !isRunning && project.finishingByUser.insert(key).inserted
+        let holds = !isRunning && project.removals.finishingByUser.insert(key).inserted
         var facts = WorkspaceChangeFacts(workspace: key)
         if holds {
             isRunning = true
@@ -58,7 +58,7 @@ extension ReviewStore {
         defer {
             if holds {
                 isRunning = false
-                project.finishingByUser.remove(key)
+                project.removals.finishingByUser.remove(key)
             }
         }
         let id = UUID()

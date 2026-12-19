@@ -58,6 +58,10 @@ extension ProjectStore: WorkspaceSetupsDelegate {
         app?.preferences(for: project.root) ?? ProjectPreferences(root: project.root)
     }
 
+    func isRemovingWorktree(_ key: String) -> Bool {
+        removals.removingWorktrees.contains(key)
+    }
+
     /// The pane of `tab` that carries the setup strip, with the status it shows.
     ///
     /// Only the workspace's first tab has the strip: under the agent after a skip or a full setup,

@@ -522,7 +522,7 @@ struct WorkspaceSettingsTests {
         let question = try #require(project.setups.approval)
         // A setup waiting for the answer does not hold a Delete back.
         #expect(!project.setups.runsCommand(at: workspace.path))
-        project.removingWorktrees.insert(PathKey.normalized(workspace.path))
+        project.removals.removingWorktrees.insert(PathKey.normalized(workspace.path))
 
         await project.approveSetup(hash: question.hash)
         #expect(harness.worktrees.setupRuns.withLock { $0 }.isEmpty)

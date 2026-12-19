@@ -272,7 +272,7 @@ struct RetiredTabsTests {
         let batch = UUID()
         let folder = fixture.workspace.path
         let key = PathKey.normalized(folder)
-        project.removingMerged[key] = RemovingMerged(
+        project.removals.removingMerged[key] = RemovingMerged(
             name: fixture.workspace.name,
             into: project.mainName,
             batch: batch,

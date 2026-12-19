@@ -74,14 +74,14 @@ struct BacklogWorkspaceTests {
         let branch = try #require(workspace.branch)
         // The merge has gone into git; its own Merge has not told the backlog yet.
         let key = PathKey.normalized(workspace.path)
-        project.finishingByUser.insert(key)
+        project.removals.finishingByUser.insert(key)
         _ = try await disk.git("merge", "--no-ff", "-m", "Merge \(branch)", branch, in: disk.repo())
         await project.refreshGit()
         #expect(backlog.task(1)?.status == .inProgress)
         #expect(!workspace.isMerged)
 
         // Once no merge of Drakkar's holds it, a merge it did not make is noted.
-        project.finishingByUser.remove(key)
+        project.removals.finishingByUser.remove(key)
         await project.refreshGit()
         #expect(backlog.task(1)?.status == .done)
     }
@@ -499,11 +499,11 @@ struct BacklogWorkspaceTests {
         #expect(try point(id, disk).taken != nil)
 
         await disk.app.trash.purgeWaiting()
-        project.finishingByUser.insert(key)
+        project.removals.finishingByUser.insert(key)
         await disk.app.inbox.tick()
         #expect(try point(id, disk).taken != nil)
 
-        project.finishingByUser.remove(key)
+        project.removals.finishingByUser.remove(key)
         await disk.app.inbox.tick()
         #expect(try point(id, disk).taken == nil)
     }

@@ -185,14 +185,14 @@ struct MergeWorkspacePinTests {
         )
         fixture.review.isRunning = false
         let key = PathKey.normalized(fixture.workspace.path)
-        fixture.project.finishingByUser.insert(key)
+        fixture.project.removals.finishingByUser.insert(key)
         refused(
             await fixture.mergeByName(),
             "\(fixture.workspace.name) is being merged or removed right now. Try again when that is done.",
             fixture,
             notice: "It is being merged or removed right now. Try again when that is done."
         )
-        fixture.project.finishingByUser.remove(key)
+        fixture.project.removals.finishingByUser.remove(key)
         #expect(!fixture.review.isRunning)
     }
 
@@ -558,7 +558,7 @@ struct MergeWorkspacePinTests {
         fixture.review.closeDialog()
 
         let key = PathKey.normalized(fixture.model.path)
-        fixture.root.finishingByUser.insert(key)
+        fixture.root.removals.finishingByUser.insert(key)
         let busy = await fixture.merge()
         #expect(busy.isError)
         #expect(
@@ -572,7 +572,7 @@ struct MergeWorkspacePinTests {
                     detail: "It is being merged or removed right now. Try again when that is done."
                 )
         )
-        fixture.root.finishingByUser.remove(key)
+        fixture.root.removals.finishingByUser.remove(key)
         #expect(!fixture.disk.exists(fixture.disk.repo("ivroshe/api").appending(path: "a.txt")))
     }
 
@@ -586,10 +586,10 @@ struct MergeWorkspacePinTests {
             return
         }
         let key = PathKey.normalized(fixture.model.path)
-        fixture.root.finishingByUser.insert(key)
+        fixture.root.removals.finishingByUser.insert(key)
         let open = await fixture.merge()
         #expect(open.text == "Not merged: \(fixture.model.name) is open in Review's Merge dialog.")
         #expect(fixture.review.notice == nil)
-        fixture.root.finishingByUser.remove(key)
+        fixture.root.removals.finishingByUser.remove(key)
     }
 }

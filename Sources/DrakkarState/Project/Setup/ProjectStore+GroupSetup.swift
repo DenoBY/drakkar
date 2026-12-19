@@ -72,7 +72,7 @@ extension ProjectStore {
         waiter: GroupSetupWaiter? = nil
     ) -> Task<[GroupSetupRun], Never>? {
         let key = PathKey.normalized(folder)
-        guard setups.groups[key]?.phase != .running, !removingWorktrees.contains(key) else { return nil }
+        guard setups.groups[key]?.phase != .running, !removals.removingWorktrees.contains(key) else { return nil }
         var marked: [GroupSetupTarget] = []
         for target in projects {
             guard target.store.setups.markRunning(at: target.worktree) else {
@@ -135,7 +135,7 @@ extension ProjectStore {
     func runGroupFullSetup(at folder: URL, projects: [GroupSetupTarget]) -> Task<[GroupSetupRun], Never>? {
         let key = PathKey.normalized(folder)
         guard setups.groups[key]?.phase != .running, setups.groupTasks[key] == nil, setups.runningFull[key] == nil,
-            setups.running[key] == nil, !removingWorktrees.contains(key)
+            setups.running[key] == nil, !removals.removingWorktrees.contains(key)
         else { return nil }
         var marked: [GroupSetupTarget] = []
         for target in projects {

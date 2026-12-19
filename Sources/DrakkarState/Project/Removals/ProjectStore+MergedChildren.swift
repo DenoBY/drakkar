@@ -3,21 +3,7 @@ import DrakkarProtocol
 import DrakkarServices
 import Foundation
 
-/// An agent's merged child this Mac's host is removing, whose tabs the window retired at its ask.
-struct RemovingMerged {
-    /// Its name in the notice.
-    var name: String
-    /// The name of where it merged, as the window names it.
-    var into: String
-    /// The trash batch of the removal.
-    var batch: UUID
-    /// The folders whose tabs retired for it.
-    var folders: [URL]
-    /// The record of the workspace of several repositories, with its row; `nil` for any other workspace.
-    var group: (record: WorkspaceGroup, row: WorkspaceModel)?
-}
-
-extension ProjectStore {
+extension ProjectStore: WorkspaceRemovalsDelegate {
     // MARK: - Merged children
 
     /// Checks soon whether the agents' child workspaces that `refreshed` touches are merged into their
@@ -48,27 +34,17 @@ extension ProjectStore {
     }
 
     private func queueMergeChecks(_ candidates: [WorkspaceModel]) {
-        guard !isClosed, !candidates.isEmpty else { return }
-        pendingMergeChecks.formUnion(candidates.map { PathKey.normalized($0.path) })
-        guard mergeCheckTask == nil else { return }
-        // Holds the store only while one child is checked; closing the project cancels it.
-        mergeCheckTask = Task { [weak self] in
-            while !Task.isCancelled, let child = self?.nextMergeCheck() {
-                await self?.checkMerged(child)
-            }
-            guard !Task.isCancelled else { return }
-            self?.mergeCheckTask = nil
-            self?.app?.inbox.noteAgentStatusChanged()
-        }
+        removals.queueMergeChecks(candidates.map { PathKey.normalized($0.path) })
     }
 
-    /// Takes the next pending child that is still listed; `nil` when none is left.
-    private func nextMergeCheck() -> WorkspaceModel? {
-        while let key = pendingMergeChecks.popFirst() {
-            // Re-check after await: an earlier check may have removed it.
-            if let child = workspaces.first(where: { PathKey.normalized($0.path) == key }) { return child }
-        }
-        return nil
+    func checkMerged(childAt key: String) async {
+        // Re-check after await: an earlier check may have removed it.
+        guard let child = workspaces.first(where: { PathKey.normalized($0.path) == key }) else { return }
+        await checkMerged(child)
+    }
+
+    func mergeChecksEnded() {
+        app?.inbox.noteAgentStatusChanged()
     }
 
     /// The agents' children whose merge `copy` changing may decide.
@@ -107,7 +83,7 @@ extension ProjectStore {
     private func checkMerged(_ child: WorkspaceModel) async {
         let key = PathKey.normalized(child.path)
         guard let app, let review = review ?? app.reviews?.store(for: self), child.createdBy == .agent,
-            child.availability == .present, !finishingByUser.contains(key)
+            child.availability == .present, !removals.finishingByUser.contains(key)
         else { return }
         let group = workspaceGroup(of: child)
         // A project's worktree of a workspace of several repositories goes only with the whole workspace.
@@ -118,8 +94,9 @@ extension ProjectStore {
                 // A project its store does not list yet is unknown: nothing is decided without it.
                 let members = groupMembers(of: child)
                 guard !members.isEmpty, members.count == group.members.count,
-                    !members.contains(where: { $0.store.finishingByUser.contains(PathKey.normalized($0.worktree.path)) }
-                    )
+                    !members.contains(where: {
+                        $0.store.removals.finishingByUser.contains(PathKey.normalized($0.worktree.path))
+                    })
                 else { return }
                 request = try await groupMergeCheck(of: child, group: group, members: members, review: review)
             } else {
@@ -265,8 +242,8 @@ extension AppStore {
                 let target = project.mergeTarget(of: workspace)
                 let record = retiring.group.flatMap { id in workspaceGroups.first { $0.id == id } }
                 // Being removed now: a Merge or Delete of it waits for the outcome.
-                project.finishingByUser.insert(key)
-                project.removingMerged[key] = RemovingMerged(
+                project.removals.finishingByUser.insert(key)
+                project.removals.removingMerged[key] = RemovingMerged(
                     name: workspace.name,
                     // A workspace of several repositories goes into each project's own target: the host's names it.
                     into: retiring.group == nil ? target.name : into.name,
@@ -294,8 +271,8 @@ extension AppStore {
         }
         let key = PathKey.normalized(ended.workspace)
         // Kept before the ask, or by another client: nothing of it was retired here.
-        guard let asked = project.removingMerged.removeValue(forKey: key) else { return }
-        project.finishingByUser.remove(key)
+        guard let asked = project.removals.removingMerged.removeValue(forKey: key) else { return }
+        project.removals.finishingByUser.remove(key)
         guard case .removed(let result, let batch) = ended.outcome else {
             // Kept after its tabs retired: its agents are stopped agents there again.
             await restoreRetiredTabs(batch: asked.batch, in: asked.folders)

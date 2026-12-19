@@ -273,7 +273,7 @@ extension InboxStore {
         // folder stays until the user forgets it.
         if app.trash.keepsWorkspace(at: key) { return false }
         return !app.stores(at: rootURL).contains { store in
-            store.finishingByUser.contains(key) || store.copies.contains { PathKey.normalized($0.path) == key }
+            store.removals.finishingByUser.contains(key) || store.copies.contains { PathKey.normalized($0.path) == key }
         }
     }
 

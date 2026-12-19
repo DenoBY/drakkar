@@ -88,7 +88,7 @@ struct MergedGroupAgentFilesTests {
 
     private func settle(_ root: ProjectStore) async {
         for store in root.members { await store.refreshGit() }
-        await root.mergeCheckTask?.value
+        await root.removals.mergeCheckTask?.value
     }
 
     @Test("A merged workspace whose project's skill without a record differs from its target's stays, its edit kept")

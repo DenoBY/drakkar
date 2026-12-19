@@ -62,14 +62,14 @@ extension ReviewStore {
         let generation = dialogGeneration
         let workspace = facts.workspace
         let path = PathKey.normalized(workspace.path)
-        guard project.finishingByUser.insert(path).inserted else {
+        guard project.removals.finishingByUser.insert(path).inserted else {
             notice = Self.busyNotice(workspace, "not deleted")
             return
         }
         isRunning = true
         defer {
             isRunning = false
-            project.finishingByUser.remove(path)
+            project.removals.finishingByUser.remove(path)
         }
         let request: WorkspaceDeleteRequest
         do {

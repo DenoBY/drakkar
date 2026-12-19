@@ -33,13 +33,13 @@ extension ReviewStore {
         var facts = WorkspaceChangeFacts(workspace: key, hold: hold(workspace, in: project, group: group, own: own))
         let holds = facts.hold == nil && !own
         if holds {
-            project.finishingByUser.insert(key)
+            project.removals.finishingByUser.insert(key)
             isRunning = true
         }
         defer {
             if holds {
                 isRunning = false
-                project.finishingByUser.remove(key)
+                project.removals.finishingByUser.remove(key)
             }
         }
         if facts.hold != nil { return await askHeld(facts, of: workspace, name: name, ask: ask) }
