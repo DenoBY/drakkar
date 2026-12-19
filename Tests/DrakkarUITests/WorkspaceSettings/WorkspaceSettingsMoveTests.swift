@@ -21,18 +21,13 @@ struct WorkspaceSettingsMoveTests {
     }
 
     private func fixture() async throws -> Fixture {
-        let bench = try BenchProject(name: "shop")
+        let bench = try BenchProject(name: "shop", app: BenchProject.app)
         try await bench.run(["init", "-q", "-b", "main"])
         FileManager.default.createFile(
             atPath: bench.root.appending(path: "notes.md").path(percentEncoded: false),
             contents: Data("notes\n".utf8)
         )
-        let app = AppStore(
-            services: bench.store.services,
-            thisMac: .inProcess(),
-            commandShortcut: Keymap.keys(ofNamed:in:)
-        )
-        bench.store.app = app
+        let app = try #require(bench.app)
         return Fixture(bench: bench, app: app)
     }
 

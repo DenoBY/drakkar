@@ -31,12 +31,11 @@ struct KeymapShownKeysTests {
 
     @Test("After Commit gets another shortcut, the Git log's Commit… link and the branch menu's Commit… show it")
     func commitFollowsKeymap() async throws {
-        let bench = try BenchProject(name: "keymap")
+        let bench = try BenchProject(name: "keymap", app: BenchProject.app)
         defer { bench.remove() }
         try await bench.run(["init", "-q", "-b", "main"])
         let project = bench.store
-        let app = AppStore(services: project.services, thisMac: .inProcess(), commandShortcut: Keymap.keys(ofNamed:in:))
-        project.app = app
+        let app = try #require(bench.app)
         let panel = GitLogPanel(
             store: GitLogStore(project: project, services: Self.gitServices(bench)),
             project: project,

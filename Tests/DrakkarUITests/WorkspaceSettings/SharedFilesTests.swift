@@ -77,7 +77,6 @@ struct SharedFilesTests {
     }
 
     private func fixture() throws -> Fixture {
-        let benches = try (0..<2).map { _ in try BenchProject(name: "sundial") }
         let trash = FileManager.default.temporaryDirectory.appending(path: "drakkar-trash-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: trash, withIntermediateDirectories: true)
         let thisMac = LocalHost.inProcess(trash: { item in
@@ -87,12 +86,10 @@ struct SharedFilesTests {
             )
         })
         Task { _ = try? await thisMac.client.connect(over: await thisMac.connect()) }
-        let app = AppStore(
-            services: benches[0].store.services,
-            thisMac: thisMac,
-            commandShortcut: Keymap.keys(ofNamed:in:)
-        )
-        for bench in benches { bench.store.app = app }
+        let benches = try BenchProject.sharingApp(["sundial", "sundial"]) { services in
+            AppStore(services: services, thisMac: thisMac, commandShortcut: Keymap.keys(ofNamed:in:))
+        }
+        let app = try #require(benches[0].app)
         app.sharedFiles.debounce = .milliseconds(10)
         let fixture = Fixture(benches: benches, app: app, trash: trash)
         fixture.standIn()

@@ -38,14 +38,14 @@ struct BacklogAddDialogTests {
 
     @Test("Add pressed while the backlog is read adds the task once the read ends, once however often pressed")
     func addWaitsForTheRead() async throws {
-        let folder = try BenchProject(name: "adding")
-        defer { folder.remove() }
         let storage = HeldBacklogStorage()
-        var services = folder.store.services
-        services.backlog = storage
-        let app = AppStore(services: services, thisMac: .inProcess(), commandShortcut: Keymap.keys(ofNamed:in:))
+        let folder = try BenchProject(name: "adding") { services in
+            var services = services
+            services.backlog = storage
+            return BenchProject.app(services)
+        }
+        defer { folder.remove() }
         let project = folder.store
-        project.app = app
         let window = OffscreenWindow(size: NSSize(width: 1000, height: 700))
         window.contentView = FlippedView(frame: NSRect(x: 0, y: 0, width: 1000, height: 700))
         BacklogAddDialog.show(

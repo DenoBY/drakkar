@@ -80,14 +80,15 @@ struct SharedAskTests {
     private static let skill = ".claude/skills/build/SKILL.md"
 
     private func fixture(machines: Int = 2) throws -> Fixture {
-        let benches = try (0..<2).map { _ in try BenchProject(name: "sundial") }
         let thisMac = LocalHost.inProcess(trash: { _ in })
         Task { _ = try? await thisMac.client.connect(over: await thisMac.connect()) }
-        var services = benches[0].store.services
-        // This Mac's host keeps the preferences, as the app's does: it reads them for workspace_settings.
-        services.preferences = HostProjectPreferences(client: thisMac.client, delay: .zero)
-        let app = AppStore(services: services, thisMac: thisMac, commandShortcut: Keymap.keys(ofNamed:in:))
-        for bench in benches { bench.store.app = app }
+        let benches = try BenchProject.sharingApp(["sundial", "sundial"]) { services in
+            var services = services
+            // This Mac's host keeps the preferences, as the app's does: it reads them for workspace_settings.
+            services.preferences = HostProjectPreferences(client: thisMac.client, delay: .zero)
+            return AppStore(services: services, thisMac: thisMac, commandShortcut: Keymap.keys(ofNamed:in:))
+        }
+        let app = try #require(benches[0].app)
         let window = WindowModel()
         window.projects = [benches[0].store]
         app.windows = [window]

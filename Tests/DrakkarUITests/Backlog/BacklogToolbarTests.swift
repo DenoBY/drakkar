@@ -49,8 +49,7 @@ struct BacklogToolbarTests {
     /// Opens the Backlog of `folder` with tasks of these labels, Todo in their order.
     private func open(_ folder: BenchProject, labels: [BacklogLabel?]) async throws -> Bench {
         let project = folder.store
-        let app = AppStore(services: project.services, thisMac: .inProcess(), commandShortcut: Keymap.keys(ofNamed:in:))
-        project.app = app
+        let app = try #require(folder.app)
         let backlog = try #require(project.rootBacklog)
         await backlog.load()
         for (index, label) in labels.enumerated() {
@@ -71,7 +70,7 @@ struct BacklogToolbarTests {
         "Closing a task over the whole area unfolds its group, on the same row; under a status filter it stays folded"
     )
     func closingUnfolds() async throws {
-        let folder = try BenchProject(name: "closing")
+        let folder = try BenchProject(name: "closing", app: BenchProject.app)
         defer { folder.remove() }
         let bench = try await open(folder, labels: [nil, nil])
         try bench.backlog?.move(2, to: .done)
@@ -92,7 +91,7 @@ struct BacklogToolbarTests {
 
     @Test("Moving the selected rows into folded Done selects the row below them, else the one above")
     func moveToFoldedDone() async throws {
-        let folder = try BenchProject(name: "moving")
+        let folder = try BenchProject(name: "moving", app: BenchProject.app)
         defer { folder.remove() }
         let bench = try await open(folder, labels: [nil, nil, nil, nil])
         let screen = bench.controller.screen
@@ -111,7 +110,7 @@ struct BacklogToolbarTests {
 
     @Test("A task over the whole area stays the selected one when a move hides it")
     func moveKeepsOpened() async throws {
-        let folder = try BenchProject(name: "opened")
+        let folder = try BenchProject(name: "opened", app: BenchProject.app)
         defer { folder.remove() }
         let bench = try await open(folder, labels: [nil, nil])
         let number = bench.controller.screen.rows(bench.controller.tasks)[0].number
@@ -123,7 +122,7 @@ struct BacklogToolbarTests {
 
     @Test("Deleting the selected rows selects the row below them, else the one above")
     func deleteSelectsNeighbour() async throws {
-        let folder = try BenchProject(name: "deleting")
+        let folder = try BenchProject(name: "deleting", app: BenchProject.app)
         defer { folder.remove() }
         let bench = try await open(folder, labels: [nil, nil, nil, nil])
         let screen = bench.controller.screen
@@ -143,7 +142,7 @@ struct BacklogToolbarTests {
         "⌘C copies a line per selected task, in the order of the rows, to the mode's pasteboard; the notice counts them"
     )
     func copiesLines() async throws {
-        let folder = try BenchProject(name: "copying")
+        let folder = try BenchProject(name: "copying", app: BenchProject.app)
         defer { folder.remove() }
         let bench = try await open(folder, labels: [nil, nil, nil])
         let board = NSPasteboard(name: NSPasteboard.Name("BacklogToolbarTests.copiesLines"))
@@ -171,7 +170,7 @@ struct BacklogToolbarTests {
 
     @Test("Moving the last task a status filter shows selects it again once the filter is cleared")
     func movingLastShownKeepsTask() async throws {
-        let folder = try BenchProject(name: "moving")
+        let folder = try BenchProject(name: "moving", app: BenchProject.app)
         defer { folder.remove() }
         let bench = try await open(folder, labels: [nil, nil])
         let screen = bench.controller.screen
@@ -189,7 +188,7 @@ struct BacklogToolbarTests {
 
     @Test("The list's keys: ⇧↓ extends, ↵ opens only one, ↓ past the end leaves one, Esc leaves one before the filters")
     func listKeys() async throws {
-        let folder = try BenchProject(name: "keys")
+        let folder = try BenchProject(name: "keys", app: BenchProject.app)
         defer { folder.remove() }
         let bench = try await open(folder, labels: [.bug, .bug, .bug])
         let screen = bench.controller.screen
@@ -226,7 +225,7 @@ struct BacklogToolbarTests {
 
     @Test("Copy of the menu bar reaches the list that has the keys")
     func menuCopyReachesList() async throws {
-        let folder = try BenchProject(name: "menu-copy")
+        let folder = try BenchProject(name: "menu-copy", app: BenchProject.app)
         defer { folder.remove() }
         let bench = try await open(folder, labels: [nil])
         let board = NSPasteboard(name: NSPasteboard.Name("BacklogToolbarTests.menuCopyReachesList"))
@@ -241,7 +240,7 @@ struct BacklogToolbarTests {
 
     @Test("Delete follows Settings › Keymap: its menu item shows the new key, ⌘⌫ no longer deletes, the new key does")
     func deleteFollowsKeymap() async throws {
-        let folder = try BenchProject(name: "keymap-delete")
+        let folder = try BenchProject(name: "keymap-delete", app: BenchProject.app)
         defer { folder.remove() }
         let bench = try await open(folder, labels: [nil, nil])
         bench.app.settings.keymap = [TreeCommand.delete.rawValue: "⌥⌘⌫"]
@@ -295,7 +294,7 @@ struct BacklogToolbarTests {
 
     @Test("Several selected: the card says how many and lists their lines as ⌘C copies them, without the task's own")
     func cardOfSeveral() async throws {
-        let folder = try BenchProject(name: "several")
+        let folder = try BenchProject(name: "several", app: BenchProject.app)
         defer { folder.remove() }
         let bench = try await open(folder, labels: [nil, nil, nil])
         let screen = bench.controller.screen
@@ -316,7 +315,7 @@ struct BacklogToolbarTests {
 
     @Test("Status and Label show once the backlog has tasks, and while a filter is set; Project does not")
     func chipsFollowTasks() async throws {
-        let folder = try BenchProject(name: "chips")
+        let folder = try BenchProject(name: "chips", app: BenchProject.app)
         defer { folder.remove() }
         let bench = try await open(folder, labels: [])
         #expect(bench.shownChips.isEmpty)
@@ -334,7 +333,7 @@ struct BacklogToolbarTests {
 
     @Test("Label's menu: Any and the labels with their counts, the current one ticked; a pick sets the filter")
     func pickFromMenu() async throws {
-        let folder = try BenchProject(name: "pick")
+        let folder = try BenchProject(name: "pick", app: BenchProject.app)
         defer { folder.remove() }
         let bench = try await open(folder, labels: [.bug, .bug, .feature])
         bench.layOut(width: 1000)
@@ -367,7 +366,7 @@ struct BacklogToolbarTests {
 
     @Test("× on a chip clears its filter alone")
     func clearOne() async throws {
-        let folder = try BenchProject(name: "clear")
+        let folder = try BenchProject(name: "clear", app: BenchProject.app)
         defer { folder.remove() }
         let bench = try await open(folder, labels: [.bug, .feature])
         bench.filters.label = .bug
@@ -383,7 +382,7 @@ struct BacklogToolbarTests {
 
     @Test("Esc in the list clears the filters and keeps the task selected")
     func escapeClearsFilters() async throws {
-        let folder = try BenchProject(name: "escape")
+        let folder = try BenchProject(name: "escape", app: BenchProject.app)
         defer { folder.remove() }
         let bench = try await open(folder, labels: [.bug, .feature])
         bench.filters.label = .bug
@@ -412,7 +411,7 @@ struct BacklogToolbarTests {
 
     @Test("A folder of several repositories adds Project, its menu listing the projects in mono")
     func projectInMultiRepository() async throws {
-        let folder = try BenchProject(name: "multi")
+        let folder = try BenchProject(name: "multi", app: BenchProject.app)
         defer { folder.remove() }
         try await makeRepositories(["api", "web"], in: folder)
         defer { folder.store.members.forEach { $0.close() } }
@@ -517,7 +516,7 @@ struct BacklogToolbarTests {
         arguments: [false, true]
     )
     func smallestWindow(filtered: Bool) async throws {
-        let folder = try BenchProject(name: "narrow")
+        let folder = try BenchProject(name: "narrow", app: BenchProject.app)
         defer { folder.remove() }
         let long = "payments-gateway-service"
         try await makeRepositories(["api", long], in: folder)

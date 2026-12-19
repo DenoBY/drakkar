@@ -32,8 +32,10 @@ struct WorkspaceSettingsSelectionTests {
         func remove() { benches.forEach { $0.remove() } }
     }
 
-    private func fixture() throws -> Fixture {
-        Fixture(benches: try ["xyz", "xyz-backend", "xyz-admin"].map { try BenchProject(name: $0) })
+    /// - Parameter inApp: Opens the projects in one app, made on the folder's services.
+    private func fixture(inApp: Bool = false) throws -> Fixture {
+        let names = ["xyz", "xyz-backend", "xyz-admin"]
+        return Fixture(benches: inApp ? try BenchProject.sharingApp(names) : try names.map { try BenchProject(name: $0) })
     }
 
     @Test("The list names the folder over a divider, then its projects, each marked folder, setup or no setup")
@@ -189,14 +191,9 @@ struct WorkspaceSettingsSelectionTests {
 
     @Test("A box shows the edits of its project's item; Allow all saves them and approves the rest as shown")
     func editedCommands() async throws {
-        let fixture = try fixture()
+        let fixture = try fixture(inApp: true)
         defer { fixture.remove() }
-        let app = AppStore(
-            services: fixture.folder.services,
-            thisMac: .inProcess(),
-            commandShortcut: Keymap.keys(ofNamed:in:)
-        )
-        for bench in fixture.benches { bench.store.app = app }
+        let app = try #require(fixture.benches[0].app)
         fixture.backend.updatePreferences { entry in
             entry.pendingCommands = PendingWorkspaceCommands(
                 by: .agent(.claude),
@@ -238,14 +235,8 @@ struct WorkspaceSettingsSelectionTests {
 
     @Test("A project whose allowed commands' script changed since waits, its box naming the script; Allow clears it")
     func changedScripts() async throws {
-        let fixture = try fixture()
+        let fixture = try fixture(inApp: true)
         defer { fixture.remove() }
-        let app = AppStore(
-            services: fixture.folder.services,
-            thisMac: .inProcess(),
-            commandShortcut: Keymap.keys(ofNamed:in:)
-        )
-        for bench in fixture.benches { bench.store.app = app }
         let scripts = fixture.benches[1].root.appending(path: ".drakkar/workspace", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: scripts, withIntermediateDirectories: true)
         try Data("echo one\n".utf8).write(to: scripts.appending(path: "setup.sh"))
@@ -283,14 +274,9 @@ struct WorkspaceSettingsSelectionTests {
 
     @Test("A box shows the files git sees of a project's waiting copied lines under Copy; Allow hides them")
     func waitingCopy() async throws {
-        let fixture = try fixture()
+        let fixture = try fixture(inApp: true)
         defer { fixture.remove() }
-        let app = AppStore(
-            services: fixture.folder.services,
-            thisMac: .inProcess(),
-            commandShortcut: Keymap.keys(ofNamed:in:)
-        )
-        for bench in fixture.benches { bench.store.app = app }
+        let app = try #require(fixture.benches[0].app)
         let bench = fixture.benches[1]
         try await bench.run(["init", "-q", "-b", "main"])
         for name in [".env.testing", ".env.local"] {

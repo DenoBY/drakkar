@@ -43,15 +43,16 @@ struct WorkspaceSettingsMachinesTests {
     }
 
     private func fixture() throws -> Fixture {
-        let benches = try (0..<3).map { _ in try BenchProject(name: "sundial") }
         let kept = ReplicatedPreferences()
-        var services = benches[0].store.services
-        services.preferences = kept
         let thisMac = LocalHost.inProcess()
         // Send goes through this Mac's host, whose calls wait for this first handshake.
         Task { _ = try? await thisMac.client.connect(over: await thisMac.connect()) }
-        let app = AppStore(services: services, thisMac: thisMac, commandShortcut: Keymap.keys(ofNamed:in:))
-        for bench in benches { bench.store.app = app }
+        let benches = try BenchProject.sharingApp(["sundial", "sundial", "sundial"]) { services in
+            var services = services
+            services.preferences = kept
+            return AppStore(services: services, thisMac: thisMac, commandShortcut: Keymap.keys(ofNamed:in:))
+        }
+        let app = try #require(benches[0].app)
         return Fixture(benches: benches, app: app, kept: kept)
     }
 
