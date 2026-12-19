@@ -43,17 +43,27 @@ package final class ProjectModel {
         didSet { if activeTabID != oldValue { delegate?.activeTabChanged() } }
     }
     /// Over the client its server is reached through now, for a server's place (``ProjectStore/take(_:)``).
-    @ObservationIgnored var services: StoreServices
+    @ObservationIgnored private(set) var services: StoreServices
     /// True once the project closed: it checks no more copies.
     @ObservationIgnored var isClosed = false
     @ObservationIgnored weak var delegate: (any ProjectModelDelegate)?
 
     init(project: Project, services: StoreServices) {
+        self.project = project
+        self.services = Self.services(services, serving: project)
+        main = WorkspaceModel(path: project.root, isMain: true, branch: nil, folderName: project.name)
+    }
+
+    /// Goes on over `services`, made over another client of the project's server.
+    func take(_ services: StoreServices) {
+        self.services = Self.services(services, serving: project)
+    }
+
+    /// The same services with the watches of `project`: a host watches only for a project.
+    private static func services(_ services: StoreServices, serving project: Project) -> StoreServices {
         var services = services
         services.folderWatcher = services.folderWatcher.serving(project: project.root)
-        self.project = project
-        self.services = services
-        main = WorkspaceModel(path: project.root, isMain: true, branch: nil, folderName: project.name)
+        return services
     }
 
     /// Tabs in strip order: the main checkout's terminal tabs, then each workspace's in sidebar

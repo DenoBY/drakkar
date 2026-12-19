@@ -41,6 +41,8 @@ struct PlaceStoresTests {
         let cache = MemoryCache()
         /// Review's notes as its host keeps them.
         let notes = ServerNotes()
+        /// The projects its places' watches were for.
+        let watches = WatchedProjects()
         /// Whether its places keep their preferences on its host, as the app's do; else they keep none.
         var keepsPreferences = false
         /// How long a change of its places' preferences waits before it goes to its host.
@@ -65,7 +67,7 @@ struct PlaceStoresTests {
 
         /// What the harness builds the stores of this server's places over.
         var parts: ServerParts {
-            let (git, worktrees, files, notes, sessions) = (git, worktrees, files, notes, sessions)
+            let (git, worktrees, files, notes, sessions, watches) = (git, worktrees, files, notes, sessions, watches)
             let delay = preferencesDelay
             let keepsPreferences = keepsPreferences
             let preferences: @Sendable (HostClient) -> HostProjectPreferences? = { client in
@@ -79,7 +81,7 @@ struct PlaceStoresTests {
                         git: MachineGit(git: git, workspaceSettings: WorkspaceSettingsDisk(log: DrakkarLog.silent)),
                         worktrees: worktrees,
                         sessions: sessions,
-                        folderWatcher: FakeWatcher(),
+                        folderWatcher: ProjectWatcher(watches: watches),
                         files: files,
                         agentFiles: AgentFilesSync.onThisMac,
                         inventory: FakeInventory(worktrees: worktrees),
@@ -351,6 +353,37 @@ struct PlaceStoresTests {
         #expect(next.serverSession?.client === client)
         let onServer = HostProjectPreferences(client: client, delay: .zero)
         #expect(await eventually { await onServer.load()?.first?.favouriteBranches == ["release"] })
+        await client.disconnect()
+    }
+
+    @Test func aPlaceOfAServerRemovedAndAddedAgainWatchesItsFoldersForItsProject() async throws {
+        let server = Server(workspaces: ["ring-buffer"])
+        let harness = Harness(servers: server.parts)
+        let project = await harness.open()
+        let result = try await server.add(to: harness, project: project)
+        server.answers(harness, result)
+        let place = try #require(project.places.stores.first)
+        #expect(await eventually { !place.workspaces.isEmpty && !server.watches.projects.isEmpty })
+        let before = server.watches.projects.count
+
+        await harness.store.machines.remove(server.name)
+        await server.client.disconnect()
+        let client = HostClient(
+            identity: HostClient.Identity(
+                build: "test",
+                client: ClientInfo(kind: .mac, id: "mac", name: "Mac"),
+                requiresExactBuild: true
+            )
+        )
+        try await client.connect(over: await server.host.connect())
+        var saved = SavedServer(name: server.name, address: "dev@dev-1")
+        saved.hostId = result.hostId.rawValue
+        harness.store.machines.add(saved, link: Link(client: client))
+        server.answers(harness, result)
+
+        #expect(place.services.server?.client === client)
+        #expect(await eventually { server.watches.projects.count > before })
+        #expect(server.watches.projects.allSatisfy { $0.map(PathKey.normalized) == PathKey.normalized(server.root) })
         await client.disconnect()
     }
 
@@ -667,5 +700,31 @@ actor MemoryCache: MachineCacheStoring {
 
     func save(_ cache: MachineCache, for host: HostID) {
         saved[host] = cache
+    }
+}
+
+/// The projects the watches of a server's places were for, `nil` for a watch made for none, as its host refuses.
+nonisolated final class WatchedProjects: Sendable {
+    private let list = Mutex<[URL?]>([])
+
+    var projects: [URL?] { list.withLock { $0 } }
+
+    func add(_ project: URL?) {
+        list.withLock { $0.append(project) }
+    }
+}
+
+/// Watches that tell nothing, each kept with the project it was for.
+nonisolated struct ProjectWatcher: FolderWatcher {
+    let watches: WatchedProjects
+    var project: URL?
+
+    func serving(project root: URL) -> ProjectWatcher {
+        ProjectWatcher(watches: watches, project: root)
+    }
+
+    func changes(under root: URL, latency: Duration) -> AsyncStream<[FileEvent]> {
+        watches.add(project)
+        return AsyncStream { _ in }
     }
 }

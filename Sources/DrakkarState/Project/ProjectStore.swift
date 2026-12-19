@@ -452,7 +452,7 @@ package final class ProjectStore: Identifiable {
     func take(_ services: StoreServices) {
         guard let old = self.services.server?.client, let client = services.server?.client else { return }
         let stores = [self] + members
-        for store in stores { store.model.services = services }
+        for store in stores { store.model.take(services) }
         for pane in stores.flatMap(\.tabs).flatMap(\.orderedPanes) {
             pane.moveSession(from: old, to: client, terminals: services.serverTerminals)
         }
