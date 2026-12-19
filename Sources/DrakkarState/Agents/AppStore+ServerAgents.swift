@@ -209,8 +209,9 @@ extension AppStore {
         return serverPlacements(of: host, client: client)
     }
 
-    /// Moves the panes on servers that belong to no place, the Scratch agent's and the Inbox's, onto the client the
-    /// link of their server keeps now, as after the server was removed and added again: the old client never connects
+    /// Moves the Scratch agent's and the Inbox's panes on servers onto the client the link of their server keeps now.
+    ///
+    /// The link was replaced, as after the server was removed and added again, and the old client never connects
     /// again. Their surfaces stay and attach through the new one; a place's panes move with its store
     /// (``ProjectStore/take(_:)``).
     func moveServerPanesToCurrentClients() {
