@@ -239,6 +239,7 @@ enum Scenarios {
         "Sources/DrakkarState/App/SettingsEchoes.swift",
         "Sources/DrakkarState/Project/ProjectStore.swift",
         "Sources/DrakkarState/Project/Watch/ProjectStore+Git.swift",
+        "Sources/DrakkarState/Project/Watch/ProjectWatch.swift",
         "Sources/DrakkarState/Project/ProjectStore+Worktrees.swift",
         "Sources/DrakkarState/Project/AgentCopies/ProjectStore+CopyRefs.swift",
         "Sources/DrakkarState/Project/Watch/GitRefreshScope.swift",
@@ -259,6 +260,7 @@ enum Scenarios {
     /// ⌘N and the question that sets workspaces up.
     static let newWorkspace = [
         "Sources/DrakkarState/Project/Creation/ProjectStore+Workspaces.swift",
+        "Sources/DrakkarState/Project/Creation/WorkspaceCreation.swift",
         "Sources/DrakkarState/Project/WorkspaceSettings/ProjectStore+WorkspaceSetupQuestion.swift",
         "Sources/DrakkarState/Project/Setup/ProjectStore+Setup.swift",
         "Sources/DrakkarState/Project/Setup/WorkspaceSetups.swift",
