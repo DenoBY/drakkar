@@ -12,6 +12,19 @@ extension AppStore {
     ///
     /// - Returns: The host's list; none for a pane the window does not know, or when the host did not answer.
     func toolList(forAgent agentID: String) async -> AgentToolList {
+        do {
+            return try await listedTools(forAgent: agentID)
+        } catch {
+            toolListLog.error("This Mac's host did not list an agent's tools", error: error)
+            return .none
+        }
+    }
+
+    /// The tools and instructions of the agent of the pane `agentID` as this Mac's host lists them.
+    ///
+    /// - Returns: The host's list; none for a pane the window does not know.
+    /// - Throws: Why the host did not answer.
+    func listedTools(forAgent agentID: String) async throws -> AgentToolList {
         let params: AgentToolListParams
         switch toolCaller(ofAgent: agentID) {
         case .project(let place):
@@ -26,11 +39,6 @@ extension AppStore {
             return .none
         }
         placeAgents()
-        do {
-            return try await agentPlacements.toolList(params)
-        } catch {
-            toolListLog.error("This Mac's host did not list an agent's tools", error: error)
-            return .none
-        }
+        return try await agentPlacements.toolList(params)
     }
 }

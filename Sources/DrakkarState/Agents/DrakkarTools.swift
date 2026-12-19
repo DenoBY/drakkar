@@ -5,9 +5,9 @@ import Foundation
 /// All of Drakkar's MCP tools behind one handler: the workspace tools, the flow tools, the workspace settings tools,
 /// the backlog tools, the automation tools and the connection tools.
 ///
-/// What a caller may call goes by its pane (``AgentToolCaller``): the agent of Scratch neither sees nor can call the
-/// tools of workspaces and their settings, and a pane Drakkar does not know gets nothing but an error. The list and the
-/// instructions are this Mac's host's (``AppStore/toolList(forAgent:)``), as a server's agents get them.
+/// What a caller may call goes by its pane (``AgentToolCaller``): the agent of Scratch calls only what this Mac's host
+/// lists it, and a pane Drakkar does not know gets nothing but an error. The list and the instructions are this Mac's
+/// host's (``AppStore/toolList(forAgent:)``), as a server's agents get them.
 @MainActor  // Spelled out: a nonisolated Sendable protocol would make the class nonisolated.
 final class DrakkarTools: MCPToolHandler {
     let workspaces: AgentWorkspaceBroker
@@ -17,9 +17,6 @@ final class DrakkarTools: MCPToolHandler {
     let automations: AutomationToolBroker
 
     private weak var app: AppStore?
-
-    /// The tools the window has a broker of the agent of Scratch call: the others are no tools of Scratch.
-    private static let scratchTools = FlowMCPTools.names.union(BacklogMCPTools.names).union(AutomationMCPTools.names)
 
     init(app: AppStore) {
         self.app = app
@@ -42,9 +39,14 @@ final class DrakkarTools: MCPToolHandler {
         switch app?.toolCaller(ofAgent: agentID) {
         case nil:
             return .error(DrakkarMCPTools.noPane(agentID))
-        case .scratch where !Self.scratchTools.contains(tool):
-            return .error(DrakkarMCPTools.scratchRefusal(tool))
-        case .scratch, .project:
+        case .scratch:
+            // A host that does not answer leaves it to the tool's own call, which says so.
+            if let listed = try? await app?.listedTools(forAgent: agentID),
+                !listed.tools.contains(where: { $0.name == tool })
+            {
+                return .error(DrakkarMCPTools.scratchRefusal(tool))
+            }
+        case .project:
             break
         }
         if FlowMCPTools.names.contains(tool) {
