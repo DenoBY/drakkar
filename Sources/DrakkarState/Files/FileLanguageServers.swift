@@ -27,7 +27,7 @@ struct DocumentServer: Sendable {
 package final class FileLanguageServers {
     /// The files whose tabs the servers serve.
     @ObservationIgnored weak var store: FilesStore?
-    @ObservationIgnored let services: FilesServices
+    @ObservationIgnored private(set) var services: FilesServices
     @ObservationIgnored var languageServers: (any LanguageServerProvider)?
     @ObservationIgnored var languageEventsTask: Task<Void, Never>?
     /// Recent crashes of the language servers, for the restart after a crash.
@@ -409,6 +409,23 @@ package final class FileLanguageServers {
             document.languageStatus = .off(name)
         }
         await languageServers?.stopAll()
+    }
+
+    /// Starts the servers through `services` from now on, the place's over the new client of its server: those
+    /// started through the old one went with it, and the tabs they served start theirs again, as after Revoke and
+    /// Start.
+    func take(_ services: FilesServices) async {
+        guard languageServers != nil else {
+            self.services = services
+            return
+        }
+        await languageServersRevoked()
+        languageEventsTask?.cancel()
+        languageEventsTask = nil
+        languageServers = nil
+        self.services = services
+        // Re-check after await: the project may have revoked its servers meanwhile.
+        if serversAllowed { startWaitingServers() }
     }
 
     /// Stops the language servers rooted in a copy that is gone, such as a deleted workspace: nothing reads its

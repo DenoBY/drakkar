@@ -78,6 +78,10 @@ package nonisolated protocol ServerTerminals: Sendable {
     /// Lets go of the attach of `pane`: its surface is gone or shows another session.
     func release(pane: UUID) async
 
+    /// Attaches the surface of `pane` through `client` from now on, the client that took the place of the one its
+    /// server was reached through, as after the server was removed and added again: the surface stays.
+    func move(pane: UUID, to client: HostClient) async
+
     /// Returns once the surface of `pane` is attached to its session, so what it types reaches the server.
     ///
     /// - Returns: False when it was not within `limit`.

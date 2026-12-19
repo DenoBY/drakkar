@@ -69,13 +69,17 @@ extension AppStore {
         // The place of the tab's own store is not another place: a project that lives only on a server follows its
         // server the way the stores of its places do.
         let own = project.place
-        if project.isServerPlace { follow(project, reached: reach(of: own) != nil) }
+        if project.isServerPlace {
+            takeCurrentClient(project)
+            follow(project, reached: reach(of: own) != nil)
+        }
         let wanted = places(ofProjectAt: project.project.root).filter { $0.hostId != own.hostId }
         var kept: [ProjectStore] = []
         for place in wanted {
             let reach = reach(of: place)
             if let existing = project.placeStores.first(where: { $0.place == place }) {
                 kept.append(existing)
+                takeCurrentClient(existing)
                 follow(existing, reached: reach != nil)
                 continue
             }
@@ -98,6 +102,23 @@ extension AppStore {
         machines.serverName(of: place.hostId).flatMap { name in
             machines.reached[name].flatMap { $0.hostId == place.hostId ? (name, $0) : nil }
         }
+    }
+
+    /// Moves `store` onto the client the link of its server keeps now, when that link took the place of the one the
+    /// store was made with, as after the server was removed and added again: the old client never connects again.
+    /// The store keeps its tabs, panes and panels, and reads its place again through the new client.
+    private func takeCurrentClient(_ store: ProjectStore) {
+        guard let (id, client) = store.services.server, let name = machines.serverName(of: id),
+            let current = machines.link(of: name)?.client, current !== client,
+            let server = serverServices(for: store.place)
+        else { return }
+        // The notes the old client did not bring to the server wait on this Mac, and go through the new one with
+        // those written while the server did not answer.
+        for review in ([store] + store.members).compactMap(\.review) { review.holdUntaken() }
+        store.take(server.services)
+        // Its watches and the following of its list went through the old client.
+        store.isPlaceLive = false
+        store.stopWatching()
     }
 
     /// Shows the place the tab of `project` showed when Drakkar quit, once its store is made and the project restored.

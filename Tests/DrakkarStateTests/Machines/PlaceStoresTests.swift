@@ -288,6 +288,58 @@ struct PlaceStoresTests {
         await server.client.disconnect()
     }
 
+    @Test func aPlaceOfAServerRemovedAndAddedAgainGoesOnThroughItsNewClient() async throws {
+        let server = Server(workspaces: ["ring-buffer"])
+        server.keepsPreferences = true
+        // Long enough that the change still waits when the server is removed.
+        server.preferencesDelay = .seconds(3600)
+        let harness = Harness(servers: server.parts)
+        let project = await harness.open()
+        let result = try await server.add(to: harness, project: project)
+        server.answers(harness, result)
+        let place = try #require(project.placeStores.first)
+        #expect(await eventually { !place.workspaces.isEmpty })
+        let tab = place.addTab(in: place.workspaces[0].path, kind: .shell, start: nil)
+        let pane = try #require(tab.orderedPanes.first)
+        #expect(await eventually { pane.serverSession != nil })
+        await harness.store.readPlacePreferences(of: place)
+        var entry = harness.store.preferences(for: server.root)
+        entry.favouriteBranches = ["release"]
+        harness.store.remember(entry)
+
+        // The server is removed, its link stopped for good, and added again with a link of its own.
+        await harness.store.machines.remove(server.name)
+        await server.client.disconnect()
+        let client = HostClient(
+            identity: HostClient.Identity(
+                build: "test",
+                client: ClientInfo(kind: .mac, id: "mac", name: "Mac"),
+                requiresExactBuild: true
+            )
+        )
+        try await client.connect(over: await server.host.connect())
+        var saved = SavedServer(name: server.name, address: "dev@dev-1")
+        saved.hostId = result.hostId.rawValue
+        harness.store.machines.add(saved, link: Link(client: client))
+        server.answers(harness, result)
+
+        // The same store of the place, with its tab, goes on through the new client: its pane's session shows
+        // through it, a new shell opens there through it, and the change that waited reaches the server.
+        #expect(project.placeStores.first === place)
+        #expect(place.tabs.contains { $0 === tab })
+        #expect(place.services.server?.client === client)
+        #expect(pane.serverSession?.client === client)
+        #expect(
+            await eventually { await server.attached.moved.contains { $0.pane == pane.id && $0.client === client } }
+        )
+        let next = try #require(place.addTab(in: place.workspaces[0].path, kind: .shell, start: nil).orderedPanes.first)
+        #expect(await eventually { next.serverSession != nil })
+        #expect(next.serverSession?.client === client)
+        let onServer = HostProjectPreferences(client: client, delay: .zero)
+        #expect(await eventually { await onServer.load()?.first?.favouriteBranches == ["release"] })
+        await client.disconnect()
+    }
+
     @Test func aProgramTabOfAServersPlaceRunsItInASessionInItsMainCheckout() async throws {
         let server = Server(workspaces: ["ring-buffer"])
         let harness = Harness(servers: server.parts)
@@ -567,6 +619,8 @@ final class SessionTerminals: HostTerminals, Sendable {
 /// Attaches panes to sessions by naming the session, and remembers the panes let go.
 actor AttachedPanes: ServerTerminals {
     private(set) var released: [UUID] = []
+    /// The panes given another client of their server, with it.
+    private(set) var moved: [(pane: UUID, client: HostClient)] = []
     /// The panes whose sessions ended with their server, and when it restarted.
     private var lostPanes: [UUID: Date] = [:]
 
@@ -584,6 +638,10 @@ actor AttachedPanes: ServerTerminals {
 
     func release(pane: UUID) {
         released.append(pane)
+    }
+
+    func move(pane: UUID, to client: HostClient) {
+        moved.append((pane, client))
     }
 }
 

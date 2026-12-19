@@ -81,7 +81,7 @@ package final class FileSearch {
     @ObservationIgnored package var timeLimit = TextQuery.timeLimit
 
     @ObservationIgnored weak var store: FilesStore?
-    @ObservationIgnored let files: any ProjectFiles
+    @ObservationIgnored var files: any ProjectFiles
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var loadingTask: Task<Void, Never>?
     /// Counts searches started, so a slower earlier one never shows its hits over a later one.

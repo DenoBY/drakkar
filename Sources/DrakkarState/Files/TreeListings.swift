@@ -21,8 +21,8 @@ package final class TreeListings {
     /// Files inside ignored entries per copy, read from disk once the copy is listed, for Open file and Expand all;
     /// files in excluded folders only with Include excluded.
     package internal(set) var ignoredFiles: [URL: [String]] = [:]
-    @ObservationIgnored let services: StoreServices
-    @ObservationIgnored let files: any ProjectFiles
+    @ObservationIgnored private(set) var services: StoreServices
+    @ObservationIgnored private(set) var files: any ProjectFiles
     /// Streams of changes on disk, by the folder they watch.
     @ObservationIgnored var watchTasks: [String: Task<Void, Never>] = [:]
     @ObservationIgnored var isWatching = false
@@ -74,6 +74,16 @@ package final class TreeListings {
         isWatching = true
         watchGeneration += 1
         followCopies(generation: watchGeneration)
+    }
+
+    /// Lists and follows the disk through `services` and `files` from now on, the place's over the new client of its
+    /// server.
+    func take(_ services: StoreServices, files: any ProjectFiles) {
+        self.services = services
+        self.files = files
+        guard isWatching else { return }
+        stopWatching()
+        watch()
     }
 
     /// Stops following the disk and the refreshes it scheduled.
