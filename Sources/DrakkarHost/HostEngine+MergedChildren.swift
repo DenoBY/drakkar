@@ -167,18 +167,16 @@ extension HostEngine {
     /// With no client, what the engine places there decides.
     ///
     /// - Returns: Why the child `name` stays, `nil` when it goes.
-    private func mayGo(_ retiring: DeleteRetiring, name: String) async -> String? {
+    private func mayGo(_ retiring: DeleteRetiring, name: String) async -> DeleteRefusal? {
         let keys = Set(retiring.folders.map(PathKey.normalized))
         if subscribers(of: .workspaces).isEmpty {
-            return onlyIdleAgentsPlaced(in: keys) ? nil : WorkspaceHold.notOnlyIdleAgents.sentence(of: name)
+            return onlyIdleAgentsPlaced(in: keys) ? nil : DeleteRefusal(.notOnlyIdleAgents, of: name)
         }
         if let kept = await askToRetire(retiring) { return kept }
         // Re-check after await: a dialog may have opened about it, or an agent another client holds started there, while
         // the clients answered.
-        if !busyStatuses(in: keys, besides: nil).isEmpty { return WorkspaceHold.agentWorking.sentence(of: name) }
-        return dialog(at: PathKey.normalized(retiring.workspace)).map {
-            WorkspaceHold.openDialog($0).sentence(of: name)
-        }
+        if !busyStatuses(in: keys, besides: nil).isEmpty { return DeleteRefusal(.agentWorking, of: name) }
+        return dialog(at: PathKey.normalized(retiring.workspace)).map { DeleteRefusal(.openDialog($0), of: name) }
     }
 
     /// True when every pane placed in the folders `keys` is an agent's that neither works nor waits.

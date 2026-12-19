@@ -162,7 +162,7 @@ extension AppStore {
                 retireGroup(keys, batch: retiring.batch)
             }
         }
-        await hostDeletes.retired(DeleteRetiredParams(id: retiring.id, kept: kept))
+        await hostDeletes.retired(DeleteRetiredParams(id: retiring.id, refusal: kept))
     }
 
     /// Why the window keeps a workspace when the host asks before the folders of a Delete the window asked for that is
@@ -208,7 +208,7 @@ extension AppStore {
             )
             retire(keys, batch: retiring.batch, in: project)
         }
-        await hostDeletes(of: project).retired(DeleteRetiredParams(id: retiring.id, kept: kept))
+        await hostDeletes(of: project).retired(DeleteRetiredParams(id: retiring.id, refusal: kept))
     }
 
     /// Answers the host before the folders of the window's own Delete of a workspace of several repositories go: retires
@@ -223,16 +223,17 @@ extension AppStore {
     ) async {
         let keys = Set(retiring.folders.map(PathKey.normalized))
         let stores = machineStores(of: project)
-        let kept: String?
+        let name = own.workspace.name
+        let kept: DeleteRefusal?
         if own.copy {
             // A subagent's copy: its row is current while it stands for the copy; the record stays, so an Add goes on.
             kept =
                 project.isGroupCopy(own.workspace)
-                ? project.removalHold(of: own.workspace, folders: retiring.folders, checking: .running)?
-                    .sentence(of: own.workspace.name)
-                : RemovalSnapshot.changedMeanwhile
+                ? project.removalHold(of: own.workspace, folders: retiring.folders, checking: .running)
+                    .map { DeleteRefusal($0, of: name) }
+                : DeleteRefusal(reason: RemovalSnapshot.changedMeanwhile)
         } else if !review.isCurrent(own.workspace) {
-            kept = RemovalSnapshot.changedMeanwhile
+            kept = DeleteRefusal(reason: RemovalSnapshot.changedMeanwhile)
         } else {
             // The Add would keep the record of a workspace gone. No dialog of a workspace of several repositories lists
             // edits in the editor: they keep it. Nor did one agree to stop an agent: read right before the tabs retire.
@@ -244,8 +245,8 @@ extension AppStore {
                     group: retiring.group,
                     checking: checks,
                     agreedUnsaved: own.agreedUnsaved
-                )?
-                .sentence(of: own.workspace.name)
+                )
+                .map { DeleteRefusal($0, of: name) }
         }
         if kept == nil {
             // Being removed now: a setup there waits for the outcome, in every project's store. Only the paths this
@@ -261,7 +262,7 @@ extension AppStore {
             review.deletingInHost[id]?.retired = retired
             retireGroup(keys, batch: retiring.batch, in: stores.tabbed)
         }
-        await hostDeletes(of: project).retired(DeleteRetiredParams(id: retiring.id, kept: kept))
+        await hostDeletes(of: project).retired(DeleteRetiredParams(id: retiring.id, refusal: kept))
     }
 
     /// Retires the tabs of the folders of a workspace of several repositories at the normalized paths `keys` in every
@@ -286,11 +287,13 @@ extension AppStore {
         _ own: DeletingInHost,
         in project: ProjectStore,
         review: ReviewStore
-    ) -> String? {
+    ) -> DeleteRefusal? {
         // It went from the list meanwhile: nothing is removed under the window's feet.
-        if !review.isCurrent(own.workspace) { return RemovalSnapshot.changedMeanwhile }
+        if !review.isCurrent(own.workspace) { return DeleteRefusal(reason: RemovalSnapshot.changedMeanwhile) }
         // Once the dialog closed or changed meanwhile, the Delete is not the one the user agreed to.
-        if let generation = own.dialog, review.dialogGeneration != generation { return ReviewStore.dialogClosed }
+        if let generation = own.dialog, review.dialogGeneration != generation {
+            return DeleteRefusal(reason: ReviewStore.dialogClosed)
+        }
         // The host reads the tabs from where it placed the panes: one opened in a copy since may be missing there. The
         // dialog listed the copies the Delete takes and the user agreed to close their tabs; not one made since.
         let agreed = own.dialog != nil
@@ -300,7 +303,7 @@ extension AppStore {
             in: project,
             agreed: agreed
         ) {
-            return Self.copyInTab(copy)
+            return DeleteRefusal(reason: Self.copyInTab(copy))
         }
         // Nor may a setup have started there (an agent's run_workspace_setup). Edits in the editor go with the tabs:
         // only those a dialog listed were agreed to, read right before they close. No dialog agreed to stop an agent,
@@ -313,8 +316,8 @@ extension AppStore {
             folders: retiring.folders,
             checking: checks,
             agreedUnsaved: own.agreedUnsaved
-        )?
-        .sentence(of: own.workspace.name)
+        )
+        .map { DeleteRefusal($0, of: own.workspace.name) }
     }
 
     /// Retires the tabs of the folders at the normalized paths `keys` before they go, under the trash batch `batch`;
@@ -329,29 +332,31 @@ extension AppStore {
 
     /// Why the window keeps the workspace of `retiring` from the Delete: what the user started there since the ask, a
     /// Merge or Delete of it under way, unsent review notes, a setup that runs there; `nil` when it may go.
-    private func keeps(_ retiring: DeleteRetiring) -> String? {
+    private func keeps(_ retiring: DeleteRetiring) -> DeleteRefusal? {
         guard let project = projectOrMember(at: retiring.project), let review = project.review,
             let workspace = project.workspace(at: retiring.workspace)
         else { return nil }
         let checks: RemovalChecks = [.reviewBusy, .finishing, .running, .unsaved]
         if let hold = project.removalHold(of: workspace, folders: retiring.folders, checking: checks) {
-            return hold.sentence(of: workspace.name)
+            return DeleteRefusal(hold, of: workspace.name)
         }
         // Another client's Delete now is none of the window's deferred ones, whatever pane asked.
         let asked = retiring.delete == nil ? review.deferredInHost[retiring.caller] : nil
         let tabs = asked?.tabs ?? Set(project.tabs(for: workspace).map(\.id))
-        if let reason = review.keepsAfterTurn(workspace, tabs: tabs, paneID: retiring.caller) { return reason }
+        if let hold = review.keepsAfterTurn(workspace, tabs: tabs, paneID: retiring.caller) {
+            return DeleteRefusal(hold, of: workspace.name)
+        }
         if let copy = Self.tabbedCopy(inside: workspace.path, folders: retiring.folders, in: project) {
-            return Self.copyInTab(copy)
+            return DeleteRefusal(reason: Self.copyInTab(copy))
         }
         let notes = review.notes(of: workspace).count
-        return notes > 0 ? WorkspaceHold.unsentNotes(notes).sentence(of: workspace.name) : nil
+        return notes > 0 ? DeleteRefusal(.unsentNotes(notes), of: workspace.name) : nil
     }
 
     /// Why the window keeps the workspace of several repositories of `retiring` from a Delete it did not ask for: what
     /// the user started there since the ask, a Merge or Delete of it under way, its creation, or a removal, setup or
     /// teardown that runs in its folders; `nil` when it may go.
-    private func keepsGroup(_ retiring: DeleteRetiring) -> String? {
+    private func keepsGroup(_ retiring: DeleteRetiring) -> DeleteRefusal? {
         guard let project = projectOrMember(at: retiring.project), let review = project.review,
             let workspace = project.workspace(at: retiring.workspace)
         else { return nil }
@@ -362,10 +367,12 @@ extension AppStore {
             group: retiring.group,
             checking: [.reviewBusy, .finishing, .running, .unsaved]
         )
-        if let hold { return hold.sentence(of: workspace.name) }
+        if let hold { return DeleteRefusal(hold, of: workspace.name) }
         let asked = retiring.delete == nil ? review.deferredInHost[retiring.caller] : nil
         let tabs = asked?.tabs ?? Set(project.tabs(for: workspace).map(\.id))
-        return review.keepsAfterTurn(workspace, tabs: tabs, paneID: retiring.caller)
+        return review.keepsAfterTurn(workspace, tabs: tabs, paneID: retiring.caller).map {
+            DeleteRefusal($0, of: workspace.name)
+        }
     }
 
     /// The folder name of a copy inside the workspace at `workspace` that a tab of `project` is open in: one of the

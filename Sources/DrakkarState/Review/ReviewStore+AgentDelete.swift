@@ -375,9 +375,9 @@ extension ReviewStore {
         let title = Self.keptTitle(name, merged: merged)
         if let files = refusal.agentFiles {
             let folder = listedPath(of: files.worktree)
-            notice = .keptAgentFiles(title: title, detail: refusal.reason, workspace: folder, file: files.file)
+            notice = .keptAgentFiles(title: title, detail: refusal.notice, workspace: folder, file: files.file)
         } else {
-            notice = .failure(title: title, detail: refusal.reason)
+            notice = .failure(title: title, detail: refusal.notice)
         }
     }
 

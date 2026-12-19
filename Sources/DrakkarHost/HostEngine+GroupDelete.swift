@@ -56,7 +56,9 @@ extension HostEngine {
         if delete.copy != nil, params.confirmed == nil { return kept("Only the user deletes an agent's copy.") }
         if params.confirmed == nil, let stop = await agentStop(request, delete) { return stop }
         let folder = PathKey.normalized(delete.folder)
-        if let hold = claimGroupRemoval(of: folder) { return kept(hold.sentence(of: request.told.name)) }
+        if let hold = claimGroupRemoval(of: folder) {
+            return GroupDeleteDone(outcome: .kept(DeleteRefusal(hold, of: request.told.name)))
+        }
         defer { deletes.removing.remove(folder) }
         let read: GroupRemovalRead
         switch await readGroup(delete) {
@@ -91,12 +93,11 @@ extension HostEngine {
     func agentStop(_ request: GroupDeleteRequest, _ delete: WorkspaceDeleter.GroupDelete) async
         -> GroupDeleteDone?
     {
-        let kept = { (reason: String) in GroupDeleteDone(outcome: .kept(DeleteRefusal(reason: reason))) }
+        let kept = { (hold: WorkspaceHold) in GroupDeleteDone(outcome: .kept(DeleteRefusal(hold, of: request.told.name))) }
         let folder = PathKey.normalized(delete.group.folder)
-        let name = request.told.name
-        if let open = dialog(at: folder) { return kept(WorkspaceHold.openDialog(open).sentence(of: name)) }
+        if let open = dialog(at: folder) { return kept(.openDialog(open)) }
         let busy = busyStatuses(in: Self.folders(of: delete.group), besides: request.caller)
-        if !busy.isEmpty { return kept(AgentStatus.busyRefusal(of: name, statuses: busy)) }
+        if !busy.isEmpty { return kept(.busy(busy)) }
         // Deleting its own folder now would end the call: that Delete waits for the end of its turn.
         guard let own = places.workspace(of: request.caller).map({ PathKey.normalized(URL(filePath: $0.folder)) }),
             PathKey.isWithin(own, folder)
@@ -159,12 +160,12 @@ extension HostEngine {
         let undo = params?.undoSeconds.map(EngineTrash.clientUndo(seconds:))
         // One at the end of its turn counts its own agent as any other.
         let besides = params == nil ? nil : request.caller
-        let working = { @Sendable () async -> String? in
+        let working = { @Sendable () async -> DeleteRefusal? in
             guard byAgent else { return nil }
             let busy = await self.busyStatuses(in: Self.folders(of: group), besides: besides)
-            return busy.isEmpty ? nil : WorkspaceHold.agentWorking.sentence(of: request.told.name)
+            return busy.isEmpty ? nil : DeleteRefusal(.agentWorking, of: request.told.name)
         }
-        let retire: @Sendable ([URL], UUID) async -> String? = { folders, batch in
+        let retire: @Sendable ([URL], UUID) async -> DeleteRefusal? = { folders, batch in
             // Read right before the tabs retire, as a prompt typed since the checks would start a turn there.
             if let busy = await working() { return busy }
             let retiring = DeleteRetiring(
@@ -183,14 +184,14 @@ extension HostEngine {
             if mergedInto != nil, await self.subscribers(of: .workspaces).isEmpty,
                 await !self.onlyIdleAgentsPlaced(in: Set(folders.map(PathKey.normalized) + [folder]))
             {
-                return WorkspaceHold.notOnlyIdleAgents.sentence(of: request.told.name)
+                return DeleteRefusal(.notOnlyIdleAgents, of: request.told.name)
             }
             if let kept = await self.askToRetire(retiring) { return kept }
             // Re-check after await: an agent may have started there, or a dialog opened about it, while the clients
             // answered; the dialog of the user's own Delete closed as it started.
             if let busy = await working() { return busy }
             let open = await self.dialog(at: folder, besides: byAgent ? nil : origin)
-            return open.map { WorkspaceHold.openDialog($0).sentence(of: request.told.name) }
+            return open.map { DeleteRefusal(.openDialog($0), of: request.told.name) }
         }
         let ran = await runRemovals(delete, read: read, plans: plans, choice: choice, undo: undo, retire: retire)
         let done: GroupDeleteDone
@@ -222,7 +223,7 @@ extension HostEngine {
         plans: [[RemovalStep]],
         choice: RemovalChoice,
         undo: Duration?,
-        retire: @Sendable ([URL], UUID) async -> String?
+        retire: @Sendable ([URL], UUID) async -> DeleteRefusal?
     ) async -> Result<(ran: WorkspaceDeleter.GroupRan, batch: UUID), DeleteRefusal> {
         guard let copy = delete.copy else {
             return await deleter.runGroup(delete, read: read, plans: plans, choice: choice, undo: undo, retire: retire)
@@ -318,29 +319,26 @@ extension HostEngine {
         let group = delete.group
         let name = request.told.name
         let folder = PathKey.normalized(group.folder)
-        let keep = { (reason: String) in
-            self.tellEnd(
-                of: request,
-                group,
-                GroupDeleteDone(outcome: .kept(DeleteRefusal(reason: reason))),
-                delete: nil
-            )
+        let keep = { (refusal: DeleteRefusal) in
+            self.tellEnd(of: request, group, GroupDeleteDone(outcome: .kept(refusal)), delete: nil)
         }
         // Re-check after the wait: a dialog may be open about it now.
-        if let open = dialog(at: folder) { return keep(WorkspaceHold.openDialog(open).sentence(of: name)) }
-        if let hold = claimGroupRemoval(of: folder) { return keep(hold.sentence(of: name)) }
+        if let open = dialog(at: folder) { return keep(DeleteRefusal(.openDialog(open), of: name)) }
+        if let hold = claimGroupRemoval(of: folder) { return keep(DeleteRefusal(hold, of: name)) }
         defer { deletes.removing.remove(folder) }
         let choice = RemovalChoice(deleteBranch: request.told.branchChoice)
         let read: GroupRemovalRead
         switch await deleter.groupRead(delete, agents: deleteAgents) {
         case .success(let found): read = found
-        case .failure(let refusal): return keep(refusal.reason)
+        case .failure(let refusal): return keep(refusal)
         }
         // The agent's turn is over: it counts like any other agent there, should it work again.
         if !busyStatuses(in: Self.folders(of: group), besides: nil).isEmpty {
-            return keep(WorkspaceHold.agentWorking.sentence(of: name))
+            return keep(DeleteRefusal(.agentWorking, of: name))
         }
-        if let reason = await deleter.groupAgentRefusal(read, of: group, choice: choice) { return keep(reason) }
+        if let reason = await deleter.groupAgentRefusal(read, of: group, choice: choice) {
+            return keep(DeleteRefusal(reason: reason))
+        }
         _ = await runGroupDelete(
             delete,
             request: request,

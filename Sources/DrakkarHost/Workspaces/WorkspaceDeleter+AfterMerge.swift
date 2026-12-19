@@ -45,7 +45,7 @@ extension WorkspaceDeleter {
         _ merge: AfterMerge,
         agents: Agents,
         undo: Duration?,
-        retire: @Sendable (_ folders: [URL], _ batch: UUID) async -> String?
+        retire: @Sendable (_ folders: [URL], _ batch: UUID) async -> DeleteRefusal?
     ) async -> DeleteDone {
         var carried: CarriedAgentFiles?
         var done: DeleteDone
@@ -92,21 +92,21 @@ extension WorkspaceDeleter {
         }
         let target = destination.target
         // The work was measured against the branch the merge went into: one the workspace merges into now is another.
-        guard target.branch == merge.target else { return keep(WorkspaceHold.targetChanged.sentence(of: told.name)) }
+        guard target.branch == merge.target else { return .failure(DeleteRefusal(.targetChanged, of: told.name)) }
         if merge.byUser {
             let conflicts = await syncAgentFiles(of: request.workspace, to: destination, told: told, carried: &carried)
             if !conflicts.isEmpty {
                 // SYNCED FILES in its Review shows the conflict and settles it.
-                return keep(WorkspaceHold.syncedFileConflict(conflicts.map(\.path)).sentence(of: told.name))
+                return .failure(DeleteRefusal(.syncedFileConflict(conflicts.map(\.path)), of: told.name))
             }
-        } else if let reason = await keeps(
+        } else if let refusal = await keeps(
             request,
             to: destination,
             besides: request.caller,
             agents: agents,
             carried: &carried
         ) {
-            return keep(reason)
+            return .failure(refusal)
         }
         var mergedTip = merge.squashed ? merge.tip : nil
         do {

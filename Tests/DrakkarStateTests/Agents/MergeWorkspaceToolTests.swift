@@ -248,7 +248,7 @@ struct MergeWorkspaceToolTests {
             return
         }
         #expect(title == "Merged; \(fixture.workspace.name) kept")
-        #expect(detail == "\(fixture.workspace.name) has 1 unsent review note.")
+        #expect(detail == "It has 1 unsent review note.")
     }
 
     /// Opens `shared.txt` of the workspace in the editor and types in it, autosave off: its edits are not on disk.
@@ -381,12 +381,15 @@ struct MergeWorkspaceToolTests {
         let subagent = #"{"id":"a1","type":"subagent","status":"running","description":"Docs"}"#
         let name = fixture.workspace.name
         let cases = [
-            ([shell], "\(name)'s agent still runs a background shell."),
-            ([shell, server], "\(name)'s agent still runs 2 background shells."),
-            ([shell, server, monitor], "\(name)'s agent still runs 3 background tasks."),
-            ([subagent, shell], "\(name)'s agent is still working."),
+            ([shell], "\(name)'s agent still runs a background shell.", "Its agent still runs a background shell."),
+            ([shell, server], "\(name)'s agent still runs 2 background shells.", "Its agent still runs 2 background shells."),
+            (
+                [shell, server, monitor], "\(name)'s agent still runs 3 background tasks.",
+                "Its agent still runs 3 background tasks."
+            ),
+            ([subagent, shell], "\(name)'s agent is still working.", "Its agent is still working."),
         ]
-        for (tasks, reason) in cases {
+        for (tasks, reason, notice) in cases {
             app.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: workspaceSession, agentID: fixture.ownAgent))
             let stop =
                 #"{"hook_event_name":"Stop","session_id":"\#(workspaceSession)","stop_hook_active":false,"#
@@ -396,7 +399,7 @@ struct MergeWorkspaceToolTests {
             let result = await merge(fixture, ["workspace": .string(fixture.name), "delete": true])
             #expect(result.isError)
             #expect(result.text == "Not merged: \(reason)")
-            #expect(fixture.review.notice == .failure(title: "\(fixture.name) not merged", detail: reason))
+            #expect(fixture.review.notice == .failure(title: "\(fixture.name) not merged", detail: notice))
         }
         #expect(read("work.txt", in: fixture.repo) == nil)
 
@@ -752,7 +755,7 @@ struct MergeWorkspaceToolTests {
             return
         }
         #expect(title == "Merged; \(fixture.workspace.name) kept")
-        #expect(detail == WorkspaceHold.tabOpenedSinceAsked.sentence(of: fixture.workspace.name))
+        #expect(detail == "It has a tab opened since the agent asked.")
         #expect(fixture.project.tabs.contains { $0 === added })
         #expect(fixture.disk.exists(fixture.workspace.path))
 
@@ -765,7 +768,7 @@ struct MergeWorkspaceToolTests {
         fixture.disk.app.handle(ClaudeHookEvent(name: .stop, sessionID: workspaceSession, agentID: agent))
         #expect(await eventually { review.deferredInHost.isEmpty && !review.isRunning })
         guard case .failure(_, let reason)? = review.notice else { return }
-        #expect(reason == "\(fixture.workspace.name) is open in Review's Delete dialog.")
+        #expect(reason == "It is open in Review's Delete dialog.")
         #expect(fixture.disk.exists(fixture.workspace.path))
     }
 

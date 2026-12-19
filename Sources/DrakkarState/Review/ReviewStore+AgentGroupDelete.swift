@@ -89,7 +89,7 @@ extension ReviewStore {
             folders: [],
             group: own ? nil : group.id,
             checking: own ? .reviewBusy : [.reviewBusy, .finishing]
-        ).map { WorkspaceChangeFacts.Hold($0, name: workspace.name) }
+        ).map(WorkspaceChangeFacts.Hold.init)
     }
 
     /// The agent's answer to a Delete of the workspace of several repositories `name` whose answer was lost.
@@ -117,7 +117,7 @@ extension ReviewStore {
             return Self.groupNotDeleted(reason, name)
         }
         if case .groupDeleted(let done)? = answer.change, case .kept(let refusal) = done.outcome {
-            notice = .failure(title: "\(workspace.name) not deleted", detail: refusal.reason)
+            notice = .failure(title: "\(workspace.name) not deleted", detail: refusal.notice)
         }
         return answer.result
     }

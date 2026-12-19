@@ -56,20 +56,20 @@ extension HostEngine {
             target: target.into,
             folder: target.folder
         )
-        let refuse = { (reason: String) -> AgentToolAnswer in
-            report.outcome = .refused(reason)
+        let refuse = { (refusal: DeleteRefusal) -> AgentToolAnswer in
+            report.outcome = .refused(refusal.reason)
             return AgentToolAnswer(
                 text: report.answer(undo: EngineTrash.undoWindow),
                 isError: true,
-                change: .merged(MergeDone(outcome: .stopped(MergeStop(reason: reason))))
+                change: .merged(MergeDone(outcome: .stopped(MergeStop(refusal))))
             )
         }
-        guard target.isWorkspace else { return refuse(AgentMerge.notWorkspace(target.name)) }
-        if let reason = stop(target, folders: [target.key], ask) { return refuse(reason) }
+        guard target.isWorkspace else { return refuse(DeleteRefusal(reason: AgentMerge.notWorkspace(target.name))) }
+        if let refusal = stop(target, folders: [target.key], ask) { return refuse(refusal) }
         guard ask.facts.workspace == target.key, let merge = ask.facts.merge,
             case .workspace(let request) = merge.request,
             PathKey.normalized(request.workspace) == target.key, request.caller == ask.agentID
-        else { return refuse(ask.missing) }
+        else { return refuse(DeleteRefusal(reason: ask.missing)) }
         let params = MergeParams(
             request: request,
             way: .mergeCommit,
@@ -108,7 +108,7 @@ extension HostEngine {
                 change: .groupMerged(GroupMergeDone(refusal: reason))
             )
         }
-        if let reason = stop(target, folders: Self.folders(of: record), ask) { return refuse(reason) }
+        if let refusal = stop(target, folders: Self.folders(of: record), ask) { return refuse(refusal.reason) }
         guard ask.facts.workspace == target.key, let merge = ask.facts.merge,
             case .group(let request) = merge.request,
             request.delete.group == record.id, request.delete.caller == ask.agentID, request.delete.copy == nil
@@ -170,12 +170,12 @@ extension HostEngine {
     ///   - target: The workspace.
     ///   - folders: Its folder, with its projects' worktrees for a workspace of several repositories.
     ///   - ask: How the agent asks; its own turn keeps nothing.
-    /// - Returns: The refusal in the agent's words.
-    private func stop(_ target: AgentMergeTarget, folders: Set<String>, _ ask: AgentMergeAsk) -> String? {
-        if let open = dialog(at: target.key) { return WorkspaceHold.openDialog(open).sentence(of: target.name) }
+    /// - Returns: The refusal, in the agent's words.
+    private func stop(_ target: AgentMergeTarget, folders: Set<String>, _ ask: AgentMergeAsk) -> DeleteRefusal? {
+        if let open = dialog(at: target.key) { return DeleteRefusal(.openDialog(open), of: target.name) }
         let busy = busyStatuses(in: folders, besides: ask.agentID)
-        if !busy.isEmpty { return AgentStatus.busyRefusal(of: target.name, statuses: busy) }
-        return ask.facts.hold?.reason(of: target.name)
+        if !busy.isEmpty { return DeleteRefusal(.busy(busy), of: target.name) }
+        return ask.facts.hold?.refusal(of: target.name)
     }
 
     /// Words what the engine's Merge did for the agent's answer.

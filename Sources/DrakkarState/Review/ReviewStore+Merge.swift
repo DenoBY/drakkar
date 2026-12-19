@@ -573,14 +573,7 @@ extension ReviewStore {
             if let retired { await app.restoreRetiredTabs(batch: retired.batch, in: retired.folders) }
             // Gone from the list meanwhile: nothing of it is shown any more.
             guard isCurrent(workspace) else { return .kept(nil) }
-            guard let files = refusal.agentFiles else { return keep(workspace, refusal.reason, merged: true) }
-            // Its own notice, with Open in Review: `keep` would replace it with a plain failure.
-            notice = .keptAgentFiles(
-                title: Self.keptTitle(workspace.name, merged: true),
-                detail: refusal.reason,
-                workspace: listedPath(of: files.worktree),
-                file: files.file
-            )
+            showKept(workspace.name, refusal, merged: true)
             return .kept(refusal.reason)
         case .removed(let result, let batch):
             let target = done.target ?? facts.target
@@ -588,14 +581,6 @@ extension ReviewStore {
             guard let reason = await take(removed, of: workspace, retired: retired != nil) else { return .deleted }
             return .kept(reason)
         }
-    }
-
-    /// Keeps a merged workspace a Delete after the merge would remove, with the notice "Merged; ws kept", or
-    /// one an agent asked to delete alone (`merged` false), with "ws not deleted".
-    @discardableResult
-    func keep(_ workspace: WorkspaceModel, _ reason: String, merged: Bool) -> DeleteAfterMerge {
-        notice = .failure(title: Self.keptTitle(workspace.name, merged: merged), detail: reason)
-        return .kept(reason)
     }
 
     /// Conflicting files with the number of conflicts in each, read from git's trial merge into `target`:

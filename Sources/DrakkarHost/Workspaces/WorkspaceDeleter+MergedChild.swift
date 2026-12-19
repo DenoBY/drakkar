@@ -171,7 +171,7 @@ extension WorkspaceDeleter {
         of merged: MergedRead,
         agents: Agents,
         carried: inout CarriedAgentFiles?,
-        retire: @Sendable (_ folders: [URL], _ batch: UUID) async -> String?
+        retire: @Sendable (_ folders: [URL], _ batch: UUID) async -> DeleteRefusal?
     ) async -> (outcome: DeleteEnded.Outcome, notRestored: [RestoreFailure]?) {
         let outcome = await execute(checked, of: merged.request, agents: agents, carried: &carried, retire: retire)
         guard case .removed(let result, _) = outcome, result.stopped else { return (outcome, nil) }

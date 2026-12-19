@@ -58,12 +58,12 @@ extension WorkspaceDeleter {
         plans: [[RemovalStep]],
         choice: RemovalChoice,
         undo: Duration?,
-        retire: @Sendable (_ folders: [URL], _ batch: UUID) async -> String?
+        retire: @Sendable (_ folders: [URL], _ batch: UUID) async -> DeleteRefusal?
     ) async -> Result<(ran: GroupRan, batch: UUID), DeleteRefusal> {
         let batch = UUID()
         // The subagent runs in the folder and writes into every project: none may run while one goes.
         let folders = read.removals.flatMap(\.snapshot.members).map(\.path) + [copy.folder]
-        if let kept = await retire(folders, batch) { return .failure(DeleteRefusal(reason: kept)) }
+        if let kept = await retire(folders, batch) { return .failure(kept) }
         var ran = GroupRan(parts: [], folder: .kept, kept: [])
         let rootKey = read.root.map { PathKey.normalized($0.projectRoot) }
         for (removal, steps) in zip(read.removals, plans) {

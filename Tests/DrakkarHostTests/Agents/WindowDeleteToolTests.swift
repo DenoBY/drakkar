@@ -105,12 +105,16 @@ struct WindowDeleteToolTests {
         .deleted(DeleteDone(outcome: .kept(DeleteRefusal(reason: reason))))
     }
 
+    private static func kept(_ hold: WorkspaceHold, of name: String) -> WorkspaceToolChange {
+        .deleted(DeleteDone(outcome: .kept(DeleteRefusal(hold, of: name))))
+    }
+
     @Test("What the window holds, shows and tells keeps the workspace, refused with what the window shows")
     func windowFactsRefuse() async throws {
         let fixture = try await fixture()
         let busy = await fixture.delete(fixture.facts(caller: "pane-main", hold: .beingFinished))
         #expect(busy.isError && busy.text == "Not deleted: \(WorkspaceHold.beingFinished.sentence(of: fixture.name))")
-        #expect(busy.change == Self.kept(WorkspaceHold.beingFinished.sentence(of: fixture.name)))
+        #expect(busy.change == Self.kept(.beingFinished, of: fixture.name))
         let row = WorkspaceRowsFacts.Row(
             path: fixture.key,
             note: "No tab open",
@@ -127,7 +131,8 @@ struct WindowDeleteToolTests {
             rows: WorkspaceRowsFacts(rows: [row], creating: [])
         )
         let stillCreated = WorkspaceHold.beingCreated.sentence(of: fixture.name)
-        #expect(creating.text == "Not deleted: \(stillCreated)" && creating.change == Self.kept(stillCreated))
+        #expect(creating.text == "Not deleted: \(stillCreated)")
+        #expect(creating.change == Self.kept(.beingCreated, of: fixture.name))
         let notes = await fixture.delete(fixture.facts(caller: "pane-main", unsentNotes: 1))
         #expect(
             notes.isError && notes.text == "Not deleted: \(fixture.name) has 1 unsent review note.",
@@ -138,6 +143,7 @@ struct WindowDeleteToolTests {
             return
         }
         #expect(refusal.reason == "\(fixture.name) has 1 unsent review note.")
+        #expect(refusal.notice == "It has 1 unsent review note.")
         #expect(FileManager.default.fileExists(atPath: fixture.folder.path(percentEncoded: false)))
         await fixture.server.finish()
     }

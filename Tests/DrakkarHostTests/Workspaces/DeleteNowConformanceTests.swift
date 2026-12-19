@@ -233,13 +233,10 @@ extension HostSuites.HostConformanceTests {
             #expect(retiring.folders.map(PathKey.normalized) == [PathKey.normalized(request.workspace)])
             // The folder is still there while the client answers.
             #expect(try await host.disk.size(of: request.workspace.appending(path: "README.md")) != nil)
-            await deletes.retired(
-                DeleteRetiredParams(id: retiring.id, kept: WorkspaceHold.agentWorking.sentence(of: request.told.name))
-            )
+            let working = DeleteRefusal(.agentWorking, of: request.told.name)
+            await deletes.retired(DeleteRetiredParams(id: retiring.id, refusal: working))
             let done = try await asked
-            #expect(
-                done.outcome == .kept(DeleteRefusal(reason: WorkspaceHold.agentWorking.sentence(of: request.told.name)))
-            )
+            #expect(done.outcome == .kept(working))
             #expect(try await host.disk.size(of: request.workspace.appending(path: "README.md")) != nil)
             await client.disconnect()
             withExtendedLifetime(fixture) {}
@@ -281,8 +278,7 @@ extension HostSuites.HostConformanceTests {
             let deletes = HostWorkspaceDeletes(client: client)
             try await host.disk.write([(file: workspace.appending(path: "draft.txt"), data: Data("draft\n".utf8))])
             let uncommitted = try await deletes.deleteNow(request, id: UUID(), undo: .seconds(60))
-            let files = WorkspaceHold.uncommittedFiles(["draft.txt"]).sentence(of: request.told.name)
-            #expect(uncommitted.outcome == .kept(DeleteRefusal(reason: files)))
+            #expect(uncommitted.outcome == .kept(DeleteRefusal(.uncommittedFiles(["draft.txt"]), of: request.told.name)))
             _ = try await host.disk.run(["git", "add", "draft.txt"], in: workspace)
             _ = try await host.disk.run(
                 ["git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "draft"],

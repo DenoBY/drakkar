@@ -110,6 +110,10 @@ struct WindowMergeToolTests {
         .merged(MergeDone(outcome: .stopped(MergeStop(reason: reason))))
     }
 
+    private static func stopped(_ hold: WorkspaceHold, of name: String) -> WorkspaceToolChange {
+        .merged(MergeDone(outcome: .stopped(MergeStop(DeleteRefusal(hold, of: name)))))
+    }
+
     @Test("Without the window's facts the engine refuses: its Review is not ready")
     func noFacts() async throws {
         let fixture = try await fixture()
@@ -123,14 +127,15 @@ struct WindowMergeToolTests {
         let fixture = try await fixture()
         let busy = await fixture.merge(fixture.facts(caller: "pane-main", hold: .reviewBusy))
         #expect(busy.isError && busy.text == "Not merged: \(WorkspaceHold.reviewBusy.sentence(of: fixture.name))")
-        #expect(busy.change == Self.stopped(WorkspaceHold.reviewBusy.sentence(of: fixture.name)))
+        #expect(busy.change == Self.stopped(.reviewBusy, of: fixture.name))
         let kept = await fixture.merge(fixture.facts(caller: "pane-main", hold: .kept("It went.")))
         #expect(kept.text == "Not merged: It went." && kept.change == Self.stopped("It went."))
 
         try await HostWorkspaceDeletes(client: fixture.server.client).tell(dialogs: [fixture.key: "Conflicts"])
         let open = await fixture.merge(fixture.facts(caller: "pane-main"))
         let reason = WorkspaceHold.openDialog("Conflicts").sentence(of: fixture.name)
-        #expect(open.isError && open.text == "Not merged: \(reason)" && open.change == Self.stopped(reason))
+        #expect(open.isError && open.text == "Not merged: \(reason)")
+        #expect(open.change == Self.stopped(.openDialog("Conflicts"), of: fixture.name))
         await fixture.server.finish()
     }
 

@@ -84,17 +84,19 @@ struct MergeWorkspacePinTests {
         try? String(contentsOf: folder.appending(path: path), encoding: .utf8)
     }
 
-    /// Expects exactly `reason` refused, with Review's notice of it, and nothing merged.
+    /// Expects exactly `reason` refused to the agent, with Review's notice of it — `notice` under a title that names
+    /// the workspace, `reason` when not given — and nothing merged.
     private func refused(
         _ result: MCPToolResult,
         _ reason: String,
         _ fixture: Fixture,
+        notice: String? = nil,
         sourceLocation: SourceLocation = #_sourceLocation
     ) {
         #expect(result.isError, sourceLocation: sourceLocation)
         #expect(result.text == "Not merged: \(reason)", sourceLocation: sourceLocation)
         #expect(
-            fixture.review.notice == .failure(title: "\(fixture.name) not merged", detail: reason),
+            fixture.review.notice == .failure(title: "\(fixture.name) not merged", detail: notice ?? reason),
             sourceLocation: sourceLocation
         )
         #expect(read("work.txt", in: fixture.repo) == nil, sourceLocation: sourceLocation)
@@ -152,14 +154,24 @@ struct MergeWorkspacePinTests {
             Issue.record("expected the Merge dialog, got \(String(describing: fixture.review.dialog))")
             return
         }
-        refused(await fixture.mergeByName(), "\(fixture.workspace.name) is open in Review's Merge dialog.", fixture)
+        refused(
+            await fixture.mergeByName(),
+            "\(fixture.workspace.name) is open in Review's Merge dialog.",
+            fixture,
+            notice: "It is open in Review's Merge dialog."
+        )
     }
 
     @Test("Another agent at work in it keeps it")
     func busyAgent() async throws {
         let fixture = try await fixture()
         fixture.disk.app.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: "ws", agentID: fixture.ownAgent))
-        refused(await fixture.mergeByName(), "\(fixture.workspace.name)'s agent is still working.", fixture)
+        refused(
+            await fixture.mergeByName(),
+            "\(fixture.workspace.name)'s agent is still working.",
+            fixture,
+            notice: "Its agent is still working."
+        )
     }
 
     @Test("Review busy with another merge, push or delete, or the workspace being merged or removed, keeps it")
@@ -177,7 +189,8 @@ struct MergeWorkspacePinTests {
         refused(
             await fixture.mergeByName(),
             "\(fixture.workspace.name) is being merged or removed right now. Try again when that is done.",
-            fixture
+            fixture,
+            notice: "It is being merged or removed right now. Try again when that is done."
         )
         fixture.project.finishingByUser.remove(key)
         #expect(!fixture.review.isRunning)
@@ -347,7 +360,7 @@ struct MergeWorkspacePinTests {
             review.notice
                 == .failure(
                     title: "Merged; \(fixture.workspace.name) kept",
-                    detail: "\(fixture.workspace.name) has 1 unsent review note."
+                    detail: "It has 1 unsent review note."
                 )
         )
     }
@@ -556,7 +569,7 @@ struct MergeWorkspacePinTests {
             fixture.review.notice
                 == .failure(
                     title: "\(fixture.model.name) not merged",
-                    detail: WorkspaceHold.beingFinished.sentence(of: fixture.model.name)
+                    detail: "It is being merged or removed right now. Try again when that is done."
                 )
         )
         fixture.root.finishingByUser.remove(key)

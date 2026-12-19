@@ -30,25 +30,27 @@ package struct WorkspaceChangeFacts: Codable, Hashable, Sendable {
         case addingProject
         /// The window could not read what the Merge or Delete needs, or the workspace went meanwhile, for this reason.
         case kept(String)
+        /// Another of the window's removal checks keeps it.
+        case held(WorkspaceHold)
 
-        /// The hold for a reason the window's removal check gave about the workspace `name`; one the engine has no
-        /// case for goes as its sentence.
-        package init(_ hold: WorkspaceHold, name: String) {
+        /// The hold for a reason the window's removal check gave.
+        package init(_ hold: WorkspaceHold) {
             switch hold {
             case .reviewBusy: self = .reviewBusy
             case .beingFinished: self = .beingFinished
             case .addingProject: self = .addingProject
-            default: self = .kept(hold.sentence(of: name))
+            default: self = .held(hold)
             }
         }
 
-        /// Returns the refusal about the workspace `name` the agent reads.
-        package func reason(of name: String) -> String {
+        /// Returns the refusal about the workspace `name`, which the agent reads.
+        package func refusal(of name: String) -> DeleteRefusal {
             switch self {
-            case .reviewBusy: WorkspaceHold.reviewBusy.sentence(of: name)
-            case .beingFinished: WorkspaceHold.beingFinished.sentence(of: name)
-            case .addingProject: WorkspaceHold.addingProject.sentence(of: name)
-            case .kept(let reason): reason
+            case .reviewBusy: DeleteRefusal(.reviewBusy, of: name)
+            case .beingFinished: DeleteRefusal(.beingFinished, of: name)
+            case .addingProject: DeleteRefusal(.addingProject, of: name)
+            case .held(let hold): DeleteRefusal(hold, of: name)
+            case .kept(let reason): DeleteRefusal(reason: reason)
             }
         }
     }
