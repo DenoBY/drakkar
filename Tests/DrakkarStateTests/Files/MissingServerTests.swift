@@ -32,6 +32,34 @@ final class InstallableServer: LanguageServerProvider, Sendable {
     func stopServers(in copy: String) async {}
 }
 
+/// A pyright found only in the copies `installed` names, as a command with `${ROOT}` finds it in the copy's own
+/// folder; starting it fails, which is enough to see a start.
+final class CopyLocalServer: LanguageServerProvider, Sendable {
+    let installed: Set<String>
+    let starts = Mutex(0)
+
+    init(installedIn copies: Set<String>) {
+        installed = copies
+    }
+
+    var events: AsyncStream<LanguageServerEvent> { AsyncStream { _ in } }
+    func language(forFile path: String, firstLine: String) async -> String? { "python" }
+    func availability(forFile path: String, in copy: String, firstLine: String) async -> LanguageServerAvailability {
+        installed.contains(copy)
+            ? .available(language: "python", executable: "\(copy)/.venv/bin/pyright-langserver")
+            : .notInstalled(language: "python", message: "pyright-langserver not installed — run: brew install pyright")
+    }
+    func session(forFile path: String, in copy: String, firstLine: String) async throws -> any LanguageServerSession {
+        starts.withLock { $0 += 1 }
+        throw LSPError.noServer("test")
+    }
+    func runningSession(forFile path: String, in copy: String, firstLine: String) async -> (any LanguageServerSession)?
+    { nil }
+    func markUsed(_ key: LanguageServerKey) async {}
+    func stopAll() async {}
+    func stopServers(in copy: String) async {}
+}
+
 /// Finds nothing until the test hands it a scan.
 final class FakeScanner: LanguageServerScanning, Sendable {
     let found = Mutex<[String: String]>([:])
@@ -70,6 +98,31 @@ struct MissingServerTests {
         #expect(await eventually { !document.languageStatus.isNotInstalled && server.starts.withLock { $0 } > 0 })
         try? await Task.sleep(for: .milliseconds(50))
         #expect(server.starts.withLock { $0 } == 1)
+    }
+
+    @Test("Review looks for a language's server in each copy: one copy's server is not another's")
+    func reviewAvailabilityPerCopy() async {
+        let project = await harness.open()
+        project.allowLanguageServers()
+        let main = project.main.path
+        let other = main.deletingLastPathComponent().appending(path: "ws-1", directoryHint: .isDirectory)
+        let server = CopyLocalServer(installedIn: [ReviewedFile(copy: main, path: "a.py", text: "").serverCopy])
+        let store = FilesStore(
+            project: project,
+            services: FilesServices(files: files, languageServers: { _ in server })
+        )
+
+        await store.languages.holdInReview(ReviewedFile(copy: main, path: "a.py", text: "x = 1\n"))
+        #expect(!store.languages.reviewServerStatus.isNotInstalled)
+        #expect(server.starts.withLock { $0 } == 1)
+
+        await store.languages.holdInReview(ReviewedFile(copy: other, path: "a.py", text: "x = 1\n"))
+        #expect(store.languages.reviewServerStatus.isNotInstalled)
+        #expect(server.starts.withLock { $0 } == 1)
+
+        await store.languages.holdInReview(ReviewedFile(copy: main, path: "b.py", text: "y = 2\n"))
+        #expect(!store.languages.reviewServerStatus.isNotInstalled)
+        #expect(server.starts.withLock { $0 } == 2)
     }
 
     @Test("Languages: Check again names itself; a found server clears the install note")
