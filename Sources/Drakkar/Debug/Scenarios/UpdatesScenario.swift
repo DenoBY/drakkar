@@ -34,7 +34,6 @@ enum UpdatesScenario {
             "Sources/DrakkarUI/Dialogs/BusyAgentsDialog.swift",
             "Sources/Drakkar/MainMenu.swift",
             "Sources/Drakkar/Debug/Scenarios/PlayedUpdater.swift",
-            "Sources/Drakkar/SparkleUpdater.swift",
             "Sources/DrakkarState/App/UpdateHold.swift",
         ),
         summary: "Updates: a background download's notice with What's new and Restart now over busy agents; the "
