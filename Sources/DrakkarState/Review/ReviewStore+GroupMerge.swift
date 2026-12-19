@@ -112,7 +112,7 @@ extension ReviewStore {
     /// - Returns: The facts; `nil` when `workspace` is no such workspace.
     /// - Throws: Git's error, or why the host could not read them.
     func groupMergeFacts(of workspace: WorkspaceModel) async throws -> GroupMergeFacts? {
-        guard let project, let app = project.app, let group = project.workspaceGroup(of: workspace) else { return nil }
+        guard let project, let app, let group = project.workspaceGroup(of: workspace) else { return nil }
         await notesReady()
         let request = try await groupMergeRequest(of: workspace, group: group, caller: "")
         let read: GroupMergeDialogFacts
@@ -314,7 +314,7 @@ extension ReviewStore {
         delete: UUID,
         dialog generation: Int
     ) async -> GroupMergeAsk {
-        guard let app = project?.app else { return GroupMergeAsk(lost: .offline, delete: delete) }
+        guard let app else { return GroupMergeAsk(lost: .offline, delete: delete) }
         let request: GroupMergeRequest
         do {
             request = try await groupMergeRequest(of: facts.workspace, group: group, caller: "")
@@ -576,7 +576,7 @@ extension ReviewStore {
                 )
             }
         case .kept(let refusal):
-            if let retired, let app = project?.app {
+            if let retired, let app {
                 await app.restoreRetiredTabs(batch: retired.batch, in: retired.folders)
             }
             report.kept = refusal.reason
@@ -717,7 +717,7 @@ extension ReviewStore {
         ask: HostChangeAsk
     ) async -> MCPToolResult {
         let name = project?.toolName(of: workspace) ?? workspace.name
-        guard let project, let app = project.app, let group = project.workspaceGroup(of: workspace) else {
+        guard let project, let app, let group = project.workspaceGroup(of: workspace) else {
             let result = GroupMergeResult(workspace: name, refusal: WorkspaceHold.gone.sentence(of: name))
             return MCPToolResult(text: result.answer(undo: TrashKeeper.undoWindow), isError: true)
         }
@@ -793,7 +793,7 @@ extension ReviewStore {
             change.hold = .kept(ErrorText.of(error))
             return change
         }
-        guard let app = project?.app else {
+        guard let app else {
             change.hold = .held(.gone)
             return change
         }

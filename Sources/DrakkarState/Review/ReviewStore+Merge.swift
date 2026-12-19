@@ -33,7 +33,7 @@ extension ReviewStore {
     /// - Returns: The facts with the default messages; `nil` when the workspace has no branch checked out.
     /// - Throws: git's error, or why the host could not be asked.
     func mergeFacts(of workspace: WorkspaceModel) async throws -> MergeFacts? {
-        guard let project, let app = project.app else { throw CancellationError() }
+        guard let project, let app else { throw CancellationError() }
         // A base checked out nowhere is merged into only once read as a local branch: the menu reads the same.
         await project.readLocalBranches()
         let request = try await mergeRequest(of: workspace, caller: "")
@@ -206,7 +206,7 @@ extension ReviewStore {
         generation: Int,
         synced: SyncedChoices? = nil
     ) async -> MergeEnd {
-        guard let project, let app = project.app else { return .stopped(nil) }
+        guard let project, let app else { return .stopped(nil) }
         let asked = DialogMerge(
             facts: facts,
             way: way,
@@ -563,7 +563,7 @@ extension ReviewStore {
     private func take(_ done: DeleteDone, retired: DeletingInHost.Retired?, of facts: MergeFacts) async
         -> DeleteAfterMerge
     {
-        guard let project, let app = project.app else { return .kept(nil) }
+        guard let project, let app else { return .kept(nil) }
         let workspace = facts.workspace
         if let carried = done.carried {
             project.showCarry(carried.carry, of: workspace.path, name: workspace.name, base: carried.base)

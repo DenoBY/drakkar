@@ -134,7 +134,8 @@ final class ReviewHarness {
                 fileSize: { try await files.serving($1).size(of: $0) },
                 rollBackBlocks: { try await blocks.rollBack($0) },
                 details: git
-            )
+            ),
+            app: store
         )
         review = ReviewCoordinator(center: center, pool: pool)
         review.install(in: hooks)

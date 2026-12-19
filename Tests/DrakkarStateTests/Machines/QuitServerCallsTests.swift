@@ -59,7 +59,8 @@ struct QuitServerCallsTests {
                 fileSize: { _, _ in nil },
                 rollBackBlocks: { _ in .changedOnDisk },
                 details: FakeDetails()
-            )
+            ),
+            app: harness.store
         )
         harness.store.reviews = center
         let review = center.store(for: place)

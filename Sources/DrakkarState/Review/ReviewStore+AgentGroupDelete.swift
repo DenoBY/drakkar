@@ -24,7 +24,7 @@ extension ReviewStore {
     func deleteGroupForAgent(_ workspace: WorkspaceModel, caller: String, ask: @escaping HostChangeAsk) async
         -> MCPToolResult
     {
-        guard let project, let app = project.app, let group = project.workspaceGroup(of: workspace) else {
+        guard let project, let app, let group = project.workspaceGroup(of: workspace) else {
             return await deleteForAgent(workspace, caller: caller, ask: ask)
         }
         let name = project.toolName(of: workspace)

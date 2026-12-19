@@ -130,7 +130,7 @@ extension ReviewStore {
             member.busy.contains { if case .setup = $0 { true } else { false } }
         }
         for member in running {
-            for store in project?.app?.allStores ?? [] {
+            for store in app?.allStores ?? [] {
                 await store.stopSetup(at: member.path)
             }
         }
@@ -152,7 +152,7 @@ extension ReviewStore {
     @discardableResult
     func stopLeftBehind(in snapshot: RemovalSnapshot) async -> (stopped: [String], running: [String]) {
         let found = snapshot.leftBehind
-        guard !found.isEmpty, let app = project?.app else { return ([], []) }
+        guard !found.isEmpty, let app else { return ([], []) }
         let running = await app.services.leftBehind.stop(
             Set(found.map(\.pid)),
             carrying: DrakkarEnvironment.token,
@@ -186,7 +186,7 @@ extension ReviewStore {
     /// The teardown has not run: it waits for the purge. Tabs the user closed do not reopen; the agents' tabs the
     /// Delete closed do, their agents stopped.
     package func undoDelete(_ undo: DeleteUndo) async {
-        guard let app = project?.app else { return }
+        guard let app else { return }
         guard let failures = await app.undoDelete(undo.batch) else {
             notice = .failure(
                 title: "\(undo.name) not restored",

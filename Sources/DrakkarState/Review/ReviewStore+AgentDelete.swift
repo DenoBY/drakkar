@@ -44,7 +44,7 @@ extension ReviewStore {
     /// - Returns: What the agent reads.
     func deleteForAgent(_ workspace: WorkspaceModel, caller: String, ask: HostChangeAsk) async -> MCPToolResult {
         let name = project?.toolName(of: workspace) ?? workspace.name
-        guard let project, let app = project.app else {
+        guard let project, let app else {
             return Self.notDeleted(WorkspaceHold.gone.sentence(of: name), name: name)
         }
         let key = PathKey.normalized(workspace.path)
@@ -96,7 +96,7 @@ extension ReviewStore {
             return facts
         }
         // Re-check after await: the workspace may have been deleted meanwhile.
-        guard isCurrent(workspace), let app = project?.app else {
+        guard isCurrent(workspace), let app else {
             facts.hold = .held(.gone)
             return facts
         }
@@ -129,7 +129,7 @@ extension ReviewStore {
 
     /// Shows how the Delete `done` of `workspace` the window asked this Mac's host to run now under `id` ended.
     private func show(_ done: DeleteDone, of workspace: WorkspaceModel, id: UUID, into: String) async {
-        guard let project, let app = project.app else { return }
+        guard let project, let app else { return }
         let retired = answered(id)
         let stillRunning = done.stopped.filter(\.stillRunning).count
         if stillRunning > 0 { Self.log.error("\(stillRunning) processes left behind did not stop before Delete") }
@@ -230,7 +230,7 @@ extension ReviewStore {
             return .unknown
         default:
             askedInHost.remove(id)
-            if let retired { await project?.app?.restoreRetiredTabs(batch: retired.batch, in: retired.folders) }
+            if let retired { await app?.restoreRetiredTabs(batch: retired.batch, in: retired.folders) }
             return .notReached(ErrorText.of(error))
         }
     }
@@ -244,7 +244,7 @@ extension ReviewStore {
     /// - Returns: Why the workspace stays, `nil` once it is gone.
     @discardableResult
     func takeLate(_ ended: DeleteEnded, of late: DeletingInHost) async -> String? {
-        guard let project, let app = project.app else { return RemovalSnapshot.changedMeanwhile }
+        guard let project, let app else { return RemovalSnapshot.changedMeanwhile }
         let workspace = late.workspace
         if let group = late.group, let removal = ended.group {
             return await takeLate(removal, of: late, group: group, folder: ended.workspace)
@@ -305,7 +305,7 @@ extension ReviewStore {
     ///   - retired: True when the window retired the tabs as the host asked before the folders went.
     /// - Returns: Why the removal stopped, `nil` once the workspace is gone.
     func take(_ removed: HostRemoval, of workspace: WorkspaceModel, retired: Bool) async -> String? {
-        guard let project, let app = project.app else { return RemovalSnapshot.changedMeanwhile }
+        guard let project, let app else { return RemovalSnapshot.changedMeanwhile }
         let batch = removed.batch
         let result = removed.result
         // The host asked no one before the folders went: a window that follows no news retires the tabs now.
@@ -335,7 +335,7 @@ extension ReviewStore {
 
     /// What this Mac's host needs of an agent's Delete of `workspace` that only the window knows.
     func deleteRequest(of workspace: WorkspaceModel, caller: String) async throws -> WorkspaceDeleteRequest {
-        guard let project, let app = project.app else { throw CancellationError() }
+        guard let project, let app else { throw CancellationError() }
         let root = project.project.root
         let layout: WorktreeLayout
         if let known = project.watch.worktreeLayout {

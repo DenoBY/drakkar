@@ -13,7 +13,7 @@ extension ReviewStore {
     /// - Returns: The facts, `nil` when the row stands for no such copy.
     /// - Throws: Why the host could not read them.
     package func groupCopyDeleteFacts(of row: WorkspaceModel) async throws -> GroupDeleteFacts? {
-        guard let project, let app = project.app, let copy = project.groupCopy(of: row) else { return nil }
+        guard let project, let app, let copy = project.groupCopy(of: row) else { return nil }
         var request = try await groupDeleteRequest(of: row, group: copy.group, caller: "")
         request.copy = copy.folder
         let answer = try await app.hostDeletes(of: project).groupFacts(request)
@@ -75,7 +75,7 @@ extension ReviewStore {
     /// read again first, and nothing goes when one changed beyond what `facts` showed; then each goes, deepest first,
     /// into one trash batch, and the folder once only links to the root are left in it.
     func runGroupCopyDelete(_ facts: GroupDeleteFacts, choice: RemovalChoice) async {
-        guard let project, let app = project.app, let folder = facts.copyFolder, let hostKey = facts.hostKey,
+        guard let project, let app, let folder = facts.copyFolder, let hostKey = facts.hostKey,
             !isRunning
         else { return }
         let row = facts.workspace
@@ -147,7 +147,7 @@ extension ReviewStore {
     ///   - retired: The folders whose tabs the window retired as the host asked before they went; `nil` when it did
     ///     not ask.
     func showCopy(_ removal: GroupRemoval, of row: WorkspaceModel, folder: URL, retired: [URL]?) async {
-        guard let project, let app = project.app else { return }
+        guard let project, let app else { return }
         let batch = removal.batch
         let worktrees = retired ?? removal.combined.folders + [folder]
         // The host asked no one before the folders went: a window that follows no news retires the tabs now.

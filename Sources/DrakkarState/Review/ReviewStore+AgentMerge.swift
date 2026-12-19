@@ -85,7 +85,7 @@ extension ReviewStore {
         -> MCPToolResult
     {
         let name = project?.toolName(of: workspace) ?? workspace.name
-        guard let project, let app = project.app else {
+        guard let project, let app else {
             let report = AgentMerge(
                 outcome: .refused(WorkspaceHold.gone.sentence(of: name)),
                 workspace: name,
@@ -162,7 +162,7 @@ extension ReviewStore {
             return facts
         }
         // Re-check after await: the workspace may have been deleted meanwhile.
-        guard isCurrent(workspace), let app = project?.app else {
+        guard isCurrent(workspace), let app else {
             facts.hold = .held(.gone)
             return facts
         }

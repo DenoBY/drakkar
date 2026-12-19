@@ -765,7 +765,8 @@ struct ReviewHarness {
                 },
                 details: ReviewDetails(git: git),
                 notes: notes
-            )
+            ),
+            app: store
         )
         // As the app wires it: a project reaches its review before Review was opened.
         store.reviews = center
