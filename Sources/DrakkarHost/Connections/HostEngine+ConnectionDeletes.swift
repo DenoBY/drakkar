@@ -131,11 +131,15 @@ extension HostEngine {
 
     /// The snapshot of `connectionBook`: the revision and the deletions whose Undo works.
     func connectionBookSnapshot() -> JSONValue {
+        (try? JSONValue(encoding: connectionBookState())) ?? .null
+    }
+
+    /// The revision and the deletions whose Undo works.
+    func connectionBookState() -> ConnectionBookSnapshot {
         let deleting = connectionDeletes.pending.sorted { $0.key < $1.key }.map {
             ConnectionBookSnapshot.Deleting(name: $0.key, until: Timestamp($0.value.until))
         }
-        let snapshot = ConnectionBookSnapshot(revision: connectionDeletes.revision, deleting: deleting)
-        return (try? JSONValue(encoding: snapshot)) ?? .null
+        return ConnectionBookSnapshot(revision: connectionDeletes.revision, deleting: deleting)
     }
 
     /// Tells the subscribers of `connectionBook` that the connections changed, with the new names.
@@ -144,7 +148,10 @@ extension HostEngine {
         publish(.connectionsChanged(ConnectionBookChange(renames: renames, origin: origin)), key: "")
     }
 
-    private func connectionEdits() throws(ConnectionsBookError) -> any ConnectionsBookEdits {
+    /// What changes the machine's connections.
+    ///
+    /// - Throws: ``ConnectionsBookError`` on a copy of the Mac's.
+    func connectionEdits() throws(ConnectionsBookError) -> any ConnectionsBookEdits {
         guard let edits = connections?.edits else { throw ConnectionsBookError(ConnectionToolRules.onlyOnTheMac) }
         return edits
     }

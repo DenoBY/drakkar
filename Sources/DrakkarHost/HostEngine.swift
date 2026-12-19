@@ -132,6 +132,8 @@ package actor HostEngine {
     nonisolated let connections: (any ConnectionsBook)?
     /// The deleted connections whose Undo works (`HostEngine+ConnectionDeletes`).
     var connectionDeletes: EngineConnectionDeletes
+    /// The values forms of Settings › Connections wrote before their save (`HostEngine+ConnectionBook`).
+    var connectionStagings = EngineConnectionStagings()
     /// The last call of each connection as the clients were last told it.
     var toldConnectionCalls: [String: ConnectionCallRecord] = [:]
     /// The server's sign-ins as the clients were last told them, by connection.
@@ -451,7 +453,7 @@ package actor HostEngine {
             services += AgentSetupCall.groups.map { AgentSetupGroup(group: $0, setups: setups) }
         }
         if let gitAccess { services.append(GitAccessService(access: gitAccess)) }
-        if let replica { services.append(ConnectionService(store: replica, processes: platform.processes)) }
+        services += Self.connectionServices(of: connections, processes: platform.processes, engine: deleteSource)
         if let automations {
             let trashed = TrashedFiles(places: automations.places, log: automations.log)
             services.append(
