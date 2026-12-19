@@ -116,7 +116,7 @@ struct GroupWorkspaceTests {
         let root = await disk.open(disk.repo("many"))
 
         #expect(root.members.count == names.count)
-        #expect(root.groupRecoveryReads <= 2 * (names.count + 1))
+        #expect(root.groupState.recoveryReads <= 2 * (names.count + 1))
         let found = try #require(disk.app.workspaceGroups.first)
         #expect(found.id == group.id)
         #expect(Set(found.members.map(\.project.lastPathComponent)) == ["p1", "p2"])
@@ -189,12 +189,12 @@ struct GroupWorkspaceTests {
         #expect(await eventually { disk.exists(started) })
         // api's and web's worktrees with the workspace's marker are there now; their lists are read before the
         // rollback.
-        let reads = root.groupRecoveryReads
+        let reads = root.groupState.recoveryReads
         let refreshing = Task {
             await api.refreshGit()
             await webStore.refreshGit()
         }
-        #expect(await eventually { root.groupRecoveryReads > reads + 1 })
+        #expect(await eventually { root.groupState.recoveryReads > reads + 1 })
         #expect(webStore.copies.contains { $0.branch == "feature/login" })
         FileManager.default.createFile(atPath: go.path(percentEncoded: false), contents: nil)
         await creating.value

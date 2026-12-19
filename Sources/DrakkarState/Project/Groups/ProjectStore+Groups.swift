@@ -73,7 +73,7 @@ extension ProjectStore {
     func syncGroupModels(listed: ProjectStore? = nil) async {
         guard owner == nil, case .multiRepo = repository, let app else { return }
         // While the members are read, each one's list waits for the one pass after all of them.
-        if listed != nil, membersLoading > 0 { return }
+        if listed != nil, groupState.isLoadingMembers { return }
         let present = await groupFolders(app, of: listed.map { [$0] } ?? [self] + members)
         // Re-check after await: the project may have closed, or its members be read again.
         guard !isClosed else { return }
@@ -83,7 +83,7 @@ extension ProjectStore {
     /// Brings the workspaces in line as ``syncGroupModels(listed:)`` does, with what ``groupFolders(_:of:)`` read.
     private func syncGroupModels(listed: ProjectStore?, present: [String: Bool]) {
         guard owner == nil, case .multiRepo = repository, let app else { return }
-        if listed != nil, membersLoading > 0 { return }
+        if listed != nil, groupState.isLoadingMembers { return }
         recoverGroups(app, from: listed.map { [$0] } ?? [self] + members, present: present)
         let groups = app.workspaceGroups(of: project.root)
         for model in workspaces {
@@ -210,20 +210,7 @@ extension ProjectStore {
     ///   - stores: The stores whose lists are read.
     ///   - present: Whether the worktrees' folders are there: only one surely there makes a record.
     private func recoverGroups(_ app: AppStore, from stores: [ProjectStore], present: [String: Bool]) {
-        groupRecoveryReads += stores.count
-        var found: [UUID: [(entry: ClassifiedWorktree, marker: DrakkarWorktreeMarker)]] = [:]
-        for store in stores {
-            for entry in store.watch.inventory?.entries ?? [] {
-                // A worktree just removed may still be in a list read before.
-                // An Add under way decides itself whether its worktree joins the record.
-                guard let marker = entry.marker, let id = marker.groupID, marker.createdBy != .subagent,
-                    !unsavedGroups.contains(id), !entry.worktree.isPrunable,
-                    !addingProjects.contains(Self.addingKey(URL(filePath: marker.projectRoot), to: id)),
-                    present[PathKey.normalized(entry.worktree.path)] == true
-                else { continue }
-                found[id, default: []].append((entry, marker))
-            }
-        }
+        let found = groupState.recoverable(in: stores.map(\.watch.inventory), present: present)
         let rootKey = PathKey.normalized(project.root)
         for (id, entries) in found.sorted(by: { $0.key.uuidString < $1.key.uuidString }) {
             let members = entries.map { found in
@@ -327,7 +314,7 @@ extension ProjectStore {
         guard let name = reservedName else { return .failure(.unavailable("No free workspace name.")) }
         options.name = name
         creations.nameRow(pending.id, as: name)
-        unsavedGroups.insert(options.id)
+        groupState.noteUnsaved(options.id)
         do {
             let created = try await services.worktrees.createGroup(
                 options,
@@ -466,7 +453,7 @@ extension ProjectStore {
             createdBy: request.createdBy
         )
         app?.keepGroup(group)
-        unsavedGroups.remove(options.id)
+        groupState.noteSaved(options.id)
         watch.noteWorkspacesChanged()
         // Nothing kept for an earlier workspace at this path belongs to this one.
         forgetEarlierWorkspace(at: folder)
@@ -549,11 +536,10 @@ extension ProjectStore {
         if removals.finishingByUser.contains(PathKey.normalized(workspace.path)) {
             return .failure(.unavailable("\(workspace.name) is being merged or deleted. Try again when that is done."))
         }
-        let adding = Self.addingKey(project.path, to: group.id)
-        guard addingProjects.insert(adding).inserted else {
+        guard groupState.startAdding(project.path, to: group.id) else {
             return .failure(.unavailable("\(project.name) is being added to \(workspace.name)."))
         }
-        defer { addingProjects.remove(adding) }
+        defer { groupState.endAdding(project.path, to: group.id) }
         let options: GroupProjectOptions
         do {
             options = GroupProjectOptions(
@@ -640,18 +626,6 @@ extension ProjectStore {
         }
         member?.watch.scheduleRefresh()
         return .success(workspace)
-    }
-
-    /// True while ``addProject(_:to:)`` adds a project to the workspace of several repositories `id`.
-    func isAddingProject(to id: UUID) -> Bool {
-        let prefix = Self.addingKey(nil, to: id)
-        return addingProjects.contains { $0.hasPrefix(prefix) }
-    }
-
-    /// The key of `addingProjects` for an Add of the project at `root` to the workspace `id`; with no root,
-    /// what every Add to that workspace starts with.
-    private static func addingKey(_ root: URL?, to id: UUID) -> String {
-        "\(id.uuidString) " + (root.map(PathKey.normalized) ?? "")
     }
 
     /// What went wrong with the copy or setup of a project whose own window is not there to show it.

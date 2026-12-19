@@ -130,7 +130,7 @@ extension ProjectStore {
     /// of several repositories from all of their lists in one pass.
     func loadMembers(_ added: [ProjectStore]) async {
         guard !added.isEmpty else { return }
-        membersLoading += 1
+        groupState.startLoadingMembers()
         await withTaskGroup(of: Void.self) { group in
             var waiting = added[...]
             for member in waiting.prefix(Self.memberReadsAtOnce) {
@@ -141,7 +141,7 @@ extension ProjectStore {
                 group.addTask { await member.load() }
             }
         }
-        membersLoading -= 1
+        groupState.endLoadingMembers()
         await syncGroupModels()
     }
 

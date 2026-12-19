@@ -279,13 +279,12 @@ struct AddProjectPinTests {
         fixture.root.removals.finishingByUser.remove(key)
 
         let id = try #require(fixture.root.workspaceGroup(of: form)).id
-        let adding = "\(id.uuidString) " + PathKey.normalized(fixture.repo("web"))
-        fixture.root.addingProjects.insert(adding)
+        #expect(fixture.root.groupState.startAdding(fixture.repo("web"), to: id))
         refusal(
             await fixture.add(["project": "web", "workspace": "form"]),
             "web not added to form: web is being added to form."
         )
-        fixture.root.addingProjects.remove(adding)
+        fixture.root.groupState.endAdding(fixture.repo("web"), to: id)
 
         try await fixture.disk.git("branch", "feature/form", in: fixture.repo("web"))
         refusal(

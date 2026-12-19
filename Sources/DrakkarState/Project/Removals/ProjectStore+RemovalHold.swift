@@ -43,7 +43,7 @@ extension ProjectStore {
         if checks.contains(.finishing), removals.finishingByUser.contains(PathKey.normalized(workspace.path)) {
             return .beingFinished
         }
-        if let group, isAddingProject(to: group) { return .addingProject }
+        if let group, groupState.isAddingProject(to: group) { return .addingProject }
         let stores = app?.machineStores(of: self) ?? (all: [self], tabbed: [self])
         if checks.contains(.running), let running = Self.running(in: folders, stores: stores.all) { return running }
         let keys = Set(folders.map(PathKey.normalized))

@@ -99,6 +99,8 @@ package final class ProjectStore: Identifiable {
     @ObservationIgnored package let creations: WorkspaceCreation
     /// The project's places on servers in its tab, or how this store of a server's place follows its machine.
     @ObservationIgnored package let places: TabPlaces
+    /// The creations, Adds and member reads the workspaces of a folder of several repositories wait for.
+    @ObservationIgnored let groupState = WorkspaceGroups()
 
     /// The app the project belongs to.
     @ObservationIgnored package internal(set) weak var app: AppStore?
@@ -121,18 +123,6 @@ package final class ProjectStore: Identifiable {
     @ObservationIgnored var focusCount = 0
     /// True once the project closed: it checks no more copies.
     @ObservationIgnored private(set) var isClosed = false
-    /// Projects being added to a workspace of several repositories, by the workspace's id and the project.
-    @ObservationIgnored var addingProjects: Set<String> = []
-    /// Reads of members under way (``loadMembers(_:)``): the records of workspaces of several repositories
-    /// are made again from every member once they end, not on each member's list.
-    @ObservationIgnored var membersLoading = 0
-    /// Workspaces of several repositories being made, or rolled back, by id.
-    ///
-    /// No record is made from their markers, which a project's list may name before the creation is over:
-    /// only the creation writes one.
-    @ObservationIgnored var unsavedGroups: Set<UUID> = []
-    /// How many inventories the records of workspaces of several repositories were made from so far.
-    @ObservationIgnored var groupRecoveryReads = 0
     /// Tabs of the main checkout closed this run, the last one last: what ⇧⌘T brings back.
     @ObservationIgnored var closedMainTabs: [ClosedTab] = []
     /// Tabs of agents that removals closed, by trash batch: what the batch's Undo, or its stop, opens again.
