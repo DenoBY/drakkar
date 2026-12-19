@@ -341,6 +341,7 @@ extension AppStore {
 extension AppStore: MachineStoreDelegate {
     func reachChanged() {
         syncAllPlaces()
+        moveServerPanesToCurrentClients()
         connectionsSync?.reachChanged()
         serverCalls.sync()
         replicas.refresh()

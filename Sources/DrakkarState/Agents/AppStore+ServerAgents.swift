@@ -209,6 +209,43 @@ extension AppStore {
         return serverPlacements(of: host, client: client)
     }
 
+    /// Moves the panes on servers that belong to no place, the Scratch agent's and the Inbox's, onto the client the
+    /// link of their server keeps now, as after the server was removed and added again: the old client never connects
+    /// again. Their surfaces stay and attach through the new one; a place's panes move with its store
+    /// (``ProjectStore/take(_:)``).
+    func moveServerPanesToCurrentClients() {
+        var moved = false
+        if let server = scratch.server, let pane = scratch.pane,
+            let client = currentClient(of: server.host), client !== server.client
+        {
+            scratch.serverMoved(to: client)
+            move(pane, from: server.client, to: client, of: server.host)
+            moved = true
+        }
+        for server in inboxPanes.serverPanes {
+            guard let client = currentClient(of: server.host), client !== server.client else { continue }
+            inboxPanes.move(server.pane, to: client)
+            move(server.pane, from: server.client, to: client, of: server.host)
+            moved = true
+        }
+        // The server learns again through the new client where those agents work.
+        if moved { placeServerAgents() }
+    }
+
+    /// The client the link of the server `host` keeps now; `nil` for a server not in the list.
+    private func currentClient(of host: HostID) -> HostClient? {
+        machines.serverName(of: host).flatMap { machines.link(of: $0) }?.client
+    }
+
+    /// Shows the session of `pane` through `client` in place of `old`, and its agent's hooks through it.
+    private func move(_ pane: PaneModel, from old: HostClient, to client: HostClient, of host: HostID) {
+        followServerAgents(of: host, client: client)
+        guard pane.serverSession?.client === old else { return }
+        pane.serverSession?.client = client
+        let (terminals, id) = (services.serverTerminals, pane.id)
+        Task { await terminals?.move(pane: id, to: client) }
+    }
+
     /// Tells each server's host of the panes of its places it does not know where yet, and of those that closed.
     func placeServerAgents() {
         var byHost: [HostID: (client: HostClient, placements: [AgentPlacement])] = [:]
