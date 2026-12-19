@@ -228,7 +228,7 @@ struct WorkspacePortsEndToEndTests {
         let info = try decode(await broker.call(tool: DrakkarMCPTools.workspaceInfo, arguments: [:], agentID: agent))
         #expect(info["ports"]?["base"]?.intValue == 41010)
         #expect(info["ports"]?["count"]?.intValue == 10)
-        #expect(await broker.instructions(forAgent: agent)?.contains("Its ports are 41010–41019") == true)
+        #expect(await disk.app.toolList(forAgent: agent).instructions?.contains("Its ports are 41010–41019") == true)
         let mainAgent = try #require(alpha.newTab(.shell).orderedPanes.first?.agentID)
         let mainInfo = try decode(
             await broker.call(tool: DrakkarMCPTools.workspaceInfo, arguments: [:], agentID: mainAgent)

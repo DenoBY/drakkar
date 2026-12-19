@@ -449,8 +449,13 @@ struct ConnectionMCPClientTests {
         // Each server is kept for as long as its test: one let go stops listening.
         let signIn = try Fixture()
         let asks = try await FakeHTTPServer { _ in FakeHTTPServer.Response(status: 401) }
-        try await signIn.saveHTTP(asks)
+        let open = Connection(name: "srv", kind: .mcpHTTP(MCPHTTPServer(url: asks.url)))
+        _ = try await signIn.config.saveFromForm(open, replacing: nil)
         #expect(try await testWords(signIn) == "Needs sign-in")
+
+        let keyed = try Fixture()
+        try await keyed.saveHTTP(asks)
+        #expect(try await testWords(keyed) == "Key not accepted")
 
         let notMCP = try Fixture()
         let page = try await FakeHTTPServer { _ in FakeHTTPServer.Response(status: 404) }

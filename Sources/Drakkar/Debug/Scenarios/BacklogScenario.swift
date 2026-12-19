@@ -39,6 +39,7 @@ enum BacklogScenario {
             "Sources/DrakkarHost/Storage/",
             "Sources/Drakkar/ThisMacHost.swift",
             "Sources/DrakkarModel/MCP/BacklogMCPTools.swift",
+            "Sources/DrakkarState/Agents/AppStore+ToolList.swift",
             "Sources/DrakkarUI/Backlog/",
             "Sources/DrakkarState/Backlog/",
             "Sources/DrakkarUI/Git/GitLogFilters.swift",

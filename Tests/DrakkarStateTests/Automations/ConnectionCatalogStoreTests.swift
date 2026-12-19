@@ -12,6 +12,11 @@ import Testing
 struct ConnectionCatalogStoreTests {
     private static let shop = "/Users/dev/Projects/shop"
 
+    /// What the agents of the project at `root` are told of, by the window's copy of the book.
+    private static func catalog(of store: ConnectionsStore, ofProjectAt root: String) -> [ConnectionCatalog.Entry] {
+        store.snapshot.catalog(for: .project(ConnectionReach.key(root) ?? ""))
+    }
+
     private func ssh(_ name: String) -> Connection {
         Connection(name: name, kind: .ssh(SSHServer(host: "10.0.0.1", user: "deploy", key: .file("~/.ssh/id_ed25519"))))
     }
@@ -19,6 +24,7 @@ struct ConnectionCatalogStoreTests {
     @Test("A project's agent: only what is bound to its project; Scratch's: every one; by name and kind")
     func boundOnly() async throws {
         let fixture = try AutomationsFixture()
+        await fixture.app.start(launchDirectory: nil)
         let store = fixture.connections
         let tracker = Connection(name: "tracker", kind: .mcpHTTP(MCPHTTPServer(url: "https://tracker.example/mcp")))
         for connection in [ssh("prod"), ssh("landing"), tracker, Connection(name: "TOKEN", kind: .secret)] {
@@ -29,32 +35,29 @@ struct ConnectionCatalogStoreTests {
         try await store.bind(connection: "TOKEN", to: ConnectionBinding(projects: [Self.shop]), notifying: false)
 
         #expect(
-            store.catalog(ofProjectAt: Self.shop) == [
+            Self.catalog(of: store, ofProjectAt: Self.shop) == [
                 ConnectionCatalog.Entry(name: "prod", kind: .ssh),
                 ConnectionCatalog.Entry(name: "tracker", kind: .mcp),
                 ConnectionCatalog.Entry(name: "TOKEN", kind: .secret),
             ]
         )
         #expect(
-            Set(store.catalog(for: .scratch)) == [
+            Set(store.snapshot.catalog(for: .scratch)) == [
                 ConnectionCatalog.Entry(name: "prod", kind: .ssh),
                 ConnectionCatalog.Entry(name: "landing", kind: .ssh),
                 ConnectionCatalog.Entry(name: "tracker", kind: .mcp),
                 ConnectionCatalog.Entry(name: "TOKEN", kind: .secret),
             ]
         )
-        #expect(store.catalog(ofProjectAt: "/Users/dev/Projects/other").isEmpty)
+        #expect(Self.catalog(of: store, ofProjectAt: "/Users/dev/Projects/other").isEmpty)
 
-        let scratch = DrakkarTools.scratchInstructions(projects: "", connections: store.catalog(for: .scratch))
-        #expect(scratch.contains("Connections of Scratch."))
-        #expect(scratch.contains("\n- landing (SSH)"))
-        #expect(!scratch.contains("10.0.0.1"))
         store.stop()
     }
 
     @Test("Scratch's agent starts without a secret Keychain would ask for, and no dialog; a project's agent asks")
     func scratchReadsQuietly() async throws {
         let fixture = try AutomationsFixture()
+        await fixture.app.start(launchDirectory: nil)
         let store = fixture.connections
         for name in ["HELD", "FREE"] {
             try await store.save(try Connection.secret(name: name), replacing: nil)
@@ -75,6 +78,7 @@ struct ConnectionCatalogStoreTests {
     @Test("The environment the user marks is saved, shows in the catalog, and an agent's version keeps it")
     func environment() async throws {
         let fixture = try AutomationsFixture()
+        await fixture.app.start(launchDirectory: nil)
         let store = fixture.connections
         try await store.save(ssh("prod"), replacing: nil)
         try await store.bind(connection: "prod", to: ConnectionBinding(projects: [Self.shop]), notifying: false)
@@ -82,10 +86,11 @@ struct ConnectionCatalogStoreTests {
         try await store.setEnvironment(.production, of: "prod")
 
         #expect(store.entry(named: "prod")?.allowed?.environment == .production)
-        #expect(store.catalog(ofProjectAt: Self.shop).first?.environment == .production)
+        #expect(Self.catalog(of: store, ofProjectAt: Self.shop).first?.environment == .production)
         var proposed = ssh("prod")
         proposed.kind = .ssh(SSHServer(host: "10.0.0.2", user: "deploy", key: .file("~/.ssh/id_ed25519")))
-        _ = try await store.propose(proposed, by: AgentChangeAuthor(agent: .claude, place: "shop", savedAt: Date()))
+        try await ConnectionsConfig(folder: fixture.support, keychain: fixture.keychain).propose(proposed)
+        await store.refresh()
         #expect(store.entry(named: "prod")?.current?.environment == .production)
 
         try await store.save(Connection(name: "TOKEN", kind: .secret), replacing: nil)

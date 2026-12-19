@@ -51,6 +51,8 @@ package enum HostError: Error, Hashable, Sendable {
     case place(PlaceRefusal)
     /// A step of moving an automation between machines was refused, as `AutomationMoveRefusal` tells.
     case automationMove(AutomationMoveRefusal)
+    /// The machine's connections did not read or change, as `ConnectionsBookError` tells.
+    case connections(ConnectionsBookError)
 
     /// The kind on the wire.
     package var kind: String {
@@ -78,6 +80,7 @@ package enum HostError: Error, Hashable, Sendable {
         case .automation: "automation"
         case .place: "place"
         case .automationMove: "automationMove"
+        case .connections: "connections"
         }
     }
 
@@ -107,6 +110,7 @@ package enum HostError: Error, Hashable, Sendable {
         case .automation: -32020
         case .place: -32021
         case .automationMove: -32022
+        case .connections: -32023
         }
     }
 }
@@ -121,6 +125,7 @@ extension HostError: Codable {
         case automation
         case place
         case automationMove
+        case connections
     }
 
     package init(from decoder: any Decoder) throws {
@@ -168,6 +173,7 @@ extension HostError: Codable {
         case "place": .place(try container.decode(PlaceRefusal.self, forKey: .place))
         case "automationMove":
             .automationMove(try container.decode(AutomationMoveRefusal.self, forKey: .automationMove))
+        case "connections": .connections(try container.decode(ConnectionsBookError.self, forKey: .connections))
         default: nil
         }
     }
@@ -211,6 +217,7 @@ extension HostError: Codable {
         case .automation(let error): try container.encode(error, forKey: .automation)
         case .place(let refusal): try container.encode(refusal, forKey: .place)
         case .automationMove(let refusal): try container.encode(refusal, forKey: .automationMove)
+        case .connections(let error): try container.encode(error, forKey: .connections)
         default: break
         }
     }

@@ -430,7 +430,7 @@ extension HostEngine {
     /// Keeps the record of a workspace the engine made and tells the clients.
     func keepGroup(_ group: WorkspaceGroup) async {
         await groups.apply(WorkspaceGroupsChange(put: [group]))
-        publish(.workspaces, key: group.id.uuidString, .changed(kind: Self.groupsChangeKind, origin: nil))
+        publish(.changed(.workspaces, kind: Self.groupsChangeKind, origin: nil), key: group.id.uuidString)
     }
 
     /// True when a new workspace's setup of one of `projects` will wait for "Run this setup?".
@@ -593,7 +593,7 @@ extension HostEngine {
                 wait: wait,
                 start: start
             )
-            publish(.agentStarts, key: wait.workspace, .setupWaiting(wait))
+            publish(.setupWaiting(wait), key: wait.workspace)
         }
     }
 
@@ -786,7 +786,7 @@ extension HostEngine {
         let member = WorkspaceGroup.Member(project: root.path, worktree: worktree, base: base)
         if fresh.member(of: root.path) == nil { fresh.members.append(member) }
         await groups.apply(WorkspaceGroupsChange(put: [fresh]))
-        publish(.workspaces, key: fresh.id.uuidString, .changed(kind: Self.groupsChangeKind, origin: nil))
+        publish(.changed(.workspaces, kind: Self.groupsChangeKind, origin: nil), key: fresh.id.uuidString)
         let setup = await runAddedSetup(
             of: root,
             at: worktree,

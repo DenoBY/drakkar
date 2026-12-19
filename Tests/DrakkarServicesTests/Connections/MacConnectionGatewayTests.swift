@@ -372,6 +372,23 @@ struct MacConnectionGatewayTests {
         #expect(answer.isError)
         #expect(answer.text.contains("$ZABBIX_TOKEN"))
     }
+
+    @Test("A 401 of a server that sends its own key says the key was refused, to the agent and in the journal")
+    func keyNotAccepted() async throws {
+        let fixture = try GatewayFixture()
+        let journal = ConnectionCallJournal(folder: AppSupportFolder(url: fixture.temp.url))
+        try await fixture.keychain.store("old-key", for: "app/API_KEY")
+        let server = try await FakeHTTPServer { _ in FakeHTTPServer.Response(status: 401) }
+        let kind = ConnectionKind.mcpHTTP(MCPHTTPServer(url: server.url, headers: ["X-Api-Key": "${API_KEY}"]))
+        _ = try await fixture.config.saveFromForm(Connection(name: "app", kind: kind), replacing: nil)
+
+        let answer = await fixture.gateway.call("app", tool: "search", arguments: [:], for: .agent(.scratch))
+
+        #expect(answer.isError)
+        #expect(answer.text == ConnectionFailure.keyNotAcceptedWords)
+        #expect(journal.records()["app"]?.failure == .keyNotAccepted)
+        await fixture.gateway.stopAll()
+    }
 }
 
 @Suite("connection_call's arguments and what a server's answer gives the agent")

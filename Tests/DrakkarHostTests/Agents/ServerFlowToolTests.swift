@@ -129,7 +129,7 @@ struct ServerFlowToolTests {
     @Test("The outputs of its flow tools name no other flow and no other project")
     func namesNothingElse() async throws {
         let server = try await Self.server(own: "mine")
-        var outputs = await server.engine.tools(forAgent: "main", of: .defaultAgent)
+        var outputs = await server.engine.toolList(forAgent: "main", agent: .defaultAgent).tools
             .filter { FlowMCPTools.names.contains($0.name) }.map(\.description)
         for (tool, arguments) in [
             (FlowMCPTools.flowsList, "{}"), (FlowMCPTools.flowGet, "{}"), (FlowMCPTools.flowGet, #"{"flow":"x"}"#),
@@ -183,6 +183,27 @@ struct ServerConnectionToolTests {
         let catalog = await server.engine.connectionCatalog(for: .project(root)).map(\.name)
         let variables = (names ?? []).map { ConnectionCatalog.name($0, kind: .secret) }
         #expect(Set(catalog) == Set(variables), "\(catalog)")
+        await server.finish()
+    }
+
+    @Test("An SSH connection lists its host, user, port and folder; one this Drakkar does not read is left out")
+    func listsWhatItReads() async throws {
+        let store = ConnectionStore(folder: nil, log: DrakkarLog.silent)
+        let server = try await ToolServer(connections: store)
+        let binding = ConnectionBinding(projects: [server.repository.path(percentEncoded: false)])
+        let ssh: JSONValue = ["name": "ops.web", "kind": "ssh", "host": "198.51.100.2", "user": "deploy"]
+        try await store.put(SyncedConnection(name: "ops.web", definition: ssh, binding: binding))
+        let unknown: JSONValue = ["name": "ftp", "kind": "ftp", "host": "198.51.100.3"]
+        try await store.put(SyncedConnection(name: "ftp", definition: unknown, binding: binding))
+        let listed = await server.call(AutomationMCPTools.connectionList)
+        let json = (try? JSONDecoder().decode(JSONValue.self, from: Data(listed.text.utf8))) ?? .null
+        let items = json["connections"]?.arrayValue ?? []
+        #expect(items.count == 1, "\(listed.text)")
+        let web = try #require(items.first)
+        #expect(web["connection"]?.stringValue == "ops.web" && web["kind"]?.stringValue == "ssh")
+        #expect(web["folder"]?.stringValue == "ops" && web["host"]?.stringValue == "198.51.100.2")
+        #expect(web["user"]?.stringValue == "deploy" && web["port"]?.intValue == 22, "\(listed.text)")
+        #expect(web["tools"]?.arrayValue?.isEmpty == false, "\(listed.text)")
         await server.finish()
     }
 

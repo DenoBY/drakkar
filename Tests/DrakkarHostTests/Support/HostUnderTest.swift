@@ -154,31 +154,47 @@ struct InProcessHost: HostUnderTest {
     let flowPlugins: URL?
 
     init(
+        role: HostEngine.Role = .userMac,
         platform: any HostPlatform = Self.systemPlatform,
         storage: HostStorage = .inMemory,
         claude: ClaudeFolders = Self.noClaude,
         agents: AgentRegistry = AgentRegistry([]),
         connections: ConnectionStore? = nil,
+        book: (any ConnectionsBook)? = nil,
+        connectionUndoWindow: Duration = RemovedConnection.undoWindow,
         automations: AutomationRunnerParts? = nil,
         ask: AskParts? = nil,
         turnTimings: AgentTurnTimings = AgentTurnTimings(),
         liveSessions: (@Sendable () -> AsyncStream<[AgentPresence]>)? = nil,
         flowPlugins: URL? = nil,
-        languageServers: LanguageServerSetup = Self.languageServers
+        languageServers: LanguageServerSetup = Self.languageServers,
+        deleteParts: DeleteParts = DeleteParts()
     ) {
         self.flowPlugins = flowPlugins
         engine = HostEngine(
+            role: role,
             identity: HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: "test-build"),
             platform: platform,
             storage: storage,
             adapters: HostAgentAdapters([ClaudeHostAdapter(folders: claude)], registry: agents),
             languageServers: languageServers,
-            connections: connections,
+            connections: book
+                ?? connections.map {
+                    ServerConnectionsBook(
+                        store: $0,
+                        machineFolder: automations?.folder,
+                        processes: platform.processes,
+                        log: platform.log
+                    )
+                },
+            connectionReplica: connections,
             automations: automations,
             ask: ask,
             flowPlugins: flowPlugins.map { FlowPluginSetup(root: $0) },
             turnTimings: turnTimings,
-            liveSessions: liveSessions
+            connectionUndoWindow: connectionUndoWindow,
+            liveSessions: liveSessions,
+            deleteParts: deleteParts
         )
     }
 

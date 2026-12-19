@@ -24,8 +24,12 @@ extension AgentWorkspaceBroker {
             tool,
             arguments: arguments,
             agentID: agentID,
-            rows: app.workspaceRowsFacts(of: info.project),
-            creation: Self.creationFacts(of: arguments, settings: app.settings)
+            context: .pane(
+                .creation(
+                    Self.creationFacts(of: arguments, settings: app.settings),
+                    rows: app.workspaceRowsFacts(of: info.project)
+                )
+            )
         )
         let answer: AgentToolAnswer
         switch asked {
@@ -99,7 +103,8 @@ extension AgentWorkspaceBroker {
         guard let app else { return }
         let failed = WorkspaceToolApplied(id: apply, outcome: .childFailed(path: folder, reason: reason))
         Task {
-            _ = await app.runInHost(DrakkarMCPTools.createWorkspaces, arguments: [:], agentID: agentID, applied: failed)
+            let tool = DrakkarMCPTools.createWorkspaces
+            _ = await app.runInHost(tool, arguments: [:], agentID: agentID, context: .applied(failed, rows: nil))
         }
     }
 

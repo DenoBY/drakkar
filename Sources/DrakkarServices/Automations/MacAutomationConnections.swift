@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarLocalFiles
 import DrakkarModel
 import Foundation
 
@@ -136,7 +137,21 @@ package struct MacAutomationConnections: AutomationConnectionSource {
     }
 
     package func writeSSHCommand(for names: [String], in folder: URL) throws {
-        try SSHScriptWrapper.write(in: folder, connections: names, program: program, supportFolder: self.folder)
+        try Self.sshCommand(for: names, program: program, supportFolder: self.folder).write(in: folder)
+    }
+
+    /// The `ssh` of a script: `mcp:ssh` of Drakkar's binary at `program`, on the data folder `supportFolder`.
+    static func sshCommand(
+        for names: [String],
+        program: String,
+        supportFolder: AppSupportFolder
+    ) -> AutomationSSHCommand {
+        AutomationSSHCommand(
+            names: names,
+            program: program,
+            subcommand: ConnectionCommand.ssh,
+            environment: [DrakkarEnvironment.supportFolder: PathKey.plain(supportFolder.url)]
+        )
     }
 
     package func removeLeftovers(olderThan moment: Date) {

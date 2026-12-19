@@ -388,7 +388,7 @@ struct GroupWorkspaceTests {
         #expect(tab.orderedPanes.map(\.kind) == [.shell])
         #expect(root.setupStrip(in: tab)?.pane.id == stop.shellPaneID)
         #expect(
-            AgentWorkspaceBroker.failedSetupLines(of: model, in: root) == [
+            Self.failedSetupLines(of: model, in: root) == [
                 "Setup of api failed — it can't be run in this workspace.",
                 "Setup of web failed — it can't be run in this workspace.",
             ]
@@ -584,7 +584,7 @@ struct GroupWorkspaceTests {
         #expect(root.agentStage(of: model) == .agentStarted)
         #expect(root.tab(for: model)?.orderedPanes.map(\.kind) == [.claude])
         #expect(
-            AgentWorkspaceBroker.failedSetupLines(of: model, in: root)
+            Self.failedSetupLines(of: model, in: root)
                 == ["Setup of api failed — it can't be run in this workspace."]
         )
     }

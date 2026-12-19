@@ -11,11 +11,10 @@ import DrakkarProtocol
 // The automation tools, the one answer of every machine to the agents of its projects: through `/mcp` on a server, and
 // through `agent.tool` for this Mac's window, which tells what only it knows (`AutomationToolFacts`). The window's
 // Scratch asks each machine for its own automations and puts the answers together. An agent of a project reaches the
-// automations of its project, and what it saves waits for the user's Allow. Connections change only on the user's
-// Mac, whose window answers its agents' connection tools; a server's agent lists and calls them through the server's
-// gateway (`HostEngine+ConnectionTools`).
+// automations of its project, and what it saves waits for the user's Allow. The connection tools have their own
+// answer (`HostEngine+ConnectionTools`).
 extension HostEngine {
-    /// The automation and connection tools the engine answers.
+    /// The automation and connection tools the engine answers; the connection tools by `HostEngine+ConnectionTools`.
     static let automationToolNames = AutomationMCPTools.names
 
     /// Who calls an automation tool.
@@ -45,17 +44,9 @@ extension HostEngine {
         }
     }
 
-    /// The automation tools the agent gets: none on a machine without automations.
-    func automationToolDefinitions() -> [MCPTool] {
-        automationParts == nil ? [] : AutomationMCPTools.definitions(on: .server)
-    }
-
     /// Runs one of the automation tools for the agent working at `place`.
     func answerAutomationTool(_ params: AgentToolParams, at place: AgentWorkspace) async -> AgentToolAnswer {
-        if [AutomationMCPTools.connectionList, AutomationMCPTools.connectionCall].contains(params.tool) {
-            return await answerConnectionTool(params, as: .project(place.project), folder: place.folder)
-        }
-        return await answerAutomationTool(params, as: .project(place))
+        await answerAutomationTool(params, as: .project(place))
     }
 
     /// Runs one of the automation tools for the agent of the Scratch of the window that asks.
@@ -65,14 +56,14 @@ extension HostEngine {
 
     private func answerAutomationTool(_ params: AgentToolParams, as caller: AutomationCaller) async -> AgentToolAnswer {
         guard let parts = automationParts else {
-            return AgentToolAnswer(text: "Drakkar has no tool \(params.tool).", isError: true)
+            return AgentToolAnswer(text: DrakkarMCPTools.noTool(params.tool), isError: true)
         }
         if params.tool == AutomationMCPTools.automationGuide {
             if let unknown = params.arguments.keys.sorted().first {
                 let text = "`\(unknown)` is not an argument: \(AutomationMCPTools.automationGuide) takes none."
                 return AgentToolAnswer(text: text, isError: true)
             }
-            let machine = params.automation?.savedOn ?? .server
+            let machine = Self.automationFacts(of: params)?.savedOn ?? role.machine
             return AgentToolAnswer(text: AutomationGuide.guide(inScratch: caller == .scratch, on: machine))
         }
         do throws(AutomationToolRefusal) {
@@ -93,7 +84,8 @@ extension HostEngine {
         if case .project(let place) = caller, toolPlace(of: params.agentID) != place {
             throw AutomationToolRefusal(Self.unknownPane(params.agentID))
         }
-        let suffix = params.automation?.machine.map { AutomationToolAnswers.rowKey("", onMachine: $0.id) } ?? ""
+        let machine = Self.automationFacts(of: params)?.machine
+        let suffix = machine.map { AutomationToolAnswers.rowKey("", onMachine: $0.id) } ?? ""
         let rows = AutomationRows(
             shown: entries.filter { Self.reaches($0, caller) }.map { entry in
                 var row = entry
@@ -104,7 +96,7 @@ extension HostEngine {
         )
         switch params.tool {
         case AutomationMCPTools.automationList:
-            let projects = params.automation?.projects
+            let projects = Self.automationFacts(of: params)?.projects
             return [
                 "automations": .array(
                     rows.shown.map { entry in
@@ -118,13 +110,16 @@ extension HostEngine {
             return try await runAutomation(arguments, rows: rows, store: store, parts: parts)
         case AutomationMCPTools.automationResult, AutomationMCPTools.automationRuns:
             return try await automationRuns(params.tool, arguments, rows: rows, parts: parts)
-        case AutomationMCPTools.connectionSave, AutomationMCPTools.connectionDelete:
-            throw AutomationToolRefusal(
-                "Not changed: you run on a server, and Drakkar changes connections only on the user's Mac, which sends "
-                    + "them to its servers. Ask the user to do it in Drakkar's Settings › Connections."
-            )
         default:
-            throw AutomationToolRefusal("Drakkar has no tool \(params.tool).")
+            throw AutomationToolRefusal(DrakkarMCPTools.noTool(params.tool))
+        }
+    }
+
+    /// What the window that asks tells of the call, `nil` for the agent's own call to `/mcp`.
+    private static func automationFacts(of params: AgentToolParams) -> AutomationToolFacts? {
+        switch params.context {
+        case .pane(.automation(let facts)), .scratch(.automation(let facts)): facts
+        default: nil
         }
     }
 
@@ -160,7 +155,7 @@ extension HostEngine {
         store: FileAutomationStore
     ) async throws(AutomationToolRefusal) -> JSONValue {
         let arguments = params.arguments
-        let facts = params.automation
+        let facts = Self.automationFacts(of: params)
         try AutomationToolAnswers.refuseUnknownKeys(of: arguments, inProject: caller != .scratch)
         let shown = try arguments["automation"].map { value throws(AutomationToolRefusal) in
             try AutomationToolAnswers.entry(value.stringValue ?? "", among: rows.shown)
@@ -207,7 +202,7 @@ extension HostEngine {
             throw AutomationToolRefusal(error.agentSentence)
         }
         await noteAuthor(of: saved, before: shown?.hash, all: all, by: author(of: params.agentID, as: caller))
-        return AutomationToolAnswers.saved(saved, created: shown == nil, on: (facts?.savedOn ?? .server).name)
+        return AutomationToolAnswers.saved(saved, created: shown == nil, on: (facts?.savedOn ?? role.machine).name)
     }
 
     /// Refuses the tools and secrets the call turns on that are not bound to the automation's project.

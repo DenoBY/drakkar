@@ -1,8 +1,11 @@
-import DrakkarModel
-import Foundation
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
 
 /// One connection as the two files see it.
-package struct ConnectionEntry: Sendable, Hashable {
+package struct ConnectionEntry: Sendable, Hashable, Codable {
     /// How the file differs from what was last allowed.
     package enum Change: Sendable, Hashable {
         case added
@@ -39,7 +42,7 @@ package struct ConnectionEntry: Sendable, Hashable {
 
 /// A connection of the files that this Drakkar leaves out, such as one of a kind a newer Drakkar added; the files keep
 /// it as it is.
-package struct SkippedConnection: Sendable, Hashable {
+package struct SkippedConnection: Sendable, Hashable, Codable {
     /// Its name as the file has it, `nil` for none.
     package var name: String?
     /// The kind this Drakkar does not know.
@@ -57,7 +60,7 @@ package struct SkippedConnection: Sendable, Hashable {
 }
 
 /// Everything the page shows about connections.
-package struct ConnectionsSnapshot: Sendable, Hashable {
+package struct ConnectionsSnapshot: Sendable, Hashable, Codable {
     /// Every connection of either file, by name.
     package var entries: [ConnectionEntry]
     /// Why `connections.json` cannot be read; the entries then show the last allowed config, which keeps working.
@@ -135,14 +138,15 @@ package struct ConnectionFolder: Sendable, Hashable, Codable {
         self.connections = connections
     }
 
-    /// Returns the name a folder takes for what was typed, `nil` for one that is blank.
-    package static func cleanName(_ name: String) -> String? {
-        ConnectionName.folderName(from: name)
+    /// Returns the name a folder takes for what was typed, `nil` for one that is blank
+    /// (``ConnectionName/folderName(from:folding:)``).
+    package static func cleanName(_ name: String, folding fold: (String) -> String) -> String? {
+        ConnectionName.folderName(from: name, folding: fold)
     }
 
     /// Whether `name` is the name of a folder in `folders` other than `renaming`, whatever its case.
     package static func isTaken(_ name: String, in folders: [ConnectionFolder], renaming: String? = nil) -> Bool {
-        folders.contains { $0.name != renaming && $0.name.caseInsensitiveCompare(name) == .orderedSame }
+        folders.contains { $0.name != renaming && $0.name.equalsIgnoringCase(name) }
     }
 
     /// Returns the folders as a hand-edited file may give them, made consistent.
@@ -156,7 +160,7 @@ package struct ConnectionFolder: Sendable, Hashable, Codable {
         var kept: [ConnectionFolder] = []
         var filed = Set<String>()
         for folder in folders {
-            let name = folder.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            let name = folder.name.trimming(.whitespacesAndNewlines)
             guard !name.isEmpty, !isTaken(name, in: kept) else { continue }
             let connections = folder.connections.filter { filed.insert($0).inserted }
             kept.append(ConnectionFolder(name: name, connections: connections))
@@ -197,7 +201,7 @@ package struct ConnectionFolder: Sendable, Hashable, Codable {
 }
 
 /// What a form's save left behind.
-package enum ConnectionSaveResult: Sendable, Hashable {
+package enum ConnectionSaveResult: String, Sendable, Hashable, Codable {
     /// It runs from now on.
     case allowed
     /// The file had changed outside the form or was already waiting, so the save waits for Allow too.
@@ -206,7 +210,7 @@ package enum ConnectionSaveResult: Sendable, Hashable {
 
 /// The secret values of one connection, for starting it.
 ///
-/// Like ``DrakkarCore/Connection`` it prints and reflects nothing but the names.
+/// Like ``DrakkarModel/Connection`` it prints and reflects nothing but the names.
 package struct ConnectionSecretSet: Sendable, Hashable {
     /// The values by secret name.
     package let values: [String: String]
@@ -337,46 +341,4 @@ package struct SSHKeyFile: Sendable, Hashable {
     package var path: String {
         "~/.ssh/\(relativePath)"
     }
-}
-
-/// Where the user's test of a connection stands, while its card or Add connection shows it.
-package enum ConnectionTestState: Sendable, Hashable {
-    case running
-    case passed(ConnectionTestPass)
-    case failed(ConnectionFailure)
-}
-
-/// What a test that went through found.
-package enum ConnectionTestPass: Sendable, Hashable {
-    /// An SSH host let the key in, in this many seconds.
-    case connected(seconds: Double)
-    /// MCP servers started and listed this many tools.
-    case started(tools: Int)
-    /// An HTTP MCP server in Add connection asked for a sign-in, which comes once it is added.
-    case needsSignIn
-
-    /// The line beside the link: `Connected · 0.4 s`, `Started · 14 tools`.
-    package var words: String {
-        switch self {
-        case .connected(let seconds): "Connected · \(Self.seconds(seconds)) s"
-        case .started(let tools): "Started · \(plural(tools, "tool"))"
-        case .needsSignIn: "Needs sign-in — sign in after adding"
-        }
-    }
-
-    /// `0.4`: seconds to a tenth.
-    package static func seconds(_ seconds: Double) -> String {
-        String(format: "%.1f", locale: Locale(identifier: "en_US_POSIX"), max(seconds, 0.1))
-    }
-}
-
-/// How talking to a connection's MCP server went.
-package enum MCPServerStatus: Sendable, Hashable {
-    case connecting
-    /// `initialize` and `tools/list` worked.
-    case connected(tools: [MCPTool])
-    /// The reason, in words for the user, with secret values hidden.
-    case failed(reason: String)
-    /// An HTTP server answered 401: it wants a login or a key.
-    case needsSignIn
 }

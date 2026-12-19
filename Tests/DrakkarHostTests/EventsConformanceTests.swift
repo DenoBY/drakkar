@@ -29,7 +29,7 @@ extension HostSuites.HostConformanceTests {
                 return
             }
             #expect(event.topic == .git)
-            #expect(event.body == .changed(kind: "git.add", origin: nil))
+            #expect(event.body == .changed(.git, kind: "git.add", origin: nil))
             // The host tells the run its `seq` counts in, the one the handshake named.
             #expect(event.runId == position.runId)
             #expect(event.key == fixture.repository.path(percentEncoded: false))
@@ -41,7 +41,7 @@ extension HostSuites.HostConformanceTests {
                 Issue.record("No event of the refused change")
                 return
             }
-            #expect(refused.body == .changed(kind: "git.checkout", origin: nil))
+            #expect(refused.body == .changed(.git, kind: "git.checkout", origin: nil))
         }
     }
 
@@ -64,7 +64,7 @@ extension HostSuites.HostConformanceTests {
                 Issue.record("The missed event did not come")
                 return
             }
-            #expect(event.body == .changed(kind: "git.add", origin: nil))
+            #expect(event.body == .changed(.git, kind: "git.add", origin: nil))
         }
     }
 }

@@ -1,10 +1,13 @@
-import DrakkarModel
-import Foundation
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
 
 /// Why a connection's settings cannot be used: what is wrong and what to do about it.
 ///
 /// It may name a server or a key but never quotes a value: the text it describes can hold secrets.
-package struct ConnectionConfigError: Error, Sendable, Hashable, UserFacingError, CustomStringConvertible {
+package struct ConnectionConfigError: Error, Sendable, Hashable, Codable, UserFacingError, CustomStringConvertible {
     package var message: String
     package var fix: String
 
@@ -24,10 +27,15 @@ extension Connection {
     /// Names become kebab-case, each unique in the block. Keys other than the ones Drakkar uses are left
     /// out: READMEs carry settings of other clients.
     ///
-    /// - Parameter text: The JSON with `mcpServers` at its top.
+    /// - Parameters:
+    ///   - text: The JSON with `mcpServers` at its top.
+    ///   - fold: A name lowercased and folded to Latin as far as the machine can (``FlowSlug``).
     /// - Returns: The connections, by the servers' names.
     /// - Throws: `ConnectionConfigError` with the reason.
-    package static func parseMCPServers(_ text: String) throws(ConnectionConfigError) -> [Connection] {
+    package static func parseMCPServers(
+        _ text: String,
+        folding fold: (String) -> String
+    ) throws(ConnectionConfigError) -> [Connection] {
         guard case .object(let top) = try parseJSON(text), case .object(let block)? = top["mcpServers"], !block.isEmpty
         else {
             throw ConnectionConfigError(
@@ -39,7 +47,7 @@ extension Connection {
         var taken = Set<String>()
         for serverName in block.keys.sorted() {
             guard let value = block[serverName] else { continue }
-            let name = FlowSlug.make(from: serverName, taken: taken, fallback: "server", reserved: [])
+            let name = FlowSlug.make(fromFolded: fold(serverName), taken: taken, fallback: "server", reserved: [])
             taken.insert(name)
             connections.append(Connection(name: name, kind: try serverKind(named: serverName, value)))
         }
@@ -89,9 +97,8 @@ extension Connection {
         return (try? encoder.encode(text)).flatMap { String(bytes: $0, encoding: .utf8) } ?? "\"\""
     }
 
-    /// Makes an SSH connection, checking what ends up on the command line.
-    ///
-    /// A leading dash would read as an option, and some options run a command by themselves.
+    /// Makes an SSH connection, checking what ends up on the command line
+    /// (``SSHServer/checked(host:port:user:key:machineKeys:)``).
     ///
     /// - Parameters:
     ///   - name: The name as typed; it becomes kebab-case.
@@ -100,6 +107,7 @@ extension Connection {
     ///   - user: The user.
     ///   - key: Where the private key is.
     ///   - machineKeys: The path of the key on each server that has one, by its host id.
+    ///   - fold: A name lowercased and folded to Latin as far as the machine can (``FlowSlug``).
     /// - Returns: The connection.
     /// - Throws: `ConnectionConfigError` with the reason.
     package static func ssh(
@@ -108,32 +116,11 @@ extension Connection {
         port: Int = 22,
         user: String,
         key: SSHServer.Key,
-        machineKeys: [String: String] = [:]
+        machineKeys: [String: String] = [:],
+        folding fold: (String) -> String
     ) throws(ConnectionConfigError) -> Connection {
-        func isCommandLineWord(_ text: String) -> Bool {
-            !text.isEmpty && !text.hasPrefix("-") && !text.contains(where: \.isWhitespace)
-        }
-        guard isCommandLineWord(host) else {
-            throw ConnectionConfigError(message: "This host can't be used.", fix: "Write a host name or an address.")
-        }
-        guard isCommandLineWord(user) else {
-            throw ConnectionConfigError(message: "This user can't be used.", fix: "Write the user's login name.")
-        }
-        guard (1...65535).contains(port) else {
-            throw ConnectionConfigError(message: "This port can't be used.", fix: "Use a number from 1 to 65535.")
-        }
-        if case .file(let path) = key, path.isEmpty || path.hasPrefix("-") {
-            throw ConnectionConfigError(message: "This key file can't be used.", fix: "Choose a key file.")
-        }
-        // A server's path goes into its ssh's command line as the value of `-i`.
-        guard machineKeys.values.allSatisfy(SSHServer.isKeyPath) else {
-            throw ConnectionConfigError(
-                message: "This key file can't be used.",
-                fix: "Write its whole path there, from / or ~/."
-            )
-        }
-        let slug = FlowSlug.make(from: name, fallback: "server", reserved: [])
-        let server = SSHServer(host: host, port: port, user: user, key: key, machineKeys: machineKeys)
+        let server = try SSHServer.checked(host: host, port: port, user: user, key: key, machineKeys: machineKeys)
+        let slug = FlowSlug.make(fromFolded: fold(name), fallback: "server", reserved: [])
         return Connection(name: slug, kind: .ssh(server))
     }
 
@@ -305,6 +292,52 @@ extension Connection {
     }
 }
 
+extension SSHServer {
+    /// Makes a server, checking what ends up on the command line.
+    ///
+    /// A leading dash would read as an option, and some options run a command by themselves.
+    ///
+    /// - Parameters:
+    ///   - host: The host.
+    ///   - port: The port.
+    ///   - user: The user.
+    ///   - key: Where the private key is.
+    ///   - machineKeys: The path of the key on each server that has one, by its host id.
+    /// - Returns: The server.
+    /// - Throws: `ConnectionConfigError` with the reason.
+    package static func checked(
+        host: String,
+        port: Int,
+        user: String,
+        key: Key,
+        machineKeys: [String: String]
+    ) throws(ConnectionConfigError) -> SSHServer {
+        func isCommandLineWord(_ text: String) -> Bool {
+            !text.isEmpty && !text.hasPrefix("-") && !text.contains(where: \.isWhitespace)
+        }
+        guard isCommandLineWord(host) else {
+            throw ConnectionConfigError(message: "This host can't be used.", fix: "Write a host name or an address.")
+        }
+        guard isCommandLineWord(user) else {
+            throw ConnectionConfigError(message: "This user can't be used.", fix: "Write the user's login name.")
+        }
+        guard (1...65535).contains(port) else {
+            throw ConnectionConfigError(message: "This port can't be used.", fix: "Use a number from 1 to 65535.")
+        }
+        if case .file(let path) = key, path.isEmpty || path.hasPrefix("-") {
+            throw ConnectionConfigError(message: "This key file can't be used.", fix: "Choose a key file.")
+        }
+        // A server's path goes into its ssh's command line as the value of `-i`.
+        guard machineKeys.values.allSatisfy(isKeyPath) else {
+            throw ConnectionConfigError(
+                message: "This key file can't be used.",
+                fix: "Write its whole path there, from / or ~/."
+            )
+        }
+        return SSHServer(host: host, port: port, user: user, key: key, machineKeys: machineKeys)
+    }
+}
+
 extension Connection: Codable {
     /// The `kind` of a connection in a file.
     private enum FileKind: String, CaseIterable {
@@ -313,6 +346,15 @@ extension Connection: Codable {
 
     /// The `kind` values of the connections this Drakkar reads from a file.
     package static let fileKinds = Set(FileKind.allCases.map(\.rawValue))
+
+    /// Its `kind` in a file: `mcp`, `ssh` or `secret`.
+    package var fileKind: String {
+        switch kind {
+        case .mcpStdio, .mcpHTTP: FileKind.mcp.rawValue
+        case .ssh: FileKind.ssh.rawValue
+        case .secret: FileKind.secret.rawValue
+        }
+    }
 
     private enum CodingKeys: String, CodingKey {
         case name, kind, server, host, port, user, environment
@@ -334,15 +376,14 @@ extension Connection: Codable {
                 self.environment = Self.environment(in: container)
             case .ssh:
                 let keyFile = try container.decodeIfPresent(String.self, forKey: .keyFile)
-                let checked = try Self.ssh(
-                    name: name,
+                let server = try SSHServer.checked(
                     host: try container.decode(String.self, forKey: .host),
                     port: try container.decodeIfPresent(Int.self, forKey: .port) ?? 22,
                     user: try container.decode(String.self, forKey: .user),
                     key: keyFile.map(SSHServer.Key.file) ?? .stored,
                     machineKeys: try container.decodeIfPresent([String: String].self, forKey: .machineKeys) ?? [:]
                 )
-                self = Connection(name: name, kind: checked.kind)
+                self = Connection(name: name, kind: .ssh(server))
                 self.environment = Self.environment(in: container)
             case .secret:
                 self = try Self.secret(name: name)
@@ -367,19 +408,18 @@ extension Connection: Codable {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(name, forKey: .name)
         try container.encodeIfPresent(environment?.rawValue, forKey: .environment)
+        try container.encode(fileKind, forKey: .kind)
         switch kind {
         case .mcpStdio, .mcpHTTP:
-            try container.encode(FileKind.mcp.rawValue, forKey: .kind)
             try container.encodeIfPresent(serverValue, forKey: .server)
         case .ssh(let server):
-            try container.encode(FileKind.ssh.rawValue, forKey: .kind)
             try container.encode(server.host, forKey: .host)
             try container.encode(server.port, forKey: .port)
             try container.encode(server.user, forKey: .user)
             if case .file(let path) = server.key { try container.encode(path, forKey: .keyFile) }
             if !server.machineKeys.isEmpty { try container.encode(server.machineKeys, forKey: .machineKeys) }
         case .secret:
-            try container.encode(FileKind.secret.rawValue, forKey: .kind)
+            break
         }
     }
 }

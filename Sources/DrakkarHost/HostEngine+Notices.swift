@@ -92,7 +92,7 @@ extension HostEngine {
             case .posted(let notice): notice.id.uuidString.lowercased()
             case .dismissed(let ids, _): ids.map { $0.uuidString.lowercased() }.joined(separator: ",")
             }
-        publish(.notices, key: key, .notice(change))
+        publish(.notice(change), key: key)
     }
 
     // MARK: - Calls

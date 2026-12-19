@@ -9,7 +9,7 @@ import DrakkarProtocol
 
 // The flow tools of the machine's agents, read over the engine's copy of the Mac's flows: an agent of a project reaches
 // only its project's own flow, the agent of this Mac's Scratch every flow. A change is checked as the Mac checks it.
-// For this Mac's window, which tells what only it knows (`FlowToolFacts`), the answer carries the change, which the
+// For this Mac's window, which tells what only it knows (`PaneToolFacts.flow`, `ScratchToolFacts.flow`), the answer carries the change, which the
 // window applies as its agent's and answers with what it did. An agent's own call to `/mcp`, on a machine with no Mac
 // of its own, only proposes it (`HostEngine.propose`): the Mac takes it as its agent's change, so what runs something
 // waits for Allow there. Nothing changes in the copy meanwhile.
@@ -39,11 +39,13 @@ extension HostEngine {
             assigned = nil
         }
         guard let copy = flows.copy else { return AgentToolAnswer(text: FlowToolAnswers.noCopyYet, isError: true) }
+        let scratch: [String: [String]]? =
+            if case .scratch(.flow(let chosenBy)) = params.context { chosenBy } else { nil }
         let answers = Self.flowToolAnswers(
             copy,
             assigned: assigned,
             reserved: adapters.agents.reservedFlowNames,
-            facts: params.flow,
+            scratch: scratch,
             fold: flowFold
         )
         return runFlowTool(params, by: answers, at: place, agent: agent)
@@ -69,7 +71,7 @@ extension HostEngine {
             case FlowMCPTools.flowLineDelete: ask = try Self.lineDelete(arguments, answers)
             case FlowMCPTools.flowSave: ask = try Self.flowSave(arguments, answers)
             case FlowMCPTools.flowSetSave: ask = try Self.setSave(arguments, answers)
-            default: return AgentToolAnswer(text: "Drakkar has no tool \(params.tool).", isError: true)
+            default: return AgentToolAnswer(text: DrakkarMCPTools.noTool(params.tool), isError: true)
             }
             return answer(of: ask, params, agent: agent)
         } catch {
@@ -82,7 +84,7 @@ extension HostEngine {
         switch ask {
         case .unchanged(let answer):
             return AgentToolAnswer(text: BacklogToolAnswers.text(of: answer))
-        case .change(let change, let answer) where params.flow != nil:
+        case .change(let change, let answer) where Self.windowApplies(params.context):
             return AgentToolAnswer(text: BacklogToolAnswers.text(of: .object(answer)), flow: change)
         case .change(let change, var answer):
             propose(change, by: agent, agentID: params.agentID)
@@ -92,25 +94,34 @@ extension HostEngine {
         }
     }
 
+    /// Whether the window that asks applies the change itself: it told its facts of the flow call.
+    private static func windowApplies(_ context: ToolContext) -> Bool {
+        switch context {
+        case .pane(.flow), .scratch(.flow): true
+        default: false
+        }
+    }
+
     /// What the flow tools answer and check by: the engine's copy of the Mac's flows, the project's own flow being the
     /// one it names, `assigned`, unless that is the default; no name of a line or set starts with a word of `reserved`,
-    /// and `fold` makes the id of a new one. `facts` tell of a call of this Mac's window.
+    /// and `fold` makes the id of a new one. `scratch` names the projects that chose each flow for the agent of
+    /// Scratch, which reaches every flow; `nil` for an agent of a project.
     private static func flowToolAnswers(
         _ copy: FlowsCopy,
         assigned: String?,
         reserved: [String],
-        facts: FlowToolFacts?,
+        scratch: [String: [String]]?,
         fold: @escaping @Sendable (String) -> String
     ) -> FlowToolAnswers {
         FlowToolAnswers(
             flows: copy.flows,
             defaultFlow: copy.flow(assigned: nil),
             projectFlow: copy.ownFlow(assigned: assigned),
-            inScratch: facts?.inScratch ?? false,
+            inScratch: scratch != nil,
             awaiting: Set(copy.awaiting),
             reserved: reserved,
             // Only the agent of Scratch hears which projects chose a flow, and only this Mac's has one.
-            chosenBy: facts?.chosenBy,
+            chosenBy: scratch,
             shared: Set(copy.shared ?? []),
             fold: fold
         )

@@ -171,13 +171,6 @@ extension HostEngine {
         DrakkarMCPTools.addWorkspaceProject,
     ]
 
-    /// The definitions of the workspace tools the engine answers.
-    static func workspaceToolDefinitions(agents: AgentRegistry, branchTypes: [String]) -> [MCPTool] {
-        DrakkarMCPTools.definitions(branchTypes: branchTypes, agents: agents).filter {
-            workspaceToolNames.contains($0.name)
-        }
-    }
-
     /// Runs workspace tool `params.tool` for the agent placed in `place`, for the client `origin`, `nil` for the
     /// agent's own call to `/mcp`.
     func answerWorkspaceTool(_ params: AgentToolParams, at place: AgentWorkspace, origin: String?) async
@@ -188,9 +181,9 @@ extension HostEngine {
         let project = await toolProject(
             of: place,
             holding: folder,
-            rows: params.rows,
+            rows: params.context.rows,
             names: Self.workspaceNamed(in: params.arguments),
-            readAgain: params.change != nil
+            readAgain: Self.isChange(params.context)
         )
         // Re-check after await: the pane may have been forgotten or retired meanwhile.
         guard toolPlace(of: params.agentID) == place else {
@@ -199,25 +192,32 @@ extension HostEngine {
         let caller = project.workspace(holding: folder)
         switch params.tool {
         case DrakkarMCPTools.workspaceInfo:
-            let info = await workspaceInfo(caller, in: project, at: place, told: params.workspaceInfo)
+            let told: WorkspaceInfoFacts? =
+                if case .pane(.workspaceInfo(let facts)) = params.context { facts } else { nil }
+            let info = await workspaceInfo(caller, in: project, at: place, told: told)
             return AgentToolAnswer(text: BacklogToolAnswers.text(of: info))
         case DrakkarMCPTools.listWorkspaces:
-            return await listWorkspaces(for: caller, in: project, agentID: params.agentID, rows: params.rows)
+            return await listWorkspaces(for: caller, in: project, agentID: params.agentID, rows: params.context.rows)
         case DrakkarMCPTools.workspaceStatus:
-            return await workspaceStatus(params.arguments, in: project, agentID: params.agentID, rows: params.rows)
+            return await workspaceStatus(
+                params.arguments,
+                in: project,
+                agentID: params.agentID,
+                rows: params.context.rows
+            )
         case DrakkarMCPTools.mergeWorkspace:
             return await mergeWorkspace(params, from: caller, in: project, at: place, origin: origin)
         case DrakkarMCPTools.createWorkspaces:
             return await answerCreation(params, from: caller, in: project, at: place, origin: origin)
         case DrakkarMCPTools.addWorkspaceProject:
             let window = origin.flatMap { origin in
-                params.rows.map { WindowCall(origin: origin, agentID: params.agentID, rows: $0) }
+                params.context.rows.map { WindowCall(origin: origin, agentID: params.agentID, rows: $0) }
             }
             return await addWorkspaceProject(params.arguments, from: caller, in: project, window: window)
         case DrakkarMCPTools.deleteWorkspace:
             return await deleteWorkspace(params, from: caller, in: project, at: place, origin: origin)
         default:
-            return AgentToolAnswer(text: "Drakkar has no tool \(params.tool).", isError: true)
+            return AgentToolAnswer(text: DrakkarMCPTools.noTool(params.tool), isError: true)
         }
     }
 
@@ -239,11 +239,16 @@ extension HostEngine {
                 agentID: params.agentID
             )
         }
-        guard let rows = params.rows, let facts = params.creation else {
-            return AgentToolAnswer(text: "Drakkar has no tool \(params.tool).", isError: true)
+        guard case .pane(.creation(let facts, let rows)) = params.context else {
+            return AgentToolAnswer(text: DrakkarMCPTools.noTool(params.tool), isError: true)
         }
         let window = CreationWindow(call: WindowCall(origin: origin, agentID: params.agentID, rows: rows), facts: facts)
         return await createForWindow(params.arguments, from: caller, in: project, at: place, window: window)
+    }
+
+    /// Whether the window asks for a Merge or Delete it holds the workspace for.
+    private static func isChange(_ context: ToolContext) -> Bool {
+        if case .pane(.change) = context { true } else { false }
     }
 
     /// The workspace a tool's `arguments` name, `nil` for none or a blank name.
@@ -385,66 +390,13 @@ extension HostEngine {
 
     // MARK: - Instructions
 
-    /// What Drakkar's MCP server tells the agent of the pane `agentID` where it runs; `nil` for a pane the engine does
-    /// not know or one outside every project.
-    func instructions(forAgent agentID: String) async -> String? {
-        guard let place = toolPlace(of: agentID) else { return nil }
-        let folder = URL(filePath: place.folder, directoryHint: .isDirectory)
-        let project = await toolProject(of: place, holding: folder)
-        let workspace = project.workspace(holding: folder)
-        var facts = WorkspaceToolInstructions(
-            project: project.name,
-            workspace: Self.instructionsPlace(of: workspace),
-            folder: workspace.path,
-            presetExamples: deleter.agents.presetExamples,
-            ports: workspace.ports
-        )
-        // A host without automations does not send the agent to their guide.
-        facts.hasAutomationTools = automationParts != nil
-        facts.connections = await connectionCatalog(for: .project(place.project))
-        if workspace.isMain {
-            facts.mainProjects = project.rootProjects
-            return facts.text
-        }
-        facts.parent = Self.instructionsPlace(of: project.parent(of: workspace))
-        if let group = workspace.group { facts.group = Self.instructionsGroup(group, in: project) }
-        let runs = await runLog.load()
-        if workspace.group == nil, let full = await allowedFullSetup(of: project) {
-            facts.fullSetup = WorkspaceToolInstructions.FullSetup(
-                summary: full,
-                lastRun: runs.workspaces[workspace.key]?.fullSetup
-            )
-        }
-        let places =
-            workspace.group.map { group in group.members.map { ($0.project.lastPathComponent, $0.worktree) } }
-            ?? [(project.name, workspace.path)]
-        facts.failedSetups = places.compactMap { name, path in
-            guard let run = runs.workspaces[PathKey.normalized(path)]?.setup, !run.succeeded,
-                run.result != .notApproved
-            else { return nil }
-            return name
-        }
-        return facts.text
-    }
-
-    /// The project's full setup on one line when it runs without asking, as the Mac last told its settings; `nil`
-    /// without one, or while it waits for the user.
-    private func allowedFullSetup(of project: ToolProject) async -> String? {
-        guard let preferences = flows.macSettings?.preferences(of: project.root) else { return nil }
-        let settings = await maker.settings(of: project.root, preferences: preferences)
-        guard let full = settings.fullSetup,
-            WorkspaceSettingsWords.Commands(settings: settings, preferences: preferences).runsWithoutAsking
-        else { return nil }
-        return WorkspaceSettingsWords.summary(of: full)
-    }
-
-    private static func instructionsPlace(of workspace: ToolWorkspace) -> WorkspaceToolInstructions.Place {
+    static func instructionsPlace(of workspace: ToolWorkspace) -> WorkspaceToolInstructions.Place {
         WorkspaceToolInstructions.Place(name: workspace.name, isMain: workspace.isMain, branch: workspace.branch)
     }
 
     /// The projects of a workspace of several repositories: those it holds at their worktrees, the folder's others at
     /// their main checkouts.
-    private static func instructionsGroup(_ group: WorkspaceGroup, in project: ToolProject)
+    static func instructionsGroup(_ group: WorkspaceGroup, in project: ToolProject)
         -> WorkspaceToolInstructions
         .Group
     {

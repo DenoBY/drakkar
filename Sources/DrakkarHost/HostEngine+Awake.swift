@@ -97,7 +97,7 @@ extension HostEngine {
         let status = awakeStatus
         guard status != toldAwake else { return }
         toldAwake = status
-        publish(.machine, key: AwakeStatus.eventKey, .awake(status))
+        publish(.awake(status), key: AwakeStatus.eventKey)
     }
 
     // MARK: - Calls

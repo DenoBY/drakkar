@@ -12,6 +12,9 @@
 /// adds to the default flow: it never sees the default, another flow or another project, and changes its flow only
 /// while no other project has it too.
 package struct FlowToolAnswers: Sendable {
+    /// The error of a flow tool while this Mac's window has not read the flows yet.
+    package static let stillReading = "Drakkar is still reading the flows. Try again in a moment."
+
     /// Every flow.
     package var flows: [Flow]
     /// The flow every project runs.

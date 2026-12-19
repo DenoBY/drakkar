@@ -24,7 +24,7 @@ extension HostEngine {
                 let changed = copy != flows.copy
                 flows.keep(copy)
                 if changed {
-                    publish(.flows, key: "", .flowsSynced(version: copy.version))
+                    publish(.flowsSynced(version: copy.version), key: "")
                     linkFlowPlugins(of: nil)
                 }
                 reply(id, Empty(), on: connection)
@@ -77,7 +77,7 @@ extension HostEngine {
             change: change
         )
         forget(flows.keep(proposal))
-        publish(.flows, key: proposal.id.uuidString.lowercased(), .flowProposed(proposal))
+        publish(.flowProposed(proposal), key: proposal.id.uuidString.lowercased())
         post(
             HostNotice(
                 at: proposal.at,
@@ -95,7 +95,7 @@ extension HostEngine {
     private func forget(_ proposals: [FlowProposal]) {
         guard !proposals.isEmpty else { return }
         for proposal in proposals { dismissNotice(subject: Self.noticeSubject(of: proposal.id)) }
-        publish(.flows, key: "", .flowProposalsTaken(FlowProposalsTakeParams(ids: proposals.map(\.id))))
+        publish(.flowProposalsTaken(FlowProposalsTakeParams(ids: proposals.map(\.id))), key: "")
     }
 
     /// The subject of the notice of the proposal `id`.

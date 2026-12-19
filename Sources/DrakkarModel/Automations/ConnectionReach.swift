@@ -1,5 +1,8 @@
-import DrakkarModel
-import Foundation
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
 
 /// Who reaches which connections.
 ///
@@ -24,7 +27,7 @@ package enum ConnectionReach: Sendable, Hashable {
 
     /// Returns `path` as bindings compare it: without a `/` at its end, `nil` for an empty one.
     package static func key(_ path: String) -> String? {
-        let trimmed = path.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = path.trimming(.whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
         return PathKey.standard(URL(filePath: trimmed, directoryHint: .isDirectory))
     }
@@ -121,14 +124,27 @@ package struct ConnectionBindings: Sendable, Hashable {
 
     /// The bindings with each root written as ``ConnectionReach/key(_:)`` writes it.
     package var keyed: ConnectionBindings {
-        ConnectionBindings(folders: folders.mapValues(\.keyed), connections: connections.mapValues(\.keyed))
+        keyed(by: ConnectionReach.key)
+    }
+
+    /// The bindings with each root written by `key`; one it writes as `nil` goes.
+    package func keyed(by key: (String) -> String?) -> ConnectionBindings {
+        ConnectionBindings(
+            folders: folders.mapValues { $0.keyed(by: key) },
+            connections: connections.mapValues { $0.keyed(by: key) }
+        )
     }
 }
 
 extension ConnectionBinding {
     /// The binding with each root written as ``ConnectionReach/key(_:)`` writes it.
     package var keyed: ConnectionBinding {
-        ConnectionBinding(projects: projects.compactMap(ConnectionReach.key))
+        keyed(by: ConnectionReach.key)
+    }
+
+    /// The binding with each root written by `key`; one it writes as `nil` goes.
+    package func keyed(by key: (String) -> String?) -> ConnectionBinding {
+        ConnectionBinding(projects: projects.compactMap(key))
     }
 }
 

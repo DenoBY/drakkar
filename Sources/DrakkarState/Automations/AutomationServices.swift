@@ -13,7 +13,8 @@ package struct AutomationServices: Sendable {
     package var host: HostAutomations
     /// The Inbox, on this Mac's host.
     package var inbox: HostInbox
-    package var connections: ConnectionsConfig
+    /// This Mac's connections as the window reads them; it changes them only through this Mac's host.
+    package var connections: MacConnectionReads
     /// Starts and wakes the background program, and keeps its launchd job.
     package var background: AutomationBackgroundControl
     /// The launchd job of the background program.
@@ -24,8 +25,6 @@ package struct AutomationServices: Sendable {
     package var usesStandardFolder: Bool
     /// Tests connections' servers.
     package var client: MCPClient
-    /// Calls connections for the agents in panes.
-    package var gateway: MacConnectionGateway
     /// Signs this Mac and the servers in to connections' MCP servers.
     package var signIns: any MCPSignInService
     /// The renames of connections the servers' sign-ins still have to follow.
@@ -36,8 +35,6 @@ package struct AutomationServices: Sendable {
     package var agentChanges: AgentChangeLog
     /// Which version of each automation the user was already told changed.
     package var toldChanges: any AutomationToldLog
-    /// How the last call of each connection went.
-    package var callJournal: ConnectionCallJournal
     /// The host keys SSH connections trust.
     package var knownHosts: SSHKnownHosts
     /// Signs in to SSH connections' hosts, for their tests.
@@ -70,19 +67,17 @@ package struct AutomationServices: Sendable {
         self.host = host
         self.inbox = inbox
         self.store = store ?? host
-        self.connections = connections.config
+        self.connections = MacConnectionReads(connections.config)
         self.background = background
         self.launchAgent = launchAgent
         self.isFromApp = isFromApp
         self.usesStandardFolder = usesStandardFolder
         self.client = connections.client
-        self.gateway = connections.gateway
         signIns = connections.config.signIns
         renameQueue = connections.renameQueue
         self.openInBrowser = openInBrowser
         self.agentChanges = agentChanges
         self.toldChanges = toldChanges
-        callJournal = connections.callJournal
         knownHosts = connections.knownHosts
         sshRunner = connections.sshRunner
         self.sessionFolder = sessionFolder

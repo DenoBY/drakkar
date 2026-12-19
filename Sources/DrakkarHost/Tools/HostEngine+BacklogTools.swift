@@ -141,7 +141,7 @@ extension HostEngine {
         case BacklogMCPTools.backlogAdd: return await addTask(arguments, for: caller)
         case BacklogMCPTools.backlogUpdate: return await updateTask(arguments, for: caller)
         case BacklogMCPTools.backlogDelete: return await deleteTask(arguments, for: caller)
-        default: return AgentToolAnswer(text: "Drakkar has no tool \(tool).", isError: true)
+        default: return AgentToolAnswer(text: DrakkarMCPTools.noTool(tool), isError: true)
         }
     }
 
@@ -386,7 +386,7 @@ extension HostEngine {
         }
         // Every other client reads it again: the one that asked takes it with its answer.
         if changed.withLock({ $0 }) {
-            publish(.backlog, key: project, .changed(kind: kind, origin: origin))
+            publish(.changed(.backlog, kind: kind, origin: origin), key: project)
         }
         return outcome.withLock { $0 } ?? .failure(.notLoaded)
     }

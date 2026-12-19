@@ -18,7 +18,7 @@ extension HostSuites.HostConformanceTests {
             defer { try? FileManager.default.removeItem(at: data) }
             let folder = data.appending(path: ConnectionStore.folderName, directoryHint: .isDirectory)
             try await body(
-                InProcessHost(connections: ConnectionStore(folder: folder, log: DrakkarLog.silent)),
+                InProcessHost(role: .server, connections: ConnectionStore(folder: folder, log: DrakkarLog.silent)),
                 folder.path
             )
         case .linuxStdio:

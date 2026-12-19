@@ -31,6 +31,18 @@ package struct FileEvent: Codable, Sendable, Hashable {
         self.path = path
         self.flags = flags
     }
+
+    /// Whether the event may have changed `file` under a watch of its folder.
+    ///
+    /// One of the file's name in a folder of its folder's name, or a rescan: names, not whole paths, as a watcher may
+    /// spell the folder another way, such as with `/private` on macOS.
+    package func touches(_ file: URL) -> Bool {
+        guard !flags.contains(.mustRescan) else { return true }
+        let item = URL(filePath: path, directoryHint: .notDirectory)
+        return item.lastPathComponent == file.lastPathComponent
+            && item.deletingLastPathComponent().lastPathComponent
+                == file.deletingLastPathComponent().lastPathComponent
+    }
 }
 
 /// Watches folders without polling: FSEvents on macOS, inotify on Linux.

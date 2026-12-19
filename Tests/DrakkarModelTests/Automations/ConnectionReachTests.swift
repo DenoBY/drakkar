@@ -1,8 +1,7 @@
-import DrakkarModel
 import Foundation
 import Testing
 
-@testable import DrakkarCore
+@testable import DrakkarModel
 
 @Suite("Who reaches a connection: its folder's projects and its own, Scratch, automations")
 struct ConnectionReachTests {

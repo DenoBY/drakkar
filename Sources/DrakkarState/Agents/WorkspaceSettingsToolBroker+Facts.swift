@@ -10,15 +10,15 @@ extension WorkspaceSettingsToolBroker {
     func askHost(_ tool: String, _ arguments: [String: JSONValue], agentID: String, place: ProjectStore, app: AppStore)
         async -> MCPToolResult
     {
-        var facts: SettingsToolFacts?
+        var context = ToolContext.agent
         if tool == WorkspaceSettingsMCPTools.workspaceSettings {
             await app.services.preferences?.flush()
             for store in [place] + place.members { await store.services.workspaceRuns.saved() }
             // Re-check after await: the pane may have closed meanwhile, or moved to another workspace's tab.
             guard app.place(ofAgent: agentID)?.project === place else { return AgentWorkspaceBroker.noPane(agentID) }
-            facts = settingsFacts(of: place, app: app)
+            context = .pane(.settings(settingsFacts(of: place, app: app), rows: nil))
         }
-        switch await app.runInHost(tool, arguments: arguments, agentID: agentID, settings: facts) {
+        switch await app.runInHost(tool, arguments: arguments, agentID: agentID, context: context) {
         case .success(let answer): return answer.result
         case .failure(let error): return .error(AppStore.hostToolFailure(tool, error, check: tool))
         }

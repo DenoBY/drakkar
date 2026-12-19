@@ -37,9 +37,14 @@ package struct ServerConnectionCalls: Sendable {
         self.log = log
     }
 
+    /// The journal's file.
+    package var url: URL {
+        folder.appending(path: Self.fileName, directoryHint: .notDirectory)
+    }
+
     var file: VersionedFile<[String: ConnectionCallRecord]> {
         VersionedFile(
-            url: folder.appending(path: Self.fileName, directoryHint: .notDirectory),
+            url: url,
             versions: Versions.self,
             stamp: .implied,
             mode: 0o600,
@@ -127,10 +132,5 @@ package struct ServerConnectionCalls: Sendable {
         guard let descriptor else { return }
         flock(descriptor, LOCK_UN)
         close(descriptor)
-    }
-
-    /// True for a change of the journal itself, not of its lock or of a file on its way in.
-    package func isJournal(_ event: FileEvent) -> Bool {
-        event.path.hasSuffix("/" + Self.fileName) || event.flags.contains(.mustRescan)
     }
 }

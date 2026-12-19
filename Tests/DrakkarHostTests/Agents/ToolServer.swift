@@ -52,8 +52,20 @@ struct ToolServer {
     private let setup: ClaudeSetup
     /// The engine's data folder, `nil` for one that keeps its state in memory.
     let dataFolder: URL?
-    /// The copy of the Mac's connections the engine keeps, `nil` for none.
-    private let connections: ConnectionStore?
+    /// What the machine is and keeps besides its projects.
+    private let machine: Machine
+
+    /// What a machine is and keeps besides its projects.
+    private struct Machine {
+        /// What it is: a server unless told otherwise.
+        var role: HostEngine.Role
+        /// The copy of the Mac's connections its engine keeps, `nil` for none.
+        var connections: ConnectionStore?
+        /// Its own connections, in place of a copy of the Mac's.
+        var book: (any ConnectionsBook)?
+        /// Its automations, `nil` for none.
+        var automations: AutomationRunnerParts?
+    }
 
     /// Makes the server.
     ///
@@ -64,15 +76,22 @@ struct ToolServer {
     ///   - projects: The repositories of a folder of several, each with its `.drakkar/workspace/workspace.json` when
     ///     given: `shop` is then that folder, no repository itself, and `setupFile` and `ignored` are left out.
     ///   - connections: The copy of the Mac's connections the engine keeps; none without.
+    ///   - role: What the machine is.
+    ///   - book: The machine's own connections, in place of `connections`.
+    ///   - automations: The machine's automations; none without.
     /// - Throws: What making its folders, its repository or its engine's layout threw.
     init(
         setupFile: String? = nil,
         ignored: [String] = [],
         keepsState: Bool = false,
         projects: [String: String?] = [:],
-        connections: ConnectionStore? = nil
+        connections: ConnectionStore? = nil,
+        role: HostEngine.Role = .server,
+        book: (any ConnectionsBook)? = nil,
+        automations: AutomationRunnerParts? = nil
     ) async throws {
-        self.connections = connections
+        let machine = Machine(role: role, connections: connections, book: book, automations: automations)
+        self.machine = machine
         root = try LocalDisk().makeFolder(named: "drakkar-create-tool")
         dataFolder = keepsState ? root.appending(path: "data", directoryHint: .isDirectory) : nil
         if let dataFolder { try FileManager.default.createDirectory(at: dataFolder, withIntermediateDirectories: true) }
@@ -101,7 +120,7 @@ struct ToolServer {
         let program = setup.folders.root.appending(path: "versions/2.1.319/\(platformName)/claude")
         try ProcessStarts.writeProgram("#!/bin/sh\n", to: program)
         self.setup = setup
-        engine = Self.engine(platform: platform, setup: setup, dataFolder: dataFolder, connections: connections)
+        engine = Self.engine(platform: platform, setup: setup, dataFolder: dataFolder, machine: machine)
         await engine.useAgentFiles(
             AgentLaunchFiles(
                 hookURL: "http://127.0.0.1:4100/hook",
@@ -172,22 +191,32 @@ struct ToolServer {
 
     /// A new engine of the machine, as a daemon that starts again makes: with the same data folder.
     func restartedEngine() -> HostEngine {
-        Self.engine(platform: platform, setup: setup, dataFolder: dataFolder, connections: connections)
+        Self.engine(platform: platform, setup: setup, dataFolder: dataFolder, machine: machine)
     }
 
     private static func engine(
         platform: RecordingPlatform,
         setup: ClaudeSetup,
         dataFolder: URL?,
-        connections: ConnectionStore?
+        machine: Machine
     ) -> HostEngine {
         HostEngine(
+            role: machine.role,
             identity: HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: "test-build"),
             platform: platform,
             storage: dataFolder.map { HostStorage.inFolder($0, log: platform.log) } ?? .inMemory,
             adapters: HostAgentAdapters([ClaudeHostAdapter(setup: setup)]),
-            startsAgents: true,
-            connections: connections
+            connections: machine.book
+                ?? machine.connections.map {
+                    ServerConnectionsBook(
+                        store: $0,
+                        machineFolder: nil,
+                        processes: platform.processes,
+                        log: platform.log
+                    )
+                },
+            connectionReplica: machine.connections,
+            automations: machine.automations
         )
     }
 

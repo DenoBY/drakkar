@@ -52,6 +52,7 @@ enum ConnectionsSettingsScenario {
         block: .settings,
         covers: ScenarioPaths(
             "Sources/Drakkar/Debug/Scenarios/ConnectionsSettingsScenario+List.swift",
+            "Sources/Drakkar/Debug/Scenarios/ConnectionsSettingsScenario+BoundTo.swift",
             "Sources/DrakkarUI/Settings/ConnectionsPage.swift",
             "Sources/DrakkarUI/Settings/ConnectionsPageState.swift",
             "Sources/DrakkarUI/Settings/ConnectionsDialogs.swift",
@@ -74,10 +75,12 @@ enum ConnectionsSettingsScenario {
             "Sources/DrakkarState/Automations/ConnectionsStore.swift",
             "Sources/DrakkarState/Automations/ConnectionActions.swift",
             "Sources/DrakkarServices/Connections/",
-            "Sources/DrakkarCore/Automations/Connection.swift",
-            "Sources/DrakkarCore/Automations/Connection+Config.swift",
-            "Sources/DrakkarCore/Automations/ConnectionViews.swift",
-            "Sources/DrakkarCore/Automations/ConnectionName.swift",
+            "Sources/DrakkarModel/Automations/Connection.swift",
+            "Sources/DrakkarModel/Automations/Connection+Config.swift",
+            "Sources/DrakkarModel/Automations/ConnectionViews.swift",
+            "Sources/DrakkarModel/Automations/ConnectionName.swift",
+            "Sources/DrakkarHost/Connections/HostEngine+ConnectionBook.swift",
+            "Sources/DrakkarHost/Connections/HostEngine+ConnectionDeletes.swift",
             "Sources/DrakkarState/Automations/AutomationNotice.swift",
             "Sources/DrakkarUI/Components/SwiftUIKit.swift",
         ),
@@ -635,7 +638,6 @@ enum ConnectionsSettingsScenario {
                 caller: "claude in shop",
                 at: Date(timeIntervalSinceNow: -300)
             )
-            await connections.refreshCalls()
         }
         var told: NoticeView?
         try await s.step("Look at the notice") {

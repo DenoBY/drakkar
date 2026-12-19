@@ -117,7 +117,7 @@ final class AutomationToolBroker {
             agentID: agentID,
             tool: tool,
             arguments: arguments,
-            automation: facts(inScratch: true, machine: machine, besides: host)
+            context: .scratch(.automation(facts(machine: machine, besides: host)))
         )
     }
 
@@ -133,9 +133,10 @@ final class AutomationToolBroker {
         if tool == AutomationMCPTools.automationResult || tool == AutomationMCPTools.automationRuns {
             await app.inbox.writesEnded()
         }
-        let facts = facts(inScratch: inScratch, machine: nil, besides: nil)
+        let facts = facts(machine: nil, besides: nil)
+        let context: ToolContext = inScratch ? .scratch(.automation(facts)) : .pane(.automation(facts))
         let answer: AgentToolAnswer
-        switch await app.runInHost(tool, arguments: arguments, agentID: agentID, automation: facts) {
+        switch await app.runInHost(tool, arguments: arguments, agentID: agentID, context: context) {
         case .success(let answered):
             answer = answered
         case .failure(let error):
@@ -149,23 +150,20 @@ final class AutomationToolBroker {
         return answer.result
     }
 
-    /// What the window tells a host of the call: the caller, the projects on its list, and the names the automations
-    /// of its other machines take.
+    /// What the window tells a host of the call: the projects on its list, and the names the automations of its other
+    /// machines take.
     ///
     /// - Parameters:
-    ///   - inScratch: Whether the caller is the agent of Scratch.
     ///   - machine: The host's machine as the window knows it, `nil` for this Mac.
     ///   - host: The server the host is, `nil` for this Mac's.
     /// - Returns: The facts for the call.
     private func facts(
-        inScratch: Bool,
         machine: AutomationToolFacts.Machine?,
         besides host: HostID?
     ) -> AutomationToolFacts {
         let automations = app?.automations
         let taken = (automations?.entries ?? []).filter { automations?.machine(ofRow: $0.slug) != host }
         return AutomationToolFacts(
-            inScratch: inScratch,
             machine: machine,
             projects: app?.toolProjects ?? [],
             takenNames: taken.map(\.displayName)

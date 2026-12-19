@@ -174,7 +174,7 @@ extension HostEngine {
         let taken = turns.take(fact, of: agentID, kind: kind, now: now)
         guard taken != nil || tellsUnchanged else { return false }
         let notice = AgentNotice.turn(agentID: agentID, fact, origin: origin)
-        publish(.agents, key: agentID, .agentNotice(notice, source: RPCMethod.agentTurn.name))
+        publish(.agentNotice(notice, source: RPCMethod.agentTurn.name), key: agentID)
         guard var change = taken else { return false }
         // A wait for the agent's background work that ends its turn ends it as its Stop would, as the window's does.
         var step = DeferredDeleteStep.after(change.hold)

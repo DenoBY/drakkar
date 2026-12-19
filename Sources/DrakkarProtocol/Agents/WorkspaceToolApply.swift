@@ -9,7 +9,7 @@ import DrakkarModel
 /// What this Mac's window does for an agent's workspace tool that only it can do, with its rows, strips and Stop: the
 /// engine decided it, and answers the agent once the window told what came of it.
 ///
-/// The window applies it once, on the answer it got, and reports with ``AgentToolParams/applied`` under the same
+/// The window applies it once, on the answer it got, and reports with ``ToolContext/applied(_:rows:)`` under the same
 /// ``id``; the engine words the agent's answer from that report.
 package enum WorkspaceToolApply: Codable, Hashable, Sendable {
     /// Start a workspace's setup, or its full setup, as Run again and Run full setup do, and wait for it a while.

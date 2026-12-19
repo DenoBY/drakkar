@@ -61,16 +61,17 @@ private struct PageRig {
         try await host.client.connect(over: await host.connect())
         automationHost = host
         let processes = SystemProcessRunner()
+        let connections = ConnectionServices(
+            folder: folder,
+            keychain: NoKeychain(),
+            client: MCPClient(),
+            processes: processes
+        )
         services.automations = AutomationServices(
             folder: folder,
             host: HostAutomations(client: host.client),
             inbox: HostInbox(client: host.client),
-            connections: ConnectionServices(
-                folder: folder,
-                keychain: NoKeychain(),
-                client: MCPClient(),
-                processes: processes
-            ),
+            connections: connections,
             background: AutomationBackgroundControl(
                 agent: agent,
                 ownsJob: false,
@@ -85,7 +86,11 @@ private struct PageRig {
             sessionFolder: AutomationSessionFolder(folder: folder),
             home: bench.base
         )
-        app = AppStore(services: services, thisMac: .inProcess(), commandShortcut: Keymap.keys(ofNamed:in:))
+        let thisMac = LocalHost.inProcess(
+            connections: MacConnectionsBook(services: connections, folder: folder, removesLeftValues: false)
+        )
+        try await thisMac.client.connect(over: await thisMac.connect())
+        app = AppStore(services: services, thisMac: thisMac, commandShortcut: Keymap.keys(ofNamed:in:))
         ui = AutomationsPageUI(
             model: SettingsModel(
                 app: app,

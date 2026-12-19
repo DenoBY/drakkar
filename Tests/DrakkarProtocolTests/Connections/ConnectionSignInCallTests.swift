@@ -117,7 +117,6 @@ struct ConnectionSignInCallTests {
         let event = try HostEvent(
             hostId: hostId,
             seq: 5,
-            topic: .connectionSignIns,
             key: "atlassian",
             body: .connectionSignIn(state),
             at: Self.at,
@@ -128,9 +127,8 @@ struct ConnectionSignInCallTests {
         let callEvent = try HostEvent(
             hostId: hostId,
             seq: 6,
-            topic: .connectionSignIns,
             key: "atlassian",
-            body: .unknown(kind: "connection.call", payload: try JSONValue(encoding: call)),
+            body: .unknown(.connectionSignIns, kind: "connection.call", payload: try JSONValue(encoding: call)),
             at: Self.at,
             runId: UUID()
         )

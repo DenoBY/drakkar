@@ -25,13 +25,13 @@ enum InboxHarnessServices {
             program: "/usr/bin/true",
             control: SystemLaunchControl(processes: runner)
         )
-        let client = HarnessAutomations.client(folder: folder, trash: trash)
         let connections = ConnectionServices(
             folder: folder,
             keychain: ThrowawayKeychain(),
             client: MCPClient(clientVersion: "0.0.0"),
             processes: runner
         )
+        let client = HarnessAutomations.client(folder: folder, connections: connections, trash: trash)
         return AutomationAssembly.services(
             folder: folder,
             thisMac: client,

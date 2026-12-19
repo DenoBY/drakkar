@@ -114,6 +114,13 @@ custom_rules:
       - doccomment
     message: "ARCH-21: a comment that the host does it as on the Mac marks a copy: share the code in a module both build, or say the reason without the Mac"
     severity: warning
+  no_tool_text:
+    included: "(Sources|Tests)/.*\\.swift"
+    excluded: "Sources/DrakkarModel/"
+    regex: "Drakkar has no tool"
+    match_kinds: [string]
+    message: "The refusal of a tool Drakkar does not offer is DrakkarMCPTools.noTool(_:): one text on every machine"
+    severity: error
   git_outside_client:
     included: "Sources/.*\\.swift"
     excluded: "Sources/DrakkarHost/Git/"

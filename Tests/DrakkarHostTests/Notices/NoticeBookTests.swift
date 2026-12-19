@@ -296,14 +296,14 @@ struct TurnNoticesTests {
 
     private func engine(in folder: URL, keepsNotices: Bool) -> HostEngine {
         HostEngine(
+            role: keepsNotices ? .userMac : .scheduler,
             identity: HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: "test-build"),
             platform: InProcessHost.systemPlatform,
             storage: .inFolder(folder, log: DrakkarLog.silent),
             adapters: HostAgentAdapters(
                 [ClaudeHostAdapter(folders: InProcessHost.noClaude)],
                 registry: AgentRegistry([])
-            ),
-            keepsNotices: keepsNotices
+            )
         )
     }
 }

@@ -172,9 +172,3 @@ extension RPCMethod where Params == AgentSetupStopParams, Result == Empty {
     /// ends as a stopped setup does, with ``HostEventBody/setupEnded``.
     package static var agentSetupStop: Self { Self("agent.setupStop", changesState: true) }
 }
-
-extension EventTopic {
-    /// The agents a host started itself in the workspaces its agents created, and the setups that wait before it does;
-    /// its state is `{"started": [HostStartedAgent], "waiting": [HostSetupWait], "running": [HostRunningSetup]}`.
-    package static let agentStarts = EventTopic(rawValue: "agentStarts")
-}

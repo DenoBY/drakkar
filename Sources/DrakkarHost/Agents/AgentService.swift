@@ -35,7 +35,7 @@ struct ToldWork: Sendable {
 
 /// The `agent.*` group: the agents a client starts in terminals of the host's machine, the workspace of each agent
 /// pane (``AgentPlaces``), what the client learns of their turns, and the tools of Drakkar a client asks the engine to
-/// answer for its agents (`agent.tool`).
+/// list (`agent.toolList`) and answer (`agent.tool`) for its agents.
 struct AgentService: CallService {
     let terminals: any HostTerminals
     let places: AgentPlaces
@@ -113,13 +113,16 @@ struct AgentService: CallService {
         }
     }
 
-    /// Answers a call the engine answers itself: an agent's tool, the Mac's settings its agents' tools go by, a save of
+    /// Answers a call the engine answers itself: an agent's tool or its list, the Mac's settings its agents' tools go by, a save of
     /// an agent's settings the Mac made.
     private func answerByEngine(_ call: HostCall) async throws -> CallReply {
         switch call.method {
         case RPCMethod.agentTool.name:
             let params = try call.params(AgentToolParams.self)
             return .streamed(await (try engine.engine()).answerTool(params, origin: call.origin))
+        case RPCMethod.agentToolList.name:
+            let params = try call.params(AgentToolListParams.self)
+            return .streamed(await (try engine.engine()).toolList(params))
         case RPCMethod.agentSettings.name:
             await (try engine.engine()).keepMacSettings(try call.params(MacAgentSettings.self))
             return .value(Empty())

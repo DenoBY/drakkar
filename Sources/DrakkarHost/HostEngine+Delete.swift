@@ -10,21 +10,48 @@ import DrakkarProtocol
 /// What an engine's own Deletes run on in place of its parts, `nil` for its own: a test's spies over the same disk, so
 /// a Delete the engine runs removes, purges and stops processes as the test's other removals do.
 package struct DeleteParts: Sendable {
+    /// Runs the lapse it is given once the wait it is given passed.
+    package typealias Wait = @Sendable (Duration, @escaping @Sendable () -> Void) -> Void
+
     /// Removes the workspaces and purges the trash in place of the engine's maker.
     package var remover: (any WorkspaceRemover)?
     /// Tells what keeps the worktrees busy in place of the machine's processes.
     package var occupancy: (any WorktreeOccupancy)?
     /// Finds and stops what agents left running in place of the machine's processes.
     package var leftBehind: (any LeftBehindProcesses)?
+    /// Times the wait for the clients to retire the tabs of a Delete's folders (``HostEngine/retireWait``) in place of
+    /// the clock; a test lapses the wait itself, so a window slow to answer under load is still waited for.
+    package var afterRetireWait: Wait
 
     package init(
         remover: (any WorkspaceRemover)? = nil,
         occupancy: (any WorktreeOccupancy)? = nil,
-        leftBehind: (any LeftBehindProcesses)? = nil
+        leftBehind: (any LeftBehindProcesses)? = nil,
+        afterRetireWait: Wait? = nil
     ) {
         self.remover = remover
         self.occupancy = occupancy
         self.leftBehind = leftBehind
+        self.afterRetireWait = afterRetireWait ?? Self.sleep
+    }
+
+    /// Lapses each wait once it passed by the clock.
+    private static let sleep: Wait = { wait, lapse in
+        Task {
+            try? await Task.sleep(for: wait)
+            lapse()
+        }
+    }
+}
+
+/// How long a Delete waits for the clients to retire the tabs of its folders, and what times that wait.
+struct RetireWait: Sendable {
+    let duration: Duration
+    let after: DeleteParts.Wait
+
+    /// Starts the wait; `lapse` runs once it passed.
+    func start(_ lapse: @escaping @Sendable () -> Void) {
+        after(duration, lapse)
     }
 }
 
@@ -297,9 +324,8 @@ extension HostEngine {
         return await withCheckedContinuation { answered in
             deletes.asks[id] = EngineDeletes.RetireAsk(waiting: waiting, answered: answered)
             publish(DeleteNews.retiring(retiring), about: retiring.workspace)
-            Task {
-                try? await Task.sleep(for: self.retireWait)
-                self.endAsk(id, unanswered: Self.unanswered)
+            retireWait.start { [weak self] in
+                Task { await self?.endAsk(id, unanswered: HostEngine.unanswered) }
             }
         }
     }
@@ -374,7 +400,7 @@ extension HostEngine {
             let run = RemovedWorkspaceRun(workspace: done.record.teardown?.workspace ?? done.record.name, run: done.run)
             await runLog.change(.recordRemoved(run, project: PathKey.normalized(project)))
         }
-        publish(.workspaces, key: purge.batches.map(\.uuidString).joined(separator: ","), .trashPurged(purge))
+        publish(.trashPurged(purge), key: purge.batches.map(\.uuidString).joined(separator: ","))
     }
 
     /// Why a Delete keeps the workspace when a client that follows the workspaces did not answer before its folders
@@ -433,7 +459,7 @@ extension HostEngine {
     }
 
     func publish(_ news: DeleteNews, about workspace: URL) {
-        publish(.workspaces, key: workspace.path(percentEncoded: false), .delete(news))
+        publish(.delete(news), key: workspace.path(percentEncoded: false))
     }
 
     /// Claims the workspace at the normalized path `key` for a Delete; false while one runs for it, a folder inside it

@@ -368,7 +368,7 @@ struct AgentWorkspaceToolsTests {
         let api = WorkspaceEnvironment.path(of: disk.repo("ivroshe/api"))
         let web = WorkspaceEnvironment.path(of: disk.repo("ivroshe/web"))
 
-        let instructions = try #require(await broker.instructions(forAgent: pane.agentID))
+        let instructions = try #require(await disk.app.toolList(forAgent: pane.agentID).instructions)
         #expect(
             instructions.contains(
                 "This project is a folder of several git repositories, a project each: api in \(api) and web in \(web)."
@@ -436,7 +436,7 @@ struct AgentWorkspaceToolsTests {
         #expect(!fixture.project.withoutFolders(statusResult.text).contains("ws-"), "\(statusResult.text)")
         #expect(await call(fixture, DrakkarMCPTools.workspaceStatus, ["workspace": "nope"]).isError)
 
-        let instructions = try #require(await fixture.broker.instructions(forAgent: fixture.agent))
+        let instructions = try #require(await fixture.disk.app.toolList(forAgent: fixture.agent).instructions)
         #expect(instructions.contains("in workspace login-redirect of project repo on branch feature/login-redirect"))
         #expect(instructions.contains("Its parent is the main checkout (main) on branch main; merges go there."))
         #expect(
@@ -461,7 +461,7 @@ struct AgentWorkspaceToolsTests {
         let child = try await child(fixture)
         let agent = try #require(fixture.project.tabs(for: child).first?.agentPane?.agentID)
 
-        let instructions = try #require(await fixture.broker.instructions(forAgent: agent))
+        let instructions = try #require(await fixture.disk.app.toolList(forAgent: agent).instructions)
         #expect(instructions.contains("in workspace form of project repo on branch feature/form"))
         #expect(
             instructions.contains(

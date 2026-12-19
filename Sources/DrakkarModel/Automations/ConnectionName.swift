@@ -1,5 +1,8 @@
-import DrakkarModel
-import Foundation
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
 
 /// A connection's full name: `<folder>.<name>` inside a folder, `<name>` at the top level.
 ///
@@ -37,10 +40,15 @@ package enum ConnectionName {
     }
 
     /// Returns the folder's name as it is kept: what was typed made kebab-case, `nil` for one that is blank.
-    package static func folderName(from typed: String) -> String? {
-        let trimmed = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+    ///
+    /// - Parameters:
+    ///   - typed: The name as typed.
+    ///   - fold: A name lowercased and folded to Latin as far as the machine can (``FlowSlug``).
+    /// - Returns: The name.
+    package static func folderName(from typed: String, folding fold: (String) -> String) -> String? {
+        let trimmed = typed.trimming(.whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
-        return FlowSlug.make(from: trimmed, fallback: "folder", reserved: [])
+        return FlowSlug.make(fromFolded: fold(trimmed), fallback: "folder", reserved: [])
     }
 
     /// Whether `name` can be one part of a full name: letters, digits, `-` and `_`, not starting with `-`.
@@ -88,13 +96,13 @@ package enum ConnectionName {
         if let folder = folder(of: name) {
             if isReserved(folder) { return .reserved(folder) }
             if let other = others.first(where: {
-                $0.folder == nil && $0.name.caseInsensitiveCompare(folder) == .orderedSame
+                $0.folder == nil && $0.name.equalsIgnoringCase(folder)
             }) {
                 return .connectionExists(other.name)
             }
         } else {
             if isReserved(name) { return .reserved(name) }
-            if folders.contains(where: { $0.caseInsensitiveCompare(name) == .orderedSame }) {
+            if folders.contains(where: { $0.equalsIgnoringCase(name) }) {
                 return .folderExists(name)
             }
         }
@@ -112,7 +120,7 @@ package enum ConnectionName {
     /// A renamed folder's connections take the new name with it, so none of them may clash with another connection.
     ///
     /// - Parameters:
-    ///   - name: The folder's name as it is kept (``folderName(from:)``).
+    ///   - name: The folder's name as it is kept (``folderName(from:folding:)``).
     ///   - renaming: The folder renamed, `nil` for a new one.
     ///   - connections: Every connection.
     ///   - folders: The folders there are.
@@ -125,11 +133,11 @@ package enum ConnectionName {
     ) -> ConnectionFolderProblem? {
         if isReserved(name) { return .reserved(name) }
         if let other = connections.first(where: {
-            $0.folder == nil && $0.name.caseInsensitiveCompare(name) == .orderedSame
+            $0.folder == nil && $0.name.equalsIgnoringCase(name)
         }) {
             return .connectionExists(other.name)
         }
-        if folders.contains(where: { $0 != renaming && $0.caseInsensitiveCompare(name) == .orderedSame }) {
+        if folders.contains(where: { $0 != renaming && $0.equalsIgnoringCase(name) }) {
             return .folderExists(name)
         }
         guard let renaming else { return nil }
@@ -216,7 +224,7 @@ package enum ConnectionName {
 
     /// Whether `name` is Drakkar's own, whatever its case.
     package static func isReserved(_ name: String) -> Bool {
-        name.caseInsensitiveCompare(reserved) == .orderedSame
+        name.equalsIgnoringCase(reserved)
     }
 }
 

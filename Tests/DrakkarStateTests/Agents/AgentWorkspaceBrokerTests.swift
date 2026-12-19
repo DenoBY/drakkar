@@ -15,6 +15,11 @@ struct AgentWorkspaceBrokerTests {
         let broker: AgentWorkspaceBroker
         /// The pane in `ws-3`.
         let agent: String
+
+        /// What Drakkar's MCP server tells the agent of the pane `agentID`.
+        func instructions(_ agentID: String) async -> String? {
+            await harness.store.toolList(forAgent: agentID).instructions
+        }
     }
 
     /// - Parameter hostKeeps: Keeps the preferences and the last runs on this Mac's host, which reads them for
@@ -43,42 +48,32 @@ struct AgentWorkspaceBrokerTests {
         #expect(info["workspace_key"] == "ws_3")
     }
 
-    @Test("The instructions give the workspace's ports")
-    func ports() async throws {
-        let setup = await open()
-        let (broker, agent) = (setup.broker, setup.agent)
-        let workspace = try #require(setup.harness.store.projects.first?.workspaces.first)
-        #expect(await eventually { workspace.ports != nil })
-        let ports = try #require(workspace.ports)
-        #expect(await broker.instructions(forAgent: agent)?.contains("Its ports are \(ports.label)") == true)
-    }
-
     @Test("Instructions name the caller's workspace; an unknown pane gets none and only error results")
     func unknownAgent() async {
         let setup = await open()
         let (broker, agent) = (setup.broker, setup.agent)
         defer { withExtendedLifetime(setup.harness) {} }
-        #expect(await broker.instructions(forAgent: agent)?.contains("in workspace ws-3 of project") == true)
-        #expect(await broker.instructions(forAgent: "stranger") == nil)
+        #expect(await setup.instructions(agent)?.contains("in workspace ws-3 of project") == true)
+        #expect(await setup.instructions("stranger") == nil)
         #expect(await broker.call(tool: DrakkarMCPTools.workspaceInfo, arguments: [:], agentID: "stranger").isError)
     }
 
     @Test("A workspace's agent is told to edit only its folder; the main checkout's agent is not limited")
     func editRule() async throws {
         let setup = await open()
-        let (broker, agent, store) = (setup.broker, setup.agent, setup.harness.store)
+        let (agent, store) = (setup.agent, setup.harness.store)
         defer { withExtendedLifetime(setup.harness) {} }
         let project = try #require(store.projects.first)
         let folder = project.workspaces[0].path
         let own = WorkspaceEnvironment.path(of: folder)
 
-        let instructions = try #require(await broker.instructions(forAgent: agent))
+        let instructions = try #require(await setup.instructions(agent))
         let rule = "Edit only files in \(own); the main checkout and other workspaces are read-only"
         #expect(instructions.contains(rule))
 
         let main = project.addTab(in: project.main.path, kind: .shell, start: nil).orderedPanes.first
         let mainAgent = try #require(main?.agentID)
-        let mainInstructions = try #require(await broker.instructions(forAgent: mainAgent))
+        let mainInstructions = try #require(await setup.instructions(mainAgent))
         #expect(!mainInstructions.contains("Edit only"))
         #expect(!mainInstructions.contains("synced files"))
     }
@@ -91,7 +86,7 @@ struct AgentWorkspaceBrokerTests {
         let line =
             "This workspace is set up light; the project's full setup (make db, make seed) brings it to the "
             + "full stand — run it with run_workspace_setup full: true only when the user asks."
-        #expect(await broker.instructions(forAgent: agent)?.contains("set up light") == false)
+        #expect(await setup.instructions(agent)?.contains("set up light") == false)
 
         project.updatePreferences { entry in
             entry.pendingCommands = PendingWorkspaceCommands(
@@ -102,17 +97,17 @@ struct AgentWorkspaceBrokerTests {
                 waiting: [.fullSetup]
             )
         }
-        #expect(await broker.instructions(forAgent: agent)?.contains("set up light") == false)
+        #expect(await setup.instructions(agent)?.contains("set up light") == false)
 
         project.updatePreferences { entry in
             entry.pendingCommands = nil
             entry.fullSetupCommand = "make db\nmake seed"
         }
-        var instructions = try #require(await broker.instructions(forAgent: agent))
+        var instructions = try #require(await setup.instructions(agent))
         #expect(instructions.contains(line))
         #expect(!instructions.contains("last ran"))
         let main = project.addTab(in: project.main.path, kind: .shell, start: nil).orderedPanes.first
-        #expect(await broker.instructions(forAgent: try #require(main?.agentID))?.contains("set up light") == false)
+        #expect(await setup.instructions(try #require(main?.agentID))?.contains("set up light") == false)
 
         let workspace = project.workspaces[0]
         let started = Date(timeIntervalSince1970: 1_800_000_000)
@@ -124,7 +119,7 @@ struct AgentWorkspaceBrokerTests {
             output: ""
         )
         project.services.workspaceRuns.record(run, as: .fullSetup, in: PathKey.normalized(workspace.path))
-        instructions = try #require(await broker.instructions(forAgent: agent))
+        instructions = try #require(await setup.instructions(agent))
         let when = started.formatted(Date.ISO8601FormatStyle(timeZone: .current))
         #expect(instructions.contains("The full setup last ran here at \(when): failed with exit status 1."))
 
@@ -140,6 +135,7 @@ struct AgentWorkspaceBrokerTests {
         let (broker, agent) = (setup.broker, setup.agent)
         defer { withExtendedLifetime(setup.harness) {} }
         #expect(await broker.call(tool: DrakkarMCPTools.createWorkspaces, arguments: [:], agentID: agent).isError)
-        #expect(await broker.tools().map(\.name).contains(DrakkarMCPTools.createWorkspaces))
+        let names = await setup.harness.store.toolList(forAgent: agent).tools.map(\.name)
+        #expect(names.contains(DrakkarMCPTools.createWorkspaces))
     }
 }

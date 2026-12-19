@@ -7,7 +7,7 @@ import Foundation
 ///
 /// The caller is only the pane named by `X-Drakkar-Agent` (``AppStore/toolCaller(ofAgent:)``); an unknown or retired
 /// pane gets an error result. The host reads and checks over its copy of the flows, which the window first waits to
-/// reach it with the preferences that name each project's flow, told what only the window knows (`FlowToolFacts`):
+/// reach it with the preferences that name each project's flow, told what only the window knows (`ToolContext`):
 /// whether the caller is the agent of Scratch, which reaches every flow, and the projects that chose each flow. A
 /// change the host checked the window applies as its agent's (``FlowsStore/applyAgentChange(_:by:scope:)``), so a line
 /// that runs something waits for the user's Allow, and answers with what it did. Nothing here runs git or touches
@@ -23,18 +23,15 @@ final class FlowToolBroker {
     /// Runs flow tool `tool` for the agent in pane `agentID`.
     func call(tool: String, arguments: [String: JSONValue], agentID: String) async -> MCPToolResult {
         guard let app, app.toolCaller(ofAgent: agentID) != nil else { return .error(DrakkarMCPTools.noPane(agentID)) }
-        guard app.flows.isLoaded else { return .error("Drakkar is still reading the flows. Try again in a moment.") }
+        guard app.flows.isLoaded else { return .error(FlowToolAnswers.stillReading) }
         let flows = app.flows
         await flows.sentToThisMac()
         // Re-check after await: the pane may have gone meanwhile.
         guard let caller = app.toolCaller(ofAgent: agentID) else { return .error(DrakkarMCPTools.noPane(agentID)) }
         let root = Self.root(of: caller)
-        let facts = FlowToolFacts(
-            inScratch: root == nil,
-            chosenBy: root == nil ? Self.chosenBy(in: flows) : nil
-        )
+        let context: ToolContext = root == nil ? .scratch(.flow(chosenBy: Self.chosenBy(in: flows))) : .pane(.flow)
         let answer: AgentToolAnswer
-        switch await app.runInHost(tool, arguments: arguments, agentID: agentID, flow: facts) {
+        switch await app.runInHost(tool, arguments: arguments, agentID: agentID, context: context) {
         case .success(let answered): answer = answered
         case .failure(let error): return .error(AppStore.hostToolFailure(tool, error, check: FlowMCPTools.flowGet))
         }
