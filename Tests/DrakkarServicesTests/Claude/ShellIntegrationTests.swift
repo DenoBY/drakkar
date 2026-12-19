@@ -88,6 +88,22 @@ struct ShellIntegrationTests {
         let gone = try await setup.run(["--model", "opus"])
         #expect(gone.arguments == ["--settings", setup.settingsFile, "--model", "opus"])
         #expect(gone.environment["DB_PASSWORD"] == nil)
+        #expect(gone.errors.isEmpty)
+    }
+
+    @Test("A claude outside the pane's terminal session gets no secrets and says why in one line on stderr")
+    func secretsRefusedOutsideThePane() async throws {
+        let server = LocalHookServer(receiver: RecordingHookReceiver(), token: "t0k")
+        let endpoint = try await server.start()
+        await server.provideAgentEnvironment(
+            AgentEnvironmentProvider(paneSession: { _ in 4242 }, secrets: { _ in ["DB_PASSWORD": "pw"] })
+        )
+        let setup = try ShimSetup(endpoint: endpoint)
+        let run = try await setup.run(["--model", "opus"])
+        #expect(run.arguments == ["--settings", setup.settingsFile, "--model", "opus"])
+        #expect(run.environment["DB_PASSWORD"] == nil)
+        #expect(run.errors == ClaudeShim.secretsRefused + "\n")
+        await server.stop()
     }
 
     @Test("The shim adds Drakkar's MCP server before --settings, after the linked worktrees")
@@ -436,6 +452,8 @@ private struct ShimSetup {
         var arguments: [String]
         var environment: [String: String]
         var status: Int32
+        /// What the shim wrote to stderr.
+        var errors: String
     }
 
     let temp: TempFolder
@@ -551,7 +569,8 @@ private struct ShimSetup {
         return Run(
             arguments: argv.split(separator: "\n", omittingEmptySubsequences: false).dropLast().map(String.init),
             environment: parsed,
-            status: result.status
+            status: result.status,
+            errors: String(bytes: result.stderr, encoding: .utf8) ?? ""
         )
     }
 }
