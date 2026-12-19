@@ -420,12 +420,7 @@ extension WorkspaceMover {
     ///
     /// - Throws: `MoveRefusal.committed` once the move was taken on so.
     func takeBack(_ journal: MoveJournal) async throws {
-        if try await holdsWork(journal) {
-            var journal = journal
-            let arrival = try await take(&journal)
-            if let from = journal.from, let to = journal.to { note(of: &journal, arrival: arrival, from: from, to: to) }
-            throw MoveRefusal.committed
-        }
+        if try await holdsWork(journal) { try await takeOn(journal) }
         try await removeDraft(of: journal)
         try await removePlaced(journal)
         if journal.madeBranch, let project = journal.project {
@@ -446,6 +441,11 @@ extension WorkspaceMover {
         guard try await git.worktrees(in: project).contains(where: { PathKey.normalized($0.path) == workspace }) else {
             return false
         }
+        return try await changedSincePacked(journal)
+    }
+
+    /// True when the draft placed at the workspace's place, or a session laid for it, changed since it was packed.
+    private func changedSincePacked(_ journal: MoveJournal) async throws -> Bool {
         if !sessions.changed(laidBy: journal.id).isEmpty { return true }
         let changes = try await MoveSnapshot.changes(
             in: journal.workspace,
@@ -454,6 +454,16 @@ extension WorkspaceMover {
             sha256: platform.sha256
         )
         return !changes.isEmpty
+    }
+
+    /// Finishes the commit cut short whose placed draft holds work, as ``commit(_:from:to:)`` would.
+    ///
+    /// - Throws: `MoveRefusal.committed` once done.
+    private func takeOn(_ journal: MoveJournal) async throws {
+        var journal = journal
+        let arrival = try await take(&journal)
+        if let from = journal.from, let to = journal.to { note(of: &journal, arrival: arrival, from: from, to: to) }
+        throw MoveRefusal.committed
     }
 
     /// Removes the draft a commit cut short moved to the workspace's place: the worktree there on the move's branch,
@@ -467,6 +477,8 @@ extension WorkspaceMover {
         }
         guard placed else { return }
         try await git.unlockWorktreeIfLocked(at: journal.workspace, in: project)
+        // The agent may have written there since ``holdsWork(_:)`` read it: read again last, right before it goes.
+        if try await changedSincePacked(journal) { try await takeOn(journal) }
         try await git.removeWorktree(at: journal.workspace, force: .locked, in: project)
     }
 

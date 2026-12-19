@@ -64,6 +64,7 @@ protocol AgentSessionMoving: Sendable {
     func changed(laidBy move: UUID) -> [String]
 
     /// Removes the files `move` laid on this machine, the one the workspace moves to, as the abort of a commit cut
-    /// short does: from the commit on, ``abort(_:)`` leaves them to the workspace's.
+    /// short does: from the commit on, ``abort(_:)`` leaves them to the workspace's. Sessions that changed since they
+    /// were laid stay.
     func takeBack(laidBy move: UUID)
 }

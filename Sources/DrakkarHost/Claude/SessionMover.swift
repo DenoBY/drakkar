@@ -316,6 +316,8 @@ struct SessionMover: AgentSessionMoving {
 
     func takeBack(laidBy move: UUID) {
         guard let record = record(of: move), record.role == .target else { return }
+        // Its agent may have gone on with a session as its workspace went: what it wrote since stays.
+        guard Self.changes(of: record, sha256: platform.sha256).isEmpty else { return }
         Self.remove(laid: record)
     }
 
