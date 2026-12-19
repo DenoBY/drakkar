@@ -100,13 +100,15 @@ extension HostEngine {
             return await answerScratchAutomationTool(params)
         }
         if let facts = params.backlog {
-            guard BacklogMCPTools.names.contains(params.tool), !startsAgents else { return noTool }
+            guard BacklogMCPTools.names.contains(params.tool), role.servesScratchBacklogAndFlows else {
+                return noTool
+            }
             return await answerScratchBacklogTool(params, facts: facts, origin: origin)
         }
         guard FlowMCPTools.names.contains(params.tool) else { return nil }
         guard let facts = params.flow else { return noTool }
         guard facts.inScratch else { return nil }
-        guard !startsAgents else { return noTool }
+        guard role.servesScratchBacklogAndFlows else { return noTool }
         return await answerFlowTool(params, at: nil, agent: agent)
     }
 

@@ -947,7 +947,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let identity = HostEngine.Identity(hostId: hostId, build: build)
         let platform = DarwinPlatform(processes: SystemProcessRunner(), trash: trash, lid: MacLidState())
         let agent = ClaudeHostAdapter(folders: claude)
-        let engine = HostEngine(
+        let engine = HostEngine.userMac(
             identity: identity,
             platform: platform,
             storage: storage,
@@ -956,10 +956,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             languageServers: languageServers,
             automations: automations,
             ask: ask,
-            // The window lists what it has not seen of the journal yet at each launch, as of a server's.
-            keepsNotices: true,
-            // The app sends its flows each launch, and takes its agents' changes of them at once.
-            keepsFlows: false,
             // In the app's data folder, the projects' folders named by the app's FlowSlug, as its windows name them.
             flowPlugins: storage.folder.map {
                 FlowPluginSetup(root: agent.flowPluginRoot(in: $0), name: ClaudeFlowPlugins.folderName)

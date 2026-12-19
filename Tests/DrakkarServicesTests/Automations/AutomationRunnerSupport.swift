@@ -302,6 +302,7 @@ final class AutomationRunnerFixture: Sendable {
         agent: (any AgentHeadlessRunning)? = nil
     ) -> AutomationRunner {
         let engine = HostEngine(
+            role: .scheduler,
             identity: HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: "test-build"),
             platform: DarwinPlatform(processes: SystemProcessRunner(), sleepHold: hold),
             storage: .inMemory,
@@ -313,8 +314,6 @@ final class AutomationRunnerFixture: Sendable {
                 ],
                 registry: AgentRegistry([])
             ),
-            keepsNotices: false,
-            keepsFlows: false,
             keepAwake: settingsValue.withLock { $0.keepAwakeWhileWorking },
             awakeReleaseDelay: .zero
         )

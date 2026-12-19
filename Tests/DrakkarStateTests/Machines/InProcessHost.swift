@@ -78,11 +78,11 @@ extension LocalHost {
                 )
             )
         let engine = HostEngine(
+            role: setup == nil ? .userMac : .server,
             identity: identity,
             platform: platform,
             storage: storage,
             adapters: HostAgentAdapters([agent]),
-            startsAgents: setup != nil,
             connections: connections,
             automations: automations,
             ask: ask,

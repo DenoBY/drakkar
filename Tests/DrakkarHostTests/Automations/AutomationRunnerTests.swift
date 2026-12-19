@@ -480,7 +480,7 @@ struct HostAutomationRunnerTests {
         let path = AutomationToolAnswers.projectPath(of: project)
         let mine = try await fixture.make("Morning logs") { $0.projectPath = path }
         _ = try await fixture.make("Other logs") { $0.projectPath = "/elsewhere" }
-        let host = InProcessHost(automations: fixture.parts)
+        let host = InProcessHost(role: .server, automations: fixture.parts)
         let client = try await connect(to: host)
         let place = AgentWorkspace(project: path, folder: path, projectName: "Site")
         _ = try await client.call(.agentPlace, AgentPlacement(agentID: "pane", workspace: place))

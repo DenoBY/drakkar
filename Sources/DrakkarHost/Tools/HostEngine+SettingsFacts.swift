@@ -11,11 +11,11 @@ import DrakkarProtocol
 // sees, what of `.drakkar/workspace/` Drakkar brings, and whether the project's file is Kept local.
 extension HostEngine {
     /// The project's machine as its agent knows it, in the tools' words.
-    var toolMachine: String { startsAgents ? "this server" : "this Mac" }
+    var toolMachine: String { role.machine.name }
     /// Where Drakkar's own settings of the project are kept, in the tools' words: on the user's Mac, this one or not.
-    var ownSettings: String { startsAgents ? "The user's Mac" : "This Mac" }
+    var ownSettings: String { role.machine == .server ? "The user's Mac" : "This Mac" }
     /// Where the copy list of Drakkar's own settings is read from, in the tools' words.
-    var ownListPlace: String { startsAgents ? "the user's Mac" : "this Mac" }
+    var ownListPlace: String { role.machine == .server ? "the user's Mac" : "this Mac" }
 
     /// The project at `root` with its settings and preferences, for the settings tools.
     struct SettingsProject: Sendable {

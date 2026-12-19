@@ -154,6 +154,7 @@ struct InProcessHost: HostUnderTest {
     let flowPlugins: URL?
 
     init(
+        role: HostEngine.Role = .userMac,
         platform: any HostPlatform = Self.systemPlatform,
         storage: HostStorage = .inMemory,
         claude: ClaudeFolders = Self.noClaude,
@@ -168,6 +169,7 @@ struct InProcessHost: HostUnderTest {
     ) {
         self.flowPlugins = flowPlugins
         engine = HostEngine(
+            role: role,
             identity: HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: "test-build"),
             platform: platform,
             storage: storage,

@@ -85,16 +85,12 @@ enum BackgroundCommands {
     ) async -> Int32 {
         let settings: @Sendable () async -> Settings = { await FileSettingsStore(folder: folder).load() }
         let platform = DarwinPlatform(processes: processes, sleepHold: PowerAssertionHold())
-        let engine = HostEngine(
+        let engine = HostEngine.scheduler(
             identity: HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: HostBuildName.app()),
             platform: platform,
-            storage: .inMemory,
             adapters: HostAgentAdapters([
                 ClaudeHostAdapter(folders: ClaudeFolders(environment: environment, home: NSHomeDirectory()))
             ]),
-            // The app shows what the runs left as it reads the Inbox: a journal on disk would be read by no one.
-            keepsNotices: false,
-            keepsFlows: false,
             keepAwake: await settings().keepAwakeWhileWorking
         )
         let sounds = BannerSounds()

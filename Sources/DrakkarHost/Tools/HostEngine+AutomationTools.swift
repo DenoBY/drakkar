@@ -47,7 +47,7 @@ extension HostEngine {
 
     /// The automation tools the agent gets: none on a machine without automations.
     func automationToolDefinitions() -> [MCPTool] {
-        automationParts == nil ? [] : AutomationMCPTools.definitions(on: .server)
+        automationParts == nil ? [] : AutomationMCPTools.definitions(on: role.machine)
     }
 
     /// Runs one of the automation tools for the agent working at `place`.
@@ -72,7 +72,7 @@ extension HostEngine {
                 let text = "`\(unknown)` is not an argument: \(AutomationMCPTools.automationGuide) takes none."
                 return AgentToolAnswer(text: text, isError: true)
             }
-            let machine = params.automation?.savedOn ?? .server
+            let machine = params.automation?.savedOn ?? role.machine
             return AgentToolAnswer(text: AutomationGuide.guide(inScratch: caller == .scratch, on: machine))
         }
         do throws(AutomationToolRefusal) {
@@ -207,7 +207,7 @@ extension HostEngine {
             throw AutomationToolRefusal(error.agentSentence)
         }
         await noteAuthor(of: saved, before: shown?.hash, all: all, by: author(of: params.agentID, as: caller))
-        return AutomationToolAnswers.saved(saved, created: shown == nil, on: (facts?.savedOn ?? .server).name)
+        return AutomationToolAnswers.saved(saved, created: shown == nil, on: (facts?.savedOn ?? role.machine).name)
     }
 
     /// Refuses the tools and secrets the call turns on that are not bound to the automation's project.

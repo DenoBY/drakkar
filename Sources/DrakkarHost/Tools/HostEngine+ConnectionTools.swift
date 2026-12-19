@@ -51,7 +51,7 @@ extension HostEngine {
     /// The definitions of the tools of the agent of Scratch.
     func scratchToolDefinitions() -> [MCPTool] {
         guard connectionStore != nil else { return [] }
-        let list = AutomationMCPTools.definitions(inScratch: true, on: .server)
+        let list = AutomationMCPTools.definitions(inScratch: true, on: role.machine)
             .filter { $0.name == AutomationMCPTools.connectionList }
         return list + [ConnectionCallTool.definition()]
     }

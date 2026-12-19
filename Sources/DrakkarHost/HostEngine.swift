@@ -120,9 +120,8 @@ package actor HostEngine {
     let turnTimings: AgentTurnTimings
     /// How long a Delete waits for the clients to retire the tabs of its folders (``HostEngine/retireWait``).
     let retireWait: Duration
-    /// Whether the host launches agents of its own (`agent.run`), as a server's does: it keeps the workspaces they
-    /// start in, and names their sessions by workspace.
-    let startsAgents: Bool
+    /// The machine the engine serves (``Role``).
+    let role: Role
     /// The files each agent starts with when `agent.run` launches it, from the daemon once its hooks listen.
     var launchFiles: [AgentKind: AgentLaunchFileSource] = [:]
     /// Tells which background shells of an agent serve, `nil` on a machine that cannot.
@@ -146,9 +145,11 @@ package actor HostEngine {
     /// How long a daemon that gave way waits for its caller to hang up on the answer before it ends anyway.
     static let hangUpWait: Duration = .seconds(10)
 
-    /// Creates the engine of a host.
+    /// Creates the engine of a host; the app, the daemon and the background program make theirs with the factory of
+    /// their ``Role``: `userMac`, `server`, `scheduler`.
     ///
     /// - Parameters:
+    ///   - role: The machine it serves.
     ///   - identity: Who the host is in the handshake.
     ///   - platform: The machine it runs on.
     ///   - storage: Where it keeps the backlogs, Review's notes and the projects' preferences, the index of the
@@ -157,7 +158,6 @@ package actor HostEngine {
     ///     sync and whose copy folders git leaves out; their setups, where the host installs and signs them in for its
     ///     agents, are what `agentSetup.*` serves and `agent.run` launches.
     ///   - home: The user's home folder, for the agents' rules of where their copies live.
-    ///   - startsAgents: Whether the host launches agents of its own (`agent.run`), as a server's does.
     ///   - gitAccess: The server's own way to its projects' remotes, which `gitAccess.*` serves; `nil` where git is
     ///     the user's own, as on a Mac.
     ///   - languageServers: Where the editors' language servers, which `lsp.*` runs, find their programs; `nil` for a
@@ -170,10 +170,6 @@ package actor HostEngine {
     ///   - ask: What answers questions about the code of the machine's copies, which `ask.*` serves; `nil` for a host
     ///     without them, as in a test of something else.
     ///   - daemon: The daemon the engine runs in, `nil` inside the app.
-    ///   - keepsNotices: Whether the journal of notices goes to the data folder: not for a host whose storage is in
-    ///     memory, such as the background program's, whose notices no client reads.
-    ///   - keepsFlows: Whether the copy of the Mac's flows and the agents' proposals go to the data folder: not for
-    ///     this Mac's host, whose flows the app sends each launch and whose proposals it takes at once.
     ///   - flowCommands: Runs the commands of the flows' checks in place of the platform's programs, such as a test's
     ///     script; `nil` runs them as the platform runs any program.
     ///   - flowPlugins: Where the engine builds its agents' flow plugins; `nil` builds none.
@@ -192,20 +188,18 @@ package actor HostEngine {
     ///   - deleteParts: What the engine's own Deletes remove with and check processes with, in place of its own, such
     ///     as a test's spies over the same disk.
     package init(
+        role: Role = .userMac,
         identity: Identity,
         platform: any HostPlatform,
         storage: HostStorage,
         adapters: HostAgentAdapters,
         home: URL = FileManager.default.homeDirectoryForCurrentUser,
-        startsAgents: Bool = false,
         gitAccess: GitAccess? = nil,
         languageServers: LanguageServerSetup? = nil,
         connections: ConnectionStore? = nil,
         automations: AutomationRunnerParts? = nil,
         ask: AskParts? = nil,
         daemon: (any HostDaemonControl)? = nil,
-        keepsNotices: Bool = true,
-        keepsFlows: Bool = true,
         flowCommands: (any ProcessRunner)? = nil,
         flowPlugins: FlowPluginSetup? = nil,
         flowFold: (@Sendable (String) -> String)? = nil,
@@ -221,7 +215,7 @@ package actor HostEngine {
         self.identity = identity
         let background = TaskBag()
         self.background = background
-        notices = NoticeBook(folder: keepsNotices ? storage.folder : nil, log: platform.log)
+        notices = NoticeBook(folder: role.keepsNotices ? storage.folder : nil, log: platform.log)
         awake = AwakeKeeper(hold: platform.sleepHold, enabled: keepAwake, releaseDelay: awakeReleaseDelay)
         let runId = UUID()
         self.runId = runId
@@ -234,7 +228,7 @@ package actor HostEngine {
         self.retireWait = retireWait
         automationParts = automations
         connectionStore = connections
-        self.startsAgents = startsAgents
+        self.role = role
         self.adapters = adapters
         agents = HostAgents(adapters: adapters)
         let agents = adapters.registry
@@ -256,7 +250,7 @@ package actor HostEngine {
             folderName: platform.folderName(ofRealPath:)
         )
         self.preferences = preferences
-        flows = FlowsKeeper(folder: keepsFlows ? storage.folder : nil, log: platform.log)
+        flows = FlowsKeeper(folder: role.keepsFlows ? storage.folder : nil, log: platform.log)
         self.flowFold = flowFold ?? { $0.lowercased() }
         flowChecks = FlowChecks(
             tree: { try await git.worktreeTree(in: $0) },
@@ -269,7 +263,7 @@ package actor HostEngine {
         )
         let places = AgentPlaces()
         self.places = places
-        childStarts = .kept(in: startsAgents ? storage.folder : nil, placing: places, log: platform.log)
+        childStarts = .kept(in: role.keepsChildStarts ? storage.folder : nil, placing: places, log: platform.log)
         agentCopies = AgentCopyFiller(git: git, platform: platform, agents: agents, preferences: preferences)
         let inventory = DiskWorktreeInventory(
             git: git,
@@ -330,7 +324,7 @@ package actor HostEngine {
             on: AgentSessionsMachine(
                 platform: platform,
                 index: storage.folder.map { SessionIndexFile.inside($0, build: identity.build) },
-                byWorkspaceID: startsAgents,
+                byWorkspaceID: role.indexesSessionsByWorkspace,
                 moves: moves,
                 gates: mover.gates
             )
