@@ -134,7 +134,7 @@ extension ProjectStore {
                     shell: shell,
                     inherited: services.environment,
                     additionalDirectories: tab.map(additionalDirectories(of:)) ?? [],
-                    flowPlugins: app?.flows.pluginFolder(forProject: project.root)
+                    flowPlugins: app?.flowPluginFolder(forProject: project.root)
                 ) ?? [:]
             let workspace = tab.map(workspaceEnvironment(of:)) ?? [:]
             let environment = integration.merging(workspace) { _, own in own }

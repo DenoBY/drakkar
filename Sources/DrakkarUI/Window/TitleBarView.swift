@@ -1119,7 +1119,7 @@ enum BranchMenu {
         hooks: WindowHooks
     ) -> [MenuEntry] {
         var entries: [MenuEntry] = []
-        let keymap = root.app?.settings.keymap ?? [:]
+        let keymap = root.windowApp?.settings.keymap ?? [:]
         func action(
             _ title: String,
             _ icon: Icon,
@@ -1207,7 +1207,7 @@ enum BranchMenu {
         asProject: Bool = false
     ) -> [MenuEntry] {
         var entries: [MenuEntry] = []
-        let keymap = project.app?.settings.keymap ?? [:]
+        let keymap = project.windowApp?.settings.keymap ?? [:]
         // The handler gets the hooks as an argument instead of capturing a hook closure: a
         // captured non-Sendable closure fails region checking in release builds.
         func action(

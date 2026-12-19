@@ -118,7 +118,7 @@ package final class TabStripView: Surface {
             scroller.addSubview(button)
             return button
         }
-        let keymap = project.app?.settings.keymap ?? [:]
+        let keymap = project.windowApp?.settings.keymap ?? [:]
         let folder = ": a shell or \(AgentKind.defaultAgent.name) in this tab's folder"
         newButton.toolTip = Keymap.tip("New tab", command: "newTab", in: keymap)
         splitRightButton.toolTip = Keymap.tip("Split right", command: "splitr", in: keymap) + folder
@@ -763,7 +763,7 @@ package final class TabStripView: Surface {
         // Close pane's key closes the focused pane of the tab in front: this tab only when it is that tab
         // and has one pane.
         let keyClosesTab = project.activeTab === tab && tab.orderedPanes.count == 1
-        let closeKey = keyClosesTab ? Keymap.keys(ofCommand: "closep", in: project.app?.settings.keymap ?? [:]) : nil
+        let closeKey = keyClosesTab ? Keymap.keys(ofCommand: "closep", in: project.windowApp?.settings.keymap ?? [:]) : nil
         let close = MenuItem("Close tab", icon: .close, key: closeKey, hint: closeHint) { [weak self] in
             self?.close(tab)
         }
@@ -905,7 +905,7 @@ private final class TabButton: Surface {
         close.iconSize = StripMetrics.closeIcon
         // Close pane's key closes this tab only when it is the one in front and has one pane.
         let keyClosesTab = isSelected && tab.orderedPanes.count == 1
-        let keymap = keyClosesTab ? project.app?.settings.keymap : nil
+        let keymap = keyClosesTab ? project.windowApp?.settings.keymap : nil
         close.toolTip = keymap.map { Keymap.tip("Close tab", command: "closep", in: $0) } ?? "Close tab"
         close.onPress = { [weak self] in self?.onClose?() }
         close.restingDot = document?.isDirty == true ? Theme.Color.textMuted : nil

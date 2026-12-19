@@ -203,7 +203,7 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
         self.suggestedName = suggestedName
         self.refs = refs
         base = project.main.branch ?? "HEAD"
-        let types = project.app?.settings.branchTypes ?? BranchName.defaultTypes
+        let types = project.windowApp?.settings.branchTypes ?? BranchName.defaultTypes
         branchTypes = types
         // The last type chosen for this project, while it is still in the list.
         branchType = project.lastBranchType.flatMap { types.contains($0) ? $0 : nil } ?? types.first

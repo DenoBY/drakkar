@@ -60,7 +60,7 @@ package final class ModeRail: Surface {
 
     private func render() {
         guard let project else { return }
-        let keymap = project.app?.settings.keymap ?? [:]
+        let keymap = project.windowApp?.settings.keymap ?? [:]
         let panelShown = !project.viewState.isSidebarHidden
         for button in top {
             guard let mode = button.mode else { continue }
@@ -86,7 +86,7 @@ package final class ModeRail: Surface {
 
     /// Hides the Scratch window in front of this one, else brings it over this one, which stays where it is.
     private func pickScratch() {
-        guard let store = project?.app?.scratch else { return }
+        guard let store = project?.windowApp?.scratch else { return }
         let isInFront = Self.isScratch(inFrontOf: window)
         if !isInFront { NSApp.preventWindowOrdering() }
         store.switchShown(isInFront: isInFront)
@@ -100,7 +100,7 @@ package final class ModeRail: Surface {
     }
 
     private func renderScratch(of project: ProjectStore, keymap: [String: String]) {
-        let store = project.app?.scratch
+        let store = project.windowApp?.scratch
         let isShown = store?.isShown == true
         scratch.selection = isShown ? .on : .off
         scratch.toolTip = Keymap.tip(scratch.name, command: scratch.command, in: keymap)
@@ -120,7 +120,7 @@ package final class ModeRail: Surface {
         inbox.selection = project.viewState.isInboxOpen ? .on : .off
         inbox.toolTip = Keymap.tip(inbox.name, command: inbox.command, in: keymap)
         // Open, its rows tell the same.
-        guard !project.viewState.isInboxOpen, let dot = project.app?.inbox.railDot else {
+        guard !project.viewState.isInboxOpen, let dot = project.windowApp?.inbox.railDot else {
             inbox.show(dot: .hidden, unseen: nil)
             return
         }
@@ -195,7 +195,7 @@ package final class PanelRail: Surface {
 
     private func render() {
         guard let project else { return }
-        let keymap = project.app?.settings.keymap ?? [:]
+        let keymap = project.windowApp?.settings.keymap ?? [:]
         let isCovered = project.viewState.isInboxOpen
         files.selection =
             project.viewState.mode == .workspaces && project.viewState.isFilesPanelShown && !isCovered ? .on : .off

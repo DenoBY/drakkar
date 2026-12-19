@@ -499,7 +499,7 @@ private final class BacklogRows: NSView {
 
     /// Whether `event` presses Delete of the trees, ⌘⌫ or what Settings › Keymap gives it.
     private func pressesDelete(_ event: NSEvent) -> Bool {
-        Keymap.treeCommand(pressedBy: event, in: controller.project?.app?.settings.keymap ?? [:]) == .delete
+        Keymap.treeCommand(pressedBy: event, in: controller.project?.windowApp?.settings.keymap ?? [:]) == .delete
     }
 
     private func deleteSelected() {

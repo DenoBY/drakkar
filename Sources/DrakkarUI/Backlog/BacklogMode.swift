@@ -77,7 +77,7 @@ final class BacklogController {
     var selectedTasks: [BacklogTask] { screen.selectedTasks(in: tasks) }
 
     /// The keymap the shown shortcuts come from.
-    var keymap: [String: String] { project?.app?.settings.keymap ?? [:] }
+    var keymap: [String: String] { project?.windowApp?.settings.keymap ?? [:] }
 
     // MARK: - Showing
 
@@ -472,7 +472,7 @@ private final class BacklogStatusBar: SessionsBarView {
 
     init(controller: BacklogController) {
         self.controller = controller
-        super.init(activities: controller.project?.app?.activities)
+        super.init(activities: controller.project?.windowApp?.activities)
         rendering = VisibleRendering(self) { [weak self] in self?.render() }
     }
 
@@ -490,7 +490,7 @@ private final class BacklogStatusBar: SessionsBarView {
                 KeyHint("⌘F", "filter"), KeyHint("Esc", "clear filters"),
             ]
         }
-        let deleteKey = Keymap.keys(of: .delete, in: controller.project?.app?.settings.keymap ?? [:])
+        let deleteKey = Keymap.keys(of: .delete, in: controller.project?.windowApp?.settings.keymap ?? [:])
         let canDelete = tasks.contains { !controller.isHeld($0) }
         let delete = canDelete ? deleteKey.map { [KeyHint($0, "delete")] } ?? [] : []
         return [KeyHint("↑↓", "select"), KeyHint("⇧↑↓", "extend"), KeyHint("⌘C", "copy")] + delete

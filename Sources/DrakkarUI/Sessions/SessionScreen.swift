@@ -125,7 +125,7 @@ final class SessionScreen: Panel, TranscriptViewDelegate, NSTextFieldDelegate {
         // Apart from `render`: the width changes alone, when a drag in any window ends.
         sizeLoop = ObservationLoop { [weak self] in
             guard let self else { return }
-            wantedPromptsWidth = store.project.app?.sessionPromptsWidth
+            wantedPromptsWidth = store.project.windowApp?.sessionPromptsWidth
             needsLayout = true
         }
     }
@@ -144,9 +144,9 @@ final class SessionScreen: Panel, TranscriptViewDelegate, NSTextFieldDelegate {
         // Other windows and the saved state follow once, when the drag ends.
         promptsEdge.onEnd = { [weak self] in
             guard let self else { return }
-            store.project.app?.resizeSessionPrompts(to: wantedPromptsWidth)
+            store.project.windowApp?.resizeSessionPrompts(to: wantedPromptsWidth)
         }
-        promptsEdge.onReset = { [weak self] in self?.store.project.app?.resizeSessionPrompts(to: nil) }
+        promptsEdge.onReset = { [weak self] in self?.store.project.windowApp?.resizeSessionPrompts(to: nil) }
     }
 
     /// Gives the conversation the keyboard.

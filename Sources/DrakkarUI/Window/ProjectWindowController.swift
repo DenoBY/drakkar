@@ -180,6 +180,7 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
             }
             let view = ProjectView(
                 project: project,
+                app: store,
                 pool: pool,
                 hooks: hooks,
                 copyGroups: copyGroups,

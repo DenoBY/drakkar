@@ -287,18 +287,18 @@ final class WorkspaceSettingsForm {
     /// The deleted workspaces of the project whose teardown failed when the trash was purged, newest first:
     /// they stay in the trash until it runs.
     var failedTeardowns: [TrashedWorktree] {
-        guard let project, let app = project.app else { return [] }
+        guard let project, let app = project.windowApp else { return [] }
         return app.failedTeardowns(of: project.project.root)
     }
 
     /// True while Run teardown again or Erase anyway works on `entry`.
     func isRunningTeardown(_ entry: TrashedWorktree) -> Bool {
-        project?.app?.isRunningTeardown(entry) ?? false
+        project?.windowApp?.isRunningTeardown(entry) ?? false
     }
 
     /// `running` while the teardown of `entry` runs again, `erasing` while Erase anyway erases it.
     func workWord(_ entry: TrashedWorktree) -> String? {
-        switch project?.app?.trashEntryWork[entry.recordFile] {
+        switch project?.windowApp?.trashEntryWork[entry.recordFile] {
         case .teardown: "running"
         case .erase: "erasing"
         case nil: nil
@@ -306,12 +306,12 @@ final class WorkspaceSettingsForm {
     }
 
     func runTeardownAgain(_ entry: TrashedWorktree) {
-        guard let app = project?.app else { return }
+        guard let app = project?.windowApp else { return }
         Task { await app.runTeardownAgain(entry) }
     }
 
     func eraseWithoutTeardown(_ entry: TrashedWorktree) {
-        guard let app = project?.app else { return }
+        guard let app = project?.windowApp else { return }
         Task { await app.eraseWithoutTeardown(entry) }
     }
 
@@ -341,10 +341,13 @@ final class WorkspaceSettingsForm {
         return "\(outcome) · \(when)"
     }
 
+    private func readFailedTeardowns() async {
+        await project?.windowApp?.failedTeardowns()
+    }
+
     private func load() async {
         guard let project else { return }
-        let app = project.app
-        async let teardowns: Void = { await app?.failedTeardowns() }()
+        async let teardowns: Void = readFailedTeardowns()
         // On this Mac the folder is kept out of git before the card says so.
         let folder = await project.keepDrakkarFolderOutOfGit()
         let facts = await readFacts()

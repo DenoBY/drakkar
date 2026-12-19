@@ -60,6 +60,8 @@ package final class ProjectView: FlippedView {
     /// The side panel is part of the mode, whether or not the Inbox covers it.
     private var isPanelShown = false
     private let pool: TerminalPool
+    /// The app, whose Inbox the view shows over the project.
+    private weak let app: AppStore?
     private let logEdge = DividerHandle(.vertical)
     /// Height of the Git log when the current drag of its top edge began.
     private var dragStartLogHeight: CGFloat = 0
@@ -78,12 +80,14 @@ package final class ProjectView: FlippedView {
     /// opens the New workspace form.
     package init(
         project: ProjectStore,
+        app: AppStore?,
         pool: TerminalPool,
         hooks: WindowHooks,
         copyGroups: CopyGroupStates,
         onNewWorkspaceWithOptions: @escaping (NewWorkspaceRequest?) -> Void
     ) {
         self.project = project
+        self.app = app
         self.hooks = hooks
         self.pool = pool
         rail = ModeRail(project: project)
@@ -119,9 +123,9 @@ package final class ProjectView: FlippedView {
         // Other windows and the saved state follow once, when the drag ends.
         sidebarEdge.onEnd = { [weak self] in
             guard let self else { return }
-            project.app?.resizeSidebar(to: wantedSidebarWidth)
+            project.windowApp?.resizeSidebar(to: wantedSidebarWidth)
         }
-        sidebarEdge.onReset = { [weak project] in project?.app?.resizeSidebar(to: nil) }
+        sidebarEdge.onReset = { [weak project] in project?.windowApp?.resizeSidebar(to: nil) }
         wireRightEdge()
         logEdge.isHidden = true
         logEdge.onBegin = { [weak self] in
@@ -136,9 +140,9 @@ package final class ProjectView: FlippedView {
         }
         logEdge.onEnd = { [weak self] in
             guard let self else { return }
-            project.app?.resizeGitLog(to: wantedLogHeight)
+            project.windowApp?.resizeGitLog(to: wantedLogHeight)
         }
-        logEdge.onReset = { [weak project] in project?.app?.resizeGitLog(to: nil) }
+        logEdge.onReset = { [weak project] in project?.windowApp?.resizeGitLog(to: nil) }
         loop = ObservationLoop { [weak self] in self?.render() }
         // Apart from `render`, which also moves focus: the repository state is read again after every
         // git change, and focus must stay in the log's filter or the editor meanwhile.
@@ -148,10 +152,10 @@ package final class ProjectView: FlippedView {
         // Apart from `render` too: the sizes change alone, when a drag in any window ends.
         sizeLoop = ObservationLoop { [weak self] in
             guard let self else { return }
-            wantedSidebarWidth = project.app?.sidebarWidth
-            wantedFilesWidth = project.app?.filesPanelWidth
-            wantedAskWidth = project.app?.askPanelWidth
-            wantedLogHeight = project.app?.gitLogHeight
+            wantedSidebarWidth = project.windowApp?.sidebarWidth
+            wantedFilesWidth = project.windowApp?.filesPanelWidth
+            wantedAskWidth = project.windowApp?.askPanelWidth
+            wantedLogHeight = project.windowApp?.gitLogHeight
             needsLayout = true
         }
     }
@@ -184,17 +188,17 @@ package final class ProjectView: FlippedView {
         rightEdge.onEnd = { [weak self] in
             guard let self else { return }
             if isAskPanelShown {
-                project.app?.resizeAskPanel(to: wantedAskWidth)
+                project.windowApp?.resizeAskPanel(to: wantedAskWidth)
             } else {
-                project.app?.resizeFilesPanel(to: wantedFilesWidth)
+                project.windowApp?.resizeFilesPanel(to: wantedFilesWidth)
             }
         }
         rightEdge.onReset = { [weak self] in
             guard let self else { return }
             if isAskPanelShown {
-                project.app?.resizeAskPanel(to: nil)
+                project.windowApp?.resizeAskPanel(to: nil)
             } else {
-                project.app?.resizeFilesPanel(to: nil)
+                project.windowApp?.resizeFilesPanel(to: nil)
             }
         }
     }
@@ -318,7 +322,7 @@ package final class ProjectView: FlippedView {
     private func updateInbox() {
         let open = project.viewState.isInboxOpen
         if open, inbox == nil {
-            guard let app = project.app else { return }
+            guard let app else { return }
             let screen = InboxScreen(store: app, project: project, pool: pool, hooks: hooks)
             // Over the side panel, the work area and the Git log, and over the status bar of whatever mode.
             addSubview(screen, positioned: .above, relativeTo: logEdge)
@@ -334,7 +338,7 @@ package final class ProjectView: FlippedView {
             hideCovered()
             // The window would be left with no first responder, and the mode's keys with nowhere to go. A project
             // left for another under the Inbox gives up the screen only; the keyboard is the next one's.
-            if project.app?.window(of: project)?.selectedProject === project {
+            if project.windowApp?.window(of: project)?.selectedProject === project {
                 if project.viewState.mode == .workspaces {
                     workspaces.focusActiveTab()
                 } else {
@@ -451,7 +455,7 @@ package final class ProjectView: FlippedView {
             gitLog.removeFromSuperview()
             self.gitLog = nil
         }
-        gitLog?.hideTip = Keymap.tip("Hide", command: "gitlog", in: project.app?.settings.keymap ?? [:])
+        gitLog?.hideTip = Keymap.tip("Hide", command: "gitlog", in: project.windowApp?.settings.keymap ?? [:])
         hideCovered()
         needsLayout = true
     }

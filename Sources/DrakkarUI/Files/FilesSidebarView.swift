@@ -346,7 +346,7 @@ package final class FilesSidebarView: FlippedView, SidebarPaddedContent {
 
     /// The tree's shortcuts: folding, the row menu's commands, ⌥⌘Z (Rollback…) and ⇧⌘F on a folder.
     private func handleShortcut(_ event: NSEvent) -> Bool {
-        let keymap = store.project?.app?.settings.keymap ?? [:]
+        let keymap = store.project?.windowApp?.settings.keymap ?? [:]
         if let fold = Keymap.foldCommand(pressedBy: event, in: keymap) {
             perform(fold)
             return true
@@ -463,7 +463,7 @@ package final class FilesSidebarView: FlippedView, SidebarPaddedContent {
             guard let self, let project = self.store.project else { return }
             self.actions.findInFiles(project, folder: row.path)
         }
-        let keymap = store.project?.app?.settings.keymap ?? [:]
+        let keymap = store.project?.windowApp?.settings.keymap ?? [:]
         let findKeys = Keymap.keys(ofCommand: "findInFiles", in: keymap)
         var entries: [MenuEntry] = [
             .item(MenuItem("New file…", icon: .newFile, action: newFile)),
@@ -480,7 +480,7 @@ package final class FilesSidebarView: FlippedView, SidebarPaddedContent {
     /// The items files and folders share, with the tree's shortcuts; a deleted file's are its path and Git, whose
     /// Rollback… brings it back.
     private func rowEntries(_ row: FileTreeRow) -> [MenuEntry] {
-        let keymap = store.project?.app?.settings.keymap ?? [:]
+        let keymap = store.project?.windowApp?.settings.keymap ?? [:]
         func item(_ command: TreeCommand, _ title: String, _ icon: Icon, hint: String?) -> MenuItem {
             MenuItem(title, icon: icon, key: Keymap.keys(of: command, in: keymap), hint: hint) { [weak self] in
                 self?.perform(command, on: row)

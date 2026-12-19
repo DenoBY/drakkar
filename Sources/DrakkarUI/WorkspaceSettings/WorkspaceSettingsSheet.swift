@@ -255,7 +255,7 @@ final class WorkspaceSettingsSheet {
         _ = (
             form.setup, form.fullSetup, form.teardown, form.copyRows, form.suggestions, form.snapshot,
             form.languageServersAllowed, form.drakkarFolder, form.sharing, form.failedTeardowns,
-            selection.waitingProjects, machines.syncTab?.app?.sharedFiles.statuses
+            selection.waitingProjects, machines.syncTab?.windowApp?.sharedFiles.statuses
         )
         let room = host.bounds.width - WorkspaceSettingsMetrics.windowMargin
         let wide = room >= WorkspaceSettingsMetrics.wideWidth

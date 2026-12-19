@@ -169,7 +169,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
                     + (placeMachine(of: project).map { " on \($0.name)" } ?? "")
                 : "Choose the projects of a new workspace",
             command: "newWorkspace",
-            in: project.app?.settings.keymap ?? [:]
+            in: project.windowApp?.settings.keymap ?? [:]
         )
         appendBanners(project, into: &order)
         order.append(
@@ -201,7 +201,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         prunePlaceRows(keeping: order)
         copyGroups[project].keepTabs(Set(project.tabs.map(\.id)))
         for view in order.map(\.view) where view.superview !== self { addSubview(view) }
-        let reviewTip = Keymap.tip("Review changes", command: "reviewMode", in: project.app?.settings.keymap ?? [:])
+        let reviewTip = Keymap.tip("Review changes", command: "reviewMode", in: project.windowApp?.settings.keymap ?? [:])
         for case let row as WorkspaceRowView in subviews { row.reviewTip = reviewTip }
         self.order = order
         needsLayout = true
@@ -696,7 +696,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
     private func openDelete(of worktrees: [URL], from project: ProjectStore) -> Bool {
         guard let (owner, model) = project.listedWorkspace(at: worktrees) else { return false }
         project.creations.dismissError()
-        if (owner.owner ?? owner) !== project { project.app?.select(owner) }
+        if (owner.owner ?? owner) !== project { project.windowApp?.select(owner, keepsInbox: false) }
         hooks.perform(.deleteWorkspace(owner, model))
         return true
     }
@@ -766,7 +766,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         create: ((AgentKind) -> Void)?
     ) {
         guard let window, let project else { return }
-        let keymap = project.app?.settings.keymap ?? [:]
+        let keymap = project.windowApp?.settings.keymap ?? [:]
         let newKey = Keymap.keys(ofCommand: "newWorkspace", in: keymap)
         let kinds: [MenuEntry] = (AgentKind.agents + [.shell]).map { kind in
             var item = MenuItem(kind.name.capitalized, glyph: kind.mark, key: kind == .defaultAgent ? newKey : nil) {
@@ -850,7 +850,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
                     MenuItem(
                         "Commit…",
                         icon: .commit,
-                        key: Keymap.keys(ofCommand: "commit", in: project.app?.settings.keymap ?? [:]),
+                        key: Keymap.keys(ofCommand: "commit", in: project.windowApp?.settings.keymap ?? [:]),
                         action: inPlace(of: project) { [weak project] in
                             guard let project else { return }
                             hooks.perform(

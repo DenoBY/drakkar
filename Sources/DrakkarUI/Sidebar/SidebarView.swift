@@ -149,7 +149,7 @@ package final class StatusBarView: Surface {
     /// Creates the bar for `project`.
     package init(project: ProjectStore) {
         self.project = project
-        tasks = project.app.map { ActivityCorner(center: $0.activities) }
+        tasks = project.windowApp.map { ActivityCorner(center: $0.activities) }
         super.init(background: Theme.Color.surfaceTitlebar)
         dividers = [.top]
         [location, branch, usageLabel, gridLabel, shellLabel, commitFileLabel, fileLabel].forEach(addSubview)
@@ -186,7 +186,7 @@ package final class StatusBarView: Surface {
         let inReview = project.viewState.mode == .review
         let commitFile = project.viewState.mode == .workspaces ? tab?.commitFile : nil
         shellLabel.stringValue =
-            inReview ? "" : commitFile?.shortHash ?? PaneView.shellName(project.app?.settings.shell)
+            inReview ? "" : commitFile?.shortHash ?? PaneView.shellName(project.windowApp?.settings.shell)
         commitFileLabel.stringValue = commitFile?.path ?? ""
         if let grid = tab?.focusedPane?.terminalGrid, showsGrid, !inReview {
             gridLabel.stringValue = "\(grid.columns)×\(grid.rows)"
@@ -196,7 +196,7 @@ package final class StatusBarView: Surface {
         // Only the agent in focus of the tab in front; Review shows a copy, not a pane.
         let agent =
             project.viewState.mode == .workspaces ? tab?.focusedPane.flatMap { $0.kind.isAgent ? $0 : nil } : nil
-        let parts = project.app?.settings.statusBarParts ?? StatusBarParts()
+        let parts = project.windowApp?.settings.statusBarParts ?? StatusBarParts()
         usage = agent?.usage.map { ($0, parts) }
         usageLabel.toolTip = agent?.usage.flatMap(UsageText.toolTip)
         // An untracked nested repository is listed as `folder/`.

@@ -88,8 +88,10 @@ package final class ProjectStore: Identifiable {
     /// How the window shows the project: its mode and panels, the name being renamed, the saved positions.
     @ObservationIgnored package let viewState: ProjectViewState
 
-    /// The app the project belongs to.
-    @ObservationIgnored package internal(set) weak var app: AppStore?
+    /// The app the project is open in.
+    @ObservationIgnored weak let app: (any ProjectApp)?
+    /// The app as the project's window and views read it.
+    package var windowApp: (any ProjectWindowApp)? { app }
     /// Over the client its server is reached through now, for a server's place (``take(_:)``).
     @ObservationIgnored private(set) var services: StoreServices
     /// What the agents' adapters tell about their files, copies and locks.
@@ -108,7 +110,7 @@ package final class ProjectStore: Identifiable {
     init(
         project: Project,
         services: StoreServices,
-        app: AppStore?,
+        app: (any ProjectApp)?,
         owner: ProjectStore? = nil,
         home: ProjectStore? = nil
     ) {
@@ -125,7 +127,7 @@ package final class ProjectStore: Identifiable {
         watch = ProjectWatch(root: project.root)
         creations = WorkspaceCreation(app: app)
         places = TabPlaces(root: project.root, home: home, watch: watch)
-        viewState = ProjectViewState(home: home?.viewState)
+        viewState = ProjectViewState(home: home?.viewState, app: app)
         let preferences = app?.preferences(for: project.root)
         languageServersAllowed = preferences?.languageServersAllowed ?? false
         gitState = ProjectGitState(

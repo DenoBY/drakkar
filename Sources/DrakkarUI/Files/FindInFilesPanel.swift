@@ -240,7 +240,7 @@ package final class FindInFilesPanel: Surface, NSTextFieldDelegate, NSOpenSavePa
     }
 
     private func render() {
-        field.keymap = store.project?.app?.settings.keymap ?? [:]
+        field.keymap = store.project?.windowApp?.settings.keymap ?? [:]
         let hits = search.hits
         let copy = search.searchedCopy.map(store.name(of:)) ?? ""
         copyLabel.stringValue = copy

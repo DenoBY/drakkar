@@ -103,7 +103,7 @@ extension ProjectStore {
     /// markers name a workspace of several repositories, and the workspaces' folders of a root without git.
     ///
     /// A folder its machine could not tell of is left out.
-    private func groupFolders(_ app: AppStore, of stores: [ProjectStore]) async -> [String: Bool] {
+    private func groupFolders(_ app: any ProjectGroupsApp, of stores: [ProjectStore]) async -> [String: Bool] {
         var folders = stores.flatMap { store in
             (store.watch.inventory?.entries ?? []).compactMap { entry in
                 entry.marker?.groupID == nil ? nil : entry.worktree.path
@@ -209,7 +209,7 @@ extension ProjectStore {
     ///   - app: The app, which keeps the records.
     ///   - stores: The stores whose lists are read.
     ///   - present: Whether the worktrees' folders are there: only one surely there makes a record.
-    private func recoverGroups(_ app: AppStore, from stores: [ProjectStore], present: [String: Bool]) {
+    private func recoverGroups(_ app: any ProjectGroupsApp, from stores: [ProjectStore], present: [String: Bool]) {
         let found = groupState.recoverable(in: stores.map(\.watch.inventory), present: present)
         let rootKey = PathKey.normalized(project.root)
         for (id, entries) in found.sorted(by: { $0.key.uuidString < $1.key.uuidString }) {

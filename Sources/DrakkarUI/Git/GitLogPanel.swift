@@ -129,21 +129,21 @@ final class GitLogPanel: FlippedView {
         super.init(frame: .zero)
         commitLink.onPress = { [weak self] in self?.commitFirst() }
         setUp()
-        wantedTreeWidth = project.app?.gitTreeWidth
-        wantedDetailsWidth = project.app?.gitDetailsWidth
-        details.filesShare = project.app?.gitCommitFilesShare
-        isTreeHidden = project.app?.gitTreeHidden ?? false
+        wantedTreeWidth = project.windowApp?.gitTreeWidth
+        wantedDetailsWidth = project.windowApp?.gitDetailsWidth
+        details.filesShare = project.windowApp?.gitCommitFilesShare
+        isTreeHidden = project.windowApp?.gitTreeHidden ?? false
         isTreeClosed = isTreeHidden
         showTreeToggle()
         loop = ObservationLoop { [weak self] in self?.render() }
         // Apart from `render`: the sizes change alone, when a drag in any window ends.
         sizeLoop = ObservationLoop { [weak self] in
             guard let self else { return }
-            wantedTreeWidth = self.project?.app?.gitTreeWidth
-            wantedDetailsWidth = self.project?.app?.gitDetailsWidth
-            details.filesShare = self.project?.app?.gitCommitFilesShare
+            wantedTreeWidth = self.project?.windowApp?.gitTreeWidth
+            wantedDetailsWidth = self.project?.windowApp?.gitDetailsWidth
+            details.filesShare = self.project?.windowApp?.gitCommitFilesShare
             // Hidden or shown in another window: this one follows, sliding too, out of this loop's tracking.
-            let hidden = self.project?.app?.gitTreeHidden ?? false
+            let hidden = self.project?.windowApp?.gitTreeHidden ?? false
             if hidden != isTreeHidden { Task { [weak self] in self?.hideTree(hidden) } }
             needsLayout = true
         }
@@ -196,7 +196,7 @@ final class GitLogPanel: FlippedView {
             guard let self else { return }
             let hidden = !isTreeHidden
             hideTree(hidden)
-            project?.app?.hideGitTree(hidden)
+            project?.windowApp?.hideGitTree(hidden)
         }
         bar.addSubview(search)
         bar.addSubview(fetchButton)
@@ -242,9 +242,9 @@ final class GitLogPanel: FlippedView {
         // Other windows and the saved state follow once, when the drag ends.
         treeHandle.onEnd = { [weak self] in
             guard let self else { return }
-            project?.app?.resizeGitTree(to: Double(columnWidths.tree))
+            project?.windowApp?.resizeGitTree(to: Double(columnWidths.tree))
         }
-        treeHandle.onReset = { [weak self] in self?.project?.app?.resizeGitTree(to: nil) }
+        treeHandle.onReset = { [weak self] in self?.project?.windowApp?.resizeGitTree(to: nil) }
         detailsHandle.onBegin = { [weak self] in
             guard let self else { return }
             dragStart = columnWidths.details
@@ -256,9 +256,9 @@ final class GitLogPanel: FlippedView {
         }
         detailsHandle.onEnd = { [weak self] in
             guard let self else { return }
-            project?.app?.resizeGitDetails(to: Double(columnWidths.details))
+            project?.windowApp?.resizeGitDetails(to: Double(columnWidths.details))
         }
-        detailsHandle.onReset = { [weak self] in self?.project?.app?.resizeGitDetails(to: nil) }
+        detailsHandle.onReset = { [weak self] in self?.project?.windowApp?.resizeGitDetails(to: nil) }
         setUpFilesHandle()
     }
 
@@ -278,11 +278,11 @@ final class GitLogPanel: FlippedView {
             let height = details.bounds.height
             guard height > 0 else { return }
             let files = PanelLimits.gitCommitFiles(share: details.filesShare, height: height)
-            project?.app?.resizeGitCommitFiles(to: Double(files / height))
+            project?.windowApp?.resizeGitCommitFiles(to: Double(files / height))
         }
         handle.onReset = { [weak self] in
             self?.details.filesShare = nil
-            self?.project?.app?.resizeGitCommitFiles(to: nil)
+            self?.project?.windowApp?.resizeGitCommitFiles(to: nil)
         }
     }
 
@@ -374,7 +374,7 @@ final class GitLogPanel: FlippedView {
         reloadWhenGitMoved()
         let hasCommits = store.hasCommits
         empty.isHidden = hasCommits
-        commitLink.toolTip = Keymap.tip("Commit…", command: "commit", in: project?.app?.settings.keymap ?? [:])
+        commitLink.toolTip = Keymap.tip("Commit…", command: "commit", in: project?.windowApp?.settings.keymap ?? [:])
         treeHandle.isHidden = !hasCommits || isTreeHidden
         detailsHandle.isHidden = !hasCommits
         [bar, tableScroll].forEach { $0.isHidden = !hasCommits }
@@ -1102,7 +1102,7 @@ final class GitLogPanel: FlippedView {
     private func setUp(_ files: ChangedFilesTree, open: @escaping (String) -> Void) {
         files.selectsOnMove = false
         files.onSelect = open
-        files.keymap = { [weak self] in self?.store.project?.app?.settings.keymap ?? [:] }
+        files.keymap = { [weak self] in self?.store.project?.windowApp?.settings.keymap ?? [:] }
         files.menuEntries = { [weak self] scope in self?.fileMenu(scope) ?? [] }
         files.onTreeCommand = { [weak self] command, scope in self?.perform(command, scope) }
     }
@@ -1111,7 +1111,7 @@ final class GitLogPanel: FlippedView {
     /// so there is no Reveal in Finder.
     private func fileMenu(_ scope: ReviewScope) -> [MenuEntry] {
         guard let (path, isFolder) = Self.row(of: scope), let root = store.project?.main.path else { return [] }
-        let keymap = store.project?.app?.settings.keymap ?? [:]
+        let keymap = store.project?.windowApp?.settings.keymap ?? [:]
         func item(_ command: TreeCommand, _ icon: Icon, hint: String) -> MenuEntry {
             let key = Keymap.keys(of: command, in: keymap)
             return .item(

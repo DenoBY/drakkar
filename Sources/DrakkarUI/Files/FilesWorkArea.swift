@@ -167,7 +167,7 @@ final class FilesWorkArea: FlippedView {
 
     /// The shortcuts Settings › Keymap gives Replace and the find options, where they show.
     private func showKeys() {
-        let keymap = store.project?.app?.settings.keymap ?? [:]
+        let keymap = store.project?.windowApp?.settings.keymap ?? [:]
         findBar.replaceKeys = Keymap.keys(ofCommand: "replaceInFile", in: keymap)
         findBar.keymap = keymap
     }
@@ -460,7 +460,7 @@ final class FilesWorkArea: FlippedView {
         if let viewer = viewers[document.id], viewer.kind == kind { return viewer }
         viewers[document.id]?.removeFromSuperview()
         let viewer = PictureViewer(kind: kind)
-        viewer.keymap = { [weak self] in self?.store.project?.app?.settings.keymap ?? [:] }
+        viewer.keymap = { [weak self] in self?.store.project?.windowApp?.settings.keymap ?? [:] }
         viewer.onFacts = { [weak self, weak document] facts in
             guard let self, let document else { return }
             self.store.viewerShowed(facts, in: document)

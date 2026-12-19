@@ -171,7 +171,7 @@ final class GroupWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelegate {
         self.project = project
         self.form = form
         self.suggestedName = suggestedName
-        let types = project.app?.settings.branchTypes ?? BranchName.defaultTypes
+        let types = project.windowApp?.settings.branchTypes ?? BranchName.defaultTypes
         branchTypes = types
         // The last type chosen for this project, while it is still in the list.
         branchType = project.lastBranchType.flatMap { types.contains($0) ? $0 : nil } ?? types.first

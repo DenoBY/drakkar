@@ -8,8 +8,6 @@ import Observation
 protocol ProjectViewDelegate: AnyObject {
     /// True when the project has a repository: a folder without one has no Review and no Git log.
     var hasRepositories: Bool { get }
-    /// The app the project is open in.
-    var viewApp: (any ProjectViewApp)? { get }
 }
 
 /// What the view of a project needs from the app: the window it is in, and telling what is on screen and saved.
@@ -31,10 +29,6 @@ extension AppStore: ProjectViewApp {
 extension ProjectStore: ProjectViewDelegate {
     var hasRepositories: Bool {
         repository.hasRepositories
-    }
-
-    var viewApp: (any ProjectViewApp)? {
-        app
     }
 }
 
@@ -63,19 +57,17 @@ package final class ProjectViewState {
     private var tabPanels = TabPanels()
     /// The view of the project's tab, which shows this view of a server's place; `nil` for that view itself.
     @ObservationIgnored private weak var home: ProjectViewState?
+    @ObservationIgnored private weak let app: (any ProjectViewApp)?
     @ObservationIgnored weak var delegate: (any ProjectViewDelegate)?
 
-    init(home: ProjectViewState?) {
+    init(home: ProjectViewState?, app: (any ProjectViewApp)?) {
         self.home = home
+        self.app = app
     }
 
     /// The view of the project's tab: this one, or the one whose tab shows this server's place.
     var tabView: ProjectViewState {
         home ?? self
-    }
-
-    private var app: (any ProjectViewApp)? {
-        delegate?.viewApp
     }
 
     // MARK: - Mode

@@ -371,7 +371,11 @@ extension ProjectStore {
     ///
     /// Every project's copy is read again first, and each again right before it goes: one that changed
     /// keeps the copies not gone yet.
-    private func trashGroupCopy(_ going: CopyCleanupPlan.Going, batch: UUID, app: AppStore) async -> CleanupOutcome {
+    private func trashGroupCopy(
+        _ going: CopyCleanupPlan.Going,
+        batch: UUID,
+        app: any ProjectGroupsApp & ProjectPreferencesApp & ProjectDeletesApp
+    ) async -> CleanupOutcome {
         guard let group = groupCopy(of: going.copy) else { return .changed }
         let key = PathKey.normalized(group.folder)
         // The removal on the hooks' events takes the copy as a whole too: one of them at a time.
@@ -418,7 +422,7 @@ extension ProjectStore {
         parentPath: URL,
         parentBranch: String,
         batch: UUID,
-        app: AppStore
+        app: any ProjectPreferencesApp & ProjectDeletesApp
     ) async -> CleanupOutcome {
         let copy = going.copy
         let key = PathKey.normalized(copy.path)
