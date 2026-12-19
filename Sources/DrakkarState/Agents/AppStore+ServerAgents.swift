@@ -233,18 +233,10 @@ extension AppStore {
         if moved { placeServerAgents() }
     }
 
-    /// The client the link of the server `host` keeps now; `nil` for a server not in the list.
-    private func currentClient(of host: HostID) -> HostClient? {
-        machines.serverName(of: host).flatMap { machines.link(of: $0) }?.client
-    }
-
     /// Shows the session of `pane` through `client` in place of `old`, and its agent's hooks through it.
     private func move(_ pane: PaneModel, from old: HostClient, to client: HostClient, of host: HostID) {
         followServerAgents(of: host, client: client)
-        guard pane.serverSession?.client === old else { return }
-        pane.serverSession?.client = client
-        let (terminals, id) = (services.serverTerminals, pane.id)
-        Task { await terminals?.move(pane: id, to: client) }
+        pane.moveSession(from: old, to: client, terminals: services.serverTerminals)
     }
 
     /// Tells each server's host of the panes of its places it does not know where yet, and of those that closed.

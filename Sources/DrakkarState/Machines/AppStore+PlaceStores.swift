@@ -109,8 +109,7 @@ extension AppStore {
     /// The link was replaced, as after the server was removed and added again, and the old client never connects
     /// again. The store keeps its tabs, panes and panels, and reads its place again through the new client.
     private func takeCurrentClient(_ store: ProjectStore) {
-        guard let (id, client) = store.services.server, let name = machines.serverName(of: id),
-            let current = machines.link(of: name)?.client, current !== client,
+        guard let (id, client) = store.services.server, let current = currentClient(of: id), current !== client,
             let server = serverServices(for: store.place)
         else { return }
         // The notes the old client did not bring to the server wait on this Mac, and go through the new one with

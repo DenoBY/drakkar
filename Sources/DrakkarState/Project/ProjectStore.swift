@@ -785,11 +785,8 @@ package final class ProjectStore: Identifiable {
         guard let old = self.services.server?.client, let client = services.server?.client else { return }
         let stores = [self] + members
         for store in stores { store.services = services }
-        let terminals = services.serverTerminals
-        for pane in stores.flatMap(\.tabs).flatMap(\.orderedPanes) where pane.serverSession?.client === old {
-            pane.serverSession?.client = client
-            let id = pane.id
-            Task { await terminals?.move(pane: id, to: client) }
+        for pane in stores.flatMap(\.tabs).flatMap(\.orderedPanes) {
+            pane.moveSession(from: old, to: client, terminals: services.serverTerminals)
         }
         for store in stores { store.files?.takeServices(of: store) }
     }
