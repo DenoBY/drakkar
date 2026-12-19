@@ -19,6 +19,7 @@ package protocol ConnectionsBook: Sendable {
     /// out.
     ///
     /// - Parameter secrets: The secrets' names, by connection.
+    /// - Returns: Whether each has a value.
     func secretsSet(of secrets: [String: [String]]) async -> [String: [String: Bool]]
 
     /// Calls the connections for the machine's agents.
@@ -77,6 +78,7 @@ package protocol ConnectionsBookEdits: Sendable {
     ///   - newName: Its new full name.
     ///   - freeing: Clears the new name before the values move there.
     /// - Returns: The new names.
+    /// - Throws: ``ConnectionsBookError`` with why it was refused.
     func rename(_ name: String, to newName: String, freeing: @escaping ConnectionNamesFreeing)
         async throws(ConnectionsBookError) -> [ConnectionRename]
 
@@ -87,6 +89,7 @@ package protocol ConnectionsBookEdits: Sendable {
     ///   - folder: The folder, which is there; `nil` for none.
     ///   - freeing: Clears the new name before the values move there.
     /// - Returns: The new names.
+    /// - Throws: ``ConnectionsBookError`` with why it was refused.
     func move(_ connection: String, toFolder folder: String?, freeing: @escaping ConnectionNamesFreeing)
         async throws(ConnectionsBookError) -> [ConnectionRename]
 
@@ -97,6 +100,7 @@ package protocol ConnectionsBookEdits: Sendable {
     ///   - connection: The connection, `nil` for an empty folder.
     ///   - freeing: Clears the new name before the values move there.
     /// - Returns: The new names.
+    /// - Throws: ``ConnectionsBookError`` with why it was refused.
     func addFolder(_ name: String, moving connection: String?, freeing: @escaping ConnectionNamesFreeing)
         async throws(ConnectionsBookError) -> [ConnectionRename]
 
@@ -130,6 +134,7 @@ package protocol ConnectionsBookEdits: Sendable {
     ///   - connection: The settings, under the name they are saved as.
     ///   - shown: What the form showed for that name, `nil` when it adds one.
     /// - Returns: Whether it runs now or waits for Allow, the file having changed outside the form.
+    /// - Throws: ``ConnectionsBookError`` with why it was refused.
     func save(_ connection: Connection, replacing shown: Connection?) async throws(ConnectionsBookError)
         -> ConnectionSaveResult
 
@@ -138,6 +143,7 @@ package protocol ConnectionsBookEdits: Sendable {
     /// - Parameters:
     ///   - name: The connection.
     ///   - shown: What the yellow block showed; `nil` for a connection that left the file.
+    /// - Throws: ``ConnectionsBookError`` with why it was refused.
     func allow(_ name: String, shown: Connection?) async throws(ConnectionsBookError)
 
     /// Adds a server the user chose in Import, its values first.

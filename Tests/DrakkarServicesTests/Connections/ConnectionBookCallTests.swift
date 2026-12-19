@@ -27,11 +27,18 @@ struct MacBookEngine {
     var book: HostConnectionBook { HostConnectionBook(client: client) }
     var config: ConnectionsConfig { services.config }
 
-    init(undoWindow: Duration = RemovedConnection.undoWindow, watcher: any FolderWatcher = FSEventsWatcher()) async throws {
+    init(undoWindow: Duration = RemovedConnection.undoWindow, watcher: any FolderWatcher = FSEventsWatcher())
+        async throws
+    {
         temp = try TempFolder()
         keychain = FakeKeychain()
         let folder = AppSupportFolder(url: temp.url)
-        services = ConnectionServices(folder: folder, keychain: keychain, client: MCPClient(), processes: TestProcesses())
+        services = ConnectionServices(
+            folder: folder,
+            keychain: keychain,
+            client: MCPClient(),
+            processes: TestProcesses()
+        )
         macBook = MacConnectionsBook(services: services, folder: folder, removesLeftValues: false)
         engine = HostEngine(
             identity: HostEngine.Identity(hostId: HostID(rawValue: "mac"), build: "test"),
@@ -194,20 +201,28 @@ struct ConnectionBookCallTests {
 
         #expect(try await fixture.book.rename("OWN", to: "MINE") == [ConnectionRename(from: "OWN", to: "MINE")])
         #expect(fixture.value("MINE", in: "MINE") == "v")
-        #expect(try await fixture.book.addFolder("ops", moving: "tracker") == [
-            ConnectionRename(from: "tracker", to: "ops.tracker")
-        ])
+        #expect(
+            try await fixture.book.addFolder("ops", moving: "tracker") == [
+                ConnectionRename(from: "tracker", to: "ops.tracker")
+            ]
+        )
         #expect(fixture.value("TOKEN", in: "ops.tracker") == "t")
         #expect(try await fixture.book.addFolder("empty", moving: nil).isEmpty)
-        #expect(try await fixture.book.renameFolder("ops", to: "dev") == [
-            ConnectionRename(from: "ops.tracker", to: "dev.tracker")
-        ])
-        #expect(try await fixture.book.file("dev.tracker", in: nil) == [
-            ConnectionRename(from: "dev.tracker", to: "tracker")
-        ])
-        #expect(try await fixture.book.move(.connection("tracker"), to: ConnectionListPlace(folder: "dev")) == [
-            ConnectionRename(from: "tracker", to: "dev.tracker")
-        ])
+        #expect(
+            try await fixture.book.renameFolder("ops", to: "dev") == [
+                ConnectionRename(from: "ops.tracker", to: "dev.tracker")
+            ]
+        )
+        #expect(
+            try await fixture.book.file("dev.tracker", in: nil) == [
+                ConnectionRename(from: "dev.tracker", to: "tracker")
+            ]
+        )
+        #expect(
+            try await fixture.book.move(.connection("tracker"), to: ConnectionListPlace(folder: "dev")) == [
+                ConnectionRename(from: "tracker", to: "dev.tracker")
+            ]
+        )
         #expect(try await fixture.book.deleteFolder("dev") == [ConnectionRename(from: "dev.tracker", to: "tracker")])
         let snapshot = await fixture.config.snapshot()
         #expect(Set(snapshot.entries.map(\.name)) == ["MINE", "tracker"])

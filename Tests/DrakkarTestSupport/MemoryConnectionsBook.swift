@@ -192,7 +192,9 @@ package final class MemoryConnectionsBook: ConnectionsBook, ConnectionsBookEdits
         _ = try await save(imported.connection, replacing: nil)
         let name = imported.connection.name
         state.withLock { state in
-            for secret in imported.secrets.values.keys { state.values.insert(SecretKey(connection: name, name: secret)) }
+            for secret in imported.secrets.values.keys {
+                state.values.insert(SecretKey(connection: name, name: secret))
+            }
         }
     }
 
