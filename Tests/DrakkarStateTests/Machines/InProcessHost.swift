@@ -83,7 +83,14 @@ extension LocalHost {
             platform: platform,
             storage: storage,
             adapters: HostAgentAdapters([agent]),
-            connections: connections,
+            connections: connections.map {
+                ServerConnectionsBook(
+                    store: $0,
+                    machineFolder: automations?.folder,
+                    processes: platform.processes,
+                    log: platform.log
+                )
+            },
             automations: automations,
             ask: ask,
             flowCommands: flowCommands,

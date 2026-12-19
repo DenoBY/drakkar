@@ -22,7 +22,7 @@ struct ConnectionToolTests {
 
         init(_ book: MemoryConnectionsBook) async throws {
             self.book = book
-            host = InProcessHost(ownConnections: book)
+            host = InProcessHost(book: book)
             client = HostClient(
                 identity: HostClient.Identity(
                     build: "test-build",

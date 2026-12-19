@@ -187,7 +187,9 @@ struct ToolServer {
             platform: platform,
             storage: dataFolder.map { HostStorage.inFolder($0, log: platform.log) } ?? .inMemory,
             adapters: HostAgentAdapters([ClaudeHostAdapter(setup: setup)]),
-            connections: connections
+            connections: connections.map {
+                ServerConnectionsBook(store: $0, machineFolder: nil, processes: platform.processes, log: platform.log)
+            }
         )
     }
 

@@ -160,10 +160,9 @@ package actor HostEngine {
     ///     the user's own, as on a Mac.
     ///   - languageServers: Where the editors' language servers, which `lsp.*` runs, find their programs; `nil` for a
     ///     host that runs none, as in a test of something else.
-    ///   - connections: The copy of the Mac's connections the host keeps, which `connection.*` serves and its agents'
-    ///     connection tools reach; `nil` where they come from, on a Mac.
-    ///   - ownConnections: The connections of the user's Mac, which its agents' connection tools reach and change;
-    ///     `nil` on a server.
+    ///   - connections: The machine's connections, which its agents' connection tools reach: the user's Mac's own, or
+    ///     the copy of them a server keeps (``ServerConnectionsBook``), which `connection.*` serves too; `nil` for a host
+    ///     without them, as in a test of something else.
     ///   - automations: The machine's automations, which `automation.*` and `inbox.*` serve and the topics
     ///     `automations`, `runs`, `inbox` and `automationRequests` follow; `nil` for a host without them, as in a test
     ///     of something else.
@@ -196,8 +195,7 @@ package actor HostEngine {
         home: URL = FileManager.default.homeDirectoryForCurrentUser,
         gitAccess: GitAccess? = nil,
         languageServers: LanguageServerSetup? = nil,
-        connections: ConnectionStore? = nil,
-        ownConnections: (any ConnectionsBook)? = nil,
+        connections: (any ConnectionsBook)? = nil,
         automations: AutomationRunnerParts? = nil,
         ask: AskParts? = nil,
         daemon: (any HostDaemonControl)? = nil,
@@ -228,16 +226,8 @@ package actor HostEngine {
         self.turnTimings = turnTimings
         self.retireWait = retireWait
         automationParts = automations
-        self.connections =
-            ownConnections
-            ?? connections.map {
-                ServerConnectionsBook(
-                    store: $0,
-                    machineFolder: automations?.folder,
-                    processes: platform.processes,
-                    log: platform.log
-                )
-            }
+        self.connections = connections
+        let replica = (connections as? ServerConnectionsBook)?.store
         self.role = role
         self.adapters = adapters
         agents = HostAgents(adapters: adapters)
@@ -456,7 +446,7 @@ package actor HostEngine {
             services += AgentSetupCall.groups.map { AgentSetupGroup(group: $0, setups: setups) }
         }
         if let gitAccess { services.append(GitAccessService(access: gitAccess)) }
-        if let connections { services.append(ConnectionService(store: connections, processes: platform.processes)) }
+        if let replica { services.append(ConnectionService(store: replica, processes: platform.processes)) }
         if let automations {
             let trashed = TrashedFiles(places: automations.places, log: automations.log)
             services.append(
@@ -479,7 +469,7 @@ package actor HostEngine {
         self.services = Dictionary(uniqueKeysWithValues: services.map { ($0.group, $0) })
         if let automations, let watcher = platform.watcher { followAutomationFiles(automations, watcher: watcher) }
         followConnectionCalls(watcher: platform.watcher)
-        followSignIns(of: connections, watcher: platform.watcher)
+        followSignIns(of: replica, watcher: platform.watcher)
         background.follow { [weak self] in
             for await news in listNews {
                 await self?.publish(news)

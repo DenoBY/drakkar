@@ -160,7 +160,7 @@ struct InProcessHost: HostUnderTest {
         claude: ClaudeFolders = Self.noClaude,
         agents: AgentRegistry = AgentRegistry([]),
         connections: ConnectionStore? = nil,
-        ownConnections: (any ConnectionsBook)? = nil,
+        book: (any ConnectionsBook)? = nil,
         automations: AutomationRunnerParts? = nil,
         ask: AskParts? = nil,
         turnTimings: AgentTurnTimings = AgentTurnTimings(),
@@ -176,8 +176,15 @@ struct InProcessHost: HostUnderTest {
             storage: storage,
             adapters: HostAgentAdapters([ClaudeHostAdapter(folders: claude)], registry: agents),
             languageServers: languageServers,
-            connections: connections,
-            ownConnections: ownConnections,
+            connections: book
+                ?? connections.map {
+                    ServerConnectionsBook(
+                        store: $0,
+                        machineFolder: automations?.folder,
+                        processes: platform.processes,
+                        log: platform.log
+                    )
+                },
             automations: automations,
             ask: ask,
             flowPlugins: flowPlugins.map { FlowPluginSetup(root: $0) },

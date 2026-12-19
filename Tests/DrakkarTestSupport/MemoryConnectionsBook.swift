@@ -104,7 +104,7 @@ package final class MemoryConnectionsBook: ConnectionsBook, ConnectionsBookEdits
 
     package func rename(_ name: String, to newName: String) async throws(ConnectionsBookError) -> [ConnectionRename] {
         try state.withLock { state throws(ConnectionsBookError) -> [ConnectionRename] in
-            try Self.rename(name, to: newName, in: &state.snapshot)
+            try Self.rename(name, to: newName, in: &state)
         }
     }
 
@@ -113,7 +113,7 @@ package final class MemoryConnectionsBook: ConnectionsBook, ConnectionsBookEdits
     {
         let newName = ConnectionName.full(ConnectionName.short(of: connection), in: folder)
         return try state.withLock { state throws(ConnectionsBookError) -> [ConnectionRename] in
-            try Self.rename(connection, to: newName, in: &state.snapshot)
+            try Self.rename(connection, to: newName, in: &state)
         }
     }
 
@@ -123,7 +123,7 @@ package final class MemoryConnectionsBook: ConnectionsBook, ConnectionsBookEdits
         let newName = ConnectionName.full(ConnectionName.short(of: connection), in: name)
         return try state.withLock { state throws(ConnectionsBookError) -> [ConnectionRename] in
             state.snapshot.folders.append(ConnectionFolder(name: name))
-            return try Self.rename(connection, to: newName, in: &state.snapshot)
+            return try Self.rename(connection, to: newName, in: &state)
         }
     }
 
@@ -141,23 +141,31 @@ package final class MemoryConnectionsBook: ConnectionsBook, ConnectionsBookEdits
         }
     }
 
+    /// Renames a connection with its values: a plain secret's value goes by its short name.
     private static func rename(
         _ name: String,
         to newName: String,
-        in snapshot: inout ConnectionsSnapshot
+        in state: inout State
     ) throws(ConnectionsBookError) -> [ConnectionRename] {
-        guard let index = snapshot.entries.firstIndex(where: { $0.name == name }) else {
+        guard let index = state.snapshot.entries.firstIndex(where: { $0.name == name }) else {
             throw ConnectionsBookError("\(name) is not there.")
         }
-        guard snapshot.entry(named: newName) == nil else { throw ConnectionsBookError("\(newName) is taken.") }
-        var entry = snapshot.entries[index]
+        guard state.snapshot.entry(named: newName) == nil else { throw ConnectionsBookError("\(newName) is taken.") }
+        var entry = state.snapshot.entries[index]
+        let isPlain = entry.shown?.kind == .secret
         entry.name = newName
         entry.current?.name = newName
         entry.allowed?.name = newName
-        snapshot.entries[index] = entry
+        state.snapshot.entries[index] = entry
+        state.values = Set(
+            state.values.map { key in
+                guard key.connection == name else { return key }
+                return SecretKey(connection: newName, name: isPlain ? ConnectionName.short(of: newName) : key.name)
+            }
+        )
         let renames = [ConnectionRename(from: name, to: newName)]
-        snapshot.bindings = snapshot.bindings.renamed(connections: renames)
-        refile(&snapshot)
+        state.snapshot.bindings = state.snapshot.bindings.renamed(connections: renames)
+        refile(&state.snapshot)
         return renames
     }
 

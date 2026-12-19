@@ -48,6 +48,7 @@ extension HostEngine {
     ///   - adapters: The agents it runs.
     ///   - home: The user's home folder.
     ///   - languageServers: Where the editors' language servers find their programs.
+    ///   - connections: The Mac's connections; `nil` for none.
     ///   - automations: The Mac's automations; `nil` for none.
     ///   - ask: What answers questions about the code of the Mac's copies; `nil` for none.
     ///   - flowPlugins: Where it builds its agents' flow plugins; `nil` builds none.
@@ -61,6 +62,7 @@ extension HostEngine {
         adapters: HostAgentAdapters,
         home: URL,
         languageServers: LanguageServerSetup,
+        connections: (any ConnectionsBook)?,
         automations: AutomationRunnerParts?,
         ask: AskParts?,
         flowPlugins: FlowPluginSetup?,
@@ -75,6 +77,7 @@ extension HostEngine {
             adapters: adapters,
             home: home,
             languageServers: languageServers,
+            connections: connections,
             automations: automations,
             ask: ask,
             flowPlugins: flowPlugins,
@@ -126,7 +129,12 @@ extension HostEngine {
             home: home,
             gitAccess: gitAccess,
             languageServers: languageServers,
-            connections: connections,
+            connections: ServerConnectionsBook(
+                store: connections,
+                machineFolder: automations?.folder,
+                processes: platform.processes,
+                log: platform.log
+            ),
             automations: automations,
             ask: ask,
             daemon: daemon,

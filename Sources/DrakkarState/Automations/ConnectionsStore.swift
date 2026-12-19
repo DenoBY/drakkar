@@ -103,40 +103,13 @@ package final class ConnectionsStore {
         services?.gateway
     }
 
-    /// The plain secrets the agents of `target` start with, by variable: those bound to its project, every one the
-    /// agent lets in for Scratch (``ConnectionEnv/reachesScratch(_:)``); none of two that clash.
-    ///
-    /// A value Keychain can't give is left out, with a line in the log; the agent starts without it. Scratch reads
-    /// without Keychain's dialogs: it takes every secret, and a dialog for each one this build may not read yet would
-    /// stand between the user and Scratch.
+    /// The plain secrets the agents of `target` start with, by variable, as ``MacConnectionsBook`` gives them.
     ///
     /// - Parameter target: The project, by root, or Scratch.
     /// - Returns: The values by variable.
     package func agentEnvironment(for target: ConnectionTarget) async -> [String: String] {
         guard let config = services?.connections else { return [:] }
-        let pick = ConnectionEnv.pick(snapshot.envSecrets, for: target, by: ConnectionReach.key)
-        var environment: [String: String] = [:]
-        for (variable, name) in pick.connections {
-            guard let connection = snapshot.entry(named: name)?.allowed else { continue }
-            if target == .scratch {
-                do throws(KeychainError) {
-                    let secret = connection.shortName
-                    let values = try await config.secrets.values(of: [secret], in: connection.name, asking: false)
-                    if let value = values[secret] { environment[variable] = value }
-                } catch {
-                    Self.log.error("A secret stays out of Scratch", detail: "\(name): \(error.description)")
-                }
-                continue
-            }
-            do throws(ConnectionRefusal) {
-                if let value = try await config.secrets.select(for: connection).values[connection.shortName] {
-                    environment[variable] = value
-                }
-            } catch {
-                Self.log.error("A secret stays out of an agent", detail: error.description)
-            }
-        }
-        return environment
+        return await MacConnectionsBook.environment(for: target, in: snapshot, secrets: config.secrets)
     }
 
     /// The plain secrets `automation` turned on in Tools, by variable, as a session that goes on from its run gets them;
