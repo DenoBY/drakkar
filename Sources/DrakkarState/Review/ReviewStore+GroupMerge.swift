@@ -275,7 +275,8 @@ extension ReviewStore {
         groupConflicts[Self.key(facts.workspace)] = nil
         let delete = UUID()
         guard let group = facts.group ?? project.workspaceGroup(of: facts.workspace) else {
-            return GroupMergeAsk(done: GroupMergeDone(refusal: "\(facts.workspace.name) is gone."), delete: delete)
+            let done = GroupMergeDone(refusal: WorkspaceHold.gone.sentence(of: facts.workspace.name), hold: .gone)
+            return GroupMergeAsk(done: done, delete: delete)
         }
         return await ask(facts, group: group, deleteAfter: deleteAfter, delete: delete, dialog: generation)
     }
