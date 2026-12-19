@@ -131,7 +131,9 @@ enum ServerReinstalledScenario {
         }
         await s.shot("reinstalled", of: settings)
 
-        try await openUseServer(server, folders: [folder, backend], in: settings, s: s)
+        // The checkouts were made in the server's home, which Drakkar knows from the old install.
+        let shownFolders = ["~/projects/sundial", "~/projects/backend"]
+        try await openUseServer(server, folders: shownFolders, in: settings, s: s)
         await s.shot("use-this-server", of: settings)
         try await s.step("Press Esc") {
             s.user.postKey("\u{1b}", [], in: settings)
@@ -143,7 +145,7 @@ enum ServerReinstalledScenario {
             try ScenarioCheckFailure.requireEqual(saved?.hostId ?? "", old.rawValue, "the old host id kept")
         }
 
-        try await openUseServer(server, folders: [folder, backend], in: settings, s: s)
+        try await openUseServer(server, folders: shownFolders, in: settings, s: s)
         try await s.step("Click Use this server", within: .seconds(60)) {
             try s.user.press(try s.ui.accessibleButton("Use this server", in: settings))
         } expect: {
@@ -182,8 +184,8 @@ enum ServerReinstalledScenario {
     }
 
     /// Use this server… of the box: the sheet says what the server keeps and what is set up again, and names the
-    /// projects Drakkar knew there, at their folders as the server spells them: without an answer from it, `~` is not
-    /// known. sundial's place is forgotten, backend lives only there, and Sync connections is on.
+    /// projects Drakkar knew there, at their folders with `~` for the server's home, as every server path is shown.
+    /// sundial's place is forgotten, backend lives only there, and Sync connections is on.
     private static func openUseServer(
         _ server: ScenarioServer,
         folders: [String],

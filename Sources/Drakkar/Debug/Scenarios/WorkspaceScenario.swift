@@ -423,6 +423,9 @@ enum WorkspaceScenario {
             try s.user.press("w", .command, in: window)
         } expect: {
             try s.check(project.tab(for: workspace) == nil, "no tab of \(workspace.name)", got: "still open")
+            // The row the next step clicks, laid out with what it says without a tab.
+            let row = try s.ui.workspaceRow(workspace.name, in: window)
+            _ = try s.ui.label("No tab open · click to open", in: window, inside: row)
         }
         try await s.step("Click the \(workspace.name) row") {
             try s.user.press(try s.ui.workspaceRow(workspace.name, in: window))

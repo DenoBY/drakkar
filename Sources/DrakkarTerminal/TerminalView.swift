@@ -513,9 +513,18 @@ package final class TerminalView: NSView {
         if TerminalInput.isScrollKey(keyCode: event.keyCode) { markUserScroll() }
     }
 
-    /// Notes that the user scrolled, so the screen's next move is shown as theirs.
+    /// Notes that the user scrolled, so the screen's next move is shown as theirs and a find jump's correction still
+    /// to come does not move it again.
     func markUserScroll() {
         userScrolledAt = .now
+        cancelJumpCorrection()
+    }
+
+    /// Drops the correction of a find jump that has not run yet.
+    func cancelJumpCorrection() {
+        jumpCorrection?.cancel()
+        jumpCorrection = nil
+        searchJump.cancel()
     }
 
     // `focused` is first responder in its own window, which may not be the one typed into.
