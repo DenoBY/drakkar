@@ -23,9 +23,9 @@ struct FlowCheckTarget: Sendable, Equatable {
 /// its hook was written (`FlowLine.checkFingerprint`); again after the command, so a line turned off or changed
 /// meanwhile says nothing. An around-tools check runs only for a tool its line names.
 ///
-/// A check that blocks once (``FlowBlocking/once``) lets a failing command through when this line showed the agent of
-/// the session every line of its output before; what it showed it keeps in memory only, by session and line, and
-/// forgets when the line's check changes.
+/// A check that blocks once (``FlowBlocking/once``) lets a failing command through when this line had shown the agent
+/// of the session every line of its output before the command started; what it showed it keeps in memory only, by
+/// session and line, and forgets when the line's check changes.
 ///
 /// A command runs from a private temporary file, byte for byte as the user wrote it and never spliced into another
 /// command line: as a script of `/bin/sh`, or, when it starts with `#!`, as a program the system starts by that line.
@@ -138,8 +138,9 @@ actor FlowChecks {
             switch check.action {
             case .command(let command):
                 let file = check.timing == .before ? nil : input.file
+                let before = shownLines(session: input.sessionID, line: line)
                 let result = await run(command, line: line, in: target.folder, input: body, file: file)
-                return decision(on: result, of: line, blocking: check.blocking, session: input.sessionID)
+                return decision(on: result, of: line, blocking: check.blocking, session: input.sessionID, before: before)
             case .reminder(let text):
                 return Decision(.context(text))
             }
@@ -168,8 +169,15 @@ actor FlowChecks {
         }
         switch check.action {
         case .command(let command):
+            let before = shownLines(session: input.sessionID, line: target.line)
             let result = await run(command, line: target.line, in: target.folder, input: body)
-            return decision(on: result, of: target.line, blocking: check.blocking, session: input.sessionID)
+            return decision(
+                on: result,
+                of: target.line,
+                blocking: check.blocking,
+                session: input.sessionID,
+                before: before
+            )
         case .handTo(let role, let message):
             return Decision(dialect.handTo(role: role, message: message))
         case .reminder(let text):
@@ -179,26 +187,39 @@ actor FlowChecks {
 
     // MARK: - Blocking once
 
-    /// What a check's command says; when the line blocks once, a failure whose every output line it showed the agent
-    /// of `session` before lets it through, and one with a new line blocks and shows them.
+    /// What a check's command says; when the line blocks once, a failure whose every output line is in `before`
+    /// lets it through, and one with a new line blocks and shows them.
+    ///
+    /// - Parameter before: What the line had shown the agent of `session` when the command started: a reply another
+    ///   call sent meanwhile reached the agent after this tool call was made, so its objections are not yet seen.
     private func decision(
         on result: FlowCommandResult,
         of line: FlowLine,
         blocking: FlowBlocking,
-        session: String
+        session: String,
+        before: Set<String>
     ) -> Decision {
         let verdict = FlowVerdict.check(title: line.title, result: result)
         guard blocking == .once, case .block = verdict, case .finished(_, let output) = result, !session.isEmpty,
             let check = line.checkFingerprint
         else { return Decision(verdict) }
         let objections = Self.objections(in: output)
-        let before = shown[session]?[line.id].flatMap { $0.check == check ? $0.lines : nil } ?? []
         if objections.isSubset(of: before) { return Decision(.proceed) }
         return Decision(verdict, shown: Shown(session: session, line: line.id, check: check, objections: objections))
     }
 
+    /// The output lines `line`, as its check reads now, showed the agent of `session`.
+    private func shownLines(session: String, line: FlowLine) -> Set<String> {
+        guard let check = line.checkFingerprint else { return [] }
+        return shownLines(session: session, line: line.id, check: check)
+    }
+
+    private func shownLines(session: String, line: String, check: String) -> Set<String> {
+        shown[session]?[line].flatMap { $0.check == check ? $0.lines : nil } ?? []
+    }
+
     private func remember(_ new: Shown) {
-        let before = shown[new.session]?[new.line].flatMap { $0.check == new.check ? $0.lines : nil } ?? []
+        let before = shownLines(session: new.session, line: new.line, check: new.check)
         shown[new.session, default: [:]][new.line] = ShownObjections(
             check: new.check,
             lines: before.union(new.objections)
