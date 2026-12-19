@@ -427,7 +427,7 @@ struct AutomationsFixture {
             isFromApp: ownsJob,
             usesStandardFolder: ownsJob,
             agentChanges: AgentChangeLog(folder: support),
-            toldChanges: AutomationChangeLog(folder: support),
+            toldChanges: support.automationToldLog,
             sessionFolder: AutomationSessionFolder(folder: support),
             home: base
         )
