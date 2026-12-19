@@ -199,11 +199,10 @@ extension HostEngine {
         await edits.removeLeftValues()
         let names = additions.map(\.connection.name)
         // Values are written before the settings: those of a connection that has the name would be overwritten.
-        let current = try await connections?.snapshot() ?? ConnectionsSnapshot()
-        if let taken = names.first(where: { current.entry(named: $0) != nil }) {
-            throw ConnectionsBookError.nameTaken(taken)
-        }
+        try await checkFree(names)
         try await freeingDeletedNames(names)
+        // A save meanwhile may have given one of them.
+        try await checkFree(names)
         do throws(ConnectionsBookError) {
             for addition in additions where !addition.values.isEmpty {
                 try await edits.setValues(addition.values, in: addition.connection.name)
@@ -213,6 +212,14 @@ extension HostEngine {
             throw error
         }
         return keepStaged(.additions(additions.map(\.connection)))
+    }
+
+    /// Refuses names a connection has.
+    private func checkFree(_ names: [String]) async throws(ConnectionsBookError) {
+        let current = try await connections?.snapshot() ?? ConnectionsSnapshot()
+        if let taken = names.first(where: { current.entry(named: $0) != nil }) {
+            throw ConnectionsBookError.nameTaken(taken)
+        }
     }
 
     private func commit(_ staged: EngineConnectionStagings.Staged, edits: any ConnectionsBookEdits, origin: String)
