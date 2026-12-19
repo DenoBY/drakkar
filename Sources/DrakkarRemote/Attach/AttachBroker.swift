@@ -24,6 +24,14 @@ package actor AttachBroker {
         }
     }
 
+    /// A pane's client connected to a host the pane may attach to.
+    private struct ReachedClient {
+        var client: HostClient
+        var host: InitializeResult
+        /// How the client may use the host.
+        var compatibility: Compatibility
+    }
+
     private struct Registered {
         var pane: Pane
         var token: String
@@ -255,18 +263,11 @@ package actor AttachBroker {
         var run: UUID?
         // The state an attach was refused in for a reason that passes with it: the next attach waits for a change.
         var passing: HostClient.State?
-        while !Task.isCancelled, let waiting = panes[pane] {
-            let wait = Task { [passing] in await self.attachable(waiting.pane.client, other: passing) }
-            clientWaits[pane] = wait
-            let reached = await withTaskCancellationHandler { await wait.value } onCancel: { wait.cancel() }
-            if clientWaits[pane] == wait { clientWaits[pane] = nil }
-            guard let (host, compatibility) = reached else {
-                // A move to another client ended the wait: the pane waits for that one.
-                if Task.isCancelled || panes[pane]?.pane.client === waiting.pane.client { return }
-                continue
-            }
+        while !Task.isCancelled, panes[pane] != nil {
+            guard let reached = await attachableClient(of: pane, other: passing) else { return }
+            let (host, compatibility) = (reached.host, reached.compatibility)
             // Re-check after await: the pane may have gone, or been given another machine, meanwhile.
-            guard let registered = panes[pane], registered.pane.client === waiting.pane.client else { continue }
+            guard let registered = panes[pane], registered.pane.client === reached.client else { continue }
             let client = registered.pane.client
             let seen = HostClient.State.connected(host, compatibility)
             passing = nil
@@ -328,6 +329,32 @@ package actor AttachBroker {
         case .versionMismatch: compatibility.hostUpdatedByDrakkar
         default: false
         }
+    }
+
+    /// Waits until the client of `pane` is connected to a host the pane may attach to (``attachable(_:other:)``): a move
+    /// of the pane to another client ends the wait on the one it had, and the wait goes on for the new one.
+    ///
+    /// - Returns: The client and what its host answered; `nil` when the relay was cancelled meanwhile or the pane is
+    ///   gone.
+    private func attachableClient(of pane: String, other passing: HostClient.State?) async -> ReachedClient? {
+        var passing = passing
+        while let client = panes[pane]?.pane.client {
+            let wait = Task { [passing] in await self.attachable(client, other: passing) }
+            clientWaits[pane] = wait
+            let reached = await withTaskCancellationHandler {
+                await wait.value
+            } onCancel: {
+                wait.cancel()
+            }
+            if clientWaits[pane] == wait { clientWaits[pane] = nil }
+            if let (host, compatibility) = reached {
+                return ReachedClient(client: client, host: host, compatibility: compatibility)
+            }
+            guard !Task.isCancelled, panes[pane]?.pane.client !== client else { return nil }
+            // A state of the old client says nothing of the new one.
+            passing = nil
+        }
+        return nil
     }
 
     /// Waits until `client` is connected to a host a pane may attach to: not one Drakkar is about to update, whose
