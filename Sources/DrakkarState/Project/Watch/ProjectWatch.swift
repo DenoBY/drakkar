@@ -206,6 +206,8 @@ final class ProjectWatch {
             let scope = self.pendingRefresh ?? .full
             self.pendingRefresh = nil
             await self.delegate?.refreshGit(scope)
+            // Re-check after await: a stop let this refresh go, and the one scheduled since is not its to clear.
+            guard !Task.isCancelled else { return }
             self.refreshTask = nil
             if let next = self.pendingRefresh {
                 self.pendingRefresh = nil
