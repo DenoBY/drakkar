@@ -297,7 +297,7 @@ struct AutomationsTaskTests {
         #expect(item.taskRequest?.setupNotAllowedIn == project.project.root.path(percentEncoded: false))
         #expect(project.workspaces.isEmpty)
         #expect(fixture.harness.worktrees.createdOptions.withLock { $0.isEmpty })
-        #expect(project.setupApprovals.isEmpty)
+        #expect(project.setups.approvals.isEmpty)
         #expect(fixture.inbox.railDot?.status == .error)
 
         // Still not allowed: it fails the same way.
@@ -438,14 +438,14 @@ struct AutomationsTaskTests {
         let path = try #require(fixture.task("One")?.path)
         let workspace = try #require(project.workspace(at: URL(filePath: path, directoryHint: .isDirectory)))
         #expect(project.agentStage(of: workspace) == .waitingForSetupApproval)
-        let hash = try #require(project.setupApproval).hash
+        let hash = try #require(project.setups.approval).hash
         fixture.harness.worktrees.createSetup.withLock { $0 = nil }
 
         #expect(fixture.inbox.delete(card.id) == .asksFirst)
         #expect(fixture.inbox.delete(card.id, confirmed: true) == .deleted)
         #expect(await eventually { fixture.task("Two")?.path != nil })
         #expect(fixture.inbox.endingTasks.isEmpty)
-        #expect(project.setupApprovals.isEmpty)
+        #expect(project.setups.approvals.isEmpty)
 
         // An answer sent from the question as it was shown.
         await project.approveSetup(hash: hash)

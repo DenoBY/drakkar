@@ -24,6 +24,7 @@ enum FullSetupScenario {
         block: .workspaces,
         covers: ScenarioPaths(
             "Sources/DrakkarState/Project/Setup/ProjectStore+FullSetup.swift",
+            "Sources/DrakkarState/Project/Setup/WorkspaceSetups.swift",
             "Sources/DrakkarUI/WorkspaceSettings/SetupStrip.swift",
             "Sources/DrakkarUI/WorkspaceSettings/RunSetupDialog.swift",
             "Sources/DrakkarState/Agents/WorkspaceSettingsToolBroker+Run.swift",
@@ -168,11 +169,11 @@ enum FullSetupScenario {
 
         try await s.step("Wait for the full setup to fail without .dump", within: .seconds(30)) {
         } expect: {
-            guard case .fullSetupFailed(let failure) = project.setupStatus(at: workspace.path), !failure.isRunning
+            guard case .fullSetupFailed(let failure) = project.setups.status(at: workspace.path), !failure.isRunning
             else {
                 throw ScenarioCheckFailure(
                     expected: "Full setup failed",
-                    actual: String(describing: project.setupStatus(at: workspace.path))
+                    actual: String(describing: project.setups.status(at: workspace.path))
                 )
             }
             try ScenarioCheckFailure.requireEqual(failure.code, 1, "its exit code")
@@ -242,8 +243,8 @@ enum FullSetupScenario {
         }
         try await s.step("Wait for the full setup to pass", within: .seconds(30)) {
         } expect: {
-            try s.check(project.setupStatus(at: workspace.path) == nil, "no strip", got: "still shown")
-            try s.check(!project.runsFullSetup(at: workspace.path), "the full setup ended", got: "still running")
+            try s.check(project.setups.status(at: workspace.path) == nil, "no strip", got: "still shown")
+            try s.check(!project.setups.runsFullSetup(at: workspace.path), "the full setup ended", got: "still running")
             try s.check(!s.ui.showsText("Full setup failed", in: window), "the strip gone", got: "still there")
         }
     }

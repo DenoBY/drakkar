@@ -54,7 +54,7 @@ extension NoticePresenter {
     /// The output of the setup `failed` tells, as Show output of its strip shows it, over this window.
     private func showSetupOutput(of failed: SetupFailedNotice) {
         guard let window, let project = store.store(failedSetupOf: failed),
-            case .failed(let failure) = project.setupStatus(at: failed.path)
+            case .failed(let failure) = project.setups.status(at: failed.path)
         else { return }
         RunSetupDialog.output(failure, of: .setup, workspace: failed.workspace).show(in: window)
     }

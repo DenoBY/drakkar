@@ -639,7 +639,7 @@ struct WorkspaceSettingsToolTests {
             agentID: fixture.agent
         )
         #expect(refused.isError && refused.text.contains("waiting for the user's Allow"), "\(refused.text)")
-        #expect(project.setupApprovals.isEmpty)
+        #expect(project.setups.approvals.isEmpty)
 
         let shown = try #require(project.workspaceSettings().pending)
         #expect(await project.allowWorkspaceCommands(shown: shown.commands))
@@ -952,7 +952,7 @@ struct WorkspaceSettingsToolTests {
             $0 = .needsApproval(command: "make new", commands: running, origin: .agent(.claude))
         }
         await fixture.project.newWorkspace(agent: .claude)
-        let question = try #require(fixture.project.setupApproval)
+        let question = try #require(fixture.project.setups.approval)
         #expect(question.commands == running)
 
         await fixture.project.approveSetup(hash: question.hash)
@@ -980,11 +980,11 @@ struct WorkspaceSettingsToolTests {
             $0 = .needsApproval(command: "sh .drakkar/workspace/s.sh", commands: running, origin: .repository)
         }
         await fixture.project.newWorkspace(agent: .claude)
-        #expect(fixture.project.setupApproval != nil)
+        #expect(fixture.project.setups.approval != nil)
 
         fixture.harness.worktrees.checksApproval.withLock { $0 = true }
         #expect(await fixture.project.allowWorkspaceCommands(shown: try #require(settings.pending).commands))
-        let question = try #require(fixture.project.setupApproval)
+        let question = try #require(fixture.project.setups.approval)
         #expect(question.commands != running && question.commands.teardown == nil)
         #expect(fixture.harness.worktrees.setupRuns.withLock { $0 }.isEmpty)
         let after = fixture.project.workspaceSettings()

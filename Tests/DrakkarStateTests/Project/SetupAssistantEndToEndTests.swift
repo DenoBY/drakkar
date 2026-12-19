@@ -207,7 +207,7 @@ struct SetupAssistantEndToEndTests {
         #expect(backend.tabs.isEmpty)
         // The workspace's own pane stays its agent's, behind the strip.
         #expect(workspaceTab.orderedPanes.map(\.kind) == [.shell])
-        guard case .failed = folder.setupStatus(at: model.path) else {
+        guard case .failed = folder.setups.status(at: model.path) else {
             Issue.record("expected the Setup failed strip to stay")
             return
         }

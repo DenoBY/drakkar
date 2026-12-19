@@ -301,7 +301,7 @@ struct WorkspaceWaitTests {
         #expect(!result.isError, "\(result.text)")
         #expect(await eventually { creator.project.creatingWorkspaces.isEmpty })
         let workspace = try #require(creator.project.workspaces.first { !earlier.contains($0.path) })
-        guard case .failed = creator.project.setupStatus(at: workspace.path) else {
+        guard case .failed = creator.project.setups.status(at: workspace.path) else {
             Issue.record("expected a failed setup")
             return
         }

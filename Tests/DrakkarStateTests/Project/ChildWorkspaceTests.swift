@@ -290,11 +290,11 @@ struct ChildWorkspaceTests {
         )
         let children = try created(results)
         #expect(children.allSatisfy { $0.stage == .waitingForSetupApproval })
-        #expect(project.setupApprovals.count == 1)
+        #expect(project.setups.approvals.count == 1)
         #expect(project.workspaces.allSatisfy { project.tab(for: $0) == nil })
         #expect(project.topLevelWorkspaces.count == 2)
 
-        await project.approveSetup(hash: try #require(project.setupApproval).hash)
+        await project.approveSetup(hash: try #require(project.setups.approval).hash)
         #expect(project.activeTabID == shell.id)
         for (child, task) in zip(children, ["One", "Two"]) {
             let tab = try #require(project.tab(for: child.workspace))

@@ -499,7 +499,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             content.status = .waiting
             content.noteColor = Theme.Color.statusWaiting
         }
-        switch project.setupStatus(at: workspace.path) {
+        switch project.setups.status(at: workspace.path) {
         // Running again it reads "setting up · …".
         case .failed(let failure) where !failure.isRunning:
             let projects = failure.projects.joined(separator: ", ")
@@ -905,7 +905,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
     /// Run full setup, disabled with the reason on the right while it cannot run; none without a full
     /// setup or while it runs.
     private func fullSetupItems(for path: URL, in project: ProjectStore) -> [MenuEntry] {
-        guard project.workspaceSettings().fullSetup != nil, !project.runsFullSetup(at: path) else { return [] }
+        guard project.workspaceSettings().fullSetup != nil, !project.setups.runsFullSetup(at: path) else { return [] }
         var item = MenuItem(
             "Run full setup",
             icon: .update,
@@ -914,7 +914,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
                 Task { await project.runFullSetup(in: path) }
             }
         )
-        if let block = project.fullSetupBlock(at: path) {
+        if let block = project.setups.fullSetupBlock(at: path) {
             item.isEnabled = false
             item.note = block.reason
         }
@@ -931,7 +931,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         let path = workspace.path
         let stopTitle =
             project.runningSetup(at: path) != nil
-            ? "Stop setup" : project.runsFullSetup(at: path) ? "Stop full setup" : nil
+            ? "Stop setup" : project.setups.runsFullSetup(at: path) ? "Stop full setup" : nil
         let stopSetup: [MenuEntry] =
             stopTitle.map { title in
                 [
@@ -1029,7 +1029,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
                 ),
             ]
         // Room for a reason on the right of "Push branch" or "Run full setup".
-        let fullSetupBlocked = !fullSetup.isEmpty && project.fullSetupBlock(at: path) != nil
+        let fullSetupBlocked = !fullSetup.isEmpty && project.setups.fullSetupBlock(at: path) != nil
         let blocked = workspace.mergeBlock != nil || workspace.pushBlock != nil || fullSetupBlocked
         let menu = PopupMenu(
             offlineEntries(entries, for: .workspace(workspace.path.path)),

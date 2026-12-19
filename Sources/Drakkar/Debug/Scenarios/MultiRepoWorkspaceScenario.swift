@@ -50,6 +50,7 @@ enum MultiRepoWorkspaceScenario {
             "Sources/DrakkarUI/WorkspaceSettings/RunGroupSetupDialog.swift",
             "Sources/DrakkarUI/WorkspaceSettings/SetupStrip.swift",
             "Sources/DrakkarState/Project/Setup/ProjectStore+GroupSetup.swift",
+            "Sources/DrakkarState/Project/Setup/WorkspaceSetups.swift",
             "Sources/DrakkarState/Project/Setup/ProjectStore+GroupSetupApproval.swift",
             "Sources/DrakkarState/Project/Setup/ProjectStore+Setup.swift",
             "Sources/DrakkarServices/Worktree/GroupWorktrees.swift",

@@ -361,16 +361,16 @@ extension WorkspaceSettingsTests {
             $0 = .needsApproval(command: "make up", commands: commands, origin: .agent(.claude))
         }
         await project.newWorkspace(agent: .claude)
-        #expect(try #require(project.setupApproval).origin == .agent(.claude))
-        project.skipSetup(hash: try #require(project.setupApproval).hash)
+        #expect(try #require(project.setups.approval).origin == .agent(.claude))
+        project.skipSetup(hash: try #require(project.setups.approval).hash)
         let workspace = project.workspaces[0]
 
         await project.runSkippedSetup(in: workspace.path)
-        let again = try #require(project.setupApproval)
+        let again = try #require(project.setups.approval)
         #expect(again.origin == .agent(.claude))
         #expect(!again.startsAgent)
         #expect(await project.allowWorkspaceCommands(shown: commands))
-        #expect(project.setupApproval == nil)
+        #expect(project.setups.approval == nil)
         #expect(harness.worktrees.setupRuns.withLock { $0 } == [workspace.path])
         #expect(project.tabs(for: workspace).count == 1)
     }
@@ -752,7 +752,7 @@ extension WorkspaceSettingsTests {
         }
         harness.worktrees.checksApproval.withLock { $0 = true }
         await project.newWorkspace(agent: .claude)
-        #expect(project.setupApproval?.commands == asked)
+        #expect(project.setups.approval?.commands == asked)
         return (project.workspaces[0].path, asked)
     }
 
@@ -774,7 +774,7 @@ extension WorkspaceSettingsTests {
         let shown = try #require(project.workspaceSettings().pending).commands
         #expect(await project.allowWorkspaceCommands(shown: shown, edited: [.teardown: "make mine"]))
 
-        let question = try #require(project.setupApproval)
+        let question = try #require(project.setups.approval)
         #expect(question.commands != asked && question.commands.teardown == "make mine")
         #expect(question.waiting.map(\.workspace) == [workspace])
         #expect(harness.worktrees.setupRuns.withLock { $0 }.isEmpty)
@@ -783,7 +783,7 @@ extension WorkspaceSettingsTests {
         #expect(project.tabs(for: project.workspaces[0]).isEmpty)
 
         await project.approveSetup(hash: question.hash)
-        #expect(project.setupApproval == nil)
+        #expect(project.setups.approval == nil)
         #expect(harness.worktrees.setupRuns.withLock { $0 } == [workspace])
         #expect(project.tabs(for: project.workspaces[0]).count == 1)
     }
@@ -808,7 +808,7 @@ extension WorkspaceSettingsTests {
                 edited: [.setup: "make mine", .teardown: "make mine-down"]
             )
         )
-        #expect(project.setupApproval == nil)
+        #expect(project.setups.approval == nil)
         #expect(harness.worktrees.setupRuns.withLock { $0 } == [workspace])
         #expect(harness.store.preferences(for: project.project.root).approvedCommands.isEmpty)
     }
@@ -828,7 +828,7 @@ extension WorkspaceSettingsTests {
 
         let shown = try #require(project.workspaceSettings().pending).commands
         #expect(await project.allowWorkspaceCommands(shown: shown, edited: [.teardown: "make mine-down"]))
-        #expect(project.setupApproval == nil)
+        #expect(project.setups.approval == nil)
         #expect(harness.worktrees.setupRuns.withLock { $0 } == [workspace])
         let approved = harness.store.preferences(for: project.project.root).approvedCommands
         #expect(approved == [try #require(project.workspaceSettings().approvable)])
@@ -846,7 +846,7 @@ extension WorkspaceSettingsTests {
 
         let shown = try #require(project.workspaceSettings().pending).commands
         #expect(await project.allowWorkspaceCommands(shown: shown, edited: [.teardown: "make my down"]))
-        let question = try #require(project.setupApproval)
+        let question = try #require(project.setups.approval)
         #expect(question.commands != asked && question.commands.teardown == "make my down")
         #expect(harness.worktrees.setupRuns.withLock { $0 }.isEmpty)
         #expect(!project.workspaceSettings().isApproved)
@@ -863,7 +863,7 @@ extension WorkspaceSettingsTests {
 
         let shown = try #require(project.workspaceSettings().pending).commands
         #expect(await project.allowWorkspaceCommands(shown: shown))
-        let question = try #require(project.setupApproval)
+        let question = try #require(project.setups.approval)
         #expect(question.commands != asked && question.commands.teardown == nil)
         #expect(question.waiting.map(\.workspace) == [workspace])
         #expect(harness.worktrees.setupRuns.withLock { $0 }.isEmpty)
@@ -888,9 +888,9 @@ extension WorkspaceSettingsTests {
 
         let shown = try #require(project.workspaceSettings().pending).commands
         #expect(await project.allowWorkspaceCommands(shown: shown, edited: [.teardown: "make mine"]))
-        #expect(project.setupApproval == nil)
+        #expect(project.setups.approval == nil)
         #expect(harness.worktrees.setupRuns.withLock { $0 }.isEmpty)
-        guard case .skipped = project.setupStatus(at: workspace) else {
+        guard case .skipped = project.setups.status(at: workspace) else {
             Issue.record("expected Setup skipped")
             return
         }
@@ -908,7 +908,7 @@ extension WorkspaceSettingsTests {
 
         let shown = try #require(project.workspaceSettings().pending).commands
         #expect(await project.allowWorkspaceCommands(shown: shown, edited: [.setup: "  "]))
-        #expect(project.setupApproval == nil)
+        #expect(project.setups.approval == nil)
         #expect(harness.worktrees.setupRuns.withLock { $0 }.isEmpty)
         #expect(project.tabs(for: project.workspaces[0]).count == 1)
     }
@@ -931,11 +931,11 @@ extension WorkspaceSettingsTests {
         let workspace = project.workspaces[0].path
         harness.worktrees.checksApproval.withLock { $0 = true }
         await project.runFullSetup(in: workspace)
-        #expect(project.setupApproval?.runs == .fullSetup)
+        #expect(project.setups.approval?.runs == .fullSetup)
 
         let shown = try #require(project.workspaceSettings().pending).commands
         #expect(await project.allowWorkspaceCommands(shown: shown, edited: [.teardown: "make mine"]))
-        let question = try #require(project.setupApproval)
+        let question = try #require(project.setups.approval)
         #expect(question.runs == .fullSetup && question.commands.teardown == "make mine")
         #expect(harness.worktrees.fullSetupRuns.withLock { $0 }.isEmpty)
     }
@@ -1013,7 +1013,7 @@ extension WorkspaceSettingsTests {
 
         let shown = project.workspaceSettings()
         #expect(project.saveWorkspaceSettings(setup: "make mine", teardown: nil, copy: [".env"], shown: shown))
-        #expect(project.setupApproval == nil)
+        #expect(project.setups.approval == nil)
         #expect(await eventually { harness.worktrees.setupRuns.withLock { $0 } == [workspace] })
         #expect(!harness.store.preferences(for: root).approvedCommands.contains(asked))
     }
@@ -1032,7 +1032,7 @@ extension WorkspaceSettingsTests {
             entry.setupCommand = "make mine"
         }
 
-        let question = try #require(project.setupApproval)
+        let question = try #require(project.setups.approval)
         await project.approveSetup(hash: question.hash)
         #expect(harness.worktrees.setupRuns.withLock { $0 } == [workspace])
         #expect(!harness.store.preferences(for: root).approvedCommands.contains(asked))
@@ -1050,9 +1050,9 @@ extension WorkspaceSettingsTests {
         let (_, asked) = try await askQuestion(in: project, harness)
         try write(".drakkar/workspace/setup.sh", "echo two\n", in: root)
 
-        await project.approveSetup(hash: try #require(project.setupApproval).hash)
+        await project.approveSetup(hash: try #require(project.setups.approval).hash)
         #expect(harness.store.preferences(for: root).approvedCommands == [asked])
-        #expect(project.setupApproval?.changedFiles == [".drakkar/workspace/setup.sh"])
+        #expect(project.setups.approval?.changedFiles == [".drakkar/workspace/setup.sh"])
         #expect(harness.worktrees.setupRuns.withLock { $0 }.isEmpty)
     }
 }

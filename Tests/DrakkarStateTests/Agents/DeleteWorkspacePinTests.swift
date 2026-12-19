@@ -204,22 +204,22 @@ struct DeleteWorkspacePinTests {
         let fixture = try await fixture()
         let project = fixture.project
         let key = PathKey.normalized(fixture.workspace.path)
-        project.runningFullSetups[key] = "make full"
+        project.setups.runningFull[key] = "make full"
         refused(
             await fixture.deleteByName(),
             "\(fixture.workspace.name)'s setup or teardown is running. Try again once it ends.",
             fixture,
             notice: "Its setup or teardown is running. Try again once it ends."
         )
-        project.runningFullSetups[key] = nil
-        #expect(project.markSetupRunning(at: fixture.workspace.path))
+        project.setups.runningFull[key] = nil
+        #expect(project.setups.markRunning(at: fixture.workspace.path))
         refused(
             await fixture.deleteByName(),
             "\(fixture.workspace.name)'s setup or teardown is running. Try again once it ends.",
             fixture,
             notice: "Its setup or teardown is running. Try again once it ends."
         )
-        project.runningSetups[key] = nil
+        project.setups.running[key] = nil
         project.creatingWorkspaces.append(PendingWorkspace(name: fixture.workspace.folderName, agent: .claude))
         refused(
             await fixture.deleteByName(),

@@ -374,12 +374,12 @@ extension ProjectStore {
 
     /// Where the agent of a workspace made with a task is: waiting for the setup, stopped by it, or running.
     package func agentStage(of workspace: WorkspaceModel) -> ChildWorkspaceStage {
-        if waitsForApproval(workspace.path) { return .waitingForSetupApproval }
-        switch setupStatus(at: workspace.path) {
+        if setups.waitsForApproval(workspace.path) { return .waitingForSetupApproval }
+        switch setups.status(at: workspace.path) {
         case .failed: return .setupFailed
         case .stopped: return .setupStopped
         // In a workspace of several repositories the setups' coordinator knows of a failed project.
-        default: return groupSetup(at: workspace.path)?.phase == .failed ? .setupFailed : .agentStarted
+        default: return setups.group(at: workspace.path)?.phase == .failed ? .setupFailed : .agentStarted
         }
     }
 

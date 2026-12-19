@@ -75,7 +75,7 @@ struct ServerAndSetupNoticeTests {
         // Retry is over once the setup passes: the strip it acts on went.
         harness.worktrees.setupResult.withLock { $0 = .finished(ProcessResult(status: 0)) }
         await project.runFailedSetupAgain(in: workspace.path)
-        #expect(project.setupStatus(at: workspace.path) == nil)
+        #expect(project.setups.status(at: workspace.path) == nil)
         #expect(!harness.store.canAct(on: notice.content))
     }
 

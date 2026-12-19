@@ -20,22 +20,23 @@ extension ProjectStore {
     /// Don't show again: hides the warning for the project, in the form and under its workspaces.
     package func dismissSharedDatabaseWarning() {
         updatePreferences { $0.hideSharedDatabaseWarning = true }
-        for (key, status) in setupStatuses where status == .sharedDatabase { setupStatuses[key] = nil }
+        for (key, status) in setups.statuses where status == .sharedDatabase { setups.statuses[key] = nil }
     }
 
     /// Puts the warning strip under a workspace just made without a setup.
     func noteSharedDatabase(in path: URL, agent: AgentKind) {
-        guard agent.isAgent, !waitsForApproval(path), setupStatus(at: path) == nil, sharedDatabaseWarning else {
+        guard agent.isAgent, !setups.waitsForApproval(path), setups.status(at: path) == nil, sharedDatabaseWarning
+        else {
             return
         }
-        setSetupStatus(.sharedDatabase, at: path)
+        setups.setStatus(.sharedDatabase, at: path)
     }
 
     /// Once `.drakkar/workspace/workspace.json` (or Drakkar) has a setup, the warning strips offer to run it.
     func promoteSharedDatabaseStrips() {
-        guard setupStatuses.values.contains(.sharedDatabase), let setup = workspaceSettings().setup else { return }
-        for (key, status) in setupStatuses where status == .sharedDatabase {
-            setupStatuses[key] = .setupReady(SkippedSetup(command: setup))
+        guard setups.statuses.values.contains(.sharedDatabase), let setup = workspaceSettings().setup else { return }
+        for (key, status) in setups.statuses where status == .sharedDatabase {
+            setups.statuses[key] = .setupReady(SkippedSetup(command: setup))
         }
     }
 }

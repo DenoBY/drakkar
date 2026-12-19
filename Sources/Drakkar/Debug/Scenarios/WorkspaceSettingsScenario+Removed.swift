@@ -256,7 +256,7 @@ extension WorkspaceSettingsScenario {
             try s.user.press(try s.ui.accessibleButton("Allow", in: window))
         } expect: {
             try s.check(s.ui.dialog(question, in: window) == nil, "the question closed", got: "still open")
-            try s.check(project.setupApproval == nil, "no question left", got: "one")
+            try s.check(project.setups.approval == nil, "no question left", got: "one")
             let ran = workspace.path.appending(path: "mine-ran")
             try s.check(s.disk.exists(ran), "the user's edit ran", got: "not yet")
             let stored = try await storedPreferences(s)

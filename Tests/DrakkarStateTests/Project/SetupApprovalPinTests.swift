@@ -70,8 +70,8 @@ struct SetupApprovalPinTests {
         let fixture = try await fixture()
         let form = try await fixture.create("form")
         #expect(form.status == "waiting_for_setup_approval")
-        #expect(fixture.project.setupApprovals.count == 1)
-        #expect(fixture.project.waitsForApproval(form.workspace.path))
+        #expect(fixture.project.setups.approvals.count == 1)
+        #expect(fixture.project.setups.waitsForApproval(form.workspace.path))
     }
 
     @Test("Approved as it is now: the new workspace does not wait")
@@ -86,13 +86,13 @@ struct SetupApprovalPinTests {
         let fixture = try await fixture()
         let first = try await fixture.create("first")
         #expect(first.status == "waiting_for_setup_approval")
-        let hash = try #require(fixture.project.setupApproval).hash
+        let hash = try #require(fixture.project.setups.approval).hash
         let second = try await fixture.create("second") {
             await fixture.project.approveSetup(hash: hash)
         }
         #expect(await eventually { fixture.harness.worktrees.setupRuns.withLock { $0.count } == 2 })
-        #expect(fixture.project.setupApprovals.isEmpty)
-        #expect(!fixture.project.waitsForApproval(second.workspace.path))
+        #expect(fixture.project.setups.approvals.isEmpty)
+        #expect(!fixture.project.setups.waitsForApproval(second.workspace.path))
     }
 
     @Test("Skipped, with no question open: the new workspace neither waits nor asks")
@@ -101,8 +101,8 @@ struct SetupApprovalPinTests {
         fixture.project.updatePreferences { $0.skippedCommands = [fixture.commands] }
         let form = try await fixture.create("form")
         #expect(form.status == "setting_up")
-        #expect(fixture.project.setupApprovals.isEmpty)
-        #expect(!fixture.project.waitsForApproval(form.workspace.path))
+        #expect(fixture.project.setups.approvals.isEmpty)
+        #expect(!fixture.project.setups.waitsForApproval(form.workspace.path))
     }
 
     @Test("Skipped while Run setup now asks again about the same commands: the new workspace joins that question")
@@ -110,14 +110,14 @@ struct SetupApprovalPinTests {
         let fixture = try await fixture()
         let (status, first) = try await fixture.create("first")
         #expect(status == "waiting_for_setup_approval")
-        fixture.project.skipSetup(hash: try #require(fixture.project.setupApproval).hash)
-        #expect(fixture.project.setupApprovals.isEmpty)
+        fixture.project.skipSetup(hash: try #require(fixture.project.setups.approval).hash)
+        #expect(fixture.project.setups.approvals.isEmpty)
         await fixture.project.runSkippedSetup(in: first.path)
-        #expect(fixture.project.setupApprovals.count == 1)
+        #expect(fixture.project.setups.approvals.count == 1)
 
         let second = try await fixture.create("second")
         #expect(second.status == "waiting_for_setup_approval")
-        #expect(fixture.project.setupApprovals.count == 1)
-        #expect(fixture.project.waitsForApproval(second.workspace.path))
+        #expect(fixture.project.setups.approvals.count == 1)
+        #expect(fixture.project.setups.waitsForApproval(second.workspace.path))
     }
 }

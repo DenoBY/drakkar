@@ -107,14 +107,15 @@ extension AppStore {
         for store in allStores where store.services.server == nil {
             for workspace in store.workspaces {
                 let key = PathKey.normalized(workspace.path)
-                if store.runsFullSetup(at: workspace.path) {
+                if store.setups.runsFullSetup(at: workspace.path) {
                     running[key] = .fullSetup
-                } else if store.runsCommand(at: workspace.path), running[key] == nil {
+                } else if store.setups.runsCommand(at: workspace.path), running[key] == nil {
                     running[key] = .command
                 }
             }
             for member in store.workspaceGroups.flatMap(\.members) {
-                guard let owner = store.projectStore(at: member.project), owner.runsCommand(at: member.worktree) else {
+                guard let owner = store.projectStore(at: member.project), owner.setups.runsCommand(at: member.worktree)
+                else {
                     continue
                 }
                 let key = PathKey.normalized(member.worktree)
@@ -135,7 +136,7 @@ extension AppStore {
             let tabs = project.tabs(for: workspace)
             let panes = tabs.flatMap(\.orderedPanes).filter { $0.kind.isAgent }
             var setupError: String?
-            if case .failed(let failure) = project.setupStatus(at: workspace.path) {
+            if case .failed(let failure) = project.setups.status(at: workspace.path) {
                 setupError = WorkspaceToolFacts.lastLines(of: failure.output)
             }
             return WorkspaceRowsFacts.Row(
@@ -175,10 +176,10 @@ extension AppStore {
 
     /// Where the setup of `workspace` stands as the window shows it: "Run this setup?", a running setup, its strip.
     private static func shownSetup(of workspace: WorkspaceModel, in project: ProjectStore) -> WorkspaceToolFacts.Setup {
-        if project.waitsForApproval(workspace.path) { return .waitingForApproval }
+        if project.setups.waitsForApproval(workspace.path) { return .waitingForApproval }
         let key = PathKey.normalized(workspace.path)
-        if project.runningSetups[key] != nil || project.groupSetups[key]?.phase == .running { return .running }
-        switch project.setupStatus(at: workspace.path) {
+        if project.setups.running[key] != nil || project.setups.groups[key]?.phase == .running { return .running }
+        switch project.setups.status(at: workspace.path) {
         case .failed(let failure): return failure.isRunning ? .running : .failed
         case .stopped(let failure): return failure.isRunning ? .running : .stopped
         case .skipped(let setup): return setup.isRunning ? .running : .skipped
@@ -192,8 +193,8 @@ extension AppStore {
     private static func shownFullSetup(of workspace: WorkspaceModel, in project: ProjectStore)
         -> WorkspaceToolFacts.FullSetup?
     {
-        if project.runsFullSetup(at: workspace.path) { return .running }
-        switch project.setupStatus(at: workspace.path) {
+        if project.setups.runsFullSetup(at: workspace.path) { return .running }
+        switch project.setups.status(at: workspace.path) {
         case .fullSetupFailed(let failure): return failure.isRunning ? .running : .failed
         case .fullSetupStopped(let failure): return failure.isRunning ? .running : .stopped
         default: return nil

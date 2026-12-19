@@ -34,8 +34,8 @@ struct RemovalContext {
         preferences = project.app?.preferences(for: root) ?? ProjectPreferences(root: root)
         tabPaths = Set(project.tabs.map { PathKey.normalized($0.workspacePath) })
         // A full setup never runs beside the setup: Delete stops it the same way.
-        runningSetups = project.runningSetups.merging(project.runningFullSetups) { setup, _ in setup }
-        runningFullSetups = Set(project.runningFullSetups.keys).subtracting(project.runningSetups.keys)
+        runningSetups = project.setups.running.merging(project.setups.runningFull) { setup, _ in setup }
+        runningFullSetups = Set(project.setups.runningFull.keys).subtracting(project.setups.running.keys)
         self.base = base
         agentTokens = project.app?.agentTokens ?? []
     }
@@ -300,7 +300,7 @@ extension ReviewStore {
     /// What a teardown that ran printed, for Show full output; `nil` when it did not run or printed nothing.
     private static func teardownOutput(_ outcome: SetupOutcome, workspace: String) -> TeardownOutput? {
         guard case .finished(let result) = outcome else { return nil }
-        let printed = ProjectStore.tail(result.stdoutText + result.stderrText)
+        let printed = WorkspaceSetups.tail(result.stdoutText + result.stderrText)
         return printed.isEmpty ? nil : TeardownOutput(workspace: workspace, text: printed)
     }
 

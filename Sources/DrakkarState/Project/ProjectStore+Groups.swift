@@ -286,7 +286,7 @@ extension ProjectStore {
     ///
     /// Once the worktrees are there, the projects' setups run one after another, then the agent starts; when
     /// a project's commands need the user's answer first, one "Run this setup?" for all of them waits in
-    /// ``groupSetupApprovals`` and this returns (``setUpNewGroup(_:request:)``).
+    /// ``WorkspaceSetups/groupApprovals`` and this returns (``setUpNewGroup(_:request:)``).
     ///
     /// A root that is a repository is always in it: its worktree is the folder. The name is the next `ws-N`
     /// free in every project; the branch must be free in every chosen one. The projects left out are read

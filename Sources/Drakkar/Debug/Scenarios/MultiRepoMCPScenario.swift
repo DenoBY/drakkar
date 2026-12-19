@@ -68,6 +68,7 @@ enum MultiRepoMCPScenario {
             "Sources/DrakkarState/Agents/WorkspaceSettingsToolBroker+Run.swift",
             "Sources/DrakkarState/Agents/WorkspaceSettingsToolBroker+Try.swift",
             "Sources/DrakkarState/Project/Setup/ProjectStore+GroupSetup.swift",
+            "Sources/DrakkarState/Project/Setup/WorkspaceSetups.swift",
             "Scripts/fake-claude.sh",
             "Sources/Drakkar/Debug/Scenarios/WorkspaceSettingsScenario.swift",
         ).adding(Scenarios.notices, Scenarios.tabs),

@@ -152,8 +152,8 @@ struct WorkspaceInfoPinTests {
             as: .fullSetup,
             in: PathKey.normalized(workspace.path)
         )
-        project.runningFullSetups[PathKey.normalized(workspace.path)] = "make db"
-        defer { project.runningFullSetups = [:] }
+        project.setups.runningFull[PathKey.normalized(workspace.path)] = "make db"
+        defer { project.setups.runningFull = [:] }
         let when = started.formatted(Date.ISO8601FormatStyle(timeZone: .current))
 
         pin(

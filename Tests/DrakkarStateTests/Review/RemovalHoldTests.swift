@@ -54,7 +54,7 @@ struct RemovalHoldTests {
         let (project, workspace) = (fixture.project, fixture.workspace)
         let key = PathKey.normalized(workspace.path)
         let hold = { project.removalHold(of: workspace, folders: [workspace.path], checking: .running) }
-        project.runningFullSetups[key] = "make full"
+        project.setups.runningFull[key] = "make full"
         #expect(hold() == .setupRunning)
         project.creatingWorkspaces.append(PendingWorkspace(name: workspace.folderName, agent: .claude))
         #expect(hold() == .beingCreated)
@@ -63,7 +63,7 @@ struct RemovalHoldTests {
         #expect(project.removalHold(of: workspace, folders: [], checking: .running) == nil)
         project.removingWorktrees.remove(key)
         project.creatingWorkspaces.removeAll()
-        project.runningFullSetups[key] = nil
+        project.setups.runningFull[key] = nil
         #expect(hold() == nil)
     }
 

@@ -27,6 +27,7 @@ enum WorkspaceNumbersScenario {
         "Sources/DrakkarHost/Move/WorkspaceMover+Target.swift",
         "Sources/DrakkarModel/Worktrees/WorkspaceEnvironment.swift",
         "Sources/DrakkarState/Project/Setup/ProjectStore+Setup.swift",
+        "Sources/DrakkarState/Project/Setup/WorkspaceSetups.swift",
         "Sources/DrakkarState/Project/ProjectStore+Workspaces.swift",
         "Sources/DrakkarState/Project/GroupWorkspaceForm.swift",
     )

@@ -210,10 +210,10 @@ enum SetupStopScenario {
             try s.user.press("n", .command, in: window)
         } expect: {
             let workspace = try s.found(project.workspaces.first, "the new workspace")
-            guard case .failed = project.setupStatus(at: workspace.path) else {
+            guard case .failed = project.setups.status(at: workspace.path) else {
                 throw ScenarioCheckFailure(
                     expected: "Setup failed",
-                    actual: String(describing: project.setupStatus(at: workspace.path))
+                    actual: String(describing: project.setups.status(at: workspace.path))
                 )
             }
             _ = try s.ui.label("Setup failed", in: window)
@@ -250,7 +250,7 @@ enum SetupStopScenario {
                 "\(workspace.name)'s own tab still without claude",
                 got: "a claude there"
             )
-            guard case .failed = project.setupStatus(at: workspace.path) else {
+            guard case .failed = project.setups.status(at: workspace.path) else {
                 throw ScenarioCheckFailure(expected: "Setup failed kept", actual: "gone")
             }
         }
@@ -273,10 +273,10 @@ enum SetupStopScenario {
         window: NSWindow,
         s: ScenarioContext
     ) throws {
-        guard case .stopped(let stop) = project.setupStatus(at: workspace.path), !stop.isRunning else {
+        guard case .stopped(let stop) = project.setups.status(at: workspace.path), !stop.isRunning else {
             throw ScenarioCheckFailure(
                 expected: "Setup stopped",
-                actual: String(describing: project.setupStatus(at: workspace.path))
+                actual: String(describing: project.setups.status(at: workspace.path))
             )
         }
         let kinds = project.tabs(for: workspace).flatMap(\.orderedPanes).map(\.kind)

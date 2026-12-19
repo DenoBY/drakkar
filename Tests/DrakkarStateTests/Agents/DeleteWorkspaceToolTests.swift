@@ -316,15 +316,15 @@ struct DeleteWorkspaceToolTests {
     func setupRefused() async throws {
         let fixture = try await fixture()
         let key = PathKey.normalized(fixture.workspace.path)
-        fixture.project.runningFullSetups[key] = "make full"
+        fixture.project.setups.runningFull[key] = "make full"
         expectRefused(
             await deleteByName(fixture),
             fixture,
             "\(fixture.workspace.name)'s setup or teardown is running. Try again once it ends.",
             notice: "Its setup or teardown is running. Try again once it ends."
         )
-        fixture.project.runningFullSetups[key] = nil
-        #expect(fixture.project.markSetupRunning(at: fixture.workspace.path))
+        fixture.project.setups.runningFull[key] = nil
+        #expect(fixture.project.setups.markRunning(at: fixture.workspace.path))
         expectRefused(
             await deleteByName(fixture),
             fixture,

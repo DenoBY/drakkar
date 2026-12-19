@@ -83,87 +83,6 @@ package struct WorkspaceSettingsSnapshot: Sendable, Hashable {
     }
 }
 
-/// A workspace waiting for the answer to "Run this setup?"; its agent starts after it.
-package struct SetupWaiter: Sendable, Hashable {
-    package var workspace: URL
-    package var agent: AgentKind
-    /// False for Run setup now in a workspace whose agent already runs: the answer starts no agent.
-    package var startsAgent = true
-    /// What Run runs there: the setup, or the full setup for Run full setup; never the teardown.
-    package var runs: PendingWorkspaceCommands.Command = .setup
-    /// True for a workspace whose machine runs the setup and starts the agent itself once the answer reaches it with
-    /// the Mac's settings, as a server's agent's child: the window runs and starts nothing there.
-    package var startsOnHost = false
-}
-
-/// A setup the user did not type waiting for "Run this setup?", with every workspace that waits for the answer.
-///
-/// One question stands for one exact set of commands: workspaces made while it is open with the
-/// same commands join it, and its answer covers them all.
-package struct SetupApproval: Sendable, Hashable {
-    /// The first workspace that asked; the dialog names it.
-    package var workspace: URL
-    package var command: String
-    /// The commands the question shows; Run approves exactly this text.
-    package var commands: WorkspaceCommands
-    package var agent: AgentKind
-    /// False for Run setup now in a workspace whose agent already runs: the answer starts no agent.
-    package var startsAgent = true
-    /// What Run runs in ``workspace``: the setup, or the full setup for Run full setup.
-    package var runs: PendingWorkspaceCommands.Command = .setup
-    /// True when the machine of ``workspace`` runs the setup and starts the agent itself (``SetupWaiter/startsOnHost``).
-    package var startsOnHost = false
-    /// Who wrote the commands: the repository's file, an agent, the file they were moved from, or the
-    /// user who allowed them on this Mac.
-    package var origin: SetupOrigin = .repository
-    /// Files under `.drakkar/workspace/` that differ from what the user approved last, for "Changed since you
-    /// approved".
-    package var changedFiles: [String] = []
-    /// Workspaces that asked the same question after the first, in order.
-    package var alsoWaiting: [SetupWaiter] = []
-
-    /// Whether the question waits for the workspace at `path`, first or after.
-    func asks(about path: URL) -> Bool {
-        let key = PathKey.normalized(path)
-        return PathKey.normalized(workspace) == key || alsoWaiting.contains { PathKey.normalized($0.workspace) == key }
-    }
-
-    /// The id the dialog answers with.
-    package var hash: String { commands.hash }
-
-    /// Every workspace the answer covers, the first one first.
-    package var waiting: [SetupWaiter] {
-        [
-            SetupWaiter(
-                workspace: workspace,
-                agent: agent,
-                startsAgent: startsAgent,
-                runs: runs,
-                startsOnHost: startsOnHost
-            )
-        ] + alsoWaiting
-    }
-
-    /// How many workspaces the answer covers.
-    package var workspaceCount: Int { 1 + alsoWaiting.count }
-
-    /// The question without the workspace whose normalized path is `key`: the next one waiting takes
-    /// the first place; `nil` when no workspace is left to answer for.
-    func without(_ key: String) -> SetupApproval? {
-        var approval = self
-        approval.alsoWaiting.removeAll { PathKey.normalized($0.workspace) == key }
-        guard PathKey.normalized(workspace) == key else { return approval }
-        guard !approval.alsoWaiting.isEmpty else { return nil }
-        let next = approval.alsoWaiting.removeFirst()
-        approval.workspace = next.workspace
-        approval.agent = next.agent
-        approval.startsAgent = next.startsAgent
-        approval.runs = next.runs
-        approval.startsOnHost = next.startsOnHost
-        return approval
-    }
-}
-
 extension ProjectStore {
     /// Reads the files of the project's workspace settings again from its machine; open Workspace settings reload
     /// when they changed.
@@ -666,8 +585,8 @@ extension ProjectStore {
     /// - Returns: The workspaces that waited on the questions taken.
     private func takeSettledSetupQuestions() -> [SetupWaiter] {
         let settings = workspaceSettings()
-        let settled = setupApprovals.filter { settings.runsWithoutAsking || $0.commands != settings.approvable }
-        setupApprovals.removeAll(where: settled.contains)
+        let settled = setups.approvals.filter { settings.runsWithoutAsking || $0.commands != settings.approvable }
+        setups.approvals.removeAll(where: settled.contains)
         return settled.flatMap(\.waiting)
     }
 
@@ -689,7 +608,7 @@ extension ProjectStore {
         }
         updatePreferences { $0.approvedCommands.append(shown) }
         workspaceConfigRevision += 1
-        if let question = setupApprovals.first(where: { $0.commands == shown }) {
+        if let question = setups.approvals.first(where: { $0.commands == shown }) {
             await approveSetup(hash: question.hash)
         }
         return true
@@ -803,9 +722,9 @@ extension ProjectStore {
     ///
     /// The setup runs now in every workspace waiting on the question, side by side, and each one's
     /// agent starts once its setup passed; a workspace that asked with Run full setup runs its full
-    /// setup instead, unless one may not run there now (``fullSetupBlock(at:)``). A workspace whose
+    /// setup instead, unless one may not run there now (``WorkspaceSetups/fullSetupBlock(at:)``). A workspace whose
     /// removal began or whose setup started another way while the question waited runs nothing
-    /// (``markSetupRunning(at:)``). The teardown of the same file may run from now on. An answer to a
+    /// (``WorkspaceSetups/markRunning(at:)``). The teardown of the same file may run from now on. An answer to a
     /// question no longer pending approves nothing, nor does one about a text replaced since it was asked
     /// (``holdsTexts(of:)``).
     ///
@@ -813,8 +732,8 @@ extension ProjectStore {
     package func approveSetup(hash: String) async {
         // Whether the question still holds is told by the files as they are now.
         await reloadWorkspaceSettings()
-        guard let index = setupApprovals.firstIndex(where: { $0.hash == hash }) else { return }
-        let pending = setupApprovals.remove(at: index)
+        guard let index = setups.approvals.firstIndex(where: { $0.hash == hash }) else { return }
+        let pending = setups.approvals.remove(at: index)
         let commands = pending.commands
         if holdsTexts(of: commands) {
             updatePreferences { entry in
@@ -843,11 +762,11 @@ extension ProjectStore {
                 // Marked before the task starts: a removal or a second run may have begun while the question waited.
                 let marked =
                     waiter.runs == .fullSetup
-                    ? markFullSetupRunning(at: waiter.workspace) : markSetupRunning(at: waiter.workspace)
+                    ? setups.markFullSetupRunning(at: waiter.workspace) : setups.markRunning(at: waiter.workspace)
                 guard marked else { continue }
                 group.addTask { [self] in
                     if waiter.runs == .fullSetup {
-                        await runFullSetup(in: waiter.workspace, asksApproval: true)
+                        await setups.runFullSetup(in: waiter.workspace, asksApproval: true)
                     } else {
                         await runSetup(in: waiter.workspace, agent: waiter.agent, agentRuns: !waiter.startsAgent)
                     }
@@ -866,15 +785,15 @@ extension ProjectStore {
     ///
     /// - Parameter hash: ``SetupApproval/hash`` of the question answered.
     package func skipSetup(hash: String) {
-        guard let index = setupApprovals.firstIndex(where: { $0.hash == hash }) else { return }
-        let pending = setupApprovals.remove(at: index)
-        let setups = pending.waiting.filter { $0.runs == .setup }
-        guard !setups.isEmpty else { return }
+        guard let index = setups.approvals.firstIndex(where: { $0.hash == hash }) else { return }
+        let pending = setups.approvals.remove(at: index)
+        let skipped = pending.waiting.filter { $0.runs == .setup }
+        guard !skipped.isEmpty else { return }
         updatePreferences { entry in
             if !entry.skippedCommands.contains(pending.commands) { entry.skippedCommands.append(pending.commands) }
         }
-        for waiter in setups {
-            setSetupStatus(.skipped(SkippedSetup(command: pending.command)), at: waiter.workspace)
+        for waiter in skipped {
+            setups.setStatus(.skipped(SkippedSetup(command: pending.command)), at: waiter.workspace)
             if waiter.startsAgent, !waiter.startsOnHost { startAgent(in: waiter.workspace, agent: waiter.agent) }
         }
     }

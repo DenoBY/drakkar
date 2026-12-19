@@ -292,29 +292,29 @@ struct WorkspaceListPinTests {
             in: PathKey.normalized(path)
         )
 
-        project.setSetupStatus(.failed(failure), at: path)
+        project.setups.setStatus(.failed(failure), at: path)
         pin(
             await fixture.status("search"),
             try Self.search(workspace, ["setup": #""failed""#, "setup_error": #""make\nbroke""#])
         )
         var running = failure
         running.isRunning = true
-        project.setSetupStatus(.failed(running), at: path)
+        project.setups.setStatus(.failed(running), at: path)
         pin(
             await fixture.status("search"),
             try Self.search(workspace, ["setup": #""running""#, "setup_error": #""make\nbroke""#])
         )
-        project.setSetupStatus(.stopped(failure), at: path)
+        project.setups.setStatus(.stopped(failure), at: path)
         pin(await fixture.status("search"), try Self.search(workspace, ["setup": #""stopped""#]))
-        project.setSetupStatus(.skipped(SkippedSetup(command: "make")), at: path)
+        project.setups.setStatus(.skipped(SkippedSetup(command: "make")), at: path)
         pin(await fixture.status("search"), try Self.search(workspace, ["setup": #""skipped""#]))
-        project.setSetupStatus(.setupReady(SkippedSetup(command: "make")), at: path)
+        project.setups.setStatus(.setupReady(SkippedSetup(command: "make")), at: path)
         pin(await fixture.status("search"), try Self.search(workspace, ["setup": #""not_run""#]))
-        project.setSetupStatus(nil, at: path)
+        project.setups.setStatus(nil, at: path)
         pin(await fixture.status("search"), try Self.search(workspace))
 
-        project.runningSetups[PathKey.normalized(path)] = "make"
-        defer { project.runningSetups = [:] }
+        project.setups.running[PathKey.normalized(path)] = "make"
+        defer { project.setups.running = [:] }
         pin(
             await fixture.status("search"),
             try Self.search(workspace, ["agent_status": #""setting up · make""#, "setup": #""running""#])
@@ -328,7 +328,7 @@ struct WorkspaceListPinTests {
             try await disk.commitAll("settings", in: disk.repo())
         }
         let workspace = try await fixture.disk.newWorkspace(in: fixture.project, type: "feature", name: "search")
-        #expect(!fixture.project.setupApprovals.isEmpty)
+        #expect(!fixture.project.setups.approvals.isEmpty)
         fixture.closeTabs(of: workspace)
         pin(
             await fixture.status("search"),
@@ -344,18 +344,18 @@ struct WorkspaceListPinTests {
         let path = workspace.path
         let failure = SetupFailure(code: 2, date: Date(), output: "db", agent: .claude, agentRuns: true)
 
-        project.runningFullSetups[PathKey.normalized(path)] = "make db"
+        project.setups.runningFull[PathKey.normalized(path)] = "make db"
         pin(
             await fixture.status("search"),
             try Self.search(workspace, ["agent_status": #""full setup…""#, "full_setup": #""running""#])
         )
-        project.runningFullSetups = [:]
-        project.setSetupStatus(.fullSetupFailed(failure), at: path)
+        project.setups.runningFull = [:]
+        project.setups.setStatus(.fullSetupFailed(failure), at: path)
         pin(
             await fixture.status("search"),
             try Self.search(workspace, ["agent_status": #""full setup failed""#, "full_setup": #""failed""#])
         )
-        project.setSetupStatus(.fullSetupStopped(failure), at: path)
+        project.setups.setStatus(.fullSetupStopped(failure), at: path)
         pin(
             await fixture.status("search"),
             try Self.search(workspace, ["agent_status": #""full setup stopped""#, "full_setup": #""stopped""#])

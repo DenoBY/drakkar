@@ -126,30 +126,6 @@ package final class ProjectStore: Identifiable {
     package internal(set) var renaming: RenameTarget?
     /// Workspaces being created, in the order they were asked for; each has a "creating…" row.
     package internal(set) var creatingWorkspaces: [PendingWorkspace] = []
-    /// "Run this setup?" questions in the order they came, one per distinct set of commands; each
-    /// answer covers every workspace waiting on it.
-    package internal(set) var setupApprovals: [SetupApproval] = []
-    /// The question the dialog shows: the first in line.
-    package var setupApproval: SetupApproval? { setupApprovals.first }
-    /// What happened to the setup of each workspace whose strip is showing, by normalized path.
-    package internal(set) var setupStatuses: [String: WorkspaceSetupStatus] = [:]
-    /// The first command of each setup running after "Run this setup?", by normalized path.
-    package internal(set) var runningSetups: [String: String] = [:]
-    /// The first command of each full setup running, by normalized path; apart from ``runningSetups``,
-    /// as a full setup neither keeps the workspace preparing nor holds the agent that made it.
-    package internal(set) var runningFullSetups: [String: String] = [:]
-    /// How the setup of the projects of each workspace of several repositories of this folder goes, by the
-    /// normalized path of the workspace's folder: running, waiting for "Run this setup?" or failed.
-    package internal(set) var groupSetups: [String: GroupSetupState] = [:]
-    /// "Run this setup?" of new workspaces of several repositories of this folder, one per workspace, in the
-    /// order they came.
-    package internal(set) var groupSetupApprovals: [GroupSetupApproval] = []
-    /// Each running setup or full setup of a listed workspace, by normalized path; Stop setup and
-    /// Delete cancel it.
-    @ObservationIgnored var setupTasks: [String: Task<WorkspaceCommandRun?, Never>] = [:]
-    /// The run of the setups of the projects of each workspace of several repositories, by the normalized
-    /// path of the workspace's folder; Stop setup cancels it.
-    @ObservationIgnored var groupSetupTasks: [String: Task<[GroupSetupRun], Never>] = [:]
     /// The worktree service's part of each creation, by ``PendingWorkspace/id``; Stop setup cancels it
     /// once its setup started.
     @ObservationIgnored var creationTasks: [PendingWorkspace.ID: Task<CreatedWorkspace, any Error>] = [:]
@@ -177,6 +153,8 @@ package final class ProjectStore: Identifiable {
     }
     /// True once the user let the project's language servers run; mirrors its saved preferences.
     package internal(set) var languageServersAllowed = false
+    /// The setups and full setups of the project's workspaces and their questions and strips.
+    @ObservationIgnored package let setups: WorkspaceSetups
 
     /// The app the project belongs to.
     @ObservationIgnored package internal(set) weak var app: AppStore?
@@ -337,6 +315,7 @@ package final class ProjectStore: Identifiable {
         self.app = app
         self.owner = owner
         main = WorkspaceModel(path: project.root, isMain: true, branch: nil, folderName: project.name)
+        setups = WorkspaceSetups(root: project.root)
         let preferences = app?.preferences(for: project.root)
         setupCommand = preferences?.setupCommand
         languageServersAllowed = preferences?.languageServersAllowed ?? false
@@ -344,6 +323,7 @@ package final class ProjectStore: Identifiable {
             starred: Set(preferences?.favouriteBranches ?? []),
             unstarred: Set(preferences?.unstarredBranches ?? [])
         )
+        setups.delegate = self
     }
 
     /// Takes what was saved about the project again, as its start does: a server's place once its server's word is
@@ -516,7 +496,7 @@ package final class ProjectStore: Identifiable {
     /// `setting up · uv sync`, `full setup…`; `nil` otherwise.
     private func setupNote(for workspace: WorkspaceModel) -> String? {
         if let creating = creatingWorkspaces.first(where: { $0.name == workspace.folderName }) { return creating.note }
-        if let command = runningSetups[PathKey.normalized(workspace.path)] {
+        if let command = setups.running[PathKey.normalized(workspace.path)] {
             return command.isEmpty ? "setting up" : "setting up · \(command)"
         }
         // A setup its server runs itself, for an agent there: the same words as the window's own.
@@ -526,9 +506,9 @@ package final class ProjectStore: Identifiable {
         }
         if let group = groupSetupNote(at: workspace.path) { return group }
         // The agent runs on during a full setup: its "needs you" comes first.
-        if let full = fullSetupNote(at: workspace.path), status(of: workspace) != .needsYou { return full }
+        if let full = setups.fullSetupNote(at: workspace.path), status(of: workspace) != .needsYou { return full }
         // Its agent starts after "Run this setup?"; until then the row reads as still being made.
-        if waitsForApproval(workspace.path), tabs(for: workspace).isEmpty { return "creating…" }
+        if setups.waitsForApproval(workspace.path), tabs(for: workspace).isEmpty { return "creating…" }
         return nil
     }
 
@@ -536,9 +516,9 @@ package final class ProjectStore: Identifiable {
     /// setup?"; its row has a grey ring and no counts.
     package func isPreparing(_ workspace: WorkspaceModel) -> Bool {
         let key = PathKey.normalized(workspace.path)
-        guard runningSetups[key] == nil else { return true }
+        guard setups.running[key] == nil else { return true }
         if let server = serverSetup(at: workspace.path), !server.isFull { return true }
-        let setsUp = waitsForApproval(workspace.path) || groupSetups[key]?.phase == .running
+        let setsUp = setups.waitsForApproval(workspace.path) || setups.groups[key]?.phase == .running
         return setsUp && tabs(for: workspace).isEmpty
     }
 

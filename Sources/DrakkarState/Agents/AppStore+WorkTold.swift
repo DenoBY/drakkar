@@ -48,8 +48,8 @@ extension ProjectStore {
     func childSetup(of workspace: WorkspaceModel) -> ChildSetupState? {
         if agentStage(of: workspace) == .setupFailed {
             var output = ""
-            if case .failed(let failure) = setupStatus(at: workspace.path) {
-                let runs = groupSetup(at: workspace.path)?.failures ?? []
+            if case .failed(let failure) = setups.status(at: workspace.path) {
+                let runs = setups.group(at: workspace.path)?.failures ?? []
                 output =
                     runs.isEmpty
                     ? WorkspaceToolFacts.lastLines(of: failure.output)
@@ -59,9 +59,9 @@ extension ProjectStore {
         }
         let preparing =
             isBeingCreated(workspace)
-            || runningSetups[PathKey.normalized(workspace.path)] != nil
-            || waitsForApproval(workspace.path)
-            || groupSetup(at: workspace.path)?.phase == .running
+            || setups.running[PathKey.normalized(workspace.path)] != nil
+            || setups.waitsForApproval(workspace.path)
+            || setups.group(at: workspace.path)?.phase == .running
         if preparing { return .preparing }
         // Its agent's start is on its way to the host: until the host has it, the workspace has no agent at work.
         let agents = tabs(for: workspace).flatMap(\.orderedPanes).filter { $0.kind.isAgent }

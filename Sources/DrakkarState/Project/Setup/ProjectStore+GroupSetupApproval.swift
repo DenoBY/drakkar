@@ -41,15 +41,12 @@ package struct GroupSetupApproval: Sendable, Hashable {
 }
 
 extension ProjectStore {
-    /// The "Run this setup?" of a new workspace of several repositories the window shows: the first in line.
-    package var groupSetupApproval: GroupSetupApproval? { groupSetupApprovals.first }
-
     /// Runs the setups of the projects of a new workspace of several repositories, or asks "Run this setup?"
     /// for those whose commands the user did not type and neither approved nor skipped, then starts its
     /// agent.
     ///
     /// The projects run one after another in the folder's order through
-    /// ``runGroupSetup(at:projects:waiter:)``; while the question waits, the workspace's ``groupSetup(at:)``
+    /// ``runGroupSetup(at:projects:waiter:)``; while the question waits, the workspace's ``WorkspaceSetups/group(at:)``
     /// waits for approval. A project whose commands the user skipped runs nothing. A failed setup holds the
     /// agent behind the Setup failed strip. A trial asks nothing: it runs only what the user allowed.
     ///
@@ -63,9 +60,9 @@ extension ProjectStore {
             // changes the commands before its machine told the change. Meanwhile the row reads as setting up, so its
             // creator does not take it, without an agent yet, for one whose agent stopped.
             let key = PathKey.normalized(model.path)
-            runningSetups[key] = ""
+            setups.running[key] = ""
             for project in groupSetupProjects(of: group) { await project.store.reloadWorkspaceSettings() }
-            if runningSetups[key] == "" { runningSetups[key] = nil }
+            if setups.running[key] == "" { setups.running[key] = nil }
             // Re-check after await: the workspace may have gone, or its record changed, meanwhile.
             guard workspaces.contains(where: { $0 === model }), let fresh = workspaceGroup(of: model) else { return }
             group = fresh
@@ -73,10 +70,10 @@ extension ProjectStore {
         let projects = groupSetupProjects(of: group)
         let asked = request.setupTrial ? [] : projects.compactMap { question(for: $0.project, of: $0.store) }
         guard asked.isEmpty else {
-            groupSetupApprovals.append(
+            setups.groupApprovals.append(
                 GroupSetupApproval(workspace: model.path, agent: request.agent, projects: asked)
             )
-            groupSetups[PathKey.normalized(model.path)] = GroupSetupState(
+            setups.groups[PathKey.normalized(model.path)] = GroupSetupState(
                 phase: .waitingForApproval,
                 projects: projects.filter { $0.store.workspaceSettings().setup != nil }.map(\.project.name),
                 failures: []
@@ -108,8 +105,8 @@ extension ProjectStore {
         }
         guard !asked.isEmpty else { return false }
         let key = PathKey.normalized(folder)
-        guard !groupSetupApprovals.contains(where: { PathKey.normalized($0.workspace) == key }) else { return true }
-        groupSetupApprovals.append(
+        guard !setups.groupApprovals.contains(where: { PathKey.normalized($0.workspace) == key }) else { return true }
+        setups.groupApprovals.append(
             GroupSetupApproval(workspace: folder, agent: agent, projects: asked, runs: runs, agentRuns: agentRuns)
         )
         return true
@@ -127,8 +124,8 @@ extension ProjectStore {
     /// - Parameter shown: The question as the dialog showed it.
     package func approveGroupSetup(_ shown: GroupSetupApproval) async {
         let key = PathKey.normalized(shown.workspace)
-        guard groupSetupApprovals.first(where: { PathKey.normalized($0.workspace) == key }) == shown,
-            let question = takeGroupQuestion(at: shown.workspace)
+        guard setups.groupApprovals.first(where: { PathKey.normalized($0.workspace) == key }) == shown,
+            let question = setups.takeGroupQuestion(at: shown.workspace)
         else { return }
         for project in question.projects {
             let commands = project.commands
@@ -151,8 +148,8 @@ extension ProjectStore {
     /// - Parameter shown: The question as the dialog showed it.
     package func skipGroupSetup(_ shown: GroupSetupApproval) async {
         let key = PathKey.normalized(shown.workspace)
-        guard groupSetupApprovals.first(where: { PathKey.normalized($0.workspace) == key }) == shown,
-            let question = takeGroupQuestion(at: shown.workspace)
+        guard setups.groupApprovals.first(where: { PathKey.normalized($0.workspace) == key }) == shown,
+            let question = setups.takeGroupQuestion(at: shown.workspace)
         else { return }
         for project in question.projects {
             let commands = project.commands
@@ -183,50 +180,26 @@ extension ProjectStore {
             origin: origin,
             changedFiles: projectStore(at: project.path)?.changedFiles(of: commands) ?? []
         )
-        if let index = groupSetupApprovals.firstIndex(where: { PathKey.normalized($0.workspace) == key }) {
-            guard !groupSetupApprovals[index].projects.contains(where: { PathKey.normalized($0.root) == rootKey })
+        if let index = setups.groupApprovals.firstIndex(where: { PathKey.normalized($0.workspace) == key }) {
+            guard !setups.groupApprovals[index].projects.contains(where: { PathKey.normalized($0.root) == rootKey })
             else { return }
-            groupSetupApprovals[index].projects.append(asked)
+            setups.groupApprovals[index].projects.append(asked)
             let order = repository.projects.map(\.name)
-            groupSetupApprovals[index].projects.sort {
+            setups.groupApprovals[index].projects.sort {
                 (order.firstIndex(of: $0.name) ?? order.count) < (order.firstIndex(of: $1.name) ?? order.count)
             }
             return
         }
         var question = GroupSetupApproval(workspace: folder, agent: .defaultAgent, projects: [asked])
         question.startsOnHost = true
-        groupSetupApprovals.append(question)
-    }
-
-    /// Takes the project at `root` out of the "Run this setup?" of the workspace at `folder` its machine asked.
-    ///
-    /// Its setup no longer waits there; a question with no project left goes.
-    func settleHostGroupSetup(at folder: URL, project root: URL) {
-        let key = PathKey.normalized(folder)
-        let rootKey = PathKey.normalized(root)
-        let next = groupSetupApprovals.compactMap { question -> GroupSetupApproval? in
-            guard question.startsOnHost, PathKey.normalized(question.workspace) == key else { return question }
-            var question = question
-            question.projects.removeAll { PathKey.normalized($0.root) == rootKey }
-            return question.projects.isEmpty ? nil : question
-        }
-        if next != groupSetupApprovals { groupSetupApprovals = next }
-    }
-
-    /// Takes the question of the workspace at `folder` out of line, `nil` when none waits.
-    private func takeGroupQuestion(at folder: URL) -> GroupSetupApproval? {
-        let key = PathKey.normalized(folder)
-        guard let index = groupSetupApprovals.firstIndex(where: { PathKey.normalized($0.workspace) == key }) else {
-            return nil
-        }
-        return groupSetupApprovals.remove(at: index)
+        setups.groupApprovals.append(question)
     }
 
     /// Runs the workspace of `answered` and every other waiting question the answer settled: each project it
     /// named the user has now approved or skipped leaves it, and one with none left runs too.
     private func settleAnswered(_ answered: GroupSetupApproval) async {
         var settled: [GroupSetupApproval] = []
-        groupSetupApprovals = groupSetupApprovals.compactMap { waiting in
+        setups.groupApprovals = setups.groupApprovals.compactMap { waiting in
             var waiting = waiting
             waiting.projects.removeAll { project in
                 guard let store = projectStore(at: project.root) else { return true }
@@ -283,28 +256,28 @@ extension ProjectStore {
     private func runNewGroupSetup(at folder: URL, only names: Set<String>? = nil, waiter: GroupSetupWaiter) async {
         let key = PathKey.normalized(folder)
         guard let model = workspace(at: folder), let group = workspaceGroup(of: model) else {
-            groupSetups[key] = nil
+            setups.groups[key] = nil
             return
         }
         // While the projects' stores read the new worktrees the row reads as setting up, so its creator does
         // not take it, without an agent yet, for one whose agent stopped.
-        runningSetups[key] = ""
+        setups.running[key] = ""
         let targets = await groupSetupTargets(of: group, only: names)
-        if workspaces.contains(where: { $0 === model }) { runningSetups[key] = nil }
+        if workspaces.contains(where: { $0 === model }) { setups.running[key] = nil }
         // Re-check after await: the workspace may have gone meanwhile.
         guard workspaces.contains(where: { $0 === model }), !removingWorktrees.contains(key) else { return }
         if !targets.isEmpty {
             if let started = runGroupSetup(at: folder, projects: targets, waiter: waiter) {
                 _ = await started.value
-            } else if groupSetups[key]?.phase != .running {
+            } else if setups.groups[key]?.phase != .running {
                 // Not a pass: a project's store did not list its worktree, or it was busy, so none of them ran.
                 failGroupSetupStart(of: targets, at: folder, waiter: waiter)
             }
             return
         }
         // Projects that failed before and were not asked about still hold the agent on the strip.
-        guard groupSetups[key]?.phase != .failed else { return }
-        groupSetups[key] = nil
+        guard setups.groups[key]?.phase != .failed else { return }
+        setups.groups[key] = nil
         guard case .agent(let agent, let runs) = waiter else { return }
         // The folder runs no setup of its own: the root's is its window's, the projects' run in their folders.
         finishSetup(nil, run: nil, in: folder, agent: agent, agentRuns: runs)
@@ -323,7 +296,7 @@ extension ProjectStore {
     /// The second line of the row of a workspace of several repositories while its projects' setups run:
     /// `setting up · api`; `nil` otherwise.
     func groupSetupNote(at path: URL) -> String? {
-        guard groupSetups[PathKey.normalized(path)]?.phase == .running else { return nil }
+        guard setups.groups[PathKey.normalized(path)]?.phase == .running else { return nil }
         return runningGroupProject(at: path).map { "setting up · \($0.name)" } ?? "setting up"
     }
 
@@ -331,7 +304,7 @@ extension ProjectStore {
     /// its setup's first line; `nil` when none does.
     func runningGroupProject(at path: URL) -> (name: String, command: String)? {
         let key = PathKey.normalized(path)
-        guard let state = groupSetups[key], state.phase == .running else { return nil }
+        guard let state = setups.groups[key], state.phase == .running else { return nil }
         let group = workspaceGroups.first { PathKey.normalized($0.folder) == key }
         for name in state.projects {
             guard let project = repository.projects.first(where: { $0.name == name }),

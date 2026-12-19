@@ -726,7 +726,7 @@ struct AgentWorkspaceToolsTests {
         let child = try await child(fixture)
         try await commitAndMerge(child, into: fixture)
         // As run_workspace_setup marks it, before the agent stops.
-        fixture.project.runningSetups[PathKey.normalized(child.path)] = "make"
+        fixture.project.setups.running[PathKey.normalized(child.path)] = "make"
         try await stopAgent(of: child, in: fixture)
         #expect(await eventually { child.isMerged })
         #expect(await eventually { fixture.project.mergeCheckTask == nil })

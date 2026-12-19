@@ -1049,7 +1049,7 @@ struct WorkspaceReportsTests {
             agentID: creator.agentID
         )
         #expect(!result.isError, "\(result.text)")
-        #expect(await eventually { root.groupSetupApproval != nil })
+        #expect(await eventually { root.setups.groupApproval != nil })
         let model = try #require(root.workspaces.first { root.toolName(of: $0) == "form" })
         let played = disk.played
         #expect(await eventually { await played.counted().contains { $0.name == "form" } })
@@ -1057,7 +1057,7 @@ struct WorkspaceReportsTests {
         #expect(waiting.isPreparing)
         #expect((await disk.played.reports()).isEmpty)
 
-        let question = try #require(root.groupSetupApproval)
+        let question = try #require(root.setups.groupApproval)
         #expect(question.workspace == model.path)
         await root.approveGroupSetup(question)
         // Its agent is placed with its start; the window tells it ready once the host answered that start.
@@ -1097,7 +1097,7 @@ struct WorkspaceReportsTests {
         #expect(entry.report.outcome == .setupFailed)
         #expect(entry.report.text?.contains("SQLSTATE unknown database") == true)
         let model = try #require(root.workspaces.first { root.toolName(of: $0) == "form" })
-        #expect(root.groupSetup(at: model.path)?.phase == .failed)
+        #expect(root.setups.group(at: model.path)?.phase == .failed)
         #expect(root.agentStage(of: model) == .setupFailed)
         // A repeated call answers with the workspace as it is now.
         let again = await broker.call(

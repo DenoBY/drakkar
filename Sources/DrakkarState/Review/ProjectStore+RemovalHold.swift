@@ -68,7 +68,7 @@ extension ProjectStore {
             if stores.contains(where: { store in store.workspace(at: folder).map(store.isBeingCreated) == true }) {
                 return .beingCreated
             }
-            if stores.contains(where: { $0.runsCommand(at: folder) }) { return .setupRunning }
+            if stores.contains(where: { $0.setups.runsCommand(at: folder) }) { return .setupRunning }
         }
         return nil
     }

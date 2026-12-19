@@ -247,7 +247,7 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
     }
 
     private func updateSetupApproval(_ project: ProjectStore?) {
-        let wanted = project?.setupApproval
+        let wanted = project?.setups.approval
         // One question at a time: a workspace's of this project first, then one of its folder's workspaces.
         updateGroupSetupApproval(wanted == nil ? project : nil)
         // The same question by its commands: a workspace joining it updates the sheet instead of
@@ -265,7 +265,7 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
     }
 
     private func updateGroupSetupApproval(_ project: ProjectStore?) {
-        let wanted = project?.groupSetupApproval
+        let wanted = project?.setups.groupApproval
         if presentedGroupSetup?.approval == wanted { return }
         presentedGroupSetup?.dialog.close()
         presentedGroupSetup = nil

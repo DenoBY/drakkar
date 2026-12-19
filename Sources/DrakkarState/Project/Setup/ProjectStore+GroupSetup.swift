@@ -3,7 +3,7 @@ import DrakkarServices
 import Foundation
 
 /// How the setup of the projects of a workspace of several repositories goes, as the folder's store keeps it
-/// by the workspace's folder (``ProjectStore/groupSetup(at:)``).
+/// by the workspace's folder (``WorkspaceSetups/group(at:)``).
 package struct GroupSetupState: Sendable, Hashable {
     package enum Phase: Sendable, Hashable {
         /// A project's setup runs, or waits for its turn.
@@ -48,19 +48,13 @@ enum GroupSetupWaiter {
 }
 
 extension ProjectStore {
-    /// How the setup of the projects of the workspace of several repositories at `folder` goes; `nil` when
-    /// none runs, waits or failed.
-    package func groupSetup(at folder: URL) -> GroupSetupState? {
-        groupSetups[PathKey.normalized(folder)]
-    }
-
     /// Runs the setup of `projects` of the workspace of several repositories at `folder`, one after another
     /// in the order given, each in its own folder by its own store, as Run again does there.
     ///
-    /// Each project and the workspace count as running their setup (``runsCommand(at:)``) as soon as this
+    /// Each project and the workspace count as running their setup (``WorkspaceSetups/runsCommand(at:)``) as soon as this
     /// returns, so a second run, a strip's button or a Delete checked after it refuses. A setup that fails
     /// does not stop the next one: a project may not need the one before. Once all ended, the workspace's
-    /// ``groupSetup(at:)`` names those that failed, the ones that failed before and did not run now
+    /// ``WorkspaceSetups/group(at:)`` names those that failed, the ones that failed before and did not run now
     /// included, or is gone when none did; the workspace's Setup failed strip names them too, or goes and
     /// starts the agent it held. Stop setup (``stopSetup(at:)``) stops the running project's setup and
     /// ends those still to run as stopped too, without running them: the strip shows Setup stopped.
@@ -78,25 +72,25 @@ extension ProjectStore {
         waiter: GroupSetupWaiter? = nil
     ) -> Task<[GroupSetupRun], Never>? {
         let key = PathKey.normalized(folder)
-        guard groupSetups[key]?.phase != .running, !removingWorktrees.contains(key) else { return nil }
+        guard setups.groups[key]?.phase != .running, !removingWorktrees.contains(key) else { return nil }
         var marked: [GroupSetupTarget] = []
         for target in projects {
-            guard target.store.markSetupRunning(at: target.worktree) else {
-                for done in marked { done.store.runningSetups[PathKey.normalized(done.worktree)] = nil }
+            guard target.store.setups.markRunning(at: target.worktree) else {
+                for done in marked { done.store.setups.running[PathKey.normalized(done.worktree)] = nil }
                 return nil
             }
             marked.append(target)
         }
         let names = Set(projects.map(\.name))
         // The projects that failed before and do not run now still fail.
-        let carried = groupSetups[key].map { $0.phase == .failed ? $0.failures : [] } ?? []
-        groupSetups[key] = GroupSetupState(
+        let carried = setups.groups[key].map { $0.phase == .failed ? $0.failures : [] } ?? []
+        setups.groups[key] = GroupSetupState(
             phase: .running,
             projects: projects.map(\.name),
             failures: carried.filter { !names.contains($0.project) }
         )
-        let failure = currentFailure(at: folder)
-        if let failure { markRunningAgain(failure, at: folder) }
+        let failure = setups.currentFailure(at: folder)
+        if let failure { setups.markRunningAgain(failure, at: folder) }
         let waiter =
             waiter ?? failure.map { .agent($0.agent, runs: $0.agentRuns) }
             ?? .agent(workspace(at: folder)?.lastAgent ?? .defaultAgent, runs: true)
@@ -105,7 +99,7 @@ extension ProjectStore {
             var runs: [GroupSetupRun] = []
             for target in projects {
                 guard !Task.isCancelled else {
-                    let stopped = target.store.stopBeforeSetup(at: target.worktree)
+                    let stopped = target.store.setups.stopBeforeSetup(at: target.worktree)
                     runs.append(GroupSetupRun(project: target.name, run: stopped))
                     continue
                 }
@@ -120,11 +114,11 @@ extension ProjectStore {
                 if run?.result == .notApproved { await target.store.reloadWorkspaceSettings() }
                 runs.append(GroupSetupRun(project: target.name, run: run))
             }
-            groupSetupTasks[key] = nil
+            setups.groupTasks[key] = nil
             finishGroupSetup(at: folder, runs: runs, waiter: waiter)
             return runs
         }
-        groupSetupTasks[key] = task
+        setups.groupTasks[key] = task
         return task
     }
 
@@ -140,76 +134,46 @@ extension ProjectStore {
     ///   the workspace may not start a full setup now, and then nothing runs.
     func runGroupFullSetup(at folder: URL, projects: [GroupSetupTarget]) -> Task<[GroupSetupRun], Never>? {
         let key = PathKey.normalized(folder)
-        guard groupSetups[key]?.phase != .running, groupSetupTasks[key] == nil, runningFullSetups[key] == nil,
-            runningSetups[key] == nil, !removingWorktrees.contains(key)
+        guard setups.groups[key]?.phase != .running, setups.groupTasks[key] == nil, setups.runningFull[key] == nil,
+            setups.running[key] == nil, !removingWorktrees.contains(key)
         else { return nil }
         var marked: [GroupSetupTarget] = []
         for target in projects {
-            guard target.store.markFullSetupRunning(at: target.worktree) else {
-                for done in marked { done.store.stopShowingFullSetupRunning(at: done.worktree) }
+            guard target.store.setups.markFullSetupRunning(at: target.worktree) else {
+                for done in marked { done.store.setups.stopShowingFullSetupRunning(at: done.worktree) }
                 return nil
             }
             marked.append(target)
         }
-        runningFullSetups[key] = Self.firstCommand(of: projects.first?.store.workspaceSettings().fullSetup)
+        setups.runningFull[key] = WorkspaceSetups.firstCommand(of: projects.first?.store.workspaceSettings().fullSetup)
         // Unstructured: the full setups must outlive the MCP request when they take longer than the answer may wait.
         let task = Task {
             var runs: [GroupSetupRun] = []
             for target in projects {
                 guard !Task.isCancelled else {
-                    let stopped = target.store.stopBeforeFullSetup(at: target.worktree)
+                    let stopped = target.store.setups.stopBeforeFullSetup(at: target.worktree)
                     runs.append(GroupSetupRun(project: target.name, run: stopped))
                     continue
                 }
-                if runningFullSetups[key] != nil {
-                    runningFullSetups[key] = Self.firstCommand(of: target.store.workspaceSettings().fullSetup)
+                if setups.runningFull[key] != nil {
+                    setups.runningFull[key] = WorkspaceSetups.firstCommand(
+                        of: target.store.workspaceSettings().fullSetup
+                    )
                 }
-                let run = await target.store.runFullSetup(in: target.worktree, asksApproval: false)
+                let run = await target.store.setups.runFullSetup(in: target.worktree, asksApproval: false)
                 runs.append(GroupSetupRun(project: target.name, run: run))
             }
-            groupSetupTasks[key] = nil
-            if runningFullSetups[key] != nil { runningFullSetups[key] = nil }
+            setups.groupTasks[key] = nil
+            if setups.runningFull[key] != nil { setups.runningFull[key] = nil }
             return runs
         }
-        groupSetupTasks[key] = task
+        setups.groupTasks[key] = task
         return task
-    }
-
-    /// Ends the full setup of a project of a workspace of several repositories that a Stop full setup reached
-    /// before it ran: the workspace no longer counts as running it, and its last full setup run is a stopped one.
-    private func stopBeforeFullSetup(at worktree: URL) -> WorkspaceCommandRun {
-        stopShowingFullSetupRunning(at: worktree)
-        let run = WorkspaceCommandRun(
-            command: workspaceSettings().fullSetup ?? "",
-            started: Date(),
-            duration: nil,
-            result: .cancelled,
-            output: ""
-        )
-        services.workspaceRuns.record(run, as: .fullSetup, in: PathKey.normalized(worktree))
-        return run
-    }
-
-    /// Ends the setup of a project of a workspace of several repositories that a Stop setup reached before it
-    /// ran: the workspace no longer counts as running it, and its last setup run is a stopped one, so the
-    /// strip's Run again and the agent's instructions name the project.
-    private func stopBeforeSetup(at worktree: URL) -> WorkspaceCommandRun {
-        let key = PathKey.normalized(worktree)
-        runningSetups[key] = nil
-        let run = WorkspaceCommandRun(
-            command: workspaceSettings().setup ?? "",
-            started: Date(),
-            duration: nil,
-            result: .cancelled,
-            output: ""
-        )
-        services.workspaceRuns.record(run, as: .setup, in: key)
-        return run
     }
 
     /// Ends the setups of `targets`, none of which ran, as setups that could not start.
     ///
-    /// A project's store refuses a worktree it does not list (``markSetupRunning(at:)``). They fail as any setup does,
+    /// A project's store refuses a worktree it does not list (``WorkspaceSetups/markRunning(at:)``). They fail as any setup does,
     /// on the strip and in each project's run log, which a trial answers from.
     func failGroupSetupStart(of targets: [GroupSetupTarget], at folder: URL, waiter: GroupSetupWaiter) {
         let key = PathKey.normalized(folder)
@@ -229,8 +193,8 @@ extension ProjectStore {
             return GroupSetupRun(project: target.name, run: run)
         }
         let names = Set(targets.map(\.name))
-        let carried = groupSetups[key].map { $0.phase == .failed ? $0.failures : [] } ?? []
-        groupSetups[key] = GroupSetupState(
+        let carried = setups.groups[key].map { $0.phase == .failed ? $0.failures : [] } ?? []
+        setups.groups[key] = GroupSetupState(
             phase: .running,
             projects: targets.map(\.name),
             failures: carried.filter { !names.contains($0.project) }
@@ -247,7 +211,7 @@ extension ProjectStore {
     private func finishGroupSetup(at folder: URL, runs: [GroupSetupRun], waiter: GroupSetupWaiter) {
         let key = PathKey.normalized(folder)
         // A workspace deleted meanwhile keeps nothing.
-        guard let state = groupSetups[key] else { return }
+        guard let state = setups.groups[key] else { return }
         let failed = runs.filter { entry in
             guard let run = entry.run else { return false }
             return !run.succeeded && run.result != .notApproved
@@ -259,18 +223,18 @@ extension ProjectStore {
         let asked = askForNotApproved(in: runs, at: folder, waiter: waiter)
         let projects = state.failures.map(\.project) + runs.map(\.project)
         if !failures.isEmpty {
-            groupSetups[key] = GroupSetupState(phase: .failed, projects: projects, failures: failures)
+            setups.groups[key] = GroupSetupState(phase: .failed, projects: projects, failures: failures)
         } else if asked {
-            groupSetups[key] = GroupSetupState(phase: .waitingForApproval, projects: projects, failures: [])
+            setups.groups[key] = GroupSetupState(phase: .waitingForApproval, projects: projects, failures: [])
         } else {
-            groupSetups[key] = nil
+            setups.groups[key] = nil
         }
         guard case .agent(let agent, let runs) = waiter, workspace(at: folder) != nil else { return }
         guard !failures.isEmpty else {
             // The agent waits for the answer; a strip that held it stays until the setups the answer runs end.
             guard !asked else { return }
-            let held = currentFailure(at: folder)
-            if held != nil { setSetupStatus(nil, at: folder) }
+            let held = setups.currentFailure(at: folder)
+            if held != nil { setups.setStatus(nil, at: folder) }
             if !runs { startAgent(at: folder, agent: agent, replacing: held?.shellPaneID) }
             return
         }
@@ -279,7 +243,7 @@ extension ProjectStore {
         }
         failSetup(
             code: Set(codes).count == 1 ? codes[0] : nil,
-            output: Self.output(of: failures),
+            output: WorkspaceSetups.output(of: failures),
             in: folder,
             agent: agent,
             agentRuns: runs,
@@ -297,12 +261,6 @@ extension ProjectStore {
         let notApproved = runs.filter { $0.run?.result == .notApproved }.map(\.project)
         guard case .agent(let agent, let agentRuns) = waiter, !notApproved.isEmpty else { return false }
         return askGroupSetup(at: folder, about: notApproved, runs: notApproved, agent: agent, agentRuns: agentRuns)
-    }
-
-    /// What Show output of the Setup failed strip of a workspace of several repositories shows: the end of
-    /// each failed project's output, under its name when there are several.
-    static func output(of failures: [GroupSetupRun]) -> String {
-        WorkspaceToolFacts.setupFailures(failures.map { ($0.project, $0.run) }, each: \.failureText)
     }
 
     /// The projects of `group` whose setup may run now, with their stores and worktrees, in the folder's

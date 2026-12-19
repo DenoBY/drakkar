@@ -336,11 +336,11 @@ struct LiveClaudeTests {
 
         // 3: one question covers the batch; the agents wait for it.
         LiveClaude.report(
-            "3: questions \(project.setupApprovals.count), waiting with it \(project.setupApproval.map { 1 + $0.alsoWaiting.count } ?? 0)"
+            "3: questions \(project.setups.approvals.count), waiting with it \(project.setups.approval.map { 1 + $0.alsoWaiting.count } ?? 0)"
         )
-        #expect(project.setupApprovals.count == 1)
-        #expect(project.setupApproval.map { 1 + $0.alsoWaiting.count } == 3)
-        await project.approveSetup(hash: try #require(project.setupApproval).hash)
+        #expect(project.setups.approvals.count == 1)
+        #expect(project.setups.approval.map { 1 + $0.alsoWaiting.count } == 3)
+        await project.approveSetup(hash: try #require(project.setups.approval).hash)
         #expect(project.activeTabID == activeBefore)
         for child in children {
             let tab = try #require(project.tab(for: child))

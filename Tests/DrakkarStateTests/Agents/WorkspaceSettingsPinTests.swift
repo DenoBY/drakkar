@@ -139,12 +139,12 @@ struct WorkspaceSettingsPinTests {
             entry.setupCommand = "make up"
             entry.workspaceSetupAnswered = true
         }
-        project.runningSetups[Self.key(setup.path)] = "make up"
-        project.runningFullSetups[Self.key(full.path)] = "make full"
+        project.setups.running[Self.key(setup.path)] = "make up"
+        project.setups.runningFull[Self.key(full.path)] = "make full"
         project.removingWorktrees.insert(Self.key(removed.path))
         defer {
-            project.runningSetups = [:]
-            project.runningFullSetups = [:]
+            project.setups.running = [:]
+            project.setups.runningFull = [:]
             project.removingWorktrees = []
         }
 
@@ -324,8 +324,8 @@ struct WorkspaceSettingsPinTests {
             as: .setup,
             in: Self.key(webTree)
         )
-        api.runningSetups[Self.key(apiTree)] = "make api"
-        defer { api.runningSetups = [:] }
+        api.setups.running[Self.key(apiTree)] = "make api"
+        defer { api.setups.running = [:] }
         let started = Self.started
 
         pin(

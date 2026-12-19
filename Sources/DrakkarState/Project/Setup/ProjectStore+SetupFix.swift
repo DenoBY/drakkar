@@ -30,7 +30,7 @@ extension ProjectStore {
     /// In a workspace of several repositories each failed project comes with its own output, from the
     /// setups' coordinator, and its own settings.
     package func setupFix(at path: URL) -> SetupFix? {
-        guard case .failed(let failure) = setupStatus(at: path), let workspace = workspace(at: path) else {
+        guard case .failed(let failure) = setups.status(at: path), let workspace = workspace(at: path) else {
             return nil
         }
         let name = toolName(of: workspace)
@@ -43,7 +43,7 @@ extension ProjectStore {
             )
             return SetupFix(workspace: name, folderOfSeveral: false, projects: [only])
         }
-        let runs = groupSetup(at: path)?.failures ?? []
+        let runs = setups.group(at: path)?.failures ?? []
         let projects = failure.projects.map { failed in
             let run = runs.first { $0.project == failed }?.run
             let alone = failure.projects.count == 1
