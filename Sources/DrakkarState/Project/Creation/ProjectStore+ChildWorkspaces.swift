@@ -352,15 +352,8 @@ extension ProjectStore {
             name: name ?? workspace.name,
             branch: workspace.branch ?? "",
             path: workspace.path,
-            waitsForApproval: setupNeedsApproval()
+            waitsForApproval: setups.setupNeedsApproval()
         )
-    }
-
-    /// True when a new workspace's setup is one the user did not type and neither approved as it is now
-    /// nor skipped without a question about it open, so it waits for "Run this setup?".
-    func setupNeedsApproval() -> Bool {
-        let settings = settings.snapshot()
-        return settings.setup != nil && setupGate(for: settings.approvable) == .waits
     }
 
     private func child(_ model: WorkspaceModel, request: NewWorkspaceRequest) -> ChildWorkspace {
@@ -381,6 +374,21 @@ extension ProjectStore {
         // In a workspace of several repositories the setups' coordinator knows of a failed project.
         default: return setups.group(at: workspace.path)?.phase == .failed ? .setupFailed : .agentStarted
         }
+    }
+
+    /// Forgets the start of the agent a new workspace waits for, as when the task it was made for is deleted.
+    ///
+    /// Its first prompt goes, and its place in "Run this setup?": no answer to the question starts its agent, and the
+    /// agent Run again on a Setup failed strip starts gets no task.
+    ///
+    /// A question goes on for the other workspaces in it. An agent on its way, after a setup that runs or passed, is
+    /// left alone: it is ended as it comes.
+    func forgetAgentStart(at path: URL) {
+        guard let workspace = workspace(at: path), agentStage(of: workspace) != .agentStarted else { return }
+        let key = PathKey.normalized(path)
+        creations.agentTasks[key] = nil
+        guard setups.waitsForApproval(path) else { return }
+        setups.forgetQuestions(of: key)
     }
 
     // MARK: - Rows being made

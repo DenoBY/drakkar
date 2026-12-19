@@ -292,7 +292,7 @@ struct GroupAgentToolsTests {
         )
         #expect(again.text == "form's full setup is already running; call workspace_settings once it ends.")
 
-        await fixture.root.stopSetup(at: model.path)
+        await fixture.root.setups.stopSetup(at: model.path)
         #expect(!fixture.root.setups.runsFullSetup(at: model.path))
         #expect(!fixture.root.setups.runsCommand(at: model.path))
         let apiWorktree = try #require(group.member(of: fixture.disk.repo("ivroshe/api"))).worktree
@@ -384,7 +384,7 @@ struct GroupAgentToolsTests {
         let status = await fixture.call(DrakkarMCPTools.workspaceStatus, ["workspace": "form"])
         #expect(status.text.contains("waiting_for_approval"), "\(status.text)")
 
-        await fixture.root.approveGroupSetup(try #require(fixture.root.setups.groupApproval))
+        await fixture.root.setups.approveGroupSetup(try #require(fixture.root.setups.groupApproval))
         #expect(try runs(of: "api", in: group, fixture) == ["ran"])
         #expect(!fixture.root.tabs(for: model).isEmpty)
         #expect(fixture.root.agentStage(of: model) == .agentStarted)

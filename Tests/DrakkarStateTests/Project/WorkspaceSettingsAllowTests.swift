@@ -365,7 +365,7 @@ extension WorkspaceSettingsTests {
         project.skipSetup(hash: try #require(project.setups.approval).hash)
         let workspace = project.workspaces[0]
 
-        await project.runSkippedSetup(in: workspace.path)
+        await project.setups.runSkippedSetup(in: workspace.path)
         let again = try #require(project.setups.approval)
         #expect(again.origin == .agent(.claude))
         #expect(!again.startsAgent)
@@ -930,7 +930,7 @@ extension WorkspaceSettingsTests {
         await project.newWorkspace(agent: .claude)
         let workspace = project.workspaces[0].path
         harness.worktrees.checksApproval.withLock { $0 = true }
-        await project.runFullSetup(in: workspace)
+        await project.setups.runFullSetup(in: workspace)
         #expect(project.setups.approval?.runs == .fullSetup)
 
         let shown = try #require(project.settings.snapshot().pending).commands

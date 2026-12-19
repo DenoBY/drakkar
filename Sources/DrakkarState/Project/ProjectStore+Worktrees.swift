@@ -805,3 +805,36 @@ extension ProjectStore {
         repository.projects.filter { !$0.isRoot && group.member(of: $0.path) == nil }.map(\.path)
     }
 }
+
+extension ProjectStore {
+    /// Drops what is kept by path for a workspace that left the list, or before a new one takes its
+    /// path: its rename field, its agent's task, its setup strip and running setup or full setup, its
+    /// last runs, its place in "Run this setup?", its language servers.
+    ///
+    /// A typed name's path is used again once its folder is gone, so none of this may outlive the workspace.
+    /// A new workspace taking the path keeps the servers: the earlier one's stopped as it left the list, and
+    /// one the new workspace started may already run there.
+    func forgetWorkspaceState(at path: URL, stoppingServers: Bool = true) {
+        let key = PathKey.normalized(path)
+        if case .workspace(let renamed) = viewState.renaming, PathKey.normalized(renamed) == key {
+            viewState.renaming = nil
+        }
+        creations.agentTasks[key] = nil
+        setups.forget(key)
+        services.workspaceRuns.forget(key)
+        watch.portsAsked.remove(key)
+        if stoppingServers { files?.languages.stopLanguageServers(in: path) }
+        askStore?.copyGone(path)
+    }
+
+    /// Drops the state and the Review notes and choices kept for an earlier workspace at `path` before a new one
+    /// takes it.
+    ///
+    /// Review forgets a copy only here and when the user deletes it: one that merely left git's list (a
+    /// folder git sees as prunable, a volume not mounted) keeps its unsent notes.
+    func forgetEarlierWorkspace(at path: URL) {
+        forgetWorkspaceState(at: path, stoppingServers: false)
+        // Review may not be open yet: its notes kept from the last launch still name the path.
+        (review ?? app?.reviews?.store(for: self))?.forget(copyAt: path)
+    }
+}

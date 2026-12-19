@@ -208,7 +208,7 @@ package final class PaneView: Surface {
         if let exit = pane.exit { exitStrip.show(.exited(exit, of: pane.kind)) }
         showStartFailure(in: project)
         showLink(in: project)
-        let setup = tab.flatMap { project.setupStrip(in: $0) }.flatMap { $0.pane === pane ? $0.status : nil }
+        let setup = tab.flatMap { project.setups.setupStrip(in: $0) }.flatMap { $0.pane === pane ? $0.status : nil }
         setupStrip.isHidden = setup == nil
         if let setup { setupStrip.show(setup) }
         updateContent(project)
@@ -257,15 +257,15 @@ package final class PaneView: Surface {
         return SetupStripActions(
             runSkipped: { [weak self] in
                 guard let project = self?.project, let path = path() else { return }
-                Task { await project.runSkippedSetup(in: path) }
+                Task { await project.setups.runSkippedSetup(in: path) }
             },
             runAgain: { [weak self] in
                 guard let project = self?.project, let path = path() else { return }
-                Task { await project.runFailedSetupAgain(in: path) }
+                Task { await project.setups.runFailedSetupAgain(in: path) }
             },
             startAnyway: { [weak self] in
                 guard let path = path() else { return }
-                self?.project?.startAgentDespiteSetup(in: path)
+                self?.project?.setups.startAgentDespiteSetup(in: path)
             },
             editSettings: { [weak self] in
                 guard let self, let project = self.project else { return }
@@ -284,7 +284,7 @@ package final class PaneView: Surface {
             },
             dismiss: { [weak self] in
                 guard let path = path() else { return }
-                self?.project?.dismissSetupStatus(at: path)
+                self?.project?.setups.dismissSetupStatus(at: path)
             },
             askAgent: { [weak self] in
                 guard let project = self?.project else { return }

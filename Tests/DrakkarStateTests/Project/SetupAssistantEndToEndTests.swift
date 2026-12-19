@@ -191,7 +191,7 @@ struct SetupAssistantEndToEndTests {
         )
         let model = try #require(folder.workspaces.first { $0.groupID != nil })
         let workspaceTab = try #require(folder.tab(for: model))
-        let fix = try #require(folder.setupFix(at: model.path))
+        let fix = try #require(folder.setups.setupFix(at: model.path))
         #expect(fix.workspace == folder.toolName(of: model))
         #expect(fix.folderOfSeveral)
         #expect(fix.projects.map(\.name) == ["xyz-backend"])

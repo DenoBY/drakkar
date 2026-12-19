@@ -782,14 +782,14 @@ extension InboxStoreTests {
                 fixture.harness.worktrees.setupRuns.withLock { $0.map(PathKey.normalized).contains(key) }
             }
         )
-        #expect(project.runningSetup(at: workspace.path) != nil)
+        #expect(project.setups.runningSetup(at: workspace.path) != nil)
         #expect(project.agentStage(of: workspace) == .agentStarted)
         #expect(project.tab(for: workspace) == nil)
 
         await fixture.inbox.followTakenPoints()
         #expect(fixture.inbox.item(id)?.planPoints.first?.taken?.status == .needsYou)
 
-        await project.stopSetup(at: workspace.path)
+        await project.setups.stopSetup(at: workspace.path)
         await approved.value
         #expect(project.agentStage(of: workspace) == .setupStopped)
         await fixture.inbox.followTakenPoints()

@@ -240,7 +240,7 @@ extension ProjectStore {
             }
         }
         guard setups.markRunning(at: path) else { return .notRun }
-        guard let run = await runSetup(in: path, agent: agent, agentRuns: true) else { return .notRun }
+        guard let run = await setups.runSetup(in: path, agent: agent, agentRuns: true) else { return .notRun }
         switch run.result {
         case .succeeded: return .passed
         case .notApproved: return setups.approvals.contains { $0.asks(about: path) } ? .waits : .notRun
@@ -251,7 +251,7 @@ extension ProjectStore {
     /// How the setup of the workspace at `path` went once its "Run this setup?" was answered: `nil` while the question
     /// is open or the setup runs; ``MovedSetup/notRun`` after Skip.
     package func answeredSetup(at path: URL) -> MovedSetup? {
-        guard !setups.approvals.contains(where: { $0.asks(about: path) }), runningSetup(at: path) == nil else {
+        guard !setups.approvals.contains(where: { $0.asks(about: path) }), setups.runningSetup(at: path) == nil else {
             return nil
         }
         switch setups.status(at: path) {

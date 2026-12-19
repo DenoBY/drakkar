@@ -1132,7 +1132,7 @@ final class WindowHarness {
             showWorkspaceMenu(of: "ws-4", in: window)
         case "fullsetup-menu-stop":
             await demo.setFullSetup(nil, hangs: true)
-            Task { await drakkar.runFullSetup(in: ring.path) }
+            Task { await drakkar.setups.runFullSetup(in: ring.path) }
             await settle()
             showWorkspaceMenu(of: "ring-buffer", in: window)
         case "fullsetupfailed":
@@ -1140,7 +1140,7 @@ final class WindowHarness {
                 "$ bash .drakkar/workspace/db-from-main.sh\npg_dump: error: connection to server on socket failed\n"
             await demo.setFullSetup(.finished(ProcessResult(status: 1, stdout: Data(output.utf8))), hangs: false)
             if let tab = drakkar.tab(for: ring) { drakkar.activate(tab) }
-            await drakkar.runFullSetup(in: ring.path)
+            await drakkar.setups.runFullSetup(in: ring.path)
         default:
             showWorkspaceMenu(of: "ring-buffer", in: window)
         }

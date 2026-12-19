@@ -47,7 +47,7 @@ extension WorkspaceSettingsSnapshot {
     package var waitsForNewText: Bool { pending?.hasNewText == true }
 }
 
-extension ProjectStore {
+extension WorkspaceSetups {
     /// The project's full setup when it may run without asking, `nil` without one or while it waits for
     /// Allow or "Run this setup?".
     var allowedFullSetup: String? {
@@ -58,18 +58,18 @@ extension ProjectStore {
     /// Run full setup in a workspace row's menu, and Run again on the Full setup failed and Full setup
     /// stopped strips: runs the project's full setup in the workspace while its agent runs on.
     ///
-    /// Nothing runs while ``WorkspaceSetups/fullSetupBlock(at:)`` gives a reason. Commands the user did not allow as
+    /// Nothing runs while ``fullSetupBlock(at:)`` gives a reason. Commands the user did not allow as
     /// they are now are asked about first ("Run this setup?"): Run runs the full setup, Skip nothing.
     package func runFullSetup(in path: URL) async {
         await settings.reload()
         let key = PathKey.normalized(path)
-        guard workspaces.contains(where: { PathKey.normalized($0.path) == key }), setups.fullSetupBlock(at: path) == nil
+        guard model.workspaces.contains(where: { PathKey.normalized($0.path) == key }), fullSetupBlock(at: path) == nil
         else { return }
         let settings = settings.snapshot()
         guard let command = settings.fullSetup else { return }
         if let commands = settings.approvable, !settings.runsWithoutAsking {
-            let agent = workspace(at: path)?.lastAgent ?? .defaultAgent
-            setups.askApproval(
+            let agent = delegate?.workspace(at: path)?.lastAgent ?? .defaultAgent
+            askApproval(
                 command,
                 commands: commands,
                 origin: settings.origin,
@@ -77,7 +77,7 @@ extension ProjectStore {
             )
             return
         }
-        guard setups.markFullSetupRunning(at: path) else { return }
-        await setups.runFullSetup(in: path, asksApproval: true)
+        guard markFullSetupRunning(at: path) else { return }
+        await runFullSetup(in: path, asksApproval: true)
     }
 }

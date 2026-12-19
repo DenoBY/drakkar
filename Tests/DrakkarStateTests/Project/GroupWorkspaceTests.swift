@@ -262,7 +262,7 @@ struct GroupWorkspaceTests {
         let api = try #require(root.members.first { $0.project.name == "api" })
         await api.refreshGit()
         let worktree = try #require(group.member(of: disk.repo("ivroshe/api"))).worktree
-        _ = await api.runSetup(in: worktree, agent: .shell, agentRuns: false)
+        _ = await api.setups.runSetup(in: worktree, agent: .shell, agentRuns: false)
         #expect(try env("api") == "api\ndocs\nweb|\(block.base)|\(block.base)|10")
     }
 
@@ -296,12 +296,12 @@ struct GroupWorkspaceTests {
         #expect(root.agentStage(of: model) == .setupFailed)
         let tab = try #require(root.tab(for: model))
         #expect(tab.orderedPanes.map(\.kind) == [.shell])
-        #expect(root.setupStrip(in: tab)?.pane.id == failure.shellPaneID)
+        #expect(root.setups.setupStrip(in: tab)?.pane.id == failure.shellPaneID)
 
         // Run again runs only the project that failed; once it passes the strip goes and the agent starts.
         api.updatePreferences { $0.setupCommand = "echo fixed > fixed.txt" }
         try FileManager.default.removeItem(at: worktree.appending(path: "ran.txt"))
-        await root.runFailedSetupAgain(in: model.path)
+        await root.setups.runFailedSetupAgain(in: model.path)
         let apiWorktree = try #require(group.member(of: disk.repo("ivroshe/api"))).worktree
         #expect(disk.exists(apiWorktree.appending(path: "fixed.txt")))
         #expect(!disk.exists(worktree.appending(path: "ran.txt")))
@@ -332,8 +332,8 @@ struct GroupWorkspaceTests {
         // api alone runs and passes: web still fails, and the strip names it alone.
         api.updatePreferences { $0.setupCommand = "true" }
         let group = try #require(root.workspaceGroup(of: model))
-        let targets = await root.groupSetupTargets(of: group, only: ["api"])
-        _ = await root.runGroupSetup(at: model.path, projects: targets)?.value
+        let targets = await root.setups.groupSetupTargets(of: group, only: ["api"])
+        _ = await root.setups.runGroupSetup(at: model.path, projects: targets)?.value
         #expect(root.setups.group(at: model.path)?.failures.map(\.project) == ["web"])
         guard case .failed(let left) = root.setups.status(at: model.path) else {
             Issue.record("expected Setup failed for web")
@@ -364,17 +364,17 @@ struct GroupWorkspaceTests {
         }()
         let apiWorktree = try #require(group.member(of: disk.repo("ivroshe/api"))).worktree
         let webWorktree = try #require(group.member(of: disk.repo("ivroshe/web"))).worktree
-        #expect(await eventually { api.runningSetup(at: apiWorktree) != nil })
+        #expect(await eventually { api.setups.runningSetup(at: apiWorktree) != nil })
         let model = try groupModel(in: root)
         // The row offers Stop setup: its × and the menu item.
-        #expect(root.runningSetup(at: model.path) == "echo started; sleep 3600")
+        #expect(root.setups.runningSetup(at: model.path) == "echo started; sleep 3600")
 
-        await root.stopSetup(at: model.path)
+        await root.setups.stopSetup(at: model.path)
         await creation.value
 
         #expect(!disk.exists(webWorktree.appending(path: "ran.txt")))
-        #expect(root.runningSetup(at: model.path) == nil)
-        #expect(api.runningSetup(at: apiWorktree) == nil && web.runningSetup(at: webWorktree) == nil)
+        #expect(root.setups.runningSetup(at: model.path) == nil)
+        #expect(api.setups.runningSetup(at: apiWorktree) == nil && web.setups.runningSetup(at: webWorktree) == nil)
         #expect(!root.setups.runsCommand(at: model.path))
         #expect(root.setups.group(at: model.path)?.phase == .failed)
         #expect(root.setups.group(at: model.path)?.failures.map(\.project) == ["api", "web"])
@@ -386,7 +386,7 @@ struct GroupWorkspaceTests {
         #expect(!stop.agentRuns && !stop.isRunning)
         let tab = try #require(root.tab(for: model))
         #expect(tab.orderedPanes.map(\.kind) == [.shell])
-        #expect(root.setupStrip(in: tab)?.pane.id == stop.shellPaneID)
+        #expect(root.setups.setupStrip(in: tab)?.pane.id == stop.shellPaneID)
         #expect(
             AgentWorkspaceBroker.failedSetupLines(of: model, in: root) == [
                 "Setup of api failed — it can't be run in this workspace.",
@@ -396,7 +396,7 @@ struct GroupWorkspaceTests {
 
         // Run again from Setup stopped runs both; once they pass the agent starts.
         api.updatePreferences { $0.setupCommand = "true" }
-        await root.runFailedSetupAgain(in: model.path)
+        await root.setups.runFailedSetupAgain(in: model.path)
         #expect(disk.exists(webWorktree.appending(path: "ran.txt")))
         #expect(root.setups.status(at: model.path) == nil)
         #expect(root.setups.group(at: model.path) == nil)
@@ -415,11 +415,11 @@ struct GroupWorkspaceTests {
         api.updatePreferences { entry in
             entry.pendingCommands = PendingWorkspaceCommands(by: .agent(.claude), setup: "true", teardown: nil)
         }
-        await root.runFailedSetupAgain(in: model.path)
+        await root.setups.runFailedSetupAgain(in: model.path)
         let shown = try #require(root.setups.groupApproval?.projects.first).commands
 
         #expect(await api.allowWorkspaceCommands(shown: shown, edited: [.setup: "true # mine"]))
-        await root.approveGroupSetup(try #require(root.setups.groupApproval))
+        await root.setups.approveGroupSetup(try #require(root.setups.groupApproval))
         #expect(!disk.app.preferences(for: disk.repo("ivroshe/api")).approvedCommands.contains(shown))
     }
 
@@ -446,20 +446,20 @@ struct GroupWorkspaceTests {
         let folder = disk.repo("ivroshe").appending(path: "ws-1", directoryHint: .isDirectory)
         let commands = WorkspaceCommands(setup: "echo api > api.txt", teardown: nil)
         let webCommands = WorkspaceCommands(setup: "echo web > web.txt", teardown: nil)
-        root.askHostGroupSetup(
+        root.setups.askHostGroupSetup(
             at: folder,
             project: disk.repo("ivroshe/web"),
             commands: webCommands,
             origin: .agent(.claude)
         )
-        root.askHostGroupSetup(
+        root.setups.askHostGroupSetup(
             at: folder,
             project: disk.repo("ivroshe/api"),
             commands: commands,
             origin: .agent(.claude)
         )
         // Told again, as after a reconnect: asked once.
-        root.askHostGroupSetup(
+        root.setups.askHostGroupSetup(
             at: folder,
             project: disk.repo("ivroshe/api"),
             commands: commands,
@@ -471,10 +471,10 @@ struct GroupWorkspaceTests {
         // The server settled web: it leaves the question.
         root.setups.settleHostGroupSetup(at: folder, project: disk.repo("ivroshe/web"))
         #expect(root.setups.groupApproval?.projects.map(\.name) == ["api"])
-        await root.skipGroupSetup(question)
+        await root.setups.skipGroupSetup(question)
         #expect(root.setups.groupApproval?.projects.map(\.name) == ["api"])
         #expect(root.app?.preferences(for: api.project.root).skippedCommands.contains(commands) == false)
-        await root.skipGroupSetup(try #require(root.setups.groupApproval))
+        await root.setups.skipGroupSetup(try #require(root.setups.groupApproval))
         #expect(root.app?.preferences(for: api.project.root).skippedCommands.contains(commands) == true)
         #expect(root.setups.groupApprovals.isEmpty)
         #expect(root.setups.group(at: folder) == nil)
@@ -503,7 +503,7 @@ struct GroupWorkspaceTests {
             )
         }
 
-        await root.runFailedSetupAgain(in: model.path)
+        await root.setups.runFailedSetupAgain(in: model.path)
         let question = try #require(root.setups.groupApproval)
         #expect(question.workspace == model.path)
         #expect(question.projects.map(\.name) == ["api"])
@@ -514,7 +514,7 @@ struct GroupWorkspaceTests {
         let tab = try #require(root.tab(for: model))
         #expect(tab.orderedPanes.map(\.kind) == [.shell])
 
-        await root.approveGroupSetup(try #require(root.setups.groupApproval))
+        await root.setups.approveGroupSetup(try #require(root.setups.groupApproval))
         let worktree = try #require(root.workspaceGroup(of: model)?.member(of: disk.repo("ivroshe/api"))).worktree
         #expect(disk.exists(worktree.appending(path: "fixed.txt")))
         #expect(root.setups.groupApprovals.isEmpty)
@@ -543,7 +543,7 @@ struct GroupWorkspaceTests {
         let key = PathKey.normalized(worktree)
         api.setups.running[key] = "busy"
 
-        await root.approveGroupSetup(try #require(root.setups.groupApproval))
+        await root.setups.approveGroupSetup(try #require(root.setups.groupApproval))
         #expect(!disk.exists(worktree.appending(path: "ran")))
         #expect(root.setups.group(at: model.path)?.failures.map(\.project) == ["api"])
         guard case .failed(let failure) = root.setups.status(at: model.path) else {
@@ -561,7 +561,7 @@ struct GroupWorkspaceTests {
         }
 
         api.setups.running[key] = nil
-        await root.runFailedSetupAgain(in: model.path)
+        await root.setups.runFailedSetupAgain(in: model.path)
         #expect(disk.exists(worktree.appending(path: "ran")))
         #expect(root.setups.status(at: model.path) == nil)
         #expect(tab.orderedPanes.map(\.kind) == [.claude])
@@ -578,7 +578,7 @@ struct GroupWorkspaceTests {
         asked.agent = .claude
         await root.newWorkspace(asked)
         let model = try groupModel(in: root)
-        root.startAgentDespiteSetup(in: model.path)
+        root.setups.startAgentDespiteSetup(in: model.path)
         #expect(root.setups.status(at: model.path) == nil)
         #expect(root.setups.group(at: model.path) == nil)
         #expect(root.agentStage(of: model) == .agentStarted)

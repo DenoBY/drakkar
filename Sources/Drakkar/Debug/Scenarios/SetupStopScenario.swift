@@ -189,7 +189,7 @@ enum SetupStopScenario {
         } expect: {
             try s.check(!s.disk.exists(workspace.path), "the worktree folder gone", got: "it is still there")
             _ = try s.ui.label("\(name) deleted", in: window)
-            try s.check(project.runningSetup(at: workspace.path) == nil, "no setup running", got: "still running")
+            try s.check(project.setups.runningSetup(at: workspace.path) == nil, "no setup running", got: "still running")
         }
         try await askToFix(repo: repo, project: project, window: window, s: s)
     }

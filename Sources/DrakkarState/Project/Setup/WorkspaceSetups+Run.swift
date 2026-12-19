@@ -52,23 +52,14 @@ package struct SetupFailure: Sendable, Hashable {
     package var projects: [String] = []
 }
 
-extension ProjectStore: WorkspaceSetupsDelegate {
-    /// The project's saved preferences; the defaults for a store without an app.
-    var preferences: ProjectPreferences {
-        app?.preferences(for: project.root) ?? ProjectPreferences(root: project.root)
-    }
-
-    func isRemovingWorktree(_ key: String) -> Bool {
-        removals.removingWorktrees.contains(key)
-    }
-
+extension WorkspaceSetups {
     /// The pane of `tab` that carries the setup strip, with the status it shows.
     ///
     /// Only the workspace's first tab has the strip: under the agent after a skip or a full setup,
     /// under the shell that waits in its place after a failed setup.
     package func setupStrip(in tab: TabModel) -> (pane: PaneModel, status: WorkspaceSetupStatus)? {
-        guard let status = setups.status(at: tab.workspacePath),
-            let workspace = workspace(at: tab.workspacePath), tabs(for: workspace).first === tab
+        guard let status = status(at: tab.workspacePath),
+            let workspace = delegate?.workspace(at: tab.workspacePath), model.tabs(for: workspace).first === tab
         else { return nil }
         let panes = tab.orderedPanes
         let pane: PaneModel? =
@@ -81,42 +72,11 @@ extension ProjectStore: WorkspaceSetupsDelegate {
         return pane.map { ($0, status) }
     }
 
-    /// Drops what is kept by path for a workspace that left the list, or before a new one takes its
-    /// path: its rename field, its agent's task, its setup strip and running setup or full setup, its
-    /// last runs, its place in "Run this setup?", its language servers.
-    ///
-    /// A typed name's path is used again once its folder is gone, so none of this may outlive the workspace.
-    /// A new workspace taking the path keeps the servers: the earlier one's stopped as it left the list, and
-    /// one the new workspace started may already run there.
-    func forgetWorkspaceState(at path: URL, stoppingServers: Bool = true) {
-        let key = PathKey.normalized(path)
-        if case .workspace(let renamed) = viewState.renaming, PathKey.normalized(renamed) == key {
-            viewState.renaming = nil
-        }
-        creations.agentTasks[key] = nil
-        setups.forget(key)
-        services.workspaceRuns.forget(key)
-        watch.portsAsked.remove(key)
-        if stoppingServers { files?.languages.stopLanguageServers(in: path) }
-        askStore?.copyGone(path)
-    }
-
-    /// Drops the state and the Review notes and choices kept for an earlier workspace at `path` before a new one
-    /// takes it.
-    ///
-    /// Review forgets a copy only here and when the user deletes it: one that merely left git's list (a
-    /// folder git sees as prunable, a volume not mounted) keeps its unsent notes.
-    func forgetEarlierWorkspace(at path: URL) {
-        forgetWorkspaceState(at: path, stoppingServers: false)
-        // Review may not be open yet: its notes kept from the last launch still name the path.
-        (review ?? app?.reviews?.store(for: self))?.forget(copyAt: path)
-    }
-
     /// Starts the agent of a workspace whose setup ended, or keeps it waiting.
     ///
     /// A failed setup opens a shell tab in place of the agent with the Setup failed strip, a stopped one
     /// with the Setup stopped strip; a setup the user did not type that needs approval waits in
-    /// ``WorkspaceSetups/approvals``, unless the user skipped exactly these commands before: then the agent starts
+    /// ``approvals``, unless the user skipped exactly these commands before: then the agent starts
     /// with the Setup skipped strip. One the user approved while it was prepared runs now, as on Run.
     ///
     /// The run is kept as the workspace's last setup run, for `workspace_settings`.
@@ -137,9 +97,9 @@ extension ProjectStore: WorkspaceSetupsDelegate {
         agentRuns: Bool,
         asksApproval: Bool = true
     ) {
-        if let run { services.workspaceRuns.record(run, as: .setup, in: PathKey.normalized(path)) }
+        if let run { model.services.workspaceRuns.record(run, as: .setup, in: PathKey.normalized(path)) }
         if !asksApproval, case .needsApproval = outcome { return }
-        if let failure = WorkspaceSetups.failure(of: outcome) {
+        if let failure = Self.failure(of: outcome) {
             let stopped = if case .cancelled = outcome { true } else { false }
             failSetup(
                 code: failure.code,
@@ -151,16 +111,16 @@ extension ProjectStore: WorkspaceSetupsDelegate {
             )
             return
         }
-        let shellPaneID = setups.currentFailure(at: path)?.shellPaneID
+        let shellPaneID = currentFailure(at: path)?.shellPaneID
         switch outcome {
         case .needsApproval(let command, let commands, let origin):
             let waiter = SetupWaiter(workspace: path, agent: agent, startsAgent: !agentRuns)
             settleApproval(command, commands: commands, origin: origin, for: waiter, replacing: shellPaneID)
         // A setup has no time limit, so it never times out.
         case .finished, .cancelled, .couldNotStart, .keptChanges, .timedOut, nil:
-            setups.setStatus(nil, at: path)
+            setStatus(nil, at: path)
             guard !agentRuns else { return }
-            startAgent(at: path, agent: agent, replacing: shellPaneID)
+            delegate?.startAgent(at: path, agent: agent, replacing: shellPaneID)
         }
     }
 
@@ -177,36 +137,28 @@ extension ProjectStore: WorkspaceSetupsDelegate {
         switch setupGate(for: commands) {
         // The setup began with the preferences of its start: the user approved these commands since.
         case .runs:
-            guard setups.markRunning(at: path) else { return }
+            guard markRunning(at: path) else { return }
             Task { await runSetup(in: path, agent: waiter.agent, agentRuns: agentRuns) }
         case .skips:
-            setups.setStatus(.skipped(SkippedSetup(command: command)), at: path)
+            setStatus(.skipped(SkippedSetup(command: command)), at: path)
             guard !agentRuns else { return }
-            startAgent(at: path, agent: waiter.agent, replacing: shellPaneID)
+            delegate?.startAgent(at: path, agent: waiter.agent, replacing: shellPaneID)
         case .waits:
-            setups.askApproval(command, commands: commands, origin: origin, for: waiter)
-            if agentRuns { setups.setStatus(.skipped(SkippedSetup(command: command)), at: path) }
+            askApproval(command, commands: commands, origin: origin, for: waiter)
+            if agentRuns { setStatus(.skipped(SkippedSetup(command: command)), at: path) }
         }
     }
 
     /// What a new workspace's setup with `commands` does under the user's answers, with the questions open here.
     func setupGate(for commands: WorkspaceCommands?) -> SetupGate {
-        preferences.setupGate(for: commands, asked: setups.approvals.map(\.commands))
+        preferences.setupGate(for: commands, asked: approvals.map(\.commands))
     }
 
-    /// Forgets the start of the agent a new workspace waits for, as when the task it was made for is deleted.
-    ///
-    /// Its first prompt goes, and its place in "Run this setup?": no answer to the question starts its agent, and the
-    /// agent Run again on a Setup failed strip starts gets no task.
-    ///
-    /// A question goes on for the other workspaces in it. An agent on its way, after a setup that runs or passed, is
-    /// left alone: it is ended as it comes.
-    func forgetAgentStart(at path: URL) {
-        guard let workspace = workspace(at: path), agentStage(of: workspace) != .agentStarted else { return }
-        let key = PathKey.normalized(path)
-        creations.agentTasks[key] = nil
-        guard setups.waitsForApproval(path) else { return }
-        setups.forgetQuestions(of: key)
+    /// True when a new workspace's setup is one the user did not type and neither approved as it is now
+    /// nor skipped without a question about it open, so it waits for "Run this setup?".
+    func setupNeedsApproval() -> Bool {
+        let settings = settings.snapshot()
+        return settings.setup != nil && setupGate(for: settings.approvable) == .waits
     }
 
     /// Shows the Setup failed strip, or Setup stopped with `stopped`, at `path`: under the running agent with
@@ -220,13 +172,11 @@ extension ProjectStore: WorkspaceSetupsDelegate {
         stopped: Bool = false,
         projects: [String] = []
     ) {
-        var shellPaneID = setups.currentFailure(at: path)?.shellPaneID
+        var shellPaneID = currentFailure(at: path)?.shellPaneID
         if !agentRuns, shellPane(shellPaneID) == nil {
             let key = PathKey.normalized(path)
-            guard let workspace = workspaces.first(where: { PathKey.normalized($0.path) == key }) else { return }
-            // A child workspace's tabs open in the background, this one too.
-            let tab = addTab(in: workspace.path, kind: .shell, start: nil, activating: creations.agentTasks[key] == nil)
-            shellPaneID = tab.orderedPanes.first?.id
+            guard let workspace = model.workspaces.first(where: { PathKey.normalized($0.path) == key }) else { return }
+            shellPaneID = delegate?.openShell(inPlaceOfAgentIn: workspace.path)
         }
         let failure = SetupFailure(
             code: code,
@@ -237,37 +187,19 @@ extension ProjectStore: WorkspaceSetupsDelegate {
             shellPaneID: shellPaneID,
             projects: projects
         )
-        setups.setStatus(stopped ? .stopped(failure) : .failed(failure), at: path)
-        if !stopped { app?.tellSetupFailed(failure, at: path, in: self) }
+        setStatus(stopped ? .stopped(failure) : .failed(failure), at: path)
+        if !stopped { delegate?.tellSetupFailed(failure, at: path) }
     }
 
     /// The shell pane a failed setup opened, while it is still a shell.
-    private func shellPane(_ id: UUID?) -> PaneModel? {
+    func shellPane(_ id: UUID?) -> PaneModel? {
         guard let id else { return nil }
-        return tabs.lazy.compactMap { $0.panes[id] }.first { $0.kind == .shell }
-    }
-
-    /// Starts the agent in the shell pane that waited for it, or in a new tab.
-    func startAgent(at path: URL, agent: AgentKind, replacing shellPaneID: UUID?) {
-        if agent.isAgent, let pane = shellPane(shellPaneID), let tab = tab(of: pane) {
-            let task = creations.agentTasks.removeValue(forKey: PathKey.normalized(path))
-            // A task kept for an earlier workspace at this path is not this one's.
-            if let task, task.workspace === workspace(of: tab) {
-                pane.kind = agent
-                launch(pane, start: task.start)
-            } else {
-                restart(pane)
-            }
-            activate(tab)
-            workspace(of: tab).lastAgent = agent
-        } else {
-            startAgent(in: path, agent: agent)
-        }
+        return model.tabs.lazy.compactMap { $0.panes[id] }.first { $0.kind == .shell }
     }
 
     /// Runs the project's setup in a workspace and finishes as a new workspace would.
     ///
-    /// The run is kept in ``WorkspaceSetups/tasks`` until it ends, for ``stopSetup(at:)``; cancelling the caller
+    /// The run is kept in ``tasks`` until it ends, for ``stopSetup(at:)``; cancelling the caller
     /// stops it too. `asksApproval` is false for a project of a workspace of several repositories, whose
     /// folder asks "Run this setup?" (``finishSetup(_:run:in:agent:agentRuns:asksApproval:)``).
     ///
@@ -276,7 +208,7 @@ extension ProjectStore: WorkspaceSetupsDelegate {
     func runSetup(in path: URL, agent: AgentKind, agentRuns: Bool, asksApproval: Bool = true) async
         -> WorkspaceCommandRun?
     {
-        await setups.stoppable(at: path) { [self] in
+        await stoppable(at: path) { [self] in
             await performSetup(in: path, agent: agent, agentRuns: agentRuns, asksApproval: asksApproval)
         }
     }
@@ -285,27 +217,27 @@ extension ProjectStore: WorkspaceSetupsDelegate {
         -> WorkspaceCommandRun?
     {
         let key = PathKey.normalized(path)
-        guard let workspace = workspaces.first(where: { PathKey.normalized($0.path) == key }) else {
+        guard let workspace = model.workspaces.first(where: { PathKey.normalized($0.path) == key }) else {
             // Not a listed workspace: nothing runs, so nothing may show as running there.
-            setups.running[key] = nil
+            running[key] = nil
             return nil
         }
         let setup = settings.snapshot().setup
-        setups.running[key] = WorkspaceSetups.firstCommand(of: setup)
+        running[key] = Self.firstCommand(of: setup)
         let started = Date()
         let clock = ContinuousClock()
         let start = clock.now
-        let outcome = await services.worktrees.setup(
+        let outcome = await model.services.worktrees.setup(
             path,
-            in: project.root,
+            in: model.project.root,
             preferences: preferences,
-            projects: groupProjectNames(at: path)
+            projects: delegate?.groupProjectNames(at: path)
         )
         let duration = clock.now - start
         // Re-check after await: the workspace may have been deleted meanwhile, its state with it
-        // (``forgetWorkspaceState(at:)``), and another made at its path.
-        guard workspaces.contains(where: { $0 === workspace }) else { return nil }
-        setups.running[key] = nil
+        // (``ProjectStore/forgetWorkspaceState(at:stoppingServers:)``), and another made at its path.
+        guard model.workspaces.contains(where: { $0 === workspace }) else { return nil }
+        running[key] = nil
         let run = outcome.map { WorkspaceCommandRun($0, command: setup ?? "", started: started, duration: duration) }
         finishSetup(outcome, run: run, in: path, agent: agent, agentRuns: agentRuns, asksApproval: asksApproval)
         return run
@@ -317,41 +249,10 @@ extension ProjectStore: WorkspaceSetupsDelegate {
     /// In a workspace of several repositories, the first line of its project's setup that runs or comes next.
     package func runningSetup(at path: URL) -> String? {
         let key = PathKey.normalized(path)
-        if let command = setups.running[key] { return command }
+        if let command = running[key] { return command }
         if let server = serverSetup(at: path), !server.isFull { return server.command }
-        guard setups.groups[key]?.phase == .running else { return nil }
+        guard groups[key]?.phase == .running else { return nil }
         return runningGroupProject(at: path)?.command ?? ""
-    }
-
-    /// True while `workspace`, listed already, still copies files or runs its first setup: a refresh lists
-    /// a new worktree before its creation ends.
-    func isBeingCreated(_ workspace: WorkspaceModel) -> Bool {
-        creations.isBeingCreated(workspace)
-    }
-
-    /// Keeps what the teardowns of a removal ran in the run log, and notes that worktrees went.
-    func noteRemoval(_ result: RemovalResult) {
-        let removed = Set(
-            result.steps.compactMap { done -> String? in
-                if case .remove(let worktree, _, _) = done.step, !done.failed { return PathKey.normalized(worktree) }
-                return nil
-            }
-        )
-        for done in result.steps {
-            guard case .teardown(let worktree) = done.step, let run = done.run else { continue }
-            let key = PathKey.normalized(worktree)
-            // A workspace's runs go with it; the teardown of one deleted stays with the project.
-            if removed.contains(key) {
-                let name = workspace(at: worktree).map(toolName(of:))
-                services.workspaceRuns.recordRemoved(
-                    RemovedWorkspaceRun(workspace: name ?? worktree.lastPathComponent, run: run),
-                    in: PathKey.normalized(project.root)
-                )
-            } else {
-                services.workspaceRuns.record(run, as: .teardown, in: key)
-            }
-        }
-        watch.noteWorkspacesChanged()
     }
 
     // MARK: - Strip actions
@@ -363,18 +264,18 @@ extension ProjectStore: WorkspaceSetupsDelegate {
         await settings.reload()
         var skipped: SkippedSetup
         let isReady: Bool
-        switch setups.status(at: path) {
+        switch status(at: path) {
         case .skipped(let current): (skipped, isReady) = (current, false)
         case .setupReady(let current): (skipped, isReady) = (current, true)
         default: return
         }
-        guard !setups.runsCommand(at: path) else { return }
+        guard !runsCommand(at: path) else { return }
         // A skip happens only when the agent starts, and it starts only the default agent.
         let agent = AgentKind.defaultAgent
         let settings = settings.snapshot()
         // Run setup now is not "Run this setup?": commands the user did not type are asked about again.
         if let commands = settings.approvable, !settings.isApproved {
-            setups.askApproval(
+            askApproval(
                 settings.setup ?? skipped.command,
                 commands: commands,
                 origin: settings.origin,
@@ -382,9 +283,9 @@ extension ProjectStore: WorkspaceSetupsDelegate {
             )
             return
         }
-        guard setups.markRunning(at: path) else { return }
+        guard markRunning(at: path) else { return }
         skipped.isRunning = true
-        setups.setStatus(isReady ? .setupReady(skipped) : .skipped(skipped), at: path)
+        setStatus(isReady ? .setupReady(skipped) : .skipped(skipped), at: path)
         await runSetup(in: path, agent: agent, agentRuns: true)
     }
 
@@ -396,28 +297,28 @@ extension ProjectStore: WorkspaceSetupsDelegate {
     /// approval, the folder's "Run this setup?" asks first and its answer runs them.
     package func runFailedSetupAgain(in path: URL) async {
         await settings.reload()
-        switch setups.status(at: path) {
+        switch status(at: path) {
         case .fullSetupFailed, .fullSetupStopped:
             await runFullSetup(in: path)
             return
         default:
             break
         }
-        if let model = workspace(at: path), let group = workspaceGroup(of: model) {
+        if let model = delegate?.workspace(at: path), let group = delegate?.workspaceGroup(of: model) {
             await runFailedGroupSetupAgain(in: model, group: group)
             return
         }
-        guard let failure = setups.currentFailure(at: path), !setups.runsCommand(at: path),
-            setups.markRunning(at: path)
+        guard let failure = currentFailure(at: path), !runsCommand(at: path),
+            markRunning(at: path)
         else { return }
-        setups.markRunningAgain(failure, at: path)
+        markRunningAgain(failure, at: path)
         await runSetup(in: path, agent: failure.agent, agentRuns: failure.agentRuns)
     }
 
     /// Run again on the Setup failed and Setup stopped strips of the workspace of several repositories `model`.
     private func runFailedGroupSetupAgain(in model: WorkspaceModel, group: WorkspaceGroup) async {
         let path = model.path
-        guard let failure = setups.currentFailure(at: path), !failure.isRunning, !setups.waitsForApproval(path) else {
+        guard let failure = currentFailure(at: path), !failure.isRunning, !waitsForApproval(path) else {
             return
         }
         let waiter = GroupSetupWaiter.agent(failure.agent, runs: failure.agentRuns)
@@ -429,8 +330,8 @@ extension ProjectStore: WorkspaceSetupsDelegate {
             agent: failure.agent,
             agentRuns: failure.agentRuns
         ) {
-            setups.markRunningAgain(failure, at: path)
-            setups.groups[PathKey.normalized(path)] = GroupSetupState(
+            markRunningAgain(failure, at: path)
+            groups[PathKey.normalized(path)] = GroupSetupState(
                 phase: .waitingForApproval,
                 projects: failure.projects,
                 failures: []
@@ -439,12 +340,12 @@ extension ProjectStore: WorkspaceSetupsDelegate {
         }
         let targets = await groupSetupTargets(of: group, only: Set(failure.projects))
         // Re-check after await: a second press, or the agent, may have started them meanwhile.
-        guard setups.currentFailure(at: path)?.isRunning == false, !targets.isEmpty, workspace(at: path) === model
+        guard currentFailure(at: path)?.isRunning == false, !targets.isEmpty, delegate?.workspace(at: path) === model
         else {
             return
         }
         guard let started = runGroupSetup(at: path, projects: targets, waiter: waiter) else {
-            if setups.group(at: path)?.phase != .running { failGroupSetupStart(of: targets, at: path, waiter: waiter) }
+            if self.group(at: path)?.phase != .running { failGroupSetupStart(of: targets, at: path, waiter: waiter) }
             return
         }
         _ = await started.value
@@ -453,35 +354,35 @@ extension ProjectStore: WorkspaceSetupsDelegate {
     /// Starts the setup again for `run_workspace_setup`, as the strip's Run again or Run setup now would;
     /// the caller checked that the user allowed it.
     ///
-    /// The workspace counts as running its setup (``WorkspaceSetups/runsCommand(at:)``) as soon as this returns, so a
+    /// The workspace counts as running its setup (``runsCommand(at:)``) as soon as this returns, so a
     /// second call or a strip's button checked after it refuses. The strip shown, if any, shows it
     /// running; a workspace whose agent waits for a failed setup starts its agent once the setup passes.
     /// Only if the scripts of `.drakkar/workspace/` change between the check and the run does "Run this setup?"
     /// ask the user, as on any run.
     ///
     /// - Returns: The setup's task, whose value is the run, `nil` when the project has no setup, the
-    ///   workspace went meanwhile or it may not start there now (``WorkspaceSetups/markRunning(at:)``).
+    ///   workspace went meanwhile or it may not start there now (``markRunning(at:)``).
     func startSetupAgain(in path: URL) -> Task<WorkspaceCommandRun?, Never> {
-        guard setups.markRunning(at: path) else { return Task { nil } }
+        guard markRunning(at: path) else { return Task { nil } }
         return setupAgain(in: path)
     }
 
-    /// Runs the setup again in a workspace already marked as running it (``WorkspaceSetups/markRunning(at:)``), as
+    /// Runs the setup again in a workspace already marked as running it (``markRunning(at:)``), as
     /// ``startSetupAgain(in:)`` does once it marked it; with `asksApproval` false, as a project of a workspace
     /// of several repositories, a setup that needs approval is not asked about here: the folder asks.
     func setupAgain(in path: URL, asksApproval: Bool = true) -> Task<WorkspaceCommandRun?, Never> {
-        var agent = workspace(at: path)?.lastAgent ?? .defaultAgent
+        var agent = delegate?.workspace(at: path)?.lastAgent ?? .defaultAgent
         var agentRuns = true
-        switch setups.status(at: path) {
+        switch status(at: path) {
         case .failed(let failure), .stopped(let failure):
             (agent, agentRuns) = (failure.agent, failure.agentRuns)
-            setups.markRunningAgain(failure, at: path)
+            markRunningAgain(failure, at: path)
         case .skipped(var skipped):
             skipped.isRunning = true
-            setups.setStatus(.skipped(skipped), at: path)
+            setStatus(.skipped(skipped), at: path)
         case .setupReady(var skipped):
             skipped.isRunning = true
-            setups.setStatus(.setupReady(skipped), at: path)
+            setStatus(.setupReady(skipped), at: path)
         // A full setup's strip stays until the setup's outcome replaces it.
         case .fullSetupFailed, .fullSetupStopped, .sharedDatabase, nil:
             break
@@ -496,12 +397,12 @@ extension ProjectStore: WorkspaceSetupsDelegate {
     /// In a workspace of several repositories its failed projects are dropped too; the agent's instructions
     /// name them from the run log.
     package func startAgentDespiteSetup(in path: URL) {
-        guard let failure = setups.currentFailure(at: path), !failure.isRunning else { return }
-        setups.setStatus(nil, at: path)
+        guard let failure = currentFailure(at: path), !failure.isRunning else { return }
+        setStatus(nil, at: path)
         let key = PathKey.normalized(path)
-        if setups.groups[key]?.phase == .failed { setups.groups[key] = nil }
+        if groups[key]?.phase == .failed { groups[key] = nil }
         guard !failure.agentRuns else { return }
-        startAgent(at: path, agent: failure.agent, replacing: failure.shellPaneID)
+        delegate?.startAgent(at: path, agent: failure.agent, replacing: failure.shellPaneID)
     }
 
     /// Stop setup in a workspace row's menu: stops the running setup with its process group and returns
@@ -511,9 +412,9 @@ extension ProjectStore: WorkspaceSetupsDelegate {
     /// waited for the setup does not start. In a workspace of several repositories it stops the setups of
     /// its projects, the running one and those still to run (``runGroupSetup(at:projects:waiter:)``).
     package func stopSetup(at path: URL) async {
-        guard await !setups.stop(at: path) else { return }
+        guard await !stop(at: path) else { return }
         // A setup its server runs itself: the server stops it.
-        if serverSetup(at: path) != nil, let host = services.server?.id {
+        if serverSetup(at: path) != nil, let host = model.services.server?.id {
             await app?.stopServerSetup(at: path, on: host)
         }
     }
@@ -521,12 +422,12 @@ extension ProjectStore: WorkspaceSetupsDelegate {
     /// The setup the server of this place runs itself in the workspace at `path`, for its agent; `nil` for none, and
     /// for this Mac's places.
     func serverSetup(at path: URL) -> HostRunningSetup? {
-        guard let host = services.server?.id else { return nil }
+        guard let host = model.services.server?.id else { return nil }
         return app?.serverSetup(at: path, on: host)
     }
 
     /// Closes the setup strip of a workspace.
     package func dismissSetupStatus(at path: URL) {
-        setups.setStatus(nil, at: path)
+        setStatus(nil, at: path)
     }
 }

@@ -7,7 +7,7 @@ import Foundation
 /// What a project takes from the app it is open in.
 typealias ProjectApp = ProjectPreferencesApp & ProjectGroupsApp & ProjectAgentsApp & ProjectSubagentsApp
     & ProjectNoticesApp & ProjectStoresApp & ProjectMachinesApp & ProjectDeletesApp
-    & ProjectWindowApp & ProjectViewApp & WorkspaceCreationApp
+    & ProjectWindowApp & ProjectViewApp & WorkspaceCreationApp & WorkspaceSetupsApp
 
 /// The settings and saved preferences a project reads and changes.
 @MainActor

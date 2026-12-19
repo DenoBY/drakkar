@@ -229,7 +229,7 @@ struct SetupApprovalEndToEndTests {
             "sh .drakkar/workspace/helper.sh && echo two > ran.txt\n",
             in: repo
         )
-        await project.runSkippedSetup(in: workspace.path)
+        await project.setups.runSkippedSetup(in: workspace.path)
         // Skip approved nothing, so there is nothing to compare with.
         let question = try #require(project.setups.approval)
         #expect(question.changedFiles.isEmpty)
@@ -529,7 +529,7 @@ struct SetupApprovalEndToEndTests {
         #expect(root.tabs(for: model).isEmpty)
         #expect(try ran("api", in: model, of: root) == nil)
 
-        await root.approveGroupSetup(try #require(root.setups.groupApproval))
+        await root.setups.approveGroupSetup(try #require(root.setups.groupApproval))
         #expect(root.setups.groupApprovals.isEmpty)
         #expect(try ran("api", in: model, of: root) == "api\n")
         #expect(try ran("web", in: model, of: root) == "web\n")
@@ -557,7 +557,7 @@ struct SetupApprovalEndToEndTests {
         let model = try await groupWorkspace("login", in: disk, root)
         #expect(try #require(root.setups.groupApproval).projects.map(\.name) == ["api", "web"])
 
-        await root.skipGroupSetup(try #require(root.setups.groupApproval))
+        await root.setups.skipGroupSetup(try #require(root.setups.groupApproval))
         #expect(root.setups.groupApprovals.isEmpty)
         #expect(try ran("api", in: model, of: root) == nil)
         #expect(try ran("web", in: model, of: root) == nil)
@@ -578,7 +578,7 @@ struct SetupApprovalEndToEndTests {
         var shown = current
         shown.projects.removeLast()
 
-        await root.approveGroupSetup(shown)
+        await root.setups.approveGroupSetup(shown)
         #expect(root.setups.groupApproval == current)
         #expect(try ran("api", in: model, of: root) == nil)
         for name in ["api", "web"] {
@@ -586,7 +586,7 @@ struct SetupApprovalEndToEndTests {
             #expect(!store.settings.snapshot().isApproved)
         }
 
-        await root.approveGroupSetup(current)
+        await root.setups.approveGroupSetup(current)
         #expect(root.setups.groupApprovals.isEmpty)
         #expect(try ran("api", in: model, of: root) == "api\n")
     }
@@ -598,7 +598,7 @@ struct SetupApprovalEndToEndTests {
         let second = try await groupWorkspace("signup", in: disk, root)
         #expect(root.setups.groupApprovals.map(\.workspace) == [first.path, second.path])
 
-        await root.approveGroupSetup(try #require(root.setups.groupApprovals.first))
+        await root.setups.approveGroupSetup(try #require(root.setups.groupApprovals.first))
         #expect(root.setups.groupApprovals.isEmpty)
         #expect(try ran("web", in: second, of: root) == "web\n")
         #expect(root.tabs(for: second).count == 1)
@@ -610,15 +610,15 @@ struct SetupApprovalEndToEndTests {
     func groupAsksWhenScriptsChange() async throws {
         let (disk, root) = try await folder()
         let model = try await groupWorkspace("login", in: disk, root)
-        await root.approveGroupSetup(try #require(root.setups.groupApproval))
+        await root.setups.approveGroupSetup(try #require(root.setups.groupApproval))
         #expect(root.tabs(for: model).count == 1)
         let group = try #require(root.workspaceGroup(of: model))
-        let targets = await root.groupSetupTargets(of: group)
+        let targets = await root.setups.groupSetupTargets(of: group)
         #expect(targets.map(\.name) == ["api", "web"])
         // A script of api's .drakkar/workspace/ changes once its setup was picked: the approval no longer holds.
         try disk.write(".drakkar/workspace/seed.sh", "echo seed\n", in: disk.repo("ivroshe/api"))
 
-        let runs = await root.runGroupSetup(at: model.path, projects: targets, waiter: .agent(.shell, runs: false))?
+        let runs = await root.setups.runGroupSetup(at: model.path, projects: targets, waiter: .agent(.shell, runs: false))?
             .value
         #expect(runs?.map { $0.run?.result } == [.notApproved, .succeeded])
         let api = try #require(root.members.first { $0.project.name == "api" })
@@ -632,7 +632,7 @@ struct SetupApprovalEndToEndTests {
         // The agent waits for the answer.
         #expect(root.tabs(for: model).count == 1)
 
-        await root.approveGroupSetup(try #require(root.setups.groupApproval))
+        await root.setups.approveGroupSetup(try #require(root.setups.groupApproval))
         #expect(root.setups.groupApprovals.isEmpty)
         #expect(try ran("api", in: model, of: root) == "api\napi\n")
         #expect(try ran("web", in: model, of: root) == "web\nweb\n")

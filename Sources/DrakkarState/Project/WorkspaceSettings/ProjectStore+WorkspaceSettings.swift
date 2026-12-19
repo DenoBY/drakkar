@@ -655,7 +655,7 @@ extension ProjectStore {
                     if waiter.runs == .fullSetup {
                         await setups.runFullSetup(in: waiter.workspace, asksApproval: true)
                     } else {
-                        await runSetup(in: waiter.workspace, agent: waiter.agent, agentRuns: !waiter.startsAgent)
+                        await setups.runSetup(in: waiter.workspace, agent: waiter.agent, agentRuns: !waiter.startsAgent)
                     }
                 }
             }
@@ -715,4 +715,9 @@ extension ProjectStore {
     }
 }
 
-extension ProjectStore: WorkspaceSettingsStateDelegate {}
+extension ProjectStore: WorkspaceSettingsStateDelegate {
+    /// The project's saved preferences; the defaults for a store without an app.
+    var preferences: ProjectPreferences {
+        app?.preferences(for: project.root) ?? ProjectPreferences(root: project.root)
+    }
+}

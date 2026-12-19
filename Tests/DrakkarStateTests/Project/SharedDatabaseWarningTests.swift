@@ -57,7 +57,7 @@ struct SharedDatabaseWarningStateTests {
         await project.newWorkspace(agent: .claude)
         let path = project.workspaces[0].path
         #expect(project.setups.status(at: path) == .sharedDatabase)
-        project.dismissSetupStatus(at: path)
+        project.setups.dismissSetupStatus(at: path)
         #expect(project.setups.status(at: path) == nil)
         project.setups.setStatus(.sharedDatabase, at: path)
         project.dismissSharedDatabaseWarning()
@@ -95,7 +95,7 @@ struct SharedDatabaseWarningStateTests {
         }
         #expect(ready.command == "make up")
 
-        await project.runSkippedSetup(in: path)
+        await project.setups.runSkippedSetup(in: path)
         let question = try #require(project.setups.approval)
         #expect(!question.startsAgent)
         await project.approveSetup(hash: question.hash)

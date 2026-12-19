@@ -249,6 +249,6 @@ extension ProjectStore {
     fileprivate func agentComesLater(in workspace: WorkspaceModel) -> Bool {
         guard agentStage(of: workspace) == .agentStarted else { return false }
         let hasTask = creations.agentTasks[PathKey.normalized(workspace.path)] != nil
-        return hasTask || runningSetup(at: workspace.path) != nil
+        return hasTask || setups.runningSetup(at: workspace.path) != nil
     }
 }

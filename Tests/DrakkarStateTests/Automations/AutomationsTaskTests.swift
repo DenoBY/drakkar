@@ -478,7 +478,7 @@ struct AutomationsTaskTests {
         #expect(project.creations.agentTasks[key] == nil)
 
         // Run again is the strip's: the setup, then the agent; the deleted task's prompt is not sent to it.
-        await project.runFailedSetupAgain(in: workspace.path)
+        await project.setups.runFailedSetupAgain(in: workspace.path)
         #expect(fixture.harness.worktrees.setupRuns.withLock { $0.map(PathKey.normalized) }.contains(key))
         #expect(project.agentStage(of: workspace) == .agentStarted)
         let agent = try #require(project.agentTab(of: workspace)?.agentPane)

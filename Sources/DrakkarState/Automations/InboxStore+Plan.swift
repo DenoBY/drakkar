@@ -433,9 +433,9 @@ extension ProjectStore {
 
     /// The store whose setup a task may not run: its own, or in a folder of several repositories any repository's.
     func storeWithSetupNotAllowed() -> ProjectStore? {
-        guard case .multiRepo = repository else { return setupNeedsApproval() ? self : nil }
+        guard case .multiRepo = repository else { return setups.setupNeedsApproval() ? self : nil }
         let stores = repository.projects.filter { !$0.isRoot }.compactMap { projectStore(at: $0.path) }
-        return stores.first { $0.setupNeedsApproval() }
+        return stores.first { $0.setups.setupNeedsApproval() }
     }
 
     /// Makes a workspace from the main branch with an agent on `prompt`, with no agent's pane behind it.

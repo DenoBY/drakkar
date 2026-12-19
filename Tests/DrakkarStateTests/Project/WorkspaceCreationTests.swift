@@ -384,10 +384,10 @@ struct WorkspaceSettingsTests {
         #expect(!failure.agentRuns)
         let tab = try #require(project.tab(for: workspace))
         #expect(tab.orderedPanes.map(\.kind) == [.shell])
-        #expect(project.setupStrip(in: tab)?.pane.id == failure.shellPaneID)
+        #expect(project.setups.setupStrip(in: tab)?.pane.id == failure.shellPaneID)
 
         harness.worktrees.setupResult.withLock { $0 = .finished(ProcessResult(status: 0)) }
-        await project.runFailedSetupAgain(in: workspace.path)
+        await project.setups.runFailedSetupAgain(in: workspace.path)
         #expect(project.setups.status(at: workspace.path) == nil)
         #expect(project.tabs(for: workspace).count == 1)
         #expect(tab.orderedPanes.map(\.kind) == [.claude])
@@ -406,7 +406,7 @@ struct WorkspaceSettingsTests {
         }
         #expect(failure.code == nil)
         #expect(failure.output == "no shell")
-        project.startAgentDespiteSetup(in: workspace.path)
+        project.setups.startAgentDespiteSetup(in: workspace.path)
         #expect(project.setups.status(at: workspace.path) == nil)
         #expect(project.tab(for: workspace)?.orderedPanes.map(\.kind) == [.claude])
     }
@@ -446,7 +446,7 @@ struct WorkspaceSettingsTests {
         #expect(skipped.summary == "make up")
 
         // Run setup now asks again, and its answer starts no second agent.
-        await project.runSkippedSetup(in: workspace.path)
+        await project.setups.runSkippedSetup(in: workspace.path)
         let again = try #require(project.setups.approval)
         #expect(!again.startsAgent)
         await project.approveSetup(hash: hash)
@@ -494,7 +494,7 @@ struct WorkspaceSettingsTests {
         await project.newWorkspace(agent: .claude)
         let first = try #require(project.workspaces.first)
         project.skipSetup(hash: try #require(project.setups.approval).hash)
-        await project.runSkippedSetup(in: first.path)
+        await project.setups.runSkippedSetup(in: first.path)
         #expect(project.setups.approval != nil)
 
         await project.newWorkspace(agent: .claude)
@@ -518,7 +518,7 @@ struct WorkspaceSettingsTests {
         await project.newWorkspace(agent: .claude)
         let workspace = try #require(project.workspaces.first)
         project.skipSetup(hash: try #require(project.setups.approval).hash)
-        await project.runSkippedSetup(in: workspace.path)
+        await project.setups.runSkippedSetup(in: workspace.path)
         let question = try #require(project.setups.approval)
         // A setup waiting for the answer does not hold a Delete back.
         #expect(!project.setups.runsCommand(at: workspace.path))
@@ -526,7 +526,7 @@ struct WorkspaceSettingsTests {
 
         await project.approveSetup(hash: question.hash)
         #expect(harness.worktrees.setupRuns.withLock { $0 }.isEmpty)
-        #expect(project.runningSetup(at: workspace.path) == nil && project.setups.tasks.isEmpty)
+        #expect(project.setups.runningSetup(at: workspace.path) == nil && project.setups.tasks.isEmpty)
         #expect(project.setups.approvals.isEmpty)
     }
 
@@ -544,7 +544,7 @@ struct WorkspaceSettingsTests {
         await project.newWorkspace(agent: .claude)
         let workspace = try #require(project.workspaces.first)
         project.skipSetup(hash: try #require(project.setups.approval).hash)
-        await project.runSkippedSetup(in: workspace.path)
+        await project.setups.runSkippedSetup(in: workspace.path)
         let question = try #require(project.setups.approval)
 
         // Done makes the setup the user's own: Run setup now runs it at once while the question stays open.
@@ -553,14 +553,14 @@ struct WorkspaceSettingsTests {
             entry.setupCommand = "make mine"
         }
         harness.worktrees.setupRunsUntilStopped.withLock { $0 = ("make mine", "") }
-        let running = Task { await project.runSkippedSetup(in: workspace.path) }
+        let running = Task { await project.setups.runSkippedSetup(in: workspace.path) }
         #expect(await eventually { !harness.worktrees.setupRuns.withLock { $0 }.isEmpty })
         // A second setup, were one to start, ends at once rather than holding the test.
         harness.worktrees.setupRunsUntilStopped.withLock { $0 = nil }
 
         await project.approveSetup(hash: question.hash)
         #expect(harness.worktrees.setupRuns.withLock { $0 } == [workspace.path])
-        #expect(project.runningSetup(at: workspace.path) == "make mine")
+        #expect(project.setups.runningSetup(at: workspace.path) == "make mine")
         #expect(project.setups.approvals.isEmpty)
         running.cancel()
         await running.value

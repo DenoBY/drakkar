@@ -73,3 +73,30 @@ extension ProjectStore {
         return nil
     }
 }
+
+extension ProjectStore {
+    /// Keeps what the teardowns of a removal ran in the run log, and notes that worktrees went.
+    func noteRemoval(_ result: RemovalResult) {
+        let removed = Set(
+            result.steps.compactMap { done -> String? in
+                if case .remove(let worktree, _, _) = done.step, !done.failed { return PathKey.normalized(worktree) }
+                return nil
+            }
+        )
+        for done in result.steps {
+            guard case .teardown(let worktree) = done.step, let run = done.run else { continue }
+            let key = PathKey.normalized(worktree)
+            // A workspace's runs go with it; the teardown of one deleted stays with the project.
+            if removed.contains(key) {
+                let name = workspace(at: worktree).map(toolName(of:))
+                services.workspaceRuns.recordRemoved(
+                    RemovedWorkspaceRun(workspace: name ?? worktree.lastPathComponent, run: run),
+                    in: PathKey.normalized(project.root)
+                )
+            } else {
+                services.workspaceRuns.record(run, as: .teardown, in: key)
+            }
+        }
+        watch.noteWorkspacesChanged()
+    }
+}

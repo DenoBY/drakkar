@@ -537,7 +537,7 @@ struct WorkspaceSettingsReadToolTests {
         )
         #expect(result.isError && result.text.contains("setup failed"), "\(result.text)")
         // After a restart only the log knows the setup failed.
-        fixture.project.dismissSetupStatus(at: workspace.path)
+        fixture.project.setups.dismissSetupStatus(at: workspace.path)
         #expect(fixture.project.setups.fullSetupBlock(at: workspace.path) == .setupFailed)
         #expect(!FileManager.default.fileExists(atPath: marker.path(percentEncoded: false)))
     }
@@ -550,7 +550,7 @@ struct WorkspaceSettingsReadToolTests {
         let touch = "touch '\(marker.path(percentEncoded: false))'"
         fixture.project.updatePreferences { $0.fullSetupCommand = "\(touch)\nsleep 60" }
         let workspace = try await fixture.disk.newWorkspace(in: fixture.project)
-        let run = Task { await fixture.project.runFullSetup(in: workspace.path) }
+        let run = Task { await fixture.project.setups.runFullSetup(in: workspace.path) }
         #expect(await eventually { FileManager.default.fileExists(atPath: marker.path(percentEncoded: false)) })
         #expect(fixture.project.setups.runsFullSetup(at: workspace.path))
 
@@ -576,7 +576,7 @@ struct WorkspaceSettingsReadToolTests {
         setUp(fixture, setup: "touch '\(marker.path(percentEncoded: false))'; sleep 60")
         let run = Task { await fixture.run(workspace.name) }
         #expect(await eventually { FileManager.default.fileExists(atPath: marker.path(percentEncoded: false)) })
-        await fixture.project.stopSetup(at: workspace.path)
+        await fixture.project.setups.stopSetup(at: workspace.path)
         let result = await run.value
         #expect(!result.isError, "\(result.text)")
         let answer = try JSONDecoder().decode(JSONValue.self, from: Data(result.text.utf8))

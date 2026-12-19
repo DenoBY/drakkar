@@ -273,7 +273,7 @@ extension ProjectStore {
     ///
     /// Once the worktrees are there, the projects' setups run one after another, then the agent starts; when
     /// a project's commands need the user's answer first, one "Run this setup?" for all of them waits in
-    /// ``WorkspaceSetups/groupApprovals`` and this returns (``setUpNewGroup(_:request:)``).
+    /// ``WorkspaceSetups/groupApprovals`` and this returns (``WorkspaceSetups/setUpNewGroup(_:request:)``).
     ///
     /// A root that is a repository is always in it: its worktree is the folder. The name is the next `ws-N`
     /// free in every project; the branch must be free in every chosen one. The projects left out are read
@@ -328,7 +328,7 @@ extension ProjectStore {
             // setup runs only in a listed one.
             creations.releaseName(name)
             reservedName = nil
-            await setUpNewGroup(model, request: request)
+            await setups.setUpNewGroup(model, request: request)
             return .success(model)
         } catch {
             // Its id stays unsaved: a list read before the rollback may still name a worktree of it, even once

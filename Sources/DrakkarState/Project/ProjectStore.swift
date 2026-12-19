@@ -136,9 +136,9 @@ package final class ProjectStore: Identifiable {
         model = ProjectModel(project: project, services: services)
         self.app = app
         self.owner = owner
-        setups = WorkspaceSetups(root: project.root)
-        agentCopies = AgentCopies(root: project.root)
         settings = WorkspaceSettingsState(root: project.root)
+        setups = WorkspaceSetups(model: model, settings: settings, app: app)
+        agentCopies = AgentCopies(root: project.root)
         watch = ProjectWatch(root: project.root)
         creations = WorkspaceCreation(app: app)
         places = TabPlaces(root: project.root, home: home, watch: watch)
@@ -313,11 +313,11 @@ package final class ProjectStore: Identifiable {
             return command.isEmpty ? "setting up" : "setting up · \(command)"
         }
         // A setup its server runs itself, for an agent there: the same words as the window's own.
-        if let server = serverSetup(at: workspace.path) {
+        if let server = setups.serverSetup(at: workspace.path) {
             if server.isFull { return "full setup…" }
             return server.command.isEmpty ? "setting up" : "setting up · \(server.command)"
         }
-        if let group = groupSetupNote(at: workspace.path) { return group }
+        if let group = setups.groupSetupNote(at: workspace.path) { return group }
         // The agent runs on during a full setup: its "needs you" comes first.
         if let full = setups.fullSetupNote(at: workspace.path), status(of: workspace) != .needsYou { return full }
         // Its agent starts after "Run this setup?"; until then the row reads as still being made.
@@ -330,7 +330,7 @@ package final class ProjectStore: Identifiable {
     package func isPreparing(_ workspace: WorkspaceModel) -> Bool {
         let key = PathKey.normalized(workspace.path)
         guard setups.running[key] == nil else { return true }
-        if let server = serverSetup(at: workspace.path), !server.isFull { return true }
+        if let server = setups.serverSetup(at: workspace.path), !server.isFull { return true }
         let setsUp = setups.waitsForApproval(workspace.path) || setups.groups[key]?.phase == .running
         return setsUp && tabs(for: workspace).isEmpty
     }

@@ -131,7 +131,7 @@ extension ReviewStore {
         }
         for member in running {
             for store in app?.allStores ?? [] {
-                await store.stopSetup(at: member.path)
+                await store.setups.stopSetup(at: member.path)
             }
         }
     }

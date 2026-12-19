@@ -105,7 +105,7 @@ struct SharedDatabaseEndToEndTests {
         // The form's line goes with the strip: a setup now exists.
         #expect(!project.settings.sharedDatabaseWarning)
 
-        await project.runSkippedSetup(in: workspace.path)
+        await project.setups.runSkippedSetup(in: workspace.path)
         let question = try #require(project.setups.approval)
         #expect(!question.startsAgent)
         #expect(!disk.exists(workspace.path.appending(path: "set-up")))
@@ -137,7 +137,7 @@ struct SharedDatabaseEndToEndTests {
         #expect(ready.command == "touch set-up")
         #expect(!project.settings.sharedDatabaseWarning)
 
-        await project.runSkippedSetup(in: workspace.path)
+        await project.setups.runSkippedSetup(in: workspace.path)
         #expect(project.setups.approval == nil)
         #expect(disk.exists(workspace.path.appending(path: "set-up")))
         #expect(project.setups.status(at: workspace.path) == nil)

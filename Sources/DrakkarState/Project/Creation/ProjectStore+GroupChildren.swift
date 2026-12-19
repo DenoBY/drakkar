@@ -194,7 +194,7 @@ extension ProjectStore {
                         name: name,
                         branch: branch,
                         path: folder,
-                        waitsForApproval: groupSetupNeedsApproval(request)
+                        waitsForApproval: setups.groupSetupNeedsApproval(request)
                     )
                 )
             }

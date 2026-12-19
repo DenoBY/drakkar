@@ -493,7 +493,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             content.status = .idle
             content.diff = nil
         }
-        content.runningSetup = project.runningSetup(at: workspace.path)
+        content.runningSetup = project.setups.runningSetup(at: workspace.path)
         markMachine(of: workspace, in: project, content: &content)
         // A merge or rebase stopped halfway waits for the user, whatever its agent does: `merging · 2 conflicts`.
         if workspace.stoppedOperation != nil {
@@ -632,7 +632,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         }
         row.onStopSetup = { [weak self] in
             guard let project = self?.project else { return }
-            Task { await project.stopSetup(at: path) }
+            Task { await project.setups.stopSetup(at: path) }
         }
         rows[path] = row
         addSubview(row)
@@ -912,7 +912,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             icon: .update,
             action: inPlace(of: project) { [weak project] in
                 guard let project else { return }
-                Task { await project.runFullSetup(in: path) }
+                Task { await project.setups.runFullSetup(in: path) }
             }
         )
         if let block = project.setups.fullSetupBlock(at: path) {
@@ -931,7 +931,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         let mergeInto = project.mergeTarget(of: workspace).name
         let path = workspace.path
         let stopTitle =
-            project.runningSetup(at: path) != nil
+            project.setups.runningSetup(at: path) != nil
             ? "Stop setup" : project.setups.runsFullSetup(at: path) ? "Stop full setup" : nil
         let stopSetup: [MenuEntry] =
             stopTitle.map { title in
@@ -939,7 +939,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
                     .item(
                         MenuItem(title, icon: .close) { [weak project] in
                             guard let project else { return }
-                            Task { await project.stopSetup(at: path) }
+                            Task { await project.setups.stopSetup(at: path) }
                         }
                     ),
                     .divider,

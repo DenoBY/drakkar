@@ -202,7 +202,7 @@ extension ProjectStore {
             return model
         }
         creations.holdTask(of: request, for: model)
-        finishSetup(created.setup, run: created.setupRun, in: created.workspace.path, agent: agent, agentRuns: false)
+        setups.finishSetup(created.setup, run: created.setupRun, in: created.workspace.path, agent: agent, agentRuns: false)
         noteSharedDatabase(in: created.workspace.path, agent: agent)
         watch.scheduleRefresh()
         return model
@@ -222,6 +222,24 @@ extension ProjectStore {
             return
         }
         addTab(in: created.path, kind: agent, start: agent.isAgent ? .new(sessionID: UUID()) : nil)
+    }
+
+    /// Starts the agent in the shell pane that waited for it, or in a new tab.
+    func startAgent(at path: URL, agent: AgentKind, replacing shellPaneID: UUID?) {
+        if agent.isAgent, let pane = setups.shellPane(shellPaneID), let tab = tab(of: pane) {
+            let task = creations.agentTasks.removeValue(forKey: PathKey.normalized(path))
+            // A task kept for an earlier workspace at this path is not this one's.
+            if let task, task.workspace === workspace(of: tab) {
+                pane.kind = agent
+                launch(pane, start: task.start)
+            } else {
+                restart(pane)
+            }
+            activate(tab)
+            workspace(of: tab).lastAgent = agent
+        } else {
+            startAgent(in: path, agent: agent)
+        }
     }
 
     /// Tries again after a failed creation: a typed branch gets the suggested name, `ws-N` the next free one.
