@@ -150,7 +150,7 @@ package struct ClaudeShim: Sendable, Hashable {
             export NO_PROXY="$no_proxy_hosts" no_proxy="$no_proxy_hosts"
             # The plain secrets bound to the pane's project, as `export NAME='value'` lines; the token stays off
             # the command line.
-            answer=$(curl -s -m \(Self.environmentWaitSeconds) -d '' -w '\n%{http_code}' -K /dev/fd/3 \\
+            answer=$(curl -s -m \(Self.environmentWaitSeconds) -d '' -w '\\n%{http_code}' -K /dev/fd/3 \\
               "${\(DrakkarEnvironment.hookURL)%/hook}/env" 2>/dev/null 3<<DRAKKAR_HEADERS
             header = "\(HookHeader.token): $\(DrakkarEnvironment.token)"
             header = "\(HookHeader.agent): $\(DrakkarEnvironment.agentID)"
@@ -159,7 +159,7 @@ package struct ClaudeShim: Sendable, Hashable {
             nl='\n'
             case $answer in
               *"$nl"200) secrets=${answer%"$nl"200} ;;
-              *"$nl"403) secrets=; printf '%s\n' \(quote(Self.secretsRefused)) >&2 ;;
+              *"$nl"403) secrets=; printf '%s\\n' \(quote(Self.secretsRefused)) >&2 ;;
               *) secrets= ;;
             esac
             set -- \(mcpConfig)--settings \(quote(settingsFile.path(percentEncoded: false))) "$@"
