@@ -119,6 +119,8 @@ extension AppStore {
         // Its watches and the following of its list went through the old client.
         store.isPlaceLive = false
         store.stopWatching()
+        // The host learns through the new client where the agents of its panes work.
+        placeServerAgents()
     }
 
     /// Shows the place the tab of `project` showed when Drakkar quit, once its store is made and the project restored.

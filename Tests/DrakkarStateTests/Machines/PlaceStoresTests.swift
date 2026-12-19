@@ -317,12 +317,23 @@ struct PlaceStoresTests {
                 requiresExactBuild: true
             )
         )
-        try await client.connect(over: await server.host.connect())
+        let log = HostCallLog()
+        try await client.connect(over: log.wrap(await server.host.connect()))
         var saved = SavedServer(name: server.name, address: "dev@dev-1")
         saved.hostId = result.hostId.rawValue
         harness.store.machines.add(saved, link: Link(client: client))
         server.answers(harness, result)
 
+        // The server learns through the new client where the agents of the place's panes work, as the place moves.
+        #expect(harness.store.serverPlacements[result.hostId]?.client === client)
+        #expect(
+            await eventually {
+                log.sent.contains { call in
+                    call.method == RPCMethod.agentPlace.name
+                        && (try? call.params.decode(AgentPlacement.self))?.agentID == pane.agentID
+                }
+            }
+        )
         // The same store of the place, with its tab, goes on through the new client: its pane's session shows
         // through it, a new shell opens there through it, and the change that waited reaches the server.
         #expect(project.placeStores.first === place)
