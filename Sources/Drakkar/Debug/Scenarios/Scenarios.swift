@@ -249,7 +249,7 @@ enum Scenarios {
     /// The panes and splits of a tab.
     static let tabs = [
         "Sources/DrakkarState/Tabs/",
-        "Sources/DrakkarState/Project/ProjectStore+Tabs.swift",
+        "Sources/DrakkarState/Project/Tabs/ProjectStore+Tabs.swift",
         "Sources/DrakkarUI/Tabs/PaneView.swift",
         "Sources/DrakkarUI/Tabs/ExitStrip.swift",
         "Sources/DrakkarUI/Tabs/TabContentView.swift",
@@ -287,7 +287,7 @@ enum Scenarios {
         "Sources/DrakkarState/Review/ReviewStore.swift",
         "Sources/DrakkarState/Review/ReviewStore+Delete.swift",
         "Sources/DrakkarState/Review/ReviewTypes.swift",
-        "Sources/DrakkarState/Project/ProjectStore+RetiredTabs.swift",
+        "Sources/DrakkarState/Project/Tabs/ProjectStore+RetiredTabs.swift",
         "Sources/DrakkarState/App/TrashKeeper.swift",
         "Sources/DrakkarProtocol/Workspaces/HostWorkspaceMaker+Removal.swift",
         "Sources/DrakkarModel/Worktrees/WorkspaceRemoval.swift",

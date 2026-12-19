@@ -28,7 +28,7 @@ enum TabsScenario {
             "Sources/DrakkarUI/Dialogs/ProjectDialogs.swift",
             "Sources/DrakkarUI/Dialogs/RunningPrograms.swift",
             "Sources/DrakkarUI/Tabs/PaneMoving.swift",
-            "Sources/DrakkarState/Project/ProjectStore+PaneMove.swift",
+            "Sources/DrakkarState/Project/Tabs/ProjectStore+PaneMove.swift",
         ).adding(Scenarios.tabs),
         summary:
             "Three shell tabs read sleep 300, shell, shell 2; the middle one closed comes back to its place with ⇧⌘T; a "

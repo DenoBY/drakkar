@@ -48,7 +48,7 @@ enum TabRowsScenario {
             "Sources/Drakkar/Debug/Scenarios/AgentCopiesScenario.swift",
             "Sources/DrakkarUI/Workspaces/WorkspaceRows.swift",
             "Sources/DrakkarUI/Components/InlineRename.swift",
-            "Sources/DrakkarState/Project/ProjectStore+TabTitles.swift",
+            "Sources/DrakkarState/Project/Tabs/ProjectStore+TabTitles.swift",
         ).adding(Scenarios.tabs),
         summary:
             "The context meter and an agent's copies stand under the tab they belong to once there are two tabs; "

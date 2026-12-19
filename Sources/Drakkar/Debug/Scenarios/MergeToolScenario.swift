@@ -40,7 +40,7 @@ enum MergeToolScenario {
             "Sources/DrakkarUI/Review/ReviewCoordinator.swift",
             "Sources/DrakkarUI/Git/GitFeature.swift",
             "Sources/DrakkarUI/Git/GitLogPanel.swift",
-            "Sources/DrakkarState/Project/ProjectStore+RetiredTabs.swift",
+            "Sources/DrakkarState/Project/Tabs/ProjectStore+RetiredTabs.swift",
             "Sources/DrakkarState/Agents/DrakkarTools.swift",
             "Sources/Drakkar/Debug/Scenarios/WorkspaceSettingsScenario.swift",
         ).adding(Scenarios.notices, Scenarios.tabs, Scenarios.newWorkspace),
