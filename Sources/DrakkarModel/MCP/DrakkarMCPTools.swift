@@ -40,6 +40,23 @@ package enum DrakkarMCPTools {
         names.union(WorkspaceSettingsMCPTools.names).contains(tool) ? notInScratch(tool) : noTool(tool)
     }
 
+    /// The error of a workspace tool's call by an agent whose tab is in `folder`, which `project` no longer lists.
+    package static func notListed(_ folder: String, project: String) -> String {
+        "This agent runs in \(folder), which is no workspace \(project) lists any more: it cannot use Drakkar's "
+            + "workspace tools."
+    }
+
+    /// The error of a tool the host of the agent's machine did not run, `reason` why.
+    package static func hostDidNotRun(_ tool: String, reason: String) -> String {
+        "Drakkar's host did not run \(tool): \(reason)"
+    }
+
+    /// The error of a tool the host of the agent's machine may have run without saying so: `check` shows whether it
+    /// did.
+    package static func outcomeUnknown(_ tool: String, check: String) -> String {
+        "Whether \(tool) went through is unknown: Drakkar's host did not say. Check it with \(check)."
+    }
+
     /// Every tool name, for checking a `tools/call` before it reaches the handler.
     package static let names: Set<String> = [
         createWorkspaces, listWorkspaces, workspaceStatus, workspaceInfo, mergeWorkspace, deleteWorkspace,

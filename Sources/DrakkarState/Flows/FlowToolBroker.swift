@@ -23,7 +23,7 @@ final class FlowToolBroker {
     /// Runs flow tool `tool` for the agent in pane `agentID`.
     func call(tool: String, arguments: [String: JSONValue], agentID: String) async -> MCPToolResult {
         guard let app, app.toolCaller(ofAgent: agentID) != nil else { return .error(DrakkarMCPTools.noPane(agentID)) }
-        guard app.flows.isLoaded else { return .error("Drakkar is still reading the flows. Try again in a moment.") }
+        guard app.flows.isLoaded else { return .error(FlowToolAnswers.stillReading) }
         let flows = app.flows
         await flows.sentToThisMac()
         // Re-check after await: the pane may have gone meanwhile.

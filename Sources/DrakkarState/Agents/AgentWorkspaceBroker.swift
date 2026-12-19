@@ -56,10 +56,8 @@ final class AgentWorkspaceBroker {
     /// that is no copy the project lists.
     func refusal(forAgent agentID: String) -> MCPToolResult {
         guard let place = app?.place(ofAgent: agentID) else { return Self.noPane(agentID) }
-        return .error(
-            "This agent runs in \(WorkspaceEnvironment.path(of: place.tab.workspacePath)), which is no workspace "
-                + "\(place.project.project.name) lists any more: it cannot use Drakkar's workspace tools."
-        )
+        let folder = WorkspaceEnvironment.path(of: place.tab.workspacePath)
+        return .error(DrakkarMCPTools.notListed(folder, project: place.project.project.name))
     }
 
     // MARK: - Facts

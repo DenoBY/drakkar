@@ -178,9 +178,7 @@ extension AppStore {
     ///   - check: The tool that shows whether it ran.
     /// - Returns: One sentence for the agent.
     static func hostToolFailure(_ tool: String, _ error: HostError, check: String) -> String {
-        guard error == .outcomeUnknown else {
-            return "Drakkar's host did not run \(tool): \(ErrorText.of(error))"
-        }
-        return "Whether \(tool) went through is unknown: Drakkar's host did not say. Check it with \(check)."
+        guard error == .outcomeUnknown else { return DrakkarMCPTools.hostDidNotRun(tool, reason: ErrorText.of(error)) }
+        return DrakkarMCPTools.outcomeUnknown(tool, check: check)
     }
 }
