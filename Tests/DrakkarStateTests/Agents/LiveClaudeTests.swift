@@ -63,7 +63,7 @@ final class RecordingHookServer: HookServer {
         await server.provideMCPTools(handler)
     }
 
-    func provideAgentEnvironment(_ provider: @escaping AgentEnvironmentProvider) async {
+    func provideAgentEnvironment(_ provider: AgentEnvironmentProvider) async {
         await server.provideAgentEnvironment(provider)
     }
 }

@@ -23,8 +23,22 @@ package struct WorkspaceReportAnswer: Sendable {
     }
 }
 
-/// Gives the plain secrets the agent of the pane `agentID` starts with, by variable.
-package typealias AgentEnvironmentProvider = @Sendable (_ agentID: String) async -> [String: String]
+/// Gives the plain secrets the agent of a pane starts with, to a process of that pane only.
+package struct AgentEnvironmentProvider: Sendable {
+    /// The process session of the terminal of the pane `agentID`; `nil` without a running terminal, which gives
+    /// no secrets.
+    package var paneSession: @Sendable (_ agentID: String) async -> Int32?
+    /// The secrets of the agent in the pane `agentID`, by variable.
+    package var secrets: @Sendable (_ agentID: String) async -> [String: String]
+
+    package init(
+        paneSession: @escaping @Sendable (_ agentID: String) async -> Int32?,
+        secrets: @escaping @Sendable (_ agentID: String) async -> [String: String]
+    ) {
+        self.paneSession = paneSession
+        self.secrets = secrets
+    }
+}
 
 /// A hook of a flow line, posted to `/flow` by a flow plugin's `hooks.json`.
 package struct FlowCheckRequest: Sendable, Hashable {
@@ -93,7 +107,7 @@ package protocol HookServer: Sendable {
 
     /// Sets who gives the plain secrets of the agent a shell's `claude` starts in a pane, posted to `/env`; until then
     /// none.
-    func provideAgentEnvironment(_ provider: @escaping AgentEnvironmentProvider) async
+    func provideAgentEnvironment(_ provider: AgentEnvironmentProvider) async
 
     /// Forgets what the hooks told of the session `session`, whose process is gone without telling, such as one of
     /// a pane that closed or exited.
@@ -116,7 +130,7 @@ extension HookServer {
     package func forget(session: String) {}
 
     /// A server no shell's `claude` reaches, such as a fake in a harness, gives no secrets.
-    package func provideAgentEnvironment(_ provider: @escaping AgentEnvironmentProvider) async {}
+    package func provideAgentEnvironment(_ provider: AgentEnvironmentProvider) async {}
 }
 
 /// Why the hook server is not running.
@@ -169,7 +183,7 @@ package actor LocalHookServer: HookServer {
     private let mcpTools = MCPToolSource()
     private let flowChecks = FlowCheckSource()
     private let workspaceReports = WorkspaceReportSource()
-    private let agentEnvironments = AgentEnvironmentSource()
+    private let agentEnvironments: AgentEnvironmentSource
     private let timing: HookServerTiming
     private let version: String
     private let agents: AgentDefinitions
@@ -190,6 +204,8 @@ package actor LocalHookServer: HookServer {
     ///   - workspaceReports: Answers the waits for workspace reports, this Mac's host; `nil` answers each empty,
     ///     waking no agent.
     ///   - flowChecks: Runs the checks of flow lines, this Mac's host; `nil` answers each empty.
+    ///   - peers: The processes on the other ends of this Mac's connections, which prove the caller of `/env`;
+    ///     none known refuses every caller.
     package init(
         receiver: any HookReceiver,
         token: String = HookGate.makeToken(),
@@ -198,8 +214,10 @@ package actor LocalHookServer: HookServer {
         timing: HookServerTiming = HookServerTiming(),
         agents: AgentDefinitions = .known,
         workspaceReports: WorkspaceReportsProvider? = nil,
-        flowChecks: FlowCheckProvider? = nil
+        flowChecks: FlowCheckProvider? = nil,
+        peers: any LoopbackPeers = UnknownLoopbackPeers()
     ) {
+        agentEnvironments = AgentEnvironmentSource(callers: HookCallerCheck(peers: peers))
         if let workspaceReports { self.workspaceReports.set(workspaceReports) }
         if let flowChecks { self.flowChecks.set(flowChecks) }
         self.receiver = receiver
@@ -314,7 +332,7 @@ package actor LocalHookServer: HookServer {
         mcpTools.set(handler)
     }
 
-    package func provideAgentEnvironment(_ provider: @escaping AgentEnvironmentProvider) async {
+    package func provideAgentEnvironment(_ provider: AgentEnvironmentProvider) async {
         agentEnvironments.set(provider)
     }
 
@@ -454,7 +472,8 @@ struct RequestHandler: Sendable {
         case mcp(HTTPRequest, agent: AgentKind, agentID: String?)
         /// The status line input `body` of `agent` in the pane `agentID`; the reply is empty.
         case statusLine(agent: AgentKind, agentID: String?, body: Data)
-        /// The plain secrets of the agent a shell's `claude` starts in the pane `agentID`.
+        /// The plain secrets of the agent a shell's `claude` starts in the pane `agentID`, for a caller that
+        /// ``HookCallerCheck`` finds in that pane.
         case env(agentID: String)
     }
 
@@ -537,24 +556,34 @@ struct RequestHandler: Sendable {
 
 /// The secrets of a shell's `claude`, from the window, read by every connection.
 final class AgentEnvironmentSource: Sendable {
-    private struct Provider {
-        let call: AgentEnvironmentProvider
+    private static let log = DrakkarLog(.hooks)
+
+    private let provider = Mutex<AgentEnvironmentProvider?>(nil)
+    private let callers: HookCallerCheck
+
+    init(callers: HookCallerCheck) {
+        self.callers = callers
     }
 
-    private let provider = Mutex<Provider?>(nil)
-
-    func set(_ provider: @escaping AgentEnvironmentProvider) {
-        self.provider.withLock { $0 = Provider(call: provider) }
+    func set(_ provider: AgentEnvironmentProvider) {
+        self.provider.withLock { $0 = provider }
     }
 
     /// The variables the shim sets itself, which a secret never takes the place of.
     private static let shimsOwn: Set<String> = ["NO_PROXY", "no_proxy"]
 
     /// The secrets of the agent in the pane `agentID` as lines a shell runs: `export NAME='value'`, each value
-    /// quoted and each name an env name; empty until a provider is set.
-    func response(agentID: String) async -> Data {
-        guard let provider = provider.withLock({ $0 }) else { return HookStatus.ok.response }
-        let variables = await provider.call(agentID)
+    /// quoted and each name an env name; empty until a provider is set and for a pane without a terminal; 403 for a
+    /// caller from `peerPort` to `port` that runs outside the pane.
+    func response(agentID: String, peerPort: UInt16?, port: UInt16?) async -> Data {
+        guard let provider = provider.withLock({ $0 }), let session = await provider.paneSession(agentID) else {
+            return HookStatus.ok.response
+        }
+        guard callers.admits(paneSession: session, peerPort: peerPort, port: port) else {
+            Self.log.error("Secrets asked by a process outside the pane it named refused")
+            return HookStatus.forbidden.response
+        }
+        let variables = await provider.secrets(agentID)
         let lines = variables.keys.sorted().compactMap { name -> String? in
             guard SecretReference.isValidName(name), !name.hasPrefix("DRAKKAR_"), !Self.shimsOwn.contains(name),
                 let value = variables[name]
@@ -714,6 +743,11 @@ private final class HookConnection: Sendable {
         if first { connection.cancel() }
     }
 
+    private static func port(of endpoint: NWEndpoint?) -> UInt16? {
+        guard case .hostPort(_, let port) = endpoint else { return nil }
+        return port.rawValue
+    }
+
     private static func dispatchInterval(_ duration: Duration) -> DispatchTimeInterval {
         let (seconds, attoseconds) = duration.components
         return .milliseconds(Int(seconds) * 1000 + Int(attoseconds / 1_000_000_000_000_000))
@@ -772,7 +806,9 @@ private final class HookConnection: Sendable {
             }
         case .env(let agentID):
             let source = handler.agentEnvironments
-            Task { self.respond(await source.response(agentID: agentID)) }
+            let peerPort = Self.port(of: connection.endpoint)
+            let port = Self.port(of: connection.currentPath?.localEndpoint)
+            Task { self.respond(await source.response(agentID: agentID, peerPort: peerPort, port: port)) }
         case .statusLine(let agent, let agentID, let body):
             let read = handler.receiver.queueStatusLine(body, of: agent, agentID: agentID)
             Task {

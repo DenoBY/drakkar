@@ -248,6 +248,8 @@ package final class AppStore {
     @ObservationIgnored var endedSessions: [HostID: EndedSessions] = [:]
     /// Tells that a server's host started anew under the sessions of panes.
     @ObservationIgnored package weak var machineRestarts: (any MachineRestartDelegate)?
+    /// The terminals of this Mac's panes, which tell who may have a pane's secrets.
+    @ObservationIgnored package weak var paneTerminals: (any PaneTerminals)?
     /// The workspaces of several repositories this Mac's host keeps: ``workspaceGroups`` is what it last told.
     let groupRecords: HostWorkspaceGroups
 
@@ -471,9 +473,12 @@ package final class AppStore {
         // The context of a starting session, the checks of the flows and the waits for the reports of workspaces are
         // this Mac's host's.
         await services.hookServer.provideMCPTools(DrakkarTools(app: self))
-        await services.hookServer.provideAgentEnvironment { [weak self] agentID in
-            await self?.shellAgentEnvironment(ofPane: agentID) ?? [:]
-        }
+        await services.hookServer.provideAgentEnvironment(
+            AgentEnvironmentProvider(
+                paneSession: { [weak self] agentID in await self?.shellPaneSession(ofPane: agentID) },
+                secrets: { [weak self] agentID in await self?.shellAgentEnvironment(ofPane: agentID) ?? [:] }
+            )
+        )
         listenForHooks()
         hostNotices.start()
         listenForHookOutages()

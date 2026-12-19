@@ -57,12 +57,19 @@ struct ShellIntegrationTests {
 
     @Test("The shim gives a session the plain secrets Drakkar has for its pane, under the variables it sets itself")
     func secrets() async throws {
-        let server = LocalHookServer(receiver: RecordingHookReceiver(), token: "t0k")
+        let server = LocalHookServer(receiver: RecordingHookReceiver(), token: "t0k", peers: EverySessionsPeers())
         let endpoint = try await server.start()
-        await server.provideAgentEnvironment { agentID in
-            guard agentID == "pane-7" else { return [:] }
-            return ["DB_PASSWORD": "it's $HOME", "real": "/bin/false", "DRAKKAR_TOKEN": "theirs", "NO_PROXY": "theirs"]
-        }
+        await server.provideAgentEnvironment(
+            AgentEnvironmentProvider(
+                paneSession: { $0 == "pane-7" ? 4242 : nil },
+                secrets: { _ in
+                    [
+                        "DB_PASSWORD": "it's $HOME", "real": "/bin/false", "DRAKKAR_TOKEN": "theirs",
+                        "NO_PROXY": "theirs",
+                    ]
+                }
+            )
+        )
         let setup = try ShimSetup(endpoint: endpoint)
         let run = try await setup.run(["--model", "opus"])
         #expect(run.arguments == ["--settings", setup.settingsFile, "--model", "opus"])

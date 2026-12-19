@@ -346,6 +346,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         installFiles(locator: locator, files: thisMacFiles, machine: thisMacServers)
         machines?.windows = self
         store.machineRestarts = self
+        store.paneTerminals = pool
         let reviews = ReviewCenter(services: Self.makeReviewServices(thisMac: thisMac.client))
         store.reviews = reviews
         let review = ReviewCoordinator(center: reviews, pool: pool)
@@ -824,7 +825,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 version: version,
                 agents: adapters.agents,
                 workspaceReports: { await hooks.waitForReports(ofAgent: $0) },
-                flowChecks: { await hooks.flowCheck($0) }
+                flowChecks: { await hooks.flowCheck($0) },
+                peers: DarwinLoopbackPeers()
             ),
             sessions: HostSessionStore(client: client, failed: ThisMacHost.failed),
             settings: settings,
