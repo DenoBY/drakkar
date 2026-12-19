@@ -23,7 +23,7 @@ enum FullSetupScenario {
     static let scenario = Scenario(
         block: .workspaces,
         covers: ScenarioPaths(
-            "Sources/DrakkarState/Project/Setup/ProjectStore+FullSetup.swift",
+            "Sources/DrakkarState/Project/Setup/WorkspaceSetups+FullSetup.swift",
             "Sources/DrakkarState/Project/Setup/WorkspaceSetups.swift",
             "Sources/DrakkarUI/WorkspaceSettings/SetupStrip.swift",
             "Sources/DrakkarUI/WorkspaceSettings/RunSetupDialog.swift",

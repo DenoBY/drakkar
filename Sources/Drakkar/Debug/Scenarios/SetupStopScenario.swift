@@ -29,7 +29,7 @@ enum SetupStopScenario {
             "Sources/DrakkarModel/Process/CommandOutputTail.swift",
             "Sources/DrakkarProtocol/Workspaces/HostWorkspaceMaker+Scripts.swift",
             "Sources/DrakkarUI/WorkspaceSettings/SetupAssistant.swift",
-            "Sources/DrakkarState/Project/Setup/ProjectStore+SetupFix.swift",
+            "Sources/DrakkarState/Project/Setup/WorkspaceSetups+Fix.swift",
             "Sources/DrakkarState/App/AppStore+Activities.swift",
             "Sources/DrakkarUI/Components/ActivityPopover.swift",
             "Sources/DrakkarUI/Components/ActivityCorner.swift",
