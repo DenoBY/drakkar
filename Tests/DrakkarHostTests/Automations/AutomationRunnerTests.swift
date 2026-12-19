@@ -574,6 +574,89 @@ struct HostAutomationRunnerTests {
         #expect(fixture.record.ran == 0 && fixture.agent.requests.isEmpty)
     }
 
+    @Test(
+        "a Run now taken while the scheduler went away waits for the next one",
+        arguments: [AutomationRunnerExit.stopped, .draining]
+    )
+    func runNowOnTheWayOut(_ exit: AutomationRunnerExit) async throws {
+        let fixture = try Fixture()
+        let automation = try await fixture.make("Morning logs") { $0.showInInbox = .always }
+        let requests = AutomationRequestFolder(places: fixture.places, log: DrakkarLog.silent)
+        try requests.submit(.runNow(automationID: automation.id), now: fixture.clock.now)
+        // The scheduler reads the automations before it starts one: that read waits for the test.
+        let read = HeldRead()
+        var parts = fixture.parts
+        parts.hashing = { read.hasher() }
+        let runner = AutomationRunner(parts: parts, news: fixture.record.news)
+        read.arm()
+        let ticking = Task { await runner.tick() }
+        await read.entered.wait()
+        switch exit {
+        case .stopped: await runner.stopRuns()
+        case .draining: await runner.receivedTermination()
+        }
+        read.release()
+        await ticking.value
+        await runner.waitForRuns()
+
+        #expect(fixture.record.ran == 0)
+        #expect(requests.pending().map(\.action) == [.runNow(automationID: automation.id)])
+        let next = fixture.runner()
+        await next.tick()
+        await next.waitForRuns()
+        #expect(fixture.record.ran == 1)
+        #expect(fixture.inbox.all().first?.automationID == automation.id)
+    }
+
+    @Test(
+        "an answer taken while the scheduler went away resumes the session with the next one",
+        arguments: [AutomationRunnerExit.stopped, .draining]
+    )
+    func answerOnTheWayOut(_ exit: AutomationRunnerExit) async throws {
+        let fixture = try Fixture()
+        let automation = try await fixture.make("Deploy check")
+        var question = InboxItem(
+            id: UUID(),
+            automationID: automation.id,
+            automationName: automation.name,
+            createdAt: fixture.clock.now,
+            title: "Deploy now?",
+            kind: .question(options: [InboxOption(label: "Yes", outcome: "Deploy.")], answer: nil)
+        )
+        question.sessionID = "deploy-session"
+        try fixture.inbox.write(question)
+        let requests = AutomationRequestFolder(places: fixture.places, log: DrakkarLog.silent)
+        try requests.submit(.answer(itemID: question.id, label: "Yes"), now: fixture.clock.now)
+        // The scheduler reads the automations before it resumes the session: that read waits for the test.
+        let read = HeldRead()
+        var parts = fixture.parts
+        parts.hashing = { read.hasher() }
+        let runner = AutomationRunner(parts: parts, news: fixture.record.news)
+        read.arm()
+        let ticking = Task { await runner.tick() }
+        await read.entered.wait()
+        switch exit {
+        case .stopped: await runner.stopRuns()
+        case .draining: await runner.receivedTermination()
+        }
+        read.release()
+        await ticking.value
+        await runner.waitForRuns()
+
+        #expect(fixture.agent.requests.isEmpty)
+        #expect(requests.pending().map(\.action) == [.answer(itemID: question.id, label: "Yes")])
+        let next = fixture.runner()
+        await next.tick()
+        await next.waitForRuns()
+        #expect(fixture.agent.requests.map(\.resumeSessionID) == ["deploy-session"])
+        #expect(requests.pending().isEmpty)
+        guard case .question(_, let answer) = fixture.inbox.item(question.id)?.kind else {
+            Issue.record("the question is gone")
+            return
+        }
+        #expect(answer == "Yes")
+    }
+
     @Test("a Run now behind a pile of the window's requests still reaches the scheduler")
     func runNowPastTheWindowsPile() async throws {
         let fixture = try Fixture()
@@ -721,6 +804,38 @@ private final class TaskProcesses: AutomationRunProcesses {
 
     func waitForEnd(of run: UUID) async {
         await processes.withLock { $0[run]?.end }?.value
+    }
+}
+
+/// Holds the next read of the automations' folders, which hashes them, until the test lets it go: a pass of the
+/// scheduler stays inside it while the test acts.
+private final class HeldRead: Sendable {
+    private let armed = Mutex(false)
+    private let gate = DispatchSemaphore(value: 0)
+    /// Opens once the read is held.
+    let entered = Latch()
+
+    /// Holds the next read.
+    func arm() {
+        armed.withLock { $0 = true }
+    }
+
+    /// Lets the read held go on.
+    func release() {
+        gate.signal()
+    }
+
+    /// A hasher, once the read may go on: the hashing is synchronous, so the held read keeps its thread.
+    func hasher() -> any SHA256Hashing {
+        let holds = armed.withLock { armed in
+            defer { armed = false }
+            return armed
+        }
+        if holds {
+            entered.open()
+            gate.wait()
+        }
+        return SHA256Digest.Hasher()
     }
 }
 

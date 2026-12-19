@@ -185,7 +185,7 @@ struct PaneStatusTests {
         #expect(await eventually { pane.command?.command?.contains("--fork-session") == true })
     }
 
-    @Test("⇧⌘T right after Stop resumes the session while the closed claude is still on its way out")
+    @Test("⇧⌘T right after Stop resumes the session once the closed claude is gone, not beside it")
     func reopenAfterStopResumes() async throws {
         let harness = Harness()
         let project = await harness.open()
@@ -196,12 +196,49 @@ struct PaneStatusTests {
         #expect(await harness.list([dying]))
         #expect(await eventually { pane.processID == 4242 })
         harness.sessions.live.withLock { $0 = [dying] }
+        harness.store.stoppedAgentWait = Self.patientWait
         project.close(tab, answer: .stop)
         project.reopenClosedTab()
         let reopened = try #require(project.activeTab?.agentPane)
         #expect(reopened !== pane)
-        #expect(await eventually { reopened.command?.command?.contains("--resume \(session)") == true })
-        #expect(reopened.command?.command?.contains("--fork-session") == false)
+        try await expectResumeAfterExit(of: dying, in: reopened, harness)
+    }
+
+    @Test("Restart in a tab Undo of a removal opened resumes once the closed claude is gone, not beside it")
+    func restartAfterUndoWaitsForTheClosedAgent() async throws {
+        let harness = Harness()
+        let project = await harness.open()
+        let pane = try #require(await agent(harness, in: project))
+        let tab = try #require(project.tab(of: pane))
+        let dying = AgentPresence(pid: 4242, sessionID: try #require(pane.sessionID))
+        #expect(await harness.list([dying]))
+        #expect(await eventually { pane.processID == 4242 })
+        harness.sessions.live.withLock { $0 = [dying] }
+        harness.store.stoppedAgentWait = Self.patientWait
+        let batch = UUID()
+        let folder = PathKey.normalized(tab.workspacePath)
+        project.retireTabs(at: [folder], batch: batch)
+        project.restoreRetiredTabs(batch: batch, at: [folder])
+        let restored = try #require(project.tabs.last?.agentPane)
+        #expect(restored.id == pane.id)
+
+        project.restart(restored)
+        try await expectResumeAfterExit(of: dying, in: restored, harness)
+    }
+
+    /// A wait for a closed claude that looks often and never gives up first, so the test decides when it is gone.
+    private static let patientWait = StoppedAgentWait(interval: .milliseconds(10), limit: .seconds(3600))
+
+    /// Expects the start in `pane` to wait while the registry lists `dying`, the claude of its session Drakkar
+    /// closed, and to resume the session without a fork once it is gone.
+    private func expectResumeAfterExit(of dying: AgentPresence, in pane: PaneModel, _ harness: Harness) async throws {
+        let reads = harness.sessions.liveReads.withLock { $0 }
+        #expect(await eventually { pane.command != nil || harness.sessions.liveReads.withLock { $0 } > reads + 2 })
+        #expect(pane.command == nil)
+        harness.sessions.live.withLock { $0 = [] }
+        #expect(await eventually { pane.command?.command?.contains("--resume \(dying.sessionID)") == true })
+        #expect(pane.command?.command?.contains("--fork-session") == false)
+        #expect(pane.sessionID == dying.sessionID)
     }
 
     @Test("A starting pane does not take the pid of a claude elsewhere that runs its session")

@@ -69,13 +69,17 @@ extension AppStore {
         // The place of the tab's own store is not another place: a project that lives only on a server follows its
         // server the way the stores of its places do.
         let own = project.place
-        if project.isServerPlace { follow(project, reached: reach(of: own) != nil) }
+        if project.isServerPlace {
+            takeCurrentClient(project)
+            follow(project, reached: reach(of: own) != nil)
+        }
         let wanted = places(ofProjectAt: project.project.root).filter { $0.hostId != own.hostId }
         var kept: [ProjectStore] = []
         for place in wanted {
             let reach = reach(of: place)
             if let existing = project.placeStores.first(where: { $0.place == place }) {
                 kept.append(existing)
+                takeCurrentClient(existing)
                 follow(existing, reached: reach != nil)
                 continue
             }
@@ -98,6 +102,25 @@ extension AppStore {
         machines.serverName(of: place.hostId).flatMap { name in
             machines.reached[name].flatMap { $0.hostId == place.hostId ? (name, $0) : nil }
         }
+    }
+
+    /// Moves `store` onto the client the link of its server keeps now, when it was made with another.
+    ///
+    /// The link was replaced, as after the server was removed and added again, and the old client never connects
+    /// again. The store keeps its tabs, panes and panels, and reads its place again through the new client.
+    private func takeCurrentClient(_ store: ProjectStore) {
+        guard let (id, client) = store.services.server, let current = currentClient(of: id), current !== client,
+            let server = serverServices(for: store.place)
+        else { return }
+        // The notes the old client did not bring to the server wait on this Mac, and go through the new one with
+        // those written while the server did not answer.
+        for review in ([store] + store.members).compactMap(\.review) { review.holdUntaken() }
+        store.take(server.services)
+        // Its watches and the following of its list went through the old client.
+        store.isPlaceLive = false
+        store.stopWatching()
+        // The host learns through the new client where the agents of its panes work.
+        placeServerAgents()
     }
 
     /// Shows the place the tab of `project` showed when Drakkar quit, once its store is made and the project restored.
@@ -209,6 +232,18 @@ extension AppStore {
         }
     }
 
+    /// Sends what waits to go to the Review notes of the places of the servers that answer and returns once it is
+    /// there, before the app quits; what a server known offline, or one that did not take it, did not take waits on
+    /// this Mac in its cache, as the notes written while it does not answer.
+    func flushServerNotes() async {
+        for store in placeStores.flatMap({ [$0] + $0.members }) {
+            guard let (_, client) = store.services.server, let review = store.review else { continue }
+            if machines.isReached(through: client) { await review.services?.notes?.flush() }
+            // Re-check after await: the review may have gone with its project.
+            store.review?.holdUntaken()
+        }
+    }
+
     /// Keeps what the open places of every server answering now list, and the notes held for those that do not,
     /// before the app quits.
     func keepPlaceCaches() async {
@@ -307,6 +342,7 @@ extension AppStore {
 extension AppStore: MachineStoreDelegate {
     func reachChanged() {
         syncAllPlaces()
+        moveServerPanesToCurrentClients()
         connectionsSync?.reachChanged()
         serverCalls.sync()
         replicas.refresh()

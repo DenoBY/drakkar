@@ -41,7 +41,8 @@ struct InboxMachinesTests {
             DrakkarHost.AutomationRequestFolder(places: places, log: DrakkarLog.silent)
         }
 
-        func client() async throws -> HostClient {
+        /// A client of its host; with `hold`, the answers it gets come through it, with `log`, the calls it sends.
+        func client(through hold: HeldReply? = nil, log: HostCallLog? = nil) async throws -> HostClient {
             let client = HostClient(
                 identity: HostClient.Identity(
                     build: host.build,
@@ -49,7 +50,9 @@ struct InboxMachinesTests {
                     requiresExactBuild: true
                 )
             )
-            _ = try await client.connect(over: await host.connect())
+            let connection = await host.connect()
+            let logged = log?.wrap(connection) ?? connection
+            _ = try await client.connect(over: hold?.wrap(logged) ?? logged)
             return client
         }
 
@@ -184,5 +187,31 @@ struct InboxMachinesTests {
         // Forgotten with its machine.
         fixture.inbox.syncServers(reached: [:], cached: [:])
         #expect(fixture.inbox.items.isEmpty)
+    }
+
+    @Test("A change made here while a server's Inbox is read is not undone by that read")
+    func changeDuringTheRead() async throws {
+        let fixture = try AutomationsFixture()
+        _ = await fixture.harness.open()
+        let server = try Server(base: fixture.base)
+        let report = try server.item("Report", at: Date())
+        let hold = HeldReply()
+        let client = try await server.client(through: hold)
+        // Without the following of its changes: only the test's reads go there.
+        fixture.inbox.serverInboxes[server.id] = ServerInbox(client: client)
+        await fixture.inbox.reloadServer(server.id)
+        #expect(fixture.inbox.item(report.id) != nil)
+
+        hold.arm("inbox.list")
+        let reading = Task { await fixture.inbox.reloadServer(server.id) }
+        await hold.arrived.wait()
+        fixture.inbox.markSeen(report.id)
+        hold.release()
+        await reading.value
+
+        #expect(fixture.inbox.item(report.id)?.isSeen == true)
+        await fixture.inbox.writesEnded()
+        #expect(server.folder.item(report.id)?.isSeen == true)
+        await client.disconnect()
     }
 }

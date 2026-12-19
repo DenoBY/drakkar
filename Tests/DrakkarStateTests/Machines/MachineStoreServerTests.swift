@@ -12,16 +12,21 @@ import Testing
 @MainActor
 @Suite(.hangGuard)
 struct MachineStoreServerTests {
-    /// A machine list in memory that counts its saves.
+    /// A machine list in memory that counts its saves; with `gate`, a read waits until it opens.
     actor MemoryList: MachineListStore {
         var list: MachineList
         private(set) var saves = 0
+        private let gate: Latch?
 
-        init(_ list: MachineList) {
+        init(_ list: MachineList, gate: Latch? = nil) {
             self.list = list
+            self.gate = gate
         }
 
-        func load() -> MachineList { list }
+        func load() async -> MachineList {
+            await gate?.wait()
+            return list
+        }
 
         func save(_ list: MachineList) {
             self.list = list
@@ -124,6 +129,25 @@ struct MachineStoreServerTests {
         await machines.stop()
         #expect(await link.stops == 1)
         #expect(await list.list.servers.isEmpty)
+    }
+
+    @Test func aServerAddedWhileTheListIsReadStaysAndIsSaved() async throws {
+        let gate = Latch()
+        let saved = SavedServer(name: "dev-1", address: "me@dev-1")
+        let list = MemoryList(MachineList(client: "mac-1", servers: [saved]), gate: gate)
+        let made = Made()
+        let machines = store(list, made: made)
+        machines.start()
+        let link = CountingLink()
+        machines.add(SavedServer(name: "dev-4", address: "deploy@dev-4"), link: link)
+        gate.open()
+        await machines.serversLoaded()
+
+        #expect(machines.servers.map(\.name) == ["dev-1", "dev-4"])
+        #expect(machines.link(of: "dev-4") as? CountingLink === link)
+        #expect(made.links.keys.sorted() == ["dev-1"])
+        await machines.stop()
+        #expect(await list.list.servers.map(\.name) == ["dev-1", "dev-4"])
     }
 
     @Test func aChangeOfAServerIsOnDiskOnceSaved() async throws {

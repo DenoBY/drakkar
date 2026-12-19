@@ -463,14 +463,16 @@ package actor AutomationRunner {
         for request in waiting {
             switch request.action {
             case .runNow(let automationID):
-                requests.remove(request)
                 let age = parts.now().timeIntervalSince(request.createdAt)
-                if age <= Self.requestLifetime { await runNow(automationID) }
+                if age <= Self.requestLifetime {
+                    await runNow(automationID, asked: request)
+                } else {
+                    requests.remove(request)
+                }
             case .answer(let itemID, let label):
                 // It stays on disk: this copy takes it when the run ends, or the next one does.
                 guard !isSessionInUse(ofItem: itemID) else { continue }
-                requests.remove(request)
-                await answer(itemID, label: label)
+                await answer(itemID, label: label, asked: request)
             case .adoptSchedule(let automationID, let lastRun, let since):
                 // The times are in the schedule before the request goes: an export reads one or the other.
                 let age = parts.now().timeIntervalSince(request.createdAt)
@@ -503,10 +505,13 @@ package actor AutomationRunner {
         }
     }
 
-    private func runNow(_ id: UUID) async {
-        guard !isActive(id), let entry = await catalog.list().first(where: { $0.automation?.id == id }),
-            let automation = entry.automation
-        else { return }
+    /// Starts a run the user asked for with `request`, which goes once this copy takes it.
+    private func runNow(_ id: UUID, asked request: AutomationRequest) async {
+        let entry = await catalog.list().first { $0.automation?.id == id }
+        // Re-check after await: a copy that began to go away meanwhile leaves the request to the next one.
+        guard !isRetired, !isDraining else { return }
+        // Taken once: no await from here to the start, so the start does not refuse it on the way out.
+        guard requests.remove(request), !isActive(id), let entry, let automation = entry.automation else { return }
         guard case .runnable = entry.status else {
             parts.log.info("A Run now of an automation that may not run was refused")
             return
@@ -528,16 +533,23 @@ package actor AutomationRunner {
     }
 
     /// Resumes the session behind a question, after the same checks as any run.
-    private func answer(_ itemID: UUID, label: String) async {
-        guard let item = inbox.item(itemID), case .question(let options, nil) = item.kind,
-            let option = options.first(where: { $0.label == label })
+    ///
+    /// The request `asked` goes once the session resumes or the answer is refused: a copy on its way out leaves it, with
+    /// the answer already on the question, to the next one.
+    private func answer(_ itemID: UUID, label: String, asked request: AutomationRequest) async {
+        // The same answer on it is one a copy that went away wrote before it could resume the session.
+        guard let item = inbox.item(itemID), case .question(let options, let given) = item.kind,
+            given ?? label == label, let option = options.first(where: { $0.label == label })
         else {
+            requests.remove(request)
             parts.log.info("An answer that fits no open question was refused")
             return
         }
         let session = item.sessionID ?? item.runID.flatMap { runs.find($0)?.sessionID }
         let entry = await catalog.list().first { $0.automation?.id == item.automationID }
+        guard !isRetired, !isDraining else { return }
         guard let session, let entry, let automation = entry.automation else {
+            requests.remove(request)
             parts.log.info("An answer whose session or automation is gone was refused")
             return
         }
@@ -545,6 +557,7 @@ package actor AutomationRunner {
         case .runnable:
             break
         case .waitsForAllow:
+            requests.remove(request)
             record(
                 automation,
                 status: .waitsForAllow,
@@ -552,16 +565,22 @@ package actor AutomationRunner {
             )
             return
         case .broken(let reason):
+            requests.remove(request)
             record(automation, status: .failed, reason: reason)
             return
         }
         do throws(AutomationStoreError) {
             try await inbox.update(itemID) { $0.kind = .question(options: options, answer: label) }
         } catch {
+            requests.remove(request)
             parts.log.error("An answer was not saved", detail: error.description)
             return
         }
         await news.dismiss(HostNotice.subject(ofInboxItem: itemID))
+        // Re-check after await: a copy that began to go away meanwhile leaves the request to the next one.
+        guard !isRetired, !isDraining else { return }
+        // Taken once: no await from here to the start, so the start does not refuse it on the way out.
+        guard requests.remove(request) else { return }
         let prompt = "The user answered your question \"\(item.title)\": \(option.label). \(option.outcome)"
         await start(entry, automation, trigger: .resume(sessionID: session, prompt: prompt))
     }

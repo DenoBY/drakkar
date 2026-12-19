@@ -85,8 +85,8 @@ package final class FilesStore {
     /// Column widths dragged in each CSV or TSV file's table, by column, while Drakkar runs.
     @ObservationIgnored package internal(set) var tableWidths: [MarkdownModeKey: [Int: Double]] = [:]
 
-    @ObservationIgnored let services: StoreServices
-    @ObservationIgnored let filesServices: FilesServices
+    @ObservationIgnored private(set) var services: StoreServices
+    @ObservationIgnored private(set) var filesServices: FilesServices
     /// How long a write runs before the file counts as saving; a quick write would only flicker.
     @ObservationIgnored var savingIndicatorDelay = Duration.milliseconds(500)
 
@@ -107,6 +107,18 @@ package final class FilesStore {
         languages.store = self
         treeListings.store = self
         project.files = self
+    }
+
+    /// Goes on over the services of `project`, its place's over the new client of its server
+    /// (``ProjectStore/take(_:)``): reads, saves, the tree and the language servers go through it.
+    func takeServices(of project: ProjectStore) {
+        guard let files = project.placeScreens?.files else { return }
+        services = project.services
+        filesServices = files
+        search.files = files.files
+        treeListings.take(project.services, files: files.files)
+        let languages = languages
+        Task { await languages.take(files) }
     }
 
     // MARK: - Copies

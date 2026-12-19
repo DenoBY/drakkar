@@ -218,7 +218,7 @@ package struct WorkspaceMove: Sendable {
                 // The journals keep the move to go on with; the target holds the workspace after `notReleased`.
                 break
             default:
-                await abort(id)
+                guard await abort(id) else { return try await finish(plan, progress: progress) }
             }
             throw error
         }
@@ -290,20 +290,31 @@ package struct WorkspaceMove: Sendable {
 
     /// Takes the move back on both machines, as far as each can be reached; nothing on the source was removed.
     ///
-    /// Once the target took the workspace nothing is taken back: the sessions and the workspace are its there.
+    /// Once the target took the workspace nothing is taken back: the sessions and the workspace are its there. It
+    /// takes it so on the abort too when its commit was cut short after the workspace was in its place, and work was
+    /// done in it since.
     ///
     /// - Parameter id: The move's id.
-    package func abort(_ id: UUID) async {
+    /// - Returns: False when the target took the workspace: the move goes on to its end.
+    @discardableResult
+    package func abort(_ id: UUID) async -> Bool {
         do {
             try await target.abortSessions(id)
         } catch HostError.move(.committed) {
-            return
+            return false
         } catch {
             // A target that cannot be reached keeps its draft until the move is taken back again.
         }
-        try? await target.abort(id)
+        do {
+            try await target.abort(id)
+        } catch HostError.move(.committed) {
+            return false
+        } catch {
+            // The same: the next abort takes back what is left.
+        }
         try? await source.abortSessions(id)
         try? await source.abort(id)
+        return true
     }
 
     // MARK: - Agent

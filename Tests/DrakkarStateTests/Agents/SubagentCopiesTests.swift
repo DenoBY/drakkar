@@ -694,6 +694,26 @@ struct SubagentCopiesTests {
         #expect(fixture.disk.exists(URL(filePath: path)))
     }
 
+    @Test("Closing the last tab of a copy a Delete is removing leaves the copy to that Delete")
+    func copyBeingDeletedIsNotCleaned() async throws {
+        let fixture = try await fixture()
+        let project = fixture.project
+        let path = try await makeCopy(fixture, name: "deleting")
+        await project.refreshGit()
+        let model = try #require(copy(fixture, at: path))
+        let copyTab = project.addTab(in: model.path, kind: .shell, start: nil)
+        // Its claude ends: only the copy's tab keeps it.
+        project.removeTab(fixture.tab)
+        #expect(await settled(fixture))
+        #expect(fixture.disk.exists(URL(filePath: path)))
+
+        project.removingWorktrees.insert(PathKey.normalized(model.path))
+        project.removeTab(copyTab)
+        #expect(await settled(fixture))
+        #expect(fixture.disk.exists(URL(filePath: path)))
+        #expect(copy(fixture, at: path) != nil)
+    }
+
     // MARK: - Agent files
 
     private static let skill = ".claude/skills/build/SKILL.md"

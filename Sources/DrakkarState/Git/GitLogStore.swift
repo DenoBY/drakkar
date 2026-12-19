@@ -167,7 +167,10 @@ package final class GitLogStore {
     /// buttons wait.
     package private(set) var isFinishingOperation = false
 
-    @ObservationIgnored let services: GitScreenServices
+    /// What the panel calls: its place's over the client its server is reached through now (``ProjectStore/take(_:)``),
+    /// else those it was made with.
+    var services: GitScreenServices { project?.placeScreens?.git ?? madeWith }
+    @ObservationIgnored private let madeWith: GitScreenServices
     @ObservationIgnored var loaded: [Commit] = []
     @ObservationIgnored private(set) var generation = 0
     /// Counts selections, so a read for a commit selected before is dropped.
@@ -195,7 +198,7 @@ package final class GitLogStore {
     /// Creates the panel's model; ``reload()`` fills it.
     package init(project: ProjectStore, services: GitScreenServices) {
         self.project = project
-        self.services = services
+        madeWith = services
     }
 
     /// The selected commit.

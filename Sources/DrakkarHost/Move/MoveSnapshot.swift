@@ -123,6 +123,22 @@ struct MoveSnapshot: Sendable {
         )
     }
 
+    /// What the copy at `workspace` on the machine the workspace moved to holds that `expected` does not: the
+    /// paths that differ, as ``read(_:paths:git:sha256:)`` reads them, and the files git does not track that did not
+    /// come with the move.
+    static func changes(
+        in workspace: URL,
+        since expected: MoveFingerprint,
+        git: CLIGitClient,
+        sha256: SHA256Source
+    ) async throws -> [String] {
+        let found = try await read(workspace, paths: expected.files.keys, git: git, sha256: sha256)
+        let came = try await statusEntries(of: workspace, git: git).filter { $0.hasPrefix("? ") }
+            .map(MoveFingerprint.path(ofStatus:))
+            .filter { expected.files[$0] == nil }
+        return Set(expected.differences(from: found) + came).sorted()
+    }
+
     /// The commit and the branch checked out in `workspace`.
     ///
     /// - Throws: `MoveRefusal.detachedHead` without a branch.

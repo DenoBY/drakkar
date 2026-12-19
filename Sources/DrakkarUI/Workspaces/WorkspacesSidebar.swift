@@ -70,6 +70,8 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
     var banners: [MachineBannerView] = []
     /// The rows of the project's other places: their main checkouts and workspaces.
     let placeRows = PlaceRowCache()
+    /// The menu of a row without tabs that the last click reads the session to resume for.
+    let rowClicks = RowClicks()
     private var order: [Slot] = []
     private var loop: ObservationLoop?
 

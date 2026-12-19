@@ -63,12 +63,24 @@ package protocol ReviewNotesStore: Sendable {
     /// Sends what waits to be kept and returns once it is.
     func flush() async
 
+    /// The notes of `project` as the host has them under the changes kept that it has not taken yet: what goes to it
+    /// later goes from these.
+    ///
+    /// - Parameter project: The project's root, normalized.
+    /// - Returns: `nil` when the host took every change kept.
+    func untaken(project: String) -> [String: CopyReviewNotes]?
+
     /// Returns the projects whose notes another client changed, as the host tells them: `nil` when the host
     /// cannot tell which, as when the subscription starts, so any may have changed.
     func changes() -> AsyncStream<String?>
 }
 
 extension ReviewNotesStore {
+    /// Every change kept is taken at once.
+    package func untaken(project: String) -> [String: CopyReviewNotes]? {
+        nil
+    }
+
     /// No other client changes the notes.
     package func changes() -> AsyncStream<String?> {
         AsyncStream { $0.finish() }

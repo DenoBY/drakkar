@@ -74,6 +74,22 @@ struct StoreChangesTests {
         #expect(await host.requestKeys.count == 1)
     }
 
+    @Test func aChangeWhoseOutcomeIsUnknownTakenByAnotherClientRunsOnce() async throws {
+        let host = TestHost()
+        let failures = Failures()
+        let (_, changes) = try await unknownChange(on: host, failures: failures)
+        let next = StoreChanges<Echo, Echo>(
+            client: try await base.connected(to: host),
+            method: { _ in "test.change" },
+            failed: failures.record
+        )
+        await next.send(taken: changes.takeUnconfirmed())
+        #expect(next.unconfirmed(of: nil).isEmpty)
+        #expect(await host.executions == 1)
+        #expect(Set(await host.requestKeys).count == 1)
+        #expect(failures.methods.isEmpty)
+    }
+
     @Test func aChangeGoesOutAsItIsPreparedWhenItIsSentNotWhenItWasMade() async throws {
         let host = TestHost()
         let client = try await base.connected(to: host)

@@ -403,6 +403,11 @@ package final class ScratchStore {
         }
     }
 
+    /// Reaches the agent's server through `client` from now on, the client that took the place of the one it had.
+    func serverMoved(to client: HostClient) {
+        server?.client = client
+    }
+
     /// Replaces the agent of the window: the terminal of its pane stops once the pane is gone.
     private func stopAgent() {
         if endedWithMachine != nil { endedWithMachine = nil }

@@ -334,18 +334,24 @@ extension ProjectStore {
     ///
     /// A name saved for a folder that is gone would pass to the next workspace made there. Names under
     /// another workspaces folder (Settings changed) are kept for when it comes back, and so are those of
-    /// workspaces in the trash, for their Undo.
-    func forgetGoneNames(_ savedNames: [String: String], keeping present: Set<String>) {
-        guard let layout = worktreeLayout else { return }
+    /// workspaces in the trash, for their Undo. With `purged`, the folders the trash purged, wherever they are, only
+    /// their names go; without it, those of every folder under the workspaces folders.
+    func forgetGoneNames(_ savedNames: [String: String], keeping present: Set<String>, purged: Set<String>? = nil) {
+        let isCandidate: (String) -> Bool
+        if let purged {
+            isCandidate = { purged.contains($0) }
+        } else {
+            guard let layout = worktreeLayout else { return }
+            let folders = [
+                project.root.appending(path: layout.inRepositoryFolder, directoryHint: .isDirectory),
+                layout.workspacesFolder(project: project.root),
+            ]
+            .map(PathKey.normalized)
+            isCandidate = { key in folders.contains { PathKey.isStrictlyInside(key, $0) } }
+        }
         let trash = app?.trash
-        let folders = [
-            project.root.appending(path: layout.inRepositoryFolder, directoryHint: .isDirectory),
-            layout.workspacesFolder(project: project.root),
-        ]
-        .map { PathKey.normalized($0) + "/" }
         let gone = savedNames.keys.filter { key in
-            folders.contains(where: key.hasPrefix) && !present.contains(key)
-                && trash?.keepsWorkspace(at: key) != true
+            isCandidate(key) && !present.contains(key) && trash?.keepsWorkspace(at: key) != true
         }
         guard !gone.isEmpty else { return }
         updatePreferences { entry in

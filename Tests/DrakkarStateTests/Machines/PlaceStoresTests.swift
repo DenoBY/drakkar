@@ -45,6 +45,9 @@ struct PlaceStoresTests {
         var keepsPreferences = false
         /// How long a change of its places' preferences waits before it goes to its host.
         var preferencesDelay = Duration.zero
+        /// Whether its places keep Review's notes on its host, as the app's do, a change going there only when
+        /// flushed; else in ``notes``.
+        var keepsNotes = false
 
         /// A server whose place lists `workspaces`, at `root` when the test needs a real folder, and answers questions
         /// about its code with `ask`.
@@ -64,9 +67,14 @@ struct PlaceStoresTests {
         var parts: ServerParts {
             let (git, worktrees, files, notes, sessions) = (git, worktrees, files, notes, sessions)
             let delay = preferencesDelay
-            let preferences = keepsPreferences ? HostProjectPreferences(client: client, delay: delay) : nil
+            let keepsPreferences = keepsPreferences
+            let preferences: @Sendable (HostClient) -> HostProjectPreferences? = { client in
+                keepsPreferences ? HostProjectPreferences(client: client, delay: delay) : nil
+            }
+            let reviewNotes: any ReviewNotesStore =
+                keepsNotes ? HostReviewNotesStore(client: client, delay: .seconds(3600)) : notes
             return ServerParts(
-                parts: { _ in
+                parts: { place in
                     MachineParts(
                         git: MachineGit(git: git, workspaceSettings: WorkspaceSettingsDisk(log: DrakkarLog.silent)),
                         worktrees: worktrees,
@@ -78,7 +86,7 @@ struct PlaceStoresTests {
                         occupancy: FakeOccupancy(),
                         leftBehind: MachineProcesses.onThisMac(),
                         backlog: nil,
-                        preferences: preferences,
+                        preferences: preferences(place.client),
                         workspaceRuns: WorkspaceRunCache(send: nil),
                         screens: PlaceScreens(
                             git: GitScreenServices(
@@ -91,7 +99,7 @@ struct PlaceStoresTests {
                                 fileSize: { _, _ in nil },
                                 rollBackBlocks: { _ in .changedOnDisk },
                                 details: FakeDetails(),
-                                notes: notes
+                                notes: reviewNotes
                             ),
                             files: FilesServices(
                                 files: FakeProjectFiles(),
@@ -278,6 +286,69 @@ struct PlaceStoresTests {
         #expect(agent.command == nil)
         #expect(server.terminals.opened.withLock { $0.count } == 1)
         await server.client.disconnect()
+    }
+
+    @Test func aPlaceOfAServerRemovedAndAddedAgainGoesOnThroughItsNewClient() async throws {
+        let server = Server(workspaces: ["ring-buffer"])
+        server.keepsPreferences = true
+        // Long enough that the change still waits when the server is removed.
+        server.preferencesDelay = .seconds(3600)
+        let harness = Harness(servers: server.parts)
+        let project = await harness.open()
+        let result = try await server.add(to: harness, project: project)
+        server.answers(harness, result)
+        let place = try #require(project.placeStores.first)
+        #expect(await eventually { !place.workspaces.isEmpty })
+        let tab = place.addTab(in: place.workspaces[0].path, kind: .shell, start: nil)
+        let pane = try #require(tab.orderedPanes.first)
+        #expect(await eventually { pane.serverSession != nil })
+        await harness.store.readPlacePreferences(of: place)
+        var entry = harness.store.preferences(for: server.root)
+        entry.favouriteBranches = ["release"]
+        harness.store.remember(entry)
+
+        // The server is removed, its link stopped for good, and added again with a link of its own.
+        await harness.store.machines.remove(server.name)
+        await server.client.disconnect()
+        let client = HostClient(
+            identity: HostClient.Identity(
+                build: "test",
+                client: ClientInfo(kind: .mac, id: "mac", name: "Mac"),
+                requiresExactBuild: true
+            )
+        )
+        let log = HostCallLog()
+        try await client.connect(over: log.wrap(await server.host.connect()))
+        var saved = SavedServer(name: server.name, address: "dev@dev-1")
+        saved.hostId = result.hostId.rawValue
+        harness.store.machines.add(saved, link: Link(client: client))
+        server.answers(harness, result)
+
+        // The server learns through the new client where the agents of the place's panes work, as the place moves.
+        #expect(harness.store.serverPlacements[result.hostId]?.client === client)
+        #expect(
+            await eventually {
+                log.sent.contains { call in
+                    call.method == RPCMethod.agentPlace.name
+                        && (try? call.params.decode(AgentPlacement.self))?.agentID == pane.agentID
+                }
+            }
+        )
+        // The same store of the place, with its tab, goes on through the new client: its pane's session shows
+        // through it, a new shell opens there through it, and the change that waited reaches the server.
+        #expect(project.placeStores.first === place)
+        #expect(place.tabs.contains { $0 === tab })
+        #expect(place.services.server?.client === client)
+        #expect(pane.serverSession?.client === client)
+        #expect(
+            await eventually { await server.attached.moved.contains { $0.pane == pane.id && $0.client === client } }
+        )
+        let next = try #require(place.addTab(in: place.workspaces[0].path, kind: .shell, start: nil).orderedPanes.first)
+        #expect(await eventually { next.serverSession != nil })
+        #expect(next.serverSession?.client === client)
+        let onServer = HostProjectPreferences(client: client, delay: .zero)
+        #expect(await eventually { await onServer.load()?.first?.favouriteBranches == ["release"] })
+        await client.disconnect()
     }
 
     @Test func aProgramTabOfAServersPlaceRunsItInASessionInItsMainCheckout() async throws {
@@ -559,6 +630,8 @@ final class SessionTerminals: HostTerminals, Sendable {
 /// Attaches panes to sessions by naming the session, and remembers the panes let go.
 actor AttachedPanes: ServerTerminals {
     private(set) var released: [UUID] = []
+    /// The panes given another client of their server, with it.
+    private(set) var moved: [(pane: UUID, client: HostClient)] = []
     /// The panes whose sessions ended with their server, and when it restarted.
     private var lostPanes: [UUID: Date] = [:]
 
@@ -576,6 +649,10 @@ actor AttachedPanes: ServerTerminals {
 
     func release(pane: UUID) {
         released.append(pane)
+    }
+
+    func move(pane: UUID, to client: HostClient) {
+        moved.append((pane, client))
     }
 }
 

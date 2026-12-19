@@ -71,6 +71,53 @@ extension WorkspaceMoveTests {
     }
 
     @Test
+    func workDoneInADraftACutShortCommitPlacedStaysAndTheMoveGoesOnToItsEnd() async throws {
+        try await withTwoHosts { mac, server in
+            let moving = try await MoveWorkspace.make(on: mac, bigBytes: 1000)
+            let place = try await moving.place(on: server)
+            let plan = Self.plan(moving, to: place)
+            let source = HostWorkspaceMove(client: mac.client)
+            let target = HostWorkspaceMove(client: server.client)
+            let facts = try await source.prepare(plan.id, workspace: moving.workspace, copy: plan.copy)
+            let check = try await target.check(plan.id, source: facts, project: place.project, layout: place.layout)
+            let package = try await source.pack(plan.id, known: check.known)
+            let bytes = try await StreamedBytes.read(try await source.export(plan.id, part: .workspace, from: 0))
+            let upload = try await target.import(plan.id, part: .workspace, package: package, from: 0)
+            for start in stride(from: 0, to: bytes.count, by: DataChunk.maximumBytes) {
+                let piece = Array(bytes[start..<min(start + DataChunk.maximumBytes, bytes.count)])
+                try await upload.outbound.write(piece, at: UInt64(start))
+            }
+            try await upload.outbound.write([], at: UInt64(bytes.count), flags: .end)
+            _ = try await StreamedBytes.read(upload.inbound)
+            try await target.verify(plan.id)
+            try await source.recheck(plan.id)
+            // A folder where the commit writes the marker: the commit fails once the draft is in its place.
+            let marker = place.project.appending(
+                path: ".git/worktrees/ws-1/\(DrakkarWorktreeMarker.fileName)",
+                directoryHint: .isDirectory
+            )
+            try await server.disk.write("", to: marker.appending(path: "held"))
+            await #expect(throws: HostError.self) { try await target.commit(plan.id, from: plan.from, to: plan.to) }
+            let placed = place.layout.workspacesFolder(project: place.project).appending(path: "ws-1")
+            try await server.disk.write("done on dev-1\n", to: placed.appending(path: "work.txt"))
+            try await server.disk.remove(marker)
+
+            let outcomes = await MoveCleanup.run(
+                lists: try await lists(mac, server),
+                clients: clients(mac, server),
+                everyMachine: true
+            )
+            #expect(outcomes == [plan.id: .finished])
+            #expect(try await server.disk.read(placed.appending(path: "work.txt")) == Data("done on dev-1\n".utf8))
+            // The commit was taken on: the marker is written.
+            let written = place.project.appending(path: ".git/worktrees/ws-1/\(DrakkarWorktreeMarker.fileName)")
+            #expect(try await server.disk.exists(written))
+            #expect(try await !mac.disk.exists(moving.workspace))
+            #expect(try await lists(mac, server).values.allSatisfy(\.isEmpty))
+        }
+    }
+
+    @Test
     func aMoveNothingTookIsTakenBackOnBoth() async throws {
         try await withTwoHosts { mac, server in
             let moving = try await MoveWorkspace.make(on: mac, bigBytes: 1_100_000)

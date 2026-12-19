@@ -275,8 +275,10 @@ package final class MachineStore: Service {
             let saved = await list.load()
             guard let self, !isStopped else { return }
             clientId = saved.client
-            servers = saved.servers
-            for server in saved.servers {
+            // A server added while the list was read is newer than the list's of its name.
+            let added = servers
+            servers = saved.servers.filter { server in !added.contains { $0.name == server.name } } + added
+            for server in saved.servers where links[server.name] == nil {
                 let link = makeLink(server, saved.client)
                 links[server.name] = link
                 Task { await link.start() }

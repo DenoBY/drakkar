@@ -90,7 +90,20 @@ extension ReviewStore {
 
     /// Starts holding the notes on this Mac: from now on a change waits here, from what the server last kept.
     func holdNotes() {
-        if heldBase == nil { heldBase = keptNotes }
+        guard heldBase == nil else { return }
+        // Changes kept before that the server has not taken wait with the others: it has what was before them.
+        let root = project.map { PathKey.normalized($0.project.root) }
+        heldBase = root.flatMap { services?.notes?.untaken(project: $0) } ?? keptNotes
+    }
+
+    /// Holds on this Mac the changes of the notes the place's server has not taken, before the app quits: they go
+    /// to it once it answers, as the notes written while it does not.
+    func holdUntaken() {
+        guard heldBase == nil, let project,
+            services?.notes?.untaken(project: PathKey.normalized(project.project.root)) != nil
+        else { return }
+        holdNotes()
+        heldNotesChanged()
     }
 
     /// Hands the notes held now to the cache of the place's server.

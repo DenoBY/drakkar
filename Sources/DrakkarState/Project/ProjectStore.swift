@@ -196,7 +196,8 @@ package final class ProjectStore: Identifiable {
     /// Asks git again after a repository check failed; the pause doubles up to a few minutes.
     @ObservationIgnored var repositoryRetry: Task<Void, Never>?
     @ObservationIgnored var repositoryRetryDelay: Duration?
-    @ObservationIgnored let services: StoreServices
+    /// Over the client its server is reached through now, for a server's place (``take(_:)``).
+    @ObservationIgnored private(set) var services: StoreServices
     /// What the agents' adapters tell about their files, copies and locks.
     package var agents: AgentRegistry { services.agents }
     /// The terminal tab each copy showed last, by the copy's path: a click on its row opens it.
@@ -777,6 +778,19 @@ package final class ProjectStore: Identifiable {
         for tab in tabs { app?.forgetNotifications(of: tab) }
         tabs.removeAll()
         app?.inbox.noteAgentStatusChanged()
+    }
+
+    /// Goes on over `services`, made over the client that took the place of the one this store's server was reached
+    /// through, as after the server was removed and added again: its tabs and panes stay, their sessions show through
+    /// the new client, and its Files call the server through it.
+    func take(_ services: StoreServices) {
+        guard let old = self.services.server?.client, let client = services.server?.client else { return }
+        let stores = [self] + members
+        for store in stores { store.services = services }
+        for pane in stores.flatMap(\.tabs).flatMap(\.orderedPanes) {
+            pane.moveSession(from: old, to: client, terminals: services.serverTerminals)
+        }
+        for store in stores { store.files?.takeServices(of: store) }
     }
 }
 
