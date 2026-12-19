@@ -96,10 +96,9 @@ extension HostSuites.HostConformanceTests {
             #expect(listed.text == BacklogToolAnswers.text(of: expected), "\(listed.text)")
             #expect(!listed.text.contains("sk_live"))
 
+            // A window's Scratch is the Mac's: a server's agent of Scratch calls its own `/mcp`.
             let scratch = try await tool(client, AutomationMCPTools.connectionList, inScratch: true)
-            let json = (try? JSONDecoder().decode(JSONValue.self, from: Data(scratch.text.utf8))) ?? .null
-            let names = json["connections"]?.arrayValue?.compactMap { $0["connection"]?.stringValue }
-            #expect(names == ["FREE", "OWN", "ZEBRA", "ops.DB"], "\(scratch.text)")
+            #expect(scratch.isError && scratch.text == DrakkarMCPTools.noTool(AutomationMCPTools.connectionList))
 
             let foreign = try await tool(
                 client,
