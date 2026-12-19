@@ -463,9 +463,12 @@ package actor AutomationRunner {
         for request in waiting {
             switch request.action {
             case .runNow(let automationID):
-                requests.remove(request)
                 let age = parts.now().timeIntervalSince(request.createdAt)
-                if age <= Self.requestLifetime { await runNow(automationID) }
+                if age <= Self.requestLifetime {
+                    await runNow(automationID, asked: request)
+                } else {
+                    requests.remove(request)
+                }
             case .answer(let itemID, let label):
                 // It stays on disk: this copy takes it when the run ends, or the next one does.
                 guard !isSessionInUse(ofItem: itemID) else { continue }
@@ -503,10 +506,13 @@ package actor AutomationRunner {
         }
     }
 
-    private func runNow(_ id: UUID) async {
-        guard !isActive(id), let entry = await catalog.list().first(where: { $0.automation?.id == id }),
-            let automation = entry.automation
-        else { return }
+    /// Starts a run the user asked for with `request`, which goes once this copy takes it.
+    private func runNow(_ id: UUID, asked request: AutomationRequest) async {
+        let entry = await catalog.list().first { $0.automation?.id == id }
+        // Re-check after await: a copy that began to go away meanwhile leaves the request to the next one.
+        guard !isRetired, !isDraining else { return }
+        // Taken once: no await from here to the start, so the start does not refuse it on the way out.
+        guard requests.remove(request), !isActive(id), let entry, let automation = entry.automation else { return }
         guard case .runnable = entry.status else {
             parts.log.info("A Run now of an automation that may not run was refused")
             return
