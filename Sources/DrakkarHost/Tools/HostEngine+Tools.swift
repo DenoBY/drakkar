@@ -7,10 +7,11 @@ import DrakkarProtocol
     import Foundation
 #endif
 
-// Drakkar's MCP tools the engine answers for the agents of its machine's projects, so a server's agents have them with
-// no Mac: through the hook listener's `/mcp` on a server, and through `agent.tool` for this Mac's window, which answers
-// the rest itself and tells the user what changed. The caller is only the pane `X-Drakkar-Agent` names, as the engine
-// placed it, or the Scratch of the window that asks for an automation, flow or backlog tool.
+// Drakkar's MCP tools the engine answers for the agents of its machine, so a server's agents have them with no Mac:
+// through the hook listener's `/mcp` on a server, and through `agent.tool` for this Mac's window, which tells what only
+// it knows, applies what the answer asks and tells the user what changed; the window answers only
+// `save_workspace_settings` itself. The caller is only the pane `X-Drakkar-Agent` names, as the engine placed it, or the
+// Scratch of the window that asks for an automation, flow, backlog or connection tool.
 extension HostEngine {
     /// The tools the engine answers.
     static let engineToolNames = BacklogMCPTools.names.union(FlowMCPTools.names).union(workspaceToolNames)
