@@ -104,9 +104,10 @@ extension AppStore {
         }
     }
 
-    /// Moves `store` onto the client the link of its server keeps now, when that link took the place of the one the
-    /// store was made with, as after the server was removed and added again: the old client never connects again.
-    /// The store keeps its tabs, panes and panels, and reads its place again through the new client.
+    /// Moves `store` onto the client the link of its server keeps now, when it was made with another.
+    ///
+    /// The link was replaced, as after the server was removed and added again, and the old client never connects
+    /// again. The store keeps its tabs, panes and panels, and reads its place again through the new client.
     private func takeCurrentClient(_ store: ProjectStore) {
         guard let (id, client) = store.services.server, let name = machines.serverName(of: id),
             let current = machines.link(of: name)?.client, current !== client,
