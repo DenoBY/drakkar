@@ -957,7 +957,13 @@ final class FakeSessions: SessionStore, Sendable {
     func followTranscript(at file: URL) -> AsyncThrowingStream<[TranscriptItem], any Error> {
         AsyncThrowingStream { _ in }
     }
-    func liveSessions() async -> [AgentPresence] { live.withLock { $0 } }
+    /// How many times the registry was read.
+    let liveReads = Mutex(0)
+
+    func liveSessions() async -> [AgentPresence] {
+        liveReads.withLock { $0 += 1 }
+        return live.withLock { $0 }
+    }
     func liveSessionUpdates() -> AsyncStream<[AgentPresence]> { AsyncStream { _ in } }
     func rename(_ session: SessionSummary, to title: String) async throws(SessionStoreError) {}
 

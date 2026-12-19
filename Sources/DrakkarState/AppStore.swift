@@ -288,6 +288,8 @@ package final class AppStore {
     /// Processes of agents whose panes Drakkar closed, with the session each ran, while the registry still lists
     /// them: a pid that comes back on another session is another process.
     @ObservationIgnored var stoppedAgents: [Int32: String] = [:]
+    /// How a resume waits for the processes of ``stoppedAgents`` on its session to be gone.
+    @ObservationIgnored var stoppedAgentWait = StoppedAgentWait()
     /// This Mac's host keeping the Mac awake while its own agents and automation runs work.
     @ObservationIgnored package let thisMacAwake: ThisMacAwake
     /// Deleted worktrees waiting for Undo or the purge.

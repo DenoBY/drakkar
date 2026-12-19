@@ -23,6 +23,14 @@ struct RunningAgent {
     let place: AppStore.AgentPlace?
 }
 
+/// How a resume waits for a process of its session that Drakkar closed to end.
+struct StoppedAgentWait {
+    /// How often the registry is read again.
+    var interval = Duration.milliseconds(200)
+    /// When to resume all the same; past the grace a closed terminal gives its program before SIGKILL.
+    var limit = Duration.seconds(8)
+}
+
 /// What an agent's start takes from what owns its pane.
 private struct AgentStartPlace {
     var place: AgentLaunchPlace
@@ -73,10 +81,7 @@ extension AppStore {
     /// process of the agent: two processes resuming one session would both write its transcript.
     private func forkingRunningSession(_ start: AgentStart, of pane: PaneModel) async -> AgentStart {
         guard case .resume(let session) = start else { return start }
-        let live = await services.sessions.liveSessions()
-        // A pid gone from the registry can come back as another process.
-        let listed = Set(live.map(\.pid))
-        stoppedAgents = stoppedAgents.filter { listed.contains($0.key) }
+        let live = await liveOnceStoppedAgentsLeft(session)
         // Read the panes after the await: one may have started or exited meanwhile.
         let panes = projects.flatMap(\.tabs).flatMap(\.orderedPanes) + panesOutsideTabs
         let inPane = panes.contains { other in
@@ -94,6 +99,22 @@ extension AppStore {
         // The agent starts on the new session, so no event tells of the change.
         followSession(of: pane, from: session)
         return .fork(sessionID: session, newSessionID: fork)
+    }
+
+    /// The registry once the processes of `session` whose panes Drakkar closed are gone from it, or once
+    /// ``stoppedAgentWait`` is over: one still on its way out would write the transcript beside the resumed one.
+    private func liveOnceStoppedAgentsLeft(_ session: String) async -> [AgentPresence] {
+        let deadline = ContinuousClock.now + stoppedAgentWait.limit
+        while true {
+            let live = await services.sessions.liveSessions()
+            // A pid gone from the registry can come back as another process.
+            let listed = Set(live.map(\.pid))
+            stoppedAgents = stoppedAgents.filter { listed.contains($0.key) }
+            let leaving = live.contains { $0.sessionID == session && stoppedAgents[$0.pid] == session }
+            guard leaving, ContinuousClock.now < deadline,
+                (try? await Task.sleep(for: stoppedAgentWait.interval)) != nil
+            else { return live }
+        }
     }
 
     /// Starts the pane's agent, or marks the pane when the agent's program cannot be found.
