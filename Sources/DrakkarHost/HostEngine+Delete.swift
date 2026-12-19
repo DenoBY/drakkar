@@ -111,11 +111,7 @@ extension HostEngine {
         if let own = places.workspace(of: request.caller).map({ PathKey.normalized(URL(filePath: $0.folder)) }),
             PathKey.isWithin(own, key)
         {
-            return refused(
-                DeleteRefusal(
-                    reason: "\(name) is the asking agent's own workspace: it goes once the agent's turn ends."
-                )
-            )
+            return refused(DeleteRefusal(.askersOwn, of: name))
         }
         if let open = dialog(at: key) { return refused(DeleteRefusal(.openDialog(open), of: name)) }
         let busy = busyStatuses(in: [key], besides: request.caller)
@@ -195,11 +191,7 @@ extension HostEngine {
         if let own = places.workspace(of: request.caller).map({ PathKey.normalized(URL(filePath: $0.folder)) }),
             PathKey.isWithin(own, key)
         {
-            return refused(
-                DeleteRefusal(
-                    reason: "\(request.told.name) is the asking agent's own workspace: it goes once its turn ends."
-                )
-            )
+            return refused(DeleteRefusal(.askersOwn, of: name))
         }
         // The user's Merge dialog closes as its merge went in.
         let besides = merged.byUser ? origin : nil

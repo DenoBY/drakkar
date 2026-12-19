@@ -260,10 +260,7 @@ extension HostSuites.HostConformanceTests {
                 )
             )
             let done = try await HostWorkspaceDeletes(client: client).deleteNow(request, id: UUID(), undo: .seconds(60))
-            let reason =
-                "\(workspace.lastPathComponent) is the asking agent's own workspace: it goes once the agent's "
-                + "turn ends."
-            #expect(done.outcome == .kept(DeleteRefusal(reason: reason)))
+            #expect(done.outcome == .kept(DeleteRefusal(.askersOwn, of: workspace.lastPathComponent)))
             #expect(try await host.disk.size(of: workspace.appending(path: "README.md")) != nil)
             await client.disconnect()
         }
