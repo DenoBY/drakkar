@@ -29,8 +29,7 @@ extension ProjectStore {
     func adopt(_ inventory: Inventory) {
         let present = presentWorkspaces
         defer { tellWorkspacesLost(present: present) }
-        let before = self.inventory
-        self.inventory = inventory
+        let before = watch.take(inventory)
         let projectKey = PathKey.normalized(project.root)
         let entries = inventory.entries.filter { entry in
             // The checkout the project was opened from may itself be a linked worktree.
@@ -77,7 +76,6 @@ extension ProjectStore {
         publish(lists)
         recheckCopiesHolding(goneFrom: before, listed: listed)
         placeUnplacedLayouts(listed: listed)
-        watchFilter = eventFilter(for: inventory)
         forgetGoneNames(savedNames, keeping: Set(workspaces.map { PathKey.normalized($0.path) }))
     }
 
@@ -159,7 +157,7 @@ extension ProjectStore {
         }
         for copy in otherCopiesGone { files?.languages.stopLanguageServers(in: copy.path) }
         rebuildWorkspaceTree()
-        copiesWereListed = true
+        watch.copiesWereListed = true
         askStore?.copiesListed()
     }
 
@@ -218,7 +216,7 @@ extension ProjectStore {
     package func renameBranch(of copy: WorkspaceModel, from current: String, to branch: String) async throws {
         try await services.git.renameBranch(current, to: branch, in: copy.path)
         // A git refresh that listed worktrees before the rename would put the old name back.
-        workspaceGeneration += 1
+        watch.noteWorkspacesChanged()
         copy.update(branch: branch)
         do {
             try await services.worktrees.renameMarkerBranch(current, to: branch, of: copy.path)
@@ -226,16 +224,8 @@ extension ProjectStore {
             Self.log.error("Renaming a marker's branch failed", error: error)
         }
         // Again after the marker's write: a list read during it holds the old marker.
-        workspaceGeneration += 1
-        scheduleRefresh()
-    }
-
-    /// Notes that worktrees of this project were just removed.
-    ///
-    /// A git refresh that listed worktrees before the removal and finishes after the one that follows
-    /// it would bring the removed rows back, so its list is dropped.
-    func noteWorkspaceRemoved() {
-        workspaceGeneration += 1
+        watch.noteWorkspacesChanged()
+        watch.scheduleRefresh()
     }
 
     // MARK: - Child workspaces
@@ -345,7 +335,7 @@ extension ProjectStore {
         if let purged {
             isCandidate = { purged.contains($0) }
         } else {
-            guard let layout = worktreeLayout else { return }
+            guard let layout = watch.worktreeLayout else { return }
             let folders = [
                 project.root.appending(path: layout.inRepositoryFolder, directoryHint: .isDirectory),
                 layout.workspacesFolder(project: project.root),
@@ -361,17 +351,6 @@ extension ProjectStore {
         updatePreferences { entry in
             for key in gone { entry.workspaceNames[key] = nil }
         }
-    }
-
-    /// Returns the paths of the worktrees nested in `copy`, relative to it.
-    func nested(in inventory: Inventory, of copy: URL) -> [String] {
-        let key = PathKey.normalized(copy)
-        return inventory.nestedByCopy.first { PathKey.normalized($0.key) == key }?.value ?? []
-    }
-
-    private func entry(at path: URL) -> ClassifiedWorktree? {
-        let key = PathKey.normalized(path)
-        return inventory?.entries.first { PathKey.normalized($0.worktree.path) == key }
     }
 
     // MARK: - Counts
@@ -456,7 +435,7 @@ extension ProjectStore {
             let ahead = try? await services.git.commitCount("\(base)..HEAD", in: copy.path)
             // New files are not in the line counts, yet they are what "Commit first" asks for; Drakkar's
             // tools report these files too.
-            let inside = inventory.map { nested(in: $0, of: copy.path) } ?? []
+            let inside = watch.nested(in: copy.path)
             let read = try? await services.git.status(in: copy.path)
             let status = read?.excluding(nested: inside)
             let operation = await stoppedOperation(in: copy, status: read)
@@ -508,7 +487,7 @@ extension ProjectStore {
     /// is on when detached.
     func countBase(of parentPath: URL) -> String {
         if let branch = workspace(at: parentPath)?.branch { return branch }
-        return entry(at: parentPath)?.worktree.head ?? "HEAD"
+        return watch.entry(at: parentPath)?.worktree.head ?? "HEAD"
     }
 
     // MARK: - Busy
@@ -533,7 +512,7 @@ extension ProjectStore {
 
     /// Checks what keeps `checked` busy and reads the work they hold, but for the copies in `workRead`.
     func refreshBusy(of checked: [WorkspaceModel], workRead: Set<ObjectIdentifier>) async {
-        let entries = checked.compactMap { entry(at: $0.path) }
+        let entries = checked.compactMap { watch.entry(at: $0.path) }
         guard !entries.isEmpty else { return }
         let found = await services.occupancy.busyReasons(of: entries)
         let reasons = Dictionary(found.map { (PathKey.normalized($0.key), $0.value) }, uniquingKeysWith: +)
@@ -595,7 +574,7 @@ extension ProjectStore {
         let checked = agentWorktrees.values.flatMap(\.self).filter {
             $0.availability == .present && tabs(for: $0).isEmpty
         }
-        await agentCopies.checkStoppedByQuit(checked.compactMap { entry(at: $0.path) })
+        await agentCopies.checkStoppedByQuit(checked.compactMap { watch.entry(at: $0.path) })
     }
 
     /// True when quitting Drakkar would stop work in the agent's copy, by the last quit check and the
@@ -632,7 +611,7 @@ extension ProjectStore {
         var agentFileEdits = AgentFileEdits.none
         var commits: CopyCommits?
         do {
-            let inside = inventory.map { nested(in: $0, of: copy.path) } ?? []
+            let inside = watch.nested(in: copy.path)
             let status = try await git.status(in: copy.path).excluding(nested: inside)
             uncommitted = status.changes.count
             if let branch = copy.branch {
@@ -674,7 +653,7 @@ extension ProjectStore {
     package func forgetMissing(_ copy: WorkspaceModel) async {
         guard copy.availability == .missing, !copy.isMain else { return }
         let key = PathKey.normalized(copy.path)
-        if let gitdir = inventory?.gitdirs.first(where: { PathKey.normalized($0.key) == key })?.value {
+        if let gitdir = watch.inventory?.gitdirs.first(where: { PathKey.normalized($0.key) == key })?.value {
             do {
                 try await services.inventory.forgetEntry(gitdir: gitdir)
             } catch WorktreeEntryError.entryNotFound {
@@ -703,7 +682,7 @@ extension ProjectStore {
             externalWorktrees.removeAll { $0 === copy }
             files?.languages.stopLanguageServers(in: copy.path)
         }
-        scheduleRefresh()
+        watch.scheduleRefresh()
     }
 
     /// Forgets a missing copy, asking first with the close dialog when one of its tabs is busy.
@@ -734,78 +713,7 @@ extension ProjectStore {
             notice = .failure(title: "\(copy.name) not unlocked", detail: ErrorText.of(error))
             return
         }
-        scheduleRefresh()
-    }
-
-    // MARK: - Watching
-
-    /// Returns the filter that leaves out agents' copies and external worktrees but keeps git's records
-    /// of worktrees.
-    private func eventFilter(for inventory: Inventory) -> WorktreeEventFilter {
-        let ignored = inventory.entries.filter { entry in
-            switch entry.kind {
-            case .agent, .external: true
-            case .main, .workspace, .inRepositoryWorkspace: false
-            }
-        }
-        let worktreeRecords = commonDir.map { $0.appending(path: "worktrees", directoryHint: .isDirectory) }
-        return WorktreeEventFilter(
-            ignoring: ignored.flatMap { WorktreeEventFilter.spellings(of: $0.worktree.path) },
-            keeping: worktreeRecords.map(WorktreeEventFilter.spellings(of:)) ?? []
-        )
-    }
-
-    /// Watches the folders outside the project that hold its worktrees: the workspaces folder under the
-    /// workspace root and `<common dir>/worktrees` when the project is a linked worktree.
-    ///
-    /// Each folder is watched once it exists; the refresh after the first workspace is made starts it.
-    func updateFolderWatches() async {
-        guard isWatching else { return }
-        folderWatchUpdates += 1
-        let update = folderWatchUpdates
-        let wanted = await watchedFolders()
-        // Re-check after await: the watching may have stopped, or a later update read the folders anew.
-        guard isWatching, update == folderWatchUpdates else { return }
-        for (key, task) in folderWatchTasks where wanted[key] == nil {
-            task.cancel()
-            folderWatchTasks[key] = nil
-        }
-        for (key, folder) in wanted where folderWatchTasks[key] == nil {
-            let changes = services.folderWatcher.changes(under: folder, latency: Self.watchLatency)
-            folderWatchTasks[key] = Task { [weak self] in
-                for await events in changes {
-                    guard let self else { return }
-                    // A project's worktree of a workspace of several repositories is its own store's to read.
-                    guard let own = self.routeToGroupMembers(events) else { continue }
-                    self.scheduleRefresh(for: own)
-                }
-            }
-        }
-    }
-
-    /// The folders ``updateFolderWatches()`` watches, by normalized path; only those that exist.
-    func watchedFolders() async -> [String: URL] {
-        let rootKey = PathKey.normalized(project.root)
-        var folders: [URL] = []
-        if let layout = worktreeLayout, layout.root != nil {
-            folders.append(layout.workspacesFolder(project: project.root))
-        }
-        if let commonDir {
-            folders.append(commonDir.appending(path: "worktrees", directoryHint: .isDirectory))
-        }
-        var wanted: [String: URL] = [:]
-        for folder in folders {
-            let key = PathKey.normalized(folder)
-            // The root's own stream already sees what is inside it.
-            guard !PathKey.isWithin(key, rootKey) else { continue }
-            switch await services.files.isFolder(folder) {
-            case true?: wanted[key] = folder
-            // One its machine could not tell of keeps the watch it has.
-            case nil where folderWatchTasks[key] != nil: wanted[key] = folder
-            default: break
-            }
-        }
-        return wanted
+        watch.scheduleRefresh()
     }
 
     // MARK: - Environment
@@ -857,7 +765,7 @@ extension ProjectStore {
     /// The folder the subagents' copies of the workspace `name` go to; `nil` while workspaces live
     /// inside the repository, where the hook leaves them in the agent's own place.
     func agentWorktreesFolder(workspace name: String) -> URL? {
-        guard let layout = worktreeLayout, let root = layout.root else { return nil }
+        guard let layout = watch.worktreeLayout, let root = layout.root else { return nil }
         return WorktreeLocation.agentsPath(root: root, key: layout.repoKey, workspace: name)
     }
 
@@ -868,13 +776,13 @@ extension ProjectStore {
     /// Each workspace is asked once per run: one that gets no block, such as without a marker, is not
     /// asked again on every refresh.
     func assignMissingPorts() async {
-        guard let layout = worktreeLayout else { return }
+        guard let layout = watch.worktreeLayout else { return }
         let missing = workspaces.filter { workspace in
             workspace.isWorkspace && workspace.availability == .present && workspace.ports == nil
-                && !portsAsked.contains(PathKey.normalized(workspace.path))
+                && !watch.portsAsked.contains(PathKey.normalized(workspace.path))
         }
         guard !missing.isEmpty else { return }
-        portsAsked.formUnion(missing.map { PathKey.normalized($0.path) })
+        watch.portsAsked.formUnion(missing.map { PathKey.normalized($0.path) })
         let given = await services.worktrees.assignPorts(to: missing.map(\.path), in: project.root, layout: layout)
         // The list may have changed meanwhile: only workspaces still listed take their block.
         for (path, block) in given {

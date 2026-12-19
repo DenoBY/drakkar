@@ -105,7 +105,7 @@ extension ProjectStore {
     /// A folder its machine could not tell of is left out.
     private func groupFolders(_ app: AppStore, of stores: [ProjectStore]) async -> [String: Bool] {
         var folders = stores.flatMap { store in
-            (store.inventory?.entries ?? []).compactMap { entry in
+            (store.watch.inventory?.entries ?? []).compactMap { entry in
                 entry.marker?.groupID == nil ? nil : entry.worktree.path
             }
         }
@@ -162,7 +162,7 @@ extension ProjectStore {
         }
         forgetGoneNames(savedNames, keeping: Set(next.map { PathKey.normalized($0.path) }))
         defer {
-            copiesWereListed = true
+            watch.copiesWereListed = true
             askStore?.copiesListed()
         }
         guard next.map(\.path) != workspaces.map(\.path) else { return }
@@ -213,7 +213,7 @@ extension ProjectStore {
         groupRecoveryReads += stores.count
         var found: [UUID: [(entry: ClassifiedWorktree, marker: DrakkarWorktreeMarker)]] = [:]
         for store in stores {
-            for entry in store.inventory?.entries ?? [] {
+            for entry in store.watch.inventory?.entries ?? [] {
                 // A worktree just removed may still be in a list read before.
                 // An Add under way decides itself whether its worktree joins the record.
                 guard let marker = entry.marker, let id = marker.groupID, marker.createdBy != .subagent,
@@ -475,7 +475,7 @@ extension ProjectStore {
         )
         app?.keepGroup(group)
         unsavedGroups.remove(options.id)
-        workspaceGeneration += 1
+        watch.noteWorkspacesChanged()
         // Nothing kept for an earlier workspace at this path belongs to this one.
         forgetEarlierWorkspace(at: folder)
         let model = adoptCreated(
@@ -490,8 +490,8 @@ extension ProjectStore {
         reportProblems(of: created)
         // A trial starts no agent: its runs answer `try_workspace_setup`.
         if !request.setupTrial { holdTask(of: request, for: model) }
-        for member in members { member.scheduleRefresh() }
-        scheduleRefresh()
+        for member in members { member.watch.scheduleRefresh() }
+        watch.scheduleRefresh()
         syncGroupModels(listed: nil, present: present)
         return model
     }
@@ -609,7 +609,7 @@ extension ProjectStore {
             workspaces.contains(where: { $0 === workspace }), workspaceGroup(of: workspace)?.id == id
         else {
             await app?.clearGroupID(of: created.workspace.path)
-            member?.scheduleRefresh()
+            member?.watch.scheduleRefresh()
             let folder = created.workspace.path.lastPathComponent
             return .failure(
                 .unavailable(
@@ -641,7 +641,7 @@ extension ProjectStore {
                 setup: member?.settings.snapshot().setup
             )
         }
-        member?.scheduleRefresh()
+        member?.watch.scheduleRefresh()
         return .success(workspace)
     }
 

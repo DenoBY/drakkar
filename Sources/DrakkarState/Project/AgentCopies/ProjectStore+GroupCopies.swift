@@ -47,7 +47,7 @@ extension AppStore {
         guard parts.count == onDisk else {
             let root = store.owner ?? store
             for project in [root] + root.members where !parts.contains(where: { $0.store === project }) {
-                project.scheduleRefresh()
+                project.watch.scheduleRefresh()
             }
             return
         }

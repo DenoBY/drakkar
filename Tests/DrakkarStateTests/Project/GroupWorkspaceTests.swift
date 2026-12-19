@@ -606,11 +606,11 @@ struct GroupWorkspaceTests {
         let model = try groupModel(in: root)
         let api = try #require(root.groupMembers(of: model).first { $0.place.name == "api" }).worktree
         #expect(api.uncommittedCount == 0)
-        let folder = try #require(await root.watchedFolders().values.first)
+        let folder = try #require(await root.watch.watchedFolders().values.first)
         #expect(await eventually { watcher.watched.contains(folder.path(percentEncoded: false)) })
 
         // The refreshes the creation asked for are over: from here only an event reads the worktree again.
-        #expect(await eventually { ([root] + root.members).allSatisfy { $0.refreshTask == nil } })
+        #expect(await eventually { ([root] + root.members).allSatisfy { $0.watch.refreshTask == nil } })
         try disk.write("shared.txt", "one\ntwo\n", in: api.path)
         try await Task.sleep(for: .milliseconds(500))
         #expect(api.uncommittedCount == 0)

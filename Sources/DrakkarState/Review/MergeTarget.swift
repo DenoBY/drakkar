@@ -5,8 +5,7 @@ import Foundation
 extension ProjectStore {
     /// The marker Drakkar left in a worktree's gitdir, as the last worktree list read it.
     package func workspaceMarker(of copy: WorkspaceModel) -> DrakkarWorktreeMarker? {
-        let key = PathKey.normalized(copy.path)
-        return inventory?.entries.first { PathKey.normalized($0.worktree.path) == key }?.marker
+        watch.entry(at: copy.path)?.marker
     }
 
     /// The workspace `workspace` was made from, while it is there; `nil` for one made from the main

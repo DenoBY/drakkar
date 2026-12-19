@@ -519,7 +519,7 @@ package final class AskStore {
         isRestored = true
         finishConversations(ofCopies: goneBeforeRestore)
         goneBeforeRestore = []
-        if project?.copiesWereListed == true { copiesListed() }
+        if project?.watch.copiesWereListed == true { copiesListed() }
     }
 
     /// Keeps `conversation` on the host, after the changes before it.

@@ -387,7 +387,7 @@ extension AppStore {
             let project = place(ofAgent: agentID)?.project
         {
             // A copy of a workspace of several repositories is one per project: their stores list them.
-            for store in [project] + project.members { store.scheduleRefresh() }
+            for store in [project] + project.members { store.watch.scheduleRefresh() }
         }
     }
 }
@@ -496,26 +496,10 @@ extension ProjectStore: AgentCopiesDelegate {
 
     /// The marker of a subagent's copy as last read; `nil` for any other copy.
     func subagentMarker(of copy: WorkspaceModel) -> DrakkarWorktreeMarker? {
-        guard case .agent = copy.kind, let entry = inventoryEntry(of: copy),
+        guard case .agent = copy.kind, let entry = watch.entry(at: copy.path),
             let marker = entry.marker, marker.createdBy == .subagent
         else { return nil }
         return marker
-    }
-
-    private func isListed(_ path: URL) -> Bool {
-        let key = PathKey.normalized(path)
-        return inventory?.entries.contains { PathKey.normalized($0.worktree.path) == key } ?? false
-    }
-
-    /// When git made the copy's gitdir, as the last worktree list read it; `nil` when unknown.
-    func madeAt(of copy: WorkspaceModel) -> Date? {
-        let key = PathKey.normalized(copy.path)
-        return inventory?.madeAt.first { PathKey.normalized($0.key) == key }?.value
-    }
-
-    private func inventoryEntry(of copy: WorkspaceModel) -> ClassifiedWorktree? {
-        let key = PathKey.normalized(copy.path)
-        return inventory?.entries.first { PathKey.normalized($0.worktree.path) == key }
     }
 
     /// Checks soon whether `copies` hold anything, and removes those that do not and whose agent
@@ -608,7 +592,7 @@ extension ProjectStore: AgentCopiesDelegate {
     func cleanForRemoval(_ copy: WorkspaceModel) async -> CleanCopy? {
         guard let app, copy.availability == .present, tabs(for: copy).isEmpty, !isBeingRemoved(copy),
             let marker = subagentMarker(of: copy), !isOtherDrakkars(marker),
-            let entry = inventoryEntry(of: copy), !holdsCopies(copy),
+            let entry = watch.entry(at: copy.path), !holdsCopies(copy),
             !app.subagentActivity.mayWork(in: marker, at: copy.path, liveSessions: app.liveAgentSessions)
         else {
             // Kept before git was asked: the next refresh tries again, as cheaply.
@@ -623,12 +607,12 @@ extension ProjectStore: AgentCopiesDelegate {
         // The copy it was made in may be gone: then it goes by the workspace it is shown under.
         let declared = marker.parent.map { URL(filePath: $0, directoryHint: .isDirectory) }
         let parent =
-            declared.flatMap { isListed($0) ? $0 : nil }
+            declared.flatMap { watch.entry(at: $0) != nil ? $0 : nil }
             ?? agentWorktrees.first { $0.value.contains { $0 === copy } }?.key
         let parentRef = parent.map(countBase(of:)) ?? main.branch ?? "HEAD"
         let head: String
         do {
-            let inside = inventory.map { nested(in: $0, of: copy.path) } ?? []
+            let inside = watch.nested(in: copy.path)
             let status = try await git.status(in: copy.path).excluding(nested: inside)
             guard let tip = status.head else { return nil }
             head = tip
@@ -726,9 +710,9 @@ extension ProjectStore: AgentCopiesDelegate {
             return false
         }
         Self.log.info("Removed a subagent's clean copy", detail: copy.path.path(percentEncoded: false))
-        noteWorkspaceRemoved()
+        watch.noteWorkspacesChanged()
         await deleteBranch(of: clean.marker, removedAt: clean.head, parentRef: clean.parentRef)
-        scheduleRefresh()
+        watch.scheduleRefresh()
         return true
     }
 
@@ -765,7 +749,7 @@ extension ProjectStore: AgentCopiesDelegate {
     /// renamed from the marker's name before this copy was made, or while a branch of that name is still
     /// there: an earlier copy of the same name left it, and the user kept it.
     private func adoptRenamedBranch(of copy: WorkspaceModel, marker: DrakkarWorktreeMarker) async {
-        guard let branch = copy.branch, let madeAt = madeAt(of: copy) else { return }
+        guard let branch = copy.branch, let madeAt = watch.madeAt(of: copy.path) else { return }
         // Reflog times are whole seconds.
         let made = Date(timeIntervalSince1970: madeAt.timeIntervalSince1970.rounded(.down))
         do {
@@ -778,16 +762,16 @@ extension ProjectStore: AgentCopiesDelegate {
                 subagentMarker(of: copy) == marker
             else { return }
             // A git refresh that listed worktrees before the write would put the old name back.
-            workspaceGeneration += 1
+            watch.noteWorkspacesChanged()
             try await services.worktrees.renameMarkerBranch(marker.branch, to: branch, of: copy.path)
         } catch {
             Self.log.error("Taking a subagent copy's renamed branch failed", error: error)
             return
         }
         Self.log.info("A subagent's copy took its renamed branch as its own")
-        workspaceGeneration += 1
+        watch.noteWorkspacesChanged()
         copy.removalCheckedAt = nil
-        scheduleRefresh()
+        watch.scheduleRefresh()
     }
 
     /// True while a copy made from `copy` is listed: a subagent's own subagent made it, and the subagent

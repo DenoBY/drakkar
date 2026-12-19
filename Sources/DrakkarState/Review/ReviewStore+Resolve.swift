@@ -395,7 +395,7 @@ extension ReviewStore {
     /// Why Resolve myself asks before it starts in `workspace`, `nil` when it starts at once.
     private func resolveFirst(in workspace: WorkspaceModel, anyway: Bool) async throws -> ResolveFirst? {
         guard let project else { throw CancellationError() }
-        let nested = project.inventory.map { project.nested(in: $0, of: workspace.path) } ?? []
+        let nested = project.watch.nested(in: workspace.path)
         let status = try await project.services.git.status(in: workspace.path).excluding(nested: nested)
         if !status.changes.isEmpty { return .uncommitted(status.changes.map(\.path).sorted()) }
         if !anyway, hasWorkingAgent(in: workspace, besides: nil) { return .agentBusy }

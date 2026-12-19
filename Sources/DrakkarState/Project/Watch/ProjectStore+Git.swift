@@ -4,10 +4,10 @@ import DrakkarProtocol
 import DrakkarServices
 import Foundation
 
-extension ProjectStore {
-    /// Pause after a burst of file changes before git is asked again.
-    private static let refreshDelay = Duration.milliseconds(400)
-    static let watchLatency = Duration.milliseconds(300)
+extension ProjectStore: ProjectWatchDelegate {
+    var appSettings: Settings { app?.settings ?? Settings() }
+
+    var isMember: Bool { owner != nil }
 
     /// Checks whether the folder is a repository or holds repositories on its first level, then reads
     /// branches, worktrees and changes; the repositories it holds get a member store each.
@@ -24,11 +24,11 @@ extension ProjectStore {
             repository = Self.repositoryState(of: project.root, hasCommits: hasCommits, nested: nested)
             added = adoptMembers(nested)
             if !isGit {
-                repositoryRetryDelay = nil
+                watch.resetRepositoryRetry()
                 // Where the folder's workspaces and their subagents' copies go: no repository gives it.
                 if !nested.isEmpty {
                     let settings = app?.settings ?? Settings()
-                    worktreeLayout = try? await services.worktrees.groupLayout(
+                    watch.worktreeLayout = try? await services.worktrees.groupLayout(
                         for: root,
                         isRepository: false,
                         settings: settings
@@ -36,7 +36,7 @@ extension ProjectStore {
                 }
                 await loadMembers(added)
                 if added.isEmpty { await syncGroupModels() }
-                await updateFolderWatches()
+                await watch.updateFolderWatches()
                 return
             }
             // Agents put their own copies in a folder of the checkout; keep those out of git status.
@@ -61,27 +61,13 @@ extension ProjectStore {
             Self.log.error("Repository check failed", error: error)
             // Re-check after await: a project closed meanwhile asks git no more.
             guard !Task.isCancelled, app?.isOpen(self) == true else { return }
-            scheduleRepositoryRetry()
+            watch.scheduleRepositoryRetry()
             return
         }
-        repositoryRetryDelay = nil
+        watch.resetRepositoryRetry()
         await refreshGit()
         await loadMembers(added)
     }
-
-    private func scheduleRepositoryRetry() {
-        let delay = min((repositoryRetryDelay ?? Self.firstRepositoryRetry / 2) * 2, Self.longestRepositoryRetry)
-        repositoryRetryDelay = delay
-        repositoryRetry?.cancel()
-        repositoryRetry = Task { [weak self] in
-            try? await Task.sleep(for: delay)
-            guard !Task.isCancelled else { return }
-            await self?.refreshRepository()
-        }
-    }
-
-    private static let firstRepositoryRetry = Duration.seconds(5)
-    private static let longestRepositoryRetry = Duration.seconds(300)
 
     /// Reads the branch, worktrees and line counts again; of overlapping calls, the worktree list of the
     /// one started last is shown.
@@ -89,28 +75,22 @@ extension ProjectStore {
         guard repository.isGit else {
             // A folder of several without git has its workspaces folder to watch all the same: the events of
             // its projects' worktrees there go to their stores.
-            if repository.hasRepositories { await updateFolderWatches() }
+            if repository.hasRepositories { await watch.updateFolderWatches() }
             return
         }
-        let generation = workspaceGeneration
-        refreshesStarted += 1
-        let number = refreshesStarted
-        let inventory = await readInventory()
+        let started = watch.startRefresh()
+        let inventory = await watch.readInventory()
         do {
             try await refreshMainStatus(inventory: inventory)
             guard repository.rootHasCommits == true, let inventory else { return }
-            // A list read before a workspace was created would drop it again, and its tab with it.
             // Creations still copying or setting up don't hold the list back: `adopt` leaves them out.
-            // Overlapping refreshes may end in any order: one started earlier must not put its older
-            // list over a newer one.
-            if generation == workspaceGeneration, number > shownRefresh {
-                shownRefresh = number
+            if watch.takesList(of: started) {
                 adopt(inventory)
                 await (owner ?? self).syncGroupModels(listed: self)
             }
             // Before the counts: they measure a workspace against where it merges.
             await readLocalBranches()
-            await updateFolderWatches()
+            await watch.updateFolderWatches()
             await assignMissingPorts()
             let workRead = await refreshCounts()
             for copy in [main] + copies { copy.gitRevision += 1 }
@@ -153,7 +133,7 @@ extension ProjectStore {
             guard copies.contains(where: { $0 === copy }), await services.files.isFolder(copy.path) == false else {
                 continue
             }
-            return scheduleRefresh()
+            return watch.scheduleRefresh()
         }
     }
 
@@ -175,7 +155,7 @@ extension ProjectStore {
         if targets.main {
             let branch = main.branch
             do {
-                try await refreshMainStatus(inventory: inventory)
+                try await refreshMainStatus(inventory: watch.inventory)
             } catch {
                 Self.log.error("Git refresh failed", error: error)
             }
@@ -202,7 +182,7 @@ extension ProjectStore {
         let root = project.root
         let git = services.git
         // Worktrees nested in the main checkout show up as untracked folders; they are not its work.
-        let status = try await git.status(in: root).excluding(nested: inventory.map { nested(in: $0, of: root) } ?? [])
+        let status = try await git.status(in: root).excluding(nested: inventory.map { ProjectWatch.nested(in: $0, of: root) } ?? [])
         main.update(branch: status.branch)
         gitState.take(status)
         if repository.rootHasCommits == false, status.head != nil { repository = repository.withRootCommit }
@@ -219,7 +199,9 @@ extension ProjectStore {
 
     /// The router for the copies and folders as last read; `nil` before the first full refresh.
     private func refreshRouter() -> GitRefreshRouter? {
-        guard let inventory, let commonDir, let layout = worktreeLayout else { return nil }
+        guard let inventory = watch.inventory, let commonDir = watch.commonDir, let layout = watch.worktreeLayout else {
+            return nil
+        }
         let gitdirs = Dictionary(
             inventory.gitdirs.map { (PathKey.normalized($0.key), $0.value) },
             uniquingKeysWith: { first, _ in first }
@@ -254,69 +236,6 @@ extension ProjectStore {
         return agentWorktrees.first { $0.value.contains { $0 === copy } }.map { countBase(of: $0.key) }
     }
 
-    /// Keeps a Location inside the repository out of the main checkout's status, Files and Open file:
-    /// the `worktree-create` hook may put subagents' copies there before any workspace is made.
-    private func excludeFromStatus(_ folder: String) async {
-        do {
-            let exclude = try await services.git.gitPath("info/exclude", in: project.root)
-            try await services.workspaceSettings.edit(.folder(folder), excludeFile: exclude)
-            excludedLocationFolder = folder
-        } catch WorkspaceFilesError.readFailed(let path, _) {
-            // A file that is not text stays so: asking again on every refresh would only repeat this.
-            Self.log.error("info/exclude is not readable", detail: String(describing: path))
-            excludedLocationFolder = folder
-        } catch {
-            // Most likely written meanwhile by another refresh; the next one tries again.
-            Self.log.error("Excluding the workspaces folder failed", error: error)
-        }
-    }
-
-    /// Reads where the workspaces live and what worktrees the repository has; `nil` when git fails.
-    private func readInventory() async -> Inventory? {
-        let root = project.root
-        do {
-            let layout = try await services.worktrees.layout(for: root, settings: app?.settings ?? Settings())
-            worktreeLayout = layout
-            if let folder = layout.rootFolder(inside: root), folder != excludedLocationFolder {
-                await excludeFromStatus(folder)
-            }
-            if commonDir == nil {
-                commonDir = try await services.git.commonDir(in: root)
-            }
-            // The host follows the list from then on and tells when it changes (``HostWorkspaceLists``).
-            return try await services.inventory.workspaces(of: root, layout: layout)
-        } catch {
-            Self.log.error("Worktree list failed", error: error)
-            return nil
-        }
-    }
-
-    /// Refreshes git soon; bursts of calls collapse into one refresh that covers all of them.
-    ///
-    /// - Parameter scope: What to read again; the whole pass unless FSEvents named the paths.
-    func scheduleRefresh(_ scope: GitRefreshScope = .full) {
-        pendingRefresh = pendingRefresh.map { $0.merged(with: scope) } ?? scope
-        guard refreshTask == nil else { return }
-        refreshTask = Task { [weak self] in
-            try? await Task.sleep(for: Self.refreshDelay)
-            guard let self, !Task.isCancelled else { return }
-            // Requests up to here join this refresh; later ones wait for the next.
-            let scope = self.pendingRefresh ?? .full
-            self.pendingRefresh = nil
-            await self.refreshGit(scope)
-            self.refreshTask = nil
-            if let next = self.pendingRefresh {
-                self.pendingRefresh = nil
-                self.scheduleRefresh(next)
-            }
-        }
-    }
-
-    /// Refreshes git for the events of a watched folder, when any of them can change what it shows.
-    func scheduleRefresh(for events: [FileEvent]) {
-        if let scope = watchFilter.refreshScope(for: events) { scheduleRefresh(scope) }
-    }
-
     /// Returns whether `path` may be a file of workspace settings: a settings file, an agent's copy-list file, or
     /// what is in or above a `.drakkar/workspace/`, whose scripts approvals hold.
     private func holdsWorkspaceSettings(_ path: String) -> Bool {
@@ -332,26 +251,10 @@ extension ProjectStore {
             && PathKey.normalized(file.deletingLastPathComponent()) == PathKey.normalized(project.root)
     }
 
-    /// Follows the project folder on disk; a member takes the events of its folder from its owner's stream
-    /// (``routeToMembers(_:)``) and counts no sessions, as no window shows it.
-    func startWatching() async {
-        guard !isWatching else { return }
-        isWatching = true
-        guard owner == nil else {
-            await updateFolderWatches()
-            return
-        }
-        let changes = services.folderWatcher.changes(under: project.root, latency: Self.watchLatency)
-        watchTask = Task { [weak self] in
-            for await events in changes {
-                guard let self else { return }
-                // A plain folder, and a folder of several that is no repository itself, have nothing more to read.
-                guard let own = self.routeToMembers(events), self.repository.isGit || self.repository == .unknown
-                else { continue }
-                self.takeEvents(own)
-            }
-        }
-        await updateFolderWatches()
+    func takeRootEvents(_ events: [FileEvent]) {
+        // A plain folder, and a folder of several that is no repository itself, have nothing more to read.
+        guard let own = routeToMembers(events), repository.isGit || repository == .unknown else { return }
+        takeEvents(own)
     }
 
     /// Refreshes what a batch of events under the project folder can change; an empty batch stands for
@@ -364,7 +267,7 @@ extension ProjectStore {
                 promoteSharedDatabaseStrips()
             }
         }
-        scheduleRefresh(for: events)
+        watch.scheduleRefresh(for: events)
     }
 
     // MARK: - Actions

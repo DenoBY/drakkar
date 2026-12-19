@@ -714,7 +714,7 @@ final class DiskWorkspaces {
         // that hold their agents.
         if let engine = played.engine.withLock({ $0 }) {
             for store in [project] + project.members {
-                guard let layout = store.worktreeLayout else { continue }
+                guard let layout = store.watch.worktreeLayout else { continue }
                 await engine.layOut(store.project.root, as: layout)
             }
         }

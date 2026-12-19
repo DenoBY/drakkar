@@ -84,7 +84,7 @@ extension ProjectStore {
     /// is logged.
     func setRequester(of workspace: WorkspaceModel, pane: String, session: String) {
         // A git refresh that read the old marker would name the old session again.
-        workspaceGeneration += 1
+        watch.noteWorkspacesChanged()
         workspace.requester = AgentRequester(pane: pane, session: session)
         Task {
             do {
@@ -93,7 +93,7 @@ extension ProjectStore {
                 Self.log.error("Writing a marker's requester failed", error: error)
             }
             // A list read during the write holds the old marker.
-            workspaceGeneration += 1
+            watch.noteWorkspacesChanged()
         }
     }
 }

@@ -11,13 +11,12 @@ protocol AgentCopiesDelegate: AnyObject {
     var services: StoreServices { get }
     /// True once the project closed: it checks no more copies.
     var isClosed: Bool { get }
-    /// Where the workspaces live with the current Settings, from the last refresh.
-    var worktreeLayout: WorktreeLayout? { get }
+    /// The watch on the project's folders: where the workspaces live, and the refreshes.
+    var watch: ProjectWatch { get }
     /// The pause between checks of the processes that keep copies busy; `nil` once the app is gone.
     var busyProcessCheckInterval: Duration? { get }
     /// The present agents' copies and external worktrees.
     var watchedCopies: [WorkspaceModel] { get }
-    func scheduleRefresh(_ scope: GitRefreshScope)
     func refreshBusy(of checked: [WorkspaceModel], workRead: Set<ObjectIdentifier>) async
     func scheduleSubagentCopyChecks(of copies: [WorkspaceModel])
     /// Removes the listed subagent's copy whose normalized path is `key` when it holds nothing and nothing uses it.
@@ -219,14 +218,14 @@ package final class AgentCopies {
         let wait = markerWait
         Task { [weak self] in
             try? await Task.sleep(for: wait)
-            self?.delegate?.scheduleRefresh(.full)
+            self?.delegate?.watch.scheduleRefresh(.full)
         }
         return .now
     }
 
     /// True for a path in `<root>/<repository key>/agents/`, where only `worktree-create` puts copies.
     private func isInAgentsFolder(_ path: URL) -> Bool {
-        guard let root = delegate?.worktreeLayout?.root else { return false }
+        guard let root = delegate?.watch.worktreeLayout?.root else { return false }
         guard let inner = PathKey.relative(PathKey.normalized(path), to: PathKey.normalized(root)) else { return false }
         let components = inner.split(separator: "/")
         return components.count > 2 && components[1] == WorktreeLocation.agentsFolder

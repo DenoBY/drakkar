@@ -80,7 +80,7 @@ extension ReviewStore {
         guard let project else { throw CancellationError() }
         guard target.checkout == .inFolder else { return 0 }
         guard target.isParent else { return project.gitState.uncommittedCount }
-        let nested = project.inventory.map { project.nested(in: $0, of: target.folder) } ?? []
+        let nested = project.watch.nested(in: target.folder)
         return try await project.services.git.status(in: target.folder).excluding(nested: nested).changes.count
     }
 

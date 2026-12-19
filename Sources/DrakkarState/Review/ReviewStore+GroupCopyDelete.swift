@@ -163,7 +163,7 @@ extension ReviewStore {
             )
             if let store = groupStore(at: part.projectRoot) {
                 if !touched.contains(where: { $0 === store }) { touched.append(store) }
-                store.noteWorkspaceRemoved()
+                store.watch.noteWorkspacesChanged()
             }
             notice = nil
             if !report(part.result, name: "\(row.name) in \(part.repository)", target: part.base, undo: nil) {

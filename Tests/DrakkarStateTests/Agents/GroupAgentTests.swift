@@ -89,7 +89,7 @@ struct GroupAgentTests {
     func settled(_ fixture: Fixture) async -> Bool {
         await eventually {
             (fixture.root.members + [fixture.root]).allSatisfy {
-                $0.agentCopies.removalCheckTask == nil && $0.refreshTask == nil
+                $0.agentCopies.removalCheckTask == nil && $0.watch.refreshTask == nil
             }
         }
     }

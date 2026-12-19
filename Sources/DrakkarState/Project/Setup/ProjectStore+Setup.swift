@@ -94,7 +94,7 @@ extension ProjectStore: WorkspaceSetupsDelegate {
         agentTasks[key] = nil
         setups.forget(key)
         services.workspaceRuns.forget(key)
-        portsAsked.remove(key)
+        watch.portsAsked.remove(key)
         if stoppingServers { files?.languages.stopLanguageServers(in: path) }
         askStore?.copyGone(path)
     }
@@ -349,7 +349,7 @@ extension ProjectStore: WorkspaceSetupsDelegate {
                 services.workspaceRuns.record(run, as: .teardown, in: key)
             }
         }
-        noteWorkspaceRemoved()
+        watch.noteWorkspacesChanged()
     }
 
     // MARK: - Strip actions

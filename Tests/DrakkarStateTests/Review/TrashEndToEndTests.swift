@@ -404,7 +404,7 @@ struct TrashEndToEndTests {
         #expect(!disk.exists(path))
 
         // Another Drakkar using the same trash may still offer its Undo: the host's sweep leaves it.
-        let root = project.worktreeLayout?.root
+        let root = project.watch.worktreeLayout?.root
         await disk.app.trash.sweep(root: root, projects: [repo])
         #expect(disk.exists(record.trashedFolder))
         // Left by an earlier run, it does not wait for the age entries of this run wait for.
@@ -550,7 +550,7 @@ struct TrashEndToEndTests {
         #expect(!disk.exists(path))
 
         // An entry of this run waits the longer age: its Delete may still be writing records.
-        let root = project.worktreeLayout?.root
+        let root = project.watch.worktreeLayout?.root
         await disk.app.trash.sweep(root: root, projects: [repo])
         #expect(records(disk).count == 1)
         var older = record

@@ -202,7 +202,7 @@ extension ProjectStore {
         pending: PendingWorkspace.ID
     ) -> WorkspaceModel {
         let agent = request.agent
-        workspaceGeneration += 1
+        watch.noteWorkspacesChanged()
         // Nothing kept for an earlier workspace at this path belongs to this one.
         forgetEarlierWorkspace(at: created.workspace.path)
         let model = adoptCreated(created.workspace, origin: Self.origin(of: request), ports: created.ports)
@@ -215,13 +215,13 @@ extension ProjectStore {
             if let run = created.setupRun {
                 services.workspaceRuns.record(run, as: .setup, in: PathKey.normalized(created.workspace.path))
             }
-            scheduleRefresh()
+            watch.scheduleRefresh()
             return model
         }
         holdTask(of: request, for: model)
         finishSetup(created.setup, run: created.setupRun, in: created.workspace.path, agent: agent, agentRuns: false)
         noteSharedDatabase(in: created.workspace.path, agent: agent)
-        scheduleRefresh()
+        watch.scheduleRefresh()
         return model
     }
 

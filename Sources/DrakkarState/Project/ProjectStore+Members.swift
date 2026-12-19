@@ -155,7 +155,7 @@ extension ProjectStore {
     /// - Returns: The events of the folder itself; `nil` when every one went to a member. An empty batch,
     ///   which stands for dropped events, reaches every member and comes back.
     func routeToMembers(_ events: [FileEvent]) -> [FileEvent]? {
-        if mayChangeProjects(events) { scheduleProjectsCheck() }
+        if mayChangeProjects(events) { watch.scheduleProjectsCheck() }
         guard !members.isEmpty else { return events }
         guard !events.isEmpty else {
             for member in members { member.takeEvents([]) }
@@ -222,7 +222,7 @@ extension ProjectStore {
                 route([event], to: worktree.store)
             }
         }
-        for (store, events) in routed { store.scheduleRefresh(for: events) }
+        for (store, events) in routed { store.watch.scheduleRefresh(for: events) }
         return events.isEmpty || !own.isEmpty ? own : nil
     }
 
@@ -262,17 +262,6 @@ extension ProjectStore {
             case 2: return parts[1] == ".git"
             default: return false
             }
-        }
-    }
-
-    /// Checks soon which repositories the folder holds; bursts of calls make one check.
-    private func scheduleProjectsCheck() {
-        guard projectsCheck == nil else { return }
-        projectsCheck = Task { [weak self] in
-            try? await Task.sleep(for: Self.watchLatency)
-            guard let self, !Task.isCancelled else { return }
-            self.projectsCheck = nil
-            await self.checkProjects()
         }
     }
 

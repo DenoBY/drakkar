@@ -29,7 +29,7 @@ struct RemovalContext {
     init(project: ProjectStore, base: String) {
         root = project.project.root
         services = project.services
-        layout = project.worktreeLayout
+        layout = project.watch.worktreeLayout
         settings = project.app?.settings ?? Settings()
         preferences = project.app?.preferences(for: root) ?? ProjectPreferences(root: root)
         tabPaths = Set(project.tabs.map { PathKey.normalized($0.workspacePath) })

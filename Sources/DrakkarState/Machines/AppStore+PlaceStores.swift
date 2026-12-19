@@ -275,7 +275,7 @@ extension ProjectStore {
         let lists = Task { [weak self] in
             for await changed in changes {
                 guard let self else { return }
-                if changed == nil || changed.map(PathKey.normalized) == key { self.scheduleRefresh() }
+                if changed == nil || changed.map(PathKey.normalized) == key { self.watch.scheduleRefresh() }
             }
         }
         placeListWatch = [lists]

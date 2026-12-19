@@ -338,7 +338,7 @@ extension ReviewStore {
         guard let project, let app = project.app else { throw CancellationError() }
         let root = project.project.root
         let layout: WorktreeLayout
-        if let known = project.worktreeLayout {
+        if let known = project.watch.worktreeLayout {
             layout = known
         } else {
             layout = try await project.services.worktrees.layout(for: root, settings: app.settings)

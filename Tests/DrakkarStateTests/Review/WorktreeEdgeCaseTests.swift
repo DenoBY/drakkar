@@ -158,7 +158,7 @@ struct WorktreeEdgeCaseTests {
 
         // The sweep neither erases it nor runs its teardown again, however old it is.
         try age(failed, by: 3600)
-        await disk.app.trash.sweep(root: project.worktreeLayout?.root, projects: [repo])
+        await disk.app.trash.sweep(root: project.watch.worktreeLayout?.root, projects: [repo])
         #expect(disk.exists(failed.trashedFolder))
         #expect(try String(contentsOf: runs, encoding: .utf8) == "ran\n")
 

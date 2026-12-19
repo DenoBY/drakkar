@@ -374,7 +374,7 @@ struct SessionsStoreTests {
         let harness = SessionsHarness()
         let project = await harness.open()
         let root = URL(filePath: "/drakkar/worktrees", directoryHint: .isDirectory)
-        project.worktreeLayout = WorktreeLayout(root: root, repoKey: "project-1a2b")
+        project.watch.worktreeLayout = WorktreeLayout(root: root, repoKey: "project-1a2b")
         let removed = summary("a", in: root.appending(path: "project-1a2b/ws-7/sub", directoryHint: .isDirectory))
         #expect(project.place(of: removed) == .removedWorkspace(name: "ws-7"))
         #expect(

@@ -61,7 +61,7 @@ extension FilesStore {
     /// shown by the copy picker, not the tree) and, in the main checkout, the in-repository workspaces folder.
     func hiddenPaths(of copy: URL) -> Set<String> {
         guard let project else { return [] }
-        var hidden = Set(project.inventory.map { project.nested(in: $0, of: copy) } ?? [])
+        var hidden = Set(project.watch.nested(in: copy))
         if PathKey.normalized(copy) == PathKey.normalized(project.main.path) {
             hidden.insert(
                 project.app?.settings.inRepositoryWorktreesFolder ?? Settings.inRepositoryDefaultWorktreesFolder

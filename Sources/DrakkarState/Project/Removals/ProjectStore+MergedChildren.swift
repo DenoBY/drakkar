@@ -160,7 +160,7 @@ extension ProjectStore: WorkspaceRemovalsDelegate {
             idle: hold == nil,
             seenAhead: members.filter(\.worktree.wasAhead).map { PathKey.normalized($0.worktree.path) }
         )
-        return MergedChildrenRequest(project: project.root, layout: worktreeLayout, children: [told])
+        return MergedChildrenRequest(project: project.root, layout: watch.worktreeLayout, children: [told])
     }
 
     /// Marks what the host found merged, and that it saw ahead: the row says "merged", and Backlog moves the task on.

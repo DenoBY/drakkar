@@ -284,7 +284,7 @@ extension ProjectStore {
         if subagentMarker(of: copy).map(isOtherDrakkars) == true { return .locked("another Drakkar's") }
         if isInUse(copy) { return .inUse }
         guard looksOwnClean(copy) else { return .work(commits: 0) }
-        let inside = inventory.map { nested(in: $0, of: copy.path) } ?? []
+        let inside = watch.nested(in: copy.path)
         guard inside.isEmpty else { return .work(commits: 0) }
         do {
             let status = try await services.git.status(in: copy.path)
@@ -344,9 +344,9 @@ extension ProjectStore {
                 failed.append("\(going.copy.folderName) not deleted: \(reason)")
             }
         }
-        if removed > 0 { noteWorkspaceRemoved() }
+        if removed > 0 { watch.noteWorkspacesChanged() }
         for store in others {
-            store.noteWorkspaceRemoved()
+            store.watch.noteWorkspacesChanged()
             await store.refreshGit()
         }
         await refreshGit()
@@ -462,7 +462,7 @@ extension ProjectStore {
             in: project.root,
             preferences: app.preferences(for: project.root),
             trash: TrashRequest(
-                root: worktreeLayout?.root,
+                root: watch.worktreeLayout?.root,
                 batch: batch,
                 mergedInto: changesOnly ? parentBranch : nil,
                 // `-d` asks the parent's branch, as the snapshot did: a workspace's HEAD, not main's.

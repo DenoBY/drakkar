@@ -7,7 +7,7 @@ extension ProjectStore {
     ///
     /// - Returns: `nil` until a refresh has read where the project's workspaces live.
     package func newWorkspaceFolder(named name: String) -> URL? {
-        worktreeLayout?.workspacesFolder(project: project.root).appending(path: name, directoryHint: .isDirectory)
+        watch.worktreeLayout?.workspacesFolder(project: project.root).appending(path: name, directoryHint: .isDirectory)
     }
 
     /// A free name made from `name` for the branch type, such as `login-redirect-2`, for "Use …".

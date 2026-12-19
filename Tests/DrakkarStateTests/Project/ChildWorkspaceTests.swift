@@ -255,7 +255,7 @@ struct ChildWorkspaceTests {
         await project.refreshGit()
         await project.forgetMissing(parent)
         await project.refreshGit()
-        let layout = try #require(project.worktreeLayout)
+        let layout = try #require(project.watch.worktreeLayout)
         _ = try await project.services.worktrees.create(
             WorkspaceOptions(name: path.lastPathComponent, base: "main", branch: "feature/other-task"),
             in: project.project.root,

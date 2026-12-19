@@ -123,6 +123,8 @@ package final class ProjectStore: Identifiable {
     @ObservationIgnored package let settings: WorkspaceSettingsState
     /// The git state of the main checkout, its refs and the branches the user starred.
     @ObservationIgnored package let gitState: ProjectGitState
+    /// The streams on the project's folders, the refreshes they schedule and what those last read.
+    @ObservationIgnored let watch: ProjectWatch
 
     /// The app the project belongs to.
     @ObservationIgnored package internal(set) weak var app: AppStore?
@@ -141,9 +143,6 @@ package final class ProjectStore: Identifiable {
     /// The server whose place the project's tab showed when Drakkar quit: shown again once its store is made, unless
     /// the user picked another place first.
     @ObservationIgnored var placeToShow: HostID?
-    /// Asks git again after a repository check failed; the pause doubles up to a few minutes.
-    @ObservationIgnored var repositoryRetry: Task<Void, Never>?
-    @ObservationIgnored var repositoryRetryDelay: Duration?
     /// Over the client its server is reached through now, for a server's place (``take(_:)``).
     @ObservationIgnored private(set) var services: StoreServices
     /// What the agents' adapters tell about their files, copies and locks.
@@ -152,29 +151,6 @@ package final class ProjectStore: Identifiable {
     @ObservationIgnored var lastTabIDs: [URL: UUID] = [:]
     /// Focus changes so far; stamps ``PaneModel/focusOrder``.
     @ObservationIgnored var focusCount = 0
-    @ObservationIgnored var watchTask: Task<Void, Never>?
-    /// True from ``startWatching()`` to ``stopWatching()``; a member watches without a stream of its own.
-    @ObservationIgnored var isWatching = false
-    /// Checks which repositories a folder of several holds after its first level changed.
-    @ObservationIgnored var projectsCheck: Task<Void, Never>?
-    /// Streams on the workspaces folder outside the project and on `<common dir>/worktrees` outside it,
-    /// by normalized path.
-    @ObservationIgnored var folderWatchTasks: [String: Task<Void, Never>] = [:]
-    /// Calls of ``updateFolderWatches()`` so far: only the last one to start changes the watches.
-    @ObservationIgnored var folderWatchUpdates = 0
-    /// Leaves out the events of agents' copies and other worktrees inside the watched folders.
-    @ObservationIgnored var watchFilter = WorktreeEventFilter()
-    /// The worktrees as last read, for their gitdirs, locks and nesting.
-    @ObservationIgnored var inventory: Inventory?
-    /// Where the workspaces live with the current Settings, from the last refresh.
-    @ObservationIgnored var worktreeLayout: WorktreeLayout?
-    /// The Location's folder inside the repository that `info/exclude` was seen to hold, so it is
-    /// written once and tried again after a failure.
-    @ObservationIgnored var excludedLocationFolder: String?
-    @ObservationIgnored var commonDir: URL?
-    @ObservationIgnored var refreshTask: Task<Void, Never>?
-    /// What the next git refresh reads, gathered from the requests since the last one started.
-    @ObservationIgnored var pendingRefresh: GitRefreshScope?
     /// True once the project closed: it checks no more copies.
     @ObservationIgnored private(set) var isClosed = false
     /// `ws-N` names promised to workspaces being created when the store has no app; with one,
@@ -197,8 +173,6 @@ package final class ProjectStore: Identifiable {
     @ObservationIgnored var groupRecoveryReads = 0
     /// Names chosen for agents' child workspaces whose creation has not reserved its branch yet, lowercased.
     @ObservationIgnored var reservedChildNames: Set<String> = []
-    /// Workspaces asked for a block of ports this run, by normalized path.
-    @ObservationIgnored var portsAsked: Set<String> = []
     /// The first prompt of the agent each new child workspace starts, by normalized path; taken when
     /// the agent starts, after the setup.
     @ObservationIgnored var agentTasks: [String: AgentTask] = [:]
@@ -206,13 +180,6 @@ package final class ProjectStore: Identifiable {
     @ObservationIgnored var closedMainTabs: [ClosedTab] = []
     /// Tabs of agents that removals closed, by trash batch: what the batch's Undo, or its stop, opens again.
     @ObservationIgnored var retiredTabs: [UUID: [RetiredTab]] = [:]
-    /// Changes when a workspace is created or removed or its branch renamed, so a git refresh started
-    /// before knows its list is old.
-    @ObservationIgnored var workspaceGeneration = 0
-    /// Full git refreshes started so far; each one's number orders the worktree lists they read.
-    @ObservationIgnored var refreshesStarted = 0
-    /// The number of the latest-started refresh whose worktree list is shown.
-    @ObservationIgnored var shownRefresh = 0
     /// The project's Review, once it was made; it keeps notes and choices by the path of each copy.
     @ObservationIgnored weak var review: ReviewStore?
     /// The project's files: the tree, the file tabs and the language servers, once they were made.
@@ -221,8 +188,6 @@ package final class ProjectStore: Identifiable {
     @ObservationIgnored var askStore: AskStore?
     /// Grows each time a menu or ⇧⌘A asks for the keyboard in the Ask panel's field; the window gives it.
     package internal(set) var askFieldRequests = 0
-    /// True once the place's copies were first listed: a copy not among them since is gone.
-    @ObservationIgnored var copiesWereListed = false
 
     static let log = DrakkarLog(.workspaces)
 
@@ -237,6 +202,7 @@ package final class ProjectStore: Identifiable {
         setups = WorkspaceSetups(root: project.root)
         agentCopies = AgentCopies(root: project.root)
         settings = WorkspaceSettingsState(root: project.root)
+        watch = ProjectWatch(root: project.root)
         let preferences = app?.preferences(for: project.root)
         languageServersAllowed = preferences?.languageServersAllowed ?? false
         gitState = ProjectGitState(
@@ -251,6 +217,7 @@ package final class ProjectStore: Identifiable {
         removals.delegate = self
         settings.delegate = self
         gitState.delegate = self
+        watch.delegate = self
     }
 
     /// Takes what was saved about the project again, as its start does: a server's place once its server's word is
@@ -579,7 +546,7 @@ package final class ProjectStore: Identifiable {
     func load() async {
         await settings.reload()
         await refreshRepository()
-        await startWatching()
+        await watch.start()
         // What changed on any machine while Drakkar was away goes now.
         app?.sharedFiles.filesChanged(in: self)
         await tellMergeStashes()
@@ -589,7 +556,7 @@ package final class ProjectStore: Identifiable {
             let launch = app.subagentActivity.launchedAt
             let earlier = copies.filter { copy in
                 // Without a date it may be this run's: kept rather than taken for over.
-                madeAt(of: copy).map { $0 < launch } ?? false
+                watch.madeAt(of: copy.path).map { $0 < launch } ?? false
             }
             app.subagentActivity.noteEarlierCopies(earlier.map(\.path))
         }
@@ -616,22 +583,12 @@ package final class ProjectStore: Identifiable {
     }
 
     func stopWatching() {
-        isWatching = false
-        watchTask?.cancel()
-        refreshTask?.cancel()
+        watch.stop()
         // A closed project removes nothing by itself: no window would show the notice or its Undo.
         removals.stop()
         agentCopies.stop()
-        repositoryRetry?.cancel()
-        repositoryRetry = nil
-        projectsCheck?.cancel()
-        projectsCheck = nil
         placeListWatch.forEach { $0.cancel() }
         placeListWatch = []
-        folderWatchTasks.values.forEach { $0.cancel() }
-        folderWatchTasks = [:]
-        watchTask = nil
-        refreshTask = nil
     }
 
     /// Notes that ``AppStore`` began loading the project and placing its tabs.

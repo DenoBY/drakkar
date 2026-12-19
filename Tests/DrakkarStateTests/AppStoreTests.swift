@@ -695,7 +695,7 @@ struct WorkspaceRaceTests {
             hook = {
                 // A removal finishes while this refresh holds its list, and refreshes after it.
                 harness.git.repository.withLock { $0.workspaces.removeAll() }
-                project.noteWorkspaceRemoved()
+                project.watch.noteWorkspacesChanged()
                 await project.refreshGit()
             }
         }

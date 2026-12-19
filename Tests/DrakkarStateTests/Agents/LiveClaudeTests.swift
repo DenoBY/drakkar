@@ -508,7 +508,7 @@ struct LiveClaudeTests {
         // The watcher's own refreshes of the setup's changes would run git in other folders during the
         // measured passes: the test drives both passes itself, so it stops the watcher and waits them out.
         project.stopWatching()
-        await project.refreshTask?.value
+        await project.watch.refreshTask?.value
         await project.removals.mergeCheckTask?.value
         await project.agentCopies.removalCheckTask?.value
 

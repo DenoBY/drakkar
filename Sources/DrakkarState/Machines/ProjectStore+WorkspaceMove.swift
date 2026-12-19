@@ -96,7 +96,7 @@ extension ProjectStore {
 
     /// Where the place keeps its workspaces, once it read its repository.
     package var workspaceLayout: WorktreeLayout? {
-        worktreeLayout
+        watch.worktreeLayout
     }
 
     /// The client of the host the store's checkout is on.

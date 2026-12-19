@@ -559,7 +559,7 @@ package final class ReviewStore {
         do {
             var facts = try await copyFacts(of: workspace, base: mainBranch)
             // Worktrees nested in the copy show up as untracked folders; they are not its work.
-            let nested = project.inventory.map { project.nested(in: $0, of: workspace.path) } ?? []
+            let nested = project.watch.nested(in: workspace.path)
             facts.status = facts.status.excluding(nested: nested)
             let base = await findBase(of: workspace, branch: facts.branch)
             let compared = pickedBases[Self.branchKey(workspace)] ?? base?.name

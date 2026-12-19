@@ -234,8 +234,8 @@ struct TargetedRefreshTests {
         let fixture = await project()
         let (harness, project) = (fixture.harness, fixture.project)
         let (one, two) = (fixture.one, fixture.two)
-        project.scheduleRefresh(.paths([path(one, "a")]))
-        project.scheduleRefresh(.paths([path(two, "b")]))
+        project.watch.scheduleRefresh(.paths([path(one, "a")]))
+        project.watch.scheduleRefresh(.paths([path(two, "b")]))
         // A workspace's status runs after its line counts: wait for both.
         #expect(
             await eventually {

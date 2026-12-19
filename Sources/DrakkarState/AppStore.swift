@@ -503,7 +503,7 @@ package final class AppStore {
         tellWorkspaceWork()
         followSetupActivities()
         trash.startSweeping { [weak self] in
-            self?.allStores.map { ($0.project.root, $0.worktreeLayout?.root) } ?? []
+            self?.allStores.map { ($0.project.root, $0.watch.worktreeLayout?.root) } ?? []
         }
         // Teardowns that failed in earlier runs wait in the trash: unsolved problems from the start.
         tasks.append(Task { [weak self] in await self?.failedTeardowns() })
@@ -1668,7 +1668,7 @@ package final class AppStore {
                     if project == nil, !following, !self.listsMissedFollowing { continue }
                     let key = project.map(PathKey.normalized)
                     for store in self.allStores where key == nil || PathKey.normalized(store.project.root) == key {
-                        store.scheduleRefresh()
+                        store.watch.scheduleRefresh()
                     }
                 }
             }

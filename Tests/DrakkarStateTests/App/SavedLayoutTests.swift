@@ -89,13 +89,13 @@ struct SavedLayoutTests {
         harness.git.failsRepositoryCheck.withLock { $0 = true }
         let project = await harness.open()
         #expect(project.repository == .unknown)
-        #expect(project.repositoryRetry != nil)
+        #expect(project.watch.repositoryRetry != nil)
 
         harness.git.failsRepositoryCheck.withLock { $0 = false }
         await project.refreshRepository()
         #expect(project.repository == .git(hasCommits: true))
         harness.store.closeProject(project)
-        #expect(project.repositoryRetry == nil)
+        #expect(project.watch.repositoryRetry == nil)
     }
 
     @Test("Quitting before the launch ends leaves the saved state as it was")
