@@ -28,12 +28,33 @@ struct Target {
     let productDependencies: [String]
 }
 
+/// What a pipe carried, read to its end on a queue of its own.
+final class Drained: @unchecked Sendable {
+    private var data = Data()
+    private let done = DispatchSemaphore(value: 0)
+
+    init(_ handle: FileHandle) {
+        DispatchQueue.global().async {
+            self.data = handle.readDataToEndOfFile()
+            self.done.signal()
+        }
+    }
+
+    /// Waits for the pipe's end.
+    func all() -> Data {
+        done.wait()
+        return data
+    }
+}
+
 /// A run of `swift package describe --type json` on the package in a folder.
 struct Description {
     let folder: String
     let process = Process()
     let output = Pipe()
     let errors = Pipe()
+    /// Its stderr, read while its stdout is: SwiftPM held on a full stderr would never close its stdout.
+    let said: Drained
 
     /// Starts describing the package in `folder`.
     ///
@@ -46,13 +67,14 @@ struct Description {
         process.currentDirectoryURL = root.appendingPathComponent(folder)
         process.standardOutput = output
         process.standardError = errors
+        said = Drained(errors.fileHandleForReading)
         do { try process.run() } catch { fail("Cannot run swift package describe in \(folder): \(error)") }
     }
 
     /// The package as SwiftPM describes it; the check fails with SwiftPM's words when it cannot.
     func package() -> [String: Any] {
         let data = output.fileHandleForReading.readDataToEndOfFile()
-        let said = errors.fileHandleForReading.readDataToEndOfFile()
+        let said = self.said.all()
         process.waitUntilExit()
         if process.terminationStatus == 0,
             let package = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
