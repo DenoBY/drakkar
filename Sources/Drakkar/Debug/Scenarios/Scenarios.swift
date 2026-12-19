@@ -238,11 +238,11 @@ enum Scenarios {
         "Sources/DrakkarState/App/ThisMacAwake.swift",
         "Sources/DrakkarState/App/SettingsEchoes.swift",
         "Sources/DrakkarState/Project/ProjectStore.swift",
-        "Sources/DrakkarState/Project/ProjectStore+Git.swift",
+        "Sources/DrakkarState/Project/Watch/ProjectStore+Git.swift",
         "Sources/DrakkarState/Project/ProjectStore+Worktrees.swift",
         "Sources/DrakkarState/Project/AgentCopies/ProjectStore+CopyRefs.swift",
-        "Sources/DrakkarState/Project/GitRefreshScope.swift",
-        "Sources/DrakkarState/Project/WorktreeEventFilter.swift",
+        "Sources/DrakkarState/Project/Watch/GitRefreshScope.swift",
+        "Sources/DrakkarState/Project/Watch/WorktreeEventFilter.swift",
     )
 
     /// The panes and splits of a tab.

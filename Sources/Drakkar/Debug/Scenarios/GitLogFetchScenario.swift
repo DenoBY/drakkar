@@ -22,7 +22,7 @@ enum GitLogFetchScenario {
             "Sources/DrakkarModel/Git/GitParser+Fetch.swift",
             "Sources/DrakkarServices/Git/RepositoryFetcher.swift",
             "Sources/DrakkarUI/Notices/NoticePresenter+Outcomes.swift",
-            "Sources/DrakkarState/Project/GitRefreshScope.swift",
+            "Sources/DrakkarState/Project/Watch/GitRefreshScope.swift",
             "Sources/DrakkarState/Git/GitLogStore+Projects.swift",
         ).adding(Scenarios.hostGit),
         summary:

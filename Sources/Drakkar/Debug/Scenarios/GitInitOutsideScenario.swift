@@ -17,7 +17,7 @@ enum GitInitOutsideScenario {
         block: .workspaces,
         covers: ScenarioPaths(
             "Sources/DrakkarState/Project/ProjectStore+Members.swift",
-            "Sources/DrakkarState/Project/ProjectStore+Git.swift",
+            "Sources/DrakkarState/Project/Watch/ProjectStore+Git.swift",
             "Sources/DrakkarUI/Workspaces/WorkspacesSidebar.swift",
         ),
         summary:
