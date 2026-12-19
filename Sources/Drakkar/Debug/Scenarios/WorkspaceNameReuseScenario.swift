@@ -19,7 +19,7 @@ enum WorkspaceNameReuseScenario {
         block: .workspaces,
         covers: ScenarioPaths(
             "Sources/DrakkarState/Project/ProjectStore+Worktrees.swift",
-            "Sources/DrakkarState/Project/ProjectStore+Groups.swift",
+            "Sources/DrakkarState/Project/Groups/ProjectStore+Groups.swift",
             "Sources/DrakkarState/Project/Setup/ProjectStore+Setup.swift",
             "Sources/DrakkarState/Project/Setup/WorkspaceSetups.swift",
             "Sources/DrakkarState/App/TrashKeeper.swift",
