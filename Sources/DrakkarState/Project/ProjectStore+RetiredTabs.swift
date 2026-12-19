@@ -164,8 +164,10 @@ extension AppStore {
         allStores.flatMap { $0.unsavedFiles(at: keys) }.filter { !agreed.contains($0.id) }.count
     }
 
-    /// Opens again the tabs the removal `batch` closed in those of `folders` that are on disk: the removal stopped
-    /// before them, or Undo brought them back. Those of the others go, unless the batch's Undo brings them back.
+    /// Opens again the tabs the removal `batch` closed in those of `folders` that are on disk.
+    ///
+    /// The removal stopped before them, or Undo brought them back. Those of the others go, unless the batch's Undo
+    /// brings them back.
     func restoreRetiredTabs(batch: UUID, in folders: [URL]) async {
         for store in retiredTabStores {
             var asked: Set<String> = []

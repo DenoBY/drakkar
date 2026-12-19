@@ -194,10 +194,9 @@ actor FlowChecks {
     // MARK: - Blocking once
 
     /// What a check's command says; when the line blocks once, a failure whose every output line is in `before`
-    /// lets it through, and one with a new line blocks and shows them.
-    ///
-    /// - Parameter before: What the line had shown the agent of `session` when the command started: a reply another
-    ///   call sent meanwhile reached the agent after this tool call was made, so its objections are not yet seen.
+    /// lets it through, and one with a new line blocks and shows them. `before` is what the line had shown the agent
+    /// of `session` when the command started: a reply another call sent meanwhile reached the agent after this tool
+    /// call was made, so its objections are not yet seen.
     private func decision(
         on result: FlowCommandResult,
         of line: FlowLine,

@@ -82,8 +82,8 @@ package final class RowClicks {
 
     /// A single click on the row of `workspace` of `project`; a menu an earlier click still reads for is dropped.
     ///
-    /// - Parameter openMenu: Opens the row's menu with the session it offers to resume.
-    /// - Returns: The reading of the session for the row's menu; `nil` when the click opens none.
+    /// `openMenu` opens the row's menu with the session it offers to resume. Returns the reading of the session for
+    /// the row's menu; `nil` when the click opens none.
     @discardableResult
     package func click(
         _ workspace: WorkspaceModel,
