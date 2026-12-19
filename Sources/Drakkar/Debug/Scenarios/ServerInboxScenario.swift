@@ -9,10 +9,10 @@ import Foundation
 
 /// The Inbox of this Mac and a server of the run's own in one list.
 ///
-/// After Connect a server, an automation's report written on the server shows in the Inbox (⌘8) with the server's
-/// label and its card names the server; Delete from its row's menu takes it off the server and Undo brings it back
-/// there; once the server stops answering, the item stays as last read and its card says its actions come back when
-/// the server does.
+/// After Connect a server, an automation's report written on the server shows in the Inbox (⌘8) with the server's label
+/// and its card names the server; Delete from its row's menu takes it off the server and Undo brings it back there;
+/// with an item of this Mac beside it, the Machine filter shows one machine's items, then any; once the server stops
+/// answering, the item stays as last read and its card says its actions come back when the server does.
 enum ServerInboxScenario {
     static let title = "3 errors in the night logs"
 
@@ -26,11 +26,13 @@ enum ServerInboxScenario {
             "Sources/DrakkarUI/Inbox/InboxCardHead.swift",
             "Sources/DrakkarUI/Inbox/InboxScreen.swift",
             "Sources/DrakkarMachineLink/PlaceMarks.swift",
+            "Sources/DrakkarUI/Machines/MachineFilterMenu.swift",
         ),
         summary:
             "The Inbox of this Mac and a Docker server: a report written on the server shows in ⌘8 with its label and "
             + "a card naming it; Delete from the row's menu takes it off the server and Undo brings it back there; "
-            + "with the server offline the item stays, and its card says its actions come back when it's connected",
+            + "with a report of this Mac beside it, the Machine filter lists Any, This Mac and dev-1 with their counts, "
+            + "dev-1 leaves its item alone and Any brings both back; with the server offline the item stays, and its card says its actions come back when it's connected",
         launches: 2,
         needsServer: true
     ) { s in
@@ -111,6 +113,7 @@ enum ServerInboxScenario {
             let back = await HostInbox(client: client).item(item.id)
             try s.check(back != nil, "its file back on \(server.name)", got: "still gone")
         }
+        try await filterByMachine(server, in: window, s: s)
         try await s.prepare("\(server.name) stops answering: its connections drop, the app's key is refused") {
             try await server.goOffline()
         }
@@ -132,8 +135,86 @@ enum ServerInboxScenario {
         }
     }
 
-    /// The item's row in the Inbox list.
+    /// A report of this Mac beside the server's: the Machine filter shows a machine's items, then any.
+    private static func filterByMachine(_ server: ScenarioServer, in window: NSWindow, s: ScenarioContext) async throws {
+        let store = s.app.store
+        let local = InboxItem(
+            id: UUID(),
+            automationID: UUID(),
+            automationName: "Morning check",
+            createdAt: Date(),
+            title: localTitle,
+            body: "All quiet.",
+            kind: .digest
+        )
+        try await s.prepare("The automation Morning check on this Mac leaves a digest in its Inbox") {
+            try await HostInbox(client: store.machines.thisMac.client).write(local)
+        }
+        try await s.step("Look at the Inbox: both items and the Machine filter", within: .seconds(30)) {
+        } expect: {
+            _ = try row(titled: localTitle, in: window, s: s)
+            _ = try row(in: window, s: s)
+            let chip = try machineChip(in: window, s: s)
+            try ScenarioCheckFailure.requireEqual(chip.accessibilityValue() as? String, "Any", "the filter")
+        }
+        try await s.step("Click Machine") {
+            try s.user.press(try machineChip(in: window, s: s))
+        } expect: {
+            for name in ["Any", "This Mac", server.name] { _ = try s.ui.menuItem(name, in: window) }
+        }
+        await s.shot("server-inbox-machines", of: window)
+        try await s.step("Click \(server.name): its item alone") {
+            try s.user.press(try s.ui.menuItem(server.name, in: window))
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(
+                try machineChip(in: window, s: s).accessibilityValue() as? String,
+                server.name,
+                "the filter"
+            )
+            _ = try row(in: window, s: s)
+            try s.check(
+                (try? row(titled: localTitle, in: window, s: s)) == nil,
+                "this Mac's item filtered out",
+                got: "still listed"
+            )
+        }
+        try await s.step("Click Machine again") {
+            try s.user.press(try machineChip(in: window, s: s))
+        } expect: {
+            _ = try s.ui.menuItem("Any", in: window)
+        }
+        try await s.step("Click Any: both items back") {
+            try s.user.press(try s.ui.menuItem("Any", in: window))
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(
+                try machineChip(in: window, s: s).accessibilityValue() as? String,
+                "Any",
+                "the filter"
+            )
+            _ = try row(titled: localTitle, in: window, s: s)
+            _ = try row(in: window, s: s)
+        }
+    }
+
+    private static let localTitle = "Morning check passed"
+
+    /// The Machine filter of the Inbox list.
+    private static func machineChip(in window: NSWindow, s: ScenarioContext) throws(ScenarioCheckFailure) -> NSView {
+        let found = s.ui.views(in: window).first {
+            $0.accessibilityRole() == .popUpButton && $0.accessibilityLabel() == "Machine" && UIProbe.isOnScreen($0)
+        }
+        return try s.found(found, "the Machine filter")
+    }
+
+    /// The server's item's row in the Inbox list.
     private static func row(in window: NSWindow, s: ScenarioContext) throws(ScenarioCheckFailure) -> NSView {
+        try row(titled: title, in: window, s: s)
+    }
+
+    /// The row of the item titled `title` in the Inbox list.
+    private static func row(titled title: String, in window: NSWindow, s: ScenarioContext) throws(ScenarioCheckFailure)
+        -> NSView
+    {
         let found = s.ui.views(in: window).first {
             $0.isAccessibilityElement() && $0.accessibilityRole() == .button && $0.accessibilityLabel() == title
                 && UIProbe.isOnScreen($0)
