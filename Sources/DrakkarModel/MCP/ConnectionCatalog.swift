@@ -96,3 +96,14 @@ package enum ConnectionCatalog {
         kind == .secret ? ConnectionEnv.variable(of: connection) : connection
     }
 }
+
+extension ConnectionsSnapshot {
+    /// The allowed connections the agents of `target` have, in the list's order, for their instructions.
+    package func catalog(for target: ConnectionTarget) -> [ConnectionCatalog.Entry] {
+        listed.compactMap { entry -> ConnectionCatalog.Entry? in
+            guard let connection = entry.allowed, reaches(entry.name, as: .agent(target)) else { return nil }
+            return ConnectionCatalog.entry(of: connection)
+        }
+        .filter { ConnectionCatalog.isHeld($0, by: target) }
+    }
+}

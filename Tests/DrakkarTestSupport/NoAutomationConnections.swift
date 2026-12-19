@@ -40,6 +40,10 @@ package struct NoConnectionGateway: ConnectionGateway {
         throw ConnectionCallRefusal("No connections here.")
     }
 
+    package func listedTools(of connection: String) async throws(ConnectionCallRefusal) -> [MCPTool] {
+        throw ConnectionCallRefusal("No connections here.")
+    }
+
     package func call(
         _ connection: String,
         tool: String,

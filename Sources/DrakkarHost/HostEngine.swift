@@ -128,10 +128,8 @@ package actor HostEngine {
     let serverProbe: (any ServerProbe)?
     /// The machine's automations, which its agents' automation tools reach; `nil` for a host without them.
     let automationParts: AutomationRunnerParts?
-    /// The copy of the Mac's connections a server keeps, which its agents' `connection_list` reads.
-    let connectionStore: ConnectionStore?
-    /// The gateway its agents call connections through, made at the first call.
-    var heldConnectionGateway: ServerConnectionGateway?
+    /// The machine's connections, which its agents' connection tools reach; `nil` for a host without them.
+    nonisolated let connections: (any ConnectionsBook)?
     /// The last call of each connection as the clients were last told it.
     var toldConnectionCalls: [String: ConnectionCallRecord] = [:]
     /// The server's sign-ins as the clients were last told them, by connection.
@@ -162,8 +160,8 @@ package actor HostEngine {
     ///     the user's own, as on a Mac.
     ///   - languageServers: Where the editors' language servers, which `lsp.*` runs, find their programs; `nil` for a
     ///     host that runs none, as in a test of something else.
-    ///   - connections: The copy of the Mac's connections the host keeps, which `connection.*` serves; `nil` where they
-    ///     come from, on a Mac.
+    ///   - connections: The copy of the Mac's connections the host keeps, which `connection.*` serves and its agents'
+    ///     connection tools reach; `nil` where they come from, on a Mac.
     ///   - automations: The machine's automations, which `automation.*` and `inbox.*` serve and the topics
     ///     `automations`, `runs`, `inbox` and `automationRequests` follow; `nil` for a host without them, as in a test
     ///     of something else.
@@ -227,7 +225,14 @@ package actor HostEngine {
         self.turnTimings = turnTimings
         self.retireWait = retireWait
         automationParts = automations
-        connectionStore = connections
+        self.connections = connections.map {
+            ServerConnectionsBook(
+                store: $0,
+                machineFolder: automations?.folder,
+                processes: platform.processes,
+                log: platform.log
+            )
+        }
         self.role = role
         self.adapters = adapters
         agents = HostAgents(adapters: adapters)
@@ -469,7 +474,7 @@ package actor HostEngine {
         self.services = Dictionary(uniqueKeysWithValues: services.map { ($0.group, $0) })
         if let automations, let watcher = platform.watcher { followAutomationFiles(automations, watcher: watcher) }
         followConnectionCalls(watcher: platform.watcher)
-        followSignIns(watcher: platform.watcher)
+        followSignIns(of: connections, watcher: platform.watcher)
         background.follow { [weak self] in
             for await news in listNews {
                 await self?.publish(news)
@@ -1291,7 +1296,7 @@ package actor HostEngine {
                     await scripts.stopAll()
                 },
                 ServiceGroup.Entry("the connections' servers", waits: processStop) {
-                    await self.heldConnectionGateway?.stopAll()
+                    await self.connections?.gateway.stopAll()
                 },
                 ServiceGroup.Entry("the engine's work", waits: processStop) { await background.ended() },
                 ServiceGroup.Entry("the session index", waits: .toEnd) { await sessionIndex.saveIndex() },

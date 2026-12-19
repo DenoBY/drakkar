@@ -22,3 +22,29 @@ extension Connection {
         self = try synced.definition.decode(Connection.self)
     }
 }
+
+extension ConnectionsSnapshot {
+    /// The connections a machine keeps of the Mac's, as its agents see them: each allowed as it is, bound as the Mac
+    /// sent it, in its folder; one this Drakkar does not read is skipped.
+    ///
+    /// - Parameter synced: The kept connections.
+    package init(synced: [SyncedConnection]) {
+        var entries: [ConnectionEntry] = []
+        var skipped: [SkippedConnection] = []
+        var bindings: [String: ConnectionBinding] = [:]
+        for kept in synced {
+            guard let connection = try? Connection(synced: kept) else {
+                skipped.append(SkippedConnection(name: kept.name, kind: kept.definition["kind"]?.stringValue ?? ""))
+                continue
+            }
+            entries.append(ConnectionEntry(name: connection.name, current: connection, allowed: connection))
+            bindings[connection.name] = kept.binding
+        }
+        self.init(
+            entries: entries,
+            folders: ConnectionFolder.derived([], connections: entries.compactMap(\.allowed)),
+            bindings: ConnectionBindings(connections: bindings),
+            skipped: skipped
+        )
+    }
+}

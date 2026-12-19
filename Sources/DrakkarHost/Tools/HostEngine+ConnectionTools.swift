@@ -14,43 +14,32 @@ extension HostEngine {
     /// The tools the agent of Scratch gets from the engine.
     static let scratchToolNames: Set<String> = [AutomationMCPTools.connectionList, AutomationMCPTools.connectionCall]
 
-    /// The server's gateway, made at the first call; `nil` on a host without the Mac's connections, and once the
-    /// engine stops without one.
-    func connectionGateway() -> ServerConnectionGateway? {
-        if let held = heldConnectionGateway { return held }
-        guard let connectionStore, !isStopping else { return nil }
-        let gateway = ServerConnectionGateway(
-            connections: ServerAutomationConnections(store: connectionStore, program: "", log: platform.log),
-            processes: platform.processes,
-            environment: ProcessInfo.processInfo.environment,
-            folder: FileManager.default.temporaryDirectory,
-            home: SSHKeyPath.home,
-            journal: connectionCalls,
-            log: platform.log.in(.automations)
-        )
-        heldConnectionGateway = gateway
-        return gateway
-    }
-
     /// The plain secrets the agents of `target` start with, by variable.
     func connectionEnvironment(for target: ConnectionTarget) async -> [String: String] {
-        guard let connectionStore else { return [:] }
-        let connections = ServerAutomationConnections(store: connectionStore, program: "", log: platform.log)
-        return await connections.agentEnvironment(for: target)
+        await connections?.environment(for: target) ?? [:]
     }
 
-    /// The connections of the Mac's this server keeps that the agents of `target` have, for their instructions: names
-    /// and kinds only.
+    /// The machine's connections the agents of `target` have, for their instructions: names and kinds only.
     func connectionCatalog(for target: ConnectionTarget) async -> [ConnectionCatalog.Entry] {
-        guard let connectionStore, let kept = try? await connectionStore.list() else { return [] }
-        return kept.filter { $0.binding.includes(target, by: SyncedConnection.rootKey) }
-            .compactMap(ConnectionCatalog.entry(of:))
-            .filter { ConnectionCatalog.isHeld($0, by: target) }
+        guard let (snapshot, target) = try? await connectionView(for: target) else { return [] }
+        return snapshot.catalog(for: target)
+    }
+
+    /// The machine's connections, and `target`, with the roots of projects as this machine compares them: two
+    /// spellings of one folder alike.
+    func connectionView(for target: ConnectionTarget) async throws(ConnectionsBookError)
+        -> (ConnectionsSnapshot, ConnectionTarget)
+    {
+        guard let connections else { return (ConnectionsSnapshot(), target) }
+        var snapshot = try await connections.snapshot()
+        snapshot.bindings = snapshot.bindings.keyed(by: SyncedConnection.rootKey)
+        guard case .project(let root) = target else { return (snapshot, target) }
+        return (snapshot, .project(SyncedConnection.rootKey(root) ?? root))
     }
 
     /// The definitions of the tools of the agent of Scratch.
     func scratchToolDefinitions() -> [MCPTool] {
-        guard connectionStore != nil else { return [] }
+        guard connections != nil else { return [] }
         let list = AutomationMCPTools.definitions(inScratch: true, on: role.machine)
             .filter { $0.name == AutomationMCPTools.connectionList }
         return list + [ConnectionCallTool.definition()]
@@ -68,7 +57,7 @@ extension HostEngine {
         as target: ConnectionTarget,
         folder: String?
     ) async -> AgentToolAnswer {
-        guard let gateway = connectionGateway() else {
+        guard let gateway = connections?.gateway else {
             return AgentToolAnswer(text: "This server keeps no connections of the Mac.", isError: true)
         }
         if params.tool == AutomationMCPTools.connectionCall {
@@ -99,16 +88,16 @@ extension HostEngine {
     /// to its project, for Scratch every one; settings can hold what was pasted, so only what names no value.
     private func listConnections(
         for target: ConnectionTarget,
-        gateway: ServerConnectionGateway
+        gateway: any ConnectionGateway
     ) async throws(AutomationToolRefusal) -> JSONValue {
-        let kept: [SyncedConnection]
-        do throws(HostError) {
-            kept = try await connectionStore?.list() ?? []
+        let snapshot: ConnectionsSnapshot
+        let keyed: ConnectionTarget
+        do throws(ConnectionsBookError) {
+            (snapshot, keyed) = try await connectionView(for: target)
         } catch {
-            throw AutomationToolRefusal("Drakkar could not read this server's connections.")
+            throw AutomationToolRefusal(ErrorText.of(error))
         }
-        let shown = kept.filter { $0.binding.includes(target, by: SyncedConnection.rootKey) }
-            .compactMap { try? Connection(synced: $0) }
+        let shown = snapshot.listed.compactMap(\.allowed).filter { snapshot.reaches($0.name, as: .agent(keyed)) }
         var items: [JSONValue] = []
         for connection in shown {
             var object: [String: JSONValue] = [

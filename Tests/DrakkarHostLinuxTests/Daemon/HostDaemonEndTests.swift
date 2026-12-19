@@ -38,7 +38,7 @@ struct HostDaemonEndTests {
             end.yield((status, gone == true))
         }
         await daemon.serve(DaemonEngine(engine))
-        let gateway = try #require(await engine.connectionGateway())
+        let gateway = try #require(engine.connections?.gateway as? ServerConnectionGateway)
         let answer = await gateway.call(RecordedServer.name, tool: "echo", arguments: [:], for: .agent(.scratch))
         #expect(answer.text == "done")
         let pid = try #require(server.pid)

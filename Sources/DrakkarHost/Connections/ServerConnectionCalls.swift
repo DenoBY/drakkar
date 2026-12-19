@@ -37,9 +37,14 @@ package struct ServerConnectionCalls: Sendable {
         self.log = log
     }
 
+    /// The journal's file.
+    package var url: URL {
+        folder.appending(path: Self.fileName, directoryHint: .notDirectory)
+    }
+
     var file: VersionedFile<[String: ConnectionCallRecord]> {
         VersionedFile(
-            url: folder.appending(path: Self.fileName, directoryHint: .notDirectory),
+            url: url,
             versions: Versions.self,
             stamp: .implied,
             mode: 0o600,
