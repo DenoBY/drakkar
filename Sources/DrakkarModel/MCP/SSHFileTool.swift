@@ -231,6 +231,24 @@ package struct SSHLocalFolders: Sendable, Hashable {
         self.temporary = temporary
     }
 
+    /// The folder of an agent of Scratch as its window tells it, if the file tools may copy there: a whole path
+    /// without `.` or `..` steps that is neither the root nor holds the home folder, as it is written and with its
+    /// links resolved by `canonical`.
+    ///
+    /// - Parameters:
+    ///   - told: The folder the window told.
+    ///   - home: The home folder of the machine's user.
+    ///   - canonical: Resolves the links of an existing path on the machine, `nil` for one that is not there.
+    /// - Returns: The folder without a trailing slash; `nil` for one the file tools must not take as the agent's own.
+    package static func scratchFolder(_ told: String, home: String, canonical: (String) -> String?) -> String? {
+        let folder = PathKey.plain(told)
+        guard folder.hasPrefix("/"), PathKey.lexical(folder) == folder else { return nil }
+        let homes = [PathKey.plain(home)] + [canonical(home)].compactMap(\.self)
+        let spellings = [folder] + [canonical(folder)].compactMap(\.self)
+        let isOwn = spellings.allSatisfy { path in path != "/" && !homes.contains { PathKey.isWithin($0, path) } }
+        return isOwn ? folder : nil
+    }
+
     /// Returns the folders with their links resolved by `canonical`, as a path that stays in them reads.
     package func roots(canonical: (String) -> String?) -> [String] {
         ([own] + temporary).map { canonical($0) ?? PathKey.lexical($0) }

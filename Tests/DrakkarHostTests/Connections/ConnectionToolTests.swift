@@ -132,6 +132,15 @@ struct ConnectionToolTests {
         #expect(Set(Self.names(listed)) == ["OWN", "SHARED", "ZEBRA", "FREE", "logs", "ops.web"], "\(listed.text)")
     }
 
+    @Test("A server takes no window's word that the caller is its Scratch's agent: it has no connection tool")
+    func aServerRefusesAWindowsScratch() async throws {
+        let fixture = try await Fixture(Self.book(changes: false), role: .server)
+        for tool in [AutomationMCPTools.connectionList, AutomationMCPTools.connectionCall] {
+            let answer = try await fixture.scratch(tool)
+            #expect(answer.isError && answer.text == DrakkarMCPTools.noTool(tool), "\(answer.text)")
+        }
+    }
+
     @Test("A call goes through the machine's gateway; arguments that name no connection are refused")
     func callsThroughTheGateway() async throws {
         let fixture = try await Fixture(Self.book())

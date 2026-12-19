@@ -39,6 +39,10 @@ extension HostEngine {
         /// own; a server keeps a copy that only the Mac's sync changes.
         var editsConnections: Bool { self == .userMac }
 
+        /// Whether a window's word that the caller is the agent of its Scratch holds for the connection tools: only on
+        /// the user's Mac, whose window's Scratch it is.
+        var servesWindowScratchConnections: Bool { self == .userMac }
+
         /// Whether the journal of notices goes to the data folder: not the scheduler's, whose notices no client reads.
         var keepsNotices: Bool { self != .scheduler }
 

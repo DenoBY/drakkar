@@ -83,8 +83,9 @@ extension HostEngine {
     /// window's facts, which no client gets.
     ///
     /// The window's word that the caller is its Scratch's agent holds only for a pane the engine placed in no project;
-    /// a backlog or flow tool of Scratch only on this Mac, whose host keeps the backlogs and the flows Scratch reaches.
-    /// The window asks every machine for the automations of Scratch.
+    /// a backlog, flow or connection tool of Scratch only on this Mac, whose host keeps the backlogs, the flows and the
+    /// connections Scratch reaches, and the folder it names for the file tools only once checked. The window asks every
+    /// machine for the automations of Scratch.
     ///
     /// - Returns: The answer, `nil` for a call of a pane the engine placed.
     private func answerWindowCall(_ params: AgentToolParams, origin: String, agent: AgentKind) async
@@ -125,8 +126,11 @@ extension HostEngine {
         case .flow:
             guard FlowMCPTools.names.contains(params.tool), role.servesScratchBacklogAndFlows else { return noTool }
             return await answerFlowTool(params, at: nil, agent: agent)
-        case .connection(_, let folder):
-            guard AutomationMCPTools.connectionNames.contains(params.tool) else { return noTool }
+        case .connection(_, let told):
+            guard AutomationMCPTools.connectionNames.contains(params.tool), role.servesWindowScratchConnections else {
+                return noTool
+            }
+            let folder = SSHLocalFolders.scratchFolder(told, home: homeFolder, canonical: PathKey.realIfPresent)
             return await answerScratchConnectionTool(params, folder: folder, agent: agent)
         }
     }

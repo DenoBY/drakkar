@@ -61,8 +61,9 @@ extension HostEngine {
         return await answerConnectionTool(params, as: caller)
     }
 
-    /// Answers a connection tool for an agent of Scratch, which works in `folder`.
-    func answerScratchConnectionTool(_ params: AgentToolParams, folder: String, agent: AgentKind) async
+    /// Answers a connection tool for an agent of Scratch, which works in `folder`; `nil` for one whose folder the file
+    /// tools do not take.
+    func answerScratchConnectionTool(_ params: AgentToolParams, folder: String?, agent: AgentKind) async
         -> AgentToolAnswer
     {
         let caller = ConnectionToolCaller(

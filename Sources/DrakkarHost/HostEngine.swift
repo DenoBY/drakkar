@@ -43,7 +43,7 @@ package actor HostEngine {
     /// The run of this engine: it keeps no `requestKey` results from an earlier one.
     private let runId: UUID
     /// The home folder of the engine's user, without a trailing slash.
-    private let homeFolder: String
+    let homeFolder: String
     let platform: any HostPlatform
     /// The daemon the engine runs in, `nil` inside the app.
     let daemon: (any HostDaemonControl)?
