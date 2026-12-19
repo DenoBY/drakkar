@@ -140,7 +140,13 @@ actor FlowChecks {
                 let file = check.timing == .before ? nil : input.file
                 let before = shownLines(session: input.sessionID, line: line)
                 let result = await run(command, line: line, in: target.folder, input: body, file: file)
-                return decision(on: result, of: line, blocking: check.blocking, session: input.sessionID, before: before)
+                return decision(
+                    on: result,
+                    of: line,
+                    blocking: check.blocking,
+                    session: input.sessionID,
+                    before: before
+                )
             case .reminder(let text):
                 return Decision(.context(text))
             }
