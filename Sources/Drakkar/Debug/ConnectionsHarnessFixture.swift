@@ -71,6 +71,7 @@ final class ConnectionsHarnessFixture {
         )
         let client = HarnessAutomations.client(
             folder: folder,
+            connections: connections,
             trash: FileFlowStore.trash(into: home.appending(path: "Trash", directoryHint: .isDirectory))
         )
         services = AutomationAssembly.services(

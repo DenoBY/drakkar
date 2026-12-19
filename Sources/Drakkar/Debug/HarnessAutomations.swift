@@ -18,12 +18,17 @@ enum HarnessAutomations {
     ///
     /// - Parameters:
     ///   - folder: The harness's data folder.
+    ///   - connections: The harness's connections, the window's too.
     ///   - trash: Where a deleted folder or Inbox item goes.
     /// - Returns: The client, whose calls wait for its first connection.
-    static func client(folder: AppSupportFolder, trash: @escaping AutomationTrash) -> HostClient {
+    static func client(
+        folder: AppSupportFolder,
+        connections: ConnectionServices,
+        trash: @escaping AutomationTrash
+    ) -> HostClient {
         let parts = MacAutomationParts.make(
             folder: folder,
-            connections: ConnectionsConfig(folder: folder, keychain: ThrowawayKeychain()),
+            connections: connections.config,
             trash: trash,
             banners: { _ in },
             settings: { Settings() },
@@ -34,6 +39,7 @@ enum HarnessAutomations {
             storage: .inMemory,
             claude: ClaudeFolders(root: folder.url.appending(path: "claude", directoryHint: .isDirectory)),
             home: folder.url,
+            connections: MacConnectionsBook(services: connections, folder: folder),
             automations: parts
         ).host
         hosts.withLock { $0.append(host) }

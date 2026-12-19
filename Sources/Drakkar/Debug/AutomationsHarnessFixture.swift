@@ -35,13 +35,17 @@ enum AutomationsHarnessFixture {
             program: "/usr/bin/false",
             control: NoLaunchControl()
         )
-        let client = HarnessAutomations.client(folder: folder, trash: FileFlowStore.trash(into: trash))
         let processes = NoProcesses()
         let connections = ConnectionServices(
             folder: folder,
             keychain: NoKeychain(),
             client: MCPClient(clientVersion: "0.1.0"),
             processes: processes
+        )
+        let client = HarnessAutomations.client(
+            folder: folder,
+            connections: connections,
+            trash: FileFlowStore.trash(into: trash)
         )
         return AutomationAssembly.services(
             folder: folder,

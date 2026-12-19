@@ -235,6 +235,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Before anything writes state.json: until both parts are in the host's files, it is their only copy.
         let appState = FileAppStateStore(folder: folder, keepsFile: !ThisMacHost.takeFromAppState(in: folder))
         let locator = environment.languageServerLocator
+        // One for the app: the engine's agents, the window and the automations' files reach the same Keychain moves.
+        let connections = ConnectionServices(
+            folder: folder,
+            keychain: environment.connectionsKeychain,
+            client: MCPClient(clientVersion: Self.version),
+            processes: SystemProcessRunner()
+        )
         let (thisMac, thisMacHooks) = Self.makeThisMacEngine(
             hostId: HostID(rawValue: FileMachineList.thisMacId(in: folder)),
             build: build,
@@ -245,9 +252,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             languageServers: Self.languageServerSetup(locator),
             // From the start: this Mac's agents keep it awake before the windows send the setting.
             keepAwake: keepAwake,
+            connections: MacConnectionsBook(services: connections, folder: folder),
             automations: MacAutomationParts.make(
                 folder: folder,
-                connections: ConnectionsConfig(folder: folder, keychain: environment.connectionsKeychain),
+                connections: connections.config,
                 trash: environment.flowTrash,
                 banners: { _ in },
                 settings: { [settingsStore] in await settingsStore.load() },
@@ -269,7 +277,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             settings: settingsStore,
             sounds: sounds,
             appState: appState,
-            thisMac: (thisMac.client, thisMacHooks)
+            thisMac: (thisMac.client, thisMacHooks),
+            connections: connections
         )
         let serverTerminals = AttachedTerminals(helper: AttachedTerminals.bundledHelper, directory: environment.home)
         services.serverParts = { server in ServerPlaces.parts(of: server, locator: locator) }
@@ -552,10 +561,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 + (store?.quitServices ?? [])
                 + [
                     // Each step of its own has its limit; a write of the user's data waits to its end.
+                    // It stops the connections' servers of the panes' agents too.
                     ServiceGroup.Entry("this Mac's engine", waits: .toEnd) { await engine?.stop() },
-                    ServiceGroup.Entry("the connections' servers", waits: machineStop) {
-                        await store?.connections.gateway?.stopAll()
-                    },
                     ServiceGroup.Entry("the servers' terminals", waits: machineStop) { await serverTerminals?.stop() },
                     ServiceGroup.Entry("the servers' ssh", waits: machineStop) { await servers?.leave() },
                 ]
@@ -759,12 +766,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private nonisolated static let shellLog = DrakkarLog(.terminal)
 
-    private static func makeServices(
+    private static func makeServices(  // swiftlint:disable:this function_parameter_count - parts made once in launch
         environment: LaunchEnvironment,
         settings: FileSettingsStore,
         sounds: NotificationSoundPlayer,
         appState: FileAppStateStore,
-        thisMac: (client: HostClient, hooks: EngineHooks)
+        thisMac: (client: HostClient, hooks: EngineHooks),
+        connections: ConnectionServices
     ) -> StoreServices {
         let (client, hooks) = thisMac
         let git = HostGitClient(client: client)
@@ -808,7 +816,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             thisMac: client,
             environment: environment,
             runner: runner,
-            version: version
+            connections: connections
         )
         var services = StoreServices(
             git: MachineGit(git: git, workspaceSettings: HostWorkspaceSettings(client: client)),
@@ -929,6 +937,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     ///   - home: The home folder the agents' rules of where their copies live start from.
     ///   - languageServers: Where the host finds the editors' language servers.
     ///   - keepAwake: The user's setting: keep this Mac awake while its agents and automation runs work.
+    ///   - connections: The connections its agents reach; `nil` for none.
     ///   - automations: The automations whose files the host serves; `nil` for none.
     ///   - ask: What answers questions about the code of this Mac's copies; `nil` for none.
     /// - Returns: The host, for ``AppStore``, and the receiver of its agents' hooks, for the hook server.
@@ -941,6 +950,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         home: URL,
         languageServers: LanguageServerSetup = languageServerSetup(.standard()),
         keepAwake: Bool = false,
+        connections: (any ConnectionsBook)? = nil,
         automations: AutomationRunnerParts? = nil,
         ask: AskParts? = nil
     ) -> (host: LocalHost, hooks: EngineHooks) {
@@ -954,6 +964,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             adapters: HostAgentAdapters([agent]),
             home: home,
             languageServers: languageServers,
+            connections: connections,
             automations: automations,
             ask: ask,
             // In the app's data folder, the projects' folders named by the app's FlowSlug, as its windows name them.
@@ -990,17 +1001,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         thisMac client: HostClient,
         environment: LaunchEnvironment,
         runner: SystemProcessRunner,
-        version: String
+        connections: ConnectionServices
     ) -> AutomationServices {
         let folder = environment.folder
         let isFromApp = BackgroundCommands.isFromApp
         let usesStandardFolder = folder.isStandard
-        let connections = ConnectionServices(
-            folder: folder,
-            keychain: environment.connectionsKeychain,
-            client: MCPClient(clientVersion: version),
-            processes: runner
-        )
         let agent = AutomationLaunchAgent(
             bundleID: Bundle.main.bundleIdentifier ?? "dev.drakkar",
             launchAgents: environment.home.appending(path: "Library/LaunchAgents", directoryHint: .isDirectory),
