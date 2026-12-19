@@ -8,6 +8,7 @@ package struct MacConnectionsBook: ConnectionsBook, ConnectionsBookEdits {
     private let services: ConnectionServices
     private let agentChanges: AgentChangeLog
     private let removesLeftValues: Bool
+    package let connectionsFile: URL?
     private static let log = DrakkarLog(.automations)
 
     /// Creates the book.
@@ -22,6 +23,7 @@ package struct MacConnectionsBook: ConnectionsBook, ConnectionsBookEdits {
         self.services = services
         agentChanges = AgentChangeLog(folder: folder)
         self.removesLeftValues = removesLeftValues
+        connectionsFile = folder.file(ConnectionsConfig.fileName)
     }
 
     private var config: ConnectionsConfig { services.config }
@@ -296,7 +298,13 @@ package struct MacConnectionsBook: ConnectionsBook, ConnectionsBookEdits {
         }
     }
 
+    package func recoverMoves() async {
+        await config.recoverMovesOnce()
+    }
+
     package func removeLeftValues() async {
+        // Values on their way to new names are left values until the moves are recovered.
+        await config.recoverMovesOnce()
         guard removesLeftValues else { return }
         do throws(ConnectionsConfigError) {
             _ = try await config.removeLeftValuesOnce()

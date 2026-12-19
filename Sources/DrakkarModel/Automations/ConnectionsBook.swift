@@ -30,6 +30,10 @@ package protocol ConnectionsBook: Sendable {
     /// The file the calls of every process of the machine are kept in, `nil` for none.
     var callJournal: URL? { get }
 
+    /// The file of the connections agents and editors write besides the engine, whose changes the engine tells its
+    /// clients; `nil` for none.
+    var connectionsFile: URL? { get }
+
     /// The plain secrets the agents of `target` start with, by variable.
     func environment(for target: ConnectionTarget) async -> [String: String]
 
@@ -173,6 +177,10 @@ package protocol ConnectionsBookEdits: Sendable {
 
     /// Erases the values of the deleted connection `name`.
     func eraseValues(of name: String) async throws(ConnectionsBookError)
+
+    /// Puts the values of renames a crash stopped halfway under the names the files hold, once a launch; a later call
+    /// waits for that.
+    func recoverMoves() async
 
     /// Erases, once a launch, the values no connection names, such as a delete's whose Undo outlived the last one; a
     /// later call waits for that.

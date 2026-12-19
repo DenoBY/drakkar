@@ -27,6 +27,9 @@ struct EngineConnectionDeletes {
     var erasures: [String: Task<ConnectionsBookError?, Never>] = [:]
     /// How many changes the topic told since the engine started.
     var revision: UInt64 = 0
+    /// What the connections' file held when the topic last told a change: one that differs was made besides the
+    /// engine.
+    var file: Data?
 
     init(window: Duration) {
         self.window = window
@@ -36,10 +39,51 @@ struct EngineConnectionDeletes {
 // The Undo of deleted connections on the user's Mac, for every client and the agents alike: the `connectionBook` topic
 // tells each delete with the end of its Undo, which a notice offers, and each end.
 extension HostEngine {
-    /// Erases, at the start, the values no connection names: a delete's whose Undo outlived the last launch.
+    /// Puts back, at the start, the values of renames a crash stopped halfway, then erases the values no connection
+    /// names: a delete's whose Undo outlived the last launch.
     nonisolated func removeLeftConnectionValues() {
         guard let edits = connections?.edits else { return }
-        background.run { await edits.removeLeftValues() }
+        background.run {
+            await edits.recoverMoves()
+            await edits.removeLeftValues()
+        }
+    }
+
+    /// Tells the subscribers of `connectionBook` of each change of the connections' file that agents and editors make
+    /// besides the engine.
+    nonisolated func followConnectionsFile(watcher: (any FolderWatcher)?) {
+        guard let file = connections?.connectionsFile, let watcher else { return }
+        let name = "/" + file.lastPathComponent
+        let changes = watcher.changes(under: file.deletingLastPathComponent(), latency: Self.connectionCallsLatency)
+        background.follow { [weak self] in
+            await self?.noteConnectionsFile()
+            for await events in changes
+            where events.contains(where: { $0.path.hasSuffix(name) || $0.flags.contains(.mustRescan) }) {
+                guard let self else { return }
+                await connectionsFileChanged()
+            }
+        }
+    }
+
+    /// Tells a change of the connections' file that the engine did not tell yet.
+    private func connectionsFileChanged() {
+        guard readConnectionsFile() != connectionDeletes.file else { return }
+        tellConnectionsChanged(renames: [], origin: nil)
+    }
+
+    /// Takes what the connections' file holds now as told.
+    private func noteConnectionsFile() {
+        connectionDeletes.file = readConnectionsFile()
+    }
+
+    /// Counts a change the topic tells, the file as it is now among what was told.
+    private func advanceConnectionBook() {
+        connectionDeletes.revision += 1
+        noteConnectionsFile()
+    }
+
+    private func readConnectionsFile() -> Data? {
+        connections?.connectionsFile.flatMap { try? Data(contentsOf: $0) }
     }
 
     /// Deletes a connection, keeping it and its values for an Undo until the window ends.
@@ -66,7 +110,7 @@ extension HostEngine {
         let until = Date() + window.timeInterval
         let id = UUID()
         connectionDeletes.pending[name] = EngineConnectionDeletes.Pending(removed: removed, until: until, id: id)
-        connectionDeletes.revision += 1
+        advanceConnectionBook()
         background.follow { [weak self] in
             try? await Task.sleep(for: window)
             guard !Task.isCancelled else { return }
@@ -144,7 +188,7 @@ extension HostEngine {
 
     /// Tells the subscribers of `connectionBook` that the connections changed, with the new names.
     func tellConnectionsChanged(renames: [ConnectionRename], origin: String?) {
-        connectionDeletes.revision += 1
+        advanceConnectionBook()
         publish(.connectionsChanged(ConnectionBookChange(renames: renames, origin: origin)), key: "")
     }
 
@@ -176,7 +220,7 @@ extension HostEngine {
     }
 
     private func tellDeleteEnded(of name: String, undone: Bool) {
-        connectionDeletes.revision += 1
+        advanceConnectionBook()
         publish(.connectionDeleteEnded(ConnectionDeleteEnd(undone: undone)), key: name)
     }
 }

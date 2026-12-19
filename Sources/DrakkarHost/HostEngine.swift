@@ -476,6 +476,7 @@ package actor HostEngine {
         self.services = Dictionary(uniqueKeysWithValues: services.map { ($0.group, $0) })
         if let automations, let watcher = platform.watcher { followAutomationFiles(automations, watcher: watcher) }
         followConnectionCalls(watcher: platform.watcher)
+        followConnectionsFile(watcher: platform.watcher)
         followSignIns(of: replica, watcher: platform.watcher)
         removeLeftConnectionValues()
         background.follow { [weak self] in

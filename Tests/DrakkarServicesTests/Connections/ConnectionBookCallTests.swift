@@ -27,7 +27,7 @@ struct MacBookEngine {
     var book: HostConnectionBook { HostConnectionBook(client: client) }
     var config: ConnectionsConfig { services.config }
 
-    init(undoWindow: Duration = RemovedConnection.undoWindow) async throws {
+    init(undoWindow: Duration = RemovedConnection.undoWindow, watcher: any FolderWatcher = FSEventsWatcher()) async throws {
         temp = try TempFolder()
         keychain = FakeKeychain()
         let folder = AppSupportFolder(url: temp.url)
@@ -35,7 +35,7 @@ struct MacBookEngine {
         macBook = MacConnectionsBook(services: services, folder: folder, removesLeftValues: false)
         engine = HostEngine(
             identity: HostEngine.Identity(hostId: HostID(rawValue: "mac"), build: "test"),
-            platform: DarwinPlatform(processes: TestProcesses()),
+            platform: DarwinPlatform(processes: TestProcesses(), watcher: watcher),
             storage: .inMemory,
             adapters: Self.adapters,
             connections: macBook,

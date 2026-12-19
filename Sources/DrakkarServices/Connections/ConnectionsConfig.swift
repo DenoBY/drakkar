@@ -104,6 +104,8 @@ package actor ConnectionsConfig {
     private var waitingToMove: [CheckedContinuation<Void, Never>] = []
     /// The removal of the values no connection names this launch, which ``removeLeftValuesOnce()`` runs.
     private var leftValuesRemoval: Task<Result<Int, ConnectionsConfigError>, Never>?
+    /// The recovery of the moves a crash stopped, which ``recoverMovesOnce()`` runs.
+    private var movesRecovery: Task<Void, Never>?
 
     /// Takes the files in `folder`.
     ///
@@ -1318,5 +1320,12 @@ extension ConnectionsConfig {
             }
         leftValuesRemoval = removal
         return try await removal.value.get()
+    }
+
+    /// ``recoverMoves()`` once a launch; a later call waits for it.
+    package func recoverMovesOnce() async {
+        let recovery = movesRecovery ?? Task { await recoverMoves() }
+        movesRecovery = recovery
+        await recovery.value
     }
 }

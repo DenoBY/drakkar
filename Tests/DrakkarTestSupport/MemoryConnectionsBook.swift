@@ -81,6 +81,8 @@ package final class MemoryConnectionsBook: ConnectionsBook, ConnectionsBookEdits
 
     package var callJournal: URL? { nil }
 
+    package var connectionsFile: URL? { nil }
+
     package func environment(for target: ConnectionTarget) async -> [String: String] { [:] }
 
     package var edits: (any ConnectionsBookEdits)? { changes ? self : nil }
@@ -285,6 +287,8 @@ package final class MemoryConnectionsBook: ConnectionsBook, ConnectionsBookEdits
             state.erased.append(name)
         }
     }
+
+    package func recoverMoves() async {}
 
     package func removeLeftValues() async {
         state.withLock { state in

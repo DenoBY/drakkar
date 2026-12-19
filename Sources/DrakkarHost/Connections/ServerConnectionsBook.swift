@@ -75,5 +75,7 @@ package struct ServerConnectionsBook: ConnectionsBook {
         await ServerAutomationConnections(store: store, program: "", log: log).agentEnvironment(for: target)
     }
 
+    package var connectionsFile: URL? { nil }
+
     package var edits: (any ConnectionsBookEdits)? { nil }
 }

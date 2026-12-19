@@ -3,6 +3,7 @@ import DrakkarModel
 import DrakkarProtocol
 import DrakkarTestSupport
 import Foundation
+import Synchronization
 import Testing
 
 @testable import DrakkarHost
@@ -74,5 +75,54 @@ struct ConnectionBookEventsTests {
         #expect(told.count == 5)
         #expect(!told.contains { $0.contains(Self.value) }, "\(told)")
         await client.disconnect()
+    }
+
+    @Test("A change of the file besides the engine is told; one the engine made and told is not told again")
+    func fileChangedBesides() async throws {
+        let folders = TellingFolders()
+        let fixture = try await MacBookEngine(watcher: folders)
+        let file = try #require(fixture.macBook.connectionsFile)
+        try await fixture.add(Connection(name: "OWN", kind: .secret))
+        var deliveries = await fixture.client.events([.connectionBook]).makeAsyncIterator()
+        _ = try await deliveries.next()
+
+        _ = try await fixture.book.save(Connection(name: "MINE", kind: .secret), replacing: nil)
+        let own = try #require(try await deliveries.next())
+        #expect(Self.change(in: own)?.origin == fixture.client.connectionID.uuidString)
+        folders.changed(file)
+        _ = try await fixture.book.delete("MINE")
+        let deleted = try #require(try await deliveries.next())
+        guard case .event(let event) = deleted, case .connectionDeleted = event.body else {
+            Issue.record("Not the delete: \(deleted)")
+            return
+        }
+
+        try await fixture.config.propose(Connection(name: "OTHER", kind: .secret))
+        folders.changed(file)
+        let outside = try #require(try await deliveries.next())
+        #expect(Self.change(in: outside) == ConnectionBookChange(renames: [], origin: nil))
+        await fixture.client.disconnect()
+    }
+
+    private static func change(in delivery: EventDelivery) -> ConnectionBookChange? {
+        guard case .event(let event) = delivery, case .connectionsChanged(let change) = event.body else { return nil }
+        return change
+    }
+}
+
+/// Folders whose changes come only as the test tells them.
+final class TellingFolders: FolderWatcher {
+    private let sinks = Mutex<[AsyncStream<[FileEvent]>.Continuation]>([])
+
+    func changes(under root: URL, latency: Duration) -> AsyncStream<[FileEvent]> {
+        let (stream, continuation) = AsyncStream.makeStream(of: [FileEvent].self)
+        sinks.withLock { $0.append(continuation) }
+        return stream
+    }
+
+    /// Tells every watch that `file` changed.
+    func changed(_ file: URL) {
+        let event = FileEvent(path: file.path(percentEncoded: false), flags: .modified)
+        for sink in sinks.withLock({ $0 }) { sink.yield([event]) }
     }
 }
