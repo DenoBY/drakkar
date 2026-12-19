@@ -22,6 +22,7 @@ enum SetupSkipScenario {
             "Sources/DrakkarUI/WorkspaceSettings/SetupStrip.swift",
             "Sources/DrakkarUI/Window/ProjectWindowController.swift",
             "Sources/DrakkarState/Project/ProjectStore+ChildWorkspaces.swift",
+            "Sources/DrakkarState/Project/Setup/SetupApproval.swift",
         ).adding(Scenarios.tabs, Scenarios.newWorkspace),
         summary:
             "shop's .drakkar/workspace/workspace.json has a setup: ⌘N asks Run this setup?, Skip makes ws-1 with Setup "

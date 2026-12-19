@@ -32,6 +32,7 @@ enum ServerPlaceScenario {
             "Sources/DrakkarState/Machines/ProjectStore+MachineCache.swift",
             "Sources/DrakkarServices/Persistence/MachineCacheStore.swift",
             "Sources/DrakkarState/Agents/AppStore+ServerAgents.swift",
+            "Sources/DrakkarState/Agents/AppStore+StartedAgents.swift",
             "Sources/DrakkarState/Machines/ServerPlaceServices.swift",
             "Sources/DrakkarState/Project/ProjectStore+Places.swift",
             "Sources/DrakkarState/Project/ProjectStore+PlaceStrip.swift",
