@@ -415,15 +415,14 @@ package final class FileLanguageServers {
     /// started through the old one went with it, and the tabs they served start theirs again, as after Revoke and
     /// Start.
     func take(_ services: FilesServices) async {
-        guard languageServers != nil else {
-            self.services = services
-            return
-        }
-        await languageServersRevoked()
+        self.services = services
+        guard let old = languageServers else { return }
+        // Let go of the old servers before their stop: a tab opened meanwhile starts its own through the new client.
         languageEventsTask?.cancel()
         languageEventsTask = nil
         languageServers = nil
-        self.services = services
+        await languageServersRevoked()
+        await old.stopAll()
         // Re-check after await: the project may have revoked its servers meanwhile.
         if serversAllowed { startWaitingServers() }
     }
