@@ -45,7 +45,7 @@ enum BacklogScenario {
             "Sources/DrakkarUI/Components/CopyNotice.swift",
             "Sources/DrakkarUI/Files/MarkdownPreviewView.swift",
             "Sources/DrakkarState/Agents/AgentWorkspaceBroker+Create.swift",
-            "Sources/DrakkarState/Agents/ProjectStore+MergedChildren.swift",
+            "Sources/DrakkarState/Project/Removals/ProjectStore+MergedChildren.swift",
             "Sources/Drakkar/Debug/Scenarios/BacklogScenario+Selection.swift",
             "Sources/DrakkarUI/Components/EmptyStateView.swift",
         ).adding(Scenarios.newWorkspace, Scenarios.deleteWorkspace),
