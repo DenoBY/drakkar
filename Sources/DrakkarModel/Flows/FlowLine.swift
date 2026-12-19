@@ -304,8 +304,8 @@ package struct FlowToolCheck: Sendable, Hashable, Codable {
     }
 
     package var timing: Timing
-    /// The tools it applies to as the user wrote them, such as `Edit, Write` or `Bash: git commit*`;
-    /// empty for every tool.
+    /// The tools it applies to as the user wrote them, in the agent's names (``FlowDialect/fileEditTools``, or
+    /// ``FlowDialect/shellTool`` and a pattern); empty for every tool.
     package var tools: String
     package var action: FlowCheckAction
     package var timeLimit: Duration

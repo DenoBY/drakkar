@@ -48,11 +48,14 @@ package enum FlowMCPTools {
 
     /// Returns the tool definitions for `tools/list`.
     ///
-    /// - Parameter inScratch: Whether the caller is the agent of Scratch: it has no project, so it names the flow.
+    /// - Parameters:
+    ///   - agent: The caller's agent, whose tool names the examples use.
+    ///   - inScratch: Whether the caller is the agent of Scratch: it has no project, so it names the flow.
     /// - Returns: The definitions.
-    package static func definitions(inScratch: Bool = false) -> [MCPTool] {
-        guard inScratch else { return projectDefinitions }
-        return projectDefinitions.map { tool in
+    package static func definitions(for agent: AgentKind, inScratch: Bool = false) -> [MCPTool] {
+        let project = projectDefinitions(dialect: agent.definition?.flowDialect)
+        guard inScratch else { return project }
+        return project.map { tool in
             var tool = tool
             switch tool.name {
             case flowsList: tool.description = scratchList
@@ -91,7 +94,13 @@ package enum FlowMCPTools {
         return .object(object)
     }
 
-    private static var projectDefinitions: [MCPTool] {
+    /// The tools of a check as `dialect` names them, as an example after `tools`; none for an agent without flows.
+    private static func toolsExample(_ dialect: (any FlowDialect)?) -> String {
+        guard let dialect else { return "" }
+        return " such as `\(dialect.fileEditTools)` or `\(dialect.shellTool): git commit*`"
+    }
+
+    private static func projectDefinitions(dialect: (any FlowDialect)?) -> [MCPTool] {
         [
             MCPTool(
                 name: flowsList,
@@ -121,8 +130,8 @@ package enum FlowMCPTools {
                     + "text = SKILL.md body; a skill is a folder and this edits only its SKILL.md, it can't add "
                     + "or change the files next to it), role (subagent: call-it-for, model, access; text = instructions), "
                     + "role-done (role; text = command run when that role finishes), message-command (text = "
-                    + "command run on each user message), tool-check (timing before|after|after-failure, tools "
-                    + "such as `Edit, Write` or `Bash: git commit*`, action command|reminder, block; text), "
+                    + "command run on each user message), tool-check (timing before|after|after-failure, tools"
+                    + toolsExample(dialect) + ", action command|reminder, block; text), "
                     + "finish-check (condition always|files-changed, action command|reminder|hand-to, role for "
                     + "hand-to, block; text), raw-hook (event, matcher; text = hook handler JSON). `set`: the id of a set of the "
                     + "flow to put the line in, \"\" to take it out; role-done has no set of its own, it is in its "

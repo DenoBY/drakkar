@@ -49,18 +49,20 @@ package struct AgentProfile: Sendable {
 
 /// What an agent's adapter tells the interface about the agent's program, in the words hints use.
 package struct AgentProgram: Sendable, Hashable {
-    /// The command that resumes a session, such as `claude --resume`.
+    /// The command that resumes a session.
     package var resumeCommand: String
-    /// The folder the agent keeps its sessions in, such as `~/.claude/projects`.
+    /// The folder the agent keeps its sessions in, from the home: `~/…`.
     package var sessionsFolder: String
-    /// Where the agent reads the rules and skills of the folder it starts in, such as
-    /// `CLAUDE.md and .claude/skills`.
+    /// Where the agent reads the rules and skills of the folder it starts in.
     package var folderRules: String
+    /// The user's settings file of the agent, from the home: `~/…`.
+    package var settingsFile: String
 
-    package init(resumeCommand: String, sessionsFolder: String, folderRules: String) {
+    package init(resumeCommand: String, sessionsFolder: String, folderRules: String, settingsFile: String) {
         self.resumeCommand = resumeCommand
         self.sessionsFolder = sessionsFolder
         self.folderRules = folderRules
+        self.settingsFile = settingsFile
     }
 }
 
