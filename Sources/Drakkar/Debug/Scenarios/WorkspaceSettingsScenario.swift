@@ -44,6 +44,7 @@ enum WorkspaceSettingsScenario {
             "Sources/DrakkarUI/Settings/SettingsAllowBox.swift",
             "Sources/DrakkarUI/Components/PopupMenu.swift",
             "Sources/DrakkarState/Project/WorkspaceSettings/ProjectStore+WorkspaceSettings.swift",
+            "Sources/DrakkarState/Project/WorkspaceSettings/WorkspaceSettingsState.swift",
             "Sources/DrakkarState/Project/WorkspaceSettings/ProjectStore+WorkspaceFile.swift",
             "Sources/DrakkarState/Project/WorkspaceSettings/WorkspaceSettingsDraft.swift",
             "Sources/DrakkarState/Project/WorkspaceSettings/ProjectStore+SharedDatabase.swift",
