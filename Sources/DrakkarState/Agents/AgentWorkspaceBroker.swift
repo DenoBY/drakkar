@@ -75,14 +75,10 @@ final class AgentWorkspaceBroker {
     }
 
     func info(forAgent agentID: String) -> AgentInfo? {
-        guard let app, let place = app.place(ofAgent: agentID) else { return nil }
-        let workspace = place.project.workspace(of: place.tab)
-        // `workspace(of:)` falls back to main for a tab in no listed copy, such as one of a workspace that went
-        // outside Drakkar: its agent acts on nothing, with main's rights least of all.
-        if workspace.isMain, PathKey.normalized(place.tab.workspacePath) != PathKey.normalized(place.project.main.path)
-        {
+        guard let app, let place = app.place(ofAgent: agentID), Self.lists(place.tab, in: place.project) else {
             return nil
         }
+        let workspace = place.project.workspace(of: place.tab)
         return AgentInfo(
             project: place.project,
             workspace: workspace,
@@ -90,6 +86,13 @@ final class AgentWorkspaceBroker {
             pane: place.pane,
             agent: place.pane.kind
         )
+    }
+
+    /// Whether `tab` is in a copy `project` lists: `workspace(of:)` falls back to main for one that is not, such as a
+    /// tab of a workspace that went outside Drakkar, whose agent acts on nothing, with main's rights least of all.
+    static func lists(_ tab: TabModel, in project: ProjectStore) -> Bool {
+        let workspace = project.workspace(of: tab)
+        return !workspace.isMain || PathKey.normalized(tab.workspacePath) == PathKey.normalized(project.main.path)
     }
 
     /// Has this Mac's host answer `tool` for the agent of `agentID`, with what only the window knows.

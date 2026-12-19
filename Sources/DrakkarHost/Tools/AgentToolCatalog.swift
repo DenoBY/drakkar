@@ -32,11 +32,12 @@ struct AgentToolCatalog: Sendable {
     /// - Parameters:
     ///   - branchTypes: The branch types the Mac's Settings offer, which `create_workspaces` takes.
     ///   - agent: The pane's agent.
+    ///   - workspaceTools: Whether it has the workspace tools.
     /// - Returns: The tools, in the order `tools/list` gives them.
-    func projectTools(branchTypes: [String], agent: AgentKind) -> [MCPTool] {
-        DrakkarMCPTools.definitions(branchTypes: branchTypes, agents: agents) + FlowMCPTools.definitions(for: agent)
-            + WorkspaceSettingsMCPTools.definitions(agents: agents) + BacklogMCPTools.definitions()
-            + automationTools(inScratch: false, automations: hasAutomations)
+    func projectTools(branchTypes: [String], agent: AgentKind, workspaceTools: Bool = true) -> [MCPTool] {
+        let workspaces = workspaceTools ? DrakkarMCPTools.definitions(branchTypes: branchTypes, agents: agents) : []
+        return workspaces + FlowMCPTools.definitions(for: agent) + WorkspaceSettingsMCPTools.definitions(agents: agents)
+            + BacklogMCPTools.definitions() + automationTools(inScratch: false, automations: hasAutomations)
     }
 
     /// The tools of the agent of Scratch, away from every project.
@@ -109,7 +110,13 @@ extension HostEngine {
     /// caller is its Scratch's agent holds only for a pane the engine placed in no project.
     func toolList(_ params: AgentToolListParams) async -> AgentToolList {
         switch params.caller {
-        case .pane(let branchTypes):
+        case .pane(let branchTypes, listed: false):
+            // A tab in a folder the project no longer lists: the window answers no workspace tool and tells it nothing
+            // of a workspace.
+            guard toolPlace(of: params.agentID) != nil else { return .none }
+            let tools = toolCatalog.projectTools(branchTypes: branchTypes, agent: params.agent, workspaceTools: false)
+            return AgentToolList(tools: tools, instructions: nil)
+        case .pane(let branchTypes, listed: true):
             guard let place = toolPlace(of: params.agentID) else { return .none }
             return await projectToolList(
                 of: params.agentID,

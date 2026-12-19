@@ -31,7 +31,8 @@ extension AppStore {
             await services.preferences?.flush()
             await groupRecords.flush()
             for store in [place.project] + place.project.members { await store.services.workspaceRuns.saved() }
-            let caller = AgentToolListCaller.pane(branchTypes: settings.branchTypes)
+            let listed = AgentWorkspaceBroker.lists(place.tab, in: place.project)
+            let caller = AgentToolListCaller.pane(branchTypes: settings.branchTypes, listed: listed)
             params = AgentToolListParams(agentID: agentID, agent: place.pane.kind, caller: caller)
         case .scratch(let pane):
             params = AgentToolListParams(agentID: agentID, agent: pane.kind, caller: .scratch(projects: toolProjects))

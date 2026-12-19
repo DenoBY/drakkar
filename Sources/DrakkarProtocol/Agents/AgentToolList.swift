@@ -8,8 +8,9 @@ import DrakkarModel
 
 /// Who this Mac's window says asks for Drakkar's tools, with what only the window knows of it.
 package enum AgentToolListCaller: Codable, Hashable, Sendable {
-    /// The agent of a pane of one of the window's projects, with the branch types the Settings offer.
-    case pane(branchTypes: [String])
+    /// The agent of a pane of one of the window's projects, with the branch types the Settings offer and whether its
+    /// tab is in a folder the project lists: elsewhere the window answers no workspace tool.
+    case pane(branchTypes: [String], listed: Bool = true)
     /// The agent of the window's Scratch, which no host places, with the projects on Drakkar's list: the engine
     /// believes it of no pane it placed in a project.
     case scratch(projects: [ListedProject])
