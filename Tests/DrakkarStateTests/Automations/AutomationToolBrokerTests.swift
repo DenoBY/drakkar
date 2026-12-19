@@ -234,7 +234,7 @@ struct AutomationToolBrokerTests {
         }
         #expect(told)
         try await store.undoDelete("UNUSED")
-        #expect(store.entry(named: "UNUSED")?.allowed != nil)
+        #expect(store.entry(named: "UNUSED") != nil)
     }
 
     @Test("Scratch lists and calls a connection bound only to another project; of one there is not, it is told so")
