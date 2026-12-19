@@ -162,6 +162,8 @@ package actor HostEngine {
     ///     host that runs none, as in a test of something else.
     ///   - connections: The copy of the Mac's connections the host keeps, which `connection.*` serves and its agents'
     ///     connection tools reach; `nil` where they come from, on a Mac.
+    ///   - ownConnections: The connections of the user's Mac, which its agents' connection tools reach and change;
+    ///     `nil` on a server.
     ///   - automations: The machine's automations, which `automation.*` and `inbox.*` serve and the topics
     ///     `automations`, `runs`, `inbox` and `automationRequests` follow; `nil` for a host without them, as in a test
     ///     of something else.
@@ -195,6 +197,7 @@ package actor HostEngine {
         gitAccess: GitAccess? = nil,
         languageServers: LanguageServerSetup? = nil,
         connections: ConnectionStore? = nil,
+        ownConnections: (any ConnectionsBook)? = nil,
         automations: AutomationRunnerParts? = nil,
         ask: AskParts? = nil,
         daemon: (any HostDaemonControl)? = nil,
@@ -225,14 +228,16 @@ package actor HostEngine {
         self.turnTimings = turnTimings
         self.retireWait = retireWait
         automationParts = automations
-        self.connections = connections.map {
-            ServerConnectionsBook(
-                store: $0,
-                machineFolder: automations?.folder,
-                processes: platform.processes,
-                log: platform.log
-            )
-        }
+        self.connections =
+            ownConnections
+            ?? connections.map {
+                ServerConnectionsBook(
+                    store: $0,
+                    machineFolder: automations?.folder,
+                    processes: platform.processes,
+                    log: platform.log
+                )
+            }
         self.role = role
         self.adapters = adapters
         agents = HostAgents(adapters: adapters)

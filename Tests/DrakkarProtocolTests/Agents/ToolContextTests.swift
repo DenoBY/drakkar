@@ -18,6 +18,8 @@ struct ToolContextTests {
     private static let info = WorkspaceInfoFacts(syncsFiles: true)
     private static let backlog = BacklogToolFacts(projects: listed, open: nil)
     private static let applied = WorkspaceToolApplied(id: UUID(), outcome: .stillRuns)
+    private static let connection = ConnectionToolFacts(users: [ConnectionUser(name: "Nightly", projectPath: "/p")])
+    private static let usersWire: JSONValue = [["name": "Nightly", "projectPath": "/p"]]
 
     private static func json(_ value: some Encodable) throws -> JSONValue {
         try RPCCoding.decode(JSONValue.self, from: try RPCCoding.encode(value))
@@ -63,6 +65,12 @@ struct ToolContextTests {
                 earlier(["flow": ["inScratch": true, "chosenBy": ["default": ["shop"]]]])
             ),
             (.scratch(.backlog(backlog)), earlier(["backlog": try json(backlog)])),
+            (.pane(.connection(connection)), earlier(["connection": ["inScratch": false, "users": usersWire]])),
+            (.pane(.connection(ConnectionToolFacts(users: nil))), earlier(["connection": ["inScratch": false]])),
+            (
+                .scratch(.connection(connection, folder: "/scratch")),
+                earlier(["connection": ["inScratch": true, "folder": "/scratch", "users": usersWire]])
+            ),
             (.applied(applied, rows: nil), earlier(["applied": try json(applied)])),
             (.applied(applied, rows: rows), earlier(["applied": try json(applied), "rows": try json(rows)])),
         ]

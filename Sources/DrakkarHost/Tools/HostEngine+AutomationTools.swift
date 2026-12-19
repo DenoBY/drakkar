@@ -11,11 +11,10 @@ import DrakkarProtocol
 // The automation tools, the one answer of every machine to the agents of its projects: through `/mcp` on a server, and
 // through `agent.tool` for this Mac's window, which tells what only it knows (`AutomationToolFacts`). The window's
 // Scratch asks each machine for its own automations and puts the answers together. An agent of a project reaches the
-// automations of its project, and what it saves waits for the user's Allow. Connections change only on the user's
-// Mac, whose window answers its agents' connection tools; a server's agent lists and calls them through the server's
-// gateway (`HostEngine+ConnectionTools`).
+// automations of its project, and what it saves waits for the user's Allow. The connection tools have their own
+// answer (`HostEngine+ConnectionTools`).
 extension HostEngine {
-    /// The automation and connection tools the engine answers.
+    /// The automation and connection tools the engine answers; the connection tools by `HostEngine+ConnectionTools`.
     static let automationToolNames = AutomationMCPTools.names
 
     /// Who calls an automation tool.
@@ -52,10 +51,7 @@ extension HostEngine {
 
     /// Runs one of the automation tools for the agent working at `place`.
     func answerAutomationTool(_ params: AgentToolParams, at place: AgentWorkspace) async -> AgentToolAnswer {
-        if [AutomationMCPTools.connectionList, AutomationMCPTools.connectionCall].contains(params.tool) {
-            return await answerConnectionTool(params, as: .project(place.project), folder: place.folder)
-        }
-        return await answerAutomationTool(params, as: .project(place))
+        await answerAutomationTool(params, as: .project(place))
     }
 
     /// Runs one of the automation tools for the agent of the Scratch of the window that asks.
@@ -119,11 +115,6 @@ extension HostEngine {
             return try await runAutomation(arguments, rows: rows, store: store, parts: parts)
         case AutomationMCPTools.automationResult, AutomationMCPTools.automationRuns:
             return try await automationRuns(params.tool, arguments, rows: rows, parts: parts)
-        case AutomationMCPTools.connectionSave, AutomationMCPTools.connectionDelete:
-            throw AutomationToolRefusal(
-                "Not changed: you run on a server, and Drakkar changes connections only on the user's Mac, which sends "
-                    + "them to its servers. Ask the user to do it in Drakkar's Settings › Connections."
-            )
         default:
             throw AutomationToolRefusal(DrakkarMCPTools.noTool(params.tool))
         }

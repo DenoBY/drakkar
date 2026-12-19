@@ -1,12 +1,14 @@
-import DrakkarCore
-import DrakkarModel
-import Foundation
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
 
 /// Why `connection_save` refused; it names keys and places, never a value it was given.
 package struct ConnectionProposalError: Error, Sendable, Hashable {
     package var message: String
 
-    init(_ message: String) {
+    package init(_ message: String) {
         self.message = message
     }
 }
@@ -28,10 +30,15 @@ package enum ConnectionProposal {
 
     /// Reads the arguments.
     ///
-    /// - Parameter arguments: The `arguments` object as the agent sent it.
+    /// - Parameters:
+    ///   - arguments: The `arguments` object as the agent sent it.
+    ///   - fold: A name lowercased and folded to Latin as far as the machine can (``FlowSlug``).
     /// - Returns: The connection, with `${NAME}` for secrets.
     /// - Throws: `ConnectionProposalError`.
-    package static func parse(_ arguments: [String: JSONValue]) throws(ConnectionProposalError) -> Connection {
+    package static func parse(
+        _ arguments: [String: JSONValue],
+        folding fold: (String) -> String
+    ) throws(ConnectionProposalError) -> Connection {
         if let unknown = arguments.keys.sorted().first(where: { !keys.contains($0) }) {
             throw ConnectionProposalError("`\(unknown)` isn't a field of connection_save. \(setTheValue)")
         }
@@ -40,7 +47,7 @@ package enum ConnectionProposal {
         }
         let connection: Connection
         do throws(ConnectionConfigError) {
-            connection = try self.connection(named: name, arguments)
+            connection = try self.connection(named: name, arguments, folding: fold)
         } catch {
             throw ConnectionProposalError(ErrorText.of(error))
         }
@@ -52,7 +59,8 @@ package enum ConnectionProposal {
 
     private static func connection(
         named name: String,
-        _ arguments: [String: JSONValue]
+        _ arguments: [String: JSONValue],
+        folding fold: (String) -> String
     ) throws(ConnectionConfigError) -> Connection {
         switch arguments["kind"]?.stringValue {
         case "mcp":
@@ -64,7 +72,7 @@ package enum ConnectionProposal {
             let key = arguments["key_file"]?.stringValue.map(SSHServer.Key.file) ?? .stored
             let host = arguments["host"]?.stringValue ?? ""
             let user = arguments["user"]?.stringValue ?? ""
-            let server = try Connection.ssh(name: name, host: host, port: port, user: user, key: key)
+            let server = try Connection.ssh(name: name, host: host, port: port, user: user, key: key, folding: fold)
             return Connection(name: name, kind: server.kind)
         case "secret":
             return try Connection.secret(name: name)
@@ -97,7 +105,7 @@ package enum ConnectionProposal {
         let names = SecretReference.names(in: text)
         guard !names.isEmpty else { return true }
         let holes = Dictionary(uniqueKeysWithValues: names.map { ($0, "") })
-        let rest = SecretReference.substituting(in: text, values: holes).trimmingCharacters(in: .whitespaces)
+        let rest = SecretReference.substituting(in: text, values: holes).trimming(.whitespaces)
         return rest.count > schemeLimit || !rest.allSatisfy { $0.isASCII && $0.isLetter }
     }
 

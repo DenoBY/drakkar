@@ -159,7 +159,9 @@ final class ConnectionToolBroker {
         // Checked before the rename, so a refused proposal leaves the connection as it was.
         let connection: Connection?
         do throws(ConnectionProposalError) {
-            connection = try renamed.onlyRenames(arguments) ? nil : ConnectionProposal.parse(arguments)
+            connection =
+                try renamed.onlyRenames(arguments)
+                ? nil : ConnectionProposal.parse(arguments, folding: FlowSlug.folded)
         } catch {
             throw Refusal(error.message)
         }

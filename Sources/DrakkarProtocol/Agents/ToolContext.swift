@@ -35,6 +35,8 @@ package enum ToolContext: Hashable, Sendable {
 package enum PaneToolFacts: Hashable, Sendable {
     /// An automation tool's.
     case automation(AutomationToolFacts)
+    /// A connection tool's.
+    case connection(ConnectionToolFacts)
     /// A flow tool's: the window applies the change itself and answers with what it did.
     case flow
     /// `workspace_settings`'s, and with the rows `run_workspace_setup`'s and `try_workspace_setup`'s.
@@ -53,7 +55,7 @@ package enum PaneToolFacts: Hashable, Sendable {
         switch self {
         case .settings(_, let rows), .change(_, let rows): rows
         case .rows(let rows), .creation(_, let rows): rows
-        case .automation, .flow, .workspaceInfo: nil
+        case .automation, .connection, .flow, .workspaceInfo: nil
         }
     }
 }
@@ -66,13 +68,15 @@ package enum ScratchToolFacts: Hashable, Sendable {
     case flow(chosenBy: [String: [String]])
     /// A backlog tool's.
     case backlog(BacklogToolFacts)
+    /// A connection tool's, with the folder of the pane of Scratch, where an SSH connection's file tools copy.
+    case connection(ConnectionToolFacts, folder: String)
 }
 
 // The wire keeps the shape of the optional fields of each fact, as Mac and host sent before.
 extension AgentToolParams: Codable {
     private enum CodingKeys: String, CodingKey {
         case agentID, tool, arguments, automation, settings, flow, backlog, workspaceInfo, rows, creation, applied
-        case change
+        case change, connection
     }
 
     /// ``AutomationToolFacts`` as the wire has it, with whose agent calls.
@@ -92,6 +96,13 @@ extension AgentToolParams: Codable {
         var facts: AutomationToolFacts {
             AutomationToolFacts(machine: machine, projects: projects, takenNames: takenNames)
         }
+    }
+
+    /// ``ConnectionToolFacts`` as the wire has them, with whose agent calls and the folder of Scratch's.
+    private struct WireConnection: Codable {
+        var inScratch: Bool
+        var folder: String?
+        var users: [ConnectionUser]?
     }
 
     /// A flow tool's facts as the wire has them.
@@ -120,8 +131,21 @@ extension AgentToolParams: Codable {
             return .scratch(.backlog(backlog))
         }
         if let flow, flow.inScratch { return .scratch(.flow(chosenBy: flow.chosenBy ?? [:])) }
+        if let connection = try container.decodeIfPresent(WireConnection.self, forKey: .connection) {
+            let facts = ConnectionToolFacts(users: connection.users)
+            guard connection.inScratch else { return .pane(.connection(facts)) }
+            return .scratch(.connection(facts, folder: connection.folder ?? ""))
+        }
         if let automation { return .pane(.automation(automation.facts)) }
         if flow != nil { return .pane(.flow) }
+        return try workspaceContext(in: container, rows: rows)
+    }
+
+    /// The context of a workspace tool's call, `.agent` for one with no facts.
+    private static func workspaceContext(
+        in container: KeyedDecodingContainer<CodingKeys>,
+        rows: WorkspaceRowsFacts?
+    ) throws -> ToolContext {
         if let change = try container.decodeIfPresent(WorkspaceChangeFacts.self, forKey: .change) {
             return .pane(.change(change, rows: rows))
         }
@@ -154,6 +178,9 @@ extension AgentToolParams: Codable {
             try container.encode(WireFlow(inScratch: true, chosenBy: chosenBy), forKey: .flow)
         case .scratch(.backlog(let facts)):
             try container.encode(facts, forKey: .backlog)
+        case .scratch(.connection(let facts, let folder)):
+            let wire = WireConnection(inScratch: true, folder: folder, users: facts.users)
+            try container.encode(wire, forKey: .connection)
         case .applied(let applied, _):
             try container.encode(applied, forKey: .applied)
         }
@@ -163,6 +190,8 @@ extension AgentToolParams: Codable {
         switch facts {
         case .automation(let facts):
             try container.encode(WireAutomation(facts, inScratch: false), forKey: .automation)
+        case .connection(let facts):
+            try container.encode(WireConnection(inScratch: false, users: facts.users), forKey: .connection)
         case .flow:
             try container.encode(WireFlow(inScratch: false), forKey: .flow)
         case .settings(let facts, _):

@@ -16,11 +16,9 @@ extension HostEngine {
     static let engineToolNames = BacklogMCPTools.names.union(FlowMCPTools.names).union(workspaceToolNames)
         .union(automationToolNames).union(settingsToolNames)
 
-    /// The tools the engine answers only for an agent's own call to `/mcp`: the Mac's window answers its agents'
-    /// connection tools itself, from its own connections and Keychain, and the workspace settings tool that saves the
+    /// The tools the engine answers only for an agent's own call to `/mcp`: the workspace settings tool that saves the
     /// settings, which the Mac owns.
-    static let agentOnlyToolNames = workspaceToolNames.union(AutomationMCPTools.connectionNames)
-        .union(settingsToolNames).subtracting(clientToolNames)
+    static let agentOnlyToolNames = workspaceToolNames.union(settingsToolNames).subtracting(clientToolNames)
 
     /// The workspace and workspace settings tools the engine answers for the Mac's window too: what only the window
     /// knows comes as ``PaneToolFacts``, and what only it can do it applies
@@ -41,17 +39,17 @@ extension HostEngine {
     ///   - agent: The caller's agent as its call names it, which a flow change names when the engine has not seen the
     ///     pane's agent start or speak.
     /// - Returns: The answer; an unknown pane, one outside every project or a tool the engine does not answer gets an
-    ///   error the agent reads. A client gets no connection tool and no settings tool that saves the settings, as the
-    ///   Mac's window answers its agents' own, and a flow tool only with ``PaneToolFacts/flow``: the window applies
-    ///   the change itself. A client's report of what it applied is answered even once the pane went, as a trial's
-    ///   after its call was answered.
+    ///   error the agent reads. A client gets no settings tool that saves the settings, as the Mac's window answers its
+    ///   agents' own, a connection tool only with ``PaneToolFacts/connection``, and a flow tool only with
+    ///   ``PaneToolFacts/flow``: the window applies the change itself. A client's report of what it applied is
+    ///   answered even once the pane went, as a trial's after its call was answered.
     func answerTool(_ params: AgentToolParams, origin: String? = nil, agent: AgentKind = .defaultAgent) async
         -> AgentToolAnswer
     {
         if let origin, let answer = await answerWindowCall(params, origin: origin, agent: agent) { return answer }
         guard let place = toolPlace(of: params.agentID) else {
             if let folder = scratchAgents[params.agentID], Self.scratchToolNames.contains(params.tool) {
-                return await answerConnectionTool(params, as: .scratch, folder: folder)
+                return await answerScratchConnectionTool(params, folder: folder, agent: agent)
             }
             return AgentToolAnswer(text: Self.unknownPane(params.agentID), isError: true)
         }
@@ -67,6 +65,9 @@ extension HostEngine {
         if Self.workspaceToolNames.contains(params.tool) {
             return await answerWorkspaceTool(params, at: place, origin: origin)
         }
+        if AutomationMCPTools.connectionNames.contains(params.tool) {
+            return await answerConnectionTool(params, at: place, agent: agent)
+        }
         if Self.automationToolNames.contains(params.tool) { return await answerAutomationTool(params, at: place) }
         if Self.settingsToolNames.contains(params.tool) {
             return await answerSettingsTool(params, at: place, origin: origin)
@@ -74,9 +75,9 @@ extension HostEngine {
         return await answerBacklogTool(params, at: place, origin: origin)
     }
 
-    /// Answers a client's report of what it applied, and a call the engine places no pane for: an automation, flow or
-    /// backlog tool of the agent of the window's Scratch, and a flow tool without the window's facts, which no client
-    /// gets.
+    /// Answers a client's report of what it applied, and a call the engine places no pane for: an automation, flow,
+    /// backlog or connection tool of the agent of the window's Scratch, and a flow or connection tool without the
+    /// window's facts, which no client gets.
     ///
     /// The window's word that the caller is its Scratch's agent holds only for a pane the engine placed in no project;
     /// a backlog or flow tool of Scratch only on this Mac, whose host keeps the backlogs and the flows Scratch reaches.
@@ -92,10 +93,11 @@ extension HostEngine {
             return await answerApplied(applied, origin: origin, agentID: params.agentID, rows: rows)
         case .scratch(let facts):
             return await answerScratchCall(params, facts: facts, origin: origin, agent: agent)
-        case .pane(.flow):
+        case .pane(.flow), .pane(.connection):
             return nil
         case .agent, .pane:
-            return FlowMCPTools.names.contains(params.tool) ? noTool : nil
+            let needsFacts = FlowMCPTools.names.union(AutomationMCPTools.connectionNames).contains(params.tool)
+            return needsFacts ? noTool : nil
         }
     }
 
@@ -120,6 +122,9 @@ extension HostEngine {
         case .flow:
             guard FlowMCPTools.names.contains(params.tool), role.servesScratchBacklogAndFlows else { return noTool }
             return await answerFlowTool(params, at: nil, agent: agent)
+        case .connection(_, let folder):
+            guard AutomationMCPTools.connectionNames.contains(params.tool) else { return noTool }
+            return await answerScratchConnectionTool(params, folder: folder, agent: agent)
         }
     }
 

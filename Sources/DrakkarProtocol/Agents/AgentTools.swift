@@ -202,6 +202,17 @@ package struct AutomationToolFacts: Codable, Hashable, Sendable {
     }
 }
 
+/// What this Mac's window tells the engine of an agent's connection tool.
+package struct ConnectionToolFacts: Codable, Hashable, Sendable {
+    /// The automations of every machine the window shows that use the connection the call names; `nil` while the
+    /// window still reads them.
+    package var users: [ConnectionUser]?
+
+    package init(users: [ConnectionUser]?) {
+        self.users = users
+    }
+}
+
 /// The answer to `agent.tool`: what the agent reads, and what the call changed that a client tells the user.
 package struct AgentToolAnswer: Codable, Hashable, Sendable {
     /// The tool's answer as the agent reads it.
