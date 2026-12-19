@@ -412,11 +412,10 @@ struct CreateWorkspacesPinTests {
                 return again.text.contains(#""status":"failed""#) ? again : nil
             }
         )
-        refusal(
-            failed,
-            #"[{"error":"The folder could not be made. Nothing was created. the disk went away","status":"failed","#
-                + #""workspace":"form"}]"#
-        )
+        let error =
+            "Its worktree was added at \(WorkspaceEnvironment.path(of: made)) and was not taken back, but the rest of "
+            + "its creation failed: the disk went away"
+        refusal(failed, #"[{"error":\#(BacklogToolAnswers.text(of: .string(error))),"status":"failed","workspace":"form"}]"#)
     }
 
     @Test("A call that made nothing is not kept: the same call again tries again")

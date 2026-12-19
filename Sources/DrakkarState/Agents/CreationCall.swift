@@ -92,7 +92,7 @@ final class CreationCall {
         guard reported, case .added(let child) = known[index], case .finished(.failure(let failure)) = state else {
             return
         }
-        failedLate(child.path, failure.message)
+        failedLate(child.path, failure.messageAfterAdd(at: child.path))
     }
 
     private func resumeIfAnswered() {

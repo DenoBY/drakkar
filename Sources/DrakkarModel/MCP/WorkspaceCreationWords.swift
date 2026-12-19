@@ -389,4 +389,17 @@ package struct CreationFailureWords: Sendable, Hashable {
     package var sentence: String {
         [explanation, gitMessage].compactMap(\.self).joined(separator: " ")
     }
+
+    /// What an agent reads of a creation that failed once its worktree was added: nothing takes the worktree back
+    /// then, so the card's "Nothing was created." would be false.
+    ///
+    /// - Parameters:
+    ///   - path: The worktree's folder.
+    ///   - cause: What git, the disk or the machine said; `nil` when how the creation ended never came back.
+    /// - Returns: The sentence.
+    package static func failedAfterAdd(at path: String, cause: String?) -> String {
+        let added = "Its worktree was added at \(path) and was not taken back"
+        guard let cause else { return added + "; how the rest of its creation ended is unknown." }
+        return added + ", but the rest of its creation failed: \(cause)"
+    }
 }

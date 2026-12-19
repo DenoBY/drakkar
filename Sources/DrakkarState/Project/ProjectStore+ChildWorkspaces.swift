@@ -69,6 +69,12 @@ package enum ChildWorkspaceFailure: Error {
         case .creation(let failure): failure.message
         }
     }
+
+    /// One sentence for the agent that asked, of a failure once the worktree at `folder` was added.
+    @MainActor func messageAfterAdd(at folder: URL) -> String {
+        guard case .creation(.refused(let error)) = self else { return message }
+        return CreationFailureWords.failedAfterAdd(at: WorkspaceEnvironment.path(of: folder), cause: error.gitMessage)
+    }
 }
 
 /// How far a new child workspace's agent has got.
