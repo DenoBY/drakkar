@@ -56,4 +56,14 @@ protocol AgentSessionMoving: Sendable {
     ///
     /// - Throws: `MoveRefusal.committed` once the sessions are the workspace's on the machine it moves to.
     func abort(_ move: UUID) async throws
+
+    /// The sessions `move` laid on this machine, the one the workspace moves to.
+    func sessions(laidBy move: UUID) -> [String]
+
+    /// The files of the sessions `move` laid on this machine, the one the workspace moves to, that changed since.
+    func changed(laidBy move: UUID) -> [String]
+
+    /// Removes the files `move` laid on this machine, the one the workspace moves to, as the abort of a commit cut
+    /// short does: from the commit on, ``abort(_:)`` leaves them to the workspace's.
+    func takeBack(laidBy move: UUID)
 }

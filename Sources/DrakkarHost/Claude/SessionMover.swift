@@ -74,17 +74,12 @@ struct SessionMover: AgentSessionMoving {
         }
     }
 
-    private static func record(of move: UUID, in folders: MoveFolders) -> Record? {
-        storedRecord(of: move, in: folders).read().content
-    }
-
     private func record(of move: UUID) -> Record? {
-        Self.record(of: move, in: folders)
+        Self.storedRecord(of: move, in: folders).read().content
     }
 
-    /// The sessions the move laid on this machine, the one the workspace moves to.
-    static func sessions(laidBy move: UUID, in folders: MoveFolders) -> [String] {
-        guard let record = record(of: move, in: folders), record.role == .target else { return [] }
+    func sessions(laidBy move: UUID) -> [String] {
+        guard let record = record(of: move), record.role == .target else { return [] }
         return record.sessions
     }
 
@@ -314,16 +309,14 @@ struct SessionMover: AgentSessionMoving {
         return changed.sorted()
     }
 
-    /// The files of the sessions `move` laid on this machine, the one the workspace moves to, that changed since.
-    static func changed(laidBy move: UUID, in folders: MoveFolders, sha256: SHA256Source) -> [String] {
-        guard let record = record(of: move, in: folders), record.role == .target else { return [] }
-        return changes(of: record, sha256: sha256)
+    func changed(laidBy move: UUID) -> [String] {
+        guard let record = record(of: move), record.role == .target else { return [] }
+        return Self.changes(of: record, sha256: platform.sha256)
     }
 
-    /// Removes the files `move` laid on this machine, the one the workspace moves to, as an abort does.
-    static func takeBack(laidBy move: UUID, in folders: MoveFolders) {
-        guard let record = record(of: move, in: folders), record.role == .target else { return }
-        remove(laid: record)
+    func takeBack(laidBy move: UUID) {
+        guard let record = record(of: move), record.role == .target else { return }
+        Self.remove(laid: record)
     }
 
     /// Takes back what `export` or `import` did: the pack, and on the machine the workspace moves to the files laid.

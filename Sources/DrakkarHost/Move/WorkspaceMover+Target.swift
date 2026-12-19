@@ -369,7 +369,7 @@ extension WorkspaceMover {
             oldHome: arrival.source.home
         )
         do {
-            try folders.notes.write(text, for: SessionMover.sessions(laidBy: journal.id, in: folders))
+            try folders.notes.write(text, for: sessions.sessions(laidBy: journal.id))
             journal.noted = true
             try folders.write(journal)
         } catch {
@@ -446,7 +446,7 @@ extension WorkspaceMover {
         guard try await git.worktrees(in: project).contains(where: { PathKey.normalized($0.path) == workspace }) else {
             return false
         }
-        if !SessionMover.changed(laidBy: journal.id, in: folders, sha256: platform.sha256).isEmpty { return true }
+        if !sessions.changed(laidBy: journal.id).isEmpty { return true }
         let changes = try await MoveSnapshot.changes(
             in: journal.workspace,
             since: journal.source.fingerprint,
