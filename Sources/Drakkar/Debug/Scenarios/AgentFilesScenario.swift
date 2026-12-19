@@ -28,8 +28,8 @@ enum AgentFilesScenario {
             "Sources/DrakkarUI/Review/",
             "Sources/DrakkarUI/Diff/",
             "Sources/DrakkarState/Review/",
-            "Sources/DrakkarState/Agents/ProjectStore+AgentFiles.swift",
-            "Sources/DrakkarState/Agents/ProjectStore+ParentHold.swift",
+            "Sources/DrakkarState/Project/AgentCopies/ProjectStore+AgentFiles.swift",
+            "Sources/DrakkarState/Project/AgentCopies/ProjectStore+ParentHold.swift",
             "Sources/DrakkarModel/Git/GitParser+Tree.swift",
         ).adding(Scenarios.notices, Scenarios.tabs, Scenarios.newWorkspace, Scenarios.deleteWorkspace),
         summary:

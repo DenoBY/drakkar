@@ -30,7 +30,7 @@ enum MergedChildScenario {
         block: .mcp,
         covers: ScenarioPaths(
             "Sources/DrakkarState/Agents/ProjectStore+MergedChildren.swift",
-            "Sources/DrakkarState/Agents/ProjectStore+AgentFiles.swift",
+            "Sources/DrakkarState/Project/AgentCopies/ProjectStore+AgentFiles.swift",
             "Sources/DrakkarState/Agents/AgentWorkspaceBroker+Create.swift",
             "Sources/DrakkarState/Agents/AgentWorkspaceBroker+Merge.swift",
             "Sources/DrakkarState/Review/ReviewStore+AgentMerge.swift",
