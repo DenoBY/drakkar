@@ -36,6 +36,7 @@ enum ServerPlaceScenario {
             "Sources/DrakkarState/Machines/ServerPlaceServices.swift",
             "Sources/DrakkarState/Project/ProjectStore+Places.swift",
             "Sources/DrakkarState/Project/ProjectStore+PlaceStrip.swift",
+            "Sources/DrakkarState/Project/ProjectStore+SavedLayout.swift",
             "Sources/DrakkarUI/Tabs/TabStripView.swift",
             "Sources/DrakkarState/Project/ProjectStore+ServerTerminals.swift",
             "Sources/DrakkarUI/Workspaces/WorkspacesSidebar+Places.swift",
