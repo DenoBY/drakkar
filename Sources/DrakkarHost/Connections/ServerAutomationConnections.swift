@@ -244,7 +244,7 @@ package struct ServerAutomationConnections: AutomationConnectionSource {
     }
 
     package func writeSSHCommand(for names: [String], in folder: URL) throws {
-        try SSHTarget.writeScriptCommand(for: names, program: program, in: folder)
+        try AutomationSSHCommand(names: names, program: program, subcommand: Self.sshCommand).write(in: folder)
     }
 
     /// Runs `command` on the host of the SSH connection `name`, with the key at this server's path for it.
