@@ -75,15 +75,26 @@ extension AppStore {
         }
     }
 
-    /// The storage of the preferences on the server of `place`: the first place's of the server, kept while its
-    /// client is the same.
+    /// The storage of the preferences on the server of `place`: the first place's of the server, kept until a place
+    /// of the server's current client asks, which takes over what waits in it.
     private func preferencesStorage(of place: ProjectStore) -> (any ProjectPreferencesStorage)? {
         guard let (id, client) = place.services.server else { return nil }
-        if let kept = serverPreferences[id], kept.client === client { return kept.storage }
+        // A place made before its server's link was replaced keeps an old client: it goes through the kept storage.
+        if let kept = serverPreferences[id], kept.client === client || !isCurrentClient(client, of: id) {
+            return kept.storage
+        }
         guard let storage = place.services.preferences else { return nil }
-        serverPreferences[id]?.following?.cancel()
+        if let kept = serverPreferences[id] {
+            kept.following?.cancel()
+            kept.storage.handOver(to: storage)
+        }
         serverPreferences[id] = ServerPreferences(client: client, storage: storage)
         return storage
+    }
+
+    /// Whether `client` is the one the link of the server `id` keeps connected now.
+    private func isCurrentClient(_ client: HostClient, of id: HostID) -> Bool {
+        machines.serverName(of: id).flatMap { machines.link(of: $0) }?.client === client
     }
 
     /// Reads what the server `id` keeps about its places; a change made here meanwhile wins, and a read that fails

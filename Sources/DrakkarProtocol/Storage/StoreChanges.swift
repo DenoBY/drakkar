@@ -82,6 +82,15 @@ final class StoreChanges<Call: Codable & Sendable, Answer: Codable & Sendable>: 
         return changes.map { prepare($0.call, $0.key) }
     }
 
+    /// Takes the unconfirmed changes out, in their order, for another client's store to send: none goes out here
+    /// again.
+    func takeUnconfirmed() -> [(key: String, call: Call)] {
+        unconfirmed.withLock { changes in
+            defer { changes = [] }
+            return changes.map { (key: $0.key, call: $0.call) }
+        }
+    }
+
     /// Reads a value of the store from the host's stream.
     ///
     /// - Returns: The value; `nil` when the call failed, which `failed` is told.

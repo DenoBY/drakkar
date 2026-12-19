@@ -296,6 +296,19 @@ package struct HostProjectPreferences: ProjectPreferencesStorage {
         await outbox.flush()
     }
 
+    package func handOver(to next: any ProjectPreferencesStorage) {
+        guard let next = next as? HostProjectPreferences else { return }
+        let unconfirmed = sent.takeUnconfirmed()
+        let waiting = outbox.takeWaiting()
+        // The older first: those that went out once, then those still waiting for their moment.
+        if !unconfirmed.isEmpty {
+            next.outbox.then {
+                for change in unconfirmed { await next.sent.send(change.call, key: change.key) }
+            }
+        }
+        for change in waiting { next.outbox.keep(change.latest, key: change.key, previous: change.previous) }
+    }
+
     package func changes() -> AsyncStream<URL?> {
         let keys = sent.changes(of: .preferences)
         return AsyncStream { continuation in

@@ -196,4 +196,43 @@ struct ServerPlaceReplicaTests {
         #expect(await onServer.load()?.first?.favouriteBranches == ["release"])
         await server.client.disconnect()
     }
+
+    @Test func aChangeWaitingForAServerGoesThroughTheClientThatTookTheOldOnesPlace() async throws {
+        let server = PlaceStoresTests.Server(workspaces: [])
+        server.keepsPreferences = true
+        // Long enough that the change still waits when the client is replaced.
+        server.preferencesDelay = .seconds(3600)
+        let harness = Harness(servers: server.parts)
+        let project = await harness.open()
+        let result = try await server.add(to: harness, project: project)
+        server.answers(harness, result)
+        let place = try #require(project.placeStores.first)
+        #expect(await eventually { place.isPlaceLive })
+        await harness.store.readPlacePreferences(of: place)
+        var entry = harness.store.preferences(for: server.root)
+        entry.favouriteBranches = ["release"]
+        harness.store.remember(entry)
+
+        // The server comes back with a link of its own, as when it was removed and added again: a store of its place
+        // made now goes through the new client.
+        let client = HostClient(
+            identity: HostClient.Identity(
+                build: "test",
+                client: ClientInfo(kind: .mac, id: "mac", name: "Mac"),
+                requiresExactBuild: true
+            )
+        )
+        try await client.connect(over: await server.host.connect())
+        let saved = try #require(harness.store.machines.server(named: server.name))
+        harness.store.machines.add(saved, link: PlaceStoresTests.Link(client: client))
+        let parts = try #require(harness.store.serverServices(for: place.place))
+        let again = ProjectStore(project: place.project, services: parts.services, app: harness.store)
+        await harness.store.readPlacePreferences(of: again)
+
+        #expect(harness.store.preferences(for: server.root).favouriteBranches == ["release"])
+        let onServer = HostProjectPreferences(client: client, delay: .zero)
+        #expect(await onServer.load()?.first?.favouriteBranches == ["release"])
+        await client.disconnect()
+        await server.client.disconnect()
+    }
 }

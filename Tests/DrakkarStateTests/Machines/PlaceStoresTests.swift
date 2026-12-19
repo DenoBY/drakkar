@@ -67,11 +67,14 @@ struct PlaceStoresTests {
         var parts: ServerParts {
             let (git, worktrees, files, notes, sessions) = (git, worktrees, files, notes, sessions)
             let delay = preferencesDelay
-            let preferences = keepsPreferences ? HostProjectPreferences(client: client, delay: delay) : nil
+            let keepsPreferences = keepsPreferences
+            let preferences: @Sendable (HostClient) -> HostProjectPreferences? = { client in
+                keepsPreferences ? HostProjectPreferences(client: client, delay: delay) : nil
+            }
             let reviewNotes: any ReviewNotesStore =
                 keepsNotes ? HostReviewNotesStore(client: client, delay: .seconds(3600)) : notes
             return ServerParts(
-                parts: { _ in
+                parts: { place in
                     MachineParts(
                         git: MachineGit(git: git, workspaceSettings: WorkspaceSettingsDisk(log: DrakkarLog.silent)),
                         worktrees: worktrees,
@@ -83,7 +86,7 @@ struct PlaceStoresTests {
                         occupancy: FakeOccupancy(),
                         leftBehind: MachineProcesses.onThisMac(),
                         backlog: nil,
-                        preferences: preferences,
+                        preferences: preferences(place.client),
                         workspaceRuns: WorkspaceRunCache(send: nil),
                         screens: PlaceScreens(
                             git: GitScreenServices(
