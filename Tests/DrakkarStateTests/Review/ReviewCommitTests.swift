@@ -56,7 +56,7 @@ struct ReviewCommitTests {
         #expect(await waitFor(review, file: "b.py"))
         review.review(project.main, commit: Self.shown, file: "daemon/ring_buffer.py")
         #expect(await waitFor(review, file: "daemon/ring_buffer.py"))
-        #expect(project.mode == .review)
+        #expect(project.viewState.mode == .review)
         #expect(review.shownCommit == Self.shown)
         #expect(review.files.map(\.path) == ["daemon/ring_buffer.py", "daemon/session.py"])
         #expect(review.selection?.commit == Self.hash)

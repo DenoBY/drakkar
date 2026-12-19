@@ -572,7 +572,7 @@ extension BacklogScenario {
             }
             try s.check(s.ui.dialog("Set up workspaces", in: window) == nil, "no question for an agent", got: "asked")
             // The window stays in Backlog; the agents' tabs open in the background.
-            try ScenarioCheckFailure.requireEqual(project.mode, .backlog, "the mode")
+            try ScenarioCheckFailure.requireEqual(project.viewState.mode, .backlog, "the mode")
             try requireOne(1, place, s: s)
             _ = try s.ui.button("Go to workspace", in: window)
         }

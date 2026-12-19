@@ -86,7 +86,7 @@ enum WorkspaceSettingsOwnFilesScenario {
             let mac = try s.ui.project(at: repos.mac)
             let box = try s.ui.project(at: repos.box)
             for place in [mac, box] {
-                let shown = place.workspaceSettings()
+                let shown = place.settings.snapshot()
                 place.saveWorkspaceSettings(
                     setup: nil,
                     teardown: nil,

@@ -74,7 +74,7 @@ struct AddProjectPinTests {
             agentID: fixture.agent
         )
         #expect(!result.isError, "\(result.text)")
-        #expect(await eventually { fixture.root.creatingWorkspaces.isEmpty })
+        #expect(await eventually { fixture.root.creations.pending.isEmpty })
         for member in fixture.root.members { await member.refreshGit() }
         let model = try #require(fixture.root.workspaces.first { fixture.root.toolName(of: $0) == name })
         #expect(await eventually { !fixture.root.tabs(for: model).isEmpty })
@@ -271,21 +271,20 @@ struct AddProjectPinTests {
         let fixture = try await fixture()
         let form = try await group(fixture, "form", projects: ["api"])
         let key = PathKey.normalized(form.path)
-        fixture.root.finishingByUser.insert(key)
+        fixture.root.removals.finishingByUser.insert(key)
         refusal(
             await fixture.add(["project": "web", "workspace": "form"]),
             "web not added to form: form is being merged or deleted. Try again when that is done."
         )
-        fixture.root.finishingByUser.remove(key)
+        fixture.root.removals.finishingByUser.remove(key)
 
         let id = try #require(fixture.root.workspaceGroup(of: form)).id
-        let adding = "\(id.uuidString) " + PathKey.normalized(fixture.repo("web"))
-        fixture.root.addingProjects.insert(adding)
+        #expect(fixture.root.groupState.startAdding(fixture.repo("web"), to: id))
         refusal(
             await fixture.add(["project": "web", "workspace": "form"]),
             "web not added to form: web is being added to form."
         )
-        fixture.root.addingProjects.remove(adding)
+        fixture.root.groupState.endAdding(fixture.repo("web"), to: id)
 
         try await fixture.disk.git("branch", "feature/form", in: fixture.repo("web"))
         refusal(

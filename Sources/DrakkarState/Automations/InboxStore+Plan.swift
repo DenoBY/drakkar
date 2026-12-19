@@ -39,7 +39,7 @@ extension InboxStore {
         let clock = ContinuousClock()
         let deadline = clock.now + Self.placeWait
         while clock.now < deadline {
-            if let place = project.placeStore(on: host), place.isPlaceLive, place.workspaceLayout != nil {
+            if let place = project.placeStore(on: host), place.places.isLive, place.workspaceLayout != nil {
                 return place
             }
             try? await Task.sleep(for: .milliseconds(250))
@@ -273,7 +273,7 @@ extension InboxStore {
         // folder stays until the user forgets it.
         if app.trash.keepsWorkspace(at: key) { return false }
         return !app.stores(at: rootURL).contains { store in
-            store.finishingByUser.contains(key) || store.copies.contains { PathKey.normalized($0.path) == key }
+            store.removals.finishingByUser.contains(key) || store.copies.contains { PathKey.normalized($0.path) == key }
         }
     }
 
@@ -295,7 +295,7 @@ extension InboxStore {
         let rootURL = URL(filePath: root, directoryHint: .isDirectory)
         guard let app, let store = app.project(at: rootURL) else { return }
         bringForward(store)
-        store.mode = .workspaces
+        store.viewState.mode = .workspaces
         if let workspace = store.workspace(at: URL(filePath: path, directoryHint: .isDirectory)),
             let tab = store.tab(for: workspace)
         {
@@ -328,7 +328,7 @@ extension InboxStore {
         try await takingPoint(index, of: id) { () async throws(InboxActionError) in
             guard let store = await app.open(root, focus: false) else { throw Self.beingErased(root, in: app) }
             // Another click may be opening it: with its tabs not placed yet, a live pane would look closed.
-            await store.untilOpened()
+            await store.tabState.untilOpened()
             // Re-check after await: the project may have closed, and the point moved to another session.
             guard !store.isClosed else { return }
             let now = self.item(id).flatMap { try? point(index, of: $0).taken } ?? taken
@@ -354,7 +354,7 @@ extension InboxStore {
         // Re-check after await: the project may have closed.
         guard !store.isClosed else { return }
         bringForward(store)
-        store.showSession(session)
+        store.viewState.showSession(session)
     }
 
     private func showWorkspace(of taken: InboxPlanPoint.Taken, in store: ProjectStore) async throws(InboxActionError) {
@@ -372,13 +372,13 @@ extension InboxStore {
         if let tab = workspace.flatMap(store.tab(for:)) {
             store.activate(tab)
         } else {
-            store.show(.workspaces)
+            store.viewState.show(.workspaces)
         }
     }
 
     private func bringForward(_ store: ProjectStore) {
         guard let app else { return }
-        for project in app.projects { project.closeInbox() }
+        for project in app.projects { project.viewState.closeInbox() }
         app.select(store)
     }
 

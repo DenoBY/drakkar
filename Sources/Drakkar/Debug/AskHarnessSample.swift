@@ -149,7 +149,7 @@ enum AskHarnessSample {
 
     /// Shows the Ask panel of `project` with `text` typed in its field, the keyboard there.
     static func showPanel(of project: ProjectStore, typing text: String?) async {
-        project.isAskPanelShown = true
+        project.viewState.isAskPanelShown = true
         try? await Task.sleep(for: .seconds(0.6))
         guard let window = NSApp.windows.first(where: { $0.windowController is ProjectWindowController }),
             let panel = views(of: AskPanelView.self, in: window.contentView).first

@@ -42,7 +42,7 @@ struct RefreshBenchmarks {
         await Self.measureRefresh(project, runner: runner, label: "50 agents' copies, 1000 changed files in main")
         await Self.measureEvents(project, runner: runner, disk: disk, label: "50 agents' copies")
 
-        let folder = try #require(project.worktreeLayout?.workspacesFolder(project: repo))
+        let folder = try #require(project.watch.worktreeLayout?.workspacesFolder(project: repo))
         for index in 0..<50 {
             try await Self.addWorkspace(index, in: folder, disk: disk, repo: repo)
         }
@@ -140,7 +140,7 @@ struct RefreshBenchmarks {
         let repo = disk.repo()
         await disk.app.start(launchDirectory: nil)
         let project = await disk.open(repo)
-        let folder = try #require(project.worktreeLayout?.workspacesFolder(project: repo))
+        let folder = try #require(project.watch.worktreeLayout?.workspacesFolder(project: repo))
         for index in 0..<50 {
             try await Self.addWorkspace(index, in: folder, disk: disk, repo: repo)
         }
@@ -235,7 +235,7 @@ struct RefreshBenchmarks {
             )
         }
         if let copy = project.agentWorktrees.values.joined().first,
-            let gitdir = project.inventory?.gitdirs.first(where: {
+            let gitdir = project.watch.inventory?.gitdirs.first(where: {
                 PathKey.normalized($0.key) == PathKey.normalized(copy.path)
             })?.value
         {

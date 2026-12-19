@@ -30,7 +30,7 @@ extension WorkspaceSettingsScenario {
             try s.disk.write(notesText, to: notes, in: repo)
         }
         try await s.prepare("Add docs/ with Add file or folder: the system's open panel is beyond a scenario") {
-            let shown = project.workspaceSettings()
+            let shown = project.settings.snapshot()
             let saved = project.saveWorkspaceSettings(
                 setup: shown.setup,
                 teardown: shown.teardown,
@@ -60,7 +60,7 @@ extension WorkspaceSettingsScenario {
             try s.user.press(try s.ui.accessibleButton("Done", in: window))
         } expect: {
             try s.check(!s.ui.showsText("Only you see these settings.", in: window), "the sheet closed", got: "open")
-            let settings = project.workspaceSettings()
+            let settings = project.settings.snapshot()
             try s.check(settings.sync.contains("docs"), "docs synced", got: settings.sync.joined(separator: ", "))
             try s.check(
                 !settings.copy.contains("docs/"),
@@ -230,7 +230,7 @@ extension WorkspaceSettingsScenario {
         ) {
             try s.disk.write("- ship it\n", to: ownFile, in: repo)
             try s.disk.write("TOKEN=shop\n", to: agentFile, in: repo)
-            let shown = project.workspaceSettings()
+            let shown = project.settings.snapshot()
             let saved = project.saveWorkspaceSettings(
                 setup: shown.setup,
                 teardown: shown.teardown,
@@ -242,7 +242,7 @@ extension WorkspaceSettingsScenario {
             try s.check(saved, "the copy list saved", got: "refused")
         }
         try await s.prepare("The workspace's claude saves the copy list with \(agentFile) synced") {
-            let settings = project.workspaceSettings()
+            let settings = project.settings.snapshot()
             let copy: [Any] =
                 settings.copy + (settings.sync + [agentFile]).map { ["path": $0, "mode": CopyMode.sync.rawValue] }
             let reply = try await callTool(
@@ -262,7 +262,7 @@ extension WorkspaceSettingsScenario {
         try await s.step("Press ⌘1 (Workspaces)") {
             try s.user.press("1", .command, in: window)
         } expect: {
-            try ScenarioCheckFailure.requireEqual(project.mode, .workspaces, "the mode")
+            try ScenarioCheckFailure.requireEqual(project.viewState.mode, .workspaces, "the mode")
             _ = try moreButton(in: window, s: s)
         }
         try await openSheet(window: window, s: s) {
@@ -293,7 +293,7 @@ extension WorkspaceSettingsScenario {
                 agentFile
             )
             try ScenarioCheckFailure.requireEqual(
-                project.workspaceSettings().pendingSync,
+                project.settings.snapshot().pendingSync,
                 [agentFile],
                 "the waiting lines"
             )
@@ -332,7 +332,7 @@ extension WorkspaceSettingsScenario {
             _ = try await s.disk.git(["commit", "-q", "-m", "Describe the env"], in: repo)
             try s.disk.write("TOKEN=test\n", to: testing, in: repo)
             try s.disk.write("insert into carts values (1);\n", to: seed, in: repo)
-            let shown = project.workspaceSettings()
+            let shown = project.settings.snapshot()
             try s.check(shown.copy.contains(pattern), "\(pattern) in the copy list", got: "\(shown.copy)")
             let saved = project.saveWorkspaceSettings(
                 setup: shown.setup,

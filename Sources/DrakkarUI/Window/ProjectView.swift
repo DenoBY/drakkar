@@ -60,6 +60,8 @@ package final class ProjectView: FlippedView {
     /// The side panel is part of the mode, whether or not the Inbox covers it.
     private var isPanelShown = false
     private let pool: TerminalPool
+    /// The app, whose Inbox the view shows over the project.
+    private weak let app: AppStore?
     private let logEdge = DividerHandle(.vertical)
     /// Height of the Git log when the current drag of its top edge began.
     private var dragStartLogHeight: CGFloat = 0
@@ -78,12 +80,14 @@ package final class ProjectView: FlippedView {
     /// opens the New workspace form.
     package init(
         project: ProjectStore,
+        app: AppStore?,
         pool: TerminalPool,
         hooks: WindowHooks,
         copyGroups: CopyGroupStates,
         onNewWorkspaceWithOptions: @escaping (NewWorkspaceRequest?) -> Void
     ) {
         self.project = project
+        self.app = app
         self.hooks = hooks
         self.pool = pool
         rail = ModeRail(project: project)
@@ -96,7 +100,7 @@ package final class ProjectView: FlippedView {
         workspaces = WorkspacesArea(project: project, pool: pool, hooks: hooks)
         statusBar = StatusBarView(project: project)
         panelRail = PanelRail(project: project)
-        askFieldRequest = project.askFieldRequests
+        askFieldRequest = project.viewState.askFieldRequests
         super.init(frame: .zero)
         addSubview(workspaces)
         addSubview(sidebar)
@@ -119,9 +123,9 @@ package final class ProjectView: FlippedView {
         // Other windows and the saved state follow once, when the drag ends.
         sidebarEdge.onEnd = { [weak self] in
             guard let self else { return }
-            project.app?.resizeSidebar(to: wantedSidebarWidth)
+            project.windowApp?.resizeSidebar(to: wantedSidebarWidth)
         }
-        sidebarEdge.onReset = { [weak project] in project?.app?.resizeSidebar(to: nil) }
+        sidebarEdge.onReset = { [weak project] in project?.windowApp?.resizeSidebar(to: nil) }
         wireRightEdge()
         logEdge.isHidden = true
         logEdge.onBegin = { [weak self] in
@@ -136,9 +140,9 @@ package final class ProjectView: FlippedView {
         }
         logEdge.onEnd = { [weak self] in
             guard let self else { return }
-            project.app?.resizeGitLog(to: wantedLogHeight)
+            project.windowApp?.resizeGitLog(to: wantedLogHeight)
         }
-        logEdge.onReset = { [weak project] in project?.app?.resizeGitLog(to: nil) }
+        logEdge.onReset = { [weak project] in project?.windowApp?.resizeGitLog(to: nil) }
         loop = ObservationLoop { [weak self] in self?.render() }
         // Apart from `render`, which also moves focus: the repository state is read again after every
         // git change, and focus must stay in the log's filter or the editor meanwhile.
@@ -148,10 +152,10 @@ package final class ProjectView: FlippedView {
         // Apart from `render` too: the sizes change alone, when a drag in any window ends.
         sizeLoop = ObservationLoop { [weak self] in
             guard let self else { return }
-            wantedSidebarWidth = project.app?.sidebarWidth
-            wantedFilesWidth = project.app?.filesPanelWidth
-            wantedAskWidth = project.app?.askPanelWidth
-            wantedLogHeight = project.app?.gitLogHeight
+            wantedSidebarWidth = project.windowApp?.sidebarWidth
+            wantedFilesWidth = project.windowApp?.filesPanelWidth
+            wantedAskWidth = project.windowApp?.askPanelWidth
+            wantedLogHeight = project.windowApp?.gitLogHeight
             needsLayout = true
         }
     }
@@ -184,17 +188,17 @@ package final class ProjectView: FlippedView {
         rightEdge.onEnd = { [weak self] in
             guard let self else { return }
             if isAskPanelShown {
-                project.app?.resizeAskPanel(to: wantedAskWidth)
+                project.windowApp?.resizeAskPanel(to: wantedAskWidth)
             } else {
-                project.app?.resizeFilesPanel(to: wantedFilesWidth)
+                project.windowApp?.resizeFilesPanel(to: wantedFilesWidth)
             }
         }
         rightEdge.onReset = { [weak self] in
             guard let self else { return }
             if isAskPanelShown {
-                project.app?.resizeAskPanel(to: nil)
+                project.windowApp?.resizeAskPanel(to: nil)
             } else {
-                project.app?.resizeFilesPanel(to: nil)
+                project.windowApp?.resizeFilesPanel(to: nil)
             }
         }
     }
@@ -204,7 +208,7 @@ package final class ProjectView: FlippedView {
 
     /// Gives the keyboard to the active tab's terminal when the project is in the Workspaces mode.
     package func focusWorkspaces() {
-        if project.mode == .workspaces, !project.isInboxOpen { workspaces.focusActiveTab() }
+        if project.viewState.mode == .workspaces, !project.viewState.isInboxOpen { workspaces.focusActiveTab() }
     }
 
     /// Width between the rails, which the side panels and the work area share.
@@ -219,25 +223,27 @@ package final class ProjectView: FlippedView {
 
     /// Width the Ask panel leaves the work area: Review's header needs more than a terminal.
     private var askWorkAreaMinWidth: CGFloat {
-        project.mode == .review ? Metrics.reviewWorkAreaMinWidth : Metrics.workAreaMinWidth
+        project.viewState.mode == .review ? Metrics.reviewWorkAreaMinWidth : Metrics.workAreaMinWidth
     }
 
     /// Hides the side panel when the Ask panel comes on screen, in a mode, and does not fit beside it with the work
     /// area; closing Ask shows it again.
     private func makeRoomForAsk() {
-        let mode = project.mode
-        let isOnScreen = (mode == .workspaces || mode == .review) && project.isAskPanelShown && !project.isInboxOpen
+        let mode = project.viewState.mode
+        let isOnScreen =
+            (mode == .workspaces || mode == .review) && project.viewState.isAskPanelShown
+            && !project.viewState.isInboxOpen
         guard isOnScreen else {
             askRoomMode = nil
             return
         }
         guard askRoomMode != mode, bounds.width > 0 else { return }
         askRoomMode = mode
-        guard mode.hasPanel, !project.isSidebarHidden else { return }
+        guard mode.hasPanel, !project.viewState.isSidebarHidden else { return }
         let panels = bounds.width - DesignTokens.Size.rail * 2
         let sidebar = PanelLimits.sidebarWidth(wantedSidebarWidth, totalWidth: panels)
         if PanelLimits.askHidesSidebar(panelsWidth: panels, sidebarWidth: sidebar, workArea: askWorkAreaMinWidth) {
-            project.hideSidebarForAsk()
+            project.viewState.hideSidebarForAsk()
         }
     }
 
@@ -248,8 +254,8 @@ package final class ProjectView: FlippedView {
 
     private func render() {
         makeRoomForAsk()
-        let mode = project.mode
-        isPanelShown = mode.hasPanel && !project.isSidebarHidden
+        let mode = project.viewState.mode
+        isPanelShown = mode.hasPanel && !project.viewState.isSidebarHidden
         if mode != .workspaces, provided[mode] == nil {
             let provider = hooks.provider(for: mode)
             let view =
@@ -262,10 +268,10 @@ package final class ProjectView: FlippedView {
                 providedBars[mode] = bar
             }
         }
-        let isCovered = project.isInboxOpen
+        let isCovered = project.viewState.isInboxOpen
         isPanelRailShown = (mode == .workspaces || mode == .review) && !isCovered
-        isFilesPanelShown = mode == .workspaces && project.isFilesPanelShown && !isCovered
-        isAskPanelShown = isPanelRailShown && project.isAskPanelShown
+        isFilesPanelShown = mode == .workspaces && project.viewState.isFilesPanelShown && !isCovered
+        isAskPanelShown = isPanelRailShown && project.viewState.isAskPanelShown
         if isFilesPanelShown, filesPanel == nil, let content = hooks.files?.makeSidebar(for: project) {
             let panel = FilesPanelView(content: content)
             addSubview(panel, positioned: .below, relativeTo: panelRail)
@@ -314,9 +320,9 @@ package final class ProjectView: FlippedView {
     }
 
     private func updateInbox() {
-        let open = project.isInboxOpen
+        let open = project.viewState.isInboxOpen
         if open, inbox == nil {
-            guard let app = project.app else { return }
+            guard let app else { return }
             let screen = InboxScreen(store: app, project: project, pool: pool, hooks: hooks)
             // Over the side panel, the work area and the Git log, and over the status bar of whatever mode.
             addSubview(screen, positioned: .above, relativeTo: logEdge)
@@ -332,8 +338,12 @@ package final class ProjectView: FlippedView {
             hideCovered()
             // The window would be left with no first responder, and the mode's keys with nowhere to go. A project
             // left for another under the Inbox gives up the screen only; the keyboard is the next one's.
-            if project.app?.window(of: project)?.selectedProject === project {
-                if project.mode == .workspaces { workspaces.focusActiveTab() } else { window?.makeFirstResponder(self) }
+            if project.windowApp?.window(of: project)?.selectedProject === project {
+                if project.viewState.mode == .workspaces {
+                    workspaces.focusActiveTab()
+                } else {
+                    window?.makeFirstResponder(self)
+                }
             }
         }
         needsLayout = true
@@ -347,7 +357,7 @@ package final class ProjectView: FlippedView {
     /// Opens a place in code an Ask conversation links: in Review, the line in the diff of a file it lists as
     /// changed; else the file at its line in a tab of the copy.
     private func openAskReference(_ reference: FileReference, in copy: URL) {
-        if project.mode == .review, let review = provided[.review] as? ReviewView,
+        if project.viewState.mode == .review, let review = provided[.review] as? ReviewView,
             review.showLine(reference.line, of: reference.path, in: copy)
         {
             return
@@ -361,13 +371,14 @@ package final class ProjectView: FlippedView {
     /// no longer shows them; gives the panel's field the keyboard when asked.
     private func updateAsk() {
         let isShown =
-            (project.mode == .workspaces || project.mode == .review) && project.isAskPanelShown
-            && !project.isInboxOpen
+            (project.viewState.mode == .workspaces || project.viewState.mode == .review)
+            && project.viewState.isAskPanelShown
+            && !project.viewState.isInboxOpen
         let ask = isShown ? project.shownStore.ask : nil
         if let shownAsk, shownAsk !== ask { shownAsk.show(nil) }
         shownAsk = ask
         ask?.show(ask?.copy)
-        let request = project.askFieldRequests
+        let request = project.viewState.askFieldRequests
         if request != askFieldRequest {
             askFieldRequest = request
             // Out of this pass: the menu that asked closes first, and what the render reads is not this loop's.
@@ -379,7 +390,7 @@ package final class ProjectView: FlippedView {
     /// panel closes and the keyboard goes back to the code.
     package func askFromKeyboard() {
         if isAskPanelShown, askPanel?.inputHasKeyboard == true {
-            project.isAskPanelShown = false
+            project.viewState.isAskPanelShown = false
             focusCode()
             return
         }
@@ -393,8 +404,8 @@ package final class ProjectView: FlippedView {
 
     /// The file shown in front, for Ask about file: the diff's in Review, the file tab's in Workspaces.
     private func askFile() -> (code: AskCode, copy: URL)? {
-        guard !project.isInboxOpen else { return nil }
-        switch project.mode {
+        guard !project.viewState.isInboxOpen else { return nil }
+        switch project.viewState.mode {
         case .review:
             return (provided[.review] as? ReviewView)?.askFile
         case .workspaces:
@@ -425,18 +436,18 @@ package final class ProjectView: FlippedView {
         {
             return
         }
-        if project.mode == .review, let review = provided[.review] as? ReviewView {
+        if project.viewState.mode == .review, let review = provided[.review] as? ReviewView {
             review.focusDiff()
-        } else if project.mode == .workspaces {
+        } else if project.viewState.mode == .workspaces {
             workspaces.focusActiveTab()
         }
     }
 
     private func updateGitLog() {
-        let open = project.isGitLogOpen && project.repository.hasRepositories
+        let open = project.viewState.isGitLogOpen && project.repository.hasRepositories
         if open, gitLog == nil {
             let slot = GitLogSlot(body: hooks.git?.gitLogPanel(for: project)) { [weak project] in
-                project?.toggleGitLog()
+                project?.viewState.toggleGitLog()
             }
             addSubview(slot, positioned: .below, relativeTo: sidebar)
             gitLog = slot
@@ -444,7 +455,7 @@ package final class ProjectView: FlippedView {
             gitLog.removeFromSuperview()
             self.gitLog = nil
         }
-        gitLog?.hideTip = Keymap.tip("Hide", command: "gitlog", in: project.app?.settings.keymap ?? [:])
+        gitLog?.hideTip = Keymap.tip("Hide", command: "gitlog", in: project.windowApp?.settings.keymap ?? [:])
         hideCovered()
         needsLayout = true
     }
@@ -455,7 +466,7 @@ package final class ProjectView: FlippedView {
     /// Otherwise the cursor rects of the covered views, such as a terminal's I-beam, stay live under the Inbox, and
     /// WebKit sets no hand over the links of its text.
     private func hideCovered() {
-        let mode = project.mode
+        let mode = project.viewState.mode
         let isCovered = inbox != nil
         sidebar.isHidden = !isPanelShown || isCovered
         sidebarEdge.isHidden = !isPanelShown || isCovered

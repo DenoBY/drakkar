@@ -104,8 +104,8 @@ struct WorktreeListTests {
         let harness = Harness(repository: repository)
         harness.inventory.nested.withLock { $0[harness.root] = [".claude/worktrees/agent-a"] }
         let project = await harness.open()
-        #expect(project.uncommittedCount == 2)
-        #expect(project.trackedChangeCount == 1)
+        #expect(project.gitState.uncommittedCount == 2)
+        #expect(project.gitState.trackedChangeCount == 1)
     }
 }
 
@@ -150,15 +150,15 @@ struct MissingWorkspaceTests {
         let harness = Harness(repository: FakeRepository(workspaces: ["ws-1", "ws-2"]))
         let project = await harness.open()
         let kept = project.workspaces[0]
-        project.beginRename(.workspace(project.workspaces[1].path))
+        project.viewState.beginRename(.workspace(project.workspaces[1].path))
         harness.git.repository.withLock { $0.workspaces = ["ws-1"] }
         await project.refreshGit()
-        #expect(project.renaming == nil)
+        #expect(project.viewState.renaming == nil)
 
-        project.beginRename(.workspace(kept.path))
+        project.viewState.beginRename(.workspace(kept.path))
         harness.git.repository.withLock { $0.workspaces = ["ws-1", "ws-3"] }
         await project.refreshGit()
-        #expect(project.renaming == .workspace(kept.path))
+        #expect(project.viewState.renaming == .workspace(kept.path))
     }
 
     @Test("Forget closes the tabs, drops git's entry by its gitdir and removes the row")
@@ -309,11 +309,11 @@ struct BusyCopyTests {
         #expect(models[1].copyState == .working)
         let asked = harness.occupancy.asked.withLock { Array($0.dropFirst(askedBefore)) }
         #expect(asked == [[copy]])
-        #expect(project.busyProcessWatch != nil)
+        #expect(project.agentCopies.busyProcessWatch != nil)
 
         harness.occupancy.reasons.withLock { $0[other] = [] }
         harness.occupancy.exited.withLock { _ = $0.insert(5151) }
-        #expect(await eventually { project.busyProcessWatch == nil })
+        #expect(await eventually { project.agentCopies.busyProcessWatch == nil })
         #expect(models[1].copyState != .working)
     }
 
@@ -328,7 +328,7 @@ struct BusyCopyTests {
 
         // The pid is gone, yet the check still reports it, as for a copy whose reasons went stale.
         harness.occupancy.exited.withLock { $0 = [4242] }
-        #expect(await eventually { project.busyProcessWatch == nil })
+        #expect(await eventually { project.agentCopies.busyProcessWatch == nil })
         try await Task.sleep(for: .milliseconds(100))
         #expect(harness.occupancy.asked.withLock { $0.count } == askedBefore + 1)
     }

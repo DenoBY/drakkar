@@ -153,7 +153,7 @@ private final class SessionsStatusBar: SessionsBarView {
 
     init(store: SessionsStore) {
         self.store = store
-        super.init(activities: store.project.app?.activities)
+        super.init(activities: store.project.windowApp?.activities)
         rendering = VisibleRendering(self) { [weak self] in self?.render() }
     }
 

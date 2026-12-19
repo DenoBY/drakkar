@@ -210,9 +210,9 @@ struct WelcomeStoreTests {
         let opened = try #require(harness.store.project(at: harness.root))
         #expect(opened.tabs.isEmpty)
         #expect(opened.activeTabID == nil)
-        #expect(opened.mode == .workspaces)
+        #expect(opened.viewState.mode == .workspaces)
         harness.store.select(opened)
-        opened.show(.workspaces)
+        opened.viewState.show(.workspaces)
         #expect(opened.tabs.isEmpty)
 
         let window = try #require(harness.store.window(of: opened))

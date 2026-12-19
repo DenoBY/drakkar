@@ -20,13 +20,16 @@ package protocol ReviewCenterDelegate: AnyObject {
 @Observable
 package final class ReviewCenter {
     @ObservationIgnored let services: ReviewServices
+    /// The app the reviews belong to: their removals and merges reach its trash, stores and agents.
+    @ObservationIgnored weak let app: AppStore?
     /// Types into the agents' terminals and shows the reviews' dialogs.
     @ObservationIgnored package weak var delegate: (any ReviewCenterDelegate)?
     @ObservationIgnored private var stores: [ObjectIdentifier: ReviewStore] = [:]
 
-    /// Creates the center with the services Review needs beyond the project's own.
-    package init(services: ReviewServices) {
+    /// Creates the center with the services Review needs beyond the project's own, for the projects of `app`.
+    package init(services: ReviewServices, app: AppStore?) {
         self.services = services
+        self.app = app
     }
 
     /// The review of `project`, created on first use.

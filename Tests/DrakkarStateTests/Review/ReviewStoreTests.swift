@@ -38,7 +38,7 @@ struct ReviewStoreTests {
         let project = setup.project
         let review = setup.review
         let workspace = setup.workspace
-        #expect(project.mode == .review)
+        #expect(project.viewState.mode == .review)
         #expect(project.tabs.allSatisfy { $0.content == .panes })
         #expect(review.files.map(\.path) == ["daemon/conn.py", "scratch.py"])
         #expect(review.files.last?.additions == 2)

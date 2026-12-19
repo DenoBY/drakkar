@@ -127,13 +127,13 @@ package final class CommitStore {
     /// True when the copy's UNVERSIONED group shows its files; it starts closed and the copy keeps it
     /// while Drakkar runs, apart from Review's.
     package var isUnversionedOpen: Bool {
-        project?.commitUnversionedFolds.isOpen(in: PathKey.normalized(copy.path)) ?? false
+        project?.viewState.commitUnversionedFolds.isOpen(in: PathKey.normalized(copy.path)) ?? false
     }
 
     /// Opens or closes the copy's UNVERSIONED group.
     package func setUnversionedOpen(_ isOpen: Bool) {
         guard isOpen != isUnversionedOpen else { return }
-        project?.commitUnversionedFolds.set(isOpen, in: PathKey.normalized(copy.path))
+        project?.viewState.commitUnversionedFolds.set(isOpen, in: PathKey.normalized(copy.path))
     }
 
     /// True when Commit can run: a message, and files or an amended message.

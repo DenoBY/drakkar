@@ -81,7 +81,7 @@ enum ResolveMyselfScenario {
             "Sources/DrakkarState/Files/MergeEditorModel.swift",
             "Sources/DrakkarModel/Text/ThreeWayMerge.swift",
             "Sources/DrakkarState/Git/OperationText.swift",
-            "Sources/DrakkarState/Project/ProjectStore+GitOperation.swift",
+            "Sources/DrakkarState/Project/Git/ProjectStore+GitOperation.swift",
             "Sources/DrakkarHost/Git/CLIGitClient+Resolve.swift",
             "Sources/DrakkarHost/Git/CLIGitClient+Operation.swift",
             "Sources/DrakkarHost/Git/OperationCache.swift",
@@ -130,7 +130,7 @@ enum ResolveMyselfScenario {
         try await s.step("Press ⌘4 (Review of the workspace)", within: .seconds(30)) {
             try s.user.choose("View", "Review", in: window)
         } expect: {
-            try ScenarioCheckFailure.requireEqual(project.mode, .review, "the mode")
+            try ScenarioCheckFailure.requireEqual(project.viewState.mode, .review, "the mode")
             try s.check(!pane.displayStatus.isBusy, "claude idle", got: "\(pane.displayStatus)")
             // On once Review has read the commit the workspace is ahead with.
             let merge = try s.ui.button("Merge into main…", in: window)
@@ -367,7 +367,7 @@ enum ResolveMyselfScenario {
         try await s.step("Press ⌘1 (Workspaces)") {
             try s.user.press("1", .command, in: window)
         } expect: {
-            try ScenarioCheckFailure.requireEqual(project.mode, .workspaces, "the mode")
+            try ScenarioCheckFailure.requireEqual(project.viewState.mode, .workspaces, "the mode")
             let row = try s.ui.workspaceRow(name, in: window)
             _ = try s.ui.label("merging · 1 conflict", in: window, inside: row)
         }
@@ -376,7 +376,7 @@ enum ResolveMyselfScenario {
         try await s.step("Press ⌘4 (Review of the workspace)", within: .seconds(30)) {
             try s.user.choose("View", "Review", in: window)
         } expect: {
-            try ScenarioCheckFailure.requireEqual(project.mode, .review, "the mode")
+            try ScenarioCheckFailure.requireEqual(project.viewState.mode, .review, "the mode")
             _ = try s.ui.button("Resolve…", in: window, inside: try s.ui.requireOperationBar(bar, in: window))
         }
 

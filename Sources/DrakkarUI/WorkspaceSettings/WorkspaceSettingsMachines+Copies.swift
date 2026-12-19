@@ -50,7 +50,7 @@ extension WorkspaceSettingsMachines {
 
     /// The runner that keeps the shared lines the same on every machine.
     private var runner: SharedFilesRunner? {
-        syncTab?.app?.sharedFiles
+        syncTab?.windowApp?.sharedFiles
     }
 
     /// Where the shared `row` stands; `nil` on one machine, for a line of a machine's own list, a line not saved as

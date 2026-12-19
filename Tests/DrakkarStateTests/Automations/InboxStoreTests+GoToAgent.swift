@@ -79,8 +79,8 @@ extension PointAgent {
     /// The user is on another tab of the project, in another mode, with the Inbox over it.
     func userElsewhere() {
         project.activate(project.newTab(.shell))
-        project.show(.backlog)
-        project.openInbox()
+        project.viewState.show(.backlog)
+        project.viewState.openInbox()
     }
 
     func goes() async throws {
@@ -89,12 +89,12 @@ extension PointAgent {
 
     /// Fails unless the user is on the point's own pane now, with `pane` focused in its tab.
     func expectOnPane(_ pane: PaneModel, in project: ProjectStore, sourceLocation: SourceLocation = #_sourceLocation) {
-        #expect(project.mode == .workspaces, sourceLocation: sourceLocation)
-        #expect(!project.isInboxOpen, sourceLocation: sourceLocation)
+        #expect(project.viewState.mode == .workspaces, sourceLocation: sourceLocation)
+        #expect(!project.viewState.isInboxOpen, sourceLocation: sourceLocation)
         #expect(app.window(of: project)?.selectedProject === project, sourceLocation: sourceLocation)
         #expect(project.activeTab === project.tab(of: pane), sourceLocation: sourceLocation)
         #expect(project.activeTab?.focusedPaneID == pane.id, sourceLocation: sourceLocation)
-        #expect(project.sessionToShow == nil, sourceLocation: sourceLocation)
+        #expect(project.viewState.sessionToShow == nil, sourceLocation: sourceLocation)
     }
 
     /// Fails unless the Sessions list of `project` holds `session` as its selected row, in view.
@@ -104,8 +104,8 @@ extension PointAgent {
         in project: ProjectStore,
         sourceLocation: SourceLocation = #_sourceLocation
     ) async {
-        #expect(project.mode == .sessions, sourceLocation: sourceLocation)
-        #expect(!project.isInboxOpen, sourceLocation: sourceLocation)
+        #expect(project.viewState.mode == .sessions, sourceLocation: sourceLocation)
+        #expect(!project.viewState.isInboxOpen, sourceLocation: sourceLocation)
         #expect(
             await eventually {
                 store.selectedID == session && store.listed?.rows.contains { $0.id == session } == true
@@ -115,7 +115,7 @@ extension PointAgent {
         let rows = store.listed?.rows ?? []
         #expect(store.selectedRow(in: rows)?.id == session, sourceLocation: sourceLocation)
         #expect(store.viewer == nil, sourceLocation: sourceLocation)
-        #expect(project.sessionToShow == nil, sourceLocation: sourceLocation)
+        #expect(project.viewState.sessionToShow == nil, sourceLocation: sourceLocation)
     }
 }
 
@@ -160,12 +160,12 @@ extension InboxStoreTests {
         let agent = try await agent(in: .mainCheckout, try AutomationsFixture())
         #expect(await agent.finishes())
         agent.userElsewhere()
-        agent.project.startOpening()
+        agent.project.tabState.startOpening()
         let going = Task { try await agent.goes() }
         try await Task.sleep(for: .milliseconds(100))
-        #expect(agent.project.mode == .backlog)
-        #expect(agent.project.isInboxOpen)
-        agent.project.finishOpening()
+        #expect(agent.project.viewState.mode == .backlog)
+        #expect(agent.project.viewState.isInboxOpen)
+        agent.project.tabState.finishOpening()
         try await going.value
         agent.expectOnPane(agent.pane, in: agent.project)
     }
@@ -278,7 +278,7 @@ extension InboxStoreTests {
         #expect(await agent.finishes())
         let session = try agent.listsSession()
         agent.project.close(try #require(agent.tab), answer: .stop)
-        agent.project.openInbox()
+        agent.project.viewState.openInbox()
 
         try await agent.goes()
 
@@ -297,7 +297,7 @@ extension InboxStoreTests {
         agent.project.close(try #require(agent.tab), answer: .stop)
         await agent.inbox.writesEnded()
         #expect(agent.inbox.link(of: try #require(agent.taken)) == .session)
-        agent.project.openInbox()
+        agent.project.viewState.openInbox()
 
         try await agent.goes()
 
@@ -331,7 +331,7 @@ extension InboxStoreTests {
         #expect(await agent.finishes())
         let session = try agent.listsSession()
         agent.project.close(try #require(agent.tab), answer: .stop)
-        agent.project.show(.sessions)
+        agent.project.viewState.show(.sessions)
         let sessions = SessionsStore(project: agent.project)
         sessions.resume()
         defer { sessions.pause() }
@@ -339,7 +339,7 @@ extension InboxStoreTests {
         let other = try #require(sessions.listed?.rows.first { $0.id == "newer" })
         sessions.view(other.summary)
         #expect(sessions.viewer != nil)
-        agent.project.openInbox()
+        agent.project.viewState.openInbox()
 
         try await agent.goes()
 
@@ -380,13 +380,13 @@ extension InboxStoreTests {
         agent.inbox.setTaken(stranded, point: 0, of: agent.report)
         let folder = try #require(was.workspacePath.map { URL(filePath: $0, directoryHint: .isDirectory) })
         fixture.harness.files.add(folder, .folder)
-        agent.project.show(.backlog)
-        agent.project.openInbox()
+        agent.project.viewState.show(.backlog)
+        agent.project.viewState.openInbox()
 
         try await agent.goes()
 
-        #expect(agent.project.mode == .workspaces)
-        #expect(!agent.project.isInboxOpen)
+        #expect(agent.project.viewState.mode == .workspaces)
+        #expect(!agent.project.viewState.isInboxOpen)
     }
 
     // MARK: - Refusals
@@ -419,14 +419,14 @@ extension InboxStoreTests {
         stranded.sessionID = "gone"
         stranded.status = .needsYou
         agent.inbox.setTaken(stranded, point: 0, of: agent.report)
-        agent.project.show(.backlog)
-        agent.project.openInbox()
+        agent.project.viewState.show(.backlog)
+        agent.project.viewState.openInbox()
 
         let refusal = await #expect(throws: InboxActionError.self) { try await agent.goes() }
 
         #expect(refusal?.description.contains(try #require(was.workspacePath)) == true)
-        #expect(agent.project.isInboxOpen)
-        #expect(agent.project.mode == .backlog)
+        #expect(agent.project.viewState.isInboxOpen)
+        #expect(agent.project.viewState.mode == .backlog)
     }
 
     @Test("A transcript that is gone: the reason, not the first row of the list")
@@ -434,15 +434,15 @@ extension InboxStoreTests {
         let agent = try await agent(in: .mainCheckout, try AutomationsFixture())
         #expect(await agent.finishes())
         agent.project.close(try #require(agent.tab), answer: .stop)
-        agent.project.show(.backlog)
-        agent.project.openInbox()
+        agent.project.viewState.show(.backlog)
+        agent.project.viewState.openInbox()
 
         let refusal = await #expect(throws: InboxActionError.self) { try await agent.goes() }
 
         #expect(refusal?.description.contains("gone") == true)
-        #expect(agent.project.isInboxOpen)
-        #expect(agent.project.mode == .backlog)
-        #expect(agent.project.sessionToShow == nil)
+        #expect(agent.project.viewState.isInboxOpen)
+        #expect(agent.project.viewState.mode == .backlog)
+        #expect(agent.project.viewState.sessionToShow == nil)
     }
 
     @Test("Done has no link and goes nowhere")
@@ -452,15 +452,15 @@ extension InboxStoreTests {
         var merged = try #require(agent.taken)
         merged.isMerged = true
         agent.inbox.setTaken(merged, point: 0, of: agent.report)
-        agent.project.show(.backlog)
-        agent.project.openInbox()
+        agent.project.viewState.show(.backlog)
+        agent.project.viewState.openInbox()
         let active = agent.project.activeTabID
         #expect(agent.inbox.link(of: merged) == nil)
 
         try await agent.goes()
 
-        #expect(agent.project.mode == .backlog)
-        #expect(agent.project.isInboxOpen)
+        #expect(agent.project.viewState.mode == .backlog)
+        #expect(agent.project.viewState.isInboxOpen)
         #expect(agent.project.activeTabID == active)
     }
 
@@ -471,14 +471,14 @@ extension InboxStoreTests {
         _ = try agent.listsSession()
         let sessions = SessionsStore(project: agent.project)
         sessions.filter.text = "other"
-        agent.project.showSession("nowhere")
+        agent.project.viewState.showSession("nowhere")
         sessions.resume()
         #expect(await eventually { sessions.listed != nil })
         #expect(sessions.selectedID == nil)
         #expect(sessions.filter.text == "other")
-        #expect(agent.project.sessionToShow == "nowhere")
+        #expect(agent.project.viewState.sessionToShow == "nowhere")
         sessions.pause()
-        #expect(agent.project.sessionToShow == nil)
+        #expect(agent.project.viewState.sessionToShow == nil)
     }
 
     // MARK: - What hides a row

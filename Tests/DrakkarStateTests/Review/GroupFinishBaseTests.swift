@@ -36,7 +36,7 @@ struct GroupFinishBaseTests {
                 ]
             )
         )
-        #expect(root.workspaceError == nil)
+        #expect(root.creations.error == nil)
         let model = try #require(root.workspaces.first { $0.groupID != nil })
         for name in ["api", "web"] {
             let folder = model.path.appending(path: name)

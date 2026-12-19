@@ -56,11 +56,11 @@ extension WorkspaceSettingsToolBroker {
             return .setupRan(nil)
         }
         // Checked with the start, in one turn: another call may have started a setup there since the host decided.
-        if place.runsFullSetup(at: workspace.path) { return .alreadyRunning(full: true) }
-        if place.runsCommand(at: workspace.path) { return .alreadyRunning(full: false) }
+        if place.setups.runsFullSetup(at: workspace.path) { return .alreadyRunning(full: true) }
+        if place.setups.runsCommand(at: workspace.path) { return .alreadyRunning(full: false) }
         guard let names = run.projects else {
             let started =
-                run.full ? place.startFullSetup(in: workspace.path) : place.startSetupAgain(in: workspace.path)
+                run.full ? place.setups.startFullSetup(in: workspace.path) : place.startSetupAgain(in: workspace.path)
             switch await wait(for: started, within: run.wait) {
             case .ended(let ran): return .setupRan(ran)
             case .stillRunning: return .stillRuns

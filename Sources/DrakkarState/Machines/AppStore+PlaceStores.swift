@@ -11,7 +11,7 @@ extension AppStore {
     /// The stores of the servers' places of the open projects, the tab's own of a project that lives only on a server
     /// first.
     package var placeStores: [ProjectStore] {
-        projects.flatMap { project in (project.isServerPlace ? [project] : []) + project.placeStores }
+        projects.flatMap { project in (project.isServerPlace ? [project] : []) + project.places.stores }
     }
 
     /// Opens and follows the servers' places of the open projects as their machines answer and stop answering.
@@ -65,7 +65,9 @@ extension AppStore {
     ///
     /// A place whose machine stops answering keeps its store, which shows what it last read.
     func syncPlaces(of project: ProjectStore) {
-        guard project.home == nil, project.owner == nil, !project.isClosed, window(of: project) != nil else { return }
+        guard project.places.home == nil, project.owner == nil, !project.isClosed, window(of: project) != nil else {
+            return
+        }
         // The place of the tab's own store is not another place: a project that lives only on a server follows its
         // server the way the stores of its places do.
         let own = project.place
@@ -77,7 +79,7 @@ extension AppStore {
         var kept: [ProjectStore] = []
         for place in wanted {
             let reach = reach(of: place)
-            if let existing = project.placeStores.first(where: { $0.place == place }) {
+            if let existing = project.places.stores.first(where: { $0.place == place }) {
                 kept.append(existing)
                 takeCurrentClient(existing)
                 follow(existing, reached: reach != nil)
@@ -87,11 +89,11 @@ extension AppStore {
                 kept.append(store)
             }
         }
-        for gone in project.placeStores where !kept.contains(where: { $0 === gone }) { gone.close() }
-        if let shown = project.shownPlace, !kept.contains(where: { $0 === shown }) { project.shownPlace = nil }
-        if !kept.elementsEqual(project.placeStores, by: ===) { project.placeStores = kept }
-        if let waiting = project.placeToShow, !wanted.contains(where: { $0.hostId == waiting }) {
-            project.placeToShow = nil
+        for gone in project.places.stores where !kept.contains(where: { $0 === gone }) { gone.close() }
+        if let shown = project.places.shown, !kept.contains(where: { $0 === shown }) { project.places.shown = nil }
+        if !kept.elementsEqual(project.places.stores, by: ===) { project.places.stores = kept }
+        if let waiting = project.places.toShow, !wanted.contains(where: { $0.hostId == waiting }) {
+            project.places.toShow = nil
         }
         showWaitingPlace(of: project)
         replicas.refresh()
@@ -117,7 +119,7 @@ extension AppStore {
         for review in ([store] + store.members).compactMap(\.review) { review.holdUntaken() }
         store.take(server.services)
         // Its watches and the following of its list went through the old client.
-        store.isPlaceLive = false
+        store.places.isLive = false
         store.stopWatching()
         // The host learns through the new client where the agents of its panes work.
         placeServerAgents()
@@ -125,8 +127,8 @@ extension AppStore {
 
     /// Shows the place the tab of `project` showed when Drakkar quit, once its store is made and the project restored.
     func showWaitingPlace(of project: ProjectStore) {
-        guard let waiting = project.placeToShow, project.layoutToRestore == nil,
-            let store = project.placeStores.first(where: { $0.place.hostId == waiting })
+        guard let waiting = project.places.toShow, project.tabState.layoutToRestore == nil,
+            let store = project.places.stores.first(where: { $0.place.hostId == waiting })
         else { return }
         project.showPlace(store)
     }
@@ -143,27 +145,27 @@ extension AppStore {
         let store = ProjectStore(
             project: Project(root: place.path, name: project.project.name, projectId: project.project.projectId),
             services: server.services,
-            app: self
+            app: self,
+            home: project
         )
-        store.home = project
-        store.layoutToRestore = project.takePlaceLayout(on: place.hostId, at: place.path)
-        store.cachedHeldNotes = cached?.heldNotes
+        store.tabState.layoutToRestore = project.places.takeLayout(on: place.hostId, at: place.path)
+        store.places.cachedHeldNotes = cached?.heldNotes
         if reached != nil {
             follow(store, reached: true)
         } else if let cached {
             store.showCached(cached)
             // Its tabs show in the strip, grey; their panes start once the server answers.
-            if let saved = store.layoutToRestore { store.restore(saved, startingPanes: false) }
+            if let saved = store.tabState.layoutToRestore { store.restore(saved, startingPanes: false) }
         }
         return store
     }
 
     /// Reads `store` again when its machine answers again, and stops its watches while the machine does not.
     private func follow(_ store: ProjectStore, reached: Bool) {
-        guard store.isPlaceLive != reached else { return }
-        store.isPlaceLive = reached
+        guard store.places.isLive != reached else { return }
+        store.places.isLive = reached
         // What its server lists once it answers again comes anew.
-        if !reached, store.sessionsListed { store.sessionsListed = false }
+        if !reached, store.places.sessionsListed { store.places.sessionsListed = false }
         store.stopWatching()
         guard reached else {
             // What it shows now is what the window shows of the place until the machine answers.
@@ -174,15 +176,15 @@ extension AppStore {
         if let (id, client) = store.services.server { followServerAgents(of: id, client: client) }
         Task { [weak self, weak store] in
             // Re-check after await: the machine may have gone again, or the project closed.
-            guard let store, store.isPlaceLive, !store.isClosed else { return }
+            guard let store, store.places.isLive, !store.isClosed else { return }
             await self?.readPlacePreferences(of: store)
-            guard store.isPlaceLive, !store.isClosed else { return }
+            guard store.places.isLive, !store.isClosed else { return }
             store.takeSavedPreferences()
             await store.load()
-            guard store.isPlaceLive, !store.isClosed else { return }
+            guard store.places.isLive, !store.isClosed else { return }
             // The tabs the place had when Drakkar quit, once it lists its workspaces; those shown while the server did
             // not answer start now.
-            if let saved = store.layoutToRestore {
+            if let saved = store.tabState.layoutToRestore {
                 store.restore(saved)
             } else {
                 store.startWaitingPanes()
@@ -251,34 +253,13 @@ extension AppStore {
         let pending = Set(cacheWrites.keys)
         for write in cacheWrites.values { write.cancel() }
         cacheWrites.removeAll()
-        let kept = placeStores.filter { $0.isPlaceLive || $0.review?.heldBase != nil }
+        let kept = placeStores.filter { $0.places.isLive || $0.review?.heldBase != nil }
         // What waited a moment to be kept, such as how far the notices were read, is kept now too.
         let ids = Set(kept.compactMap { $0.services.server?.id }).union(pending)
         for id in ids {
             keepCache(of: id)
             if let kept = machines.caches[id] { await cache.save(kept, for: id) }
         }
-    }
-}
-
-extension ProjectStore {
-    /// Reads the place's workspaces again whenever its server tells that their list changed, and has the app answer the
-    /// server's Deletes (``AppStore/followServerDeletes(of:client:)``).
-    func followPlaceList() {
-        guard let (host, client) = services.server else { return }
-        app?.followServerDeletes(of: host, client: client)
-        app?.followAgentSettings(of: host, client: client)
-        app?.followServerStarts(of: host, client: client)
-        let changes = HostWorkspaceLists(client: client).changes()
-        let key = PathKey.normalized(project.root)
-        placeListWatch.forEach { $0.cancel() }
-        let lists = Task { [weak self] in
-            for await changed in changes {
-                guard let self else { return }
-                if changed == nil || changed.map(PathKey.normalized) == key { self.scheduleRefresh() }
-            }
-        }
-        placeListWatch = [lists]
     }
 }
 

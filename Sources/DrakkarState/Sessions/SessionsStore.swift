@@ -113,12 +113,12 @@ package final class SessionsStore {
         }
     }
 
-    /// Takes what ``ProjectStore/showSession(_:)`` asks, which with the mode already on screen, under the Inbox, comes
+    /// Takes what ``ProjectViewState/showSession(_:)`` asks, which with the mode already on screen, under the Inbox, comes
     /// with no resume.
     private func followSessionRequest(generation: Int) {
         guard isFollowing, generation == followGeneration else { return }
         withObservationTracking {
-            _ = project.sessionToShow
+            _ = project.viewState.sessionToShow
         } onChange: { [weak self] in
             Task { @MainActor in self?.followSessionRequest(generation: generation) }
         }
@@ -129,8 +129,10 @@ package final class SessionsStore {
     ///
     /// Until the list holds the session the request waits: it was asked for by a list of the same sessions.
     private func takeSessionRequest() {
-        guard let id = project.sessionToShow, let row = untimedRows().first(where: { $0.id == id }) else { return }
-        project.sessionToShow = nil
+        guard let id = project.viewState.sessionToShow, let row = untimedRows().first(where: { $0.id == id }) else {
+            return
+        }
+        project.viewState.sessionToShow = nil
         isShowingAskedSession = true
         filter = filter.showing(row)
         isShowingAskedSession = false
@@ -145,7 +147,7 @@ package final class SessionsStore {
     /// A session still asked for is dropped: left, it would take the selection and the filters much later.
     package func pause() {
         isFollowing = false
-        project.sessionToShow = nil
+        project.viewState.sessionToShow = nil
         followGeneration += 1
         for follow in follows.values { follow.cancel() }
         follows = [:]
@@ -195,7 +197,7 @@ package final class SessionsStore {
             if let follow = follows[key], follow.scope == scope { continue }
             follows[key]?.cancel()
             // Until a server answers, its place lists what it last told.
-            if listedByPlace[key] == nil, store.isServerPlace, let known = store.listedSessions {
+            if listedByPlace[key] == nil, store.isServerPlace, let known = store.places.listedSessions {
                 listedByPlace[key] = known
             }
             follows[key] = follow(store, in: scope)
@@ -235,7 +237,7 @@ package final class SessionsStore {
         if store === project.tabStore { isLoaded = true }
         let sameScope = follows[key]?.listedScope == scope
         follows[key]?.listedScope = scope
-        if store.isServerPlace { store.noteListedSessions(list) }
+        if store.isServerPlace { store.places.noteListed(list) }
         guard list != listedByPlace[key] else { return }
         let before = listedByPlace[key] ?? []
         listedByPlace[key] = list
@@ -279,7 +281,7 @@ package final class SessionsStore {
     /// nothing goes to it.
     package func isOffline(_ id: String) -> Bool {
         let store = store(ofSession: id)
-        return store.isServerPlace && !store.isPlaceLive
+        return store.isServerPlace && !store.places.isLive
     }
 
     /// Shows the place of `store` in the project's tab, before something opens there.

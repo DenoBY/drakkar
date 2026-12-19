@@ -360,7 +360,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         machines?.windows = self
         store.machineRestarts = self
         store.paneTerminals = pool
-        let reviews = ReviewCenter(services: Self.makeReviewServices(thisMac: thisMac.client))
+        let reviews = ReviewCenter(services: Self.makeReviewServices(thisMac: thisMac.client), app: store)
         store.reviews = reviews
         let review = ReviewCoordinator(center: reviews, pool: pool)
         review.install(in: hooks)

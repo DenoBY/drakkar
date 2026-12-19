@@ -248,6 +248,7 @@ extension ProjectStore {
     /// True while the agent of a new workspace waits to start, as after its setup.
     fileprivate func agentComesLater(in workspace: WorkspaceModel) -> Bool {
         guard agentStage(of: workspace) == .agentStarted else { return false }
-        return agentTasks[PathKey.normalized(workspace.path)] != nil || runningSetup(at: workspace.path) != nil
+        let hasTask = creations.agentTasks[PathKey.normalized(workspace.path)] != nil
+        return hasTask || runningSetup(at: workspace.path) != nil
     }
 }

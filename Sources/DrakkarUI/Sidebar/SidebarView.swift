@@ -61,7 +61,7 @@ package final class SidebarView: Surface {
 
     private func render() {
         guard let project else { return }
-        let content = sidebarContent(for: project.mode, project: project)
+        let content = sidebarContent(for: project.viewState.mode, project: project)
         if scroll.documentView !== content {
             scroll.documentView = content
             scroll.clipInsets =
@@ -149,7 +149,7 @@ package final class StatusBarView: Surface {
     /// Creates the bar for `project`.
     package init(project: ProjectStore) {
         self.project = project
-        tasks = project.app.map { ActivityCorner(center: $0.activities) }
+        tasks = project.windowApp.map { ActivityCorner(center: $0.activities) }
         super.init(background: Theme.Color.surfaceTitlebar)
         dividers = [.top]
         [location, branch, usageLabel, gridLabel, shellLabel, commitFileLabel, fileLabel].forEach(addSubview)
@@ -167,7 +167,8 @@ package final class StatusBarView: Surface {
         let tab = project.activeTab
         // In Review the bar tells the copy under review, as the tab's copy elsewhere.
         let reviewed =
-            project.mode == .review ? project.reviewPosition.flatMap { project.workspace(at: $0.target) } : nil
+            project.viewState.mode == .review
+            ? project.viewState.reviewPosition.flatMap { project.workspace(at: $0.target) } : nil
         let workspace = reviewed ?? tab.map(project.workspace(of:)) ?? project.main
         locationPath =
             Self.showsLocation(isMain: workspace.isMain, onServer: project.isServerPlace)
@@ -182,10 +183,10 @@ package final class StatusBarView: Surface {
         branch.attributedStringValue = project.repository.hasRepositories ? NSAttributedString() : Self.noGit
         trackResize(of: tab?.focusedPane)
         // The grid and the shell belong to terminal tabs, which Review does not show.
-        let inReview = project.mode == .review
-        let commitFile = project.mode == .workspaces ? tab?.commitFile : nil
+        let inReview = project.viewState.mode == .review
+        let commitFile = project.viewState.mode == .workspaces ? tab?.commitFile : nil
         shellLabel.stringValue =
-            inReview ? "" : commitFile?.shortHash ?? PaneView.shellName(project.app?.settings.shell)
+            inReview ? "" : commitFile?.shortHash ?? PaneView.shellName(project.windowApp?.settings.shell)
         commitFileLabel.stringValue = commitFile?.path ?? ""
         if let grid = tab?.focusedPane?.terminalGrid, showsGrid, !inReview {
             gridLabel.stringValue = "\(grid.columns)×\(grid.rows)"
@@ -193,12 +194,13 @@ package final class StatusBarView: Surface {
             gridLabel.stringValue = ""
         }
         // Only the agent in focus of the tab in front; Review shows a copy, not a pane.
-        let agent = project.mode == .workspaces ? tab?.focusedPane.flatMap { $0.kind.isAgent ? $0 : nil } : nil
-        let parts = project.app?.settings.statusBarParts ?? StatusBarParts()
+        let agent =
+            project.viewState.mode == .workspaces ? tab?.focusedPane.flatMap { $0.kind.isAgent ? $0 : nil } : nil
+        let parts = project.windowApp?.settings.statusBarParts ?? StatusBarParts()
         usage = agent?.usage.map { ($0, parts) }
         usageLabel.toolTip = agent?.usage.flatMap(UsageText.toolTip)
         // An untracked nested repository is listed as `folder/`.
-        var shown = inReview ? (project.reviewPosition?.file ?? "") : ""
+        var shown = inReview ? (project.viewState.reviewPosition?.file ?? "") : ""
         if shown.hasSuffix("/") { shown.removeLast() }
         filePath = shown
         fileLabel.toolTip = shown.isEmpty ? nil : workspace.path.appending(path: shown).path(percentEncoded: false)

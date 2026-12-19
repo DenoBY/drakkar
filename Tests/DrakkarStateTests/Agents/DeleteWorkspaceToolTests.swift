@@ -316,15 +316,15 @@ struct DeleteWorkspaceToolTests {
     func setupRefused() async throws {
         let fixture = try await fixture()
         let key = PathKey.normalized(fixture.workspace.path)
-        fixture.project.runningFullSetups[key] = "make full"
+        fixture.project.setups.runningFull[key] = "make full"
         expectRefused(
             await deleteByName(fixture),
             fixture,
             "\(fixture.workspace.name)'s setup or teardown is running. Try again once it ends.",
             notice: "Its setup or teardown is running. Try again once it ends."
         )
-        fixture.project.runningFullSetups[key] = nil
-        #expect(fixture.project.markSetupRunning(at: fixture.workspace.path))
+        fixture.project.setups.runningFull[key] = nil
+        #expect(fixture.project.setups.markRunning(at: fixture.workspace.path))
         expectRefused(
             await deleteByName(fixture),
             fixture,
@@ -398,7 +398,7 @@ struct DeleteWorkspaceToolTests {
             agentID: fixture.ownAgent
         )
         #expect(!made.isError, "\(made.text)")
-        #expect(await eventually { fixture.project.creatingWorkspaces.isEmpty })
+        #expect(await eventually { fixture.project.creations.pending.isEmpty })
         let child = try #require(fixture.project.children(of: fixture.workspace).first)
         let childAgent = try #require(fixture.project.tabs(for: child).first?.agentPane)
         #expect(await eventually { childAgent.command != nil })
@@ -503,7 +503,7 @@ struct DeleteWorkspaceToolTests {
         )
         #expect(!fixture.project.tabs.contains { $0.workspacePath == path })
         #expect(fixture.review.deletingInHost.isEmpty)
-        #expect(!fixture.project.removingWorktrees.contains(PathKey.normalized(path)))
+        #expect(!fixture.project.removals.removingWorktrees.contains(PathKey.normalized(path)))
         cut.heal()
         // The host did run it, and tells how it ended once the window is back: the notice says it went, with Undo.
         #expect(await eventually { !fixture.disk.exists(path) })

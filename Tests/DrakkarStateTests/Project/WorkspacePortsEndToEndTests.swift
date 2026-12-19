@@ -258,7 +258,7 @@ struct WorkspacePortsEndToEndTests {
 
         let portless = try await disk.newWorkspace(in: alpha)
         #expect(portless.ports == nil)
-        #expect(alpha.workspaceError == nil)
+        #expect(alpha.creations.error == nil)
         #expect(try await marker(portless.path, disk)?.ports == nil)
         #expect(try String(contentsOf: setupFile, encoding: .utf8) == "ws-3   ")
         #expect(paneEnvironment(in: portless.path, of: alpha)["PORT"] == nil)

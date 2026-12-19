@@ -166,9 +166,9 @@ package final class TitleBarView: Surface {
                 }
                     ?? selected.branchSummaryHint
                     ?? UpstreamText.branchHint(
-                        selected.upstream,
-                        ahead: selected.ahead,
-                        behind: selected.behind,
+                        selected.gitState.upstream,
+                        ahead: selected.gitState.ahead,
+                        behind: selected.gitState.behind,
                         branch: selected.main.branch,
                         keys: keys
                     ),
@@ -752,7 +752,7 @@ package final class TitleBarView: Surface {
             }
             let hooks = self.hooks
             let rows: BranchMenuRefresh.Rows = {
-                let entries = BranchMenu.entries(for: project, refs: project.lastBranchRefs, hooks: hooks)
+                let entries = BranchMenu.entries(for: project, refs: project.gitState.lastBranchRefs, hooks: hooks)
                 // A place on a machine that does not answer: its git runs there, so the menu tells why it does nothing.
                 guard let marks = hooks.machines else { return entries }
                 return marks.offlineEntries(entries, for: .branch(project.project.root.path))
@@ -780,7 +780,7 @@ package final class TitleBarView: Surface {
             }
             let hooks = self.hooks
             let rows: BranchMenuRefresh.Rows = {
-                let projects = root.rootRepositories.map { ($0, $0.store.lastBranchRefs) }
+                let projects = root.rootRepositories.map { ($0, $0.store.gitState.lastBranchRefs) }
                 return BranchMenu.rootEntries(for: root, projects: projects, hooks: hooks)
             }
             let menu = PopupMenu(
@@ -1119,7 +1119,7 @@ enum BranchMenu {
         hooks: WindowHooks
     ) -> [MenuEntry] {
         var entries: [MenuEntry] = []
-        let keymap = root.app?.settings.keymap ?? [:]
+        let keymap = root.windowApp?.settings.keymap ?? [:]
         func action(
             _ title: String,
             _ icon: Icon,
@@ -1145,11 +1145,12 @@ enum BranchMenu {
                 )
             )
         }
-        let changed = projects.filter { $0.repository.store.uncommittedCount > 0 }.map(\.repository.project.name)
+        let changed = projects.filter { $0.repository.store.gitState.uncommittedCount > 0 }
+            .map(\.repository.project.name)
         commit.detail = changed.isEmpty ? nil : "in " + changed.joined(separator: ", ")
         entries.append(.item(commit))
         var push = action("Push…", .push, "push") { $0.perform(.pushAllProjects($1)) }
-        let pushing = projects.filter { $0.repository.store.ahead > 0 }.map(\.repository.project.name)
+        let pushing = projects.filter { $0.repository.store.gitState.ahead > 0 }.map(\.repository.project.name)
         push.titleCount = counts.ahead
         push.detail = pushing.isEmpty ? nil : "in " + pushing.joined(separator: ", ")
         if pushing.isEmpty {
@@ -1181,7 +1182,7 @@ enum BranchMenu {
         item.iconColor = Theme.Color.textMuted
         item.indent = TitleBarMetrics.menuIndent
         item.note = store.mainName
-        item.titleCount = counts(ahead: store.ahead, behind: 0).ahead
+        item.titleCount = counts(ahead: store.gitState.ahead, behind: 0).ahead
         item.showsMore = true
         item.submenu = { [weak store, weak hooks] in
             guard let store, let hooks else { return PopupMenu([], width: TitleBarMetrics.projectMenuWidth) }
@@ -1207,7 +1208,7 @@ enum BranchMenu {
         asProject: Bool = false
     ) -> [MenuEntry] {
         var entries: [MenuEntry] = []
-        let keymap = project.app?.settings.keymap ?? [:]
+        let keymap = project.windowApp?.settings.keymap ?? [:]
         // The handler gets the hooks as an argument instead of capturing a hook closure: a
         // captured non-Sendable closure fails region checking in release builds.
         func action(
@@ -1230,12 +1231,12 @@ enum BranchMenu {
             }
             entries.append(.item(item))
         }
-        let counts = counts(ahead: project.ahead, behind: project.behind)
+        let counts = counts(ahead: project.gitState.ahead, behind: project.gitState.behind)
         let name = asProject ? project.repositoryName : nil
         action(name.map { "Update \($0)" } ?? "Update project", .update, "update", count: counts.behind) {
             $0.perform(.updateProject($1))
         }
-        let nothingToCommit = asProject && project.uncommittedCount == 0
+        let nothingToCommit = asProject && project.gitState.uncommittedCount == 0
         action("Commit…", .commit, "commit", off: nothingToCommit ? "nothing to commit" : nil) { hooks, project in
             hooks.perform(
                 .commit(
@@ -1244,7 +1245,7 @@ enum BranchMenu {
                 )
             )
         }
-        let upToDate = asProject && project.isUpToDateWithUpstream
+        let upToDate = asProject && project.gitState.isUpToDateWithUpstream
         action("Push…", .push, "push", count: counts.ahead, off: upToDate ? "up to date" : nil) {
             $0.perform(.push($1))
         }
@@ -1266,9 +1267,9 @@ enum BranchMenu {
             item.indent = Self.indent(depth: depth)
             item.iconColor = Theme.Color.statusRemote
             item.star = MenuStar(
-                isOn: { [weak project] in project?.isFavourite(ref) ?? false },
+                isOn: { [weak project] in project?.gitState.isFavourite(ref) ?? false },
                 isCurrent: ref.isCurrent,
-                toggle: { [weak project] in project?.toggleFavourite(ref) }
+                toggle: { [weak project] in project?.gitState.toggleFavourite(ref) }
             )
             item.showsMore = true
             // A workspace's branch can be renamed, starred or branched from here; its menu keeps Checkout and
@@ -1293,8 +1294,8 @@ enum BranchMenu {
             item.indent = Self.indent(depth: depth)
             return .item(item)
         }
-        for slot in slots(refs, holders: inWorkspace, agents: project.agents, favouritesFirst: project.favouritesFirst)
-        {
+        let favouritesFirst = project.gitState.favouritesFirst
+        for slot in slots(refs, holders: inWorkspace, agents: project.agents, favouritesFirst: favouritesFirst) {
             switch slot {
             case .group(let title, let depth, let isFolder, let isCollapsed):
                 entries.append(group(title, depth: depth, folder: isFolder, collapsed: isCollapsed))

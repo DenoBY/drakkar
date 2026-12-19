@@ -80,7 +80,7 @@ enum GitLogDetailsScenario {
         try await s.step("Press ⌘9 (Git Log)") {
             try s.user.press("9", .command, in: window)
         } expect: {
-            try s.check(project.isGitLogOpen, "the Git log open", got: "closed")
+            try s.check(project.viewState.isGitLogOpen, "the Git log open", got: "closed")
             let rows = try commits(in: window, s: s)
             try ScenarioCheckFailure.requireEqual(rows.map(\.name), [newer, subject, "Start shop"], "the commits")
             try s.check(rows.first?.isSelected == true, "the newest commit selected", got: names(rows))
@@ -165,8 +165,8 @@ enum GitLogDetailsScenario {
         try await s.step("Click receipt.txt in the commit's files", within: .seconds(20)) {
             try s.user.press(try logFileRow("receipt.txt", in: window, s: s))
         } expect: {
-            try ScenarioCheckFailure.requireEqual(project.mode, .workspaces, "the mode")
-            try s.check(project.isGitLogOpen, "the Git log still open", got: "closed")
+            try ScenarioCheckFailure.requireEqual(project.viewState.mode, .workspaces, "the mode")
+            try s.check(project.viewState.isGitLogOpen, "the Git log still open", got: "closed")
             let active = try s.found(project.activeTab, "the tab in front")
             try ScenarioCheckFailure.requireEqual(
                 active.commitFile?.path,
@@ -214,8 +214,8 @@ enum GitLogDetailsScenario {
         try await s.step("Choose Open in Review", within: .seconds(20)) {
             try s.user.press(try s.ui.menuItem("Open in Review", in: window))
         } expect: {
-            try ScenarioCheckFailure.requireEqual(project.mode, .review, "the mode")
-            try s.check(project.isGitLogOpen, "the Git log still open", got: "closed")
+            try ScenarioCheckFailure.requireEqual(project.viewState.mode, .review, "the mode")
+            try s.check(project.viewState.isGitLogOpen, "the Git log still open", got: "closed")
             try ScenarioCheckFailure.requireEqual(review.shownCommit?.hash, hash, "the commit Review shows")
             try s.check(review.target === project.main, "Review of main, the copy in front", got: "another copy")
             try ScenarioCheckFailure.requireEqual(review.files.map(\.path), ["receipt.txt"], "CHANGED FILES")
@@ -230,7 +230,7 @@ enum GitLogDetailsScenario {
         try await s.step("Click receipt.txt in the Git log while Review shows the commit") {
             try s.user.press(try logFileRow("receipt.txt", in: window, s: s))
         } expect: {
-            try ScenarioCheckFailure.requireEqual(project.mode, .review, "the mode")
+            try ScenarioCheckFailure.requireEqual(project.viewState.mode, .review, "the mode")
             try ScenarioCheckFailure.requireEqual(review.shownCommit?.hash, hash, "the commit Review shows")
             try ScenarioCheckFailure.requireEqual(review.selection?.file.path, "receipt.txt", "the file shown")
             try ScenarioCheckFailure.requireEqual(project.openTabs.count, tabs, "the tabs in the strip")
@@ -266,7 +266,7 @@ enum GitLogDetailsScenario {
         try await s.step("Press ⌘1 (Workspaces)") {
             try s.user.press("1", .command, in: window)
         } expect: {
-            try ScenarioCheckFailure.requireEqual(project.mode, .workspaces, "the mode")
+            try ScenarioCheckFailure.requireEqual(project.viewState.mode, .workspaces, "the mode")
             try ScenarioCheckFailure.requireEqual(project.main.additions, 1, "main's added lines")
             try s.check(UIProbe.isOnScreen(try mainRow(in: window, s: s)), "the YOUR BRANCH row on screen", got: "off")
             try ScenarioCheckFailure.requireEqual(review.shownCommit?.subject, newer, "the commit Review shows")
@@ -279,7 +279,7 @@ enum GitLogDetailsScenario {
         try await s.step("Choose Review") {
             try s.user.press(try s.ui.menuItem("Review", in: window))
         } expect: {
-            try ScenarioCheckFailure.requireEqual(project.mode, .review, "the mode")
+            try ScenarioCheckFailure.requireEqual(project.viewState.mode, .review, "the mode")
             try s.check(review.shownCommit == nil, "Review on main's own changes", got: "a commit")
             try s.check(review.target === project.main, "Review of main", got: "another copy")
             try ScenarioCheckFailure.requireEqual(review.comparison, .uncommitted, "the comparison")

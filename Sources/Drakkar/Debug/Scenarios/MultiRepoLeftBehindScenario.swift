@@ -18,7 +18,7 @@ enum MultiRepoLeftBehindScenario {
         covers: ScenarioPaths(
             "Sources/DrakkarUI/Workspaces/WorkspacesSidebar.swift",
             "Sources/DrakkarUI/Workspaces/WorkspaceErrorCard.swift",
-            "Sources/DrakkarState/Project/ProjectStore+Members.swift",
+            "Sources/DrakkarState/Project/Groups/ProjectStore+Members.swift",
         ),
         summary:
             "A folder of api and web: api's post-checkout hook leaves a file in each new worktree, web's fails; "

@@ -420,8 +420,8 @@ struct AskStoreTests {
         let project = await harness.open()
         let result = try await server.add(to: harness, project: project)
         server.answers(harness, result)
-        #expect(await eventually { project.placeStores.first?.isPlaceLive == true })
-        let place = try #require(project.placeStores.first)
+        #expect(await eventually { project.places.stores.first?.places.isLive == true })
+        let place = try #require(project.places.stores.first)
         let conversation = AskConversation(
             sessionID: "5b0c3c3e-8d1e-4f3b-9f0a-2c1b7a6f0d11",
             agent: .claude,

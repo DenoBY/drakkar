@@ -27,10 +27,10 @@ enum SetupAssistant {
                 folder: root.project.name,
                 places: places(in: root),
                 agents: agents
-            ) + "\n\nCurrent settings: " + settingsJSON(project.workspaceSettings())
+            ) + "\n\nCurrent settings: " + settingsJSON(project.settings.snapshot())
         }
         if project.isPlainRoot {
-            let settings = project.rootRepositories.map { ($0.project.name, $0.store.workspaceSettings()) }
+            let settings = project.rootRepositories.map { ($0.project.name, $0.store.settings.snapshot()) }
             return prompt(
                 allProjectsOf: project.project.name,
                 places: places(in: project),
@@ -38,7 +38,7 @@ enum SetupAssistant {
                 agents: agents
             )
         }
-        return prompt(current: project.workspaceSettings(), agents: agents)
+        return prompt(current: project.settings.snapshot(), agents: agents)
     }
 
     /// The request about `project` of `folder`, with each project's place in it; its settings follow.

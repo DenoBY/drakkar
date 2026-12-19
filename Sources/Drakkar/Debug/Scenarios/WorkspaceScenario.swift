@@ -37,13 +37,13 @@ enum WorkspaceScenario {
             "Sources/DrakkarState/App/FoundProject.swift",
             "Sources/DrakkarUI/Dialogs/NewWorkspaceDialog.swift",
             "Sources/DrakkarUI/Dialogs/NewWorkspaceParts.swift",
-            "Sources/DrakkarState/Project/ProjectStore+NewWorkspaceForm.swift",
-            "Sources/DrakkarState/Project/ProjectStore+ChildWorkspaces.swift",
-            "Sources/DrakkarState/Agents/ProjectStore+MergedChildren.swift",
+            "Sources/DrakkarState/Project/Creation/ProjectStore+NewWorkspaceForm.swift",
+            "Sources/DrakkarState/Project/Creation/ProjectStore+ChildWorkspaces.swift",
+            "Sources/DrakkarState/Project/Removals/ProjectStore+MergedChildren.swift",
             "Sources/DrakkarUI/Workspaces/WorkspacesSidebar+Worktrees.swift",
             "Sources/DrakkarUI/Components/FinderPaths.swift",
             "Sources/DrakkarUI/Workspaces/WorkspacesSidebar+RowMenu.swift",
-            "Sources/DrakkarState/Project/ProjectStore+RowMenu.swift",
+            "Sources/DrakkarState/Project/Tabs/ProjectStore+RowMenu.swift",
             "Sources/DrakkarState/Agents/AgentWorkspaceBroker+Delete.swift",
             "Sources/DrakkarState/Review/ReviewStore+AgentDelete.swift",
             "Sources/DrakkarUI/Window/ProjectPickerMenu.swift",
@@ -258,7 +258,7 @@ enum WorkspaceScenario {
         try await s.step("Look at the WORKSPACES section", within: .seconds(30)) {
         } expect: {
             // Made and started: its agent's tab opens in the background, the rows stop moving.
-            try s.check(project.creatingWorkspaces.isEmpty, "nothing being created", got: "still creating")
+            try s.check(project.creations.pending.isEmpty, "nothing being created", got: "still creating")
             let child = try s.found(
                 project.workspaces.first { $0.branch?.hasSuffix(agentMade) == true },
                 "the workspace \(agentMade)"

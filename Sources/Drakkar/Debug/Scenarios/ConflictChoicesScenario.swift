@@ -473,7 +473,7 @@ enum ConflictChoicesScenario {
         try await s.step("Press ⌘4 (Review of the workspace)", within: .seconds(30)) {
             try s.user.choose("View", "Review", in: window)
         } expect: {
-            try ScenarioCheckFailure.requireEqual(project.mode, .review, "the mode")
+            try ScenarioCheckFailure.requireEqual(project.viewState.mode, .review, "the mode")
             try s.check(!pane.displayStatus.isBusy, "claude idle", got: "\(pane.displayStatus)")
             let merge = try s.ui.button("Merge into main…", in: window)
             try s.check(merge.isEnabled, "Merge into main… enabled", got: "disabled")

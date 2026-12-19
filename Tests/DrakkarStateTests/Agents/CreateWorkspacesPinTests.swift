@@ -32,7 +32,7 @@ struct CreateWorkspacesPinTests {
 
         /// Waits until no workspace is being created.
         func created() async {
-            #expect(await eventually { project.creatingWorkspaces.isEmpty })
+            #expect(await eventually { project.creations.pending.isEmpty })
             await project.refreshGit()
         }
 
@@ -210,8 +210,6 @@ struct CreateWorkspacesPinTests {
 
     @Test("Each name a workspace, a creation, a branch, the trash, Drakkar or the call itself holds is refused")
     func takenNames() async throws {
-        let release = FileManager.default.temporaryDirectory.appending(path: "release-\(UUID().uuidString)")
-        defer { try? Self.release(release) }
         let fixture = try await fixture()
         let (disk, project) = (fixture.disk, fixture.project)
         try await disk.git("branch", "fix/token-refresh", in: disk.repo())
@@ -219,11 +217,10 @@ struct CreateWorkspacesPinTests {
         let review = disk.center.store(for: project)
         await review.beginDelete(blocks)
         await review.runDelete(choice: try review.deleteDialog().defaultChoice)
-        Self.holdSetup(of: project, until: release)
-        let users = Task {
-            await project.createWorkspace(NewWorkspaceRequest(branchType: "feature", branchName: "cart", agent: .shell))
-        }
-        #expect(await eventually { project.reservedBranches.contains("feature/cart") })
+        // A creation holds its branch from before its first await until git has made it; once its worktree is
+        // listed, the workspace holds the name.
+        #expect(project.creations.reserve(branch: "feature/cart"))
+        Self.setUp(project)
 
         let result = await fixture.create([
             Self.task("login-redirect", type: "fix"), Self.task("cart"), Self.task("token-refresh", type: "fix"),
@@ -257,8 +254,6 @@ struct CreateWorkspacesPinTests {
                     Self.failed("twice is asked for twice in this call; each workspace needs its own name."),
                 ]).joined(separator: ",") + "]\n" + Self.inProgress + "\n" + Self.reports
         )
-        try Self.release(release)
-        _ = await users.value
         await fixture.created()
     }
 
@@ -283,7 +278,7 @@ struct CreateWorkspacesPinTests {
             try disk.write(".drakkar/workspace/workspace.json", #"{"setup":"echo ready"}"#, in: disk.repo())
             _ = try await disk.commitAll("Workspace settings", in: disk.repo())
         }
-        await fixture.project.reloadWorkspaceSettings()
+        await fixture.project.settings.reload()
         let result = await fixture.create([Self.task("form")])
         let made = try fixture.workspacePath(of: result, at: 0)
         pin(
@@ -450,9 +445,9 @@ struct CreateWorkspacesPinTests {
         let tasks = [Self.task("form")]
         let first = await fixture.create(tasks)
         let made = try fixture.workspacePath(of: first, at: 0)
-        #expect(await eventually { fixture.project.creatingWorkspaces.first?.setupCommand != nil })
-        let creating = try #require(fixture.project.creatingWorkspaces.first)
-        fixture.project.stopSetup(ofCreating: creating.id)
+        #expect(await eventually { fixture.project.creations.pending.first?.setupCommand != nil })
+        let creating = try #require(fixture.project.creations.pending.first)
+        fixture.project.creations.stopSetup(of: creating.id)
         await fixture.created()
         pin(
             await fixture.create(tasks),

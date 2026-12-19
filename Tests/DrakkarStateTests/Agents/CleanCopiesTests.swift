@@ -176,7 +176,7 @@ struct CleanCopiesTests {
         try await disk.git("checkout", "--quiet", "-b", "mine", in: copy)
         send(.subagentStop, subagent: "a7")
         await project.refreshGit()
-        #expect(await eventually { project.subagentCheckTask == nil && project.refreshTask == nil })
+        #expect(await eventually { project.agentCopies.removalCheckTask == nil && project.watch.refreshTask == nil })
         #expect(disk.exists(copy))
         await project.refreshBusy()
         let stopped = try #require(project.agentWorktrees(of: project.main).first)

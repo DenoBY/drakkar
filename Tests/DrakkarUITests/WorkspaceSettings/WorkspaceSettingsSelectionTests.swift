@@ -32,8 +32,13 @@ struct WorkspaceSettingsSelectionTests {
         func remove() { benches.forEach { $0.remove() } }
     }
 
-    private func fixture() throws -> Fixture {
-        Fixture(benches: try ["xyz", "xyz-backend", "xyz-admin"].map { try BenchProject(name: $0) })
+    /// - Parameter inApp: Opens the projects in one app, made on the folder's services.
+    /// - Returns: The three projects.
+    /// - Throws: An error of the file system when a project cannot be made.
+    private func fixture(inApp: Bool = false) throws -> Fixture {
+        let names = ["xyz", "xyz-backend", "xyz-admin"]
+        let benches = inApp ? try BenchProject.sharingApp(names) : try names.map { try BenchProject(name: $0) }
+        return Fixture(benches: benches)
     }
 
     @Test("The list names the folder over a divider, then its projects, each marked folder, setup or no setup")
@@ -68,26 +73,26 @@ struct WorkspaceSettingsSelectionTests {
         defer { fixture.remove() }
         let selection = fixture.selection(showing: fixture.folder)
         selection.startCounting()
-        #expect(fixture.folder.workspaceSettingsOpenCount == 1)
+        #expect(fixture.folder.settings.openCount == 1)
         selection.select(2)
         #expect(selection.form.project === fixture.admin)
-        #expect(fixture.folder.workspaceSettingsOpenCount == 0)
-        #expect(fixture.admin.workspaceSettingsOpenCount == 1)
+        #expect(fixture.folder.settings.openCount == 0)
+        #expect(fixture.admin.settings.openCount == 1)
         selection.form.setup = "npm ci"
         #expect(selection.mark(of: 2) == "setup")
         #expect(selection.projectsWithSetup.map(\.name) == ["xyz-backend", "xyz-admin"])
         let admin = selection.form
         selection.select(fixture.backend)
         #expect(selection.form.project === fixture.backend)
-        #expect(fixture.admin.workspaceSettingsOpenCount == 0)
-        #expect(fixture.backend.workspaceSettingsOpenCount == 1)
+        #expect(fixture.admin.settings.openCount == 0)
+        #expect(fixture.backend.settings.openCount == 1)
         selection.select(2)
         #expect(selection.form === admin)
         #expect(selection.form.setup == "npm ci")
         #expect(selection.shownForms.count == 3)
         #expect(selection.shownForms.first === admin)
         selection.stopCounting()
-        #expect([fixture.folder, fixture.backend, fixture.admin].allSatisfy { $0.workspaceSettingsOpenCount == 0 })
+        #expect([fixture.folder, fixture.backend, fixture.admin].allSatisfy { $0.settings.openCount == 0 })
     }
 
     @Test("The form read at first has its list whole: a preset that exists shows")
@@ -189,14 +194,9 @@ struct WorkspaceSettingsSelectionTests {
 
     @Test("A box shows the edits of its project's item; Allow all saves them and approves the rest as shown")
     func editedCommands() async throws {
-        let fixture = try fixture()
+        let fixture = try fixture(inApp: true)
         defer { fixture.remove() }
-        let app = AppStore(
-            services: fixture.folder.services,
-            thisMac: .inProcess(),
-            commandShortcut: Keymap.keys(ofNamed:in:)
-        )
-        for bench in fixture.benches { bench.store.app = app }
+        let app = try #require(fixture.benches[0].app)
         fixture.backend.updatePreferences { entry in
             entry.pendingCommands = PendingWorkspaceCommands(
                 by: .agent(.claude),
@@ -223,33 +223,27 @@ struct WorkspaceSettingsSelectionTests {
         await selection.allowNow(waiting)
         let backend = app.preferences(for: fixture.backend.project.root)
         #expect(backend.setupCommand == "make up --build" && backend.teardownCommand == "make down")
-        #expect(backend.pendingCommands == nil && fixture.backend.workspaceSettings().isApproved)
+        #expect(backend.pendingCommands == nil && fixture.backend.settings.snapshot().isApproved)
         let admin = app.preferences(for: fixture.admin.project.root)
         #expect(admin.setupCommand == "npm ci" && admin.pendingCommands == nil)
-        #expect(fixture.admin.workspaceSettings().isApproved)
+        #expect(fixture.admin.settings.snapshot().isApproved)
         #expect(selection.waitingProjects.isEmpty)
 
         // Allow saved the edit: Done saves nothing again, and Cancel, which saves nothing, keeps it.
-        let revision = fixture.backend.workspaceConfigRevision
+        let revision = fixture.backend.settings.revision
         #expect(selection.save())
-        #expect(fixture.backend.workspaceConfigRevision == revision)
+        #expect(fixture.backend.settings.revision == revision)
         #expect(app.preferences(for: fixture.backend.project.root).setupCommand == "make up --build")
     }
 
     @Test("A project whose allowed commands' script changed since waits, its box naming the script; Allow clears it")
     func changedScripts() async throws {
-        let fixture = try fixture()
+        let fixture = try fixture(inApp: true)
         defer { fixture.remove() }
-        let app = AppStore(
-            services: fixture.folder.services,
-            thisMac: .inProcess(),
-            commandShortcut: Keymap.keys(ofNamed:in:)
-        )
-        for bench in fixture.benches { bench.store.app = app }
         let scripts = fixture.benches[1].root.appending(path: ".drakkar/workspace", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: scripts, withIntermediateDirectories: true)
         try Data("echo one\n".utf8).write(to: scripts.appending(path: "setup.sh"))
-        await fixture.backend.reloadWorkspaceSettings()
+        await fixture.backend.settings.reload()
         fixture.backend.updatePreferences {
             $0.pendingCommands = PendingWorkspaceCommands(
                 by: .agent(.claude),
@@ -257,14 +251,14 @@ struct WorkspaceSettingsSelectionTests {
                 teardown: nil
             )
         }
-        let allowed = try #require(fixture.backend.workspaceSettings().pending).commands
+        let allowed = try #require(fixture.backend.settings.snapshot().pending).commands
         #expect(await fixture.backend.allowWorkspaceCommands(shown: allowed))
         let selection = fixture.selection(showing: fixture.folder)
         await selection.readWaits(of: 1)
         #expect(selection.mark(of: 1) == "setup")
 
         try Data("echo two\n".utf8).write(to: scripts.appending(path: "setup.sh"))
-        await fixture.backend.reloadWorkspaceSettings()
+        await fixture.backend.settings.reload()
         await selection.readWaits(of: 1)
         #expect(selection.mark(of: 1) == "waits")
         let waits = try #require(selection.waitingProjects.first?.waits)
@@ -277,20 +271,15 @@ struct WorkspaceSettingsSelectionTests {
         await selection.allowNow(selection.waitingProjects)
         #expect(selection.waitingProjects.isEmpty)
         #expect(selection.mark(of: 1) == "setup")
-        let settings = fixture.backend.workspaceSettings()
+        let settings = fixture.backend.settings.snapshot()
         #expect(settings.isApproved && settings.changedScripts.isEmpty)
     }
 
     @Test("A box shows the files git sees of a project's waiting copied lines under Copy; Allow hides them")
     func waitingCopy() async throws {
-        let fixture = try fixture()
+        let fixture = try fixture(inApp: true)
         defer { fixture.remove() }
-        let app = AppStore(
-            services: fixture.folder.services,
-            thisMac: .inProcess(),
-            commandShortcut: Keymap.keys(ofNamed:in:)
-        )
-        for bench in fixture.benches { bench.store.app = app }
+        let app = try #require(fixture.benches[0].app)
         let bench = fixture.benches[1]
         try await bench.run(["init", "-q", "-b", "main"])
         for name in [".env.testing", ".env.local"] {

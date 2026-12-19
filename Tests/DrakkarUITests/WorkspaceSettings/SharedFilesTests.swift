@@ -77,7 +77,6 @@ struct SharedFilesTests {
     }
 
     private func fixture() throws -> Fixture {
-        let benches = try (0..<2).map { _ in try BenchProject(name: "sundial") }
         let trash = FileManager.default.temporaryDirectory.appending(path: "drakkar-trash-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: trash, withIntermediateDirectories: true)
         let thisMac = LocalHost.inProcess(trash: { item in
@@ -87,12 +86,10 @@ struct SharedFilesTests {
             )
         })
         Task { _ = try? await thisMac.client.connect(over: await thisMac.connect()) }
-        let app = AppStore(
-            services: benches[0].store.services,
-            thisMac: thisMac,
-            commandShortcut: Keymap.keys(ofNamed:in:)
-        )
-        for bench in benches { bench.store.app = app }
+        let benches = try BenchProject.sharingApp(["sundial", "sundial"]) { services in
+            AppStore(services: services, thisMac: thisMac, commandShortcut: Keymap.keys(ofNamed:in:))
+        }
+        let app = try #require(benches[0].app)
         app.sharedFiles.debounce = .milliseconds(10)
         let fixture = Fixture(benches: benches, app: app, trash: trash)
         fixture.standIn()
@@ -305,7 +302,7 @@ struct SharedFilesTests {
     func ownLinesStayOwn() async throws {
         let fixture = try fixture()
         defer { fixture.remove() }
-        let shown = fixture.mac.workspaceSettings()
+        let shown = fixture.mac.settings.snapshot()
         fixture.mac.saveWorkspaceSettings(setup: nil, teardown: nil, copy: shown.copy + [".env"], shown: shown)
         try fixture.write("MAC=1\n", to: ".env", on: fixture.mac)
         #expect(await fixture.changed(on: fixture.mac))
@@ -318,7 +315,7 @@ struct SharedFilesTests {
         let fixture = try fixture()
         defer { fixture.remove() }
         for store in [fixture.mac, fixture.box] {
-            let shown = store.workspaceSettings()
+            let shown = store.settings.snapshot()
             store.saveWorkspaceSettings(setup: nil, teardown: nil, copy: shown.copy + ["notes.md"], shown: shown)
         }
         try fixture.write("mac\n", to: "notes.md", on: fixture.mac)
@@ -349,8 +346,8 @@ struct SharedFilesTests {
         #expect(fixture.trashed.count == 1)
         // The line left both own lists: the shared one stands in for it.
         for store in [fixture.mac, fixture.box] {
-            #expect(!(store.workspaceSettings().own.copied.contains("notes.md")))
-            #expect(store.workspaceSettings().shared.copy == ["notes.md"])
+            #expect(!(store.settings.snapshot().own.copied.contains("notes.md")))
+            #expect(store.settings.snapshot().shared.copy == ["notes.md"])
         }
 
         // The same on both: nothing to ask.
@@ -377,9 +374,9 @@ struct SharedFilesTests {
         #expect(card.form.sharedRows.isEmpty)
         #expect(card.form.ownRows.contains { $0.pattern == "notes.md" })
         #expect(card.save())
-        #expect(fixture.mac.workspaceSettings().own.synced == ["notes.md"])
-        #expect(fixture.box.workspaceSettings().shared.isEmpty)
-        #expect(!fixture.box.workspaceSettings().sync.contains("notes.md"))
+        #expect(fixture.mac.settings.snapshot().own.synced == ["notes.md"])
+        #expect(fixture.box.settings.snapshot().shared.isEmpty)
+        #expect(!fixture.box.settings.snapshot().sync.contains("notes.md"))
     }
 
     @Test("On one machine the card has no groups, statuses, moves nor Send")

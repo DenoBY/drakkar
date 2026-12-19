@@ -26,23 +26,23 @@ struct CreationConcurrencyTests {
     func deletedChildLeavesNothing() async throws {
         let harness = Harness(root: try folderWithSetup())
         let project = await harness.open()
-        let commands = try #require(project.workspaceSettings().repositoryCommands)
+        let commands = try #require(project.settings.snapshot().repositoryCommands)
         harness.worktrees.createSetup.withLock { $0 = .needsApproval(command: "make up", commands: commands) }
         let results = await project.newChildWorkspaces(
             parent: project.main,
             requests: [ChildWorkspaceRequest(task: "Old task", name: "old", type: "feature")]
         )
         let old = try #require(try results.first?.get()).workspace
-        #expect(project.waitsForApproval(old.path))
-        #expect(!project.agentTasks.isEmpty)
+        #expect(project.setups.waitsForApproval(old.path))
+        #expect(!project.creations.agentTasks.isEmpty)
 
         // Deleted: git no longer lists it, and the refresh drops its row.
         harness.git.repository.withLock { $0.workspaces.removeAll { $0 == old.folderName } }
         await project.refreshGit()
         #expect(project.workspaces.isEmpty)
-        #expect(project.agentTasks.isEmpty)
-        #expect(project.setupApprovals.isEmpty)
-        #expect(!project.waitsForApproval(old.path))
+        #expect(project.creations.agentTasks.isEmpty)
+        #expect(project.setups.approvals.isEmpty)
+        #expect(!project.setups.waitsForApproval(old.path))
 
         // ⌘N takes the free name again, at the same path.
         harness.worktrees.createSetup.withLock { $0 = nil }
@@ -50,7 +50,7 @@ struct CreationConcurrencyTests {
         #expect(fresh.path == old.path)
         let tab = try #require(project.tab(for: fresh))
         #expect(tab.customTitle != "old")
-        #expect(project.setupStatus(at: fresh.path) == nil)
+        #expect(project.setups.status(at: fresh.path) == nil)
     }
 
     @Test("A task or setup strip left at a path never reaches the workspace made there next")
@@ -60,8 +60,8 @@ struct CreationConcurrencyTests {
         let path = harness.root.appending(path: ".worktrees/ws-1", directoryHint: .isDirectory)
         let key = PathKey.normalized(path)
         let gone = WorkspaceModel(path: path, isMain: false, branch: "feature/old", folderName: "ws-1")
-        project.agentTasks[key] = AgentTask(prompt: "Old task", title: "old", workspace: gone)
-        project.setSetupStatus(
+        project.creations.agentTasks[key] = AgentTask(prompt: "Old task", title: "old", workspace: gone)
+        project.setups.setStatus(
             .failed(SetupFailure(code: 1, date: Date(), output: "", agent: .claude, agentRuns: false)),
             at: path
         )
@@ -69,10 +69,10 @@ struct CreationConcurrencyTests {
         let fresh = try await project.createWorkspace(NewWorkspaceRequest(agent: .claude)).get()
         #expect(fresh.path == path)
         #expect(project.tab(for: fresh)?.customTitle != "old")
-        #expect(project.setupStatus(at: path) == nil)
+        #expect(project.setups.status(at: path) == nil)
 
         // A task held for another workspace object at the path is not taken either.
-        project.agentTasks[key] = AgentTask(prompt: "Old task", title: "old", workspace: gone)
+        project.creations.agentTasks[key] = AgentTask(prompt: "Old task", title: "old", workspace: gone)
         project.startAgent(in: path, agent: .claude)
         #expect(project.tabs(for: fresh).allSatisfy { $0.customTitle != "old" })
     }
@@ -93,7 +93,7 @@ struct CreationConcurrencyTests {
         harness.git.repository.withLock { $0.workspaces.removeAll { $0 == "ws-1" } }
         await project.refreshGit()
         #expect(project.workspaces.isEmpty)
-        #expect(project.creatingWorkspaces.count == 1)
+        #expect(project.creations.pending.count == 1)
 
         latch.open()
         let made = try await creation.value.get()
@@ -124,10 +124,10 @@ struct CreationConcurrencyTests {
             services: harness.store.services,
             app: harness.store
         )
-        project.reservedWorkspaceNames.insert("ws-1")
-        #expect(other.reservedWorkspaceNames == ["ws-1"])
+        project.creations.reservedNames.insert("ws-1")
+        #expect(other.creations.reservedNames == ["ws-1"])
         #expect(await other.suggestedWorkspaceName() == "ws-2")
-        project.reservedWorkspaceNames.remove("ws-1")
+        project.creations.reservedNames.remove("ws-1")
         #expect(harness.store.reservedWorkspaceNames.isEmpty)
     }
 
@@ -178,7 +178,7 @@ struct CreationConcurrencyTests {
         #expect(entry["name"] == nil)
         #expect(entry["branch"] == "worktree-ws-1")
         #expect(first.text.contains("workspace_status"))
-        #expect(project.creatingWorkspaces.count == 1)
+        #expect(project.creations.pending.count == 1)
 
         let status = await broker.call(
             tool: DrakkarMCPTools.workspaceStatus,
@@ -194,7 +194,7 @@ struct CreationConcurrencyTests {
         #expect(harness.worktrees.createdOptions.withLock { $0.count } == 1)
 
         latch.open()
-        #expect(await eventually { project.creatingWorkspaces.isEmpty })
+        #expect(await eventually { project.creations.pending.isEmpty })
         let child = try #require(project.workspaces.first)
         #expect(project.tab(for: child)?.customTitle == "form")
         let later = await broker.call(tool: DrakkarMCPTools.createWorkspaces, arguments: tasks, agentID: agent)
@@ -207,7 +207,7 @@ struct CreationConcurrencyTests {
     func answersWaitingForApproval() async throws {
         let harness = Harness(root: try folderWithSetup())
         let project = await harness.open()
-        let commands = try #require(project.workspaceSettings().repositoryCommands)
+        let commands = try #require(project.settings.snapshot().repositoryCommands)
         harness.worktrees.createSetup.withLock { $0 = .needsApproval(command: "make up", commands: commands) }
         let (broker, agent) = broker(harness, project)
         let latch = Latch()
@@ -216,6 +216,6 @@ struct CreationConcurrencyTests {
         let result = await broker.call(tool: DrakkarMCPTools.createWorkspaces, arguments: tasks, agentID: agent)
         #expect(try entries(result).first?["status"] == "waiting_for_setup_approval")
         latch.open()
-        #expect(await eventually { project.setupApproval != nil })
+        #expect(await eventually { project.setups.approval != nil })
     }
 }

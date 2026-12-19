@@ -243,7 +243,7 @@ extension SiteShotsScenario {
         }
         try await s.prepare("The user looks at the lead") {
             site.project.showPlace(site.project)
-            site.project.show(.workspaces)
+            site.project.viewState.show(.workspaces)
             site.project.activate(lead)
         }
     }
@@ -264,7 +264,7 @@ extension SiteShotsScenario {
         let lead = try leadTab(site, s: s)
         try await s.prepare("The user looks at the lead") {
             site.project.showPlace(site.project)
-            site.project.show(.workspaces)
+            site.project.viewState.show(.workspaces)
             site.project.activate(lead)
         }
         try await showInWindow([.needsYou, .finished], s: s)

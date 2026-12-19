@@ -502,7 +502,7 @@ package final class AppStore {
         tellWorkspaceWork()
         followSetupActivities()
         trash.startSweeping { [weak self] in
-            self?.allStores.map { ($0.project.root, $0.worktreeLayout?.root) } ?? []
+            self?.allStores.map { ($0.project.root, $0.watch.worktreeLayout?.root) } ?? []
         }
         // Teardowns that failed in earlier runs wait in the trash: unsolved problems from the start.
         tasks.append(Task { [weak self] in await self?.failedTeardowns() })
@@ -639,13 +639,13 @@ package final class AppStore {
         remember(store.project)
         // Taken before the load: a save while it runs, or closing the project, keeps it.
         let layout = takeSavedLayout(for: root)
-        store.layoutToRestore = layout
+        store.tabState.layoutToRestore = layout
         // Shown before the load, not after: a project the user picks while it loads stays in front.
         if focus { select(store) }
-        store.startOpening()
+        store.tabState.startOpening()
         await store.load()
-        if let layout, store.layoutToRestore != nil { store.restore(layout) }
-        store.finishOpening()
+        if let layout, store.tabState.layoutToRestore != nil { store.restore(layout) }
+        store.tabState.finishOpening()
         if focus { visibilityChanged() }
         syncPlaces(of: store)
         scheduleSave()
@@ -1195,8 +1195,9 @@ package final class AppStore {
     /// A project's tab shows one of its places: the store of a server's place is in no window's ``WindowModel/projects``,
     /// and this Mac's store is not in front while the tab shows a server's place.
     package func isVisible(_ tab: TabModel, in project: ProjectStore) -> Bool {
+        let view = project.viewState
         guard isActive, let window = window(of: project), window.id == keyWindowID,
-            window.selectedProject?.shownStore === project, project.mode == .workspaces, !project.isInboxOpen
+            window.selectedProject?.shownStore === project, view.mode == .workspaces, !view.isInboxOpen
         else { return false }
         return project.activeTabID == tab.id
     }
@@ -1384,7 +1385,7 @@ package final class AppStore {
             for project in projects {
                 guard let tab = project.tabs.first(where: { $0.panes[paneID] != nil }) else { continue }
                 select(project)
-                project.closeInbox()
+                project.viewState.closeInbox()
                 project.activate(tab)
                 tab.focusedPaneID = paneID
                 return
@@ -1393,7 +1394,7 @@ package final class AppStore {
         for project in projects {
             guard let tab = project.tabs.first(where: { $0.id.uuidString == id }) else { continue }
             select(project)
-            project.closeInbox()
+            project.viewState.closeInbox()
             project.activate(tab)
             return
         }
@@ -1403,7 +1404,7 @@ package final class AppStore {
             let home = place.tabStore
             select(home)
             home.showPlace(place)
-            place.closeInbox()
+            place.viewState.closeInbox()
             place.activate(tab)
             return
         }
@@ -1667,7 +1668,7 @@ package final class AppStore {
                     if project == nil, !following, !self.listsMissedFollowing { continue }
                     let key = project.map(PathKey.normalized)
                     for store in self.allStores where key == nil || PathKey.normalized(store.project.root) == key {
-                        store.scheduleRefresh()
+                        store.watch.scheduleRefresh()
                     }
                 }
             }
@@ -1795,11 +1796,11 @@ package final class AppStore {
                     continue
                 }
                 let store = ProjectStore(project: Project(root: projectLayout.root), services: services, app: self)
-                store.layoutToRestore = projectLayout
-                store.pendingPlaceLayouts = projectLayout.places ?? []
+                store.tabState.layoutToRestore = projectLayout
+                store.places.pendingLayouts = projectLayout.places ?? []
                 window.projects.append(store)
                 await store.load()
-                if store.layoutToRestore != nil { store.restore(projectLayout) }
+                if store.tabState.layoutToRestore != nil { store.restore(projectLayout) }
             }
             window.selectedProjectID = windowLayout.selectedProject ?? window.projects.first?.id
             if window.projects.isEmpty { windows.removeAll { $0 === window } }

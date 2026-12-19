@@ -162,7 +162,7 @@ struct CopyOwnerTests {
     @Test("Before the hook writes its marker the copy is listed nowhere; the marker puts it under its tab at once")
     func copyBeforeMarker() async throws {
         let fixture = try await fixture()
-        fixture.project.markerWait = .seconds(600)
+        fixture.project.agentCopies.markerWait = .seconds(600)
         let path = try await addBeforeMarker("feat-early", fixture)
         #expect(listed(path, in: fixture.project).isEmpty)
         await fixture.project.refreshGit()
@@ -194,7 +194,7 @@ struct CopyOwnerTests {
     @Test("When the hook fails to write the marker, the copy shows in the workspace's own row once the wait is over")
     func copyWithoutMarker() async throws {
         let fixture = try await fixture()
-        fixture.project.markerWait = .milliseconds(200)
+        fixture.project.agentCopies.markerWait = .milliseconds(200)
         let path = try await addBeforeMarker("feat-orphan", fixture)
         // Nothing changes on disk after the wait: the listing it starts itself shows the copy.
         #expect(await eventually { names(under: nil, fixture) == ["feat-orphan"] })
@@ -206,7 +206,7 @@ struct CopyOwnerTests {
     @Test("A copy without a marker that the project finds on opening shows at once in the workspace's own row")
     func copyWithoutMarkerOnOpening() async throws {
         let fixture = try await fixture()
-        fixture.project.markerWait = .seconds(600)
+        fixture.project.agentCopies.markerWait = .seconds(600)
         let path = try await addBeforeMarker("feat-earlier", fixture)
         #expect(listed(path, in: fixture.project).isEmpty)
 

@@ -68,7 +68,7 @@ struct BranchMenuProjectsTests {
 
     @Test("The title bar's branch button opens the menu of a folder of several repositories shown on a server")
     func titleBarOpensThePlacesMenu() async throws {
-        let mac = try BenchProject(name: "ivroshe")
+        let mac = try BenchProject(name: "ivroshe", app: BenchProject.app)
         defer { mac.remove() }
         let server = try BenchProject(name: "ivroshe")
         defer { server.remove() }
@@ -80,17 +80,12 @@ struct BranchMenuProjectsTests {
         await place.refreshRepository()
         defer { place.members.forEach { $0.close() } }
         #expect(place.repository.isMultiRepo)
-        let app = AppStore(
-            services: mac.store.services,
-            thisMac: .inProcess(),
-            commandShortcut: Keymap.keys(ofNamed:in:)
-        )
-        mac.store.app = app
+        let app = try #require(mac.app)
         let model = WindowModel()
         model.projects = [mac.store]
         app.windows = [model]
         // The project's tab shows the server's place: the branch button follows it.
-        mac.store.shownPlace = place
+        mac.store.places.shown = place
         let titleBar = TitleBarView(window: model, store: app, hooks: WindowHooks())
         let size = NSSize(width: 900, height: 600)
         let content = FlippedView(frame: NSRect(origin: .zero, size: size))
@@ -117,7 +112,7 @@ struct BranchMenuProjectsTests {
 
     @Test("A Checkout in a project leaves the open Projects menu: its row and submenu name the new branch")
     func openMenuFollowsCheckout() async throws {
-        let folder = try BenchProject(name: "shop")
+        let folder = try BenchProject(name: "shop", app: BenchProject.app)
         defer { folder.remove() }
         for name in ["api", "web"] {
             try await folder.run(["init", "-q", "-b", "main", name])
@@ -127,12 +122,7 @@ struct BranchMenuProjectsTests {
         let root = folder.store
         await root.refreshRepository()
         defer { root.members.forEach { $0.close() } }
-        let app = AppStore(
-            services: folder.store.services,
-            thisMac: .inProcess(),
-            commandShortcut: Keymap.keys(ofNamed:in:)
-        )
-        root.app = app
+        let app = try #require(folder.app)
         let model = WindowModel()
         model.projects = [root]
         app.windows = [model]
@@ -157,7 +147,7 @@ struct BranchMenuProjectsTests {
         func api() -> MenuItem? { rows(in: menu).first { $0.item.title == "api" }?.item }
         #expect(api()?.note == "feature/x")
         let store = try #require(root.rootRepositories.first { $0.project.name == "api" }?.store)
-        let main = try #require(await store.branchRefs().first { $0.kind == .local && $0.name == "main" })
+        let main = try #require(await store.gitState.branchRefs().first { $0.kind == .local && $0.name == "main" })
 
         _ = try await CheckoutStore.checkout(main, in: store, details: folder.git)
 
@@ -172,17 +162,12 @@ struct BranchMenuProjectsTests {
 
     @Test("A second click on the branch button while its menu loads opens no second one: the button stays lit")
     func secondClickWhileLoading() async throws {
-        let folder = try BenchProject(name: "shop")
+        let folder = try BenchProject(name: "shop", app: BenchProject.app)
         defer { folder.remove() }
         try await folder.run(["init", "-q", "-b", "main"])
         try await folder.run(["commit", "-q", "--allow-empty", "-m", "initial"])
         await folder.store.refreshRepository()
-        let app = AppStore(
-            services: folder.store.services,
-            thisMac: .inProcess(),
-            commandShortcut: Keymap.keys(ofNamed:in:)
-        )
-        folder.store.app = app
+        let app = try #require(folder.app)
         let model = WindowModel()
         model.projects = [folder.store]
         app.windows = [model]

@@ -71,7 +71,7 @@ struct MergeWorkspaceToolTests {
 
     private func refresh(_ project: ProjectStore) async {
         await project.refreshGit()
-        await project.agentFileCheckTask?.value
+        await project.agentCopies.agentFileCheckTask?.value
     }
 
     private func merge(
@@ -350,7 +350,7 @@ struct MergeWorkspaceToolTests {
             agentID: fixture.ownAgent
         )
         #expect(!made.isError, "\(made.text)")
-        #expect(await eventually { fixture.project.creatingWorkspaces.isEmpty })
+        #expect(await eventually { fixture.project.creations.pending.isEmpty })
         let child = try #require(fixture.project.workspaces.first { !earlier.contains($0.path) })
         let pane = try #require(fixture.project.tabs(for: child).first?.agentPane)
         #expect(await eventually { pane.command != nil })
@@ -948,7 +948,7 @@ struct MergeWorkspaceToolTests {
     @Test("A workspace being merged or removed is refused, and nothing is merged")
     func busy() async throws {
         let fixture = try await fixture()
-        fixture.project.finishingByUser.insert(PathKey.normalized(fixture.workspace.path))
+        fixture.project.removals.finishingByUser.insert(PathKey.normalized(fixture.workspace.path))
         let result = await merge(fixture, ["workspace": .string(fixture.name)])
         #expect(result.isError)
         #expect(result.text.contains("\(fixture.workspace.name) is being merged or removed right now."))
@@ -1087,7 +1087,7 @@ struct MergeWorkspaceToolTests {
             agentID: fixture.ownAgent
         )
         #expect(!made.isError, "\(made.text)")
-        #expect(await eventually { fixture.project.creatingWorkspaces.isEmpty })
+        #expect(await eventually { fixture.project.creations.pending.isEmpty })
         let child = try #require(fixture.project.children(of: fixture.workspace).first)
         try fixture.disk.write("form.txt", "form\n", in: child.path)
         try await fixture.disk.commitAll("form", in: child.path)
@@ -1124,7 +1124,7 @@ struct MergeWorkspaceToolTests {
             agentID: fixture.ownAgent
         )
         #expect(!made.isError, "\(made.text)")
-        #expect(await eventually { fixture.project.creatingWorkspaces.isEmpty })
+        #expect(await eventually { fixture.project.creations.pending.isEmpty })
         let child = try #require(fixture.project.children(of: fixture.workspace).first)
         try fixture.disk.write("form.txt", "form\n", in: child.path)
         try await fixture.disk.commitAll("form", in: child.path)

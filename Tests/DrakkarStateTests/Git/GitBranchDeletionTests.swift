@@ -118,7 +118,7 @@ struct GitBranchDeletionTests {
         let fixture = try await fixture()
         let (disk, repo, log, project) = (fixture.disk, fixture.repo, fixture.log, fixture.project)
         let escape = try #require(log.refs.first { $0.name == "feature/escape-fields" })
-        project.toggleFavourite(escape)
+        project.gitState.toggleFavourite(escape)
         var filters = LogFilters()
         filters.branches = [LogBranch(ref: "feature/escape-fields")]
         log.filters = filters
@@ -140,7 +140,7 @@ struct GitBranchDeletionTests {
         let onOrigin = try await disk.git("for-each-ref", "--format=%(refname:short)", "refs/heads", in: fixture.remote)
         #expect(onOrigin.split(separator: "\n") == ["feature/worktree-fix", "main"])
         #expect(!log.refs.contains { $0.name == "feature/escape-fields" })
-        #expect(!project.isFavourite(escape))
+        #expect(!project.gitState.isFavourite(escape))
 
         let undo = try #require(result.undo)
         #expect(undo.branches.count == 4)
@@ -165,7 +165,7 @@ struct GitBranchDeletionTests {
                 == "refs/heads/feature/worktree-fix"
         )
         #expect(log.refs.contains { $0.name == "feature/escape-fields" })
-        #expect(project.isFavourite(escape))
+        #expect(project.gitState.isFavourite(escape))
         withExtendedLifetime(disk) {}
     }
 

@@ -34,13 +34,13 @@ enum MergeToolScenario {
             "Sources/DrakkarProtocol/Workspaces/WorkspaceMerge.swift",
             "Sources/DrakkarModel/Worktrees/WorkspaceMerge.swift",
             "Sources/DrakkarState/Review/MergeTarget.swift",
-            "Sources/DrakkarState/Review/ProjectStore+Merged.swift",
-            "Sources/DrakkarState/Agents/ProjectStore+MergedChildren.swift",
-            "Sources/DrakkarState/Agents/ProjectStore+ParentHold.swift",
+            "Sources/DrakkarState/Project/Removals/ProjectStore+Merged.swift",
+            "Sources/DrakkarState/Project/Removals/ProjectStore+MergedChildren.swift",
+            "Sources/DrakkarState/Project/AgentCopies/AgentCopies.swift",
             "Sources/DrakkarUI/Review/ReviewCoordinator.swift",
             "Sources/DrakkarUI/Git/GitFeature.swift",
             "Sources/DrakkarUI/Git/GitLogPanel.swift",
-            "Sources/DrakkarState/Project/ProjectStore+RetiredTabs.swift",
+            "Sources/DrakkarState/Project/Tabs/ProjectStore+RetiredTabs.swift",
             "Sources/DrakkarState/Agents/DrakkarTools.swift",
             "Sources/Drakkar/Debug/Scenarios/WorkspaceSettingsScenario.swift",
         ).adding(Scenarios.notices, Scenarios.tabs, Scenarios.newWorkspace),
@@ -151,7 +151,7 @@ enum MergeToolScenario {
             let shown = try s.notice(notice, in: window)
             try s.user.press(try s.ui.button("View in Git log", in: window, inside: shown))
         } expect: {
-            try s.check(project.isGitLogOpen, "the Git log open", got: "closed")
+            try s.check(project.viewState.isGitLogOpen, "the Git log open", got: "closed")
             let rows = try s.found(s.ui.drawnRows(inListLabeled: "Commits", in: window), "the log's commits")
             try ScenarioCheckFailure.requireEqual(rows.first?.name, "Plan the next release", "the newest commit")
             let selected = rows.filter(\.isSelected).map(\.name)

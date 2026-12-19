@@ -102,7 +102,7 @@ struct WorkspaceWaitTests {
             agentID: (agent ?? creator.pane).agentID
         )
         #expect(!result.isError, "\(result.text)")
-        #expect(await eventually { creator.project.creatingWorkspaces.isEmpty })
+        #expect(await eventually { creator.project.creations.pending.isEmpty })
         let workspace = try #require(creator.project.workspaces.first { !earlier.contains($0.path) })
         let pane = try #require(creator.project.tabs(for: workspace).first?.agentPane)
         #expect(await eventually { pane.command != nil })
@@ -299,9 +299,9 @@ struct WorkspaceWaitTests {
             agentID: creator.pane.agentID
         )
         #expect(!result.isError, "\(result.text)")
-        #expect(await eventually { creator.project.creatingWorkspaces.isEmpty })
+        #expect(await eventually { creator.project.creations.pending.isEmpty })
         let workspace = try #require(creator.project.workspaces.first { !earlier.contains($0.path) })
-        guard case .failed = creator.project.setupStatus(at: workspace.path) else {
+        guard case .failed = creator.project.setups.status(at: workspace.path) else {
             Issue.record("expected a failed setup")
             return
         }
@@ -430,7 +430,7 @@ struct WorkspaceWaitTests {
             requests: [ChildWorkspaceRequest(task: "Old marker", name: "old-marker", type: "feature")]
         )
         let old = try #require(try results.first?.get())
-        #expect(await eventually { creator.project.creatingWorkspaces.isEmpty })
+        #expect(await eventually { creator.project.creations.pending.isEmpty })
         for workspace in [byUser, old.workspace] {
             let pane = try #require(creator.project.tabs(for: workspace).first?.agentPane)
             #expect(await eventually { pane.command != nil })

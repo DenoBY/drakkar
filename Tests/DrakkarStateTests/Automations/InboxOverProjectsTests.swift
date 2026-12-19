@@ -18,31 +18,31 @@ struct InboxOverProjectsTests {
         let window = try #require(store.window(of: first))
         let second = await store.opened(folder("/p/second"), in: window)
         store.select(first)
-        first.openInbox()
-        #expect(first.isInboxOpen)
+        first.viewState.openInbox()
+        #expect(first.viewState.isInboxOpen)
 
         store.select(second, keepsInbox: true)
-        #expect(second.isInboxOpen)
-        #expect(!first.isInboxOpen)
+        #expect(second.viewState.isInboxOpen)
+        #expect(!first.viewState.isInboxOpen)
 
-        second.closeInbox()
-        #expect(!second.isInboxOpen)
+        second.viewState.closeInbox()
+        #expect(!second.viewState.isInboxOpen)
         store.select(first, keepsInbox: true)
-        #expect(!first.isInboxOpen)
+        #expect(!first.viewState.isInboxOpen)
 
-        first.openInbox()
+        first.viewState.openInbox()
         store.select(first)
-        #expect(first.isInboxOpen)
+        #expect(first.viewState.isInboxOpen)
         store.select(second)
-        #expect(!second.isInboxOpen)
+        #expect(!second.viewState.isInboxOpen)
         store.select(first)
-        #expect(!first.isInboxOpen)
+        #expect(!first.viewState.isInboxOpen)
 
-        first.openInbox()
+        first.viewState.openInbox()
         let third = await store.opened(folder("/p/third"), in: window)
-        #expect(!third.isInboxOpen)
+        #expect(!third.viewState.isInboxOpen)
         store.select(first, keepsInbox: true)
-        #expect(!first.isInboxOpen)
+        #expect(!first.viewState.isInboxOpen)
     }
 
     @Test("Opening a project without showing it leaves the Inbox as it is")
@@ -51,9 +51,9 @@ struct InboxOverProjectsTests {
         let store = harness.store
         let first = await store.opened(folder("/p/first"))
         let window = try #require(store.window(of: first))
-        first.openInbox()
+        first.viewState.openInbox()
         _ = await store.opened(folder("/p/second"), in: window, focus: false)
-        #expect(first.isInboxOpen)
+        #expect(first.viewState.isInboxOpen)
     }
 
     @Test("Another window has its own")
@@ -63,8 +63,8 @@ struct InboxOverProjectsTests {
         let first = await store.opened(folder("/p/first"))
         let elsewhere = await store.opened(folder("/p/elsewhere"), focus: false)
         _ = try #require(store.detach(elsewhere, frame: nil))
-        first.openInbox()
-        #expect(first.isInboxOpen)
-        #expect(!elsewhere.isInboxOpen)
+        first.viewState.openInbox()
+        #expect(first.viewState.isInboxOpen)
+        #expect(!elsewhere.viewState.isInboxOpen)
     }
 }

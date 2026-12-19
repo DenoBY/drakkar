@@ -23,7 +23,8 @@ enum FullSetupScenario {
     static let scenario = Scenario(
         block: .workspaces,
         covers: ScenarioPaths(
-            "Sources/DrakkarState/Project/ProjectStore+FullSetup.swift",
+            "Sources/DrakkarState/Project/Setup/ProjectStore+FullSetup.swift",
+            "Sources/DrakkarState/Project/Setup/WorkspaceSetups.swift",
             "Sources/DrakkarUI/WorkspaceSettings/SetupStrip.swift",
             "Sources/DrakkarUI/WorkspaceSettings/RunSetupDialog.swift",
             "Sources/DrakkarState/Agents/WorkspaceSettingsToolBroker+Run.swift",
@@ -46,7 +47,7 @@ enum FullSetupScenario {
         let window = try await s.openProject(repo)
         let project = try s.ui.project(at: repo)
         try await s.prepare("Set up shop with a light setup of the user's own") {
-            let shown = project.workspaceSettings()
+            let shown = project.settings.snapshot()
             try s.check(
                 project.saveWorkspaceSettings(setup: setup, teardown: nil, copy: shown.copy, shown: shown),
                 "the setup saved",
@@ -95,7 +96,7 @@ enum FullSetupScenario {
         try await s.step("claude saves the full setup with save_workspace_settings", within: .seconds(30)) {
             s.user.type("mcp \(tool) {\"full_setup\":\"\(fullSetup)\"}\n", in: window)
         } expect: {
-            let pending = try s.found(project.workspaceSettings().pending, "commands waiting for Allow")
+            let pending = try s.found(project.settings.snapshot().pending, "commands waiting for Allow")
             try ScenarioCheckFailure.requireEqual(pending.commands.fullSetup, fullSetup, "the waiting full setup")
         }
         try await s.step("claude runs it with run_workspace_setup full: true before Allow", within: .seconds(30)) {
@@ -126,7 +127,7 @@ enum FullSetupScenario {
         try await s.step("Click Allow") {
             try s.user.press(try s.ui.accessibleButton("Allow", in: window))
         } expect: {
-            let settings = project.workspaceSettings()
+            let settings = project.settings.snapshot()
             try s.check(settings.pending == nil, "nothing waiting", got: "still waiting")
             try ScenarioCheckFailure.requireEqual(settings.fullSetup, fullSetup, "the full setup")
         }
@@ -168,11 +169,11 @@ enum FullSetupScenario {
 
         try await s.step("Wait for the full setup to fail without .dump", within: .seconds(30)) {
         } expect: {
-            guard case .fullSetupFailed(let failure) = project.setupStatus(at: workspace.path), !failure.isRunning
+            guard case .fullSetupFailed(let failure) = project.setups.status(at: workspace.path), !failure.isRunning
             else {
                 throw ScenarioCheckFailure(
                     expected: "Full setup failed",
-                    actual: String(describing: project.setupStatus(at: workspace.path))
+                    actual: String(describing: project.setups.status(at: workspace.path))
                 )
             }
             try ScenarioCheckFailure.requireEqual(failure.code, 1, "its exit code")
@@ -242,8 +243,8 @@ enum FullSetupScenario {
         }
         try await s.step("Wait for the full setup to pass", within: .seconds(30)) {
         } expect: {
-            try s.check(project.setupStatus(at: workspace.path) == nil, "no strip", got: "still shown")
-            try s.check(!project.runsFullSetup(at: workspace.path), "the full setup ended", got: "still running")
+            try s.check(project.setups.status(at: workspace.path) == nil, "no strip", got: "still shown")
+            try s.check(!project.setups.runsFullSetup(at: workspace.path), "the full setup ended", got: "still running")
             try s.check(!s.ui.showsText("Full setup failed", in: window), "the strip gone", got: "still there")
         }
     }

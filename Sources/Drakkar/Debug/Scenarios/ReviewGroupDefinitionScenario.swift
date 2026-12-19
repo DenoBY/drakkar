@@ -138,7 +138,7 @@ enum ReviewGroupDefinitionScenario {
                 in: window
             )
         } expect: {
-            try ScenarioCheckFailure.requireEqual(project.mode, .review, "the mode")
+            try ScenarioCheckFailure.requireEqual(project.viewState.mode, .review, "the mode")
             try ReviewDefinitionScenario.requireShown(models, in: window, s: s)
             let diff = try s.ui.diffView(in: window)
             let picked = diff.pick?.rows.map(\.newNumber)

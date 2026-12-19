@@ -22,7 +22,7 @@ enum GitLogFetchScenario {
             "Sources/DrakkarModel/Git/GitParser+Fetch.swift",
             "Sources/DrakkarServices/Git/RepositoryFetcher.swift",
             "Sources/DrakkarUI/Notices/NoticePresenter+Outcomes.swift",
-            "Sources/DrakkarState/Project/GitRefreshScope.swift",
+            "Sources/DrakkarState/Project/Watch/GitRefreshScope.swift",
             "Sources/DrakkarState/Git/GitLogStore+Projects.swift",
         ).adding(Scenarios.hostGit),
         summary:
@@ -63,7 +63,7 @@ enum GitLogFetchScenario {
         try await s.step("Press ⌘9 (Git Log)") {
             try s.user.press("9", .command, in: window)
         } expect: {
-            try s.check(project.isGitLogOpen, "the Git log open", got: "closed")
+            try s.check(project.viewState.isGitLogOpen, "the Git log open", got: "closed")
             let button = try fetchButton(in: window, s: s)
             try UIProbe.requireWhole(button, "Fetch and refresh")
             let tip = button.toolTip ?? "none"
@@ -140,8 +140,12 @@ enum GitLogFetchScenario {
         } expect: {
             let line = try branchesLine(in: window, s: s)
             try s.check(line.contains("origin/main"), "origin/main on \(shipped)", got: line)
-            let counts = "↑\(project.ahead) ↓\(project.behind)"
-            try s.check(project.ahead == 0 && project.behind == 0, "feature's counts unchanged, ↑0 ↓0", got: counts)
+            let counts = "↑\(project.gitState.ahead) ↓\(project.gitState.behind)"
+            try s.check(
+                project.gitState.ahead == 0 && project.gitState.behind == 0,
+                "feature's counts unchanged, ↑0 ↓0",
+                got: counts
+            )
         }
         await s.shot("pushed-elsewhere", of: window)
     }

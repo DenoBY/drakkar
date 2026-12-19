@@ -44,7 +44,7 @@ struct ServerStartsTests {
         let project = await harness.open()
         let result = try await server.add(to: harness, project: project)
         server.answers(harness, result)
-        let place = try #require(project.placeStores.first)
+        let place = try #require(project.places.stores.first)
         #expect(await eventually { !place.workspaces.isEmpty })
         let workspace = try #require(place.workspaces.first)
         let host = result.hostId
@@ -89,7 +89,7 @@ struct ServerStartsTests {
         let project = await harness.open()
         let result = try await server.add(to: harness, project: project)
         server.answers(harness, result)
-        let place = try #require(project.placeStores.first)
+        let place = try #require(project.places.stores.first)
         #expect(await eventually { !place.workspaces.isEmpty })
         let workspace = try #require(place.workspaces.first)
         let host = result.hostId
@@ -101,22 +101,22 @@ struct ServerStartsTests {
             origin: .repository
         )
         harness.store.takeStarts(try Self.event(.setupWaiting(wait), key: wait.workspace, on: host), from: host)
-        let question = try #require(place.setupApproval)
+        let question = try #require(place.setups.approval)
         #expect(question.startsOnHost)
-        #expect(place.waitsForApproval(workspace.path))
+        #expect(place.setups.waitsForApproval(workspace.path))
         let tabs = place.tabs.count
-        place.skipSetup(hash: try #require(place.setupApproval).hash)
+        place.skipSetup(hash: try #require(place.setups.approval).hash)
         // Skip is remembered in the preferences the server goes by; no agent starts here.
         #expect(harness.store.preferences(for: place.project.root).skippedCommands == [commands])
         #expect(place.tabs.count == tabs)
         // A wait the server settled leaves the place's questions.
         harness.store.takeStarts(try Self.event(.setupWaiting(wait), key: wait.workspace, on: host), from: host)
-        #expect(place.setupApproval != nil)
+        #expect(place.setups.approval != nil)
         harness.store.takeStarts(
             try Self.event(.setupSettled, key: wait.workspace, on: host),
             from: host
         )
-        #expect(place.setupApproval == nil)
+        #expect(place.setups.approval == nil)
         // A setup the server runs itself is known to the window until it ends.
         harness.store.followServerStarts(of: host, client: server.client)
         let key = PathKey.normalized(workspace.path)
@@ -139,7 +139,7 @@ struct ServerStartsTests {
         let project = await harness.open()
         let result = try await server.add(to: harness, project: project)
         server.answers(harness, result)
-        let place = try #require(project.placeStores.first)
+        let place = try #require(project.places.stores.first)
         #expect(await eventually { !place.workspaces.isEmpty })
         let host = result.hostId
         harness.store.followServerStarts(of: host, client: server.client)

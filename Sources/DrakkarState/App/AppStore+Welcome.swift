@@ -313,7 +313,7 @@ extension AppStore {
     package func refreshWorkingCopies(timeout: Duration) async {
         let checked = projects.filter { !$0.agentWorktrees.values.allSatisfy(\.isEmpty) }
         guard !checked.isEmpty else { return }
-        for project in checked { project.copiesStoppedByQuit = [] }
+        for project in checked { project.agentCopies.stoppedByQuit = [] }
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
             var answered = false
             let answer = {

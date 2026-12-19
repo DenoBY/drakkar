@@ -115,7 +115,7 @@ enum WorkspaceSettingsMachinesScenario {
             let mac = try s.ui.project(at: repos.mac)
             let box = try s.ui.project(at: repos.box)
             for place in [mac, box] {
-                let shown = place.workspaceSettings()
+                let shown = place.settings.snapshot()
                 place.saveWorkspaceSettings(
                     setup: place === mac ? "bash setup.sh" : nil,
                     teardown: nil,
@@ -535,7 +535,7 @@ enum WorkspaceSettingsMachinesScenario {
                 "HardBox's notes\n",
                 "\(notes) on this Mac"
             )
-            let mac = try s.ui.project(at: repos.mac).workspaceSettings()
+            let mac = try s.ui.project(at: repos.mac).settings.snapshot()
             try s.check(
                 mac.shared.copy == [notes] && !mac.own.copied.contains(notes),
                 "\(notes) shared, out of this Mac's own list",

@@ -79,7 +79,7 @@ struct TrySetupToolTests {
         #expect(answer["setup"]?["result"] == "succeeded")
         #expect(answer["setup"]?["output"]?.stringValue?.hasPrefix("trial ") == true)
         #expect(answer["deleted"]?.stringValue?.hasPrefix("Deleted setup-trial-1") == true, "\(first.text)")
-        #expect(fixture.project.creatingWorkspaces.isEmpty)
+        #expect(fixture.project.creations.pending.isEmpty)
         #expect(answer["deleted"]?.stringValue?.contains("Its teardown runs when the trash is emptied") == true)
         #expect(fixture.project.workspaces.isEmpty)
         #expect(fixture.project.tabs.count == tabs)
@@ -118,7 +118,7 @@ struct TrySetupToolTests {
         let trial = await fixture.trial()
         #expect(trial.isError)
         #expect(trial.text.contains("waiting for the user's Allow"))
-        #expect(fixture.project.workspaces.isEmpty && fixture.project.creatingWorkspaces.isEmpty)
+        #expect(fixture.project.workspaces.isEmpty && fixture.project.creations.pending.isEmpty)
 
         let none = try await self.fixture()
         let nothing = await none.trial()
@@ -130,27 +130,27 @@ struct TrySetupToolTests {
         let fixture = try await fixture()
         let repo = fixture.disk.repo()
         try fixture.disk.write(".drakkar/workspace/setup.sh", "echo one\n", in: repo)
-        await fixture.project.reloadWorkspaceSettings()
+        await fixture.project.settings.reload()
         let saved = await fixture.tools.call(
             tool: WorkspaceSettingsMCPTools.saveWorkspaceSettings,
             arguments: ["setup": "sh .drakkar/workspace/setup.sh"],
             agentID: fixture.agent
         )
         #expect(!saved.isError, "\(saved.text)")
-        let waiting = try #require(fixture.project.workspaceSettings().pending)
+        let waiting = try #require(fixture.project.settings.snapshot().pending)
         #expect(await fixture.project.allowWorkspaceCommands(shown: waiting.commands))
-        #expect(fixture.project.workspaceSettings().runsWithoutAsking)
+        #expect(fixture.project.settings.snapshot().runsWithoutAsking)
 
         try fixture.disk.write(".drakkar/workspace/setup.sh", "echo two\n", in: repo)
-        await fixture.project.reloadWorkspaceSettings()
-        let settings = fixture.project.workspaceSettings()
+        await fixture.project.settings.reload()
+        let settings = fixture.project.settings.snapshot()
         #expect(settings.pending == nil && !settings.runsWithoutAsking)
         let trial = await fixture.trial()
         #expect(trial.isError)
         #expect(trial.text.contains(".drakkar/workspace/setup.sh changed since the user allowed them"), "\(trial.text)")
         #expect(trial.text.contains("the user's Allow in Workspace settings or Run this setup?"), "\(trial.text)")
         #expect(!trial.text.contains("waiting for the user's Allow"), "\(trial.text)")
-        #expect(fixture.project.workspaces.isEmpty && fixture.project.creatingWorkspaces.isEmpty)
+        #expect(fixture.project.workspaces.isEmpty && fixture.project.creations.pending.isEmpty)
     }
 
     @Test("A name taken by a branch that is no trial is left alone: the trial takes the next one")
@@ -175,7 +175,7 @@ struct TrySetupToolTests {
         #expect(!first.isError)
         #expect(first.text.hasPrefix("The trial still runs after 0 s: call try_workspace_setup again"))
         // It is still being made while its setup runs; under load the answer comes before git named the trial.
-        #expect(await eventually { fixture.project.creatingWorkspaces.count == 1 })
+        #expect(await eventually { fixture.project.creations.pending.count == 1 })
 
         try Data().write(to: release)
         try await fixture.answerWithin(Self.outcomeLimit)
@@ -260,6 +260,6 @@ struct TrySetupToolTests {
         )
         #expect(result.isError, "\(result.text)")
         #expect(result.text.hasSuffix("(an agent's copy or another worktree): it cannot try a workspace's setup."))
-        #expect(fixture.project.workspaces.isEmpty && fixture.project.creatingWorkspaces.isEmpty)
+        #expect(fixture.project.workspaces.isEmpty && fixture.project.creations.pending.isEmpty)
     }
 }

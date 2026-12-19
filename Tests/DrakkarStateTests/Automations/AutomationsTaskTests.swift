@@ -297,7 +297,7 @@ struct AutomationsTaskTests {
         #expect(item.taskRequest?.setupNotAllowedIn == project.project.root.path(percentEncoded: false))
         #expect(project.workspaces.isEmpty)
         #expect(fixture.harness.worktrees.createdOptions.withLock { $0.isEmpty })
-        #expect(project.setupApprovals.isEmpty)
+        #expect(project.setups.approvals.isEmpty)
         #expect(fixture.inbox.railDot?.status == .error)
 
         // Still not allowed: it fails the same way.
@@ -305,7 +305,7 @@ struct AutomationsTaskTests {
         #expect(await eventually { fixture.inbox.items.first?.title == item.title })
         #expect(project.workspaces.isEmpty)
 
-        let commands = try #require(project.workspaceSettings().approvable)
+        let commands = try #require(project.settings.snapshot().approvable)
         var preferences = fixture.app.preferences(for: project.project.root)
         preferences.approvedCommands.append(commands)
         fixture.app.remember(preferences)
@@ -422,7 +422,7 @@ struct AutomationsTaskTests {
     func deletedWhileSetupWaitsForAllow() async throws {
         let fixture = try AutomationsFixture(root: try folderWithSetup())
         let project = await fixture.harness.open()
-        let commands = try #require(project.workspaceSettings().approvable)
+        let commands = try #require(project.settings.snapshot().approvable)
         var preferences = fixture.app.preferences(for: project.project.root)
         preferences.approvedCommands.append(commands)
         fixture.app.remember(preferences)
@@ -438,14 +438,14 @@ struct AutomationsTaskTests {
         let path = try #require(fixture.task("One")?.path)
         let workspace = try #require(project.workspace(at: URL(filePath: path, directoryHint: .isDirectory)))
         #expect(project.agentStage(of: workspace) == .waitingForSetupApproval)
-        let hash = try #require(project.setupApproval).hash
+        let hash = try #require(project.setups.approval).hash
         fixture.harness.worktrees.createSetup.withLock { $0 = nil }
 
         #expect(fixture.inbox.delete(card.id) == .asksFirst)
         #expect(fixture.inbox.delete(card.id, confirmed: true) == .deleted)
         #expect(await eventually { fixture.task("Two")?.path != nil })
         #expect(fixture.inbox.endingTasks.isEmpty)
-        #expect(project.setupApprovals.isEmpty)
+        #expect(project.setups.approvals.isEmpty)
 
         // An answer sent from the question as it was shown.
         await project.approveSetup(hash: hash)
@@ -458,7 +458,7 @@ struct AutomationsTaskTests {
     func deletedAfterSetupFailed() async throws {
         let fixture = try AutomationsFixture(root: try folderWithSetup())
         let project = await fixture.harness.open()
-        let commands = try #require(project.workspaceSettings().approvable)
+        let commands = try #require(project.settings.snapshot().approvable)
         var preferences = fixture.app.preferences(for: project.project.root)
         preferences.approvedCommands.append(commands)
         fixture.app.remember(preferences)
@@ -475,7 +475,7 @@ struct AutomationsTaskTests {
         #expect(fixture.inbox.delete(card.id, confirmed: true) == .deleted)
         #expect(fixture.inbox.endingTasks.isEmpty)
         let key = PathKey.normalized(workspace.path)
-        #expect(project.agentTasks[key] == nil)
+        #expect(project.creations.agentTasks[key] == nil)
 
         // Run again is the strip's: the setup, then the agent; the deleted task's prompt is not sent to it.
         await project.runFailedSetupAgain(in: workspace.path)

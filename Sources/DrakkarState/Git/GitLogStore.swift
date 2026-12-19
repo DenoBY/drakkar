@@ -271,7 +271,7 @@ package final class GitLogStore {
                 merged = MergedBranches()
                 return
             }
-            async let defaultBranchRead: Void = project.refreshDefaultBranch()
+            async let defaultBranchRead: Void = project.gitState.refreshDefaultBranch()
             let refs = try await git.refs(in: root)
             let wanted = filters.gitSide
             var query = Self.query(for: wanted, now: Date(), limit: readLimit)
@@ -285,7 +285,7 @@ package final class GitLogStore {
             let merged = await mergedRead
             // Re-check after await: a newer reload may have started meanwhile.
             guard current == generation else { return }
-            project.pruneFavourites(keeping: refs)
+            project.gitState.pruneFavourites(keeping: refs)
             self.refs = refs
             self.remotes = remotes
             self.merged = merged
@@ -491,7 +491,7 @@ package final class GitLogStore {
             try await $0.branches(containing: hash, in: $1)
         }
         guard selection == selectionGeneration, !Task.isCancelled else { return }
-        selectedBranches = Self.ordered(branches ?? [], defaultBranch: store(of: name)?.defaultBranch)
+        selectedBranches = Self.ordered(branches ?? [], defaultBranch: store(of: name)?.gitState.defaultBranch)
     }
 
     /// Runs a read of the details on the repository of the project `name`; `nil` when the project is gone, the

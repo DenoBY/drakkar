@@ -81,7 +81,7 @@ enum MergeManyScenario {
         try await s.step("Press ⌘4 (Review of the workspace)", within: .seconds(30)) {
             try s.user.choose("View", "Review", in: window)
         } expect: {
-            try ScenarioCheckFailure.requireEqual(project.mode, .review, "the mode")
+            try ScenarioCheckFailure.requireEqual(project.viewState.mode, .review, "the mode")
             let merge = try s.ui.button("Merge into main…", in: window)
             try s.check(merge.isEnabled, "Merge into main… enabled", got: "disabled")
             // Merge into main… is on before Review has read the changes: the user waits for the files and

@@ -159,7 +159,7 @@ private final class PushBody: FlippedView, DialogBody {
     init(store: PushStore) {
         self.store = store
         super.init(frame: .zero)
-        wantedListWidth = store.project?.app?.pushCommitsWidth
+        wantedListWidth = store.project?.windowApp?.pushCommitsWidth
         redirect.dividers = [.bottom]
         redirect.addSubview(redirectText)
         redirect.isHidden = true
@@ -210,12 +210,12 @@ private final class PushBody: FlippedView, DialogBody {
             guard let self else { return }
             let width = Double(listWidth)
             wantedListWidth = width
-            store.project?.app?.resizePushCommits(to: width)
+            store.project?.windowApp?.resizePushCommits(to: width)
         }
         handle.onReset = { [weak self] in
             guard let self else { return }
             wantedListWidth = nil
-            store.project?.app?.resizePushCommits(to: nil)
+            store.project?.windowApp?.resizePushCommits(to: nil)
             needsLayout = true
         }
     }

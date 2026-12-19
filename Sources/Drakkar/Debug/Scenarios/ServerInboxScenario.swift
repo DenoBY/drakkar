@@ -71,7 +71,7 @@ enum ServerInboxScenario {
         try await s.step("Press ⌘8: the server's item with its label", within: .seconds(30)) {
             try s.user.press("8", .command, in: window)
         } expect: {
-            try s.check(project.isInboxOpen, "the Inbox open", got: "closed")
+            try s.check(project.viewState.isInboxOpen, "the Inbox open", got: "closed")
             try ScenarioCheckFailure.requireEqual(store.inbox.machine(of: item.id), hostId, "the item's machine")
             let label = UIProbe.subtree(try row(in: window, s: s)).compactMap { $0 as? MachineLabelView }.first
             try s.check(

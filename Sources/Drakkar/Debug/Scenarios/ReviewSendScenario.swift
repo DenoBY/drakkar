@@ -169,7 +169,7 @@ enum ReviewSendScenario {
         in project: ProjectStore,
         s: ScenarioContext
     ) throws {
-        try s.check(project.mode == .workspaces, "the window on its tabs", got: "\(project.mode)")
+        try s.check(project.viewState.mode == .workspaces, "the window on its tabs", got: "\(project.viewState.mode)")
         try s.check(project.activeTab === project.tab(of: agent), "the tab of the picked claude", got: "another")
         let screen = try s.ui.screen(of: agent)
         let sent = screen.components(separatedBy: "# Review comments").count - 1

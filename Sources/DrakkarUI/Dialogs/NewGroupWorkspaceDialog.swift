@@ -171,7 +171,7 @@ final class GroupWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelegate {
         self.project = project
         self.form = form
         self.suggestedName = suggestedName
-        let types = project.app?.settings.branchTypes ?? BranchName.defaultTypes
+        let types = project.windowApp?.settings.branchTypes ?? BranchName.defaultTypes
         branchTypes = types
         // The last type chosen for this project, while it is still in the list.
         branchType = project.lastBranchType.flatMap { types.contains($0) ? $0 : nil } ?? types.first
@@ -401,7 +401,7 @@ final class GroupWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelegate {
         let store = project.rootRepositories.first { $0.project.path == formProject.path }?.store
         row.baseSelect.isOpen = true
         Task { [weak self, weak row] in
-            let refs = await store?.branchRefs() ?? []
+            let refs = await store?.gitState.branchRefs() ?? []
             // Re-check after await: the form may have closed or the project been unchecked meanwhile.
             guard let self, let row, let window = self.window, self.form.isChecked(formProject) else {
                 row?.baseSelect.isOpen = false

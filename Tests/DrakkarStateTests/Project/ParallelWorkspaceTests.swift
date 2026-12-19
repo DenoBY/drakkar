@@ -36,7 +36,7 @@ struct ParallelWorkspaceTests {
         #expect(Set(created.compactMap(\.branch)).count == 3)
         #expect(created[1].branch == "feature/search")
         #expect(project.workspaces.count == 3)
-        #expect(project.creatingWorkspaces.isEmpty)
+        #expect(project.creations.pending.isEmpty)
         #expect(try await disk.listedWorktrees(in: repo).count == 4)
         let marker = try await WorktreeMarkerStore(git: disk.client).read(in: created[0].path)
         #expect(marker?.task == "Fix the login redirect")
@@ -62,8 +62,8 @@ struct ParallelWorkspaceTests {
             return nil
         }
         #expect(refused == [.taken("login")])
-        #expect(project.reservedWorkspaceNames.isEmpty)
-        #expect(project.reservedBranches.isEmpty)
+        #expect(project.creations.reservedNames.isEmpty)
+        #expect(project.creations.reservedBranches.isEmpty)
     }
 
     @Test("While a branch is being made, Use … offers the next name")
@@ -87,17 +87,17 @@ struct ParallelWorkspaceTests {
     func sameSetupApproved() async throws {
         let harness = Harness(root: try folderWithSetup())
         let project = await harness.open()
-        let commands = try #require(project.workspaceSettings().repositoryCommands)
+        let commands = try #require(project.settings.snapshot().repositoryCommands)
         harness.worktrees.createSetup.withLock { $0 = .needsApproval(command: "make up", commands: commands) }
         _ = await project.createWorkspaces([NewWorkspaceRequest(), NewWorkspaceRequest()])
 
-        #expect(project.setupApprovals.count == 1)
-        let question = try #require(project.setupApproval)
+        #expect(project.setups.approvals.count == 1)
+        let question = try #require(project.setups.approval)
         #expect(question.workspaceCount == 2)
         #expect(project.workspaces.allSatisfy { project.tab(for: $0) == nil })
 
         await project.approveSetup(hash: question.hash)
-        #expect(project.setupApprovals.isEmpty)
+        #expect(project.setups.approvals.isEmpty)
         #expect(Set(harness.worktrees.setupRuns.withLock { $0 }) == Set(question.waiting.map(\.workspace)))
         #expect(project.workspaces.allSatisfy { project.tab(for: $0) != nil })
     }
@@ -106,16 +106,16 @@ struct ParallelWorkspaceTests {
     func sameSetupSkipped() async throws {
         let harness = Harness(root: try folderWithSetup())
         let project = await harness.open()
-        let commands = try #require(project.workspaceSettings().repositoryCommands)
+        let commands = try #require(project.settings.snapshot().repositoryCommands)
         harness.worktrees.createSetup.withLock { $0 = .needsApproval(command: "make up", commands: commands) }
         _ = await project.createWorkspaces([NewWorkspaceRequest(), NewWorkspaceRequest()])
 
-        project.skipSetup(hash: try #require(project.setupApproval).hash)
-        #expect(project.setupApprovals.isEmpty)
+        project.skipSetup(hash: try #require(project.setups.approval).hash)
+        #expect(project.setups.approvals.isEmpty)
         #expect(harness.worktrees.setupRuns.withLock { $0 }.isEmpty)
         for workspace in project.workspaces {
             #expect(project.tab(for: workspace) != nil)
-            #expect(project.setupStatus(at: workspace.path) == .skipped(SkippedSetup(command: "make up")))
+            #expect(project.setups.status(at: workspace.path) == .skipped(SkippedSetup(command: "make up")))
         }
     }
 
@@ -130,14 +130,14 @@ struct ParallelWorkspaceTests {
         harness.worktrees.createSetup.withLock { $0 = .needsApproval(command: "make other", commands: second) }
         await project.newWorkspace()
 
-        #expect(project.setupApprovals.map(\.commands) == [first, second])
-        #expect(project.setupApprovals.map(\.workspaceCount) == [1, 1])
-        project.skipSetup(hash: try #require(project.setupApproval).hash)
-        #expect(project.setupApproval?.commands == second)
+        #expect(project.setups.approvals.map(\.commands) == [first, second])
+        #expect(project.setups.approvals.map(\.workspaceCount) == [1, 1])
+        project.skipSetup(hash: try #require(project.setups.approval).hash)
+        #expect(project.setups.approval?.commands == second)
         #expect(project.tab(for: project.workspaces[0]) != nil)
         #expect(project.tab(for: project.workspaces[1]) == nil)
         await project.approveSetup(hash: second.hash)
-        #expect(project.setupApprovals.isEmpty)
+        #expect(project.setups.approvals.isEmpty)
         #expect(harness.worktrees.setupRuns.withLock { $0 } == [project.workspaces[1].path])
     }
 
@@ -151,13 +151,13 @@ struct ParallelWorkspaceTests {
         await project.newWorkspace()
         harness.worktrees.createSetup.withLock { $0 = .needsApproval(command: "make other", commands: second) }
         await project.newWorkspace()
-        let shown = try #require(project.setupApproval)
+        let shown = try #require(project.setups.approval)
 
         await project.approveSetup(hash: shown.hash)
         project.skipSetup(hash: shown.hash)
-        #expect(project.setupApprovals.map(\.commands) == [second])
+        #expect(project.setups.approvals.map(\.commands) == [second])
         #expect(project.tab(for: project.workspaces[1]) == nil)
-        #expect(project.setupStatus(at: project.workspaces[1].path) != .skipped(SkippedSetup(command: "make other")))
+        #expect(project.setups.status(at: project.workspaces[1].path) != .skipped(SkippedSetup(command: "make other")))
     }
 }
 
@@ -234,8 +234,8 @@ struct TargetedRefreshTests {
         let fixture = await project()
         let (harness, project) = (fixture.harness, fixture.project)
         let (one, two) = (fixture.one, fixture.two)
-        project.scheduleRefresh(.paths([path(one, "a")]))
-        project.scheduleRefresh(.paths([path(two, "b")]))
+        project.watch.scheduleRefresh(.paths([path(one, "a")]))
+        project.watch.scheduleRefresh(.paths([path(two, "b")]))
         // A workspace's status runs after its line counts: wait for both.
         #expect(
             await eventually {

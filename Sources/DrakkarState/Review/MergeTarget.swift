@@ -5,8 +5,7 @@ import Foundation
 extension ProjectStore {
     /// The marker Drakkar left in a worktree's gitdir, as the last worktree list read it.
     package func workspaceMarker(of copy: WorkspaceModel) -> DrakkarWorktreeMarker? {
-        let key = PathKey.normalized(copy.path)
-        return inventory?.entries.first { PathKey.normalized($0.worktree.path) == key }?.marker
+        watch.entry(at: copy.path)?.marker
     }
 
     /// The workspace `workspace` was made from, while it is there; `nil` for one made from the main
@@ -25,7 +24,7 @@ extension ProjectStore {
                 MergeTargetFacts.Parent(folder: $0.path, workingBranch: $0.workingBranch)
             },
             recordedBase: recordedBase(of: workspace),
-            localBranches: localBranches
+            localBranches: gitState.localBranches
         )
         return MergeTarget.of(facts) { base in
             copies.first { $0 !== workspace && $0.workingBranch == base }.map(place(of:))
@@ -57,15 +56,7 @@ extension ProjectStore {
     func readLocalBranches() async {
         let held = Set(([main] + copies).compactMap(\.workingBranch))
         guard workspaces.contains(where: { recordedBase(of: $0).map { !held.contains($0) } ?? false }) else { return }
-        let refs: [BranchRef]
-        do {
-            refs = try await services.git.refs(in: project.root)
-        } catch {
-            gitLog.error("Local branches unread", error: error)
-            return
-        }
-        let names = Set(refs.filter { $0.kind == .local }.map(\.name))
-        if localBranches != names { localBranches = names }
+        await gitState.readLocalBranches()
     }
 
     /// The folder of the agent that asked for `workspace`, the `X` of "Created by claude in X"; `nil`

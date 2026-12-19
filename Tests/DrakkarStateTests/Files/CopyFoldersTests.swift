@@ -32,7 +32,7 @@ struct CopyFoldersTests {
         #expect(project.sessionScope.workspacesFolders == [legacy, agents])
 
         let root = URL(filePath: "/tmp/drakkar-worktrees", directoryHint: .isDirectory)
-        project.worktreeLayout = WorktreeLayout(root: root, repoKey: "app-1a2b")
+        project.watch.worktreeLayout = WorktreeLayout(root: root, repoKey: "app-1a2b")
         #expect(
             project.sessionScope.workspacesFolders == [
                 root.appending(path: "app-1a2b", directoryHint: .isDirectory),

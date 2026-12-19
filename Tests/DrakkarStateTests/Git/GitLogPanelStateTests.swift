@@ -39,7 +39,7 @@ struct GitLogPanelStateTests {
         await abort.value
         #expect(!log.isFinishingOperation)
         #expect(harness.git.repository.withLock { $0.operationCalls } == ["abort"])
-        #expect(project.inProgress == nil)
+        #expect(project.gitState.inProgress == nil)
     }
 
     @Test("The count before Abort holds the bar's buttons until it is told")

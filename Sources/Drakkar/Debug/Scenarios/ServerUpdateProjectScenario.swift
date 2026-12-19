@@ -54,7 +54,7 @@ enum ServerUpdateProjectScenario {
             )
         }
         let (project, window) = try await openPlace(at: folder, on: server, s: s)
-        let place = try s.found(project.placeStores.first, "the store of the place on \(server.name)")
+        let place = try s.found(project.places.stores.first, "the store of the place on \(server.name)")
         try await s.step("Click main on \(server.name)") {
             try ServerPlaceScenario.clickMain(on: server.name, in: window, s: s)
         } expect: {
@@ -123,7 +123,7 @@ enum ServerUpdateProjectScenario {
         let project = try s.ui.project(at: repo)
         try await s.step("Wait for the place on \(server.name) to be read", within: .seconds(30)) {
         } expect: {
-            let place = try s.found(project.placeStores.first, "the store of the place on \(server.name)")
+            let place = try s.found(project.places.stores.first, "the store of the place on \(server.name)")
             try s.check(place.main.branch == "main", "main read there", got: place.main.branch ?? "none")
             _ = try ServerPlaceScenario.mainRow(on: server.name, in: window)
         }

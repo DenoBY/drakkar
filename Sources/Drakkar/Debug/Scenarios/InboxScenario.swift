@@ -101,7 +101,7 @@ enum InboxScenario {
         try await s.step("Press ⌘8: the Inbox opens over the project, with no automations yet") {
             try s.user.press("8", .command, in: window)
         } expect: {
-            try s.check(project.isInboxOpen, "the Inbox open", got: "closed")
+            try s.check(project.viewState.isInboxOpen, "the Inbox open", got: "closed")
             _ = try s.ui.label("No automations yet", in: window)
             let icon = try s.ui.railButton("Inbox", in: window)
             try s.check(icon.isAccessibilitySelected(), "the Inbox icon lit", got: "not lit")
@@ -161,13 +161,13 @@ enum InboxScenario {
         } expect: {
             try s.check(s.ui.menuItems(in: window).isEmpty, "the menu closed", got: "still open")
             try s.check(!run.isLit(try run.row(InboxSample.Title.report)), "the row unlit", got: "lit")
-            try s.check(project.isInboxOpen, "the Inbox still open", got: "closed")
+            try s.check(project.viewState.isInboxOpen, "the Inbox still open", got: "closed")
         }
         try await s.step("Press ⌘8 again: back on the project, a dot on the icon") {
             try s.user.press("8", .command, in: window)
         } expect: {
-            try s.check(!project.isInboxOpen, "the Inbox closed", got: "open")
-            try ScenarioCheckFailure.requireEqual(project.mode, .workspaces, "the mode")
+            try s.check(!project.viewState.isInboxOpen, "the Inbox closed", got: "open")
+            try ScenarioCheckFailure.requireEqual(project.viewState.mode, .workspaces, "the mode")
             let dot = try s.found(s.app.store.inbox.railDot, "the Inbox's dot")
             try ScenarioCheckFailure.requireEqual(dot.status, .error, "the dot of a failure, the most important")
             try s.check(dot.isUnseen, "the ring of what was not seen", got: "none")
@@ -177,8 +177,8 @@ enum InboxScenario {
             try s.user.press("3", .command, in: window)
             try s.user.press(try s.ui.railButton("Inbox", in: window))
         } expect: {
-            try s.check(project.isInboxOpen, "the Inbox open", got: "closed")
-            try ScenarioCheckFailure.requireEqual(project.mode, .backlog, "the mode, as it was")
+            try s.check(project.viewState.isInboxOpen, "the Inbox open", got: "closed")
+            try ScenarioCheckFailure.requireEqual(project.viewState.mode, .backlog, "the mode, as it was")
             let mode = try s.ui.railButton("Backlog", in: window)
             try s.check(!mode.isAccessibilitySelected(), "the Backlog icon not lit", got: "lit")
             let inbox = try s.ui.railButton("Inbox", in: window)
@@ -187,20 +187,20 @@ enum InboxScenario {
         try await s.step("Click Inbox in the rail again: back on the Backlog") {
             try s.user.press(try s.ui.railButton("Inbox", in: window))
         } expect: {
-            try s.check(!project.isInboxOpen, "the Inbox closed", got: "open")
-            try ScenarioCheckFailure.requireEqual(project.mode, .backlog, "the mode")
+            try s.check(!project.viewState.isInboxOpen, "the Inbox closed", got: "open")
+            try ScenarioCheckFailure.requireEqual(project.viewState.mode, .backlog, "the mode")
         }
         try await s.step("Press ⌘8, then ⌘3: the mode's own key returns to the Backlog with its panel as it was") {
             try s.user.press("8", .command, in: window)
             try s.user.press("3", .command, in: window)
         } expect: {
-            try s.check(!project.isInboxOpen, "the Inbox closed", got: "open")
-            try ScenarioCheckFailure.requireEqual(project.mode, .backlog, "the mode")
+            try s.check(!project.viewState.isInboxOpen, "the Inbox closed", got: "open")
+            try ScenarioCheckFailure.requireEqual(project.viewState.mode, .backlog, "the mode")
         }
         try await s.step("Press ⌘1: Workspaces") {
             try s.user.press("1", .command, in: window)
         } expect: {
-            try ScenarioCheckFailure.requireEqual(project.mode, .workspaces, "the mode")
+            try ScenarioCheckFailure.requireEqual(project.viewState.mode, .workspaces, "the mode")
             let mode = try s.ui.railButton("Workspaces", in: window)
             try s.check(mode.isAccessibilitySelected(), "the Workspaces icon lit", got: "not lit")
         }
@@ -218,8 +218,8 @@ enum InboxScenario {
         try await s.step("Press ⌘8: the Inbox over Workspaces") {
             try s.user.press("8", .command, in: window)
         } expect: {
-            try s.check(project.isInboxOpen, "the Inbox open", got: "closed")
-            try ScenarioCheckFailure.requireEqual(project.mode, .workspaces, "the mode")
+            try s.check(project.viewState.isInboxOpen, "the Inbox open", got: "closed")
+            try ScenarioCheckFailure.requireEqual(project.viewState.mode, .workspaces, "the mode")
             _ = try run.row(InboxSample.Title.report)
             let keys = window.firstResponder.map { String(describing: type(of: $0)) } ?? "nothing"
             try s.check(keys.contains("InboxRowsView"), "the list with the keyboard", got: keys)
@@ -239,13 +239,13 @@ enum InboxScenario {
         try await s.step("Press Esc: the Inbox closes") {
             s.user.pressInFocus("\u{1b}", [], in: window)
         } expect: {
-            try s.check(!project.isInboxOpen, "the Inbox closed", got: "open")
+            try s.check(!project.viewState.isInboxOpen, "the Inbox closed", got: "open")
             try s.check(shownTerminals(in: window) > 0, "the terminals shown again", got: "none")
         }
         try await s.step("Press ⌘8") {
             try s.user.press("8", .command, in: window)
         } expect: {
-            try s.check(project.isInboxOpen, "the Inbox open", got: "closed")
+            try s.check(project.viewState.isInboxOpen, "the Inbox open", got: "closed")
             _ = try run.row(InboxSample.Title.report)
         }
     }
@@ -271,13 +271,13 @@ enum InboxScenario {
         try await s.step("Press ⌘8 to close the Inbox") {
             try s.user.press("8", .command, in: window)
         } expect: {
-            try s.check(!run.project.isInboxOpen, "the Inbox closed", got: "open")
+            try s.check(!run.project.viewState.isInboxOpen, "the Inbox closed", got: "open")
             try s.check(!run.inbox.isScreenOpen, "the screen told", got: "still open")
         }
         try await s.step("Click Show on a notice of an unread report: read at once") {
             run.inbox.show(unread.id)
         } expect: {
-            try s.check(run.project.isInboxOpen, "the Inbox open", got: "closed")
+            try s.check(run.project.viewState.isInboxOpen, "the Inbox open", got: "closed")
             try ScenarioCheckFailure.requireEqual(run.inbox.selectedID, unread.id, "the selection")
             try s.check(run.inbox.item(unread.id)?.isSeen == true, "the report read", got: "unread")
         }
@@ -395,14 +395,14 @@ enum InboxScenario {
                 throw ScenarioCheckFailure(expected: "the report", actual: "gone")
             }
             try s.check(plan[1].taken?.workspace != nil, "the point names its workspace", got: "\(plan[1])")
-            try s.check(project.isInboxOpen, "the Inbox still open", got: "closed")
+            try s.check(project.viewState.isInboxOpen, "the Inbox still open", got: "closed")
         }
         await s.shot("inbox-agent-started", of: window)
         try await s.step("Click Go to workspace: the Inbox gives way to it") {
             try s.user.press(try s.ui.button("Go to workspace", in: window))
         } expect: {
-            try s.check(!project.isInboxOpen, "the Inbox closed", got: "open")
-            try ScenarioCheckFailure.requireEqual(project.mode, .workspaces, "the mode")
+            try s.check(!project.viewState.isInboxOpen, "the Inbox closed", got: "open")
+            try ScenarioCheckFailure.requireEqual(project.viewState.mode, .workspaces, "the mode")
         }
         try await s.step("Press ⌘8: the same report") {
             try s.user.press("8", .command, in: window)
@@ -437,7 +437,7 @@ enum InboxScenario {
         try await s.step("Press ⌘8 to close the Inbox: the row of the point's workspace") {
             try s.user.press("8", .command, in: window)
         } expect: {
-            try s.check(!project.isInboxOpen, "the Inbox closed", got: "open")
+            try s.check(!project.viewState.isInboxOpen, "the Inbox closed", got: "open")
             // Under the screen the row counts as on screen too, and the screen takes the right click.
             try s.check(!s.ui.views(in: window).contains { $0 is InboxCardView }, "its card off screen", got: "there")
             try s.check(UIProbe.isOnScreen(try s.ui.workspaceRow(name, in: window)), "the \(name) row", got: "not yet")
@@ -465,7 +465,7 @@ enum InboxScenario {
         try await s.step("Press ⌘8: the buttons are back, Working in is gone") {
             try s.user.press("8", .command, in: window)
         } expect: {
-            try s.check(project.isInboxOpen, "the Inbox open", got: "closed")
+            try s.check(project.viewState.isInboxOpen, "the Inbox open", got: "closed")
             try ScenarioCheckFailure.requireEqual(run.inbox.selectedID, id, "the selection")
             try s.check(s.ui.labels(line, in: window).isEmpty, "no “\(line)”", got: "still there")
             try ScenarioCheckFailure.requireEqual(startButtons(), before + 1, "the Start agent buttons")
@@ -792,7 +792,7 @@ enum InboxScenario {
         try await s.step("Press ⌘8 to close the Inbox: no dot on its icon") {
             try s.user.press("8", .command, in: window)
         } expect: {
-            try s.check(!project.isInboxOpen, "the Inbox closed", got: "open")
+            try s.check(!project.viewState.isInboxOpen, "the Inbox closed", got: "open")
             try s.check(s.app.store.inbox.railDot == nil, "nothing to come back to", got: "a dot")
             try ScenarioCheckFailure.requireEqual(try s.ui.railDot(of: "Inbox", in: window), .hidden, "the icon's dot")
         }
@@ -800,7 +800,7 @@ enum InboxScenario {
         try await s.step("Press ⌘8: the Inbox again") {
             try s.user.press("8", .command, in: window)
         } expect: {
-            try s.check(project.isInboxOpen, "the Inbox open", got: "closed")
+            try s.check(project.viewState.isInboxOpen, "the Inbox open", got: "closed")
             _ = try run.row(InboxSample.Title.report)
         }
     }
@@ -1127,7 +1127,7 @@ enum InboxScenario {
             try s.check(run.panes.showsTerminal(ofItem: item.id), "the terminal on show", got: "the card")
             let text = try s.ui.screen(of: pane)
             try s.check(text.contains("Esc received."), "the stand-in told", got: text)
-            try s.check(run.project.isInboxOpen, "the Inbox open", got: "closed")
+            try s.check(run.project.viewState.isInboxOpen, "the Inbox open", got: "closed")
         }
         try await s.step("Click ‹ Card: the card again, the session goes on") {
             try s.user.press(try s.ui.button("‹ Card", in: window))
@@ -1146,7 +1146,7 @@ enum InboxScenario {
         try await s.step("Close the Inbox: the session goes on") {
             try s.user.press(try s.ui.railButton("Inbox", in: window))
         } expect: {
-            try s.check(!run.project.isInboxOpen, "the Inbox closed", got: "open")
+            try s.check(!run.project.viewState.isInboxOpen, "the Inbox closed", got: "open")
             try s.check(run.panes.pane(ofItem: item.id) != nil, "the session alive", got: "gone")
             try s.check(
                 FileManager.default.fileExists(atPath: files.path(percentEncoded: false)),
@@ -1157,7 +1157,7 @@ enum InboxScenario {
         try await s.step("Press ⌘8") {
             try s.user.press("8", .command, in: window)
         } expect: {
-            try s.check(run.project.isInboxOpen, "the Inbox open", got: "closed")
+            try s.check(run.project.viewState.isInboxOpen, "the Inbox open", got: "closed")
         }
     }
 
@@ -1182,8 +1182,8 @@ enum InboxScenario {
         try await s.step("Click the tab of ledger: the Inbox stays, with the terminal") {
             try clickProjectTab("ledger", run)
         } expect: {
-            try s.check(other.isInboxOpen, "the Inbox over ledger", got: "closed")
-            try s.check(!run.project.isInboxOpen, "billing behind it", got: "open")
+            try s.check(other.viewState.isInboxOpen, "the Inbox over ledger", got: "closed")
+            try s.check(!run.project.viewState.isInboxOpen, "billing behind it", got: "open")
             try s.check(run.panes.showsTerminal(ofItem: item.id), "the terminal on show", got: "the card")
             try s.requireTyping(into: try run.session(of: item), in: window)
         }
@@ -1191,7 +1191,7 @@ enum InboxScenario {
         try await s.step("Click the tab of billing: the same Inbox") {
             try clickProjectTab("billing", run)
         } expect: {
-            try s.check(run.project.isInboxOpen, "the Inbox over billing", got: "closed")
+            try s.check(run.project.viewState.isInboxOpen, "the Inbox over billing", got: "closed")
             try s.requireTyping(into: try run.session(of: item), in: window)
         }
         try await s.prepare("Close ledger") { s.app.store.closeProject(other) }
@@ -1504,7 +1504,7 @@ enum InboxScenario {
             let project = try s.found(window.selectedProject, "the project in it")
             let last = await s.app.store.projectToOpenForInbox()
             try ScenarioCheckFailure.requireEqual(project.project.root, last, "the last project opened")
-            try s.check(project.isInboxOpen, "the Inbox open", got: "closed")
+            try s.check(project.viewState.isInboxOpen, "the Inbox open", got: "closed")
             try ScenarioCheckFailure.requireEqual(run.inbox.selectedID, item.id, "the record selected")
             try s.check(run.inbox.itemToShow == nil, "the request handled", got: "still waiting")
         }

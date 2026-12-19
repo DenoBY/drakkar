@@ -65,7 +65,7 @@ extension InboxStore {
         }
         guard let pane = agentPane(of: taken, in: workspace, of: project) else {
             // Its tab closed with its folder, and the removal's Undo or stop may open it again.
-            if let id = taken.paneID, project.keepsRetiredPane(id) { return taken }
+            if let id = taken.paneID, project.tabState.keepsRetiredPane(id) { return taken }
             return withoutPane(taken, in: workspace, of: project)
         }
         followed.paneID = pane.id
@@ -78,7 +78,7 @@ extension InboxStore {
     private func isBeingDeleted(_ folder: URL, root: URL?, app: AppStore) -> Bool {
         let key = PathKey.normalized(folder)
         if app.trash.keepsWorkspace(at: key) { return true }
-        return root.map { app.stores(at: $0).contains { $0.finishingByUser.contains(key) } } ?? false
+        return root.map { app.stores(at: $0).contains { $0.removals.finishingByUser.contains(key) } } ?? false
     }
 
     /// The pane that has the agent of `taken` now, `nil` when none does or its project is not open.
@@ -121,9 +121,9 @@ extension InboxStore {
         of project: ProjectStore
     ) -> InboxPlanPoint.Taken? {
         // Its tab may still come back.
-        guard project.layoutToRestore == nil, project.unplacedLayouts.isEmpty else { return taken }
+        guard !project.tabState.waitsForSavedTabs else { return taken }
         // Merged is known only to a check after a restart, and a point freed before it ends can't be Done.
-        if workspace != nil, project.mergeCheckTask != nil { return taken }
+        if workspace != nil, project.removals.mergeCheckTask != nil { return taken }
         var followed = taken
         // Its folder may be on a drive not mounted: the point stays with the row, until the user forgets it.
         if workspace?.availability == .missing {
@@ -136,7 +136,7 @@ extension InboxStore {
                 return followed
             }
             // No pane yet, which is no closed tab: the agent starts after the setup.
-            let waitsToStart = project.agentTasks[PathKey.normalized(workspace.path)] != nil
+            let waitsToStart = project.creations.agentTasks[PathKey.normalized(workspace.path)] != nil
             if waitsToStart || project.runningSetup(at: workspace.path) != nil { return taken }
         }
         return taken.status == .finished ? taken : nil

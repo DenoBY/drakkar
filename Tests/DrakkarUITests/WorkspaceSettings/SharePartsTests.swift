@@ -49,15 +49,12 @@ struct SharePartsTests {
     }
 
     private func fixture() throws -> Fixture {
-        let benches = try (0..<2).map { _ in try BenchProject(name: "sundial") }
         let thisMac = LocalHost.inProcess(trash: { _ in })
         Task { _ = try? await thisMac.client.connect(over: await thisMac.connect()) }
-        let app = AppStore(
-            services: benches[0].store.services,
-            thisMac: thisMac,
-            commandShortcut: Keymap.keys(ofNamed:in:)
-        )
-        for bench in benches { bench.store.app = app }
+        let benches = try BenchProject.sharingApp(["sundial", "sundial"]) { services in
+            AppStore(services: services, thisMac: thisMac, commandShortcut: Keymap.keys(ofNamed:in:))
+        }
+        let app = try #require(benches[0].app)
         app.sharedFiles.standIns[SharedFilesRunner.key(of: benches[0].store)] = [
             SharedFilesMachine(id: "mac", name: "This Mac", isThisMac: true, store: benches[0].store),
             SharedFilesMachine(id: "box", name: "HardBox", isThisMac: false, store: benches[1].store),
@@ -239,11 +236,11 @@ struct SharePartsTests {
         #expect(card.pendingParts == nil)
 
         #expect(card.save())
-        let settings = fixture.mac.workspaceSettings()
+        let settings = fixture.mac.settings.snapshot()
         #expect(settings.shared.sync == [".claude/skills", ".claude/commands"])
         // .claude/ stays this Mac's own, synced as before.
         #expect(settings.own.syncedRoots.contains(".claude"))
-        #expect(fixture.box.workspaceSettings().shared.sync == [".claude/skills", ".claude/commands"])
+        #expect(fixture.box.settings.snapshot().shared.sync == [".claude/skills", ".claude/commands"])
     }
 
     @Test("A folder that differs on the machines asks which version stays after Share; one the same goes at once")

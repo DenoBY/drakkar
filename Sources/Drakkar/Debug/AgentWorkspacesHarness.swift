@@ -88,7 +88,8 @@ final class AgentWorkspacesHarness {
                 fileSize: { try await files.serving($1).size(of: $0) },
                 rollBackBlocks: { try await blocks.rollBack($0) },
                 details: HostGitClient(client: thisMac.client)
-            )
+            ),
+            app: store
         )
         store.reviews = center
         review = ReviewCoordinator(center: center, pool: pool)
@@ -152,18 +153,18 @@ final class AgentWorkspacesHarness {
         await settle()
         if state == "merge", let child = children.first {
             center.store(for: backend).review(child)
-            backend.show(.review)
+            backend.viewState.show(.review)
             await settle()
             hooks.perform(.merge(backend, child))
         } else if state == "targets", let child = children.first {
             center.store(for: backend).review(child)
-            backend.show(.review)
+            backend.viewState.show(.review)
             await settle()
             let chips = NSApp.windows.flatMap { views(of: ReviewTargetChip.self, in: $0.contentView) }
             chips.first { !$0.isHiddenOrHasHiddenAncestor }?.onPress?()
         } else if state == "delete" {
             center.store(for: backend).review(parent)
-            backend.show(.review)
+            backend.viewState.show(.review)
             await settle()
             hooks.perform(.deleteWorkspace(backend, parent))
         } else {

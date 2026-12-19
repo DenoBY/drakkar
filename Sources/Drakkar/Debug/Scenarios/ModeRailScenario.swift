@@ -58,7 +58,7 @@ enum ModeRailScenario {
             try s.user.choose("File", "New Shell Tab", in: window)
         } expect: {
             try ScenarioCheckFailure.requireEqual(project.openTabs.count, 1, "the open tabs")
-            try ScenarioCheckFailure.requireEqual(project.mode, .workspaces, "the mode")
+            try ScenarioCheckFailure.requireEqual(project.viewState.mode, .workspaces, "the mode")
             try requireList(in: window, s: s)
             try requireFirstRow(try yourBranch(in: window, s: s), in: window, s: s)
             try s.ui.requireOnStripLine(try s.ui.railButton("Workspaces", in: window), in: window)
@@ -70,7 +70,7 @@ enum ModeRailScenario {
         try await s.step("Click Sessions in the rail") {
             try s.user.press(try s.ui.railButton("Sessions", in: window))
         } expect: {
-            try ScenarioCheckFailure.requireEqual(project.mode, .sessions, "the mode")
+            try ScenarioCheckFailure.requireEqual(project.viewState.mode, .sessions, "the mode")
             try requireNoPanel(in: window, s: s)
             try requireDot(project.status.dotStyle, in: window, s: s)
             let live = s.ui.views(in: window).first {
@@ -85,7 +85,7 @@ enum ModeRailScenario {
         try await s.step("Click Backlog in the rail") {
             try s.user.press(try s.ui.railButton("Backlog", in: window))
         } expect: {
-            try ScenarioCheckFailure.requireEqual(project.mode, .backlog, "the mode")
+            try ScenarioCheckFailure.requireEqual(project.viewState.mode, .backlog, "the mode")
             try requireNoPanel(in: window, s: s)
             let query = try BacklogScenario.query(in: window, s: s)
             let bar = try s.found(query.superview?.superview, "the bar over the list")
@@ -97,15 +97,15 @@ enum ModeRailScenario {
         try await s.step("Click Workspaces in the rail") {
             try s.user.press(try s.ui.railButton("Workspaces", in: window))
         } expect: {
-            try ScenarioCheckFailure.requireEqual(project.mode, .workspaces, "the mode")
+            try ScenarioCheckFailure.requireEqual(project.viewState.mode, .workspaces, "the mode")
             try requireList(in: window, s: s)
         }
 
         try await s.step("Click Workspaces in the rail again") {
             try s.user.press(try s.ui.railButton("Workspaces", in: window))
         } expect: {
-            try ScenarioCheckFailure.requireEqual(project.mode, .workspaces, "the mode")
-            try s.check(project.isSidebarHidden, "the panel hidden", got: "shown")
+            try ScenarioCheckFailure.requireEqual(project.viewState.mode, .workspaces, "the mode")
+            try s.check(project.viewState.isSidebarHidden, "the panel hidden", got: "shown")
             try requireNoPanel(in: window, s: s)
             try requireDot(project.status.dotStyle, in: window, s: s)
         }
@@ -113,7 +113,7 @@ enum ModeRailScenario {
         try await s.step("Click Workspaces in the rail: the list back") {
             try s.user.press(try s.ui.railButton("Workspaces", in: window))
         } expect: {
-            try ScenarioCheckFailure.requireEqual(project.mode, .workspaces, "the mode")
+            try ScenarioCheckFailure.requireEqual(project.viewState.mode, .workspaces, "the mode")
             try requireList(in: window, s: s)
         }
 
@@ -122,7 +122,7 @@ enum ModeRailScenario {
         try await s.step("Choose View › Review") {
             try s.user.choose("View", "Review", in: window)
         } expect: {
-            try ScenarioCheckFailure.requireEqual(project.mode, .review, "the mode")
+            try ScenarioCheckFailure.requireEqual(project.viewState.mode, .review, "the mode")
             try s.check(
                 (try? s.ui.railButton("Review", in: window)) == nil,
                 "no Review icon on the rails",
@@ -142,22 +142,22 @@ enum ModeRailScenario {
         try await s.step("Choose View › Review again") {
             try s.user.choose("View", "Review", in: window)
         } expect: {
-            try ScenarioCheckFailure.requireEqual(project.mode, .review, "the mode")
+            try ScenarioCheckFailure.requireEqual(project.viewState.mode, .review, "the mode")
             try requireNoPanel(in: window, s: s)
         }
 
         try await s.step("Choose View › Review once more") {
             try s.user.choose("View", "Review", in: window)
         } expect: {
-            try ScenarioCheckFailure.requireEqual(project.mode, .review, "the mode")
+            try ScenarioCheckFailure.requireEqual(project.viewState.mode, .review, "the mode")
             try s.check(s.ui.views(in: window).contains { $0 is SidebarView }, "the side panel on screen", got: "none")
         }
 
         try await s.step("Click Files in the right rail in Review: Workspaces with the Files panel") {
             try s.user.press(try s.ui.railButton("Files", in: window))
         } expect: {
-            try ScenarioCheckFailure.requireEqual(project.mode, .workspaces, "the mode")
-            try s.check(project.isFilesPanelShown, "the Files panel shown", got: "hidden")
+            try ScenarioCheckFailure.requireEqual(project.viewState.mode, .workspaces, "the mode")
+            try s.check(project.viewState.isFilesPanelShown, "the Files panel shown", got: "hidden")
             try s.check(
                 s.ui.views(in: window).contains { $0 is FilesSidebarView },
                 "the Files tree on screen",
@@ -168,7 +168,7 @@ enum ModeRailScenario {
         try await s.step("Choose View › Sessions") {
             try s.user.choose("View", "Sessions", in: window)
         } expect: {
-            try ScenarioCheckFailure.requireEqual(project.mode, .sessions, "the mode")
+            try ScenarioCheckFailure.requireEqual(project.viewState.mode, .sessions, "the mode")
             try requireNoPanel(in: window, s: s)
         }
 
@@ -181,7 +181,7 @@ enum ModeRailScenario {
                 refusal = error
             }
             try ScenarioCheckFailure.requireEqual(refusal?.actual, "disabled", "View › Hide Sidebar in Sessions")
-            try s.check(!project.isSidebarHidden, "the panel left as it was", got: "hidden")
+            try s.check(!project.viewState.isSidebarHidden, "the panel left as it was", got: "hidden")
         }
 
         try await gitLogIcon(window: window, project: project, s: s)
@@ -194,16 +194,16 @@ enum ModeRailScenario {
         try await s.step("Press ⌘3 (Backlog)") {
             try s.user.press("3", .command, in: window)
         } expect: {
-            try ScenarioCheckFailure.requireEqual(project.mode, .backlog, "the mode")
+            try ScenarioCheckFailure.requireEqual(project.viewState.mode, .backlog, "the mode")
             try requireNoPanel(in: window, s: s)
-            try s.check(!project.isGitLogOpen, "the Git log closed", got: "open")
+            try s.check(!project.viewState.isGitLogOpen, "the Git log closed", got: "open")
         }
 
         try await s.step("Click Git log in the rail") {
             try s.user.press(try s.ui.railButton("Git log", in: window))
         } expect: {
-            try s.check(project.isGitLogOpen, "the Git log open", got: "closed")
-            try ScenarioCheckFailure.requireEqual(project.mode, .backlog, "the mode")
+            try s.check(project.viewState.isGitLogOpen, "the Git log open", got: "closed")
+            try ScenarioCheckFailure.requireEqual(project.viewState.mode, .backlog, "the mode")
             let icon = try s.ui.railButton("Git log", in: window)
             try s.check(icon.isAccessibilitySelected(), "the Git log icon lit", got: "not lit")
             try ScenarioCheckFailure.requireEqual(icon.toolTip, "Git log (⌘9)", "the Git log icon's tooltip")
@@ -226,8 +226,8 @@ enum ModeRailScenario {
         try await s.step("Click Git log in the rail again") {
             try s.user.press(try s.ui.railButton("Git log", in: window))
         } expect: {
-            try s.check(!project.isGitLogOpen, "the Git log closed", got: "open")
-            try ScenarioCheckFailure.requireEqual(project.mode, .backlog, "the mode")
+            try s.check(!project.viewState.isGitLogOpen, "the Git log closed", got: "open")
+            try ScenarioCheckFailure.requireEqual(project.viewState.mode, .backlog, "the mode")
             let icon = try s.ui.railButton("Git log", in: window)
             try s.check(!icon.isAccessibilitySelected(), "the Git log icon not lit", got: "lit")
         }
@@ -247,7 +247,7 @@ enum ModeRailScenario {
             let icon = try s.ui.railButton(ScratchStore.name, in: window)
             try s.check(icon.isAccessibilitySelected(), "the Scratch icon lit", got: "not lit")
             try ScenarioCheckFailure.requireEqual(icon.toolTip, "Scratch (⌘J)", "the Scratch icon's tooltip")
-            try ScenarioCheckFailure.requireEqual(project.mode, .backlog, "the mode")
+            try ScenarioCheckFailure.requireEqual(project.viewState.mode, .backlog, "the mode")
             try s.check(window.firstResponder === focus, "the keyboard where it was", got: s.ui.focus(in: window))
         }
 
@@ -258,7 +258,7 @@ enum ModeRailScenario {
             try s.check(scratchWindow?.isVisible == false, "the Scratch window off the screen", got: "on screen")
             let icon = try s.ui.railButton(ScratchStore.name, in: window)
             try s.check(!icon.isAccessibilitySelected(), "the Scratch icon not lit", got: "lit")
-            try ScenarioCheckFailure.requireEqual(project.mode, .backlog, "the mode")
+            try ScenarioCheckFailure.requireEqual(project.viewState.mode, .backlog, "the mode")
         }
     }
 
@@ -267,8 +267,8 @@ enum ModeRailScenario {
         try await s.step("Click Files in the right rail") {
             try s.user.press(try s.ui.railButton("Files", in: window))
         } expect: {
-            try ScenarioCheckFailure.requireEqual(project.mode, .workspaces, "the mode")
-            try s.check(project.isFilesPanelShown, "the Files panel shown", got: "hidden")
+            try ScenarioCheckFailure.requireEqual(project.viewState.mode, .workspaces, "the mode")
+            try s.check(project.viewState.isFilesPanelShown, "the Files panel shown", got: "hidden")
             try requireList(in: window, s: s)
             let views = s.ui.views(in: window)
             let tree = try s.found(
@@ -309,7 +309,7 @@ enum ModeRailScenario {
             try ScenarioCheckFailure.requireEqual(project.title(of: tab), "README.md", "the tab in front")
             try ScenarioCheckFailure.requireEqual(project.openTabs.count, 2, "the open tabs")
             try s.check(project.openTabs.last === tab, "the file's tab at the end", got: "elsewhere")
-            try s.check(project.isFilesPanelShown, "the Files panel left shown", got: "hidden")
+            try s.check(project.viewState.isFilesPanelShown, "the Files panel left shown", got: "hidden")
             let split = s.ui.views(in: window).filter { $0.toolTip?.hasPrefix("Split right") == true }
             try s.check(split.isEmpty, "no split buttons", got: "\(split.count)")
             try requireEditorBesideFiles(in: window, s: s)
@@ -319,7 +319,7 @@ enum ModeRailScenario {
         try await s.step("Press ⇧⌘E with the file in front: the panel hides, the editor reaches the right rail") {
             try s.user.press("e", [.command, .shift], in: window)
         } expect: {
-            try s.check(!project.isFilesPanelShown, "the Files panel hidden", got: "shown")
+            try s.check(!project.viewState.isFilesPanelShown, "the Files panel hidden", got: "shown")
             let editor = try s.ui.editorText(in: window)
             let scroll = try s.found(editor.enclosingScrollView, "the editor's scroll view")
             let rail = try s.found(s.ui.views(in: window).first { $0 is PanelRail }, "the right rail")
@@ -335,7 +335,7 @@ enum ModeRailScenario {
         try await s.step("Press ⇧⌘E again: the panel back, the editor ends at its divider") {
             try s.user.press("e", [.command, .shift], in: window)
         } expect: {
-            try s.check(project.isFilesPanelShown, "the Files panel shown", got: "hidden")
+            try s.check(project.viewState.isFilesPanelShown, "the Files panel shown", got: "hidden")
             try requireEditorBesideFiles(in: window, s: s)
         }
 
@@ -344,13 +344,13 @@ enum ModeRailScenario {
         } expect: {
             try ScenarioCheckFailure.requireEqual(project.openTabs.count, 1, "the open tabs")
             try s.check(project.activeTab?.isFile == false, "the shell's tab in front", got: "a file's")
-            try s.check(project.isFilesPanelShown, "the Files panel left shown", got: "hidden")
+            try s.check(project.viewState.isFilesPanelShown, "the Files panel left shown", got: "hidden")
         }
 
         try await s.step("Press ⇧⌘E: the Files panel hides") {
             try s.user.press("e", [.command, .shift], in: window)
         } expect: {
-            try s.check(!project.isFilesPanelShown, "the Files panel hidden", got: "shown")
+            try s.check(!project.viewState.isFilesPanelShown, "the Files panel hidden", got: "shown")
             try s.check(
                 !s.ui.views(in: window).contains { $0 is FilesSidebarView },
                 "no Files tree on screen",
@@ -383,7 +383,7 @@ enum ModeRailScenario {
 
         try await s.step("Look at the Files panel: the workspace's copy over the tree") {
         } expect: {
-            try ScenarioCheckFailure.requireEqual(project.mode, .workspaces, "the mode")
+            try ScenarioCheckFailure.requireEqual(project.viewState.mode, .workspaces, "the mode")
             let views = s.ui.views(in: window)
             let panel = try s.found(views.lazy.compactMap { $0 as? SidebarView }.first, "the side panel")
             let files = views.compactMap { $0 as? FilesSidebarView }.flatMap(UIProbe.subtree)

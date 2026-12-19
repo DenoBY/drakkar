@@ -15,13 +15,15 @@ struct SetupStopTests {
         let project = await harness.open()
         harness.worktrees.setupRunsUntilStopped.withLock { $0 = ("npm run dev\nnpm test", "ready on :3000\n") }
         let creation = Task { await project.newWorkspace(agent: .claude) }
-        #expect(await eventually { project.creatingWorkspaces.first?.setupCommand == "npm run dev" })
-        project.stopSetup(ofCreating: try #require(project.creatingWorkspaces.first?.id))
+        #expect(await eventually { project.creations.pending.first?.setupCommand == "npm run dev" })
+        project.creations.stopSetup(of: try #require(project.creations.pending.first?.id))
         await creation.value
 
         let workspace = try #require(project.workspaces.first)
-        guard case .stopped(let stop) = project.setupStatus(at: workspace.path) else {
-            Issue.record("expected a stopped setup, got \(String(describing: project.setupStatus(at: workspace.path)))")
+        guard case .stopped(let stop) = project.setups.status(at: workspace.path) else {
+            Issue.record(
+                "expected a stopped setup, got \(String(describing: project.setups.status(at: workspace.path)))"
+            )
             return
         }
         #expect(stop.code == nil && !stop.agentRuns && !stop.isRunning)
@@ -31,7 +33,7 @@ struct SetupStopTests {
         #expect(project.setupStrip(in: tab)?.pane.id == stop.shellPaneID)
 
         project.startAgentDespiteSetup(in: workspace.path)
-        #expect(project.setupStatus(at: workspace.path) == nil)
+        #expect(project.setups.status(at: workspace.path) == nil)
         #expect(tab.orderedPanes.map(\.kind) == [.claude])
     }
 
@@ -41,15 +43,15 @@ struct SetupStopTests {
         let project = await harness.open()
         harness.worktrees.duringCreate.withLock { hook in
             hook = {
-                let pending = project.creatingWorkspaces.first
+                let pending = project.creations.pending.first
                 #expect(pending != nil && pending?.setupCommand == nil)
-                if let pending { project.stopSetup(ofCreating: pending.id) }
+                if let pending { project.creations.stopSetup(of: pending.id) }
             }
         }
         harness.worktrees.createSetup.withLock { $0 = .finished(ProcessResult(status: 0)) }
         await project.newWorkspace(agent: .claude)
         let workspace = try #require(project.workspaces.first)
-        #expect(project.setupStatus(at: workspace.path) == nil)
+        #expect(project.setups.status(at: workspace.path) == nil)
         #expect(project.tab(for: workspace)?.orderedPanes.map(\.kind) == [.claude])
     }
 
@@ -68,19 +70,21 @@ struct SetupStopTests {
         #expect(await eventually { project.runningSetup(at: workspace.path) == "npm run dev" })
         await project.stopSetup(at: workspace.path)
         await again.value
-        guard case .stopped(let stop) = project.setupStatus(at: workspace.path) else {
-            Issue.record("expected a stopped setup, got \(String(describing: project.setupStatus(at: workspace.path)))")
+        guard case .stopped(let stop) = project.setups.status(at: workspace.path) else {
+            Issue.record(
+                "expected a stopped setup, got \(String(describing: project.setups.status(at: workspace.path)))"
+            )
             return
         }
         #expect(!stop.isRunning && !stop.agentRuns && stop.output.isEmpty)
         #expect(project.runningSetup(at: workspace.path) == nil)
-        #expect(!project.runsCommand(at: workspace.path))
+        #expect(!project.setups.runsCommand(at: workspace.path))
         #expect(tab.orderedPanes.map(\.kind) == [.shell])
 
         harness.worktrees.setupRunsUntilStopped.withLock { $0 = nil }
         harness.worktrees.setupResult.withLock { $0 = .finished(ProcessResult(status: 0)) }
         await project.runFailedSetupAgain(in: workspace.path)
-        #expect(project.setupStatus(at: workspace.path) == nil)
+        #expect(project.setups.status(at: workspace.path) == nil)
         #expect(tab.orderedPanes.map(\.kind) == [.claude])
     }
 
@@ -90,19 +94,19 @@ struct SetupStopTests {
         let project = await harness.open()
         harness.worktrees.setupRunsUntilStopped.withLock { $0 = ("make up", "") }
         let creation = Task { await project.newWorkspace(agent: .claude) }
-        #expect(await eventually { project.creatingWorkspaces.first?.setupCommand != nil })
-        project.stopSetup(ofCreating: try #require(project.creatingWorkspaces.first?.id))
+        #expect(await eventually { project.creations.pending.first?.setupCommand != nil })
+        project.creations.stopSetup(of: try #require(project.creations.pending.first?.id))
         await creation.value
         let workspace = try #require(project.workspaces.first)
 
         let again = Task { await project.runFailedSetupAgain(in: workspace.path) }
         #expect(await eventually { project.runningSetup(at: workspace.path) != nil })
-        guard case .stopped(let running) = project.setupStatus(at: workspace.path) else {
+        guard case .stopped(let running) = project.setups.status(at: workspace.path) else {
             Issue.record("expected Setup stopped while it runs again")
             return
         }
         #expect(running.isRunning)
-        #expect(project.runsCommand(at: workspace.path))
+        #expect(project.setups.runsCommand(at: workspace.path))
         await project.stopSetup(at: workspace.path)
         await again.value
     }
@@ -118,10 +122,10 @@ struct SetupStopTests {
 
         harness.worktrees.setupRunsUntilStopped.withLock { $0 = ("docker compose up", "") }
         let run = project.startSetupAgain(in: workspace.path)
-        #expect(await eventually { project.setupTasks[PathKey.normalized(workspace.path)] != nil })
+        #expect(await eventually { project.setups.tasks[PathKey.normalized(workspace.path)] != nil })
         await project.stopSetup(at: workspace.path)
         #expect(await run.value?.result == .cancelled)
-        guard case .stopped(let stop) = project.setupStatus(at: workspace.path) else {
+        guard case .stopped(let stop) = project.setups.status(at: workspace.path) else {
             Issue.record("expected a stopped setup")
             return
         }
@@ -139,8 +143,8 @@ struct SetupStopTests {
         project.updatePreferences { $0.setupCommand = "npm run dev" }
         harness.worktrees.setupRunsUntilStopped.withLock { $0 = ("npm run dev", "ready on :3000\n") }
         let creation = Task { await project.newWorkspace(agent: .claude) }
-        #expect(await eventually { project.creatingWorkspaces.first?.setupCommand != nil })
-        project.stopSetup(ofCreating: try #require(project.creatingWorkspaces.first?.id))
+        #expect(await eventually { project.creations.pending.first?.setupCommand != nil })
+        project.creations.stopSetup(of: try #require(project.creations.pending.first?.id))
         await creation.value
         let workspace = try #require(project.workspaces.first)
         #expect(project.setupFix(at: workspace.path) == nil)
@@ -168,6 +172,6 @@ struct SetupStopTests {
         await project.newWorkspace(agent: .claude)
         let workspace = try #require(project.workspaces.first)
         await project.stopSetup(at: workspace.path)
-        #expect(project.setupStatus(at: workspace.path) == nil)
+        #expect(project.setups.status(at: workspace.path) == nil)
     }
 }

@@ -84,7 +84,7 @@ enum InboxHarnessServices {
             let folder = InboxFolder(folder: support.url)
             for item in items { try? folder.write(item) }
             await store.inbox.reload()
-            project.openInbox()
+            project.viewState.openInbox()
             let environment = ProcessInfo.processInfo.environment
             guard let shown = environment["DRAKKAR_HARNESS_INBOX_ITEM"],
                 let item = store.inbox.items.first(where: {

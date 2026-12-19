@@ -112,7 +112,7 @@ enum ReviewDefinitionScenario {
         try await s.step("Press ⌘1 (Workspaces)") {
             try s.user.choose("View", "Workspaces", in: window)
         } expect: {
-            try ScenarioCheckFailure.requireEqual(project.mode, .workspaces, "the mode")
+            try ScenarioCheckFailure.requireEqual(project.viewState.mode, .workspaces, "the mode")
             // Review hidden, not only the mode switched: it lets go of its file then.
             try s.check((try? s.ui.diffView(in: window)) == nil, "Review's diff hidden", got: "on screen")
             try ScenarioCheckFailure.requireEqual(
@@ -216,7 +216,7 @@ enum ReviewDefinitionScenario {
             let picked = diff.pick?.rows.map(\.newNumber)
             try ScenarioCheckFailure.requireEqual(picked, [makeShopDefinition], "the line of the cursor")
             try s.check(diff.hasKeyboard, "the diff with the keyboard", got: "\(s.ui.focus(in: window)) focused")
-            try ScenarioCheckFailure.requireEqual(project.mode, .review, "the mode")
+            try ScenarioCheckFailure.requireEqual(project.viewState.mode, .review, "the mode")
         }
         await s.shot("changed-file", of: window)
 
@@ -235,7 +235,7 @@ enum ReviewDefinitionScenario {
         try await s.step("⌘-click helper in “\(helperLine)”") {
             try s.user.click(at: try middle(of: helper, in: window, s: s), modifiers: .command, in: window)
         } expect: {
-            try ScenarioCheckFailure.requireEqual(project.mode, .workspaces, "the mode")
+            try ScenarioCheckFailure.requireEqual(project.viewState.mode, .workspaces, "the mode")
             let active = try s.found(files.active, "a file open")
             try ScenarioCheckFailure.requireEqual(active.path, util, "the open file")
             try ScenarioCheckFailure.requireEqual(

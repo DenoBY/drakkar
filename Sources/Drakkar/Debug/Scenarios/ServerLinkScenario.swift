@@ -87,14 +87,14 @@ enum ServerLinkScenario {
         try await s.step("Click \(newAgent)", within: .seconds(60)) {
             try s.user.press(try s.ui.menuItem(newAgent, in: window))
         } expect: {
-            let place = try s.found(project.placeStores.first, "the place")
+            let place = try s.found(project.places.stores.first, "the place")
             try s.check(project.shownStore === place, "the place on \(server.name) shown", got: "this Mac's")
             let pane = try s.found(place.tabs.first?.orderedPanes.first, "the agent's pane on \(server.name)")
             try s.check(pane.serverSession != nil, "its session on \(server.name)", got: "none yet")
             let screen = try s.ui.screen(of: pane)
             try s.check(screen.contains(ServerScratchScenario.banner), "its banner", got: s.tail(screen))
         }
-        let place = try s.found(project.placeStores.first, "the place")
+        let place = try s.found(project.places.stores.first, "the place")
         let pane = try s.found(place.tabs.first?.orderedPanes.first, "the agent's pane")
         try await s.prepare("The agent tells it started and rests, as its hooks would") {
             store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: pane.sessionID ?? "", agentID: pane.agentID))
@@ -142,7 +142,7 @@ enum ServerLinkScenario {
         try await s.step("Look at the window", within: .seconds(30)) {
         } expect: {
             let project = try s.found(store.projects.first, "sundial open again")
-            let place = try s.found(project.placeStores.first, "the place on \(server.name)")
+            let place = try s.found(project.places.stores.first, "the place on \(server.name)")
             try s.check(project.shownStore === place, "the place on \(server.name) shown", got: "this Mac's")
             shown = project
         }
@@ -162,7 +162,7 @@ enum ServerLinkScenario {
         }
         await s.shot("offline-at-launch", of: window)
         try await reconnect(server, in: window, s: s)
-        let place = try s.found(project.placeStores.first, "the place")
+        let place = try s.found(project.places.stores.first, "the place")
         let pane = try s.found(place.tabs.first?.orderedPanes.first, "the agent's pane")
         // Its session has no transcript, so the agent starts anew there rather than going on.
         try await s.step("Look at the agent's pane", within: .seconds(60)) {
@@ -266,7 +266,7 @@ enum ServerLinkScenario {
             let saved = try SavedMachines.read(in: s.root).servers
             try s.check(saved.isEmpty, "\(server.name) gone from the machine list", got: "\(saved.map(\.name))")
             let project = try s.found(store.projects.first, "sundial")
-            try s.check(project.placeStores.first === place, "the place's store kept", got: "another")
+            try s.check(project.places.stores.first === place, "the place's store kept", got: "another")
             try s.check(place.tabs.first?.orderedPanes.first === pane, "the agent's tab kept", got: "gone")
         }
         try await s.step("Click Connect a server…", within: .seconds(30)) {

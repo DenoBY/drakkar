@@ -150,11 +150,11 @@ struct PlaceStoresTests {
         let project = await harness.open()
         let result = try await server.add(to: harness, project: project)
         // Until the server answers there is nothing to list of it.
-        #expect(project.placeStores.isEmpty)
+        #expect(project.places.stores.isEmpty)
 
         server.answers(harness, result)
-        let place = try #require(project.placeStores.first)
-        #expect(place.home === project)
+        let place = try #require(project.places.stores.first)
+        #expect(place.places.home === project)
         #expect(place.isServerPlace)
         #expect(place.place == ProjectPlace(hostId: result.hostId, path: server.root))
         #expect(project.placeGroup.map(\.place.hostId) == [harness.store.services.thisMacId, result.hostId])
@@ -167,11 +167,11 @@ struct PlaceStoresTests {
         #expect(project.shownStore === place)
         #expect(harness.store.windows.first?.selectedProject === project)
         place.showPlace(project)
-        #expect(project.shownPlace == nil)
+        #expect(project.places.shown == nil)
 
         project.showPlace(place)
         harness.store.removePlace(on: result.hostId, fromProjectAt: project.project.root)
-        #expect(project.placeStores.isEmpty)
+        #expect(project.places.stores.isEmpty)
         #expect(project.shownStore === project)
         await server.client.disconnect()
     }
@@ -183,7 +183,7 @@ struct PlaceStoresTests {
         let result = try await server.add(to: harness, project: project)
         let home = URL(filePath: "/home/dev", directoryHint: .isDirectory)
         harness.store.machines.noteReached(server.name, ServerReach(hostId: result.hostId, home: home))
-        let place = try #require(project.placeStores.first)
+        let place = try #require(project.places.stores.first)
         let inMacHome = URL.homeDirectory.appending(path: "projects/sundial", directoryHint: .isDirectory)
 
         #expect(harness.store.shownPath(server.root, on: result.hostId) == "~/projects/sundial")
@@ -202,7 +202,7 @@ struct PlaceStoresTests {
         let result = try await server.add(to: harness, project: project)
         let home = URL(filePath: "/home/dev", directoryHint: .isDirectory)
         harness.store.machines.noteReached(server.name, ServerReach(hostId: result.hostId, home: home))
-        let place = try #require(project.placeStores.first)
+        let place = try #require(project.places.stores.first)
         let pane = PaneModel(kind: .claude, directory: place.project.root)
         let tab = TabModel(workspacePath: place.project.root)
         tab.add(pane, beside: nil, axis: .sideBySide)
@@ -232,12 +232,12 @@ struct PlaceStoresTests {
         let project = await harness.open()
         let result = try await server.add(to: harness, project: project)
         server.answers(harness, result)
-        let place = try #require(project.placeStores.first)
+        let place = try #require(project.places.stores.first)
         #expect(await eventually { place.workspaces.count == 2 })
 
         harness.store.machines.noteUnreached(server.name)
         // The place stays, as it last read it, and this Mac keeps that.
-        #expect(project.placeStores.first === place)
+        #expect(project.places.stores.first === place)
         #expect(place.workspaces.map(\.folderName) == ["ring-buffer", "api-auth"])
         #expect(await eventually { await server.cache.saved[result.hostId] != nil })
         let kept = try #require(await server.cache.saved[result.hostId])
@@ -251,9 +251,9 @@ struct PlaceStoresTests {
         _ = try await server.add(to: relaunch, project: reopened)
         relaunch.store.machines.caches[result.hostId] = kept
         relaunch.store.syncPlaces(of: reopened)
-        let cached = try #require(reopened.placeStores.first)
+        let cached = try #require(reopened.places.stores.first)
         #expect(cached.workspaces.map(\.folderName) == ["ring-buffer", "api-auth"])
-        #expect(!cached.isPlaceLive)
+        #expect(!cached.places.isLive)
         await server.client.disconnect()
     }
 
@@ -263,7 +263,7 @@ struct PlaceStoresTests {
         let project = await harness.open()
         let result = try await server.add(to: harness, project: project)
         server.answers(harness, result)
-        let place = try #require(project.placeStores.first)
+        let place = try #require(project.places.stores.first)
         #expect(await eventually { !place.workspaces.isEmpty })
 
         let tab = place.addTab(in: place.workspaces[0].path, kind: .shell, start: nil)
@@ -297,11 +297,12 @@ struct PlaceStoresTests {
         let project = await harness.open()
         let result = try await server.add(to: harness, project: project)
         server.answers(harness, result)
-        let place = try #require(project.placeStores.first)
+        let place = try #require(project.places.stores.first)
         #expect(await eventually { !place.workspaces.isEmpty })
         let tab = place.addTab(in: place.workspaces[0].path, kind: .shell, start: nil)
         let pane = try #require(tab.orderedPanes.first)
         #expect(await eventually { pane.serverSession != nil })
+        #expect(await eventually { place.places.listFollowing?.client === server.client })
         await harness.store.readPlacePreferences(of: place)
         var entry = harness.store.preferences(for: server.root)
         entry.favouriteBranches = ["release"]
@@ -336,10 +337,12 @@ struct PlaceStoresTests {
         )
         // The same store of the place, with its tab, goes on through the new client: its pane's session shows
         // through it, a new shell opens there through it, and the change that waited reaches the server.
-        #expect(project.placeStores.first === place)
+        #expect(project.places.stores.first === place)
         #expect(place.tabs.contains { $0 === tab })
         #expect(place.services.server?.client === client)
         #expect(pane.serverSession?.client === client)
+        // Its list follows the server's word through the new client too.
+        #expect(await eventually { place.places.listFollowing?.client === client })
         #expect(
             await eventually { await server.attached.moved.contains { $0.pane == pane.id && $0.client === client } }
         )
@@ -357,8 +360,8 @@ struct PlaceStoresTests {
         let project = await harness.open()
         let result = try await server.add(to: harness, project: project)
         server.answers(harness, result)
-        let place = try #require(project.placeStores.first)
-        #expect(await eventually { place.isPlaceLive })
+        let place = try #require(project.places.stores.first)
+        #expect(await eventually { place.places.isLive })
         // This Mac's own place has none.
         #expect(project.openServerProgram(["tail", "-F", "log"]) == nil)
 
@@ -378,7 +381,7 @@ struct PlaceStoresTests {
         let project = await harness.open()
         let result = try await server.add(to: harness, project: project)
         server.answers(harness, result)
-        let place = try #require(project.placeStores.first)
+        let place = try #require(project.places.stores.first)
         #expect(await eventually { !place.workspaces.isEmpty })
         let path = place.workspaces[0].path
         let shell = try #require(place.addTab(in: path, kind: .shell, start: nil).orderedPanes.first)
@@ -407,10 +410,10 @@ struct PlaceStoresTests {
         // under the id its hooks report with, and the shell starts anew.
         let relaunch = Harness(servers: server.parts)
         let reopened = await relaunch.open()
-        reopened.pendingPlaceLayouts = [saved]
+        reopened.places.pendingLayouts = [saved]
         let again = try await server.add(to: relaunch, project: reopened)
         server.answers(relaunch, again)
-        let restored = try #require(reopened.placeStores.first)
+        let restored = try #require(reopened.places.stores.first)
         #expect(await eventually { restored.tabs.count == 2 })
         let panes = restored.tabs.flatMap(\.orderedPanes)
         let resumed = try #require(panes.first { $0.kind.isAgent })
@@ -428,7 +431,7 @@ struct PlaceStoresTests {
         let project = await harness.open()
         let result = try await server.add(to: harness, project: project)
         server.answers(harness, result)
-        let place = try #require(project.placeStores.first)
+        let place = try #require(project.places.stores.first)
         #expect(await eventually { !place.workspaces.isEmpty })
         let first = CommitFileTab(hash: "a41c9e2f00", path: "daemon/session.py", subject: "Ring buffer")
         let merge = CommitFileTab(hash: "9b4f310e00", path: "README.md", parent: "77aa", subject: "Merge")
@@ -443,10 +446,10 @@ struct PlaceStoresTests {
 
         let relaunch = Harness(servers: server.parts)
         let reopened = await relaunch.open()
-        reopened.pendingPlaceLayouts = [saved]
+        reopened.places.pendingLayouts = [saved]
         let again = try await server.add(to: relaunch, project: reopened)
         server.answers(relaunch, again)
-        let restored = try #require(reopened.placeStores.first)
+        let restored = try #require(reopened.places.stores.first)
         #expect(await eventually { restored.openTabs.count == 2 })
         #expect(restored.openTabs.compactMap(\.commitFile) == [first, merge])
         #expect(restored.activeTab?.commitFile == merge)
@@ -515,7 +518,7 @@ struct PlaceStoresTests {
         let project = await harness.open()
         let result = try await server.add(to: harness, project: project)
         server.answers(harness, result)
-        let place = try #require(project.placeStores.first)
+        let place = try #require(project.places.stores.first)
         #expect(await eventually { !place.workspaces.isEmpty })
         let path = place.workspaces[0].path
         let restart = Date(timeIntervalSince1970: 1_800_000_000)
@@ -543,7 +546,7 @@ struct PlaceStoresTests {
         let project = await harness.open()
         let result = try await server.add(to: harness, project: project)
         server.answers(harness, result)
-        let place = try #require(project.placeStores.first)
+        let place = try #require(project.places.stores.first)
         #expect(await eventually { !place.workspaces.isEmpty })
         let shell = try #require(
             place.addTab(in: place.workspaces[0].path, kind: .shell, start: nil).orderedPanes.first
@@ -557,12 +560,12 @@ struct PlaceStoresTests {
         // The next launch: the server does not answer, its place lists from the cache with its saved tab, not started.
         let relaunch = Harness(servers: server.parts)
         let reopened = await relaunch.open()
-        reopened.pendingPlaceLayouts = [saved]
+        reopened.places.pendingLayouts = [saved]
         _ = try await server.add(to: relaunch, project: reopened)
         relaunch.store.machines.caches[result.hostId] = kept
         relaunch.store.syncPlaces(of: reopened)
-        let cached = try #require(reopened.placeStores.first)
-        #expect(!cached.isPlaceLive)
+        let cached = try #require(reopened.places.stores.first)
+        #expect(!cached.places.isLive)
         let waiting = try #require(cached.tabs.first?.orderedPanes.first)
         #expect(reopened.strip.tabs.map(\.tab).count == 1)
         #expect(waiting.waitingStart != nil)

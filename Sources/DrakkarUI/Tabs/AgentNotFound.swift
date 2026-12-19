@@ -38,7 +38,7 @@ extension EmptyStateView {
 /// The system's panel that asks where the program of an agent is.
 enum AgentProgramPanel {
     /// Asks over `window`, and starts using the program the user picks.
-    static func ask(for kind: AgentKind, over window: NSWindow, app: AppStore) {
+    static func ask(for kind: AgentKind, over window: NSWindow, app: any ProjectScreensApp) {
         let panel = NSOpenPanel()
         panel.canChooseFiles = true
         panel.canChooseDirectories = false

@@ -188,14 +188,14 @@ struct DeleteWorkspacePinTests {
         )
         fixture.review.isRunning = false
         let key = PathKey.normalized(fixture.workspace.path)
-        fixture.project.finishingByUser.insert(key)
+        fixture.project.removals.finishingByUser.insert(key)
         refused(
             await fixture.deleteByName(),
             "\(fixture.workspace.name) is being merged or removed right now. Try again when that is done.",
             fixture,
             notice: "It is being merged or removed right now. Try again when that is done."
         )
-        fixture.project.finishingByUser.remove(key)
+        fixture.project.removals.finishingByUser.remove(key)
         #expect(!fixture.review.isRunning)
     }
 
@@ -204,30 +204,30 @@ struct DeleteWorkspacePinTests {
         let fixture = try await fixture()
         let project = fixture.project
         let key = PathKey.normalized(fixture.workspace.path)
-        project.runningFullSetups[key] = "make full"
+        project.setups.runningFull[key] = "make full"
         refused(
             await fixture.deleteByName(),
             "\(fixture.workspace.name)'s setup or teardown is running. Try again once it ends.",
             fixture,
             notice: "Its setup or teardown is running. Try again once it ends."
         )
-        project.runningFullSetups[key] = nil
-        #expect(project.markSetupRunning(at: fixture.workspace.path))
+        project.setups.runningFull[key] = nil
+        #expect(project.setups.markRunning(at: fixture.workspace.path))
         refused(
             await fixture.deleteByName(),
             "\(fixture.workspace.name)'s setup or teardown is running. Try again once it ends.",
             fixture,
             notice: "Its setup or teardown is running. Try again once it ends."
         )
-        project.runningSetups[key] = nil
-        project.creatingWorkspaces.append(PendingWorkspace(name: fixture.workspace.folderName, agent: .claude))
+        project.setups.running[key] = nil
+        project.creations.pending.append(PendingWorkspace(name: fixture.workspace.folderName, agent: .claude))
         refused(
             await fixture.deleteByName(),
             "\(fixture.workspace.name) is still being created.",
             fixture,
             notice: "It is still being created."
         )
-        project.creatingWorkspaces.removeAll()
+        project.creations.pending.removeAll()
     }
 
     @Test("Unsent review notes keep it")

@@ -25,7 +25,7 @@ enum ServerPlaceDialogsScenario {
             "Sources/DrakkarUI/Window/WindowCoordinator.swift",
             "Sources/DrakkarUI/Window/ProjectWindowController.swift",
             "Sources/DrakkarUI/Review/ReviewCoordinator.swift",
-            "Sources/DrakkarState/Project/ProjectStore+WorkspaceSettings.swift",
+            "Sources/DrakkarState/Project/WorkspaceSettings/ProjectStore+WorkspaceSettings.swift",
             "Sources/DrakkarState/Machines/AppStore+PlacePreferences.swift",
             "Sources/DrakkarUI/WorkspaceSettings/WorkspaceSettingsMachines.swift",
             "Sources/DrakkarUI/WorkspaceSettings/WorkspaceSettingsMachines+Copies.swift",
@@ -64,7 +64,7 @@ enum ServerPlaceDialogsScenario {
 
     private static func dialogs(on server: ScenarioServer, s: ScenarioContext) async throws {
         let (project, window) = try await openPlace(on: server, s: s)
-        let place = try s.found(project.placeStores.first, "the store of the place on \(server.name)")
+        let place = try s.found(project.places.stores.first, "the store of the place on \(server.name)")
         try await syncShared(on: server, project: project, place: place, s: s)
         try await switchMachine(to: server, project: project, place: place, in: window, s: s)
         try await showPlace(place, of: project, on: server, in: window, s: s)
@@ -206,15 +206,15 @@ enum ServerPlaceDialogsScenario {
         let project = try s.ui.project(at: repo)
         try await s.step("Wait for the place on \(server.name) to be read", within: .seconds(30)) {
         } expect: {
-            let place = try s.found(project.placeStores.first, "the store of the place on \(server.name)")
+            let place = try s.found(project.places.stores.first, "the store of the place on \(server.name)")
             try s.check(place.workspaceLayout != nil, "its repository read", got: "not yet")
             _ = try ServerPlaceScenario.mainRow(on: server.name, in: window)
         }
-        let place = try s.found(project.placeStores.first, "the store of the place on \(server.name)")
+        let place = try s.found(project.places.stores.first, "the store of the place on \(server.name)")
         try await s.prepare("Each machine sets workspaces up with a command of its own and copies \(envFile)") {
-            let there = place.workspaceSettings()
+            let there = place.settings.snapshot()
             place.saveWorkspaceSettings(setup: serverSetup, teardown: nil, copy: there.copy + [envFile], shown: there)
-            let here = project.workspaceSettings()
+            let here = project.settings.snapshot()
             project.saveWorkspaceSettings(setup: macSetup, teardown: nil, copy: here.copy + [envFile], shown: here)
         }
         return (project, window)
@@ -356,9 +356,9 @@ enum ServerPlaceDialogsScenario {
             try s.user.press(try s.ui.accessibleButton("Done", in: window))
         } expect: {
             try s.check(!s.ui.showsText("Workspace settings", in: window), "the sheet closed", got: "open")
-            try ScenarioCheckFailure.requireEqual(place.workspaceSettings().setup, setup, "the place's setup")
+            try ScenarioCheckFailure.requireEqual(place.settings.snapshot().setup, setup, "the place's setup")
             try ScenarioCheckFailure.requireEqual(
-                place.tabStore.workspaceSettings().setup,
+                place.tabStore.settings.snapshot().setup,
                 macSetup,
                 "this Mac's setup"
             )

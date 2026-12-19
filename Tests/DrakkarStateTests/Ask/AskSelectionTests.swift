@@ -70,9 +70,9 @@ struct AskSelectionTests {
         store.caretMoved(document, to: BufferPosition(line: 0, column: 0), selection: 3, end: .init(line: 0, column: 3))
         let code = AskCode(path: "a.py", lines: 1...1, text: "one")
         #expect(project.ask.liveCode(in: main) == code)
-        project.pick(.sessions)
+        project.viewState.pick(.sessions)
         #expect(project.ask.liveCode(in: main) == nil)
-        project.pick(.workspaces)
+        project.viewState.pick(.workspaces)
         #expect(project.ask.liveCode(in: main) == code)
     }
 
@@ -84,11 +84,11 @@ struct AskSelectionTests {
         project.ask.select(code, in: main)
         project.ask.dismissLiveCode()
         #expect(project.ask.liveCode(in: main) == nil)
-        let requests = project.askFieldRequests
+        let requests = project.viewState.askFieldRequests
         project.askInPanel(about: code, in: main)
         #expect(project.ask.liveCode(in: main) == code)
-        #expect(project.isAskPanelShown)
-        #expect(project.askFieldRequests == requests + 1)
+        #expect(project.viewState.isAskPanelShown)
+        #expect(project.viewState.askFieldRequests == requests + 1)
     }
 
     @Test("The code of lines is their text, without the break after the last")

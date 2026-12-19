@@ -135,7 +135,7 @@ final class RemoteScreensHarness {
         case "remote-sessions-loading-all": marks.loadingSessions = [place]
         default: break
         }
-        project.show(.sessions)
+        project.viewState.show(.sessions)
     }
 
     /// Puts drakkar's window in the state: what lives where, then the sheet or menu the state shows.
@@ -205,7 +205,7 @@ final class RemoteScreensHarness {
                 )
             }
         let waiting = WaitingReviewNotes(copy: PathKey.normalized(ring.path), pane: pane.id, notes: notes)
-        project.cachedHeldNotes = HeldReviewNotes(base: [:], notes: [:], waiting: [waiting])
+        project.places.cachedHeldNotes = HeldReviewNotes(base: [:], notes: [:], waiting: [waiting])
     }
 
     /// ring-buffer's agent the server did not start, for the remote-startfail states.

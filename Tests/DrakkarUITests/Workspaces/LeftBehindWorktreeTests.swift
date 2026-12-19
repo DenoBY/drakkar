@@ -20,7 +20,7 @@ struct LeftBehindWorktreeTests {
         await root.refreshRepository()
         defer { root.members.forEach { $0.close() } }
         let web = try #require(root.rootRepositories.first { $0.project.name == "web" }?.store)
-        let layout = try #require(web.worktreeLayout)
+        let layout = try #require(web.watch.worktreeLayout)
         let worktree = layout.workspacesFolder(project: web.project.root).appending(path: "ws-9")
         try await folder.run(["-C", "web", "worktree", "add", "-q", "-b", "ws-9", worktree.path(percentEncoded: false)])
         #expect(root.listedWorkspace(at: [worktree]) == nil)

@@ -42,7 +42,7 @@ enum InterfaceScaleScenario {
         try await s.step("Press ⌘9 (Git Log)") {
             try s.user.press("9", .command, in: window)
         } expect: {
-            try s.check(project.isGitLogOpen, "the Git log open", got: "closed")
+            try s.check(project.viewState.isGitLogOpen, "the Git log open", got: "closed")
             let tree = try s.found(
                 s.ui.views(in: window).lazy.compactMap { $0 as? BranchTree }.first,
                 "the branch tree"

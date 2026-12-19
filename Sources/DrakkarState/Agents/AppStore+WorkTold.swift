@@ -26,8 +26,8 @@ extension AppStore {
         var setups: [String: ChildSetupState] = [:]
         for project in projects {
             // Named but not made yet: the host may list its folder before the window has it.
-            if let folder = project.worktreeLayout?.workspacesFolder(project: project.project.root) {
-                for pending in project.creatingWorkspaces where pending.createdBy == .agent && !pending.name.isEmpty {
+            if let folder = project.watch.worktreeLayout?.workspacesFolder(project: project.project.root) {
+                for pending in project.creations.pending where pending.createdBy == .agent && !pending.name.isEmpty {
                     let path = folder.appending(path: pending.name, directoryHint: .isDirectory)
                     setups[path.path(percentEncoded: false)] = .preparing
                 }
@@ -48,8 +48,8 @@ extension ProjectStore {
     func childSetup(of workspace: WorkspaceModel) -> ChildSetupState? {
         if agentStage(of: workspace) == .setupFailed {
             var output = ""
-            if case .failed(let failure) = setupStatus(at: workspace.path) {
-                let runs = groupSetup(at: workspace.path)?.failures ?? []
+            if case .failed(let failure) = setups.status(at: workspace.path) {
+                let runs = setups.group(at: workspace.path)?.failures ?? []
                 output =
                     runs.isEmpty
                     ? WorkspaceToolFacts.lastLines(of: failure.output)
@@ -59,9 +59,9 @@ extension ProjectStore {
         }
         let preparing =
             isBeingCreated(workspace)
-            || runningSetups[PathKey.normalized(workspace.path)] != nil
-            || waitsForApproval(workspace.path)
-            || groupSetup(at: workspace.path)?.phase == .running
+            || setups.running[PathKey.normalized(workspace.path)] != nil
+            || setups.waitsForApproval(workspace.path)
+            || setups.group(at: workspace.path)?.phase == .running
         if preparing { return .preparing }
         // Its agent's start is on its way to the host: until the host has it, the workspace has no agent at work.
         let agents = tabs(for: workspace).flatMap(\.orderedPanes).filter { $0.kind.isAgent }

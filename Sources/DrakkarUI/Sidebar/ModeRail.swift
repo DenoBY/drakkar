@@ -40,12 +40,12 @@ package final class ModeRail: Surface {
         dividers = [.right]
         for button in top {
             guard let mode = button.mode else { continue }
-            button.onPick = { [weak project] in project?.pick(mode) }
+            button.onPick = { [weak project] in project?.viewState.pick(mode) }
             addSubview(button)
         }
         scratch.onPick = { [weak self] in self?.pickScratch() }
-        inbox.onPick = { [weak project] in project?.toggleInbox() }
-        gitLog.onPick = { [weak project] in project?.toggleGitLog() }
+        inbox.onPick = { [weak project] in project?.viewState.toggleInbox() }
+        gitLog.onPick = { [weak project] in project?.viewState.toggleGitLog() }
         scratch.acceptsClickThrough = true
         addSubview(scratch)
         addSubview(inbox)
@@ -60,23 +60,23 @@ package final class ModeRail: Surface {
 
     private func render() {
         guard let project else { return }
-        let keymap = project.app?.settings.keymap ?? [:]
-        let panelShown = !project.isSidebarHidden
+        let keymap = project.windowApp?.settings.keymap ?? [:]
+        let panelShown = !project.viewState.isSidebarHidden
         for button in top {
             guard let mode = button.mode else { continue }
             // The Inbox stands in for the mode while it is open: only its own button is lit.
-            let current = project.mode == mode && !project.isInboxOpen
+            let current = project.viewState.mode == mode && !project.viewState.isInboxOpen
             let isFull = panelShown || !mode.hasPanel
             button.selection = current ? (isFull ? .on : .panelHidden) : .off
             button.toolTip = Keymap.tip(button.name, command: button.command, in: keymap)
         }
         renderScratch(of: project, keymap: keymap)
         renderInbox(of: project, keymap: keymap)
-        gitLog.selection = project.isGitLogOpen ? .on : .off
+        gitLog.selection = project.viewState.isGitLogOpen ? .on : .off
         gitLog.toolTip = Keymap.tip(gitLog.name, command: gitLog.command, in: keymap)
         // The worst status of every place of the project and the ring of an event not seen, as on the project tab,
         // while the list of workspaces is not on screen: shown, its rows tell the same.
-        let listShown = project.mode == .workspaces && panelShown && !project.isInboxOpen
+        let listShown = project.viewState.mode == .workspaces && panelShown && !project.viewState.isInboxOpen
         let status = listShown ? nil : project.stripStatus
         let unseen = status == nil ? nil : project.stripUnseenEvent
         top.first?.show(dot: status?.dotStyle ?? .hidden, unseen: unseen?.dotStyle, tip: status?.dotTip(unseen: unseen))
@@ -86,7 +86,7 @@ package final class ModeRail: Surface {
 
     /// Hides the Scratch window in front of this one, else brings it over this one, which stays where it is.
     private func pickScratch() {
-        guard let store = project?.app?.scratch else { return }
+        guard let store = project?.windowApp?.scratch else { return }
         let isInFront = Self.isScratch(inFrontOf: window)
         if !isInFront { NSApp.preventWindowOrdering() }
         store.switchShown(isInFront: isInFront)
@@ -100,7 +100,7 @@ package final class ModeRail: Surface {
     }
 
     private func renderScratch(of project: ProjectStore, keymap: [String: String]) {
-        let store = project.app?.scratch
+        let store = project.windowApp?.scratch
         let isShown = store?.isShown == true
         scratch.selection = isShown ? .on : .off
         scratch.toolTip = Keymap.tip(scratch.name, command: scratch.command, in: keymap)
@@ -117,10 +117,10 @@ package final class ModeRail: Surface {
     }
 
     private func renderInbox(of project: ProjectStore, keymap: [String: String]) {
-        inbox.selection = project.isInboxOpen ? .on : .off
+        inbox.selection = project.viewState.isInboxOpen ? .on : .off
         inbox.toolTip = Keymap.tip(inbox.name, command: inbox.command, in: keymap)
         // Open, its rows tell the same.
-        guard !project.isInboxOpen, let dot = project.app?.inbox.railDot else {
+        guard !project.viewState.isInboxOpen, let dot = project.windowApp?.inbox.railDot else {
             inbox.show(dot: .hidden, unseen: nil)
             return
         }
@@ -181,8 +181,8 @@ package final class PanelRail: Surface {
         self.project = project
         super.init(background: Theme.Color.surfaceSidebar)
         dividers = [.left]
-        files.onPick = { [weak project] in project?.toggleFilesPanel() }
-        ask.onPick = { [weak project] in project?.toggleAskPanel() }
+        files.onPick = { [weak project] in project?.viewState.toggleFilesPanel() }
+        ask.onPick = { [weak project] in project?.viewState.toggleAskPanel() }
         addSubview(files)
         addSubview(ask)
         loop = ObservationLoop { [weak self] in self?.render() }
@@ -195,16 +195,17 @@ package final class PanelRail: Surface {
 
     private func render() {
         guard let project else { return }
-        let keymap = project.app?.settings.keymap ?? [:]
-        let isCovered = project.isInboxOpen
-        files.selection = project.mode == .workspaces && project.isFilesPanelShown && !isCovered ? .on : .off
+        let keymap = project.windowApp?.settings.keymap ?? [:]
+        let isCovered = project.viewState.isInboxOpen
+        files.selection =
+            project.viewState.mode == .workspaces && project.viewState.isFilesPanelShown && !isCovered ? .on : .off
         files.toolTip = Keymap.tip(files.name, command: files.command, in: keymap)
         renderAsk(of: project, keymap: keymap, isCovered: isCovered)
         needsLayout = true
     }
 
     private func renderAsk(of project: ProjectStore, keymap: [String: String], isCovered: Bool) {
-        let isShown = project.isAskPanelShown && !isCovered
+        let isShown = project.viewState.isAskPanelShown && !isCovered
         ask.selection = isShown ? .on : .off
         ask.toolTip = Keymap.tip(ask.name, command: ask.command, in: keymap)
         let hasUnseen = !isShown && project.placeGroup.contains { $0.ask.hasUnseenAnswer }

@@ -27,10 +27,10 @@ struct GitOperationStoreTests {
     func projectFollowsTheOperation() async {
         let harness = Harness(repository: FakeRepository(operation: merge))
         let project = await harness.open()
-        #expect(project.inProgress == merge)
+        #expect(project.gitState.inProgress == merge)
         harness.git.repository.withLock { $0.operation = nil }
         await project.refreshGit()
-        #expect(project.inProgress == nil)
+        #expect(project.gitState.inProgress == nil)
     }
 
     @Test("The Commit window shows the stopped merge, greys Commit and shows a resolved file as modified")
@@ -66,7 +66,7 @@ struct GitOperationStoreTests {
         await store.continueOperation(resolvedMerge)
         #expect(store.error == nil)
         #expect(store.operation == nil)
-        #expect(project.inProgress == nil)
+        #expect(project.gitState.inProgress == nil)
         #expect(harness.git.repository.withLock { $0.operationCalls } == ["continue", "continue"])
     }
 
@@ -91,7 +91,7 @@ struct GitOperationStoreTests {
         await store.load()
         await store.continueOperation(first)
         #expect(store.operation == next)
-        #expect(project.inProgress == next)
+        #expect(project.gitState.inProgress == next)
         #expect(store.error == nil)
     }
 
@@ -118,7 +118,7 @@ struct GitOperationStoreTests {
 
         await store.skipOperation(first)
         #expect(store.operation == next)
-        #expect(project.inProgress == next)
+        #expect(project.gitState.inProgress == next)
         #expect(store.error == nil)
 
         harness.git.repository.withLock { $0.operationAfterSkip = nil }
@@ -159,7 +159,7 @@ struct GitOperationStoreTests {
         let log = GitLogStore(project: project, services: .fake)
         await log.abortOperation(merge)
         #expect(harness.git.repository.withLock { $0.operationCalls } == ["abort"])
-        #expect(project.inProgress == nil)
+        #expect(project.gitState.inProgress == nil)
         #expect(project.notice == nil)
     }
 
@@ -175,7 +175,7 @@ struct GitOperationStoreTests {
         }
         #expect(title == "Merge not finished")
         #expect(detail.contains("a.py"))
-        #expect(project.inProgress == merge)
+        #expect(project.gitState.inProgress == merge)
     }
 
     @Test("Abort and Continue refuse a stop other than the one the window showed")
@@ -434,7 +434,7 @@ struct OperationTextTests {
             $0.unmerged = []
         }
         await project.refreshGit()
-        #expect(project.inProgress == nil)
+        #expect(project.gitState.inProgress == nil)
         #expect(project.main.branch == "main")
         #expect(project.mainName == "main")
         #expect(store.branch == "main")
@@ -444,14 +444,14 @@ struct OperationTextTests {
     func detachedHeadStaysHEAD() async {
         let harness = Harness(repository: FakeRepository(branch: nil))
         let project = await harness.open()
-        #expect(project.inProgress == nil)
+        #expect(project.gitState.inProgress == nil)
         #expect(project.mainName == "HEAD")
         let store = CommitStore(project: project, services: .fake, allFiles: false, message: nil)
         #expect(store.branch == "HEAD")
 
         harness.git.repository.withLock { $0.operation = self.rebase(headName: "detached HEAD", branch: nil) }
         await project.refreshGit()
-        #expect(project.inProgress != nil)
+        #expect(project.gitState.inProgress != nil)
         #expect(project.mainName == "HEAD")
     }
 }

@@ -152,12 +152,12 @@ struct RunSetupPinTests {
             await fixture.run(["workspace": .string(copy.folderName)]),
             "\(copy.folderName) is an agent's copy: agent copies get the copy list but never run setup."
         )
-        project.creatingWorkspaces.append(PendingWorkspace(name: "ws-7", agent: .claude, title: "draft"))
+        project.creations.pending.append(PendingWorkspace(name: "ws-7", agent: .claude, title: "draft"))
         refusal(
             await fixture.run(["workspace": "Draft"]),
             "Draft is still being created; its setup runs as part of that."
         )
-        project.creatingWorkspaces.removeAll()
+        project.creations.pending.removeAll()
         refusal(
             await fixture.run(["workspace": "cart"], agent: try fixture.agent(in: search.path)),
             "Only the agent in the main checkout runs the setup of other workspaces; from search you may run only "
@@ -181,24 +181,24 @@ struct RunSetupPinTests {
         Self.allow(project, setup: "echo ok", full: "echo full")
         let search = try await disk.newWorkspace(in: project, type: "feature", name: "search")
         let key = PathKey.normalized(search.path)
-        project.creatingWorkspaces.append(PendingWorkspace(name: search.folderName, agent: .claude))
-        project.removingWorktrees.insert(key)
-        project.runningFullSetups[key] = "echo full"
-        project.runningSetups[key] = "echo ok"
+        project.creations.pending.append(PendingWorkspace(name: search.folderName, agent: .claude))
+        project.removals.removingWorktrees.insert(key)
+        project.setups.runningFull[key] = "echo full"
+        project.setups.running[key] = "echo ok"
         defer {
-            project.creatingWorkspaces.removeAll()
-            project.removingWorktrees = []
-            project.runningFullSetups = [:]
-            project.runningSetups = [:]
+            project.creations.pending.removeAll()
+            project.removals.removingWorktrees = []
+            project.setups.runningFull = [:]
+            project.setups.running = [:]
         }
 
         refusal(
             await fixture.run(["workspace": "search"]),
             "search is still being created; its setup runs as part of that."
         )
-        project.creatingWorkspaces.removeAll()
+        project.creations.pending.removeAll()
         refusal(await fixture.run(["workspace": "search"]), "search is being deleted, so its setup does not run.")
-        project.removingWorktrees = []
+        project.removals.removingWorktrees = []
         refusal(
             await fixture.run(["workspace": "search"]),
             "search's full setup is already running; call workspace_settings once it ends."
@@ -207,7 +207,7 @@ struct RunSetupPinTests {
             await fixture.run(["workspace": "search", "full": true]),
             "search's full setup is already running; call workspace_settings once it ends."
         )
-        project.runningFullSetups = [:]
+        project.setups.runningFull = [:]
         refusal(
             await fixture.run(["workspace": "search"]),
             "search's setup or teardown is already running; call workspace_settings once it ends."
@@ -226,7 +226,7 @@ struct RunSetupPinTests {
             try await disk.commitAll("settings", in: disk.repo())
         }
         _ = try await fixture.disk.newWorkspace(in: fixture.project, type: "feature", name: "search")
-        #expect(!fixture.project.setupApprovals.isEmpty)
+        #expect(!fixture.project.setups.approvals.isEmpty)
         let waits = "Not run: search's setup is waiting for the user's answer to Run this setup? in Drakkar."
         refusal(await fixture.run(["workspace": "search"]), waits)
         refusal(await fixture.run(["workspace": "search", "full": true]), waits)
@@ -247,31 +247,31 @@ struct RunSetupPinTests {
 
         Self.allow(project, setup: "echo ok", full: "echo full")
         let failure = SetupFailure(code: 1, date: Date(), output: "broke", agent: .claude, agentRuns: true)
-        project.setSetupStatus(.failed(failure), at: path)
+        project.setups.setStatus(.failed(failure), at: path)
         refusal(
             await fixture.run(["workspace": "search", "full": true]),
             "search's setup failed, so its full setup does not run: it brings only a ready workspace to the full "
                 + "one. Fix the setup first (workspace_settings shows its output)."
         )
-        project.setSetupStatus(.stopped(failure), at: path)
+        project.setups.setStatus(.stopped(failure), at: path)
         refusal(
             await fixture.run(["workspace": "search", "full": true]),
             "search's setup was stopped by the user, so its full setup does not run: it brings only a ready "
                 + "workspace to the full one."
         )
-        project.setSetupStatus(.skipped(SkippedSetup(command: "echo ok")), at: path)
+        project.setups.setStatus(.skipped(SkippedSetup(command: "echo ok")), at: path)
         refusal(
             await fixture.run(["workspace": "search", "full": true]),
             "search's setup did not run (skipped), so its full setup does not run: it brings only a ready "
                 + "workspace to the full one."
         )
-        project.setSetupStatus(.setupReady(SkippedSetup(command: "echo ok")), at: path)
+        project.setups.setStatus(.setupReady(SkippedSetup(command: "echo ok")), at: path)
         refusal(
             await fixture.run(["workspace": "search", "full": true]),
             "search's setup did not run (skipped), so its full setup does not run: it brings only a ready "
                 + "workspace to the full one."
         )
-        project.setSetupStatus(nil, at: path)
+        project.setups.setStatus(nil, at: path)
         project.services.workspaceRuns.record(
             WorkspaceCommandRun(command: "echo ok", started: Date(), duration: 1, result: .cancelled, output: ""),
             as: .setup,
@@ -304,7 +304,7 @@ struct RunSetupPinTests {
                 + "then. Tell the user; Drakkar runs only commands the user allowed."
         )
 
-        let shown = try #require(project.workspaceSettings().pending)
+        let shown = try #require(project.settings.snapshot().pending)
         #expect(await project.allowWorkspaceCommands(shown: shown.commands))
         try disk.write(".drakkar/workspace/s.sh", "echo two\n", in: disk.repo())
         refusal(
@@ -355,13 +355,13 @@ struct RunSetupPinTests {
                 == "search's setup still runs after 0 s; Drakkar shows it on the workspace's row. Call "
                 + "workspace_settings once it ends for its outcome and output."
         )
-        #expect(await eventually { project.runningSetups[key] == nil })
+        #expect(await eventually { project.setups.running[key] == nil })
         #expect(
             await fixture.run(["workspace": "search", "full": true]).text
                 == "search's full setup still runs after 0 s; Drakkar shows it on the workspace's row. Call "
                 + "workspace_settings once it ends for its outcome and output."
         )
-        #expect(await eventually { project.runningFullSetups[key] == nil })
+        #expect(await eventually { project.setups.runningFull[key] == nil })
     }
 
     // MARK: - A workspace of several repositories
@@ -379,7 +379,7 @@ struct RunSetupPinTests {
             agentID: fixture.agent
         )
         #expect(!made.isError, "\(made.text)")
-        #expect(await eventually { fixture.project.creatingWorkspaces.isEmpty })
+        #expect(await eventually { fixture.project.creations.pending.isEmpty })
         for member in fixture.project.members { await member.refreshGit() }
         let model = try #require(fixture.project.workspaces.first { fixture.project.toolName(of: $0) == name })
         #expect(await eventually { !fixture.project.tabs(for: model).isEmpty })
@@ -454,36 +454,36 @@ struct RunSetupPinTests {
         let form = try await group(fixture, "form", projects: ["api", "web"])
         let key = PathKey.normalized(form.path)
 
-        project.removingWorktrees.insert(key)
+        project.removals.removingWorktrees.insert(key)
         refusal(await fixture.run(["workspace": "form"]), "form is being deleted, so its setup does not run.")
-        project.removingWorktrees = []
-        project.runningFullSetups[key] = "echo full"
+        project.removals.removingWorktrees = []
+        project.setups.runningFull[key] = "echo full"
         refusal(
             await fixture.run(["workspace": "form"]),
             "form's full setup is already running; call workspace_settings once it ends."
         )
-        project.runningFullSetups = [:]
-        project.groupSetups[key] = GroupSetupState(phase: .running, projects: ["api"], failures: [])
+        project.setups.runningFull = [:]
+        project.setups.groups[key] = GroupSetupState(phase: .running, projects: ["api"], failures: [])
         refusal(
             await fixture.run(["workspace": "form"]),
             "form's setup is already running; call workspace_settings once it ends."
         )
-        project.groupSetups[key] = GroupSetupState(phase: .waitingForApproval, projects: ["api"], failures: [])
+        project.setups.groups[key] = GroupSetupState(phase: .waitingForApproval, projects: ["api"], failures: [])
         refusal(
             await fixture.run(["workspace": "form"]),
             "Not run: form's setup is waiting for the user's answer to Run this setup? in Drakkar."
         )
-        project.groupSetups[key] = nil
+        project.setups.groups[key] = nil
 
         let web = try #require(project.members.first { $0.project.name == "web" })
         let group = try #require(project.workspaceGroup(of: form))
         let webWorktree = try #require(group.member(of: web.project.root)).worktree
-        web.runningSetups[PathKey.normalized(webWorktree)] = "echo web"
+        web.setups.running[PathKey.normalized(webWorktree)] = "echo web"
         refusal(
             await fixture.run(["workspace": "form"]),
             "web in form's setup or teardown is already running; call workspace_settings once it ends."
         )
-        web.runningSetups = [:]
+        web.setups.running = [:]
         refusal(
             await fixture.run(["workspace": "form", "full": true, "project": "web"]),
             "web has no full setup command, so there is nothing to run."
@@ -502,6 +502,6 @@ struct RunSetupPinTests {
                 == "The setup of api in form still runs after 0 s; Drakkar shows it on the workspace's row. Call "
                 + "workspace_settings once it ends for its outcome and output."
         )
-        #expect(await eventually { project.groupSetup(at: form.path) == nil })
+        #expect(await eventually { project.setups.group(at: form.path) == nil })
     }
 }

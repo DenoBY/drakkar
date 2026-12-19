@@ -80,14 +80,15 @@ struct SharedAskTests {
     private static let skill = ".claude/skills/build/SKILL.md"
 
     private func fixture(machines: Int = 2) throws -> Fixture {
-        let benches = try (0..<2).map { _ in try BenchProject(name: "sundial") }
         let thisMac = LocalHost.inProcess(trash: { _ in })
         Task { _ = try? await thisMac.client.connect(over: await thisMac.connect()) }
-        var services = benches[0].store.services
-        // This Mac's host keeps the preferences, as the app's does: it reads them for workspace_settings.
-        services.preferences = HostProjectPreferences(client: thisMac.client, delay: .zero)
-        let app = AppStore(services: services, thisMac: thisMac, commandShortcut: Keymap.keys(ofNamed:in:))
-        for bench in benches { bench.store.app = app }
+        let benches = try BenchProject.sharingApp(["sundial", "sundial"]) { services in
+            var services = services
+            // This Mac's host keeps the preferences, as the app's does: it reads them for workspace_settings.
+            services.preferences = HostProjectPreferences(client: thisMac.client, delay: .zero)
+            return AppStore(services: services, thisMac: thisMac, commandShortcut: Keymap.keys(ofNamed:in:))
+        }
+        let app = try #require(benches[0].app)
         let window = WindowModel()
         window.projects = [benches[0].store]
         app.windows = [window]
@@ -122,7 +123,7 @@ struct SharedAskTests {
                     ]
                 ]
         )
-        let settings = fixture.mac.workspaceSettings()
+        let settings = fixture.mac.settings.snapshot()
         #expect(!settings.shared.contains(".claude/skills"))
         #expect(settings.pendingShared.rows == [CopyRow(path: ".claude/skills", mode: .sync)])
         #expect(fixture.notices.count == 1)
@@ -155,7 +156,7 @@ struct SharedAskTests {
         let row = try #require(card.form.sharedRows.first { $0.isAsked })
         card.form.allowShared(row)
 
-        let settings = fixture.mac.workspaceSettings()
+        let settings = fixture.mac.settings.snapshot()
         #expect(settings.shared.sync == [".claude/skills"])
         #expect(settings.pendingShared.isEmpty && fixture.preferences.pendingSharedList == nil)
         #expect(await eventually { fixture.exists(Self.skill, on: fixture.box) })
@@ -176,7 +177,7 @@ struct SharedAskTests {
         let row = try #require(card.form.sharedRows.first { $0.isAsked })
         card.form.allowShared(row)
         #expect(card.save())
-        #expect(Set(fixture.mac.workspaceSettings().shared.rows.map(\.path)) == [".claude/skills", "/notes.md"])
+        #expect(Set(fixture.mac.settings.snapshot().shared.rows.map(\.path)) == [".claude/skills", "/notes.md"])
     }
 
     @Test("× drops the request: nothing is shared")
@@ -189,7 +190,7 @@ struct SharedAskTests {
         let row = try #require(card.form.sharedRows.first { $0.isAsked })
         card.form.dismissShared(row)
         #expect(fixture.preferences.pendingSharedList == nil)
-        #expect(fixture.mac.workspaceSettings().shared.isEmpty)
+        #expect(fixture.mac.settings.snapshot().shared.isEmpty)
     }
 
     @Test("What each machine keeps its own, a pattern, and a project on one machine are refused; nothing is saved")
@@ -229,7 +230,7 @@ struct SharedAskTests {
         let result = await fixture.save(["copy": [".env"], "shared": [Self.skills]])
         #expect(!result.isError, "\(result.text)")
         #expect(try Self.json(result)["already_shared"] == [".claude/skills"])
-        #expect(fixture.mac.workspaceSettings().shared.sync == [".claude/skills"])
+        #expect(fixture.mac.settings.snapshot().shared.sync == [".claude/skills"])
         #expect(fixture.preferences.pendingSharedList == nil)
     }
 
@@ -241,7 +242,7 @@ struct SharedAskTests {
         let notice = try #require(fixture.notices.first)
         await fixture.app.undoWorkspaceSettings(notice)
         #expect(fixture.preferences.pendingSharedList == nil)
-        #expect(fixture.mac.workspaceSettings().shared.isEmpty)
+        #expect(fixture.mac.settings.snapshot().shared.isEmpty)
     }
 
     @Test("A save that asks nothing to be shared leaves the asks as the user left them")
@@ -264,6 +265,6 @@ struct SharedAskTests {
         let notice = try #require(fixture.notices.first)
         await fixture.app.undoWorkspaceSettings(notice)
         #expect(fixture.preferences.pendingSharedList == nil)
-        #expect(fixture.mac.workspaceSettings().shared.sync == [".claude/skills"])
+        #expect(fixture.mac.settings.snapshot().shared.sync == [".claude/skills"])
     }
 }

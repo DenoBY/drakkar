@@ -11,7 +11,7 @@ import SwiftUI
 /// as the New workspace that "Set up workspaces for …?" held back. This Mac → Project asks "Move settings
 /// to the project?" first when `.drakkar/workspace/` has scripts git does not track. Project → This Mac asks "Move
 /// settings back to this Mac?" over the card first. Edits `.drakkar/workspace/workspace.json` took over from keep
-/// the card open with Reload. While the card is open, ``ProjectStore/workspaceSettingsOpenCount`` counts
+/// the card open with Reload. While the card is open, ``WorkspaceSettingsState/openCount`` counts
 /// it: an agent's save shows no notice then, and the card reads it again, with the box with Allow.
 ///
 /// In the window of a folder of several repositories the title lists the folder and its projects; each one
@@ -131,7 +131,7 @@ final class WorkspaceSettingsSheet {
         // Follows the project picked: its file is read again when it is shown.
         reloadLoop = ObservationLoop { [weak self] in
             guard let self, let project = form.project else { return }
-            _ = project.workspaceConfigRevision
+            _ = project.settings.revision
             form.diskChanged()
         }
         followWaits(of: selection)
@@ -222,7 +222,7 @@ final class WorkspaceSettingsSheet {
         guard loop != nil, waitLoops[key] == nil else { return }
         waitLoops[key] = selection.choices.indices.map { index in
             ObservationLoop {
-                _ = selection.choices[index].store.workspaceConfigRevision
+                _ = selection.choices[index].store.settings.revision
                 Task {
                     selection.diskChanged(of: index)
                     await selection.readWaits(of: index)
@@ -255,7 +255,7 @@ final class WorkspaceSettingsSheet {
         _ = (
             form.setup, form.fullSetup, form.teardown, form.copyRows, form.suggestions, form.snapshot,
             form.languageServersAllowed, form.drakkarFolder, form.sharing, form.failedTeardowns,
-            selection.waitingProjects, machines.syncTab?.app?.sharedFiles.statuses
+            selection.waitingProjects, machines.syncTab?.windowApp?.sharedFiles.statuses
         )
         let room = host.bounds.width - WorkspaceSettingsMetrics.windowMargin
         let wide = room >= WorkspaceSettingsMetrics.wideWidth

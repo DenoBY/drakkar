@@ -46,10 +46,10 @@ enum AgentCopiesScenario {
         covers: ScenarioPaths(
             "Sources/DrakkarUI/Workspaces/AgentWorktreeRows.swift",
             "Sources/DrakkarUI/Workspaces/WorkspacesSidebar+Worktrees.swift",
-            "Sources/DrakkarState/Agents/ProjectStore+SubagentCopies.swift",
-            "Sources/DrakkarState/Agents/ProjectStore+CopyOwners.swift",
-            "Sources/DrakkarState/Agents/ProjectStore+CleanCopies.swift",
-            "Sources/DrakkarState/Agents/ProjectStore+AgentFiles.swift",
+            "Sources/DrakkarState/Project/AgentCopies/ProjectStore+SubagentCopies.swift",
+            "Sources/DrakkarState/Project/AgentCopies/ProjectStore+CopyOwners.swift",
+            "Sources/DrakkarState/Project/AgentCopies/ProjectStore+CleanCopies.swift",
+            "Sources/DrakkarState/Project/AgentCopies/ProjectStore+AgentFiles.swift",
             "Sources/DrakkarState/Project/AgentCopyState.swift",
             "Sources/DrakkarState/Project/ProjectStore+Worktrees.swift",
             "Sources/DrakkarState/Review/ProjectStore+ReviewTargets.swift",
@@ -159,7 +159,7 @@ enum AgentCopiesScenario {
         try await s.step("Click \(name)") {
             try s.user.press(try s.ui.sidebarButton(name, in: window))
         } expect: {
-            try ScenarioCheckFailure.requireEqual(project.mode, .review, "the mode")
+            try ScenarioCheckFailure.requireEqual(project.viewState.mode, .review, "the mode")
             _ = try s.ui.reviewTargetChip(in: window)
             try AgentStatusScenario.requireRings(0, in: window, s: s)
         }
@@ -188,7 +188,7 @@ enum AgentCopiesScenario {
         try await s.step("Press ⌘1 (Workspaces)") {
             try s.user.press("1", .command, in: window)
         } expect: {
-            try ScenarioCheckFailure.requireEqual(project.mode, .workspaces, "the mode")
+            try ScenarioCheckFailure.requireEqual(project.viewState.mode, .workspaces, "the mode")
             _ = try s.ui.sidebarButton(name, in: window)
             try AgentStatusScenario.requireRings(0, in: window, s: s)
         }

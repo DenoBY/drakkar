@@ -20,7 +20,7 @@ extension ReviewStore {
     ///   - workspace: The workspace to delete.
     ///   - unsavedFailure: Why the dialog's Save left files unsaved, which the dialog shows under them.
     func beginDeleteInHost(_ workspace: WorkspaceModel, unsavedFailure: String? = nil) async {
-        guard let project, let app = project.app else { return }
+        guard let project, let app else { return }
         // The window's own check of the synced agent files there first, as before every Delete dialog: it carries
         // what was merged, with its notice, and keeps what the rows and Review show of them up to date.
         let key = PathKey.normalized(workspace.path)
@@ -58,18 +58,18 @@ extension ReviewStore {
     ///   - key: The key of what the host read for it.
     ///   - choice: What the user confirmed and what happens to the branch.
     func runDeleteInHost(_ facts: DeleteFacts, key: String, choice: RemovalChoice) async {
-        guard let project, let app = project.app else { return }
+        guard let project, let app else { return }
         let generation = dialogGeneration
         let workspace = facts.workspace
         let path = PathKey.normalized(workspace.path)
-        guard project.finishingByUser.insert(path).inserted else {
+        guard project.removals.finishingByUser.insert(path).inserted else {
             notice = Self.busyNotice(workspace, "not deleted")
             return
         }
         isRunning = true
         defer {
             isRunning = false
-            project.finishingByUser.remove(path)
+            project.removals.finishingByUser.remove(path)
         }
         let request: WorkspaceDeleteRequest
         do {
@@ -125,7 +125,7 @@ extension ReviewStore {
     )
         async
     {
-        guard let app = project?.app else { return }
+        guard let app else { return }
         let workspace = facts.workspace
         showCarried(done.carried, of: workspace)
         if let approval = done.approval {

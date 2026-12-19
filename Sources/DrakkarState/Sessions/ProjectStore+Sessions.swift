@@ -23,7 +23,7 @@ extension ProjectStore {
     /// own copies in the main checkout, which belong to the project.
     var copyFolders: [URL] {
         var folders = workspacesFolders
-        if let root = worktreeLayout?.root {
+        if let root = watch.worktreeLayout?.root {
             folders.insert(root.appending(path: "links", directoryHint: .isDirectory), at: 1)
         }
         folders += services.sessions.copyFolders(inProject: project.root)
@@ -34,10 +34,10 @@ extension ProjectStore {
     /// workspaces folder, where they live without a root and where older versions made them.
     var workspacesFolders: [URL] {
         let folder =
-            worktreeLayout?.inRepositoryFolder
+            watch.worktreeLayout?.inRepositoryFolder
             ?? app?.settings.inRepositoryWorktreesFolder ?? Settings.inRepositoryDefaultWorktreesFolder
         let inRepository = project.root.appending(path: folder, directoryHint: .isDirectory)
-        guard let layout = worktreeLayout, layout.root != nil else { return [inRepository] }
+        guard let layout = watch.worktreeLayout, layout.root != nil else { return [inRepository] }
         return [layout.workspacesFolder(project: project.root), inRepository]
     }
 
@@ -75,12 +75,6 @@ extension ProjectStore {
         guard case .inTab(let tabID, let paneID, _) = liveness, let tab = tab(id: tabID) else { return }
         if tab.panes[paneID] != nil { tab.focusedPaneID = paneID }
         activate(tab)
-    }
-
-    /// Shows the Sessions mode with session `id` selected and in view, whatever the filters left.
-    func showSession(_ id: String) {
-        sessionToShow = id
-        show(.sessions)
     }
 
     /// Continues or forks a session in a new agent tab, in the folder it ran in.

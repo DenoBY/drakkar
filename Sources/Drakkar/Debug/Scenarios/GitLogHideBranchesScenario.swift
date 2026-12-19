@@ -38,7 +38,7 @@ enum GitLogHideBranchesScenario {
         try await s.step("Press ⌘9 (Git Log)") {
             try s.user.press("9", .command, in: window)
         } expect: {
-            try s.check(project.isGitLogOpen, "the Git log open", got: "closed")
+            try s.check(project.viewState.isGitLogOpen, "the Git log open", got: "closed")
             let button = try toggle(in: window, s: s)
             try UIProbe.requireWhole(button, "Hide branches")
             try ScenarioCheckFailure.requireEqual(button.toolTip, "Hide branches", "the tooltip")
@@ -111,13 +111,13 @@ enum GitLogHideBranchesScenario {
         try await s.step("Press ⌘9 to close the Git log") {
             try s.user.press("9", .command, in: window)
         } expect: {
-            try s.check(!project.isGitLogOpen, "the Git log closed", got: "open")
+            try s.check(!project.viewState.isGitLogOpen, "the Git log closed", got: "open")
         }
 
         try await s.step("Press ⌘9 to open it with the branches hidden") {
             try s.user.press("9", .command, in: window)
         } expect: {
-            try s.check(project.isGitLogOpen, "the Git log open", got: "closed")
+            try s.check(project.viewState.isGitLogOpen, "the Git log open", got: "closed")
             let button = try toggle(in: window, s: s)
             try ScenarioCheckFailure.requireEqual(button.toolTip, "Show branches", "the tooltip")
             let column = s.ui.views(in: window).lazy.compactMap { $0 as? BranchTree }.first?.enclosingScrollView

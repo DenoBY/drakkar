@@ -30,7 +30,7 @@ package enum ParentHold: Hashable, Sendable {
     /// Reads how `target`, a parent's branch, holds `revision` in the repository at `root`: all of it in its history,
     /// its changes only, or not; the trial merge runs only when the history lacks commits.
     ///
-    /// The one rule wherever it runs: the window keeps the verdicts of two commits (`ProjectStore.hold(of:in:)`), a
+    /// The one rule wherever it runs: the window keeps the verdicts of two commits (`AgentCopies.hold(of:in:)`), a
     /// host's engine asks git each time.
     package static func read(of revision: String, in target: String, root: URL, git: any GitClient) async throws
         -> ParentHold

@@ -41,7 +41,7 @@ extension ReviewStore {
         guard let project, project.repository.hasRepositories else { return }
         let key = Self.key(workspace)
         let path = file.map { commitPlace(of: commit, in: workspace).prefix + $0 }
-        defer { project.show(.review) }
+        defer { project.viewState.show(.review) }
         if target === workspace {
             if comparison.commit == commit, openCommits[key]?.parent == parent {
                 guard let path else { return }

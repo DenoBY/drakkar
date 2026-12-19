@@ -70,12 +70,12 @@ enum ServerMoveScenario {
         let project = try s.ui.project(at: repo)
         try await s.step("Wait for the place on \(server.name) to be read", within: .seconds(30)) {
         } expect: {
-            let place = try s.found(project.placeStores.first, "the store of the place on \(server.name)")
+            let place = try s.found(project.places.stores.first, "the store of the place on \(server.name)")
             try s.check(place.workspaceLayout != nil, "its repository read", got: "not yet")
         }
         try await s.prepare("\(server.name) sets workspaces up with a command of its own") {
-            let place = try s.found(project.placeStores.first, "the store of the place on \(server.name)")
-            let shown = place.workspaceSettings()
+            let place = try s.found(project.places.stores.first, "the store of the place on \(server.name)")
+            let shown = place.settings.snapshot()
             place.saveWorkspaceSettings(setup: "touch setup-ran", teardown: nil, copy: shown.copy, shown: shown)
         }
         try await s.prepare("A workspace of this Mac with a shell tab") {
@@ -144,7 +144,7 @@ enum ServerMoveScenario {
         }
         await s.shot("moved", of: window)
 
-        let place = try s.found(project.placeStores.first, "the store of the place on \(server.name)")
+        let place = try s.found(project.places.stores.first, "the store of the place on \(server.name)")
         var moved: WorkspaceModel?
         try await s.step("Look at both machines", within: .seconds(30)) {
         } expect: {

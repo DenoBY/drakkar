@@ -85,7 +85,7 @@ extension ReviewStore {
         -> MCPToolResult
     {
         let name = project?.toolName(of: workspace) ?? workspace.name
-        guard let project, let app = project.app else {
+        guard let project, let app else {
             let report = AgentMerge(
                 outcome: .refused(WorkspaceHold.gone.sentence(of: name)),
                 workspace: name,
@@ -95,7 +95,7 @@ extension ReviewStore {
             return MCPToolResult(text: report.answer(undo: TrashKeeper.undoWindow), isError: true)
         }
         let key = PathKey.normalized(workspace.path)
-        let holds = !isRunning && project.finishingByUser.insert(key).inserted
+        let holds = !isRunning && project.removals.finishingByUser.insert(key).inserted
         var facts = WorkspaceChangeFacts(workspace: key)
         if holds {
             isRunning = true
@@ -105,7 +105,7 @@ extension ReviewStore {
         defer {
             if holds {
                 isRunning = false
-                project.finishingByUser.remove(key)
+                project.removals.finishingByUser.remove(key)
             }
         }
         var call = AgentMergeCall(
@@ -162,7 +162,7 @@ extension ReviewStore {
             return facts
         }
         // Re-check after await: the workspace may have been deleted meanwhile.
-        guard isCurrent(workspace), let app = project?.app else {
+        guard isCurrent(workspace), let app else {
             facts.hold = .held(.gone)
             return facts
         }

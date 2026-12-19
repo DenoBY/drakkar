@@ -521,7 +521,7 @@ extension EditorPane: CodeTextViewCommands {
         } else {
             review = .unchanged
         }
-        let keymap = store.project?.app?.settings.keymap ?? [:]
+        let keymap = store.project?.windowApp?.settings.keymap ?? [:]
         return CodeMenuContext(
             hasDefinition: store.languages.languageFeatures(of: document)?.hasDefinition == true,
             review: review,

@@ -43,7 +43,7 @@ extension MultiRepoWorkspaceScenario {
         ) {
             try s.disk.write(ideaText, to: ".idea/workspace.xml", in: root)
             try s.disk.write(notesText, to: "notes/todo.md", in: root)
-            let shown = project.workspaceSettings()
+            let shown = project.settings.snapshot()
             let saved = project.saveWorkspaceSettings(
                 setup: nil,
                 teardown: nil,
@@ -142,7 +142,7 @@ extension MultiRepoWorkspaceScenario {
             try s.user.press(try s.ui.button("Create workspace", in: window, inside: dialog))
         } expect: {
             let dialog = try s.ui.requireDialog(question, in: window)
-            let asked = project.groupSetupApproval?.projects.first { $0.name == "api" }?.commands.setup
+            let asked = project.setups.groupApproval?.projects.first { $0.name == "api" }?.commands.setup
             try s.check(asked?.hasSuffix(added) == true, "api's setup as saved just now", got: asked ?? "none")
             _ = try s.ui.label("\(rootName) · \(askedName)", in: window, inside: dialog)
             for name in projects {
@@ -153,7 +153,7 @@ extension MultiRepoWorkspaceScenario {
             _ = try s.ui.button("Run", in: window, inside: dialog)
             let workspace = try groupWorkspace(named: askedName, in: project, s: s)
             try ScenarioCheckFailure.requireEqual(
-                project.groupSetup(at: workspace.path)?.phase,
+                project.setups.group(at: workspace.path)?.phase,
                 .waitingForApproval,
                 "\(askedName)'s setups"
             )
@@ -168,7 +168,7 @@ extension MultiRepoWorkspaceScenario {
             try s.user.press(try s.ui.button("Run", in: window, inside: dialog))
         } expect: {
             try s.check(s.ui.dialog(question, in: window) == nil, "the question closed", got: "still open")
-            try s.check(project.groupSetup(at: workspace.path) == nil, "the setups passed", got: "not yet")
+            try s.check(project.setups.group(at: workspace.path) == nil, "the setups passed", got: "not yet")
             let pane = try s.found(project.tab(for: workspace)?.agentPane, "the claude of \(askedName)")
             let screen = try s.ui.screen(of: pane)
             try s.check(screen.contains(FakeClaude.banner), "claude started", got: s.tail(screen))
@@ -234,10 +234,10 @@ extension MultiRepoWorkspaceScenario {
         } expect: {
             try s.check(s.ui.dialog("New workspace", in: window) == nil, "the form closed", got: "still open")
             let workspace = try groupWorkspace(named: failedName, in: project, s: s)
-            guard case .failed(let failure) = project.setupStatus(at: workspace.path) else {
+            guard case .failed(let failure) = project.setups.status(at: workspace.path) else {
                 throw ScenarioCheckFailure(
                     expected: "Setup failed",
-                    actual: String(describing: project.setupStatus(at: workspace.path))
+                    actual: String(describing: project.setups.status(at: workspace.path))
                 )
             }
             try ScenarioCheckFailure.requireEqual(failure.projects, ["web"], "the projects whose setup failed")
@@ -274,7 +274,7 @@ extension MultiRepoWorkspaceScenario {
             let notice = try s.notice("Setup failed in \(failedName)", in: window)
             try s.user.press(try s.ui.button("Retry", in: window, inside: notice))
         } expect: {
-            try s.check(project.setupStatus(at: workspace.path) == nil, "the strip gone", got: "still there")
+            try s.check(project.setups.status(at: workspace.path) == nil, "the strip gone", got: "still there")
             try s.check(s.ui.labels("Setup failed", in: window).isEmpty, "no Setup failed", got: "still shown")
             let pane = try s.found(project.tab(for: workspace)?.agentPane, "the claude of \(failedName)")
             let screen = try s.ui.screen(of: pane)

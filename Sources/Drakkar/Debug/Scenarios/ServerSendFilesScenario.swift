@@ -78,7 +78,7 @@ enum ServerSendFilesScenario {
         try await s.step("Press ⇧⌘E (Files)", within: .seconds(30)) {
             try s.user.press("e", [.command, .shift], in: window)
         } expect: {
-            _ = try s.found(project.placeStores.first, "the place on \(server.name)")
+            _ = try s.found(project.places.stores.first, "the place on \(server.name)")
             _ = try s.ui.treeRow(startingWith: ".drakkar/", in: window)
         }
         try await s.step("Click .drakkar/") {
@@ -130,7 +130,7 @@ enum ServerSendFilesScenario {
             let notice = try s.notice("Sent \(folder)/ to \(server.name)", in: window)
             try s.user.press(try s.ui.button("Show on \(server.name)", in: window, inside: notice))
         } expect: {
-            let place = try s.found(project.placeStores.first, "the place on \(server.name)")
+            let place = try s.found(project.places.stores.first, "the place on \(server.name)")
             try s.check(project.shownStore === place, "the tab shows the place on \(server.name)", got: "this Mac's")
             _ = try s.ui.treeRow(startingWith: "\(folder)/setup.sh", in: window)
         }

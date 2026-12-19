@@ -52,7 +52,7 @@ extension MultiRepoMCPScenario {
             let screen = try s.ui.screen(of: main).replacingOccurrences(of: "\n", with: "")
             try s.check(screen.contains("Saved on this Mac."), "the answer", got: s.tail(screen))
             let api = try s.found(project.members.first { $0.project.name == "api" }, "api's store")
-            let pending = try s.found(api.workspaceSettings().pending, "api's commands waiting for Allow")
+            let pending = try s.found(api.settings.snapshot().pending, "api's commands waiting for Allow")
             try ScenarioCheckFailure.requireEqual(pending.commands.setup, setup, "api's waiting setup")
             _ = try showOfSavedNotice(in: window, s: s)
             // The save set api up: its notice from create_workspaces goes, web's may stay.
@@ -87,7 +87,7 @@ extension MultiRepoMCPScenario {
         } expect: {
             try s.check(!s.ui.showsText(agentChangedSetup, in: window), "the box gone", got: "still there")
             let api = try s.found(project.members.first { $0.project.name == "api" }, "api's store")
-            try ScenarioCheckFailure.requireEqual(api.workspaceSettings().setup, setup, "api's setup")
+            try ScenarioCheckFailure.requireEqual(api.settings.snapshot().setup, setup, "api's setup")
         }
         try await s.step("Click Done") {
             try s.user.press(try s.ui.accessibleButton("Done", in: window))
@@ -209,7 +209,7 @@ extension MultiRepoMCPScenario {
                 "\(copied) waiting in the answer",
                 got: s.tail(screen)
             )
-            let settings = try member("api", of: project, s: s).workspaceSettings()
+            let settings = try member("api", of: project, s: s).settings.snapshot()
             try ScenarioCheckFailure.requireEqual(settings.copy, [copied], "api's copied lines")
             try ScenarioCheckFailure.requireEqual(settings.pendingCopy, [copied], "api's waiting copied lines")
         }
@@ -246,7 +246,7 @@ extension MultiRepoMCPScenario {
                     got: s.tail(screen)
                 )
                 let store = try member(name, of: project, s: s)
-                let settings = store.workspaceSettings()
+                let settings = store.settings.snapshot()
                 let pending = try s.found(settings.pending, "\(name)'s commands waiting for Allow")
                 try ScenarioCheckFailure.requireEqual(pending.commands.setup, setup, "\(name)'s waiting setup")
                 try ScenarioCheckFailure.requireEqual(settings.sync, [".env"], "\(name)'s synced lines")
@@ -316,7 +316,7 @@ extension MultiRepoMCPScenario {
             try s.user.press(try s.ui.accessibleButton("Allow all", in: window))
         } expect: {
             for name in waitingProjects {
-                let settings = try member(name, of: project, s: s).workspaceSettings()
+                let settings = try member(name, of: project, s: s).settings.snapshot()
                 try s.check(settings.pending == nil, "\(name)'s setup allowed", got: "still waiting")
                 try ScenarioCheckFailure.requireEqual(settings.setup, allowed[name], "\(name)'s setup")
                 try ScenarioCheckFailure.requireEqual(settings.pendingSync, [], "\(name)'s waiting lines")
@@ -352,7 +352,7 @@ extension MultiRepoMCPScenario {
             try s.user.press(try s.ui.accessibleButton("Done", in: window))
         } expect: {
             try s.check(!s.ui.showsText("Workspace settings", in: window), "the sheet closed", got: "open")
-            let settings = try member("api", of: project, s: s).workspaceSettings()
+            let settings = try member("api", of: project, s: s).settings.snapshot()
             try ScenarioCheckFailure.requireEqual(settings.setup, edited, "api's setup Allow all saved")
         }
 
@@ -422,7 +422,7 @@ extension MultiRepoMCPScenario {
         try await s.step("Click Allow") {
             try s.user.press(try s.ui.accessibleButton("Allow", in: window))
         } expect: {
-            let settings = try member("web", of: project, s: s).workspaceSettings()
+            let settings = try member("web", of: project, s: s).settings.snapshot()
             try s.check(settings.isApproved, "web's setup allowed", got: "still waiting")
             try ScenarioCheckFailure.requireEqual(settings.changedScripts, [], "web's changed scripts")
             try s.check(!s.ui.showsText(head, in: window), "the box gone", got: "still there")

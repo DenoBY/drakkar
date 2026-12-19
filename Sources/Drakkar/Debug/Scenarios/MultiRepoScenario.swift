@@ -36,11 +36,11 @@ enum MultiRepoScenario {
             "Sources/DrakkarHost/Agents/EditScopeCheck.swift",
             "Sources/DrakkarHost/Claude/EditGuard.swift",
             "Sources/DrakkarState/AppStore+Groups.swift",
-            "Sources/DrakkarState/Project/ProjectStore+Members.swift",
-            "Sources/DrakkarState/Project/ProjectStore+Groups.swift",
-            "Sources/DrakkarState/Project/ProjectStore+GroupRows.swift",
-            "Sources/DrakkarState/Project/ProjectStore+CopyProjects.swift",
-            "Sources/DrakkarState/Project/GroupWorkspaceForm.swift",
+            "Sources/DrakkarState/Project/Groups/ProjectStore+Members.swift",
+            "Sources/DrakkarState/Project/Groups/ProjectStore+Groups.swift",
+            "Sources/DrakkarState/Project/Groups/ProjectStore+GroupRows.swift",
+            "Sources/DrakkarState/Project/Groups/ProjectStore+CopyProjects.swift",
+            "Sources/DrakkarState/Project/Creation/GroupWorkspaceForm.swift",
             "Sources/DrakkarUI/Dialogs/NewGroupWorkspaceDialog.swift",
             "Sources/DrakkarUI/Components/PopupMenu.swift",
             "Sources/DrakkarUI/Components/SubmenuPanel.swift",
@@ -746,7 +746,7 @@ enum MultiRepoScenario {
         try await s.step("Press ⌘9 (Git Log)", within: .seconds(30)) {
             try s.user.press("9", .command, in: window)
         } expect: {
-            try s.check(project.isGitLogOpen, "the Git log open", got: "closed")
+            try s.check(project.viewState.isGitLogOpen, "the Git log open", got: "closed")
             _ = try s.ui.filterChip("Project", in: window)
             let names = try commits(in: window, s: s)
             for name in projects {

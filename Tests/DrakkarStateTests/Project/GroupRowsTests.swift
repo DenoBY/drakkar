@@ -143,7 +143,7 @@ struct GroupRowsTests {
     func formReadsSetups() async throws {
         let (disk, root) = try await plainRoot()
         let api = try #require(root.members.first { $0.project.name == "api" })
-        #expect(api.saveWorkspaceSettings(setup: "make up", teardown: nil, copy: [], shown: api.workspaceSettings()))
+        #expect(api.saveWorkspaceSettings(setup: "make up", teardown: nil, copy: [], shown: api.settings.snapshot()))
         var form = try #require(await root.groupWorkspaceForm())
         form.toggle("api")
         form.toggle("web")

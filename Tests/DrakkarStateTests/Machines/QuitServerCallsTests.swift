@@ -22,10 +22,10 @@ struct QuitServerCallsTests {
         let project = await harness.open()
         let result = try await server.add(to: harness, project: project)
         server.answers(harness, result)
-        let place = try #require(project.placeStores.first)
-        #expect(await eventually { place.isPlaceLive })
+        let place = try #require(project.places.stores.first)
+        #expect(await eventually { place.places.isLive })
         await harness.store.readPlacePreferences(of: place)
-        let shown = place.workspaceSettings()
+        let shown = place.settings.snapshot()
         #expect(place.saveWorkspaceSettings(setup: "make server", teardown: nil, copy: shown.copy, shown: shown))
         harness.store.placePurges[UUID()] = (server.client, Task {})
         let storage = try #require(harness.store.serverPreferences.values.first?.storage)
@@ -50,8 +50,8 @@ struct QuitServerCallsTests {
         let project = await harness.open()
         let result = try await server.add(to: harness, project: project)
         server.answers(harness, result)
-        let place = try #require(project.placeStores.first)
-        #expect(await eventually { !place.workspaces.isEmpty && place.isPlaceLive })
+        let place = try #require(project.places.stores.first)
+        #expect(await eventually { !place.workspaces.isEmpty && place.places.isLive })
         let center = ReviewCenter(
             services: ReviewServices(
                 trash: { _, _ in },
@@ -59,7 +59,8 @@ struct QuitServerCallsTests {
                 fileSize: { _, _ in nil },
                 rollBackBlocks: { _ in .changedOnDisk },
                 details: FakeDetails()
-            )
+            ),
+            app: harness.store
         )
         harness.store.reviews = center
         let review = center.store(for: place)

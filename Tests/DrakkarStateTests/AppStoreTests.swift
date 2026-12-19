@@ -41,7 +41,7 @@ struct ProjectStoreTests {
         #expect(project.workspaces.map(\.folderName) == ["fix"])
         #expect(project.tabs.isEmpty)
         #expect(project.activeTabID == nil)
-        #expect(project.mode == .workspaces)
+        #expect(project.viewState.mode == .workspaces)
         #expect(project.mainName == "main")
         #expect(project.mainNote == "uncommitted · no tabs open")
         #expect(project.main.additions == 5)
@@ -97,14 +97,14 @@ struct ProjectStoreTests {
         let project = await harness.open()
         harness.worktrees.failNext.withLock { $0 = true }
         await project.newWorkspace(agent: .claude)
-        let error = try #require(project.workspaceError)
+        let error = try #require(project.creations.error)
         #expect(error.name == "ws-1")
         #expect(error.suggestedName == "ws-2")
         #expect(error.explanation == "The branch is in use by another folder. Nothing was created.")
         #expect(error.cause == .name)
         #expect(project.workspaces.isEmpty)
         await project.retryWorkspaceWithSuggestedName()
-        #expect(project.workspaceError == nil)
+        #expect(project.creations.error == nil)
         // The folder is always the next free ws-N; nothing failed for real in the fake, so that is ws-1 again.
         #expect(project.workspaces.map(\.folderName) == ["ws-1"])
     }
@@ -261,10 +261,10 @@ struct ProjectStoreTests {
         harness.store.handle(ClaudeHookEvent(name: .stop, sessionID: pane.hookSession, agentID: pane.agentID))
         #expect(await eventually { harness.notifier.posted.withLock { $0.count } == 1 })
         #expect(harness.notifier.posted.withLock { $0.first?.body } == "Finished")
-        project.mode = .review
+        project.viewState.mode = .review
         tab.focusedPaneID = nil
         harness.store.showTab(id: tab.id.uuidString)
-        #expect(project.mode == .workspaces)
+        #expect(project.viewState.mode == .workspaces)
         #expect(project.activeTabID == tab.id)
         #expect(tab.focusedPaneID == pane.id)
         #expect(harness.store.windowToFocus != nil)
@@ -326,11 +326,11 @@ struct ProjectStoreTests {
         let harness = Harness(repository: FakeRepository(workspaces: ["ws-1"]))
         let project = await harness.open()
         let workspace = try #require(project.workspaces.first)
-        project.beginRename(.workspace(workspace.path))
+        project.viewState.beginRename(.workspace(workspace.path))
         project.rename(workspace, to: "  reattach  ")
         #expect(workspace.name == "reattach")
         #expect(workspace.folderName == "ws-1")
-        #expect(project.renaming == nil)
+        #expect(project.viewState.renaming == nil)
         #expect(project.isWorkspaceNameTaken("reattach"))
         #expect(project.isWorkspaceNameTaken("ws-1"))
     }
@@ -344,8 +344,8 @@ struct ProjectStoreTests {
         harness.store.closeProject(project)
         project.scheduleMergeChecks(after: [workspace])
         project.scheduleAgentFileChecks(after: [workspace])
-        #expect(project.mergeCheckTask == nil)
-        #expect(project.agentFileCheckTask == nil)
+        #expect(project.removals.mergeCheckTask == nil)
+        #expect(project.agentCopies.agentFileCheckTask == nil)
     }
 
     @Test("Custom tabs are not main tabs: no row under YOUR BRANCH, not in its tab count")
@@ -425,7 +425,7 @@ struct ProjectStoreTests {
         }
         let reopened = await again.open()
         #expect(reopened.workspaces.first?.name == "reattach")
-        #expect(reopened.setupCommand == "uv sync")
+        #expect(reopened.settings.snapshot().setup == "uv sync")
         #expect(again.preferences.first?.workspaceNames.values.sorted() == ["reattach"])
     }
 
@@ -436,7 +436,7 @@ struct ProjectStoreTests {
         harness.worktrees.failList.withLock { $0 = true }
         let project = await harness.open()
         #expect(project.workspaces.isEmpty)
-        #expect(project.setupCommand == "uv sync")
+        #expect(project.settings.snapshot().setup == "uv sync")
         project.saveWorkspaceSettings(
             setup: "make setup",
             teardown: nil,
@@ -542,7 +542,7 @@ struct ProjectStoreTests {
         let restored = try #require(again.store.projects.first)
         #expect(restored.tabs.isEmpty)
         #expect(restored.activeTabID == nil)
-        #expect(restored.mode == .workspaces)
+        #expect(restored.viewState.mode == .workspaces)
     }
 
     @Test("Dragged sidebar and Git log sizes are saved, restored, and reset to the default")
@@ -647,7 +647,7 @@ struct WorkspaceRaceTests {
         await project.newWorkspace(NewWorkspaceRequest(branchName: "!!!"))
         #expect(project.workspaces.isEmpty)
         #expect(harness.worktrees.createdOptions.withLock { $0.isEmpty })
-        #expect(project.creatingWorkspaces.isEmpty)
+        #expect(project.creations.pending.isEmpty)
         guard case .failure = project.notice else {
             Issue.record("expected a notice")
             return
@@ -695,7 +695,7 @@ struct WorkspaceRaceTests {
             hook = {
                 // A removal finishes while this refresh holds its list, and refreshes after it.
                 harness.git.repository.withLock { $0.workspaces.removeAll() }
-                project.noteWorkspaceRemoved()
+                project.watch.noteWorkspacesChanged()
                 await project.refreshGit()
             }
         }
@@ -757,8 +757,8 @@ struct PaneTreeTests {
 
     @Test("The suggested name after a failed one counts up")
     func nextName() {
-        #expect(ProjectStore.nextName(after: "ws-4") == "ws-5")
-        #expect(ProjectStore.nextName(after: "ring-buffer") == "ring-buffer-2")
+        #expect(WorkspaceCreation.nextName(after: "ws-4") == "ws-5")
+        #expect(WorkspaceCreation.nextName(after: "ring-buffer") == "ring-buffer-2")
     }
 
     @Test("The card of a workspace of several repositories names what was typed, which its next name follows")

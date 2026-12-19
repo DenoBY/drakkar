@@ -157,7 +157,7 @@ struct WorkspaceSettingsReadToolTests {
             let config = #"{"setup": "true", "teardown": "true --down"}"#
             try disk.write(WorkspaceConfig.relativePath, config, in: disk.repo())
         }
-        let running = try #require(fixture.project.workspaceSettings().approvable)
+        let running = try #require(fixture.project.settings.snapshot().approvable)
         fixture.project.updatePreferences { $0.approvedCommands = [running] }
 
         let saved = await fixture.call(WorkspaceSettingsMCPTools.saveWorkspaceSettings, ["teardown": ""])
@@ -361,7 +361,7 @@ struct WorkspaceSettingsReadToolTests {
                 == "search names 2 workspaces of repo: \(listed.joined(separator: "; ")). Drakkar's tools take a "
                 + "workspace only by its name: ask the user to rename all but one in Drakkar's sidebar, then call again."
         )
-        #expect(fixture.project.runningSetups.isEmpty)
+        #expect(fixture.project.setups.running.isEmpty)
         for workspace in [feature, fix] {
             let runs = fixture.project.services.workspaceRuns.lastRuns(in: PathKey.normalized(workspace.path))
             #expect(runs?.setup?.output == "ok")
@@ -387,7 +387,7 @@ struct WorkspaceSettingsReadToolTests {
         let key = workspace.folderName.replacingOccurrences(of: "-", with: "_")
         #expect(answer["output"] == .string("\(key) \(ports.base) \(ports.base)"))
         #expect(answer["result"] == "succeeded" && answer["workspace"] == .string(workspace.name))
-        #expect(fixture.project.runningSetups.isEmpty)
+        #expect(fixture.project.setups.running.isEmpty)
 
         let recorded = try #require(try await fixture.read()["workspaces"]?.arrayValue?.first?["setup"])
         #expect(recorded["output"] == answer["output"])
@@ -401,7 +401,7 @@ struct WorkspaceSettingsReadToolTests {
         _ = await fixture.call(WorkspaceSettingsMCPTools.saveWorkspaceSettings, ["setup": "echo agent"])
         let result = await fixture.run(workspace.name)
         #expect(result.isError && result.text.contains("waiting for the user's Allow"), "\(result.text)")
-        #expect(fixture.project.setupApprovals.isEmpty)
+        #expect(fixture.project.setups.approvals.isEmpty)
         let runs = fixture.project.services.workspaceRuns.lastRuns(in: PathKey.normalized(workspace.path))
         #expect(runs?.setup?.output == "mine")
     }
@@ -414,11 +414,11 @@ struct WorkspaceSettingsReadToolTests {
         }
         setUp(fixture, setup: nil)
         let workspace = try await fixture.disk.newWorkspace(in: fixture.project)
-        #expect(!fixture.project.setupApprovals.isEmpty)
-        fixture.project.skipSetup(hash: try #require(fixture.project.setupApproval).hash)
+        #expect(!fixture.project.setups.approvals.isEmpty)
+        fixture.project.skipSetup(hash: try #require(fixture.project.setups.approval).hash)
         let result = await fixture.run(workspace.name)
         #expect(result.isError && result.text.contains("skipped: the user answered"), "\(result.text)")
-        #expect(fixture.project.setupApprovals.isEmpty)
+        #expect(fixture.project.setups.approvals.isEmpty)
     }
 
     @Test("A setup already running in the workspace is not started twice")
@@ -426,7 +426,7 @@ struct WorkspaceSettingsReadToolTests {
         let fixture = try await fixture()
         setUp(fixture, setup: "echo ok")
         let workspace = try await fixture.disk.newWorkspace(in: fixture.project)
-        fixture.project.runningSetups[PathKey.normalized(workspace.path)] = "echo ok"
+        fixture.project.setups.running[PathKey.normalized(workspace.path)] = "echo ok"
         let result = await fixture.run(workspace.name)
         #expect(result.isError && result.text.contains("already running"), "\(result.text)")
     }
@@ -439,16 +439,16 @@ struct WorkspaceSettingsReadToolTests {
         let key = PathKey.normalized(workspace.path)
 
         // A refresh lists the worktree before its creation ends.
-        fixture.project.creatingWorkspaces.append(PendingWorkspace(name: workspace.folderName, agent: .claude))
+        fixture.project.creations.pending.append(PendingWorkspace(name: workspace.folderName, agent: .claude))
         let creating = await fixture.run(workspace.name)
         #expect(creating.isError && creating.text.contains("still being created"), "\(creating.text)")
-        fixture.project.creatingWorkspaces.removeAll()
+        fixture.project.creations.pending.removeAll()
 
-        fixture.project.removingWorktrees.insert(key)
+        fixture.project.removals.removingWorktrees.insert(key)
         let removing = await fixture.run(workspace.name)
         #expect(removing.isError && removing.text.contains("is being deleted"), "\(removing.text)")
-        fixture.project.removingWorktrees.remove(key)
-        #expect(fixture.project.runningSetups.isEmpty)
+        fixture.project.removals.removingWorktrees.remove(key)
+        #expect(fixture.project.setups.running.isEmpty)
     }
 
     @Test("A setup that starts after the Delete dialog opened shows the dialog again with it; nothing goes")
@@ -460,7 +460,7 @@ struct WorkspaceSettingsReadToolTests {
         await review.beginDelete(workspace)
         var choice = try review.deleteDialog().defaultChoice
         choice.confirmedBusy = true
-        fixture.project.runningSetups[PathKey.normalized(workspace.path)] = "echo ok"
+        fixture.project.setups.running[PathKey.normalized(workspace.path)] = "echo ok"
         await review.runDelete(choice: choice)
         #expect(fixture.disk.exists(workspace.path))
         #expect(fixture.project.workspaces.contains { $0 === workspace })
@@ -515,7 +515,7 @@ struct WorkspaceSettingsReadToolTests {
         let key = workspace.folderName.replacingOccurrences(of: "-", with: "_")
         #expect(answer["output"] == .string("full \(key) \(ports.base)"))
         #expect(answer["result"] == "succeeded" && answer["full_setup"] == true)
-        #expect(fixture.project.runningFullSetups.isEmpty && fixture.project.setupStatus(at: workspace.path) == nil)
+        #expect(fixture.project.setups.runningFull.isEmpty && fixture.project.setups.status(at: workspace.path) == nil)
 
         let read = try await fixture.read()
         #expect(read["settings"]?["full_setup"] == .string(#"echo "full $DRAKKAR_WORKSPACE_KEY $PORT""#))
@@ -538,7 +538,7 @@ struct WorkspaceSettingsReadToolTests {
         #expect(result.isError && result.text.contains("setup failed"), "\(result.text)")
         // After a restart only the log knows the setup failed.
         fixture.project.dismissSetupStatus(at: workspace.path)
-        #expect(fixture.project.fullSetupBlock(at: workspace.path) == .setupFailed)
+        #expect(fixture.project.setups.fullSetupBlock(at: workspace.path) == .setupFailed)
         #expect(!FileManager.default.fileExists(atPath: marker.path(percentEncoded: false)))
     }
 
@@ -552,7 +552,7 @@ struct WorkspaceSettingsReadToolTests {
         let workspace = try await fixture.disk.newWorkspace(in: fixture.project)
         let run = Task { await fixture.project.runFullSetup(in: workspace.path) }
         #expect(await eventually { FileManager.default.fileExists(atPath: marker.path(percentEncoded: false)) })
-        #expect(fixture.project.runsFullSetup(at: workspace.path))
+        #expect(fixture.project.setups.runsFullSetup(at: workspace.path))
 
         let review = fixture.disk.center.store(for: fixture.project)
         await review.beginDelete(workspace)
@@ -564,7 +564,7 @@ struct WorkspaceSettingsReadToolTests {
         await run.value
         #expect(!fixture.disk.exists(workspace.path))
         #expect(!fixture.project.workspaces.contains { $0 === workspace })
-        #expect(fixture.project.runningFullSetups.isEmpty)
+        #expect(fixture.project.setups.runningFull.isEmpty)
     }
 
     @Test("A setup the user stops answers run_workspace_setup and workspace_settings with stopped by the user")
@@ -583,7 +583,7 @@ struct WorkspaceSettingsReadToolTests {
         #expect(answer["result"] == "stopped by the user in Drakkar before it ended")
         let recorded = try #require(try await fixture.read()["workspaces"]?.arrayValue?.first?["setup"])
         #expect(recorded["result"] == "stopped by the user in Drakkar before it ended")
-        guard case .stopped(let stop) = fixture.project.setupStatus(at: workspace.path) else {
+        guard case .stopped(let stop) = fixture.project.setups.status(at: workspace.path) else {
             Issue.record("expected Setup stopped")
             return
         }
@@ -603,7 +603,7 @@ struct WorkspaceSettingsReadToolTests {
 
         let result = await fixture.run(workspace.name, agent: agent)
         #expect(result.isError && result.text.contains("is not a workspace of"), "\(result.text)")
-        #expect(fixture.project.runningSetups.isEmpty)
+        #expect(fixture.project.setups.running.isEmpty)
     }
 
     @Test("Two calls at once run the setup once: the second is refused while the first runs")
@@ -653,7 +653,7 @@ struct WorkspaceSettingsReadToolTests {
         let result = await fixture.run(workspace.name)
         #expect(!result.isError && result.text.contains("setup still runs"), "\(result.text)")
         let key = PathKey.normalized(workspace.path)
-        #expect(await eventually { fixture.project.runningSetups[key] == nil })
+        #expect(await eventually { fixture.project.setups.running[key] == nil })
         #expect(fixture.project.services.workspaceRuns.lastRuns(in: key)?.setup?.output == "slow")
     }
 }

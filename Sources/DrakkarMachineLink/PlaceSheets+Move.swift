@@ -132,7 +132,7 @@ extension PlaceSheets {
             copied = try await store.copiedFiles(of: workspace)
         } catch {
             // git did not tell which files the Copy list matches: the warning names the list's lines, which go.
-            copied = store.workspaceSettings().copy
+            copied = store.settings.snapshot().copy
         }
         let sessions = await store.movingSessions(of: workspace)
         var facts = model.facts

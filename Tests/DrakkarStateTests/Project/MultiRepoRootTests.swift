@@ -112,7 +112,7 @@ struct MultiRepoRootTests {
         try disk.write("a.txt", "changed\n", in: api)
         let file = api.appending(path: "a.txt").path(percentEncoded: false)
         watcher.send([FileEvent(path: file, flags: .modified)], under: project.project.root)
-        #expect(await eventually { member.uncommittedCount == 1 })
+        #expect(await eventually { member.gitState.uncommittedCount == 1 })
         try FileManager.default.removeItem(at: api)
         watcher.send(
             [FileEvent(path: api.path(percentEncoded: false), flags: [.removed, .isDirectory])],
@@ -131,7 +131,7 @@ struct MultiRepoRootTests {
         try disk.write("README.md", "x\n", in: root)
         let project = await disk.open(root)
         let api = try #require(project.members.first { $0.project.name == "api" })
-        api.saveWorkspaceSettings(setup: "npm ci", teardown: nil, copy: [], shown: api.workspaceSettings())
+        api.saveWorkspaceSettings(setup: "npm ci", teardown: nil, copy: [], shown: api.settings.snapshot())
         #expect(project.isPlainRoot)
         let choices = project.workspaceSettingsChoices
         #expect(choices.map(\.name) == ["ivroshe", "api", "infra", "web"])

@@ -171,7 +171,7 @@ extension AppStore {
         var shown: [String: CreatedBatch] = [:]
         var waiting: [ProjectStore] = []
         for started in unshown.values.sorted(by: { $0.agentID < $1.agentID }) {
-            guard let store = place(of: host, at: started.workspace.project), store.isPlaceLive else { continue }
+            guard let store = place(of: host, at: started.workspace.project), store.places.isLive else { continue }
             switch show(started, in: store) {
             case .shown(let name):
                 startsFollowing[host]?.unshown[started.agentID] = nil
@@ -267,8 +267,8 @@ extension AppStore {
         }
         guard let store = place(of: host, at: wait.project) else { return }
         let folder = URL(filePath: wait.workspace, directoryHint: .isDirectory)
-        guard !store.waitsForApproval(folder) else { return }
-        store.askApproval(
+        guard !store.setups.waitsForApproval(folder) else { return }
+        store.setups.askApproval(
             wait.commands.setup ?? "",
             commands: wait.commands,
             origin: wait.origin,
@@ -281,7 +281,7 @@ extension AppStore {
     private func settle(_ folder: String, wait: HostSetupWait?, on host: HostID) {
         if let wait, let group = wait.group {
             let root = URL(filePath: wait.project, directoryHint: .isDirectory)
-            folderPlace(of: host, holding: root)?.settleHostGroupSetup(
+            folderPlace(of: host, holding: root)?.setups.settleHostGroupSetup(
                 at: URL(filePath: group, directoryHint: .isDirectory),
                 project: root
             )
@@ -289,8 +289,8 @@ extension AppStore {
         }
         let key = PathKey.normalized(URL(filePath: folder, directoryHint: .isDirectory))
         for store in placeStores where store.services.server?.id == host {
-            let approvals = store.setupApprovals.compactMap { $0.without(key) }
-            if approvals != store.setupApprovals { store.setupApprovals = approvals }
+            let approvals = store.setups.approvals.compactMap { $0.without(key) }
+            if approvals != store.setups.approvals { store.setups.approvals = approvals }
         }
     }
 }
