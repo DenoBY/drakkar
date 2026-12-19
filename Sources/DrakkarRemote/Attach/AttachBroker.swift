@@ -58,6 +58,8 @@ package actor AttachBroker {
     private var endedWithMachine: [String: Date] = [:]
     /// The relays' waits for their machine's client to connect, by pane: a move to another client ends one.
     private var clientWaits: [String: Task<(InitializeResult, Compatibility)?, Never>] = [:]
+    /// How many relays wait for their pane's client to connect.
+    var clientWaitCount: Int { clientWaits.count }
     /// How many times a relay found its machine's host about to be updated and waited for the update.
     private(set) var waitsForUpdatedHost = 0
     private var listener: DispatchSourceRead?
@@ -146,6 +148,8 @@ package actor AttachBroker {
     /// Forgets a pane; its helper's next attach is refused.
     package func remove(_ pane: String) {
         panes[pane] = nil
+        // Its relay waits no more for a client that may never connect.
+        clientWaits.removeValue(forKey: pane)?.cancel()
         attached.remove(pane)
         endedWithMachine[pane] = nil
         for waiter in attachWaiters.removeValue(forKey: pane)?.values ?? [:].values { waiter.resume(returning: false) }

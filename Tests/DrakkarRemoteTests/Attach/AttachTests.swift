@@ -122,6 +122,21 @@ struct AttachTests {
     }
 
     @Test
+    func removedPaneWaitsNoMoreForItsClient() async throws {
+        // A client that never connects, as one whose machine is away.
+        try await broker.start()
+        let token = await broker.register("pane", AttachBroker.Pane(client: client, session: session))
+        let helper = try helper(pane: "pane", token: token)
+        #expect(await eventually { await broker.clientWaitCount == 1 })
+
+        await broker.remove("pane")
+
+        #expect(await broker.clientWaitCount == 0)
+        withExtendedLifetime(helper) {}
+        await broker.stop()
+    }
+
+    @Test
     func paneWaitsThroughAHostOfAnotherBuildForItsUpdate() async throws {
         try await client.connect(over: await engine.connectInMemory())
         try await broker.start()
