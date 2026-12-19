@@ -248,6 +248,21 @@ struct RetiredTabsTests {
         #expect(!project.tabs.flatMap(\.orderedPanes).contains { $0.id == fixture.agent.id })
     }
 
+    @Test("A removal that put nothing in the trash keeps no tab for an Undo it does not offer")
+    func removalWithoutTrashKeepsNoTabs() async throws {
+        let fixture = try await fixture()
+        let project = fixture.project
+        let batch = UUID()
+        let folder = fixture.workspace.path
+        project.retireTabs(at: [PathKey.normalized(folder)], batch: batch)
+        #expect(project.retiredTabs[batch] != nil)
+        _ = try await fixture.disk.git("worktree", "remove", "--force", folder.path, in: fixture.disk.repo())
+        #expect(!fixture.disk.exists(folder))
+
+        await fixture.disk.app.restoreRetiredTabs(batch: batch, in: [folder])
+        #expect(project.retiredTabs.isEmpty)
+    }
+
     // MARK: - Server places
 
     @Test("A server place's tab closed by a removal opens again when its folder stays there")

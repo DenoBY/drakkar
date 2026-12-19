@@ -41,6 +41,11 @@ final class TrashKeeper {
         var undoEnds: ContinuousClock.Instant?
         /// The host of the server whose Delete it is, which keeps it there; `nil` for this Mac's.
         var server: HostWorkspaceDeletes?
+
+        /// The folders Undo brings back: the trashed worktrees and the folder of a workspace of several repositories.
+        var folders: [URL] {
+            records.map(\.original) + (group.map { [$0.folder] } ?? [])
+        }
     }
 
     static let log = DrakkarLog(.workspaces)
@@ -145,6 +150,13 @@ final class TrashKeeper {
     /// Returns true while what `batch` put in the trash is kept, its Undo running or not.
     func keeps(_ batch: UUID) -> Bool {
         batches[batch] != nil
+    }
+
+    /// Returns true while Undo of `batch` would bring back `folder`: it is, or lies in, a folder the batch trashed.
+    func bringsBack(_ folder: URL, of batch: UUID) -> Bool {
+        guard let kept = batches[batch], !kept.isBusy else { return false }
+        let key = PathKey.normalized(folder)
+        return kept.folders.contains { PathKey.isWithin(key, PathKey.normalized($0)) }
     }
 
     /// Returns true while a Delete of the workspace at the normalized `path` is kept here, its Undo running or not.

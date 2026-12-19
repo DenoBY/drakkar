@@ -118,6 +118,14 @@ extension ProjectStore {
         app?.scheduleSave()
     }
 
+    /// Forgets the tabs the removal `batch` closed in the folders `keys` that are gone, unless `undone` says Undo of
+    /// the batch brings back the tab's folder.
+    func forgetLostRetiredTabs(of batch: UUID, in keys: Set<String>, undone: (URL) -> Bool) {
+        guard let retired = retiredTabs[batch], !keys.isEmpty else { return }
+        let left = retired.filter { !Self.isInside($0.workspacePath, anyOf: keys) || undone($0.workspacePath) }
+        retiredTabs[batch] = left.isEmpty ? nil : left
+    }
+
     /// True when the removal `batch` closed tabs of agents in `folder` or inside it.
     func hasRetiredTabs(of batch: UUID, in folder: URL) -> Bool {
         let key = PathKey.normalized(folder)
@@ -157,18 +165,21 @@ extension AppStore {
     }
 
     /// Opens again the tabs the removal `batch` closed in those of `folders` that are on disk: the removal stopped
-    /// before them, or Undo brought them back.
+    /// before them, or Undo brought them back. Those of the others go, unless the batch's Undo brings them back.
     func restoreRetiredTabs(batch: UUID, in folders: [URL]) async {
         for store in retiredTabStores {
+            var asked: Set<String> = []
             var present: Set<String> = []
             // Each store asks its own machine: a server's place has its folders there.
             for folder in folders where store.hasRetiredTabs(of: batch, in: folder) {
+                asked.insert(PathKey.normalized(folder))
                 if await store.services.files.isFolder(folder) == true { present.insert(PathKey.normalized(folder)) }
             }
             // Re-check after await: another restore may have opened them meanwhile, which took them, or the project
             // may have closed.
             guard !store.isClosed else { continue }
             store.restoreRetiredTabs(batch: batch, at: present)
+            store.forgetLostRetiredTabs(of: batch, in: asked.subtracting(present)) { trash.bringsBack($0, of: batch) }
         }
     }
 
