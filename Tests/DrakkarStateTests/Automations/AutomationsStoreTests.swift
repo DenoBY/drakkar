@@ -235,6 +235,21 @@ struct AutomationsStoreTests {
         #expect(fixture.processes.requests.count == woken + 1)
     }
 
+    @Test("An answer a program on its way out left wakes the program again at the next tick, whatever the mode")
+    func leftAnswerWakesTheProgram() async throws {
+        let fixture = try AutomationsFixture()
+        await fixture.app.start(launchDirectory: nil)
+        try await fixture.automations.setMode(.off)
+        await fixture.automations.tick()
+        let woken = fixture.processes.requests.count
+
+        // The scheduler that took the answer began to retire before it resumed the session and left the request.
+        try fixture.requests.submit(.answer(itemID: UUID(), label: "Yes"), now: Date())
+        await fixture.automations.tick()
+
+        #expect(fixture.processes.requests.count == woken + 1)
+    }
+
     @Test("1 running comes from the program's records; Stop all asks and tells; 1 running leads to that run")
     func oneRunning() async throws {
         let fixture = try AutomationsFixture()

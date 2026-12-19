@@ -379,7 +379,7 @@ package final class AutomationsStore {
         await refreshRuns()
         if jobWantsRetry { await syncJob() }
         await startProgramIfOpen()
-        await wakeForLeftRunNow()
+        await wakeForLeftRequests()
         await app?.inbox.tick()
     }
 
@@ -388,12 +388,18 @@ package final class AutomationsStore {
         await services.background.startProgram()
     }
 
-    /// Wakes the program for a Run now still on disk when no tick starts it: the copy its click woke could not start
-    /// beside one on its way out, which leaves the request to the next.
-    private func wakeForLeftRunNow() async {
+    /// Wakes the program for a Run now or an answer still on disk when no tick starts it: the copy the click woke
+    /// could not start beside one on its way out, which leaves the request to the next.
+    private func wakeForLeftRequests() async {
         guard mode != .whileOpen || !hasTicks, let services else { return }
         let waiting = await services.host.pendingRequests() ?? []
-        guard waiting.contains(where: { if case .runNow = $0.action { true } else { false } }) else { return }
+        let left = waiting.contains { request in
+            switch request.action {
+            case .runNow, .answer: true
+            default: false
+            }
+        }
+        guard left else { return }
         await services.background.wakeProgram()
     }
 
