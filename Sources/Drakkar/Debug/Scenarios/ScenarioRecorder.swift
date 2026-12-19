@@ -86,7 +86,7 @@ nonisolated struct ScenarioRoot: Sendable {
         do {
             return try manager.contentsOfDirectory(at: url, includingPropertiesForKeys: nil)
         } catch {
-            throw .rootNotPrepared("not readable: \(error.localizedDescription)")
+            throw .rootNotPrepared("not readable: \(ErrorText.of(error))")
         }
     }
 

@@ -75,3 +75,14 @@ package enum DataFileUpgradeError: Error, Sendable, Hashable {
     /// A version before the last gave none.
     case stoppedAt(Int)
 }
+
+extension DataFileUpgradeError: UserFacingError {
+    package var sentence: String {
+        switch self {
+        case .noVersion(let version): "This Drakkar does not know version \(version) of the file."
+        case .stepPastLast(let version):
+            "This Drakkar's upgrade of the file went past version \(version), the last it knows."
+        case .stoppedAt(let version): "This Drakkar's upgrade of the file stopped at version \(version)."
+        }
+    }
+}

@@ -249,7 +249,7 @@ custom_rules:
     message: "ERR-2: the message is public and reaches the log file unredacted; log an error with error(_:error:context:)"
     severity: error
   error_text_direct:
-    included: "Sources/(DrakkarUI|DrakkarState|DrakkarMachineLink|DrakkarHost|DrakkarHostDarwin|DrakkarServices|DrakkarProtocol|DrakkarLocalFiles|DrakkarCore|DrakkarRemote|DrakkarHostLinux)/.*\\.swift"
+    included: "Sources/(Drakkar|DrakkarUI|DrakkarState|DrakkarMachineLink|DrakkarHost|DrakkarHostDarwin|DrakkarServices|DrakkarProtocol|DrakkarLocalFiles|DrakkarCore|DrakkarRemote|DrakkarHostLinux|DrakkarTerminal)/.*\\.swift"
     regex: "^(?![^\\n]*(DrakkarLog|[lL]og\\w*\\??\\.(debug|info|notice|warning|error|fault)\\())[^\\n]*?(\\.localizedDescription\\b|\\b(error|failure|err)\\??\\.(description|sentence)\\b(?!\\s*\\()|\\\\\\((String\\(describing: *)?(error|failure|err)\\))"
     excluded_match_kinds:
       - comment

@@ -374,6 +374,6 @@ extension SparkleUpdater {
         let unsigned = [SUError.signatureError, SUError.validationError].map { Int($0.rawValue) }
         if unsigned.contains(error.code) { return "its signature did not match, so Drakkar did not keep it." }
         if error.code == SUError.downloadError.rawValue { return "drakkar.run did not send it." }
-        return error.localizedDescription
+        return ErrorText.of(error)
     }
 }
