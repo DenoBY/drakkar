@@ -75,7 +75,40 @@ extension HostSuites.HostConformanceTests {
     }
 
     @Test(arguments: HostKind.allCases)
-    func neitherDotDotNorALinkLeadsOutOfTheProject(kind: HostKind) async throws {
+    func aLinkInTheProjectOpensAndSavesWhereverItLeads(kind: HostKind) async throws {
+        let host = try kind.start()
+        let machine = try await files(of: host).files
+        let disk = host.disk
+        let project = try await disk.makeFolder(named: "places-project")
+        let dotfiles = try await disk.makeFolder(named: "places-dotfiles")
+        defer {
+            Task {
+                try? await disk.remove(project)
+                try? await disk.remove(dotfiles)
+            }
+        }
+        let settings = dotfiles.appending(path: "settings.json")
+        try await disk.write("{}\n", to: settings)
+        try await disk.makeLink(at: project.appending(path: "CLAUDE.md"), to: settings)
+        try await disk.makeLink(at: project.appending(path: "linked"), to: dotfiles)
+        let files = machine.serving(project: project)
+
+        for file in [project.appending(path: "CLAUDE.md"), project.appending(path: "linked/settings.json")] {
+            let path = file.path(percentEncoded: false)
+            let before = try await disk.read(settings)
+            #expect(try await files.read(file) == before, "\(path)")
+            #expect(try await files.snapshot(file, readingAtMost: 100) == .bytes(before), "\(path)")
+            let saved = Data("{\"saved\": \"\(file.lastPathComponent)\"}\n".utf8)
+            #expect(try await files.write(saved, to: file, ifUnchangedFrom: .bytes(before)) == .written, "\(path)")
+            #expect(try await disk.read(settings) == saved, "\(path)")
+        }
+        let linkedNew = project.appending(path: "linked/new.txt")
+        try await files.createFile(linkedNew)
+        #expect(try await disk.size(of: dotfiles.appending(path: "new.txt")) == 0)
+    }
+
+    @Test(arguments: HostKind.allCases)
+    func dotDotLeadsOutOfTheProjectInNoSpelling(kind: HostKind) async throws {
         let host = try kind.start()
         let machine = try await files(of: host).files
         let disk = host.disk
@@ -88,15 +121,21 @@ extension HostSuites.HostConformanceTests {
             }
         }
         let secret = elsewhere.appending(path: "secret.txt")
-        try await disk.write("secret\n", to: secret)
-        try await disk.makeLink(at: project.appending(path: "linked"), to: elsewhere)
-        try await disk.makeLink(at: project.appending(path: "secret-link.txt"), to: secret)
+        try await disk.write([
+            (secret, Data("secret\n".utf8)), (elsewhere.appending(path: "inner/kept.txt"), Data("kept\n".utf8)),
+        ])
+        // `deep/..` is the project by its text, and `elsewhere` where the system climbs from the link.
+        try await disk.makeLink(at: project.appending(path: "deep"), to: elsewhere.appending(path: "inner"))
         let files = machine.serving(project: project)
+        let root = project.path(percentEncoded: false)
+        let out = elsewhere.lastPathComponent
         let ways = [
-            project.appending(path: "../\(elsewhere.lastPathComponent)/secret.txt"),
-            project.appending(path: "linked/secret.txt"),
-            project.appending(path: "secret-link.txt"),
-        ]
+            "\(root)/../\(out)/secret.txt",
+            "\(root)/a/../../\(out)/secret.txt",
+            "\(root)//..//\(out)//secret.txt",
+            "\(root)/a/b/../../../\(out)/secret.txt/",
+            "\(root)/deep/../secret.txt",
+        ].map { URL(filePath: $0) }
 
         for file in ways {
             let refused = ProjectFilesError.outsideProject(file.path(percentEncoded: false))
@@ -106,12 +145,7 @@ extension HostSuites.HostConformanceTests {
             }
             await #expect(throws: refused, "\(file.path(percentEncoded: false))") { try await files.trash(file) }
         }
-        let linkedNew = project.appending(path: "linked/new.txt")
-        await #expect(throws: ProjectFilesError.outsideProject(linkedNew.path(percentEncoded: false))) {
-            try await files.createFile(linkedNew)
-        }
         #expect(try await disk.read(secret) == Data("secret\n".utf8))
-        #expect(try await disk.size(of: elsewhere.appending(path: "new.txt")) == nil)
     }
 
     @Test(arguments: HostKind.allCases)

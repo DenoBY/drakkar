@@ -166,7 +166,8 @@ extension HostSuites {
             let climbed = project.path + "/../" + other.root.lastPathComponent
             let markers = ["fake.project"]
 
-            for copy in [other.path, climbed, project.path + "/linked"] {
+            // `linked/..` is the project by its text, and `other` where the system climbs from the link.
+            for copy in [other.path, climbed, project.path + "/linked/.."] {
                 await #expect(throws: HostError.files(.outsideProject(copy))) {
                     _ = try await servers.projectRoot(
                         of: copy + "/app/src/main.fake",
@@ -190,16 +191,25 @@ extension HostSuites {
                     )
                 }
             }
-            // A file a link or `..` leads out of the copy to is not read: it gets the copy's root.
-            for file in [project.path + "/linked/src/main.fake", climbed + "/app/src/main.fake"] {
-                let root = try await servers.projectRoot(
-                    of: file,
+            // A file `..` leads out of the copy to is not read: it gets the copy's root.
+            #expect(
+                try await servers.projectRoot(
+                    of: climbed + "/app/src/main.fake",
                     repositoryRoot: project.path,
                     markers: markers,
                     project: project.path
-                )
-                #expect(root == project.path)
-            }
+                ) == project.path
+            )
+            // A link in the project is its place wherever it leads.
+            #expect(
+                try await servers.projectRoot(
+                    of: project.path + "/linked/src/main.fake",
+                    repositoryRoot: project.path,
+                    markers: markers,
+                    project: project.path
+                ) == project.path + "/linked"
+            )
+            _ = try await servers.hasProjectIndex(language: "fake", root: project.path + "/linked", project: project.path)
             #expect(
                 try await servers.projectRoot(
                     of: project.path + "/app/src/main.fake",

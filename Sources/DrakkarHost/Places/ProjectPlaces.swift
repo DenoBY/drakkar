@@ -10,8 +10,11 @@ import DrakkarProtocol
 /// The places of a project on the host's machine, where the calls that serve it may read, write and run: the
 /// project's own folder, the folder its layout makes workspaces in, and the worktrees git lists for it.
 ///
-/// A path counts as inside by its spelling with `..` taken out and by the one with its links followed, so neither a
-/// link nor `..` leads out.
+/// A path counts as inside when it lies in a place by its text, `..` taken out, from the place or from a folder above
+/// it that leads to the place by its links (`/var` → `/private/var`). A link inside leads where it points: a
+/// `CLAUDE.md` linked to the user's dotfiles opens in the editor. Up to its last `..` a path counts with its links
+/// followed, as the system climbs from where a link led. The paths are those of a client's window; an agent's are
+/// checked with their links followed (``EditScopeCheck``).
 struct ProjectPlaces: Sendable {
     /// Where the workspaces of the project at a root live; `nil` for one no client laid out.
     let layout: @Sendable (URL) async -> WorktreeLayout?
@@ -26,7 +29,7 @@ struct ProjectPlaces: Sendable {
     func inside(_ paths: [String], of project: String?) async throws -> [Bool] {
         guard let project else { return paths.map { _ in false } }
         let root = try Self.root(project)
-        var places = await folders(of: root)
+        var places = Self.spelled(await folders(of: root))
         var listed = false
         var found: [Bool] = []
         for path in paths {
@@ -34,15 +37,12 @@ struct ProjectPlaces: Sendable {
                 found.append(false)
                 continue
             }
-            let spellings = EditScopeCheck.spellings(of: path, cwd: "/")
-            func isInside() -> Bool {
-                spellings.allSatisfy { spelling in places.contains { PathKey.isWithin(spelling, $0) } }
-            }
-            if !isInside(), !listed {
+            let walked = Self.walked(path)
+            if !Self.isInside(walked, places), !listed {
                 listed = true
-                places += Self.resolved(await worktrees(root))
+                places += Self.spelled(await worktrees(root))
             }
-            found.append(isInside())
+            found.append(Self.isInside(walked, places))
         }
         return found
     }
@@ -67,18 +67,17 @@ struct ProjectPlaces: Sendable {
     ///
     /// - Throws: As ``inside(_:of:)``.
     func holds(_ folder: String, of project: String) async throws -> Bool {
-        let places = await folders(of: try Self.root(project))
+        let places = Self.spelled(await folders(of: try Self.root(project)))
         guard folder.hasPrefix("/") else { return false }
-        return EditScopeCheck.spellings(of: folder, cwd: "/").allSatisfy { spelling in
-            places.contains { PathKey.isWithin($0, spelling) }
-        }
+        let walked = Self.walked(folder)
+        return places.contains { PathKey.isWithin($0, walked) }
     }
 
-    /// The project's folder and the one its layout makes workspaces in, resolved.
-    private func folders(of root: URL) async -> [String] {
+    /// The project's folder and the one its layout makes workspaces in.
+    private func folders(of root: URL) async -> [URL] {
         var folders = [root]
         if let layout = await layout(root) { folders.append(layout.workspacesFolder(project: root)) }
-        return Self.resolved(folders)
+        return folders
     }
 
     private static func root(_ project: String) throws -> URL {
@@ -86,7 +85,34 @@ struct ProjectPlaces: Sendable {
         return URL(filePath: project, directoryHint: .isDirectory)
     }
 
-    private static func resolved(_ folders: [URL]) -> [String] {
-        folders.map { PathKey.lexical(PathKey.real($0)) }
+    /// The path the system walks for `path`, without `.`, `..` and repeated slashes: up to its last `..` with its
+    /// links followed, the rest as written.
+    private static func walked(_ path: String) -> String {
+        let parts = path.split(separator: "/", omittingEmptySubsequences: false)
+        guard let last = parts.lastIndex(of: "..") else { return PathKey.lexical(path) }
+        let climbed = PathKey.real(parts[...last].joined(separator: "/"))
+        return PathKey.lexical(PathKey.joined(climbed, parts[(last + 1)...].joined(separator: "/")))
+    }
+
+    /// Whether `path`, written as ``walked(_:)`` gives it, lies in one of `places` by its text, or from a folder it
+    /// lies in whose real path is in one.
+    private static func isInside(_ path: String, _ places: [String]) -> Bool {
+        func isPlaced(_ path: String) -> Bool { places.contains { PathKey.isWithin(path, $0) } }
+        if isPlaced(path) { return true }
+        var folder = path
+        while true {
+            if let real = PathKey.realIfPresent(folder), isPlaced(PathKey.lexical(real)) { return true }
+            guard let slash = folder.lastIndex(of: "/"), folder != "/" else { return false }
+            folder = slash == folder.startIndex ? "/" : String(folder[..<slash])
+        }
+    }
+
+    /// Each of `folders` as given and with its links followed, `..` taken out: a path may name it either way.
+    private static func spelled(_ folders: [URL]) -> [String] {
+        folders.flatMap { folder in
+            let given = PathKey.lexical(folder.path(percentEncoded: false))
+            let real = PathKey.lexical(PathKey.real(folder))
+            return given == real ? [given] : [given, real]
+        }
     }
 }
