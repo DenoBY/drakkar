@@ -38,14 +38,21 @@ struct WorkspaceServerTests {
     let harness = Harness()
     let files = FakeProjectFiles()
 
-    @Test("A workspace's file is served in its own copy, and the copy's servers stop when the workspace goes")
+    @Test("A workspace's file is served in its copy by the pool at the project's root; they stop when it goes")
     func workspaceCopy() async {
         let project = await harness.open()
         project.allowLanguageServers()
         let servers = CopyServers()
+        let roots = Mutex<[URL]>([])
         let store = FilesStore(
             project: project,
-            services: FilesServices(files: files, languageServers: { _ in servers })
+            services: FilesServices(
+                files: files,
+                languageServers: { root in
+                    roots.withLock { $0.append(root) }
+                    return servers
+                }
+            )
         )
         let copy = URL(filePath: "/home/.drakkar/worktrees/\(UUID().uuidString)/ws-1/", directoryHint: .isDirectory)
         project.workspaces.append(WorkspaceModel(path: copy, isMain: false, branch: "ws-1", folderName: "ws-1"))
@@ -54,6 +61,8 @@ struct WorkspaceServerTests {
         #expect(await eventually { document.languageStatus == .ready("pyright") })
         let folder = copy.path(percentEncoded: false)
         #expect(servers.asked.withLock { $0 } == [folder])
+        #expect(store.copyPath == copy)
+        #expect(roots.withLock { $0 } == [project.project.root])
 
         project.forgetWorkspaceState(at: copy)
         #expect(await eventually { servers.stopped.withLock { $0 } == [folder] })
