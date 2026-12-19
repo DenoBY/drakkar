@@ -8,8 +8,8 @@ import Testing
 
 /// The exact answers of `create_workspaces` to the agents of this Mac: the refusals of the call and of each name, a
 /// child that waits for "Run this setup?", the lines on uncommitted changes and on a project never set up, a repeated
-/// call with each child's status now, a failed call tried again, a setup stopped while it ran, `@main`, and a workspace
-/// of several repositories.
+/// call with each child's status now, a child failed after its add, a failed call tried again, a setup stopped while it
+/// ran, `@main`, and a workspace of several repositories.
 @Suite("Create workspaces answers", .serialized, .hangGuard)
 @MainActor
 struct CreateWorkspacesPinTests {
@@ -383,6 +383,40 @@ struct CreateWorkspacesPinTests {
         await review.runDelete(choice: try review.deleteDialog().defaultChoice)
         await fixture.project.refreshGit()
         pin(await fixture.create(tasks), entries("created", "removed") + "\n" + Self.reports)
+    }
+
+    @Test("A child whose creation failed after its worktree was added is failed with why on the repeat, not removed")
+    func failedAfterTheAdd() async throws {
+        let release = FileManager.default.temporaryDirectory.appending(path: "release-\(UUID().uuidString)")
+        defer { try? Self.release(release) }
+        let fixture = try await fixture()
+        Self.holdSetup(of: fixture.project, until: release)
+        let failure = WorktreeError.fileOperationFailed(path: "drakkar.json", reason: "the disk went away")
+        fixture.disk.removals.nextCreationFails.withLock { $0 = failure }
+        let tasks = [Self.task("form")]
+        let first = await fixture.create(tasks)
+        let made = try fixture.workspacePath(of: first, at: 0)
+        pin(
+            first,
+            "[" + Self.made("form", branch: "feature/form", path: made, status: "setting_up") + "]\n" + Self.inProgress
+                + "\n" + Self.reports
+        )
+
+        try Self.release(release)
+        await fixture.created()
+        try await fixture.disk.git("worktree", "remove", "--force", made.path, in: fixture.disk.repo())
+        await fixture.project.refreshGit()
+        let failed = try #require(
+            await eventuallyRead {
+                let again = await fixture.create(tasks)
+                return again.text.contains(#""status":"failed""#) ? again : nil
+            }
+        )
+        refusal(
+            failed,
+            #"[{"error":"The folder could not be made. Nothing was created. the disk went away","status":"failed","#
+                + #""workspace":"form"}]"#
+        )
     }
 
     @Test("A call that made nothing is not kept: the same call again tries again")

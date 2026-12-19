@@ -106,6 +106,7 @@ final class CreationCall: Sendable {
     let origin: String?
     /// The apply the window makes them under.
     let apply: UUID?
+    let failures = ChildFailures()
     private let answeredTime = Mutex<ContinuousClock.Instant?>(nil)
 
     init(made: Task<CreationMade, Never>, origin: String? = nil, apply: UUID? = nil) {
@@ -119,6 +120,20 @@ final class CreationCall: Sendable {
 
     func answered(at instant: ContinuousClock.Instant = .now) {
         answeredTime.withLock { $0 = instant }
+    }
+}
+
+/// The children of this Mac's window's `create_workspaces` call whose creation failed after the window reported them
+/// added, by normalized folder, with why: the same call again answers that, not `removed`.
+final class ChildFailures: Sendable {
+    private let reasons = Mutex<[String: String]>([:])
+
+    func note(_ reason: String, at folder: String) {
+        reasons.withLock { $0[folder] = reason }
+    }
+
+    func reason(at folder: String) -> String? {
+        reasons.withLock { $0[folder] }
     }
 }
 

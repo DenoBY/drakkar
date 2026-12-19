@@ -579,6 +579,31 @@ struct WorkspaceToolApplyTests {
         await fixture.server.finish()
     }
 
+    @Test("A child whose creation failed after the window reported it added is failed with why on the repeat")
+    func childFailedAfterTheReport() async throws {
+        let fixture = try await fixture()
+        let tasks = [Self.task("form")]
+        let apply = try #require(await Self.create(fixture, tasks).apply)
+        let folder = fixture.folder.deletingLastPathComponent().appending(path: "form", directoryHint: .isDirectory)
+        let added = WorkspaceToolApplied.AddedChild(name: "form", branch: "feature/form", path: folder, waits: false)
+        _ = await Self.create(
+            fixture,
+            tasks,
+            rows: [Self.childRow(folder, setup: .running)],
+            applied: WorkspaceToolApplied(id: apply.id, outcome: .children([.added(added)]))
+        )
+        let told = await Self.create(
+            fixture,
+            tasks,
+            applied: WorkspaceToolApplied(id: apply.id, outcome: .childFailed(path: folder, reason: "Git broke."))
+        )
+        #expect(!told.isError && told.text.isEmpty && told.apply == nil)
+        let again = await Self.create(fixture, tasks)
+        #expect(again.text == #"[{"error":"Git broke.","status":"failed","workspace":"form"}]"#, "\(again.text)")
+        #expect(again.isError && again.apply == nil)
+        await fixture.server.finish()
+    }
+
     @Test("A window's call over for longer than the retry window is forgotten by the next call, not while it goes")
     func oldWindowCallForgotten() async throws {
         let fixture = try await fixture()

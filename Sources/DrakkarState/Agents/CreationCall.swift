@@ -3,7 +3,7 @@ import Foundation
 /// The children of one `create_workspaces` call the window makes: how far each has got.
 ///
 /// The call is answered once every child's worktree is added or its creation ended; the creations go on
-/// in the project after that.
+/// in the project after that, and a child reported added whose creation fails after is told to `failedLate`.
 @MainActor
 final class CreationCall {
     /// How far one child has got.
@@ -14,12 +14,16 @@ final class CreationCall {
     }
 
     let count: Int
+    /// Hears of the folder of a child reported added whose creation failed after, and why.
+    private let failedLate: (URL, String) -> Void
     private var ended = false
+    private var reported = false
     private var known: [Int: State] = [:]
     private var waiters: [CheckedContinuation<Void, Never>] = []
 
-    init(count: Int) {
+    init(count: Int, failedLate: @escaping (URL, String) -> Void) {
         self.count = count
+        self.failedLate = failedLate
     }
 
     /// Each child's state in the order given; a child not heard of yet counts as not made.
@@ -39,8 +43,9 @@ final class CreationCall {
             added: { [weak self] index, child in self?.note(index, .added(child)) },
             finished: { [weak self] index, result in self?.note(index, .finished(result)) }
         )
-        // Unstructured: the creations must outlive the MCP request, which is answered once they are added.
-        Task { [weak self] in
+        // Unstructured: the creations must outlive the MCP request, which is answered once they are added. It holds
+        // the call until they end, for a failure after the report.
+        Task {
             let results = await project.newChildWorkspaces(
                 parent: parent,
                 requests: requests,
@@ -49,14 +54,15 @@ final class CreationCall {
                 requester: requester,
                 observer: observer
             )
-            self?.end(results)
+            self.end(results)
         }
     }
 
-    /// Returns once every child's worktree is added or its creation ended.
-    func answer() async {
-        guard !isAnswered else { return }
-        await withCheckedContinuation { waiters.append($0) }
+    /// Returns each child's state in the order given once every child's worktree is added or its creation ended.
+    func report() async -> [State] {
+        if !isAnswered { await withCheckedContinuation { waiters.append($0) } }
+        reported = true
+        return states
     }
 
     private var isAnswered: Bool {
@@ -67,16 +73,26 @@ final class CreationCall {
         guard (0..<count).contains(index) else { return }
         // A report of the add may arrive after the end; it never takes the end back.
         if case .added = state, case .finished = known[index] { return }
+        tellIfLate(index, state)
         known[index] = state
         resumeIfAnswered()
     }
 
     private func end(_ results: [ChildWorkspaceResult]) {
         for (index, result) in results.enumerated() where index < count {
+            tellIfLate(index, .finished(result))
             known[index] = .finished(result)
         }
         ended = true
         resumeIfAnswered()
+    }
+
+    /// Tells `failedLate` of the child at `index` when `state` is the failure of one reported added.
+    private func tellIfLate(_ index: Int, _ state: State) {
+        guard reported, case .added(let child) = known[index], case .finished(.failure(let failure)) = state else {
+            return
+        }
+        failedLate(child.path, failure.message)
     }
 
     private func resumeIfAnswered() {
