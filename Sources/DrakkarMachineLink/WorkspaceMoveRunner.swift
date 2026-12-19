@@ -118,25 +118,30 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
             }
             // Re-check after await: a Retry may have started the move again.
             guard self.run == nil, !hasArrived else { return }
-            switch took {
-            case true?:
-                // The target took the workspace: the move goes on to its end instead.
+            await endCancelled(took: took, move: move)
+        }
+    }
+
+    /// Ends the cancelled move by whether the target took the workspace: it goes on, waits for Retry or is taken back.
+    private func endCancelled(took: Bool?, move: WorkspaceMove) async {
+        switch took {
+        case true?:
+            // The target took the workspace: the move goes on to its end instead.
+            cancelled = false
+            start(stopAgent: false)
+        case nil:
+            // Taking the move back now could leave the workspace on both machines: it waits for Retry.
+            if Self.givesBackTabs(targetTook: nil, switching: switching) { giveBackTabs() }
+            relay?.failed(.interrupted)
+            waitForMachine()
+        case false?:
+            if await move.abort(id) {
+                giveBackTabs()
+                finish()
+            } else if run == nil, !hasArrived {
+                // Re-check after await: the target took the workspace meanwhile, and the move goes on to its end.
                 cancelled = false
                 start(stopAgent: false)
-            case nil:
-                // Taking the move back now could leave the workspace on both machines: it waits for Retry.
-                if Self.givesBackTabs(targetTook: nil, switching: switching) { giveBackTabs() }
-                relay?.failed(.interrupted)
-                waitForMachine()
-            case false?:
-                if await move.abort(id) {
-                    giveBackTabs()
-                    finish()
-                } else if self.run == nil, !hasArrived {
-                    // Re-check after await: the target took the workspace meanwhile, and the move goes on to its end.
-                    cancelled = false
-                    start(stopAgent: false)
-                }
             }
         }
     }
