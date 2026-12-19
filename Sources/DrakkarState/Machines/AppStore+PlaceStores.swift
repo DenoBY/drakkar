@@ -209,6 +209,18 @@ extension AppStore {
         }
     }
 
+    /// Sends what waits to go to the Review notes of the places of the servers that answer and returns once it is
+    /// there, before the app quits; what a server known offline, or one that did not take it, did not take waits on
+    /// this Mac in its cache, as the notes written while it does not answer.
+    func flushServerNotes() async {
+        for store in placeStores.flatMap({ [$0] + $0.members }) {
+            guard let (_, client) = store.services.server, let review = store.review else { continue }
+            if machines.isReached(through: client) { await review.services?.notes?.flush() }
+            // Re-check after await: the review may have gone with its project.
+            store.review?.holdUntaken()
+        }
+    }
+
     /// Keeps what the open places of every server answering now list, and the notes held for those that do not,
     /// before the app quits.
     func keepPlaceCaches() async {

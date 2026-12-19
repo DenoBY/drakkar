@@ -33,6 +33,82 @@ struct QuitServerCallsTests {
         return (harness, storage)
     }
 
+    /// A server's place whose Review wrote a note that goes to the server's host only when flushed.
+    private struct Noted {
+        let harness: Harness
+        let center: ReviewCenter
+        let review: ReviewStore
+        let result: InitializeResult
+        /// The project's root and the copy's key, as the notes are kept under them.
+        let project: String
+        let copy: String
+    }
+
+    private func noted(_ server: PlaceStoresTests.Server) async throws -> Noted {
+        server.keepsNotes = true
+        let harness = Harness(servers: server.parts)
+        let project = await harness.open()
+        let result = try await server.add(to: harness, project: project)
+        server.answers(harness, result)
+        let place = try #require(project.placeStores.first)
+        #expect(await eventually { !place.workspaces.isEmpty && place.isPlaceLive })
+        let center = ReviewCenter(
+            services: ReviewServices(
+                trash: { _ in },
+                readFile: { _ in nil },
+                fileSize: { _ in nil },
+                rollBackBlocks: { _ in .changedOnDisk },
+                details: FakeDetails()
+            )
+        )
+        harness.store.reviews = center
+        let review = center.store(for: place)
+        await review.notesReady()
+        let copy = place.workspaces[0]
+        review.review(copy)
+        #expect(review.addNote(path: "a.py", line: 1, onRemovedLine: false, code: "one", text: "Before quit") != nil)
+        return Noted(
+            harness: harness,
+            center: center,
+            review: review,
+            result: result,
+            project: PathKey.normalized(place.project.root),
+            copy: PathKey.normalized(copy.path)
+        )
+    }
+
+    @Test func theQuitSendsTheReviewNotesWaitingForAServerThatAnswers() async throws {
+        let server = PlaceStoresTests.Server(workspaces: ["ring-buffer"])
+        let noted = try await noted(server)
+
+        await noted.harness.store.shutdown()
+
+        let onServer = HostReviewNotesStore(client: server.client, delay: .zero)
+        let kept = await onServer.load(project: noted.project)
+        #expect(kept?[noted.copy]?.notes.map(\.note.text) == ["Before quit"])
+        withExtendedLifetime(noted) {}
+        await server.client.disconnect()
+    }
+
+    @Test func theReviewNotesAServerKnownOfflineDidNotTakeWaitInItsCache() async throws {
+        let server = PlaceStoresTests.Server(workspaces: ["ring-buffer"])
+        let cut = CallCut()
+        server.cut = cut
+        let noted = try await noted(server)
+        cut.stall()
+        noted.harness.store.machines.noteUnreached(server.name)
+
+        // Every send of its client is held: a quit that called it would not end.
+        await noted.harness.store.shutdown()
+
+        let held = await server.cache.saved[noted.result.hostId]?.places.first?.heldNotes
+        #expect(held?.base[noted.copy] == nil)
+        #expect(held?.notes[noted.copy]?.notes.map(\.note.text) == ["Before quit"])
+        withExtendedLifetime(noted) {}
+        cut.heal()
+        await server.client.disconnect()
+    }
+
     @Test func theQuitSkipsTheCallsToAServerKnownOffline() async throws {
         let server = PlaceStoresTests.Server(workspaces: [])
         let (harness, storage) = try await quitting(server)

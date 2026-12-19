@@ -45,6 +45,9 @@ struct PlaceStoresTests {
         var keepsPreferences = false
         /// How long a change of its places' preferences waits before it goes to its host.
         var preferencesDelay = Duration.zero
+        /// Whether its places keep Review's notes on its host, as the app's do, a change going there only when
+        /// flushed; else in ``notes``.
+        var keepsNotes = false
 
         /// A server whose place lists `workspaces`, at `root` when the test needs a real folder, and answers questions
         /// about its code with `ask`.
@@ -65,6 +68,8 @@ struct PlaceStoresTests {
             let (git, worktrees, files, notes, sessions) = (git, worktrees, files, notes, sessions)
             let delay = preferencesDelay
             let preferences = keepsPreferences ? HostProjectPreferences(client: client, delay: delay) : nil
+            let reviewNotes: any ReviewNotesStore =
+                keepsNotes ? HostReviewNotesStore(client: client, delay: .seconds(3600)) : notes
             return ServerParts(
                 parts: { _ in
                     MachineParts(
@@ -91,7 +96,7 @@ struct PlaceStoresTests {
                                 fileSize: { _ in nil },
                                 rollBackBlocks: { _ in .changedOnDisk },
                                 details: FakeDetails(),
-                                notes: notes
+                                notes: reviewNotes
                             ),
                             files: FilesServices(
                                 files: FakeProjectFiles(),
