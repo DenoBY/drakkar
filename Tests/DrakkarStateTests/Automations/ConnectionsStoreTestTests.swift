@@ -39,7 +39,7 @@ struct ConnectionsStoreTestTests {
         gate: ScanGate? = nil,
         signIn: ProcessResult = ProcessResult(status: 0)
     ) throws -> AutomationsFixture {
-        let fixture = try AutomationsFixture()
+        let fixture = try AutomationsFixture(watchesConnections: true)
         fixture.processes.answer { request in
             if request.executable.hasSuffix("/ssh") { return signIn }
             guard request.executable.hasSuffix("ssh-keyscan") else {

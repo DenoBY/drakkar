@@ -327,6 +327,8 @@ struct AutomationsFixture {
     ///   - syncsConnections: Whether the servers that sync connections get this data folder's, with their values.
     ///   - signIns: What signs in to MCP servers in place of the browser; the real one by default.
     ///   - openInBrowser: Opens a sign-in's page; by default none opens.
+    ///   - watchesConnections: Whether this Mac's host follows its connections' files, as the app's does, and so tells
+    ///     the calls and sign-ins of runs; off by default: each watch outlives its test and holds folders open.
     /// - Throws: What making the folders throws.
     init(
         root: URL? = nil,
@@ -335,7 +337,8 @@ struct AutomationsFixture {
         turns: AgentTurnTimings = .harness(),
         syncsConnections: Bool = false,
         signIns: (any MCPSignInService)? = nil,
-        openInBrowser: @escaping @Sendable (URL) async -> Bool = { _ in false }
+        openInBrowser: @escaping @Sendable (URL) async -> Bool = { _ in false },
+        watchesConnections: Bool = false
     ) throws {
         let base = FileManager.default.temporaryDirectory
             .appending(path: "drakkar-automations-\(UUID().uuidString)", directoryHint: .isDirectory)
@@ -374,7 +377,8 @@ struct AutomationsFixture {
             turns: turns,
             connectionsSource: syncsConnections ? KeychainConnectionsSource(config: connections.config) : nil,
             hostAutomations: hostAutomations,
-            connectionBook: MacConnectionsBook(services: connections, folder: support, removesLeftValues: ownsJob)
+            connectionBook: MacConnectionsBook(services: connections, folder: support, removesLeftValues: ownsJob),
+            hostWatchesFolders: watchesConnections
         )
     }
 

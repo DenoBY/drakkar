@@ -182,10 +182,15 @@ struct ConnectionsSignInTests {
 
     private func setup(server: Bool = false) async throws -> Setup {
         let signIns = FakeSignIns()
-        let fixture = try AutomationsFixture(syncsConnections: true, signIns: signIns) { page in
-            signIns.noteOpened(page)
-            return true
-        }
+        let fixture = try AutomationsFixture(
+            syncsConnections: true,
+            signIns: signIns,
+            openInBrowser: { page in
+                signIns.noteOpened(page)
+                return true
+            },
+            watchesConnections: true
+        )
         _ = await fixture.harness.open()
         try await fixture.connections.save(Self.atlassian, replacing: nil)
         guard server else { return Setup(fixture: fixture, signIns: signIns, server: nil) }
