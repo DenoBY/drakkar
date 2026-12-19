@@ -115,7 +115,8 @@ struct MergedGroupAgentFilesTests {
         try await mergeAndStop(fixture)
         #expect(await eventually { !fixture.disk.exists(fixture.group.folder) })
         #expect(!fixture.disk.exists(fixture.api))
-        #expect(fixture.disk.app.workspaceGroups.isEmpty)
+        // The record goes once the window took the host's word, after the folders.
+        #expect(await eventually { fixture.disk.app.workspaceGroups.isEmpty })
     }
 
     @Test("The agent's Delete of a workspace whose project's skill without a record differs deletes it, as before")
