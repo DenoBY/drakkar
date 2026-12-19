@@ -897,11 +897,10 @@ package struct AgentFilesSync: AgentFilesSyncing {
     }
 
     /// The files a copy syncs: the roots its record took, whatever the project's list says now, with what
-    /// its agent never carries.
+    /// the agents never carry (``AgentRegistry/fileSet(syncing:)``), whichever agent the record names.
     static func fileSet(of record: AgentFilesRecord, agents: AgentRegistry) -> AgentFileSet {
-        // A record of an agent this build lacks keeps to the default agent's rules of what never goes.
-        let set = agents.fileSet(agent: record.agent) ?? agents[.defaultAgent]?.files
-        return (set ?? AgentFileSet(agent: record.agent, reader: record.agent, roots: [], neverCarried: []))
+        (agents.fileSet(syncing: record.roots)
+            ?? AgentFileSet(agent: record.agent, reader: record.agent, roots: [], neverCarried: []))
             .with(roots: record.roots)
     }
 

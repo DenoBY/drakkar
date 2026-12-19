@@ -91,20 +91,20 @@ package struct AgentRegistry: Sendable {
         all.map(\.files)
     }
 
-    /// The files of the agent with the id a copy's record names (``AgentFileSet/agent``).
-    package func fileSet(agent: String) -> AgentFileSet? {
-        fileSets.first { $0.agent == agent }
-    }
-
-    /// The files of the agent that owns the first of `roots` an agent owns, `nil` without agents.
+    /// The files of the agent that owns the first of `roots` an agent owns, else of the first agent, with what no
+    /// agent ever carries; `nil` without agents.
     ///
-    /// A copy's record of synced roots names one agent and keeps to its rules; roots no agent owns go with the first.
+    /// A copy's record of synced roots names that one agent; each root keeps to its own agent's rules all the same,
+    /// as every agent's never-carried paths lie in that agent's roots.
     package func fileSet(syncing roots: [String]) -> AgentFileSet? {
         let sets = fileSets
         let owner = roots.lazy.compactMap { root in
             sets.first { files in files.roots.contains { PathKey.isWithin(root, $0) } }
         }.first
-        return owner ?? sets.first
+        guard var set = owner ?? sets.first else { return nil }
+        set.neverCarried = sets.flatMap(\.neverCarried)
+        set.ignoredNames = sets.reduce(into: []) { $0.formUnion($1.ignoredNames) }
+        return set
     }
 
     /// The roots of every agent's files as presets of the copy list, in the agents' order.

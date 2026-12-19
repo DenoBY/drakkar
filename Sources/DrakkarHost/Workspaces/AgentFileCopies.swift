@@ -27,7 +27,7 @@ enum AgentFileCopies {
     /// track it; it is copied when the base has it and the workspace has nothing by that name. A folder
     /// root such as `.claude` gets a real folder, not one copy: git's `.claude/` pattern matches only
     /// folders. The folder is kept only when git ignores it in the workspace too, and gets a copy of each
-    /// entry of the base's it lacks, except the set's never-carried ones (Claude Code's `worktrees`, the
+    /// entry of the base's it lacks, except the set's never-carried ones (the agent's own copies, the
     /// per-workspace `settings.local.json` the copy step copies). A folder with tracked files (a branch
     /// keeps part of it in git) gets nothing, so what an agent adds there stays visible to git; a
     /// workspace inside the base's folder root gets no folder root: that would loop. A root inside a
