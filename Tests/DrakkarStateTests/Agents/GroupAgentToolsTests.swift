@@ -96,6 +96,10 @@ struct GroupAgentToolsTests {
         #expect(!fixture.disk.exists(group.folder.appending(path: "docs")))
         #expect(model.createdBy == .agent)
         #expect(!fixture.root.tabs(for: model).isEmpty)
+        // Its agent works in the folder's project, whose connections and automations it reaches.
+        let pane = try #require(fixture.root.tabs(for: model).flatMap(\.orderedPanes).first)
+        let placed = fixture.disk.app.agentPlacement(of: pane).workspace
+        #expect(placed?.project == fixture.root.project.root.path(percentEncoded: false))
 
         let taken = await fixture.call(
             DrakkarMCPTools.createWorkspaces,

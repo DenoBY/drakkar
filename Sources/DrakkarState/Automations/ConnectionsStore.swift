@@ -905,40 +905,6 @@ package final class ConnectionsStore {
         try await save(changed, replacing: shown)
     }
 
-    /// Saves what an agent proposes: only the file, so it waits for Allow and the last allowed config goes on working.
-    ///
-    /// - Parameters:
-    ///   - connection: The settings, with `${NAME}` for secrets.
-    ///   - author: The agent, which the yellow block names.
-    ///   - asNew: Whether it adds a connection: one of its name saved meanwhile is refused, not changed.
-    /// - Returns: The row after the save.
-    /// - Throws: `AutomationActionError`.
-    func propose(
-        _ connection: Connection,
-        by author: AgentChangeAuthor,
-        asNew: Bool = false
-    ) async throws(AutomationActionError) -> ConnectionEntry? {
-        guard let services else { throw .noSuchAutomation }
-        let before = entry(named: connection.name)?.current
-        do throws(ConnectionsConfigError) {
-            try await services.connections.propose(connection, asNew: asNew)
-        } catch {
-            throw .refused(reason: ErrorText.of(error))
-        }
-        // The same settings again: whatever waits was not this agent's doing.
-        if before != connection {
-            let known = Set(snapshot.entries.map(\.name)).union([connection.name])
-            let log = services.agentChanges
-            do throws(AutomationStoreError) {
-                try await log.noteSave(of: connection, by: author, known: known)
-            } catch {
-                Self.log.error("Who saved a change was not noted", error: error)
-            }
-        }
-        await refresh()
-        return entry(named: connection.name)
-    }
-
     /// Allows the version the user was shown, if it is still what the file holds, and tests it when a sign-in may serve
     /// it (``testSignInServer(_:)``).
     ///

@@ -88,7 +88,8 @@ struct ConnectionCatalogStoreTests {
         #expect(store.catalog(ofProjectAt: Self.shop).first?.environment == .production)
         var proposed = ssh("prod")
         proposed.kind = .ssh(SSHServer(host: "10.0.0.2", user: "deploy", key: .file("~/.ssh/id_ed25519")))
-        _ = try await store.propose(proposed, by: AgentChangeAuthor(agent: .claude, place: "shop", savedAt: Date()))
+        try await ConnectionsConfig(folder: fixture.support, keychain: fixture.keychain).propose(proposed)
+        await store.refresh()
         #expect(store.entry(named: "prod")?.current?.environment == .production)
 
         try await store.save(Connection(name: "TOKEN", kind: .secret), replacing: nil)

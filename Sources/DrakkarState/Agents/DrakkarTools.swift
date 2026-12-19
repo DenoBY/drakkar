@@ -14,7 +14,6 @@ final class DrakkarTools: MCPToolHandler {
     let workspaceSettings: WorkspaceSettingsToolBroker
     let backlog: BacklogToolBroker
     let automations: AutomationToolBroker
-    let connections: ConnectionToolBroker
 
     private weak var app: AppStore?
 
@@ -28,7 +27,6 @@ final class DrakkarTools: MCPToolHandler {
         workspaceSettings = WorkspaceSettingsToolBroker(app: app, workspaces: workspaces)
         backlog = BacklogToolBroker(app: app)
         automations = AutomationToolBroker(app: app)
-        connections = ConnectionToolBroker(app: app)
     }
 
     func tools(forAgent agentID: String) async -> [MCPTool] {
@@ -84,8 +82,8 @@ final class DrakkarTools: MCPToolHandler {
         if AutomationMCPTools.automationNames.contains(tool) {
             return await automations.call(tool: tool, arguments: arguments, agentID: agentID)
         }
-        if AutomationMCPTools.connectionNames.contains(tool) {
-            return await connections.call(tool: tool, arguments: arguments, agentID: agentID)
+        if AutomationMCPTools.connectionNames.contains(tool), let app {
+            return await app.answerConnectionTool(tool, arguments: arguments, agentID: agentID)
         }
         if WorkspaceSettingsMCPTools.names.contains(tool) {
             return await workspaceSettings.call(tool: tool, arguments: arguments, agentID: agentID)

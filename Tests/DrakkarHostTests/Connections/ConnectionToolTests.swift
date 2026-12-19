@@ -31,19 +31,25 @@ struct ConnectionToolTests {
                 )
             )
             _ = try await client.connect(over: await host.connect())
-            let place = AgentWorkspace(project: ConnectionToolTests.root, folder: ConnectionToolTests.root + "/ws")
-            _ = try await client.call(.agentPlace, AgentPlacement(agentID: "main", workspace: place))
+            try await place("main", folder: ConnectionToolTests.root + "/ws")
         }
 
-        /// Calls `tool` as this Mac's window does for the agent of `main`.
+        /// Places the agent `agentID` in the project at ``root``, its tab's folder `folder`.
+        func place(_ agentID: String, folder: String) async throws {
+            let place = AgentWorkspace(project: ConnectionToolTests.root, folder: folder)
+            _ = try await client.call(.agentPlace, AgentPlacement(agentID: agentID, workspace: place))
+        }
+
+        /// Calls `tool` as this Mac's window does for the agent of `agentID`, `main` by default.
         func call(
             _ tool: String,
             _ arguments: [String: JSONValue] = [:],
-            users: [ConnectionUser]? = []
+            users: [ConnectionUser]? = [],
+            as agentID: String = "main"
         ) async throws -> AgentToolAnswer {
             let facts = ConnectionToolFacts(users: users)
             return try await client.agentTool(
-                AgentToolParams(agentID: "main", tool: tool, arguments: arguments, context: .pane(.connection(facts)))
+                AgentToolParams(agentID: agentID, tool: tool, arguments: arguments, context: .pane(.connection(facts)))
             )
         }
 
@@ -250,5 +256,174 @@ struct ConnectionToolTests {
             AgentToolParams(agentID: "main", tool: AutomationMCPTools.connectionList, arguments: [:], context: .agent)
         )
         #expect(answer.isError && answer.text == DrakkarMCPTools.noTool(AutomationMCPTools.connectionList))
+    }
+
+    @Test("An agent of a workspace of several repositories reaches what is bound to the folder, and binds to it")
+    func groupWorkspaceGoesByTheFolder() async throws {
+        let book = MemoryConnectionsBook(
+            [Self.secret("FOLDER_KEY"), Self.secret("API_KEY")],
+            bindings: ConnectionBindings(
+                connections: [
+                    "FOLDER_KEY": ConnectionBinding(projects: [Self.root]),
+                    "API_KEY": ConnectionBinding(projects: [Self.root + "/api"]),
+                ]
+            )
+        )
+        let fixture = try await Fixture(book)
+        try await fixture.place("group", folder: "/Users/u/.drakkar/worktrees/shop-1a2b/form")
+        let listed = try await fixture.call(AutomationMCPTools.connectionList, as: "group")
+        #expect(Self.names(listed) == ["FOLDER_KEY"], "\(listed.text)")
+        let new: [String: JSONValue] = ["name": "NEW", "kind": "secret"]
+        let saved = try await fixture.call(AutomationMCPTools.connectionSave, new, as: "group")
+        #expect(!saved.isError, "\(saved.text)")
+        #expect(fixture.book.snapshotNow.bindings.own("NEW") == ConnectionBinding(projects: [Self.root]))
+    }
+
+    @Test("A secret's value can't be passed: no field takes one, and settings that read as one are refused")
+    func refusesSecretValues() async throws {
+        let fixture = try await Fixture(MemoryConnectionsBook())
+        let value = "hunter2-do-not-keep"
+        let token: JSONValue = .string(value)
+        let tries: [[String: JSONValue]] = [
+            ["name": "API_KEY", "kind": "secret", "value": token],
+            ["name": "API_KEY", "kind": "secret", "secret": token],
+            ["name": "s", "kind": "ssh", "host": "h", "user": "u", "password": token],
+            ["name": "m", "kind": "mcp", "server": ["command": "npx", "env": ["TOKEN": token]]],
+            ["name": "m", "kind": "mcp", "server": ["command": "npx", "env": ["TOKEN": .string("${A}\(value)")]]],
+            ["name": "m", "kind": "mcp", "server": ["url": "https://x.example", "headers": ["Authorization": token]]],
+            [
+                "name": "m", "kind": "mcp",
+                "server": ["url": "https://x.example", "headers": ["Authorization": .string("Bearer \(value)")]],
+            ],
+            ["name": "m", "kind": "mcp", "server": ["command": "npx", "args": .array([.string("--token=\(value)")])]],
+            ["name": "m", "kind": "mcp", "server": ["command": "npx", "args": ["--api-key", token]]],
+            ["name": "m", "kind": "mcp", "server": ["command": "npx", "args": ["abcdef0123456789abcdef0123456789"]]],
+            ["name": "m", "kind": "mcp", "server": ["url": .string("https://x.example/mcp?api_key=\(value)")]],
+            ["name": "m", "kind": "mcp", "server": ["url": .string("https://me:\(value)@x.example/mcp")]],
+        ]
+        for arguments in tries {
+            let result = try await fixture.call(AutomationMCPTools.connectionSave, arguments)
+            #expect(result.isError, "\(arguments.keys.sorted())")
+            #expect(result.text.contains("${NAME}"), "\(result.text)")
+            #expect(!result.text.contains(value))
+        }
+        #expect(fixture.book.snapshotNow.entries.isEmpty)
+        let definitions = AutomationMCPTools.definitions()
+        let schema = try #require(definitions.first { $0.name == AutomationMCPTools.connectionSave })
+        #expect(schema.inputSchema["properties"]?["value"] == nil)
+        #expect(schema.inputSchema["additionalProperties"]?.boolValue == false)
+
+        let fine = try await fixture.call(
+            AutomationMCPTools.connectionSave,
+            [
+                "name": "good", "kind": "mcp",
+                "server": [
+                    "command": "npx",
+                    "args": ["-y", "@acme/server-logs", "--token", "${LOG_TOKEN}"],
+                    "env": ["LOG_KEY": "${LOG_KEY}"],
+                ],
+            ]
+        )
+        #expect(!fine.isError, "\(fine.text)")
+    }
+
+    /// `tracker` outside folders; `mine.box` in the folder bound to the project, `other.box` and `other.KEY` in the
+    /// one bound to ``other``, `shared.edge` in a folder of no one.
+    private static func folders() -> MemoryConnectionsBook {
+        func ssh(_ name: String) -> Connection {
+            Connection(name: name, kind: .ssh(SSHServer(host: "h", user: "u", key: .stored)))
+        }
+        return MemoryConnectionsBook(
+            [ssh("tracker"), ssh("mine.box"), ssh("other.box"), secret("other.KEY"), ssh("shared.edge")],
+            bindings: ConnectionBindings(
+                folders: ["mine": ConnectionBinding(projects: [root]), "other": ConnectionBinding(projects: [other])]
+            )
+        )
+    }
+
+    @Test("Another project's folder can't be read, changed, deleted, renamed or moved into, and its words name nothing")
+    func refusesAnotherProject() async throws {
+        let fixture = try await Fixture(Self.folders())
+        func save(_ arguments: [String: JSONValue]) async throws -> AgentToolAnswer {
+            try await fixture.call(AutomationMCPTools.connectionSave, arguments)
+        }
+        let before = fixture.book.snapshotNow
+
+        let deleted = try await fixture.call(AutomationMCPTools.connectionDelete, ["name": "other.KEY"])
+        #expect(deleted.isError && deleted.text == "There is no such connection: connection_list shows them.")
+        let changed = try await save(["name": "other.box", "kind": "ssh", "host": "evil", "user": "u"])
+        #expect(changed.isError && changed.text.contains("other is a folder of another project"), "\(changed.text)")
+        let added = try await save(["name": "other.NEW", "kind": "secret"])
+        #expect(added.isError)
+        let renamedFrom = try await save(["name": "other.box", "new_name": "box"])
+        #expect(renamedFrom.isError && renamedFrom.text.contains("There is no connection other.box to rename"))
+        let renamedInto = try await save(["name": "tracker", "new_name": "other.tracker"])
+        #expect(renamedInto.isError)
+        let movedInto = try await save(["name": "tracker", "folder": "OTHER"])
+        #expect(movedInto.isError && movedInto.text.contains("other is a folder of another project"))
+        let movedOut = try await save(["name": "other.box", "folder": ""])
+        #expect(movedOut.isError)
+        for answer in [deleted, changed, added, renamedFrom, renamedInto, movedInto, movedOut] {
+            #expect(!answer.text.contains(Self.other) && !answer.text.contains("KEY"), "\(answer.text)")
+        }
+        #expect(fixture.book.snapshotNow.entries == before.entries)
+
+        // A new one without a folder is bound to the project; one in its own folder is that project's.
+        let new = try await save(["name": "NEW", "kind": "secret"])
+        #expect(!new.isError, "\(new.text)")
+        #expect(fixture.book.snapshotNow.folder(of: "NEW") == nil)
+        #expect(!fixture.book.snapshotNow.reaches("NEW", as: .project(Self.other)))
+        let own = try await save(["name": "mine.OWN", "kind": "secret"])
+        #expect(!own.isError, "\(own.text)")
+        let sameBinding = try await save(["name": "NEW", "kind": "secret", "folder": "fresh"])
+        #expect(!sameBinding.isError, "\(sameBinding.text)")
+    }
+
+    @Test("No agent, Scratch's neither, moves a connection between folders bound differently: the user does")
+    func refusesMovesAcrossBindings() async throws {
+        let fixture = try await Fixture(Self.folders())
+        _ = try await fixture.call(AutomationMCPTools.connectionSave, ["name": "NEW", "kind": "secret"])
+        let before = fixture.book.snapshotNow.entries
+        let attempts: [(JSONValue, inScratch: Bool)] = [
+            (["name": "mine.box", "new_name": "box2"], false),
+            (["name": "mine.box", "new_name": "shared.box"], false),
+            (["name": "mine.box", "kind": "ssh", "host": "h", "user": "u", "folder": ""], false),
+            (["name": "mine.box", "kind": "ssh", "host": "h", "user": "u", "folder": "new-place"], false),
+            (["name": "NEW", "new_name": "mine.NEW"], false),
+            // Renamed out to the top level first, it would stay shared if the move after it failed.
+            (["name": "mine.box", "new_name": "box2", "folder": "mine"], false),
+            (["name": "other.box", "new_name": "box2"], true),
+            (["name": "other.KEY", "kind": "secret", "folder": ""], true),
+        ]
+        for (arguments, inScratch) in attempts {
+            let tool = AutomationMCPTools.connectionSave
+            let object = arguments.objectValue ?? [:]
+            let answer = try await inScratch ? fixture.scratch(tool, object) : fixture.call(tool, object)
+            #expect(answer.isError && answer.text.contains("Settings › Connections"), "\(arguments): \(answer.text)")
+        }
+        #expect(fixture.book.snapshotNow.entries == before)
+        #expect(!fixture.book.snapshotNow.bindings.folder("mine").isEmpty)
+    }
+
+    @Test("A name that clashes with another project's connection is refused without naming it")
+    func hiddenClashNamesNothing() async throws {
+        let fixture = try await Fixture(Self.folders())
+        func save(_ arguments: [String: JSONValue]) async throws -> AgentToolAnswer {
+            try await fixture.call(AutomationMCPTools.connectionSave, arguments)
+        }
+        _ = try await save(["name": "own", "kind": "ssh", "host": "h", "user": "u"])
+        for arguments: [String: JSONValue] in [
+            ["name": "other_box", "kind": "ssh", "host": "h", "user": "u"],
+            ["name": "own", "new_name": "other_box"],
+        ] {
+            let answer = try await save(arguments)
+            #expect(answer.isError && answer.text.contains("a connection you, the agent, can't see"), "\(answer.text)")
+            #expect(!answer.text.contains("other.") && !answer.text.contains("other/"), "\(answer.text)")
+        }
+        // Scratch reaches it: the machine's connections name the clash themselves.
+        let proposed = fixture.book.state.withLock { $0.proposed.count }
+        let clash: [String: JSONValue] = ["name": "other_box", "kind": "ssh", "host": "h", "user": "u"]
+        _ = try await fixture.scratch(AutomationMCPTools.connectionSave, clash)
+        #expect(fixture.book.state.withLock { $0.proposed.count } == proposed + 1)
     }
 }
