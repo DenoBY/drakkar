@@ -62,9 +62,9 @@ struct WorkspaceMoveRunnerTests {
         #expect(!WorkspaceMoveRunner.givesBackTabs(targetTook: nil, switching: true))
     }
 
-    @Test func aMoveWhoseProjectClosedEndsAtItsNextStepAndLeavesItsJournalsToTheCleanup() async {
+    private static func route(to target: HostClient = client()) -> WorkspaceMoveRunner.Route {
         let root = URL(filePath: "/Users/me/Projects/app")
-        let route = WorkspaceMoveRunner.Route(
+        return WorkspaceMoveRunner.Route(
             tab: nil,
             source: nil,
             workspace: WorkspaceModel(
@@ -78,13 +78,50 @@ struct WorkspaceMoveRunnerTests {
             from: "This Mac",
             to: "dev-1",
             target: HostID(rawValue: "server-1"),
-            targetClient: Self.client(),
+            targetClient: target,
             targetIsServer: true,
             sourceIsServer: false
         )
+    }
+
+    @Test func aMoveWhoseProjectClosedEndsAtItsNextStepAndLeavesItsJournalsToTheCleanup() async {
         var ended = false
-        let runner = WorkspaceMoveRunner(route: route, places: nil) { ended = true }
+        let runner = WorkspaceMoveRunner(route: Self.route(), places: nil) { ended = true }
         runner.retry()
         #expect(await eventually { ended && !runner.holdsMove })
+    }
+
+    /// A move cancelled as it runs, whose target holds Cancel's `sessions.abort` until `taken` opens.
+    private func cancelled(taken: Latch) async throws -> (WorkspaceMoveRunner, ScriptedHost) {
+        let host = ScriptedHost()
+        await host.hold("sessions.abort", until: taken)
+        let target = Self.client()
+        let (clientEnd, hostEnd) = InMemoryTransport.pair()
+        await host.accept(hostEnd)
+        try await target.connect(over: clientEnd)
+        let runner = WorkspaceMoveRunner(route: Self.route(to: target), places: nil) {}
+        runner.retry()
+        runner.cancel()
+        return (runner, host)
+    }
+
+    @Test func theCleanupLeavesAMoveAloneWhileCancelTakesItBack() async throws {
+        let taken = Latch()
+        let (runner, host) = try await cancelled(taken: taken)
+        #expect(await eventually { await host.params(of: "sessions.abort").count == 1 })
+        #expect(runner.holdsMove)
+        taken.open()
+        #expect(await eventually { !runner.holdsMove })
+    }
+
+    @Test func cancelAskedAgainTakesTheMoveBackOnce() async throws {
+        let taken = Latch()
+        let (runner, host) = try await cancelled(taken: taken)
+        runner.cancel()
+        #expect(await eventually { await host.params(of: "sessions.abort").count >= 1 })
+        taken.open()
+        #expect(await eventually { !runner.holdsMove })
+        #expect(await host.params(of: "sessions.abort").count == 1)
+        #expect(await host.params(of: "move.abort").count == 1)
     }
 }

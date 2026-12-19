@@ -54,6 +54,8 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
     private var waitsForMachine = false
     /// The move reached Switch: from then on the target may hold the workspace, and Cancel takes nothing back.
     private var switching = false
+    /// Cancel under way: once the run ended, it goes on with the move, leaves it for Retry or takes it back.
+    private var cancelling: Task<Void, Never>?
     /// The look at the target's sign-in under way.
     private var signInCheck: Task<Void, Never>?
     /// Told once the move ended, however it did.
@@ -81,7 +83,7 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
     ///
     /// The sheet may close meanwhile, and the workspace's row opens it again. A move whose project closed while it
     /// waited is the machines' cleanup's.
-    var holdsMove: Bool { run != nil || (waitsForMachine && route.tab != nil) }
+    var holdsMove: Bool { run != nil || cancelling != nil || (waitsForMachine && route.tab != nil) }
 
     // MARK: - WorkspaceMoving
 
@@ -95,16 +97,18 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
     }
 
     func cancel() {
-        guard let run, !switching else { return }
+        guard let run, !switching, cancelling == nil else { return }
         cancelled = true
         run.cancel()
         let move = makeMove()
         let id = id
         let target = route.targetClient
-        Task { [weak self] in
+        cancelling = Task { [weak self] in
             await run.value
+            guard let self else { return }
+            defer { cancelling = nil }
             // Re-check after await: the move may have reached the target before Cancel did.
-            guard let self, !hasArrived else { return }
+            guard !hasArrived else { return }
             let took: Bool?
             if relay == nil {
                 // The move never ran: the target has nothing of it.
@@ -125,9 +129,14 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
                 relay?.failed(.interrupted)
                 waitForMachine()
             case false?:
-                await move.abort(id)
-                giveBackTabs()
-                finish()
+                if await move.abort(id) {
+                    giveBackTabs()
+                    finish()
+                } else if self.run == nil, !hasArrived {
+                    // Re-check after await: the target took the workspace meanwhile, and the move goes on to its end.
+                    cancelled = false
+                    start(stopAgent: false)
+                }
             }
         }
     }
