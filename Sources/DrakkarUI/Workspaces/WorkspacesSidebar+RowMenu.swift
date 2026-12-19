@@ -21,13 +21,12 @@ extension WorkspacesSidebar {
         if hooks.machines?.moves[workspace.path.path] != nil, let window,
             let move = hooks.machineSheets?.runningMove(workspace.path)
         {
+            rowClicks.cancel()
             MachineSheets.present(move, over: window)
             return
         }
-        guard project.clickRow(workspace) == .opensMenu else { return }
-        Task { [weak self, weak project] in
+        rowClicks.click(workspace, of: project) { [weak self, weak project] session in
             guard let project else { return }
-            let session = await project.sessionToResume(in: workspace)
             self?.showRowMenu(for: workspace, project: project, resuming: session)
         }
     }

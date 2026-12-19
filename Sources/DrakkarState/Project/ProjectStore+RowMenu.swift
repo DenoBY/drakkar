@@ -71,3 +71,41 @@ extension ProjectStore {
         return lastTabIDs[main.path].flatMap(tab(id:)) ?? mainTabs.last
     }
 }
+
+/// The single clicks on the rows of a sidebar: a row without tabs gets its menu once the session it offers to resume
+/// is read, and only the last click's menu opens.
+@MainActor
+package final class RowClicks {
+    private var reading: Task<Void, Never>?
+
+    package init() {}
+
+    /// A single click on the row of `workspace` of `project`; a menu an earlier click still reads for is dropped.
+    ///
+    /// - Parameter openMenu: Opens the row's menu with the session it offers to resume.
+    /// - Returns: The reading of the session for the row's menu; `nil` when the click opens none.
+    @discardableResult
+    package func click(
+        _ workspace: WorkspaceModel,
+        of project: ProjectStore,
+        openMenu: @escaping (String?) -> Void
+    ) -> Task<Void, Never>? {
+        cancel()
+        guard project.clickRow(workspace) == .opensMenu else { return nil }
+        let reading = Task { [weak project] in
+            guard let project else { return }
+            let session = await project.sessionToResume(in: workspace)
+            // Re-check after await: a later click owns the menu.
+            guard !Task.isCancelled else { return }
+            openMenu(session)
+        }
+        self.reading = reading
+        return reading
+    }
+
+    /// Drops the menu a click still reads for, as when the row's click does something else.
+    package func cancel() {
+        reading?.cancel()
+        reading = nil
+    }
+}

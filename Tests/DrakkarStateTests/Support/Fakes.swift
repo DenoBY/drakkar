@@ -936,7 +936,14 @@ final class FakeSessions: SessionStore, Sendable {
     /// What every list of sessions gives.
     let summaries = Mutex<[SessionSummary]>([])
 
-    func sessions(in scope: SessionScope) async -> [SessionSummary] { summaries.withLock { $0 } }
+    /// Gates that hold a list of sessions of their folder until the test opens them.
+    let heldFolders = Mutex<[URL: Latch]>([:])
+
+    func sessions(in scope: SessionScope) async -> [SessionSummary] {
+        let gate = heldFolders.withLock { held in scope.directories.compactMap { held[$0] }.first }
+        await gate?.wait()
+        return summaries.withLock { $0 }
+    }
     func sessionUpdates(in scope: SessionScope) -> AsyncStream<[SessionSummary]> {
         let current = summaries.withLock { $0 }
         return AsyncStream { continuation in
