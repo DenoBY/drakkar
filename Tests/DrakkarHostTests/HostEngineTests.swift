@@ -125,7 +125,8 @@ struct HostEngineTests {
         let folder = FileManager.default.temporaryDirectory.appending(path: "drakkar-race-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
-        var events = HostFolderWatcher(client: client).changes(under: folder, latency: .milliseconds(20))
+        var events = HostFolderWatcher(client: client).serving(project: folder)
+            .changes(under: folder, latency: .milliseconds(20))
             .makeAsyncIterator()
         // Once for the stream the host ended at once, once for the one opened again.
         for _ in 0..<2 { #expect(await events.next()?.first?.flags == .mustRescan) }
