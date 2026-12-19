@@ -379,7 +379,12 @@ package actor HostEngine {
         background.run { await placeKeeper.sweepLeftDrafts() }
         let projectPlaces = ProjectPlaces(
             layout: { [lists, scopes] in await lists.layout(of: $0) ?? scopes.folderLayout(of: $0) },
-            worktrees: { [git] in (try? await git.worktrees(in: $0))?.map(\.path) ?? [] }
+            worktrees: { [git] in (try? await git.worktrees(in: $0))?.map(\.path) ?? [] },
+            groups: { [groups] root in
+                let key = PathKey.normalized(root)
+                return await groups.load().filter { PathKey.normalized($0.root) == key }
+                    .flatMap { [$0.folder] + $0.members.map(\.worktree) }
+            }
         )
         var services: [any CallService] = [
             GitService(git: git, languageServerIndexes: indexes),

@@ -8,7 +8,11 @@ import DrakkarProtocol
 #endif
 
 /// The places of a project on the host's machine, where the calls that serve it may read, write and run: the
-/// project's own folder, the folder its layout makes workspaces in, and the worktrees git lists for it.
+/// project's own folder, the folder its layout makes workspaces in, the worktrees git lists for it and the workspaces
+/// of several repositories the host keeps for a folder.
+///
+/// All but the layout's folder the host reads from its disk, so a host just started serves the workspaces there
+/// before any client lays the project out.
 ///
 /// A path counts as inside when it lies in a place by its text, `..` taken out, from the place or from a folder above
 /// it that leads to the place by its links (`/var` → `/private/var`). A link inside leads where it points: a
@@ -20,10 +24,14 @@ struct ProjectPlaces: Sendable {
     let layout: @Sendable (URL) async -> WorktreeLayout?
     /// The worktrees git lists for the repository at a root; empty for a folder that is none.
     let worktrees: @Sendable (URL) async -> [URL]
+    /// The folders of the workspaces of several repositories the host keeps for the folder at a root, and their
+    /// projects' worktrees.
+    let groups: @Sendable (URL) async -> [URL]
 
     /// Tells which of `paths` lie in a place of `project`; without a project none does.
     ///
-    /// The project's worktrees are listed only for a path in none of its other places.
+    /// The project's worktrees and workspaces of several repositories are listed only for a path in none of its
+    /// other places.
     ///
     /// - Throws: `HostError.notFound` when `project` is no absolute path of a folder.
     func inside(_ paths: [String], of project: String?) async throws -> [Bool] {
@@ -40,7 +48,7 @@ struct ProjectPlaces: Sendable {
             let walked = Self.walked(path)
             if !Self.isInside(walked, places), !listed {
                 listed = true
-                places += Self.spelled(await worktrees(root))
+                places += Self.spelled(await worktrees(root) + groups(root))
             }
             found.append(Self.isInside(walked, places))
         }
@@ -63,7 +71,7 @@ struct ProjectPlaces: Sendable {
     }
 
     /// Whether the folder `folder` holds the folder of `project` or the one its layout makes workspaces in, as a
-    /// folder above them does; its worktrees elsewhere are not listed.
+    /// folder above them does; its worktrees and workspaces elsewhere are not listed.
     ///
     /// - Throws: As ``inside(_:of:)``.
     func holds(_ folder: String, of project: String) async throws -> Bool {
