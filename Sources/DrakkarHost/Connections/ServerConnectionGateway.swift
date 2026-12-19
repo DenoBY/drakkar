@@ -552,15 +552,8 @@ package actor ServerConnectionGateway: ConnectionGateway {
             }
         }
         guard let result else {
-            let seconds = Int(limit.components.seconds)
-            throw ConnectionCallRefusal(
-                "The server did not answer within \(seconds) seconds.",
-                failure: ConnectionFailure(
-                    .noAnswer(seconds: seconds),
-                    detail: "The server did not answer within \(seconds) s.",
-                    fix: fix
-                )
-            )
+            let failure = ConnectionFailure.noAnswer(seconds: Int(limit.components.seconds), fix: fix)
+            throw ConnectionCallRefusal(failure.detail, failure: failure)
         }
         return try result.get()
     }
