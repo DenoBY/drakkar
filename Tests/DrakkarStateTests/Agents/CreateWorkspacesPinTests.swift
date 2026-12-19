@@ -210,8 +210,6 @@ struct CreateWorkspacesPinTests {
 
     @Test("Each name a workspace, a creation, a branch, the trash, Drakkar or the call itself holds is refused")
     func takenNames() async throws {
-        let release = FileManager.default.temporaryDirectory.appending(path: "release-\(UUID().uuidString)")
-        defer { try? Self.release(release) }
         let fixture = try await fixture()
         let (disk, project) = (fixture.disk, fixture.project)
         try await disk.git("branch", "fix/token-refresh", in: disk.repo())
@@ -219,11 +217,10 @@ struct CreateWorkspacesPinTests {
         let review = disk.center.store(for: project)
         await review.beginDelete(blocks)
         await review.runDelete(choice: try review.deleteDialog().defaultChoice)
-        Self.holdSetup(of: project, until: release)
-        let users = Task {
-            await project.createWorkspace(NewWorkspaceRequest(branchType: "feature", branchName: "cart", agent: .shell))
-        }
-        #expect(await eventually { project.creations.reservedBranches.contains("feature/cart") })
+        // A creation holds its branch from before its first await until git has made it; once its worktree is
+        // listed, the workspace holds the name.
+        #expect(project.creations.reserve(branch: "feature/cart"))
+        Self.setUp(project)
 
         let result = await fixture.create([
             Self.task("login-redirect", type: "fix"), Self.task("cart"), Self.task("token-refresh", type: "fix"),
@@ -257,8 +254,6 @@ struct CreateWorkspacesPinTests {
                     Self.failed("twice is asked for twice in this call; each workspace needs its own name."),
                 ]).joined(separator: ",") + "]\n" + Self.inProgress + "\n" + Self.reports
         )
-        try Self.release(release)
-        _ = await users.value
         await fixture.created()
     }
 
