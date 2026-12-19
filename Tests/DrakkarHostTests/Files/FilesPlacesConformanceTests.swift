@@ -173,7 +173,8 @@ extension HostSuites.HostConformanceTests {
         let besideConfig = above.appending(path: "beside/\(EditorConfigRead.fileName)")
         try await disk.makeFolders(project)
         try await disk.write([
-            (config, Data("root = true\n".utf8)), (notes, Data("notes\n".utf8)), (besideConfig, Data("root = true\n".utf8)),
+            (config, Data("root = true\n".utf8)), (notes, Data("notes\n".utf8)),
+            (besideConfig, Data("root = true\n".utf8)),
         ])
         let files = machine.serving(project: project)
         let refused = ProjectFilesError.outsideProject(config.path(percentEncoded: false))
@@ -182,7 +183,8 @@ extension HostSuites.HostConformanceTests {
             try await files.snapshot(config, readingAtMost: EditorConfigRead.largestRead)
                 == .bytes(Data("root = true\n".utf8))
         )
-        await #expect(throws: refused) { try await files.snapshot(config, readingAtMost: EditorConfigRead.largestRead + 1) }
+        let largest = EditorConfigRead.largestRead
+        await #expect(throws: refused) { try await files.snapshot(config, readingAtMost: largest + 1) }
         await #expect(throws: refused) { try await files.read(config) }
         await #expect(throws: refused) {
             try await files.write(Data(), to: config, ifUnchangedFrom: .bytes(Data("root = true\n".utf8)))
@@ -194,7 +196,7 @@ extension HostSuites.HostConformanceTests {
         await #expect(throws: ProjectFilesError.outsideProject(besideConfig.path(percentEncoded: false))) {
             try await files.snapshot(besideConfig, readingAtMost: EditorConfigRead.largestRead)
         }
-        await #expect(throws: refused) { try await machine.snapshot(config, readingAtMost: EditorConfigRead.largestRead) }
+        await #expect(throws: refused) { try await machine.snapshot(config, readingAtMost: largest) }
         #expect(try await disk.read(config) == Data("root = true\n".utf8))
     }
 }

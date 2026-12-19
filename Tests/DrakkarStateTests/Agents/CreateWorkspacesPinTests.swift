@@ -415,7 +415,8 @@ struct CreateWorkspacesPinTests {
         let error =
             "Its worktree was added at \(WorkspaceEnvironment.path(of: made)) and was not taken back, but the rest of "
             + "its creation failed: the disk went away"
-        refusal(failed, #"[{"error":\#(BacklogToolAnswers.text(of: .string(error))),"status":"failed","workspace":"form"}]"#)
+        let quoted = BacklogToolAnswers.text(of: .string(error))
+        refusal(failed, #"[{"error":\#(quoted),"status":"failed","workspace":"form"}]"#)
     }
 
     @Test("A call that made nothing is not kept: the same call again tries again")

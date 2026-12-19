@@ -7,8 +7,9 @@ struct CreationFailureWordsTests {
     func failedAfterTheAdd() {
         let failed = CreationFailureWords.failedAfterAdd(at: "/work/ws-3", cause: "the disk went away")
         #expect(
-            failed == "Its worktree was added at /work/ws-3 and was not taken back, but the rest of its creation failed: "
-                + "the disk went away"
+            failed
+                == "Its worktree was added at /work/ws-3 and was not taken back, but the rest of its creation "
+                + "failed: the disk went away"
         )
         #expect(
             CreationFailureWords.failedAfterAdd(at: "/work/ws-3", cause: nil)

@@ -61,8 +61,8 @@ struct FilesService: CallService {
             try await places.check([base] + entries.map { PathKey.joined(base, $0) }, of: project)
         case .read(let file, let project), .readPrefix(let file, _, let project), .size(let file, let project),
             .folderSize(let file, let project), .modificationDate(let file, let project),
-            .snapshot(let file, _, let project), .write(let file, _, _, let project), .createFile(let file, let project),
-            .trash(let file, let project):
+            .snapshot(let file, _, let project), .write(let file, _, _, let project),
+            .createFile(let file, let project), .trash(let file, let project):
             try await places.check(file.path(percentEncoded: false), of: project)
         case .move(let source, let destination, let project):
             try await places.check(
