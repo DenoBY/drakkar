@@ -126,11 +126,9 @@ extension HostEngine {
     private func connectionBookView(_ edits: any ConnectionsBookEdits) async throws(ConnectionsBookError)
         -> ConnectionBookView
     {
-        // The revision first: a change after it comes as an event the client takes as newer.
-        let book = connectionBookState()
         let snapshot = try await connections?.snapshot() ?? ConnectionsSnapshot()
         let waiting = snapshot.entries.filter { $0.change != nil }.compactMap(\.current)
-        return ConnectionBookView(snapshot: snapshot, authors: await edits.authors(of: waiting), book: book)
+        return ConnectionBookView(snapshot: snapshot, authors: await edits.authors(of: waiting))
     }
 
     /// Runs a change that gives connections new names and tells it with them.

@@ -104,14 +104,10 @@ package struct ConnectionBookView: Codable, Hashable, Sendable {
     package var snapshot: ConnectionsSnapshot
     /// The agent whose save made each connection that waits for Allow wait, by name.
     package var authors: [String: AgentChangeAuthor]
-    /// The deletes whose Undo works and the revision the view was read at: an event of `connectionBook` after it is
-    /// newer.
-    package var book: ConnectionBookSnapshot
 
-    package init(snapshot: ConnectionsSnapshot, authors: [String: AgentChangeAuthor], book: ConnectionBookSnapshot) {
+    package init(snapshot: ConnectionsSnapshot, authors: [String: AgentChangeAuthor]) {
         self.snapshot = snapshot
         self.authors = authors
-        self.book = book
     }
 }
 

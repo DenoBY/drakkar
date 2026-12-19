@@ -25,8 +25,6 @@ struct EngineConnectionDeletes {
     /// The erasures of deleted connections' values under way, by name, each with why it failed: a new connection of
     /// that name waits for its end, so no value set for it goes with them.
     var erasures: [String: Task<ConnectionsBookError?, Never>] = [:]
-    /// How many changes the topic told since the engine started.
-    var revision: UInt64 = 0
     /// What the connections' file held when the topic last told a change: one that differs was made besides the
     /// engine.
     var file: Data?
@@ -75,12 +73,6 @@ extension HostEngine {
         connectionDeletes.file = readConnectionsFile()
     }
 
-    /// Counts a change the topic tells, the file as it is now among what was told.
-    private func advanceConnectionBook() {
-        connectionDeletes.revision += 1
-        noteConnectionsFile()
-    }
-
     private func readConnectionsFile() -> Data? {
         connections?.connectionsFile.flatMap { try? Data(contentsOf: $0) }
     }
@@ -114,7 +106,7 @@ extension HostEngine {
         let until = Date() + window.timeInterval
         let id = UUID()
         connectionDeletes.pending[name] = EngineConnectionDeletes.Pending(removed: removed, until: until, id: id)
-        advanceConnectionBook()
+        noteConnectionsFile()
         background.follow { [weak self] in
             try? await Task.sleep(for: window)
             // Stopped: the values wait for the next start.
@@ -178,22 +170,17 @@ extension HostEngine {
         }
     }
 
-    /// The snapshot of `connectionBook`: the revision and the deletions whose Undo works.
+    /// The snapshot of `connectionBook`: the deletions whose Undo works.
     func connectionBookSnapshot() -> JSONValue {
-        (try? JSONValue(encoding: connectionBookState())) ?? .null
-    }
-
-    /// The revision and the deletions whose Undo works.
-    func connectionBookState() -> ConnectionBookSnapshot {
         let deleting = connectionDeletes.pending.sorted { $0.key < $1.key }.map {
             ConnectionBookSnapshot.Deleting(name: $0.key, until: Timestamp($0.value.until))
         }
-        return ConnectionBookSnapshot(revision: connectionDeletes.revision, deleting: deleting)
+        return (try? JSONValue(encoding: ConnectionBookSnapshot(deleting: deleting))) ?? .null
     }
 
     /// Tells the subscribers of `connectionBook` that the connections changed, with the new names.
     func tellConnectionsChanged(renames: [ConnectionRename], origin: String?) {
-        advanceConnectionBook()
+        noteConnectionsFile()
         publish(.connectionsChanged(ConnectionBookChange(renames: renames, origin: origin)), key: "")
     }
 
@@ -225,7 +212,7 @@ extension HostEngine {
     }
 
     private func tellDeleteEnded(of name: String, undone: Bool) {
-        advanceConnectionBook()
+        noteConnectionsFile()
         publish(.connectionDeleteEnded(ConnectionDeleteEnd(undone: undone)), key: name)
     }
 }

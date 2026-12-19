@@ -59,7 +59,7 @@ struct ConnectionBookCallCodingTests {
         #expect(String(bytes: wire, encoding: .utf8) == #""sk_1""#)
     }
 
-    @Test("The view comes back whole: entries, folders, order, bindings, skipped, problem, authors and deletes")
+    @Test("The view comes back whole: entries, folders, order, bindings, skipped, problem and authors")
     func view() throws {
         let author = AgentChangeAuthor(agent: .claude, place: "shop", savedAt: Date(timeIntervalSince1970: 3))
         let view = ConnectionBookView(
@@ -75,11 +75,7 @@ struct ConnectionBookCallCodingTests {
                 bindings: ConnectionBindings().binding(connection: "box", to: ConnectionBinding(projects: ["/p"])),
                 skipped: [SkippedConnection(name: "x", kind: "grpc")]
             ),
-            authors: ["ops.tracker": author],
-            book: ConnectionBookSnapshot(
-                revision: 4,
-                deleting: [.init(name: "old", until: Timestamp(rawValue: 9_000))]
-            )
+            authors: ["ops.tracker": author]
         )
         let wire = try RPCCoding.encodeWhole(view)
         #expect(try RPCCoding.decoder.decode(ConnectionBookView.self, from: Data(wire)) == view)

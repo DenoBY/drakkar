@@ -60,14 +60,10 @@ package struct ConnectionBookSnapshot: Codable, Hashable, Sendable {
         }
     }
 
-    /// How many changes the engine told since it started: a client that read the connections at this revision knows
-    /// them.
-    package var revision: UInt64
     /// The deleted connections whose Undo still works, by name.
     package var deleting: [Deleting]
 
-    package init(revision: UInt64, deleting: [Deleting]) {
-        self.revision = revision
+    package init(deleting: [Deleting]) {
         self.deleting = deleting
     }
 }

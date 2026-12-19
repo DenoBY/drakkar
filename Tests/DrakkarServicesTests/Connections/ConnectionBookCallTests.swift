@@ -157,7 +157,6 @@ struct ConnectionBookCallTests {
         local.fileChanged = view.snapshot.fileChanged
         #expect(view.snapshot == local)
         #expect(view.authors == ["tracker": author])
-        #expect(view.book.deleting.isEmpty)
         await fixture.client.disconnect()
     }
 
@@ -244,7 +243,7 @@ struct ConnectionBookCallTests {
         await fixture.client.disconnect()
     }
 
-    @Test("Delete keeps the values for its Undo, which the view lists, and Undo puts it back")
+    @Test("Delete keeps the values for its Undo, which the topic lists, and Undo puts it back")
     func deleteAndUndo() async throws {
         let fixture = try await MacBookEngine()
         try await fixture.add(Connection(name: "OWN", kind: .secret), values: ["OWN": "v"])
@@ -252,14 +251,26 @@ struct ConnectionBookCallTests {
         let until = try await fixture.book.delete("OWN")
         #expect(until > Date())
         #expect(await fixture.config.snapshot().entry(named: "OWN") == nil)
-        #expect(try await fixture.book.view().book.deleting.map(\.name) == ["OWN"])
+        #expect(try await Self.deleting(fixture) == ["OWN"])
         #expect(fixture.value("OWN", in: "OWN") == "v")
 
         try await fixture.book.undoDelete("OWN")
         #expect(await fixture.config.snapshot().entry(named: "OWN") != nil)
-        #expect(try await fixture.book.view().book.deleting.isEmpty)
+        #expect(try await Self.deleting(fixture).isEmpty)
         await #expect(throws: HostError.self) { try await fixture.book.undoDelete("OWN") }
         await fixture.client.disconnect()
+    }
+
+    /// The deleted connections whose Undo works, as a new subscriber to `connectionBook` is told.
+    private static func deleting(_ fixture: MacBookEngine) async throws -> [String] {
+        var deliveries = await fixture.client.events([.connectionBook]).makeAsyncIterator()
+        guard case .snapshot(_, let topics)? = try await deliveries.next(),
+            let payload = topics.first(where: { $0.topic == .connectionBook })?.payload
+        else {
+            Issue.record("No snapshot came")
+            return []
+        }
+        return try payload.decode(ConnectionBookSnapshot.self).deleting.map(\.name)
     }
 
     @Test("A value set goes to Keychain only")
