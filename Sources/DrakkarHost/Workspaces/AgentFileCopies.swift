@@ -17,11 +17,12 @@ import DrakkarModel
 /// Everything it writes is a copy (a clone where the disk can), so an agent in the workspace edits only
 /// its files; the main checkout's change only when Merge carries a merged workspace's edits back.
 enum AgentFileCopies {
-    /// `provide_agent_files <base> <new copy> <root>...`: never fails, says nothing on stdout.
+    /// `provide_agent_files <base> <new copy> <root>...`: says nothing on stdout; fails when git or the disk did,
+    /// with their words on stderr, keeping what it copied and recorded by then.
     ///
     /// The base is the checkout the copy is made from: the main checkout, or a workspace whose own agent
-    /// files have a record. A workspace without one (made with links by an earlier Drakkar, or by hand)
-    /// gives way to the main checkout, and the copy gets no record: it is never synced.
+    /// files have a record (`AF_BASE_SYNCED` set). A workspace without one (made with links by an earlier
+    /// Drakkar, or by hand) gives way to the main checkout, and the copy gets no record: it is never synced.
     ///
     /// A file root such as `CLAUDE.md` is taken when git ignores it in both and the workspace does not
     /// track it; it is copied when the base has it and the workspace has nothing by that name. A folder
@@ -58,19 +59,17 @@ enum AgentFileCopies {
             af_store=$af_plain
             af_main=$af_base
           else
-            af_common=$(git -C "$af_copy" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 0
-            af_main=$(cd "$(dirname "$af_common")" 2>/dev/null && pwd -P) || return 0
-            af_gitdir=$(git -C "$af_copy" rev-parse --absolute-git-dir 2>/dev/null) || return 0
+            af_common=$(git -C "$af_copy" rev-parse --path-format=absolute --git-common-dir) || return 1
+            af_main=$(cd "$(dirname "$af_common")" && pwd -P) || return 1
+            af_gitdir=$(git -C "$af_copy" rev-parse --absolute-git-dir) || return 1
             af_store=$af_gitdir/\#(AgentFilesRecord.folderName)
           fi
           [ ! -e "$af_store" ] && [ ! -L "$af_store" ] || return 0
           af_sync=1
-          if [ "$af_base" != "$af_main" ]; then
-            af_base_gitdir=$(git -C "$af_base" rev-parse --absolute-git-dir 2>/dev/null) || af_base_gitdir=
-            if [ -z "$af_base_gitdir" ] || [ ! -f "$af_base_gitdir/\#(AgentFilesRecord.folderName)/\#(AgentFilesRecord.fileName)" ]; then
-              af_base=$af_main
-              af_sync=
-            fi
+          af_failed=
+          if [ "$af_base" != "$af_main" ] && [ -z "${AF_BASE_SYNCED-}" ]; then
+            af_base=$af_main
+            af_sync=
           fi
           # A base without agent files gives the copy nothing: no folder, no record, nothing to sync.
           af_any=
@@ -82,7 +81,7 @@ enum AgentFileCopies {
           af_new=$af_store.new
           rm -rf "$af_new"
           af_snapshot=$af_new/\#(AgentFilesRecord.snapshotFolder)
-          mkdir -p "$af_snapshot" || return 0
+          mkdir -p "$af_snapshot" || return 1
           af_list=
           for af_root in "$@"; do
             agent_files_plain "$af_root" || continue
@@ -95,7 +94,8 @@ enum AgentFileCopies {
           done
           if [ -z "$af_sync" ] || [ -z "$af_list" ] || [ -z "$af_took" ]; then
             rm -rf "$af_new"
-            return 0
+            [ -z "$af_failed" ]
+            return
           fi
           af_tip=$(git -C "$af_copy" rev-parse --verify --quiet HEAD) || af_tip=
           af_head=$(git -C "$af_base" rev-parse --verify --quiet HEAD) || af_head=
@@ -112,8 +112,28 @@ enum AgentFileCopies {
             printf '  "roots" : [%s],\n' "$af_list"
             printf '  "version" : \#(AgentFilesRecord.currentVersion)\n'
             printf '}\n'
-          } >"$af_new/\#(AgentFilesRecord.fileName)" && mv "$af_new" "$af_store" || rm -rf "$af_new"
-          return 0
+          } >"$af_new/\#(AgentFilesRecord.fileName)" && mv "$af_new" "$af_store" || {
+            rm -rf "$af_new"
+            return 1
+          }
+          [ -z "$af_failed" ]
+        }
+
+        # True when git ignores $2 in the checkout $1. A git that fails leaves the root out and fails the run.
+        agent_files_ignored() {
+          git -C "$1" check-ignore -q -- "$2"
+          af_status=$?
+          [ "$af_status" -le 1 ] || af_failed=1
+          [ "$af_status" -eq 0 ]
+        }
+
+        # True when the copy tracks nothing under $1. A git that fails leaves the root out and fails the run.
+        agent_files_untracked() {
+          af_tracked=$(git -C "$af_copy" ls-files -- ":(literal)$1") || {
+            af_failed=1
+            return 1
+          }
+          [ -z "$af_tracked" ]
         }
 
         # True when no folder above the root $1 is a link in the copy: a write there would land outside it.
@@ -156,8 +176,8 @@ enum AgentFileCopies {
 
         provide_agent_file() {
           if [ -z "$af_plain" ]; then
-            git -C "$af_base" check-ignore -q -- "$1" && git -C "$af_copy" check-ignore -q -- "$1" || return 1
-            [ -z "$(git -C "$af_copy" ls-files -- ":(literal)$1")" ] || return 1
+            agent_files_ignored "$af_base" "$1" && agent_files_ignored "$af_copy" "$1" || return 1
+            agent_files_untracked "$1" || return 1
           fi
           if [ -e "$af_base/$1" ] || [ -L "$af_base/$1" ]; then
             if [ ! -e "$af_copy/$1" ] && [ ! -L "$af_copy/$1" ]; then
@@ -176,18 +196,18 @@ enum AgentFileCopies {
           case $af_copy/ in
             "$af_source"/* | "$af_real"/*) return 1 ;;
           esac
-          [ -n "$af_plain" ] || git -C "$af_base" check-ignore -q -- "$1" || return 1
+          [ -n "$af_plain" ] || agent_files_ignored "$af_base" "$1" || return 1
           if [ -L "$af_folder" ]; then
             return 1
           elif [ -e "$af_folder" ]; then
             [ -d "$af_folder" ] || return 1
             if [ -z "$af_plain" ]; then
-              [ -z "$(git -C "$af_copy" ls-files -- ":(literal)$1")" ] || return 1
-              git -C "$af_copy" check-ignore -q -- "$1" || return 1
+              agent_files_untracked "$1" || return 1
+              agent_files_ignored "$af_copy" "$1" || return 1
             fi
           else
             mkdir -p "$(dirname "$af_folder")" && mkdir "$af_folder" || return 1
-            if [ -z "$af_plain" ] && ! git -C "$af_copy" check-ignore -q -- "$1"; then
+            if [ -z "$af_plain" ] && ! agent_files_ignored "$af_copy" "$1"; then
               rmdir "$af_folder"
               return 1
             fi
@@ -239,6 +259,12 @@ enum AgentFileCopies {
         let clones = platform.system.os == "macos"
         let script = shellFunction(files: files, clones: clones) + "\nprovide_agent_files \"$@\"\n"
         var environment = ["GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0"]
+        // Read here rather than by git in the script, where a git that failed took the main checkout without a word.
+        let baseStore = AgentFilesSync.linkedGitdir(of: base)?
+            .appending(path: AgentFilesRecord.folderName, directoryHint: .isDirectory)
+        if let baseStore, AgentFilesSync.hasRecordFile(in: baseStore) {
+            environment["AF_BASE_SYNCED"] = "1"
+        }
         if let notes = WorkspaceNotes.folder(of: copy) {
             do {
                 try FileManager.default.createDirectory(at: notes, withIntermediateDirectories: true)

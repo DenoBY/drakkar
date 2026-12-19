@@ -3,6 +3,7 @@ import DrakkarHostDarwin
 import DrakkarModel
 import DrakkarTestSupport
 import Foundation
+import Synchronization
 import Testing
 
 @testable import DrakkarHost
@@ -163,6 +164,56 @@ struct AgentFileCopiesTests {
         let changes = try await TempRepository.client.status(in: path).changes.map(\.path)
         #expect(changes.contains(".claude/agents/new.md"))
         let record = try #require(await AgentFilesSync(git: TempRepository.client).record(of: path))
+        #expect(record.roots == ["CLAUDE.md"])
+    }
+
+    @Test("A child of a synced workspace syncs with it even when git fails to name the workspace's gitdir")
+    func childSyncsWhenGitFails() async throws {
+        let (repo, layout) = try await ignoringProject()
+        let parent = try await create(in: repo, layout: layout).workspace
+        try repo.write(".claude/skills/build/SKILL.md", "parent's\n", in: parent.path)
+        let child = repo.sibling("child")
+        try await repo.git(
+            "worktree", "add", "--quiet", "-b", "child", child.path(percentEncoded: false), parent.branch ?? "HEAD"
+        )
+        let git = try FailingGit(
+            in: repo.sibling("failing-git"),
+            failing: "-C \(PathKey.real(standardizing: parent.path)) rev-parse --absolute-git-dir"
+        )
+        await AgentFileCopies.provide(
+            from: parent.path,
+            into: child,
+            roots: ClaudeAgent.files.roots,
+            files: ClaudeAgent.files,
+            platform: DarwinPlatform(processes: git)
+        )
+        #expect(repo.read(".claude/skills/build/SKILL.md", in: child) == "parent's\n")
+        let record = try #require(await AgentFilesSync(git: TempRepository.client).record(of: child))
+        #expect(AgentFilesSync.samePlace(record.base, parent.path))
+    }
+
+    @Test("A git that fails leaves its root out and fails the run, saying why; the other roots are synced")
+    func failedGitFailsTheRun() async throws {
+        let (repo, _) = try await ignoringProject()
+        let workspace = repo.sibling("by hand")
+        try await repo.git("worktree", "add", "--quiet", "-b", "by-hand", workspace.path(percentEncoded: false))
+        let git = try FailingGit(
+            in: repo.sibling("failing-git"),
+            failing: "-C \(PathKey.real(standardizing: repo.url)) check-ignore -q -- .claude"
+        )
+        await AgentFileCopies.provide(
+            from: repo.url,
+            into: workspace,
+            roots: ClaudeAgent.files.roots,
+            files: ClaudeAgent.files,
+            platform: DarwinPlatform(processes: git)
+        )
+        let run = try #require(git.results.withLock { $0.last })
+        #expect(!run.succeeded)
+        #expect(run.stderrText.contains(FailingGit.failure))
+        #expect(repo.read("CLAUDE.md", in: workspace) == Self.instructions)
+        #expect(!repo.exists(".claude", in: workspace))
+        let record = try #require(await AgentFilesSync(git: TempRepository.client).record(of: workspace))
         #expect(record.roots == ["CLAUDE.md"])
     }
 
@@ -356,5 +407,56 @@ struct AgentFileCopiesTests {
         try repo.write("new.txt", "work\n", in: path)
         let changes = try await TempRepository.client.status(in: path).changes.map(\.path)
         #expect(changes == ["new.txt"])
+    }
+}
+
+/// The app's runner with a `git` first on `PATH` that fails the one call it is given, as a git that cannot start
+/// under load does, and passes every other to the real one; keeps what each run gave.
+private final class FailingGit: ProcessRunner {
+    static let failure = "fatal: failing as the test asks"
+
+    let results = Mutex<[ProcessResult]>([])
+    private let path: String
+
+    /// - Parameters:
+    ///   - folder: Where its `git` goes; made here.
+    ///   - call: The arguments, from the start, of the calls that fail.
+    init(in folder: URL, failing call: String) throws {
+        let path = TempRepository.environment["PATH"] ?? ""
+        let real = try #require(
+            path.split(separator: ":").map { "\($0)/git" }.first { FileManager.default.isExecutableFile(atPath: $0) }
+        )
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let shim = folder.appending(path: "git")
+        let script = """
+            #!/bin/sh
+            case "$*" in
+              '\(call)'*) echo '\(Self.failure)' >&2; exit 128 ;;
+            esac
+            exec '\(real)' "$@"
+
+            """
+        try script.write(to: shim, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes(
+            [.posixPermissions: 0o755],
+            ofItemAtPath: shim.path(percentEncoded: false)
+        )
+        self.path = folder.path(percentEncoded: false) + ":" + path
+    }
+
+    func run(_ request: ProcessRequest) async throws -> ProcessResult {
+        let result = try await TempRepository.appRunner.run(withShim(request))
+        results.withLock { $0.append(result) }
+        return result
+    }
+
+    func stream(_ request: ProcessRequest) -> AsyncThrowingStream<ProcessEvent, any Error> {
+        TempRepository.appRunner.stream(withShim(request))
+    }
+
+    private func withShim(_ request: ProcessRequest) -> ProcessRequest {
+        var request = request
+        request.environment["PATH"] = path
+        return request
     }
 }

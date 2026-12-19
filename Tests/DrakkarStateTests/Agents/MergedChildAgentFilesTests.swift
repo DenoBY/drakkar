@@ -1,3 +1,4 @@
+import DrakkarHost
 import DrakkarModel
 import DrakkarServices
 import DrakkarTestSupport
@@ -42,6 +43,11 @@ struct MergedChildAgentFilesTests {
         #expect(await eventually { project.creatingWorkspaces.isEmpty })
         let child = try #require(project.workspaces.first { $0.name == "form" })
         #expect(read(Self.skill, in: child.path) == Self.agreed)
+        let record = try #require(
+            await AgentFilesSync(git: disk.client).record(of: child.path),
+            "the child's synced files have no record: its edits would go with it once merged"
+        )
+        #expect(PathKey.real(record.base) == PathKey.real(standardizing: parent.path))
         return Fixture(disk: disk, project: project, parent: parent, child: child)
     }
 
