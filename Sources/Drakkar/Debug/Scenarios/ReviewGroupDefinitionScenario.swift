@@ -148,7 +148,7 @@ enum ReviewGroupDefinitionScenario {
     }
 
     /// ⌘N, backend and frontend checked, the branch named, Create workspace: the workspace's backend.
-    private static func newWorkspace(project: ProjectStore, window: NSWindow, s: ScenarioContext) async throws -> URL {
+    static func newWorkspace(project: ProjectStore, window: NSWindow, s: ScenarioContext) async throws -> URL {
         let title = "New workspace"
         try await s.step("Press ⌘N (New workspace)") {
             try s.user.press("n", .command, in: window)
