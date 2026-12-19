@@ -37,6 +37,23 @@ struct ConnectionCallNewsTests {
         #expect(try JSONValue(encoding: reached)["reason"] == nil)
     }
 
+    @Test("Since when calls fail goes with a failure; without it, the run goes on from the call known before")
+    func failingSince() throws {
+        let since = Timestamp(rawValue: 1_763_560_800_000)
+        let record = ConnectionCallRecord(at: Self.at.date, failure: .keyChanged, failingSince: since.date, caller: nil)
+        let news = ConnectionCallNews(connection: "tracker", record: record)
+        #expect(news.failingSince == since)
+        #expect(try JSONValue(encoding: news)["since"] == .number(Double(since.rawValue)))
+        #expect(try JSONValue(encoding: news).decode(ConnectionCallNews.self).record(after: nil) == record)
+
+        let older = ConnectionCallNews(connection: "tracker", at: Self.at, failure: .keyChanged, caller: nil)
+        #expect(older.record(after: record).failingSince == since.date)
+        #expect(older.record(after: nil).failingSince == Self.at.date)
+        let reached = ConnectionCallNews(connection: "tracker", at: Self.at, failure: nil, caller: nil)
+        #expect(try JSONValue(encoding: reached)["since"] == nil)
+        #expect(reached.record(after: record).failingSince == nil)
+    }
+
     @Test("A cause this build does not know reads as its reason; fields it does not know are passed over")
     func newerHost() throws {
         let wire = try json(

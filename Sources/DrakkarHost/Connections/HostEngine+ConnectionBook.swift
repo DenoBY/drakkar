@@ -75,7 +75,10 @@ extension HostEngine {
         case .secretsSet(let secrets):
             return .value(await connections?.secretsSet(of: secrets) ?? [:])
         case .noteCalls(let calls, let machine):
-            return .value(await edits.noteCalls(calls, madeOn: machine))
+            let kept = await edits.noteCalls(calls, madeOn: machine)
+            // Told at once: a call noted again later may be the same as one told before these.
+            tellConnectionCalls()
+            return .value(kept)
         case .rename, .addFolder, .renameFolder, .deleteFolder, .file, .move:
             return .value(try await relocate(call, edits: edits, origin: origin))
         case .stageAdditions, .stageKey, .commit, .takeBack, .importConnection:
@@ -137,11 +140,13 @@ extension HostEngine {
         let renames: [ConnectionRename]
         switch call {
         case .rename(let name, let newName): renames = try await edits.rename(name, to: newName, freeing: freeing)
-        case .addFolder(let name, let moving): renames = try await edits.addFolder(name, moving: moving, freeing: freeing)
+        case .addFolder(let name, let moving):
+            renames = try await edits.addFolder(name, moving: moving, freeing: freeing)
         case .renameFolder(let name, let newName):
             renames = try await edits.renameFolder(name, to: newName, freeing: freeing)
         case .deleteFolder(let name): renames = try await edits.removeFolder(name, freeing: freeing)
-        case .file(let connection, let folder): renames = try await edits.move(connection, toFolder: folder, freeing: freeing)
+        case .file(let connection, let folder):
+            renames = try await edits.move(connection, toFolder: folder, freeing: freeing)
         case .move(let item, let place): renames = try await edits.move(item, to: place, freeing: freeing)
         default: renames = []
         }

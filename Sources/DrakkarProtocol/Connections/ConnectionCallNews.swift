@@ -19,24 +19,49 @@ package struct ConnectionCallNews: Hashable, Sendable {
     package var failure: ConnectionFailure?
     /// Who called, such as `claude in shop` or `an automation`; `nil` when unknown.
     package var caller: String?
+    /// When the calls began to fail without one reaching the connection since; `nil` for a call that reached it, or
+    /// from a host that does not say.
+    package var failingSince: Timestamp?
 
-    package init(connection: String, at: Timestamp, failure: ConnectionFailure?, caller: String?) {
+    package init(
+        connection: String,
+        at: Timestamp,
+        failure: ConnectionFailure?,
+        caller: String?,
+        failingSince: Timestamp? = nil
+    ) {
         self.connection = connection
         self.at = at
         self.failure = failure
         self.caller = caller
+        self.failingSince = failingSince
     }
 
     /// The news of the call `record` keeps of `connection`.
     package init(connection: String, record: ConnectionCallRecord) {
-        self.init(connection: connection, at: Timestamp(record.at), failure: record.failure, caller: record.caller)
+        self.init(
+            connection: connection,
+            at: Timestamp(record.at),
+            failure: record.failure,
+            caller: record.caller,
+            failingSince: record.failingSince.map(Timestamp.init)
+        )
+    }
+
+    /// The call as a journal keeps it, after `previous`, the last one of the connection known before it, when the
+    /// host does not say since when the calls fail.
+    package func record(after previous: ConnectionCallRecord?) -> ConnectionCallRecord {
+        guard failure != nil, let failingSince else {
+            return .after(previous, at: at.date, failure: failure, caller: caller)
+        }
+        return ConnectionCallRecord(at: at.date, failure: failure, failingSince: failingSince.date, caller: caller)
     }
 }
 
 extension ConnectionCallNews: Codable {
     // Flat, and the cause apart from the words: a client that does not know a newer cause still reads the reason.
     private enum CodingKeys: String, CodingKey {
-        case connection, at, ok, reason, cause, detail, fix, output, caller
+        case connection, at, ok, reason, cause, detail, fix, output, caller, since
     }
 
     package init(from decoder: any Decoder) throws {
@@ -44,6 +69,7 @@ extension ConnectionCallNews: Codable {
         connection = try container.decode(String.self, forKey: .connection)
         at = try container.decode(Timestamp.self, forKey: .at)
         caller = try container.decodeIfPresent(String.self, forKey: .caller)
+        failingSince = try container.decodeIfPresent(Timestamp.self, forKey: .since)
         let reason = try container.decodeIfPresent(String.self, forKey: .reason)
         let ok = try container.decodeIfPresent(Bool.self, forKey: .ok) ?? (reason == nil)
         guard !ok else {
@@ -66,11 +92,24 @@ extension ConnectionCallNews: Codable {
         try container.encodeIfPresent(caller, forKey: .caller)
         try container.encode(failure == nil, forKey: .ok)
         guard let failure else { return }
+        try container.encodeIfPresent(failingSince, forKey: .since)
         try container.encode(failure.short, forKey: .reason)
         try container.encode(failure.cause, forKey: .cause)
         try container.encode(failure.detail, forKey: .detail)
         if !failure.fix.isEmpty { try container.encode(failure.fix, forKey: .fix) }
         if !failure.output.isEmpty { try container.encode(failure.output, forKey: .output) }
+    }
+}
+
+/// Calls of connections a host told of at once.
+package struct ConnectionCallBatch: Hashable, Sendable {
+    package var news: [ConnectionCallNews]
+    /// Whether it is the last call of every connection the host's journal holds, as the topic's snapshot tells it.
+    package var isWhole: Bool
+
+    package init(news: [ConnectionCallNews], isWhole: Bool) {
+        self.news = news
+        self.isWhole = isWhole
     }
 }
 
@@ -83,12 +122,28 @@ extension HostConnections {
     /// - Parameter retryDelay: How long to wait before asking again for a subscription the host failed.
     /// - Returns: The news, each batch in the host's order.
     package func calls(retryDelay: Duration = .seconds(1)) -> AsyncStream<[ConnectionCallNews]> {
+        let batches = callBatches(retryDelay: retryDelay)
+        return AsyncStream { continuation in
+            let task = Task {
+                for await batch in batches where !batch.news.isEmpty { continuation.yield(batch.news) }
+                continuation.finish()
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
+
+    /// The calls of connections on the host as they end, each batch saying whether it is the last call of every one,
+    /// followed until the caller stops.
+    ///
+    /// - Parameter retryDelay: How long to wait before asking again for a subscription the host failed.
+    /// - Returns: The batches in the host's order, the whole journal first and again whenever the following starts over.
+    package func callBatches(retryDelay: Duration = .seconds(1)) -> AsyncStream<ConnectionCallBatch> {
         let client = client
         return AsyncStream { continuation in
             let task = Task {
                 for await delivery in client.follow([.connections], afterLag: .fromSnapshots, retryDelay: retryDelay) {
-                    let news = Self.news(in: delivery)
-                    if !news.isEmpty { continuation.yield(news) }
+                    let isWhole = if case .snapshot = delivery { true } else { false }
+                    continuation.yield(ConnectionCallBatch(news: Self.news(in: delivery), isWhole: isWhole))
                 }
                 continuation.finish()
             }

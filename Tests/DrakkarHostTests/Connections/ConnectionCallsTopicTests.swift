@@ -37,7 +37,8 @@ struct ConnectionCallsTopicTests {
             connection: "old",
             at: Timestamp(earlier),
             failure: .keyChanged,
-            caller: "an automation"
+            caller: "an automation",
+            failingSince: Timestamp(earlier)
         )
         #expect(known == [old])
 
