@@ -226,6 +226,7 @@ enum Scenarios {
         "Sources/DrakkarState/StoreServices.swift",
         "Sources/DrakkarState/Project/RepositoryState.swift",
         "Sources/DrakkarState/Project/View/WorkMode.swift",
+        "Sources/DrakkarState/Project/View/ProjectViewState.swift",
         "Sources/DrakkarState/Project/View/RenameTarget.swift",
         "Sources/DrakkarState/Project/Creation/NewWorkspaceRequest.swift",
         "Sources/DrakkarState/Project/Creation/PendingWorkspace.swift",
@@ -250,6 +251,7 @@ enum Scenarios {
     static let tabs = [
         "Sources/DrakkarState/Tabs/",
         "Sources/DrakkarState/Project/Tabs/ProjectStore+Tabs.swift",
+        "Sources/DrakkarState/Project/Tabs/ProjectTabs.swift",
         "Sources/DrakkarUI/Tabs/PaneView.swift",
         "Sources/DrakkarUI/Tabs/ExitStrip.swift",
         "Sources/DrakkarUI/Tabs/TabContentView.swift",
