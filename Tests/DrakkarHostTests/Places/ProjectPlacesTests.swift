@@ -73,7 +73,8 @@ struct ProjectPlacesTests {
 
         #expect(try await files.read(readme) == Data("api\n".utf8))
         let member = PathKey.plain(folder) + "/api"
-        _ = try await HostLanguageServers(client: client).hasProjectIndex(language: "fake", root: member, project: project)
+        let servers = HostLanguageServers(client: client)
+        _ = try await servers.hasProjectIndex(language: "fake", root: member, project: project)
         await #expect(throws: ProjectFilesError.outsideProject(beside.path(percentEncoded: false))) {
             try await files.read(beside)
         }

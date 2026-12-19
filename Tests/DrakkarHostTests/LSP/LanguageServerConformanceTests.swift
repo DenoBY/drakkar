@@ -209,7 +209,8 @@ extension HostSuites {
                     project: project.path
                 ) == project.path + "/linked"
             )
-            _ = try await servers.hasProjectIndex(language: "fake", root: project.path + "/linked", project: project.path)
+            let linked = project.path + "/linked"
+            _ = try await servers.hasProjectIndex(language: "fake", root: linked, project: project.path)
             #expect(
                 try await servers.projectRoot(
                     of: project.path + "/app/src/main.fake",
