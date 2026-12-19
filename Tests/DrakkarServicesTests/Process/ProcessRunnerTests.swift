@@ -290,6 +290,30 @@ struct ProcessRunnerTests {
         #expect(try await task.value.status == SIGKILL)
     }
 
+    @Test("A stopped run ends once its group's child that outlives SIGTERM and its shell is gone")
+    func stoppedRunEndsAfterItsGroup() async throws {
+        let pidFile = FileManager.default.temporaryDirectory.appending(path: "drakkar-child-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: pidFile) }
+        let path = pidFile.path(percentEncoded: false)
+        var request = shell(
+            #"sh -c 'trap "" TERM; echo $$ > "$0"; exec sleep 600 >/dev/null 2>&1' '\#(path)' & wait"#,
+            grace: .milliseconds(300)
+        )
+        request.stopsProcessGroup = true
+        let stop = ProcessStop()
+        request.stop = stop
+        let task = Task { try await runner.run(request) }
+        try #require(await eventually { (try? String(contentsOfFile: path, encoding: .utf8))?.hasSuffix("\n") == true })
+        let child = try #require(
+            Int32(String(contentsOfFile: path, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines))
+        )
+        stop.stop()
+        _ = try await task.value
+        let alive = ProcessLiveness.runs(child)
+        if alive { kill(child, SIGKILL) }
+        #expect(!alive)
+    }
+
     /// Starts a shell that loops forever, cancels its run once it is going, and returns its pid.
     ///
     /// The pid is written after the trap, so the cancel cannot land before SIGTERM is ignored.
