@@ -82,7 +82,7 @@ package struct ChildHolds: Sendable, Hashable, Codable {
 ///
 /// Workspaces hold only an agent their reports can wake (``wakesForReports``): one stopped mid-turn or relaunched
 /// since its last end of turn gets them at the end of its next turn instead.
-package struct AgentHold: Sendable, Hashable {
+package struct AgentHold: Sendable, Hashable, Codable {
     /// How many of the workspaces the agent created are still being made ready or have a busy agent.
     package var workspaces = 0
     /// The names of the workspaces that hold the agent now, as Drakkar's tools give them.

@@ -69,14 +69,7 @@ struct HostAgentEventsTests {
         let harness = Harness()
         let project = await harness.open()
         let pane = try #require(project.newTab(.claude).agentPane)
-        #expect(await eventually { pane.command != nil })
-        let session = pane.hookSession
-        _ = await harness.hooks.receiveHook(
-            hook("SessionStart", session: session, extra: #","source":"startup""#),
-            of: .claude,
-            agentID: pane.agentID
-        )
-        #expect(await eventually { pane.sessionID == session })
+        let session = try await startedSession(of: pane, harness: harness)
         let at = Date()
         harness.store.adoptAgentRecords([
             AgentRecord(
@@ -102,6 +95,82 @@ struct HostAgentEventsTests {
         ])
         #expect(pane.status == .needsYou)
         #expect(pane.usage?.model == "Opus")
+    }
+
+    @Test("A record's hold replaces the pane's: a hold the host let go of waits no more, a later release ends it")
+    func recordHoldAfterAGap() async throws {
+        let harness = Harness()
+        let project = await harness.open()
+        let pane = try #require(project.newTab(.claude).agentPane)
+        let session = try await doneSession(of: pane, harness: harness)
+        var held = AgentHold()
+        held.workspaces = 2
+        held.names = ["ws-1", "ws-2"]
+        held.wakeOpen = true
+        pane.changeTurn { $0.hold = held }
+        #expect(pane.displayStatus == .waiting(agents: 0, workspaces: 2))
+        let at = Date()
+        harness.store.adoptAgentRecords([
+            AgentRecord(agentID: pane.agentID, sessionID: session, status: .done, hold: AgentHold(), usage: nil, at: at)
+        ])
+        #expect(pane.displayStatus == .done)
+        #expect(pane.holdingWorkspaces == 0)
+
+        // Held again by the host's record; the release told after it lets the agent go.
+        harness.store.adoptAgentRecords([
+            AgentRecord(agentID: pane.agentID, sessionID: session, status: .done, hold: held, usage: nil, at: at)
+        ])
+        #expect(pane.displayStatus == .waiting(agents: 0, workspaces: 2))
+        harness.store.take(.children(.none), ofAgent: pane.agentID)
+        #expect(pane.displayStatus == .done)
+    }
+
+    @Test("A record of a host that tells no hold sets the status it tells, with the hold in it, and keeps the pane's")
+    func recordWithoutHold() async throws {
+        let harness = Harness()
+        let project = await harness.open()
+        let pane = try #require(project.newTab(.claude).agentPane)
+        let session = try await doneSession(of: pane, harness: harness)
+        let hold = pane.turn.hold
+        harness.store.adoptAgentRecords([
+            AgentRecord(
+                agentID: pane.agentID,
+                sessionID: session,
+                status: .waiting(agents: 0, workspaces: 1),
+                usage: nil,
+                at: Date()
+            )
+        ])
+        #expect(pane.status == .waiting(agents: 0, workspaces: 1))
+        #expect(pane.displayStatus == .waiting(agents: 0, workspaces: 1))
+        #expect(pane.turn.hold == hold)
+    }
+
+    /// The session of the agent in `pane`, once its start reached the pane.
+    private func startedSession(of pane: PaneModel, harness: Harness) async throws -> String {
+        #expect(await eventually { pane.command != nil })
+        let session = pane.hookSession
+        _ = await harness.hooks.receiveHook(
+            hook("SessionStart", session: session, extra: #","source":"startup""#),
+            of: .claude,
+            agentID: pane.agentID
+        )
+        #expect(await eventually { pane.sessionID == session })
+        return session
+    }
+
+    /// The session of the agent in `pane`, once its first turn ended in the pane.
+    private func doneSession(of pane: PaneModel, harness: Harness) async throws -> String {
+        let session = try await startedSession(of: pane, harness: harness)
+        for (name, extra) in [("UserPromptSubmit", #","prompt":"split it""#), ("Stop", "")] {
+            _ = await harness.hooks.receiveHook(
+                hook(name, session: session, extra: extra),
+                of: .claude,
+                agentID: pane.agentID
+            )
+        }
+        #expect(await eventually { pane.displayStatus == .done })
+        return session
     }
 
     /// The agents the engine keeps, as a new client's snapshot of the `agents` topic gives them.
