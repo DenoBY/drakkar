@@ -65,7 +65,7 @@ extension InboxStore {
         }
         guard let pane = agentPane(of: taken, in: workspace, of: project) else {
             // Its tab closed with its folder, and the removal's Undo or stop may open it again.
-            if let id = taken.paneID, project.keepsRetiredPane(id) { return taken }
+            if let id = taken.paneID, project.tabState.keepsRetiredPane(id) { return taken }
             return withoutPane(taken, in: workspace, of: project)
         }
         followed.paneID = pane.id
@@ -121,7 +121,7 @@ extension InboxStore {
         of project: ProjectStore
     ) -> InboxPlanPoint.Taken? {
         // Its tab may still come back.
-        guard project.layoutToRestore == nil, project.unplacedLayouts.isEmpty else { return taken }
+        guard !project.tabState.waitsForSavedTabs else { return taken }
         // Merged is known only to a check after a restart, and a point freed before it ends can't be Done.
         if workspace != nil, project.removals.mergeCheckTask != nil { return taken }
         var followed = taken

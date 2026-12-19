@@ -256,12 +256,12 @@ struct RetiredTabsTests {
         let batch = UUID()
         let folder = fixture.workspace.path
         project.retireTabs(at: [PathKey.normalized(folder)], batch: batch)
-        #expect(project.retiredTabs[batch] != nil)
+        #expect(project.tabState.retired[batch] != nil)
         _ = try await fixture.disk.git("worktree", "remove", "--force", folder.path, in: fixture.disk.repo())
         #expect(!fixture.disk.exists(folder))
 
         await fixture.disk.app.restoreRetiredTabs(batch: batch, in: [folder])
-        #expect(project.retiredTabs.isEmpty)
+        #expect(project.tabState.retired.isEmpty)
     }
 
     @Test("A merged child the host removed without the trash keeps no tab for an Undo it does not offer")
@@ -279,7 +279,7 @@ struct RetiredTabsTests {
             folders: [folder]
         )
         project.retireTabs(at: [key], batch: batch)
-        #expect(project.retiredTabs[batch] != nil)
+        #expect(project.tabState.retired[batch] != nil)
         _ = try await fixture.disk.git("worktree", "remove", "--force", folder.path, in: fixture.disk.repo())
 
         await app.takeMerged(
@@ -292,7 +292,7 @@ struct RetiredTabsTests {
                 outcome: .removed(result: RemovalResult(), batch: batch)
             )
         )
-        #expect(project.retiredTabs.isEmpty)
+        #expect(project.tabState.retired.isEmpty)
     }
 
     // MARK: - Server places

@@ -127,7 +127,7 @@ extension AppStore {
 
     /// Shows the place the tab of `project` showed when Drakkar quit, once its store is made and the project restored.
     func showWaitingPlace(of project: ProjectStore) {
-        guard let waiting = project.places.toShow, project.layoutToRestore == nil,
+        guard let waiting = project.places.toShow, project.tabState.layoutToRestore == nil,
             let store = project.places.stores.first(where: { $0.place.hostId == waiting })
         else { return }
         project.showPlace(store)
@@ -148,14 +148,14 @@ extension AppStore {
             app: self,
             home: project
         )
-        store.layoutToRestore = project.places.takeLayout(on: place.hostId, at: place.path)
+        store.tabState.layoutToRestore = project.places.takeLayout(on: place.hostId, at: place.path)
         store.places.cachedHeldNotes = cached?.heldNotes
         if reached != nil {
             follow(store, reached: true)
         } else if let cached {
             store.showCached(cached)
             // Its tabs show in the strip, grey; their panes start once the server answers.
-            if let saved = store.layoutToRestore { store.restore(saved, startingPanes: false) }
+            if let saved = store.tabState.layoutToRestore { store.restore(saved, startingPanes: false) }
         }
         return store
     }
@@ -184,7 +184,7 @@ extension AppStore {
             guard store.places.isLive, !store.isClosed else { return }
             // The tabs the place had when Drakkar quit, once it lists its workspaces; those shown while the server did
             // not answer start now.
-            if let saved = store.layoutToRestore {
+            if let saved = store.tabState.layoutToRestore {
                 store.restore(saved)
             } else {
                 store.startWaitingPanes()

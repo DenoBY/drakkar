@@ -640,13 +640,13 @@ package final class AppStore {
         remember(store.project)
         // Taken before the load: a save while it runs, or closing the project, keeps it.
         let layout = takeSavedLayout(for: root)
-        store.layoutToRestore = layout
+        store.tabState.layoutToRestore = layout
         // Shown before the load, not after: a project the user picks while it loads stays in front.
         if focus { select(store) }
-        store.startOpening()
+        store.tabState.startOpening()
         await store.load()
-        if let layout, store.layoutToRestore != nil { store.restore(layout) }
-        store.finishOpening()
+        if let layout, store.tabState.layoutToRestore != nil { store.restore(layout) }
+        store.tabState.finishOpening()
         if focus { visibilityChanged() }
         syncPlaces(of: store)
         scheduleSave()
@@ -1796,11 +1796,11 @@ package final class AppStore {
                     continue
                 }
                 let store = ProjectStore(project: Project(root: projectLayout.root), services: services, app: self)
-                store.layoutToRestore = projectLayout
+                store.tabState.layoutToRestore = projectLayout
                 store.places.pendingLayouts = projectLayout.places ?? []
                 window.projects.append(store)
                 await store.load()
-                if store.layoutToRestore != nil { store.restore(projectLayout) }
+                if store.tabState.layoutToRestore != nil { store.restore(projectLayout) }
             }
             window.selectedProjectID = windowLayout.selectedProject ?? window.projects.first?.id
             if window.projects.isEmpty { windows.removeAll { $0 === window } }

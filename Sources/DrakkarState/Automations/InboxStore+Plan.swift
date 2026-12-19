@@ -328,7 +328,7 @@ extension InboxStore {
         try await takingPoint(index, of: id) { () async throws(InboxActionError) in
             guard let store = await app.open(root, focus: false) else { throw Self.beingErased(root, in: app) }
             // Another click may be opening it: with its tabs not placed yet, a live pane would look closed.
-            await store.untilOpened()
+            await store.tabState.untilOpened()
             // Re-check after await: the project may have closed, and the point moved to another session.
             guard !store.isClosed else { return }
             let now = self.item(id).flatMap { try? point(index, of: $0).taken } ?? taken

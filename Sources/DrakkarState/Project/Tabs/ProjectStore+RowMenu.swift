@@ -68,7 +68,7 @@ extension ProjectStore {
     /// last tab.
     private func lastTab(of workspace: WorkspaceModel) -> TabModel? {
         guard workspace.isMain else { return tab(for: workspace) }
-        return lastTabIDs[main.path].flatMap(tab(id:)) ?? mainTabs.last
+        return tabState.lastTabID(of: main.path).flatMap(tab(id:)) ?? mainTabs.last
     }
 }
 

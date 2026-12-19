@@ -160,12 +160,12 @@ extension InboxStoreTests {
         let agent = try await agent(in: .mainCheckout, try AutomationsFixture())
         #expect(await agent.finishes())
         agent.userElsewhere()
-        agent.project.startOpening()
+        agent.project.tabState.startOpening()
         let going = Task { try await agent.goes() }
         try await Task.sleep(for: .milliseconds(100))
         #expect(agent.project.mode == .backlog)
         #expect(agent.project.isInboxOpen)
-        agent.project.finishOpening()
+        agent.project.tabState.finishOpening()
         try await going.value
         agent.expectOnPane(agent.pane, in: agent.project)
     }

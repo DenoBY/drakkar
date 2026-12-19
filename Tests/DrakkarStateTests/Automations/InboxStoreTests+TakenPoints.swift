@@ -1194,7 +1194,7 @@ extension InboxStoreTests {
         // Yields, not a wait: the load must still be running when the project closes.
         while fixture.app.project(at: root) == nil { await Task.yield() }
         let store = try #require(fixture.app.project(at: root))
-        #expect(store.layoutToRestore == nil && store.tabs.isEmpty)
+        #expect(store.tabState.layoutToRestore == nil && store.tabs.isEmpty)
         store.close()
         try await starting.value
 

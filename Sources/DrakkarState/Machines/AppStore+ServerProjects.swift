@@ -105,7 +105,7 @@ extension AppStore {
             let server = serverServices(for: ProjectPlace(hostId: host, path: project.root))
         else { return nil }
         let store = ProjectStore(project: project, services: server.services, app: self)
-        store.layoutToRestore = layout
+        store.tabState.layoutToRestore = layout
         store.places.pendingLayouts = layout?.places ?? []
         if layout?.shownPlace != nil { store.places.toShow = layout?.shownPlace.map(HostID.init(rawValue:)) }
         store.places.cachedHeldNotes = server.cached?.heldNotes

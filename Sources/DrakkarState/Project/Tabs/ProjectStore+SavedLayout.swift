@@ -7,7 +7,7 @@ import Foundation
 extension ProjectStore {
     /// The tabs and panes to restore on the next launch.
     func layout() -> ProjectLayout {
-        if let layoutToRestore { return layoutToRestore }
+        if let saved = tabState.layoutToRestore { return saved }
         // Agents' copies and external worktrees too: a tab the user opened there comes back as well.
         var workspaceLayouts: [WorkspaceLayout] = ([main] + copies).compactMap { workspace in
             let workspaceTabs = orderedTabs.filter { $0.workspacePath == workspace.path && $0.content == .panes }
@@ -22,7 +22,7 @@ extension ProjectStore {
             )
         }
         let placed = Set(workspaceLayouts.map { PathKey.normalized($0.path) })
-        workspaceLayouts += unplacedLayouts.filter { !placed.contains(PathKey.normalized($0.path)) }
+        workspaceLayouts += tabState.unplacedLayouts.filter { !placed.contains(PathKey.normalized($0.path)) }
         let commitFiles = commitFileLayouts
         return ProjectLayout(
             root: project.root,
@@ -49,7 +49,7 @@ extension ProjectStore {
     ///   - startingPanes: Whether the panes start now; a place whose server does not answer shows its tabs, and its
     ///     panes start once the server answers (``startWaitingPanes()``).
     func restore(_ layout: ProjectLayout, startingPanes: Bool = true) {
-        layoutToRestore = nil
+        tabState.layoutToRestore = nil
         places.restore(layout)
         restoreTabs(layout, startingPanes: startingPanes)
         reviewPosition = layout.review
@@ -64,7 +64,7 @@ extension ProjectStore {
         var activeCandidate: TabModel?
         for workspaceLayout in layout.workspaces {
             guard let path = workspace(at: workspaceLayout.path)?.path else {
-                unplacedLayouts.append(workspaceLayout)
+                tabState.unplacedLayouts.append(workspaceLayout)
                 continue
             }
             let restored = reopenTabs(of: workspaceLayout, in: path, startingPanes: startingPanes)
@@ -81,17 +81,17 @@ extension ProjectStore {
     /// Opens the saved tabs of copies that git lists again; drops those of copies it no longer
     /// lists at all, as their tabs would be for a copy removed while Drakkar was running.
     func placeUnplacedLayouts(listed: Set<String>) {
-        let waiting = unplacedLayouts
+        let waiting = tabState.unplacedLayouts
         guard !waiting.isEmpty else { return }
-        unplacedLayouts = []
+        tabState.unplacedLayouts = []
         for workspaceLayout in waiting {
             if let path = workspace(at: workspaceLayout.path)?.path {
                 _ = reopenTabs(of: workspaceLayout, in: path)
             } else if listed.contains(PathKey.normalized(workspaceLayout.path)) {
-                unplacedLayouts.append(workspaceLayout)
+                tabState.unplacedLayouts.append(workspaceLayout)
             }
         }
-        if unplacedLayouts.count != waiting.count { app?.scheduleSave() }
+        if tabState.unplacedLayouts.count != waiting.count { app?.scheduleSave() }
     }
 
     /// Opens the tabs of one saved workspace, agents resuming their sessions, or waiting for their server to answer

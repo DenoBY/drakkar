@@ -101,32 +101,17 @@ package final class ProjectStore: Identifiable {
     @ObservationIgnored package let places: TabPlaces
     /// The creations, Adds and member reads the workspaces of a folder of several repositories wait for.
     @ObservationIgnored let groupState = WorkspaceGroups()
+    /// What the project keeps about its tabs besides them: the last shown, the closed, the saved still to place.
+    @ObservationIgnored let tabState = ProjectTabs()
 
     /// The app the project belongs to.
     @ObservationIgnored package internal(set) weak var app: AppStore?
-    /// The saved layout while the project still loads, kept so a save in the meantime does not lose it.
-    @ObservationIgnored var layoutToRestore: ProjectLayout?
-    /// True from the project's appearing until ``AppStore`` has loaded it and placed its tabs.
-    @ObservationIgnored private(set) var isOpening = false
-    @ObservationIgnored private var openingWaiters: [CheckedContinuation<Void, Never>] = []
-    /// Saved tabs of copies git did not list when they were restored, such as while git failed or
-    /// an external disk was not mounted: they are saved again as they were and open once the copy
-    /// shows up.
-    @ObservationIgnored var unplacedLayouts: [WorkspaceLayout] = []
     /// Over the client its server is reached through now, for a server's place (``take(_:)``).
     @ObservationIgnored private(set) var services: StoreServices
     /// What the agents' adapters tell about their files, copies and locks.
     package var agents: AgentRegistry { services.agents }
-    /// The terminal tab each copy showed last, by the copy's path: a click on its row opens it.
-    @ObservationIgnored var lastTabIDs: [URL: UUID] = [:]
-    /// Focus changes so far; stamps ``PaneModel/focusOrder``.
-    @ObservationIgnored var focusCount = 0
     /// True once the project closed: it checks no more copies.
     @ObservationIgnored private(set) var isClosed = false
-    /// Tabs of the main checkout closed this run, the last one last: what ⇧⌘T brings back.
-    @ObservationIgnored var closedMainTabs: [ClosedTab] = []
-    /// Tabs of agents that removals closed, by trash batch: what the batch's Undo, or its stop, opens again.
-    @ObservationIgnored var retiredTabs: [UUID: [RetiredTab]] = [:]
     /// The project's Review, once it was made; it keeps notes and choices by the path of each copy.
     @ObservationIgnored weak var review: ReviewStore?
     /// The project's files: the tree, the file tabs and the language servers, once they were made.
@@ -234,7 +219,7 @@ package final class ProjectStore: Identifiable {
     /// A workspace has one tab until a pane moves out of it into a tab of its own.
     package func tab(for workspace: WorkspaceModel) -> TabModel? {
         let own = tabs(for: workspace)
-        return own.first { $0.id == lastTabIDs[workspace.path] } ?? own.first
+        return own.first { $0.id == tabState.lastTabID(of: workspace.path) } ?? own.first
     }
 
     /// The terminal tabs of a copy in strip order, open or in the background.
@@ -546,25 +531,6 @@ package final class ProjectStore: Identifiable {
         places.stop()
     }
 
-    /// Notes that ``AppStore`` began loading the project and placing its tabs.
-    func startOpening() {
-        isOpening = true
-    }
-
-    /// Notes that the project's tabs are placed, and wakes what waited for them.
-    func finishOpening() {
-        isOpening = false
-        let waiters = openingWaiters
-        openingWaiters = []
-        waiters.forEach { $0.resume() }
-    }
-
-    /// Returns once the project's tabs are placed; at once for a project already open.
-    func untilOpened() async {
-        guard isOpening else { return }
-        await withCheckedContinuation { openingWaiters.append($0) }
-    }
-
     /// Stops every pane: the project is closing.
     func close() {
         isClosed = true
@@ -581,8 +547,7 @@ package final class ProjectStore: Identifiable {
         app?.agentsStopped(tabs.flatMap(\.orderedPanes))
         stopWatching()
         // Closed while it loaded: the layout went back to Welcome and must not open here.
-        layoutToRestore = nil
-        unplacedLayouts = []
+        tabState.dropSavedTabs()
         // Their notifications and notices would open nothing: the tabs come back with new ids.
         for tab in tabs { app?.forgetNotifications(of: tab) }
         tabs.removeAll()

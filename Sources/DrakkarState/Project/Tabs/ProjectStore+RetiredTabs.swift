@@ -58,7 +58,7 @@ struct RetiredPane {
 
 extension ProjectStore {
     /// Closes the tabs in the folders `keys` before a removal of those folders, their agents ended; the agents' panes
-    /// are kept under `batch` (``retiredTabs``), so its Undo or its stop opens them again.
+    /// are kept under `batch` (``ProjectTabs/retired``), so its Undo or its stop opens them again.
     ///
     /// - Parameters:
     ///   - keys: Normalized paths of the folders that go.
@@ -78,7 +78,7 @@ extension ProjectStore {
                     panes: agents.map(RetiredPane.init),
                     date: date
                 )
-                retiredTabs[batch, default: []].append(retired)
+                tabState.retire(retired, batch: batch)
             }
             // While the tab is open: the host finds the agent by its tab, and its terminal is still in the pool.
             for pane in agents {
@@ -108,33 +108,11 @@ extension ProjectStore {
     /// Opens again, at the end of the strip, the tabs the removal `batch` closed in the folders `keys`, whose folders
     /// stayed or came back with Undo: their agents are stopped, and Restart brings them back.
     func restoreRetiredTabs(batch: UUID, at keys: Set<String>) {
-        let retired = retiredTabs[batch] ?? []
-        let back = retired.filter { Self.isInside($0.workspacePath, anyOf: keys) }
+        let back = tabState.takeRetired(batch: batch, at: keys)
         guard !back.isEmpty else { return }
-        let left = retired.filter { !Self.isInside($0.workspacePath, anyOf: keys) }
-        retiredTabs[batch] = left.isEmpty ? nil : left
         for retired in back { tabs.append(reopen(retired)) }
         app?.inbox.noteAgentStatusChanged()
         app?.scheduleSave()
-    }
-
-    /// Forgets the tabs the removal `batch` closed in the folders `keys` that are gone, unless `undone` says Undo of
-    /// the batch brings back the tab's folder.
-    func forgetLostRetiredTabs(of batch: UUID, in keys: Set<String>, undone: (URL) -> Bool) {
-        guard let retired = retiredTabs[batch], !keys.isEmpty else { return }
-        let left = retired.filter { !Self.isInside($0.workspacePath, anyOf: keys) || undone($0.workspacePath) }
-        retiredTabs[batch] = left.isEmpty ? nil : left
-    }
-
-    /// True when the removal `batch` closed tabs of agents in `folder` or inside it.
-    func hasRetiredTabs(of batch: UUID, in folder: URL) -> Bool {
-        let key = PathKey.normalized(folder)
-        return retiredTabs[batch]?.contains { Self.isInside($0.workspacePath, anyOf: [key]) } == true
-    }
-
-    /// True when a removal closed the tab of the pane `id`, and its Undo or its stop may open it again.
-    func keepsRetiredPane(_ id: UUID) -> Bool {
-        retiredTabs.values.contains { $0.contains { $0.panes.contains { $0.id == id } } }
     }
 
     private func reopen(_ retired: RetiredTab) -> TabModel {
@@ -148,12 +126,6 @@ extension ProjectStore {
         tab.rename(retired.customTitle)
         if retired.inBackground { tab.setOpen(false) }
         return tab
-    }
-
-    /// True when `folder` is one of the folders `keys` or inside one.
-    private static func isInside(_ folder: URL, anyOf keys: Set<String>) -> Bool {
-        let path = PathKey.normalized(folder)
-        return keys.contains { PathKey.isWithin(path, $0) }
     }
 }
 
@@ -173,7 +145,7 @@ extension AppStore {
             var asked: Set<String> = []
             var present: Set<String> = []
             // Each store asks its own machine: a server's place has its folders there.
-            for folder in folders where store.hasRetiredTabs(of: batch, in: folder) {
+            for folder in folders where store.tabState.hasRetired(of: batch, in: folder) {
                 asked.insert(PathKey.normalized(folder))
                 if await store.services.files.isFolder(folder) == true { present.insert(PathKey.normalized(folder)) }
             }
@@ -181,13 +153,15 @@ extension AppStore {
             // may have closed.
             guard !store.isClosed else { continue }
             store.restoreRetiredTabs(batch: batch, at: present)
-            store.forgetLostRetiredTabs(of: batch, in: asked.subtracting(present)) { trash.bringsBack($0, of: batch) }
+            store.tabState.forgetLostRetired(of: batch, in: asked.subtracting(present)) {
+                trash.bringsBack($0, of: batch)
+            }
         }
     }
 
     /// Forgets the tabs the removal `batch` closed: its Undo is over.
     func forgetRetiredTabs(of batch: UUID) {
-        for store in retiredTabStores { store.retiredTabs[batch] = nil }
+        for store in retiredTabStores { store.tabState.forgetRetired(of: batch) }
     }
 
     /// The stores whose tabs a removal closes, each once: those of this Mac's projects and of the servers' places.
