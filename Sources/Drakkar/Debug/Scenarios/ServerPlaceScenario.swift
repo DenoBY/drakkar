@@ -9,12 +9,13 @@ import Foundation
 
 /// A project with a place on a server in its one tab.
 ///
-/// After Connect a server, the project gets a checkout on the
-/// server, as Add to leaves it; the sidebar lists the server's main checkout with its machine label under this Mac's,
-/// a click on it shows its row menu over this Mac's place, which Esc closes with nothing switched, and the menu's New
-/// shell tab shows the server's place and runs a shell in a session there that the pane's surface attaches to. Quit ends that shell on the server, and the next launch opens
-/// the place's tab again with a new shell there. The last launch opens Logs from Settings › Machines, a tab of the
-/// place that follows the host's log, then removes the machine with Stop and Delete ticked.
+/// After Connect a server, Add to <server>… of the project's YOUR BRANCH row checks a clone there with Use a folder and
+/// makes it the project's place; ⇧⌘N then opens on This Mac with a Machine row that picks the server. The sidebar lists
+/// the server's main checkout with its machine label under this Mac's, a click on it shows its row menu over this Mac's
+/// place, which Esc closes with nothing switched, and the menu's New shell tab shows the server's place and runs a
+/// shell in a session there that the pane's surface attaches to. Quit ends that shell on the server, and the next
+/// launch opens the place's tab again with a new shell there. The last launch opens Logs from Settings › Machines, a
+/// tab of the place that follows the host's log, then removes the machine with Stop and Delete ticked.
 ///
 /// One strip holds the tabs of both places, this Mac's first, the server's with `· dev-1` after its name: a click on a
 /// tab shows its place, Files shown on one place's tab stays shown on the other's, and the next launch lines them up
@@ -42,6 +43,10 @@ enum ServerPlaceScenario {
             "Sources/DrakkarMachineLink/PlaceSheets+NewWorkspace.swift",
             "Sources/DrakkarMachineLink/PlaceSheets.swift",
             "Sources/DrakkarUI/Machines/AddToMachineView.swift",
+            "Sources/DrakkarState/MachineScreens/AddToMachineModel.swift",
+            "Sources/DrakkarMachineLink/PlaceAdder.swift",
+            "Sources/DrakkarState/MachineScreens/MachinePlaceChoices.swift",
+            "Sources/DrakkarState/MachineScreens/NewWorkspaceMachines.swift",
             "Sources/DrakkarMachineLink/PlaceSheets+Remove.swift",
             "Sources/DrakkarState/Machines/AppStore+PlaceRemoval.swift",
             "Sources/DrakkarUI/Machines/MachinePlaceMenu.swift",
@@ -54,7 +59,9 @@ enum ServerPlaceScenario {
             "Sources/DrakkarHostLinux/Sessions/SessionSupervisor.swift",
         ),
         summary:
-            "A project with a place on a Docker server: its main checkout there lists under this Mac's with the "
+            "A project with a place on a Docker server: Add to dev-1… of main's menu, Use a folder on dev-1 checks the "
+            + "clone there is sundial and Use this folder makes the place; ⇧⌘N opens on This Mac and its Machine row "
+            + "picks dev-1; its main checkout there lists under this Mac's with the "
             + "machine's label, a click shows its menu over this Mac's place, its tab in front, Esc closing it with "
             + "nothing switched, and New shell tab shows that place and runs a shell in a session on the server that "
             + "the pane attaches to; after a relaunch the tab comes back with a "
@@ -83,30 +90,23 @@ enum ServerPlaceScenario {
 
     private static func showPlace(on server: ScenarioServer, s: ScenarioContext) async throws {
         let store = s.app.store
-        let folder = try await s.prepare("A checkout of sundial on \(server.name)") {
-            try await server.run(
-                "mkdir -p projects/sundial && cd projects/sundial && git init -q -b main"
-                    + " && git -c user.name=Scenario -c user.email=scenario@drakkar.dev commit -q --allow-empty"
-                    + " -m 'Start sundial' && pwd"
+        let repo = try await s.prepare("sundial on this Mac") { try await s.disk.makeRepository("sundial") }
+        try await s.prepare("A clone of sundial on \(server.name), from this Mac's") {
+            let bundle = repo.deletingLastPathComponent().appending(path: "sundial.bundle")
+            try await s.disk.git(["bundle", "create", "-q", bundle.path(percentEncoded: false), "--all"], in: repo)
+            let bytes = try Data(contentsOf: bundle).base64EncodedString()
+            _ = try await server.run(
+                "mkdir -p projects && echo '\(bytes)' | base64 -d > sundial.bundle"
+                    + " && git clone -q -b main sundial.bundle projects/sundial"
             )
         }
-        let repo = try await s.prepare("sundial on this Mac") { try await s.disk.makeRepository("sundial") }
         let window = try await s.openProject(repo)
-        var hostId: HostID?
         try await s.step("Wait for \(server.name) to answer", within: .seconds(60)) {
         } expect: {
-            let reach = try s.found(store.machines.reached[server.name], "\(server.name) answering")
-            hostId = reach.hostId
-        }
-        try await s.prepare("sundial has a place on \(server.name), as Add to leaves it") {
-            let id = try s.found(hostId, "the host id of \(server.name)")
-            let client = try s.found(store.machines.link(of: server.name)?.client, "the client of \(server.name)")
-            // The server's host keeps the place too, as after Use a folder: Remove from takes only a place it keeps.
-            _ = try await HostPlaces(client: client).open(store.projectId(ofProjectAt: repo), at: folder)
-            let place = ProjectPlace(hostId: id, path: URL(filePath: folder, directoryHint: .isDirectory))
-            store.addPlace(place, toProjectAt: repo)
+            _ = try s.found(store.machines.reached[server.name], "\(server.name) answering")
         }
         let project = try s.ui.project(at: repo)
+        try await addTo(server, project: project, in: window, s: s)
         var placeRow: WorkspaceRowView?
         try await s.step("Look at the sidebar", within: .seconds(30)) {
         } expect: {
@@ -120,6 +120,7 @@ enum ServerPlaceScenario {
         }
         await s.shot("places", of: window)
         _ = try s.found(placeRow, "the row of main on \(server.name)")
+        try await newWorkspaceMachines(server, in: window, s: s)
         try await removeAndUndo(on: server, project: project, in: window, s: s)
 
         try await s.step("Press ⌘T") {
@@ -171,6 +172,113 @@ enum ServerPlaceScenario {
         await s.shot("server-shell", of: window)
         try await oneStrip(project: project, in: window, s: s)
         try await s.quitForNextLaunch(from: window)
+    }
+
+    /// Add to <server>… of YOUR BRANCH's menu: Use a folder on <server> checks the clone there is sundial, and Use this
+    /// folder makes it the project's place there.
+    private static func addTo(
+        _ server: ScenarioServer,
+        project: ProjectStore,
+        in window: NSWindow,
+        s: ScenarioContext
+    ) async throws {
+        let item = "Add to \(server.name)…"
+        let title = "Add sundial to \(server.name)"
+        let way = "Use a folder on \(server.name)"
+        try await s.step("Right-click main") {
+            let row = s.ui.views(in: window).compactMap { $0 as? WorkspaceRowView }.first {
+                $0.accessibilityIdentifier() == WorkspacesSidebar.mainRowIdentifier
+            }
+            try s.user.rightClick(try s.found(row, "the YOUR BRANCH row"))
+        } expect: {
+            try s.check(try s.ui.menuItem(item, in: window).isAccessibilityEnabled(), "\(item) on", got: "off")
+        }
+        try await s.step("Click \(item)", within: .seconds(30)) {
+            try s.user.press(try s.ui.menuItem(item, in: window))
+        } expect: {
+            try s.check(s.ui.showsText(title, in: window), "the card \(title)", got: "not up")
+            _ = try s.ui.accessibleButton(way, in: window)
+            try s.ui.requireMachineCardFits(in: window)
+        }
+        await s.shot("add-to", of: window)
+        try await s.step("Click \(way)", within: .seconds(30)) {
+            try s.user.press(try s.ui.accessibleButton(way, in: window))
+        } expect: {
+            try s.check(
+                s.ui.showsText(startingWith: "✓ sundial: shares the first commit", in: window),
+                "the clone on \(server.name) checked to be sundial",
+                got: s.ui.texts(after: "Folder", count: 3, in: window).joined(separator: " | ")
+            )
+            let use = try s.ui.accessibleButton("Use this folder", in: window)
+            try s.check(use.isEnabled, "Use this folder on", got: "off")
+        }
+        try await s.step("Click Use this folder", within: .seconds(30)) {
+            try s.user.press(try s.ui.accessibleButton("Use this folder", in: window))
+        } expect: {
+            try s.check(s.ui.showsText("sundial is on \(server.name)", in: window), "the place made", got: "not yet")
+            _ = try s.found(project.placeStores.first, "the place of sundial on \(server.name)")
+            _ = try s.ui.accessibleButton("Done", in: window)
+        }
+        try await s.step("Click Done") {
+            try s.user.press(try s.ui.accessibleButton("Done", in: window))
+        } expect: {
+            try s.check(!s.ui.showsText(title, in: window), "the card closed", got: "still up")
+        }
+    }
+
+    /// ⇧⌘N on a project on two machines: its Machine row opens on This Mac, whose place the window shows, and picks
+    /// the server from its menu; Cancel makes nothing.
+    private static func newWorkspaceMachines(
+        _ server: ScenarioServer,
+        in window: NSWindow,
+        s: ScenarioContext
+    ) async throws {
+        let form = NewWorkspaceLinksScenario.form
+        try await s.step("Press ⇧⌘N (New Workspace with Options…)") {
+            try s.user.press("N", .command, in: window)
+        } expect: {
+            let dialog = try s.ui.requireDialog(form, in: window)
+            try ScenarioCheckFailure.requireEqual(
+                try machineSelect(in: dialog, s: s).accessibilityValue() as? String,
+                "This Mac",
+                "the machine the form opens on"
+            )
+        }
+        try await s.step("Click Machine") {
+            let dialog = try s.ui.requireDialog(form, in: window)
+            try s.user.press(try machineSelect(in: dialog, s: s))
+        } expect: {
+            _ = try s.ui.menuItem("This Mac", in: window)
+            _ = try s.ui.menuItem(server.name, in: window)
+        }
+        await s.shot("new-workspace-machines", of: window)
+        try await s.step("Click \(server.name)") {
+            try s.user.press(try s.ui.menuItem(server.name, in: window))
+        } expect: {
+            let dialog = try s.ui.requireDialog(form, in: window)
+            try ScenarioCheckFailure.requireEqual(
+                try machineSelect(in: dialog, s: s).accessibilityValue() as? String,
+                server.name,
+                "the machine chosen"
+            )
+            _ = try s.ui.label("Setup, teardown, copy: \(server.name)", in: window, inside: dialog)
+        }
+        try await s.step("Click Cancel") {
+            let dialog = try s.ui.requireDialog(form, in: window)
+            try s.user.press(try s.ui.button("Cancel", in: window, inside: dialog))
+        } expect: {
+            try s.check(s.ui.dialog(form, in: window) == nil, "the form closed", got: "still up")
+        }
+    }
+
+    /// The Machine select of the New workspace form.
+    private static func machineSelect(in dialog: NSView, s: ScenarioContext) throws(ScenarioCheckFailure) -> NSView {
+        let selects = UIProbe.subtree(dialog).filter { $0.accessibilityRole() == .popUpButton }
+        return try s.found(
+            selects.first { $0.accessibilityLabel() == "Machine" && !$0.isHiddenOrHasHiddenAncestor },
+            "the Machine select",
+            got: "selects: \(selects.compactMap { $0.accessibilityLabel() }.joined(separator: ", "))"
+        )
     }
 
     /// This Mac's tab and the server's in one strip: a click on either shows its place with it in front.
@@ -327,10 +435,13 @@ enum ServerPlaceScenario {
         try await s.step("Press ⌘, (Settings…)") {
             try s.user.press(",", .command, in: window)
         } expect: {
-            shown = try s.found(
+            let found = try s.found(
                 NSApp.windows.first { $0.isVisible && $0.windowController is SettingsWindowController },
                 "the Settings window"
             )
+            // Its pages are SwiftUI's, laid out after the window shows.
+            _ = try s.ui.accessibleButton("Machines", in: found)
+            shown = found
         }
         let settings = try s.found(shown, "the Settings window")
         try await s.step("Click Machines", within: .seconds(45)) {
