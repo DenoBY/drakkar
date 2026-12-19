@@ -723,7 +723,7 @@ struct MCPOAuthTests {
             case .failure(let failure) = await MCPClient(timeout: .seconds(600)).signingIn(with: fixture.config.signIns)
                 .test(resolved)
         else { Issue.record("connected"); return }
-        #expect(failure.cause == .needsSignIn)
+        #expect(failure.cause == .keyNotAccepted)
         #expect(fixture.refreshRequests() == 0)
     }
 
