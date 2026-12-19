@@ -275,10 +275,13 @@ enum ServerAutomationsScenario {
         try await s.step("Press ⌘, (Settings…)") {
             try s.user.press(",", .command, in: welcome)
         } expect: {
-            shown = try s.found(
+            let found = try s.found(
                 NSApp.windows.first { $0.isVisible && $0.windowController is SettingsWindowController },
                 "the Settings window"
             )
+            // Its pages are SwiftUI's, laid out after the window shows.
+            _ = try s.ui.accessibleButton("Automations", in: found)
+            shown = found
         }
         let settings = try s.found(shown, "the Settings window")
         try await s.step("Click Automations") {
