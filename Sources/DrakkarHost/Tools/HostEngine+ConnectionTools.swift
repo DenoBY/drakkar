@@ -108,21 +108,26 @@ extension HostEngine {
             throw AutomationToolRefusal("Drakkar could not read this server's connections.")
         }
         let shown = kept.filter { $0.binding.includes(target, by: SyncedConnection.rootKey) }
+            .compactMap { try? Connection(synced: $0) }
         var items: [JSONValue] = []
         for connection in shown {
-            var object: [String: JSONValue] = ["connection": .string(connection.name)]
-            let definition = connection.definition
-            if let kind = definition["kind"]?.stringValue { object["kind"] = .string(kind) }
-            for key in ["host", "user", "port"] {
-                if let value = definition[key] { object[key] = value }
-            }
-            if let command = definition["server"]?["command"] { object["command"] = command }
-            if let folder = connection.name.firstIndex(of: ".").map({ String(connection.name[..<$0]) }) {
-                object["folder"] = .string(folder)
-            }
-            if definition["kind"]?.stringValue == "secret" {
+            var object: [String: JSONValue] = [
+                "connection": .string(connection.name), "kind": .string(connection.fileKind),
+            ]
+            if let folder = connection.folder { object["folder"] = .string(folder) }
+            switch connection.kind {
+            case .ssh(let server):
+                object["host"] = .string(server.host)
+                object["user"] = .string(server.user)
+                object["port"] = .number(Double(server.port))
+            case .mcpStdio(let server):
+                object["command"] = .string(server.command)
+            case .mcpHTTP:
+                break
+            case .secret:
                 object["env"] = .string(ConnectionEnv.variable(of: connection.name))
-            } else {
+            }
+            if connection.kind != .secret {
                 do throws(ConnectionCallRefusal) {
                     object["tools"] = ConnectionCallTool.json(of: try await gateway.listedTools(of: connection.name))
                 } catch {

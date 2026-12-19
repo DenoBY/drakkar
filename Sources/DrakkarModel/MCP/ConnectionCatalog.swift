@@ -75,11 +75,20 @@ package enum ConnectionCatalog {
         }
     }
 
-    /// The catalog's entry of a connection a machine keeps; `nil` for a definition of no kind it knows.
+    /// The catalog's entry of a connection a machine keeps; `nil` for one this Drakkar does not read.
     package static func entry(of connection: SyncedConnection) -> Entry? {
-        guard let kind = connection.definition["kind"]?.stringValue.flatMap(Kind.init(rawValue:)) else { return nil }
-        let environment = ServerEnvironment(word: connection.definition["environment"]?.stringValue)
-        return Entry(name: name(connection.name, kind: kind), kind: kind, environment: environment)
+        (try? Connection(synced: connection)).map(entry(of:))
+    }
+
+    /// The catalog's entry of `connection`.
+    package static func entry(of connection: Connection) -> Entry {
+        let kind: Kind =
+            switch connection.kind {
+            case .ssh: .ssh
+            case .mcpStdio, .mcpHTTP: .mcp
+            case .secret: .secret
+            }
+        return Entry(name: name(connection.name, kind: kind), kind: kind, environment: connection.environment)
     }
 
     /// The name the agent uses: a plain secret by its variable, anything else by the name `connection_call` takes.

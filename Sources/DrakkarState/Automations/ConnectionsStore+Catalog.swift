@@ -7,17 +7,7 @@ extension ConnectionsStore {
     package func catalog(for target: ConnectionTarget) -> [ConnectionCatalog.Entry] {
         snapshot.listed.compactMap { entry -> ConnectionCatalog.Entry? in
             guard let connection = entry.allowed, snapshot.reaches(entry.name, as: .agent(target)) else { return nil }
-            let kind: ConnectionCatalog.Kind =
-                switch connection.kind {
-                case .ssh: .ssh
-                case .mcpStdio, .mcpHTTP: .mcp
-                case .secret: .secret
-                }
-            return ConnectionCatalog.Entry(
-                name: ConnectionCatalog.name(entry.name, kind: kind),
-                kind: kind,
-                environment: connection.environment
-            )
+            return ConnectionCatalog.entry(of: connection)
         }
         .filter { ConnectionCatalog.isHeld($0, by: target) }
     }

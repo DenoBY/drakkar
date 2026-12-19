@@ -347,6 +347,15 @@ extension Connection: Codable {
     /// The `kind` values of the connections this Drakkar reads from a file.
     package static let fileKinds = Set(FileKind.allCases.map(\.rawValue))
 
+    /// Its `kind` in a file: `mcp`, `ssh` or `secret`.
+    package var fileKind: String {
+        switch kind {
+        case .mcpStdio, .mcpHTTP: FileKind.mcp.rawValue
+        case .ssh: FileKind.ssh.rawValue
+        case .secret: FileKind.secret.rawValue
+        }
+    }
+
     private enum CodingKeys: String, CodingKey {
         case name, kind, server, host, port, user, environment
         case keyFile = "key_file"
@@ -399,19 +408,18 @@ extension Connection: Codable {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(name, forKey: .name)
         try container.encodeIfPresent(environment?.rawValue, forKey: .environment)
+        try container.encode(fileKind, forKey: .kind)
         switch kind {
         case .mcpStdio, .mcpHTTP:
-            try container.encode(FileKind.mcp.rawValue, forKey: .kind)
             try container.encodeIfPresent(serverValue, forKey: .server)
         case .ssh(let server):
-            try container.encode(FileKind.ssh.rawValue, forKey: .kind)
             try container.encode(server.host, forKey: .host)
             try container.encode(server.port, forKey: .port)
             try container.encode(server.user, forKey: .user)
             if case .file(let path) = server.key { try container.encode(path, forKey: .keyFile) }
             if !server.machineKeys.isEmpty { try container.encode(server.machineKeys, forKey: .machineKeys) }
         case .secret:
-            try container.encode(FileKind.secret.rawValue, forKey: .kind)
+            break
         }
     }
 }
