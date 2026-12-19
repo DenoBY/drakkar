@@ -174,7 +174,13 @@ struct AgentFileCopiesTests {
         try repo.write(".claude/skills/build/SKILL.md", "parent's\n", in: parent.path)
         let child = repo.sibling("child")
         try await repo.git(
-            "worktree", "add", "--quiet", "-b", "child", child.path(percentEncoded: false), parent.branch ?? "HEAD"
+            "worktree",
+            "add",
+            "--quiet",
+            "-b",
+            "child",
+            child.path(percentEncoded: false),
+            parent.branch ?? "HEAD"
         )
         let git = try FailingGit(
             in: repo.sibling("failing-git"),
@@ -421,6 +427,7 @@ private final class FailingGit: ProcessRunner {
     /// - Parameters:
     ///   - folder: Where its `git` goes; made here.
     ///   - call: The arguments, from the start, of the calls that fail.
+    /// - Throws: When no real `git` is on `PATH` or the folder or its script cannot be written.
     init(in folder: URL, failing call: String) throws {
         let path = TempRepository.environment["PATH"] ?? ""
         let real = try #require(

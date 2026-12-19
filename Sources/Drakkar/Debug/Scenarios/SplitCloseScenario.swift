@@ -217,7 +217,11 @@ enum SplitCloseScenario {
             }
         } expect: {
             try s.check(swapShown, "Swap lit over claude while the header was held", got: "nothing lit")
-            try s.check(tab.orderedPanes.first === shell, "the shell first, claude after it", got: "the order as before")
+            try s.check(
+                tab.orderedPanes.first === shell,
+                "the shell first, claude after it",
+                got: "the order as before"
+            )
             try ScenarioCheckFailure.requireEqual(tab.orderedPanes.count, 2, "the panes of the tab")
             try s.check(tab.focusedPane === shell, "the shell still focused", got: "another pane")
             try s.check(s.disk.isRunning(pid), "sleep still running", got: "it ended")

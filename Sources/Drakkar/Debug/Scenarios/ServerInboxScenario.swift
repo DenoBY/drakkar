@@ -136,7 +136,8 @@ enum ServerInboxScenario {
     }
 
     /// A report of this Mac beside the server's: the Machine filter shows a machine's items, then any.
-    private static func filterByMachine(_ server: ScenarioServer, in window: NSWindow, s: ScenarioContext) async throws {
+    private static func filterByMachine(_ server: ScenarioServer, in window: NSWindow, s: ScenarioContext) async throws
+    {
         let store = s.app.store
         let local = InboxItem(
             id: UUID(),

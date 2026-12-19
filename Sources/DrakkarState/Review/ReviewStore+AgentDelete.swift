@@ -44,7 +44,9 @@ extension ReviewStore {
     /// - Returns: What the agent reads.
     func deleteForAgent(_ workspace: WorkspaceModel, caller: String, ask: HostChangeAsk) async -> MCPToolResult {
         let name = project?.toolName(of: workspace) ?? workspace.name
-        guard let project, let app = project.app else { return Self.notDeleted(WorkspaceHold.gone.sentence(of: name), name: name) }
+        guard let project, let app = project.app else {
+            return Self.notDeleted(WorkspaceHold.gone.sentence(of: name), name: name)
+        }
         let key = PathKey.normalized(workspace.path)
         let holds = !isRunning && project.finishingByUser.insert(key).inserted
         var facts = WorkspaceChangeFacts(workspace: key)

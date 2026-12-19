@@ -382,7 +382,10 @@ struct MergeWorkspaceToolTests {
         let name = fixture.workspace.name
         let cases = [
             ([shell], "\(name)'s agent still runs a background shell.", "Its agent still runs a background shell."),
-            ([shell, server], "\(name)'s agent still runs 2 background shells.", "Its agent still runs 2 background shells."),
+            (
+                [shell, server], "\(name)'s agent still runs 2 background shells.",
+                "Its agent still runs 2 background shells."
+            ),
             (
                 [shell, server, monitor], "\(name)'s agent still runs 3 background tasks.",
                 "Its agent still runs 3 background tasks."

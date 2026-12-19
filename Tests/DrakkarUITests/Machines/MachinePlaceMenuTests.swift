@@ -46,7 +46,8 @@ struct MachinePlaceMenuTests {
         let actions = Actions()
         let model = model(actions)
         model.servers.append(MachineSummary(name: "dev-2", address: "deploy@dev-2"))
-        let items = model.placeEntries(forProjectAt: Self.drakkar, removable: ["dev-1"]).compactMap { entry -> MenuItem? in
+        let entries = model.placeEntries(forProjectAt: Self.drakkar, removable: ["dev-1"])
+        let items = entries.compactMap { entry -> MenuItem? in
             if case .item(let item) = entry { item } else { nil }
         }
         #expect(

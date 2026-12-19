@@ -101,7 +101,8 @@ enum ReviewImageScenario {
     /// workspace vs develop shows the PNG as pictures.
     private static func renamedInFolder(_ s: ScenarioContext) async throws {
         let bytes = try FilesImageViewerScenario.png(width: old.width, height: old.height)
-        let root = try await s.prepare("Make \(folder) without git, holding backend on develop with a PNG and frontend") {
+        let root = try await s.prepare("Make \(folder) without git, holding backend on develop with a PNG and frontend")
+        {
             let backend = try await s.disk.makeGitRepository("\(folder)/backend")
             try await s.disk.git(["switch", "--quiet", "-c", "develop"], in: backend)
             let file = backend.appending(path: renamedFrom)
@@ -143,7 +144,11 @@ enum ReviewImageScenario {
             _ = try s.ui.changedFileRow(path, in: window)
             let review = try s.found(s.app.store.reviews?.store(for: project), "the folder's review")
             try ScenarioCheckFailure.requireEqual(review.comparison, .sinceBase, "the comparison")
-            try ScenarioCheckFailure.requireEqual(review.slice(of: "backend/")?.compareBase, "develop", "backend's base")
+            try ScenarioCheckFailure.requireEqual(
+                review.slice(of: "backend/")?.compareBase,
+                "develop",
+                "backend's base"
+            )
         }
 
         let info = "\(old.width) × \(old.height) · \(UnreadableText.size(bytes.count))"

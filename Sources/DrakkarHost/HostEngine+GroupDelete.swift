@@ -93,7 +93,9 @@ extension HostEngine {
     func agentStop(_ request: GroupDeleteRequest, _ delete: WorkspaceDeleter.GroupDelete) async
         -> GroupDeleteDone?
     {
-        let kept = { (hold: WorkspaceHold) in GroupDeleteDone(outcome: .kept(DeleteRefusal(hold, of: request.told.name))) }
+        let kept = { (hold: WorkspaceHold) in
+            GroupDeleteDone(outcome: .kept(DeleteRefusal(hold, of: request.told.name)))
+        }
         let folder = PathKey.normalized(delete.group.folder)
         if let open = dialog(at: folder) { return kept(.openDialog(open)) }
         let busy = busyStatuses(in: Self.folders(of: delete.group), besides: request.caller)

@@ -112,7 +112,9 @@ extension HostEngine {
             PathKey.isWithin(own, key)
         {
             return refused(
-                DeleteRefusal(reason: "\(name) is the asking agent's own workspace: it goes once the agent's turn ends.")
+                DeleteRefusal(
+                    reason: "\(name) is the asking agent's own workspace: it goes once the agent's turn ends."
+                )
             )
         }
         if let open = dialog(at: key) { return refused(DeleteRefusal(.openDialog(open), of: name)) }
@@ -194,7 +196,9 @@ extension HostEngine {
             PathKey.isWithin(own, key)
         {
             return refused(
-                DeleteRefusal(reason: "\(request.told.name) is the asking agent's own workspace: it goes once its turn ends.")
+                DeleteRefusal(
+                    reason: "\(request.told.name) is the asking agent's own workspace: it goes once its turn ends."
+                )
             )
         }
         // The user's Merge dialog closes as its merge went in.

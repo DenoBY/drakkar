@@ -49,12 +49,13 @@ package enum WorkspaceHold: Sendable, Hashable, Codable {
         sentence(subject: name, possessive: name + "'s")
     }
 
-    /// The refusal under a notice whose title names the workspace already: `It is still being created.`
+    /// The refusal under a notice whose title names the workspace already, such as "It is still being created.".
     package var notice: String {
         sentence(subject: "It", possessive: "Its")
     }
 
-    private func sentence(subject: String, possessive: String) -> String {  // swiftlint:disable:this cyclomatic_complexity
+    // swiftlint:disable:next cyclomatic_complexity
+    private func sentence(subject: String, possessive: String) -> String {
         switch self {
         case .reviewBusy: "Review is running another merge, push or delete. Try again when it is done."
         case .beingFinished: "\(subject) is being merged or removed right now. Try again when that is done."

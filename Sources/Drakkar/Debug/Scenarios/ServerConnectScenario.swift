@@ -309,9 +309,9 @@ enum ServerConnectScenario {
         async throws
     {
         #if arch(arm64)
-            let architecture = "arm64"
+        let architecture = "arm64"
         #else
-            let architecture = "x86_64"
+        let architecture = "x86_64"
         #endif
         try await s.step("Click This Mac", within: .seconds(30)) {
             try s.user.press(try s.ui.accessibleButton("This Mac", in: settings))

@@ -278,7 +278,9 @@ extension HostSuites.HostConformanceTests {
             let deletes = HostWorkspaceDeletes(client: client)
             try await host.disk.write([(file: workspace.appending(path: "draft.txt"), data: Data("draft\n".utf8))])
             let uncommitted = try await deletes.deleteNow(request, id: UUID(), undo: .seconds(60))
-            #expect(uncommitted.outcome == .kept(DeleteRefusal(.uncommittedFiles(["draft.txt"]), of: request.told.name)))
+            #expect(
+                uncommitted.outcome == .kept(DeleteRefusal(.uncommittedFiles(["draft.txt"]), of: request.told.name))
+            )
             _ = try await host.disk.run(["git", "add", "draft.txt"], in: workspace)
             _ = try await host.disk.run(
                 ["git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "draft"],
