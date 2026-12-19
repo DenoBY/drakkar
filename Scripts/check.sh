@@ -1,6 +1,6 @@
 #!/bin/sh
 # Runs every mechanical check in the order the review skill expects:
-# build, tokens, imports, stored properties, lint, lengths, format, tests. Stops at the first failure.
+# build, tokens, imports, stored properties, type lengths, lint, lengths, format, tests. Stops at the first failure.
 #
 # Prints one line per step, the errors of a failed step and the test summary;
 # the whole output goes to .build/check.log.
@@ -90,6 +90,7 @@ if runs lint; then
     step tokens tokens_fresh
     step imports swift Scripts/check_imports.swift
     step properties swift Scripts/check_properties.swift
+    step type-lengths swift Scripts/check_type_lengths.swift
     step kit kit_tokens
     step lint swiftlint lint --strict --quiet
     step lengths swiftlint lint --strict --quiet --config .swiftlint-length.yml
