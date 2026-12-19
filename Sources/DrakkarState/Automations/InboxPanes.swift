@@ -9,7 +9,7 @@ struct InboxServerPane {
     let pane: PaneModel
     let host: HostID
     /// The client of the server's host.
-    let client: HostClient
+    var client: HostClient
 }
 
 /// The sessions of `Continue in terminal`: a pane per Inbox item, in no tab and no project.
@@ -89,6 +89,11 @@ package final class InboxPanes: InboxSessions {
     /// Where the agent of `pane` starts, `nil` for a pane of no Inbox session.
     func launchPlace(of pane: PaneModel) -> AgentLaunchPlace? {
         places[pane.id]
+    }
+
+    /// Reaches the server of `pane` through `client` from now on, the client that took the place of the one it had.
+    func move(_ pane: PaneModel, to client: HostClient) {
+        servers[pane.id]?.client = client
     }
 
     /// The panes whose sessions go on on servers, each with its server and the client of its host.
@@ -181,8 +186,15 @@ package final class InboxPanes: InboxSessions {
 
     /// Starts the session on its server: its host writes the session's files there and starts the agent.
     private func startOnServer(_ session: InboxContinuation, _ server: HostID) -> InboxResumeBlock? {
-        let automation = session.automation
         guard let app, let client = app.inbox.client(ofServer: server) else { return InboxStore.offlineBlock }
+        startOnServer(session, server, through: client)
+        return nil
+    }
+
+    /// Starts the session on its server through `client`, the client of the server's host.
+    func startOnServer(_ session: InboxContinuation, _ server: HostID, through client: HostClient) {
+        guard let app else { return }
+        let automation = session.automation
         let id = session.itemID
         let pane = PaneModel(kind: automation.agent, directory: session.folder)
         // What a resumed session reports before its first work is old news.
@@ -191,7 +203,6 @@ package final class InboxPanes: InboxSessions {
         panes[id] = pane
         showingTerminal.insert(id)
         app.launchInboxServerAgent(in: pane, item: id, session: session.sessionID, on: server, client: client)
-        return nil
     }
 
     private func writeFiles(

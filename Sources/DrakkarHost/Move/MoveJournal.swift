@@ -36,8 +36,12 @@ struct MoveJournal: Codable, Hashable, Sendable {
     /// The target's draft folder.
     var draft: URL?
     /// True once the target's commit began to move the draft to the workspace's place, from which taking the move
-    /// back removes it.
+    /// back removes it, or takes the move on when work was done in it since.
     var placing: Bool?
+    /// The machines as the user names them, which the commit was asked with: an abort that takes the move on keeps
+    /// the note of the move with them.
+    var from: String?
+    var to: String?
     /// True once the target made the branch, which taking the move back removes.
     var madeBranch = false
     /// What the target takes of each part, by the raw value of ``MovePart``.

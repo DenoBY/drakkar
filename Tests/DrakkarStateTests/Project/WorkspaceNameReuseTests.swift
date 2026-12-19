@@ -113,6 +113,23 @@ struct WorkspaceNameReuseTests {
         #expect(try groupModel(in: root).name != "blocks-constructor")
     }
 
+    @Test("The purge forgets the name of a renamed workspace of several repositories before any listing")
+    func purgeForgetsGroupName() async throws {
+        let (disk, root) = try await plainRoot()
+        await root.newWorkspace(groupRequest(disk, name: "blocks"))
+        let model = try groupModel(in: root)
+        let folder = model.path
+        root.rename(model, to: "blocks-constructor")
+        try await deleteGroup(model, in: root, disk: disk)
+        await root.refreshGit()
+        await root.syncGroupModels()
+        #expect(savedName(of: folder, in: disk, root: root.project.root) == "blocks-constructor")
+
+        // A workspace whose folder takes the typed name again may come before the next listing.
+        await disk.app.trash.purgeWaiting()
+        #expect(savedName(of: folder, in: disk, root: root.project.root) == nil)
+    }
+
     @Test("A renamed workspace of one repository comes back from Undo with its name")
     func undoKeepsName() async throws {
         let disk = try await DiskWorkspaces()

@@ -39,6 +39,34 @@ struct FlowChecksTests {
         }
     }
 
+    /// Fails each command with the same output, holding the first until the test opens ``firstGate``.
+    private final class HeldFirstCommand: ProcessRunner, Sendable {
+        let firstGate = Latch()
+        let firstStarted: AsyncStream<Void>
+        private let started: AsyncStream<Void>.Continuation
+        private let count = Mutex(0)
+
+        init() {
+            (firstStarted, started) = AsyncStream.makeStream()
+        }
+
+        func run(_ request: ProcessRequest) async throws -> ProcessResult {
+            let call = count.withLock { count in
+                count += 1
+                return count
+            }
+            if call == 1 {
+                started.yield()
+                await firstGate.wait()
+            }
+            return ProcessResult(status: 1, stdout: Data("a.swift:3: new comment".utf8))
+        }
+
+        func stream(_ request: ProcessRequest) -> AsyncThrowingStream<ProcessEvent, any Error> {
+            AsyncThrowingStream { $0.finish() }
+        }
+    }
+
     /// The tree of each folder by name, and how long reading one takes.
     private final class Trees: Sendable {
         let trees = Mutex<[String: String]>([:])
@@ -240,6 +268,20 @@ struct FlowChecksTests {
         let blocked = try #require(await reply(checks, line: line, Self.stop))
         #expect(blocked.contains(#""decision":"block""#), "\(blocked)")
         #expect(await reply(checks, line: line, Self.stop) == nil)
+    }
+
+    @Test("Block once: a call whose check started before the agent got the same objections blocks too")
+    func blockOnceConcurrentCalls() async {
+        let commands = HeldFirstCommand()
+        let checks = checks(commands)
+        let line = Self.onceCheck()
+        let first = Task { await reply(checks, line: line, Self.edit()) }
+        var started = commands.firstStarted.makeAsyncIterator()
+        await started.next()
+        #expect(Self.denies(await reply(checks, line: line, Self.edit())))
+        commands.firstGate.open()
+        #expect(Self.denies(await first.value))
+        #expect(await reply(checks, line: line, Self.edit()) == nil)
     }
 
     @Test("Block once: objections whose reply was dropped, as the line changed meanwhile, still block")

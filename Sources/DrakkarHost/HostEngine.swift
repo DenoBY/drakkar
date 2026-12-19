@@ -320,20 +320,23 @@ package actor HostEngine {
                 )
         )
         moveNotes = moves.notes
-        let mover = WorkspaceMover(
-            maker: maker,
-            platform: platform,
-            folders: moves,
-            home: PathKey.plain(home)
-        )
+        let moveGates = MoveGates()
         let sessions = adapters.defaultAgent.sessions(
             on: AgentSessionsMachine(
                 platform: platform,
                 index: storage.folder.map { SessionIndexFile.inside($0, build: identity.build) },
                 byWorkspaceID: startsAgents,
                 moves: moves,
-                gates: mover.gates
+                gates: moveGates
             )
+        )
+        let mover = WorkspaceMover(
+            maker: maker,
+            platform: platform,
+            folders: moves,
+            sessions: sessions.mover,
+            gates: moveGates,
+            home: PathKey.plain(home)
         )
         let sessionStore = sessions.store
         sessionIndex = sessionStore

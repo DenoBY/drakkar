@@ -309,6 +309,8 @@ extension AppStore {
             trash.keepElsewhere(result.trashed, batch: batch)
             project.noteWorkspaceDeleted(at: key, batch: trash.keeps(batch) ? batch : nil, wasMerged: true)
             project.review?.forgetRemoved(result)
+            // Nothing in the trash: no Undo or purge of the batch ever comes for the agents' tabs it closed.
+            if !trash.keeps(batch) { forgetRetiredTabs(of: batch) }
         }
         await project.refreshGit()
         guard result.stopped else {

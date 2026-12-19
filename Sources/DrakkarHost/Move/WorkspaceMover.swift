@@ -24,15 +24,26 @@ struct WorkspaceMover: Sendable {
     let maker: DiskWorkspaceMaker
     let platform: any HostPlatform
     let folders: MoveFolders
+    /// The agent's sessions that move with the workspace, which the target's abort and note read.
+    let sessions: any AgentSessionMoving
     /// The home folder of the machine, which the moved agent's note names.
     let home: String
-    let gates = MoveGates()
+    let gates: MoveGates
 
-    init(maker: DiskWorkspaceMaker, platform: any HostPlatform, folders: MoveFolders, home: String) {
+    init(
+        maker: DiskWorkspaceMaker,
+        platform: any HostPlatform,
+        folders: MoveFolders,
+        sessions: any AgentSessionMoving,
+        gates: MoveGates,
+        home: String
+    ) {
         git = CLIGitClient(runner: platform.processes, trash: { try platform.trash($0) }, log: platform.log)
         self.maker = maker
         self.platform = platform
         self.folders = folders
+        self.sessions = sessions
+        self.gates = gates
         self.home = home
     }
 
@@ -284,7 +295,8 @@ struct WorkspaceMover: Sendable {
 
     /// Takes back what the move made on this host and forgets it.
     ///
-    /// - Throws: `MoveRefusal.committed` once the target took the workspace or the source released it.
+    /// - Throws: `MoveRefusal.committed` once the target took the workspace or the source released it, and when the
+    ///   target takes on a commit cut short whose workspace holds work done since (``takeBack(_:)``).
     func abort(_ id: UUID) async throws {
         try await gates.run(id) {
             guard let journal = folders.journal(of: id) else {
@@ -292,7 +304,12 @@ struct WorkspaceMover: Sendable {
                 return
             }
             guard journal.step < .committed else { throw MoveRefusal.committed }
-            if journal.role == .target { try await takeBack(journal) }
+            if journal.role == .target {
+                try await takeBack(journal)
+                // From the commit on, the sessions laid wait for the workspace's answer
+                // (``AgentSessionMoving/abort(_:)``).
+                if journal.placing == true { sessions.takeBack(laidBy: id) }
+            }
             folders.remove(id)
         }
     }

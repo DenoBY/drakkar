@@ -99,6 +99,11 @@ package enum MoveCleanup {
                 outcomes[id] = .waiting
             case .takeBack:
                 outcomes[id] = await takeBack(id, source: source, target: target)
+                guard outcomes[id] == .failed(.move(.committed)), target != nil else { continue }
+                // The target took the workspace instead, as a commit cut short leaves it with work done in it since.
+                outcomes[id] =
+                    source != nil || everyMachine
+                    ? await finish(id, source: source, target: target, released: found.source?.step) : .waiting
             case .finish:
                 outcomes[id] = await finish(id, source: source, target: target, released: found.source?.step)
             }

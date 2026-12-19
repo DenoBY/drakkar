@@ -75,4 +75,8 @@ package actor AttachedTerminals: ServerTerminals {
     package func release(pane: UUID) async {
         await broker?.remove(pane.uuidString.lowercased())
     }
+
+    package func move(pane: UUID, to client: HostClient) async {
+        await broker?.move(pane.uuidString.lowercased(), to: client)
+    }
 }

@@ -22,6 +22,11 @@ package struct ProjectOrigins: Sendable {
 }
 
 extension AppStore {
+    /// The client the link of the server `host` keeps now; `nil` for this Mac and a server not in the list.
+    func currentClient(of host: HostID) -> HostClient? {
+        machines.serverName(of: host).flatMap { machines.link(of: $0) }?.client
+    }
+
     /// How many `origin` lookups run at once: Welcome may list dozens of projects, each a git process.
     private static let originReads = 8
 

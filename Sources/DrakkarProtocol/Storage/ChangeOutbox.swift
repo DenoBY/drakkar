@@ -62,6 +62,28 @@ package final class ChangeOutbox<Key: Hashable & Sendable, Value: Sendable>: Sen
         }
     }
 
+    /// A change taken out unsent: its key, what it was before its first change and what it is after its last.
+    package struct Taken: Sendable {
+        package var key: Key
+        package var previous: Value
+        package var latest: Value
+    }
+
+    /// Takes what waits out of the outbox unsent, in the order the keys changed.
+    package func takeWaiting() -> [Taken] {
+        waiting.withLock { waiting in
+            waiting.timer?.cancel()
+            waiting.timer = nil
+            defer {
+                waiting.changes = [:]
+                waiting.order = []
+            }
+            return waiting.order.compactMap { key in
+                waiting.changes[key].map { Taken(key: key, previous: $0.previous, latest: $0.latest) }
+            }
+        }
+    }
+
     /// Sends what waits and returns once every change made before is sent.
     package func flush() async {
         await sendWaiting().value

@@ -7,7 +7,7 @@ import Testing
 @testable import DrakkarState
 
 @MainActor
-@Suite("Row menu")
+@Suite("Row menu", .hangGuard)
 struct RowMenuTests {
     @Test("A row with a tab brings it forward and shows no menu")
     func rowWithTab() async throws {
@@ -63,6 +63,40 @@ struct RowMenuTests {
         project.openNewTab(.claude, in: project.main)
         #expect(project.mainTabs.count == mainTabs + 1)
         #expect(project.activeTab?.agentPane?.kind == .claude)
+    }
+
+    /// The rows whose menus opened, in order.
+    private final class OpenedMenus {
+        var rows: [String] = []
+    }
+
+    @Test("Of two quick clicks on rows without tabs, only the last one's menu opens, whichever read ends last")
+    func lastClickOpens() async throws {
+        let harness = Harness(repository: FakeRepository(workspaces: ["ws-1", "ws-2"]))
+        let project = await harness.open()
+        let first = try #require(project.workspaces.first { $0.folderName == "ws-1" })
+        let second = try #require(project.workspaces.first { $0.folderName == "ws-2" })
+        let firstRead = Latch(endsOnCancellation: false)
+        harness.sessions.heldFolders.withLock { $0[first.path] = firstRead }
+        let clicks = RowClicks()
+        let opened = OpenedMenus()
+
+        let firstMenu = try #require(clicks.click(first, of: project) { _ in opened.rows.append("ws-1") })
+        let secondMenu = try #require(clicks.click(second, of: project) { _ in opened.rows.append("ws-2") })
+        await secondMenu.value
+        #expect(opened.rows == ["ws-2"])
+        firstRead.open()
+        await firstMenu.value
+        #expect(opened.rows == ["ws-2"])
+
+        // A click on a row with a tab drops the menu a click before it still reads for.
+        firstRead.close()
+        let held = try #require(clicks.click(first, of: project) { _ in opened.rows.append("ws-1") })
+        _ = project.openNewTabForTest(.shell, in: second)
+        #expect(clicks.click(second, of: project) { _ in opened.rows.append("ws-2") } == nil)
+        firstRead.open()
+        await held.value
+        #expect(opened.rows == ["ws-2"])
     }
 }
 

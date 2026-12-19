@@ -44,7 +44,7 @@ package final class FileLanguageServers {
     @ObservationIgnored private(set) weak var project: ProjectStore?
     /// The project's root, where its pool of servers runs; each server runs in the copy of its file.
     @ObservationIgnored let root: URL
-    @ObservationIgnored let services: FilesServices
+    @ObservationIgnored private(set) var services: FilesServices
     @ObservationIgnored var languageServers: (any LanguageServerProvider)?
     @ObservationIgnored var languageEventsTask: Task<Void, Never>?
     /// Recent crashes of the language servers, for the restart after a crash.
@@ -58,9 +58,9 @@ package final class FileLanguageServers {
     @ObservationIgnored var reviewHold: ReviewHold?
     /// What the language server of the file Review shows does, as a tab's status says.
     package internal(set) var reviewServerStatus = LanguageStatus.none
-    /// Whether each language's server is installed, for the files Review shows: on a server the
+    /// Whether each language's server is installed in each copy, for the files Review shows: on a server the
     /// look is a search of its disk.
-    @ObservationIgnored var serverAvailability: [String: LanguageServerAvailability] = [:]
+    @ObservationIgnored var serverAvailability: [LanguageServerKey: LanguageServerAvailability] = [:]
     /// Ends the wait of a rename for its language servers early, as Revoke does.
     @ObservationIgnored var renameWait: AsyncStream<Void>.Continuation?
     /// The starts of the language servers not ready yet, which the corner of the status bar shows, by server.
@@ -425,6 +425,22 @@ package final class FileLanguageServers {
             document.languageStatus = .off(name)
         }
         await languageServers?.stopAll()
+    }
+
+    /// Starts the servers through `services` from now on, the place's over the new client of its server: those
+    /// started through the old one went with it, and the tabs they served start theirs again, as after Revoke and
+    /// Start.
+    func take(_ services: FilesServices) async {
+        self.services = services
+        guard let old = languageServers else { return }
+        // Let go of the old servers before their stop: a tab opened meanwhile starts its own through the new client.
+        languageEventsTask?.cancel()
+        languageEventsTask = nil
+        languageServers = nil
+        await languageServersRevoked()
+        await old.stopAll()
+        // Re-check after await: the project may have revoked its servers meanwhile.
+        if serversAllowed { startWaitingServers() }
     }
 
     /// Stops the language servers rooted in a copy that is gone, such as a deleted workspace: nothing reads its

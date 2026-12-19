@@ -528,6 +528,11 @@ extension ProjectStore {
         guard let app, !isClosed else { return }
         let live = app.liveAgentSessions
         let keys = copies.compactMap { copy -> String? in
+            guard !isBeingRemoved(copy) else {
+                // Sent again by the next refresh, should the removal keep it.
+                copy.removalCheckedAt = nil
+                return nil
+            }
             guard let marker = subagentMarker(of: copy), !isOtherDrakkars(marker),
                 !app.subagentActivity.mayWork(in: marker, at: copy.path, liveSessions: live)
             else { return nil }
@@ -611,7 +616,7 @@ extension ProjectStore {
     ///
     /// - Returns: What removing it needs, `nil` when it stays.
     func cleanForRemoval(_ copy: WorkspaceModel) async -> CleanCopy? {
-        guard let app, copy.availability == .present, tabs(for: copy).isEmpty,
+        guard let app, copy.availability == .present, tabs(for: copy).isEmpty, !isBeingRemoved(copy),
             let marker = subagentMarker(of: copy), !isOtherDrakkars(marker),
             let entry = inventoryEntry(of: copy), !holdsCopies(copy),
             !app.subagentActivity.mayWork(in: marker, at: copy.path, liveSessions: app.liveAgentSessions)
@@ -688,9 +693,16 @@ extension ProjectStore {
     func isStillClean(_ clean: CleanCopy) -> Bool {
         let copy = clean.copy
         guard let app, agentWorktrees.values.joined().contains(where: { $0 === copy }) else { return false }
-        return tabs(for: copy).isEmpty && !holdsCopies(copy) && subagentMarker(of: copy) == clean.marker
+        return tabs(for: copy).isEmpty && !isBeingRemoved(copy) && !holdsCopies(copy)
+            && subagentMarker(of: copy) == clean.marker
             && copy.branch == clean.marker.branch && (copy.busyReasons ?? []).isEmpty
             && !app.subagentActivity.mayWork(in: clean.marker, at: copy.path, liveSessions: app.liveAgentSessions)
+    }
+
+    /// True while a Delete removes the copy's folder or one it lies in: the copy goes, or stays, with that Delete.
+    private func isBeingRemoved(_ copy: WorkspaceModel) -> Bool {
+        let key = PathKey.normalized(copy.path)
+        return removingWorktrees.contains { PathKey.isWithin(key, $0) }
     }
 
     /// Removes a copy ``cleanForRemoval(_:)`` found clean while its HEAD is still the commit that check read:

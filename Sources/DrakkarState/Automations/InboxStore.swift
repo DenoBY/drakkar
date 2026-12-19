@@ -221,7 +221,7 @@ package final class InboxStore {
     /// The last read that shows: an older one landing later gives way to it.
     @ObservationIgnored private var appliedRead = 0
     /// Counts the changes made here: a read that started before one is older than what shows.
-    @ObservationIgnored private var localChanges = 0
+    @ObservationIgnored private(set) var localChanges = 0
     /// Changes on their way to their files, which a read would miss.
     @ObservationIgnored private var writesUnderWay = 0
     /// The last of them: each waits for the one before, so the file ends as what shows here.

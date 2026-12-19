@@ -102,7 +102,7 @@ package final class FileSearch {
     @ObservationIgnored weak var delegate: (any FileSearchDelegate)?
     /// The project searched; the search does not keep it alive.
     @ObservationIgnored private(set) weak var project: ProjectStore?
-    @ObservationIgnored let files: any ProjectFiles
+    @ObservationIgnored var files: any ProjectFiles
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var loadingTask: Task<Void, Never>?
     /// Counts searches started, so a slower earlier one never shows its hits over a later one.

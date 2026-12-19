@@ -121,6 +121,7 @@ package struct HostBacklogStorage: BacklogStorage {
 package struct HostReviewNotesStore: ReviewNotesStore {
     private let outbox: ChangeOutbox<String, [String: CopyReviewNotes]>
     private let sent: StoreChanges<ReviewNotesCall, Empty>
+    private let taken: TakenNotes
 
     /// Reaches the machine through `client`.
     ///
@@ -129,11 +130,19 @@ package struct HostReviewNotesStore: ReviewNotesStore {
     ///   - delay: How long after the first of several changes they go out: a draft changes with every key.
     ///   - failed: Told of a call that failed.
     package init(client: HostClient, delay: Duration = .seconds(1), failed: @escaping CallFailure = { _, _ in }) {
-        let sent = StoreChanges<ReviewNotesCall, Empty>(client: client, method: \.method, failed: failed)
+        let taken = TakenNotes()
+        self.taken = taken
+        let sent = StoreChanges<ReviewNotesCall, Empty>(
+            client: client,
+            method: \.method,
+            failed: failed,
+            answered: { project, _ in taken.confirmed(project) }
+        )
         self.sent = sent
         outbox = ChangeOutbox(delay: delay) { project, previous, latest in
             let changes = ReviewNotesChanges(from: previous, to: latest)
             guard !changes.isEmpty else { return }
+            taken.sending(latest, project: project)
             await sent.send(.change(project: project, changes: changes), key: project)
         }
     }
@@ -143,6 +152,7 @@ package struct HostReviewNotesStore: ReviewNotesStore {
         await sent.sendUnconfirmed()
         let call = ReviewNotesCall.load(project: project)
         guard var copies = await sent.load(call, call.method, as: [String: CopyReviewNotes].self) else { return nil }
+        taken.read(copies, project: project, unconfirmed: sent.unconfirmed(of: project).count)
         for change in sent.unconfirmed(of: project) {
             switch change {
             case .change(_, let changes): copies = changes.applied(to: copies)
@@ -154,12 +164,14 @@ package struct HostReviewNotesStore: ReviewNotesStore {
     }
 
     package func keep(_ copies: [String: CopyReviewNotes], project: String, previous: [String: CopyReviewNotes]) {
+        taken.kept(copies, previous: previous, project: project)
         outbox.keep(copies, key: project, previous: previous)
     }
 
     package func forget(project: String) {
-        let sent = sent
+        let (sent, taken) = (sent, taken)
         outbox.then {
+            taken.forget(project)
             await sent.send(.forget(project: project), key: project)
         }
     }
@@ -168,8 +180,70 @@ package struct HostReviewNotesStore: ReviewNotesStore {
         await outbox.flush()
     }
 
+    package func untaken(project: String) -> [String: CopyReviewNotes]? {
+        taken.untaken(project)
+    }
+
     package func changes() -> AsyncStream<String?> {
         sent.changes(of: .reviewNotes)
+    }
+
+    /// What the host has of each project's notes, as its answers tell, and the notes the caller kept since.
+    private final class TakenNotes: Sendable {
+        private struct Project {
+            /// The notes as the host has them.
+            var host: [String: CopyReviewNotes]
+            /// The notes after each change on its way to the host, in their order.
+            var sending: [[String: CopyReviewNotes]] = []
+            /// The notes after the last change kept.
+            var kept: [String: CopyReviewNotes]
+        }
+
+        private let projects = Mutex<[String: Project]>([:])
+
+        func kept(_ copies: [String: CopyReviewNotes], previous: [String: CopyReviewNotes], project: String) {
+            projects.withLock { projects in
+                // Before the first change of a project not read here, the caller's notes are the host's.
+                var entry = projects[project] ?? Project(host: previous, kept: previous)
+                entry.kept = copies
+                projects[project] = entry
+            }
+        }
+
+        func sending(_ copies: [String: CopyReviewNotes], project: String) {
+            projects.withLock { $0[project]?.sending.append(copies) }
+        }
+
+        func forget(_ project: String) {
+            _ = projects.withLock { $0.removeValue(forKey: project) }
+        }
+
+        /// The host took the first change on its way.
+        func confirmed(_ project: String) {
+            projects.withLock { projects in
+                guard var entry = projects[project], !entry.sending.isEmpty else { return }
+                entry.host = entry.sending.removeFirst()
+                projects[project] = entry
+            }
+        }
+
+        /// The host's notes as read, with `unconfirmed` changes still on their way: the others were taken or dropped.
+        func read(_ copies: [String: CopyReviewNotes], project: String, unconfirmed: Int) {
+            projects.withLock { projects in
+                guard var entry = projects[project] else { return }
+                entry.host = copies
+                entry.sending = Array(entry.sending.suffix(unconfirmed))
+                projects[project] = entry
+            }
+        }
+
+        func untaken(_ project: String) -> [String: CopyReviewNotes]? {
+            projects.withLock { projects in
+                guard let entry = projects[project], !ReviewNotesChanges(from: entry.host, to: entry.kept).isEmpty
+                else { return nil }
+                return entry.host
+            }
+        }
     }
 }
 
@@ -220,6 +294,15 @@ package struct HostProjectPreferences: ProjectPreferencesStorage {
 
     package func flush() async {
         await outbox.flush()
+    }
+
+    package func handOver(to next: any ProjectPreferencesStorage) {
+        guard let next = next as? HostProjectPreferences else { return }
+        let unconfirmed = sent.takeUnconfirmed()
+        let waiting = outbox.takeWaiting()
+        // The older first: those that went out once, then those still waiting for their moment.
+        if !unconfirmed.isEmpty { next.outbox.then { await next.sent.send(taken: unconfirmed) } }
+        for change in waiting { next.outbox.keep(change.latest, key: change.key, previous: change.previous) }
     }
 
     package func changes() -> AsyncStream<URL?> {

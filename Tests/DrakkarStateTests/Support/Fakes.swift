@@ -936,7 +936,14 @@ final class FakeSessions: SessionStore, Sendable {
     /// What every list of sessions gives.
     let summaries = Mutex<[SessionSummary]>([])
 
-    func sessions(in scope: SessionScope) async -> [SessionSummary] { summaries.withLock { $0 } }
+    /// Gates that hold a list of sessions of their folder until the test opens them.
+    let heldFolders = Mutex<[URL: Latch]>([:])
+
+    func sessions(in scope: SessionScope) async -> [SessionSummary] {
+        let gate = heldFolders.withLock { held in scope.directories.compactMap { held[$0] }.first }
+        await gate?.wait()
+        return summaries.withLock { $0 }
+    }
     func sessionUpdates(in scope: SessionScope) -> AsyncStream<[SessionSummary]> {
         let current = summaries.withLock { $0 }
         return AsyncStream { continuation in
@@ -957,7 +964,13 @@ final class FakeSessions: SessionStore, Sendable {
     func followTranscript(at file: URL) -> AsyncThrowingStream<[TranscriptItem], any Error> {
         AsyncThrowingStream { _ in }
     }
-    func liveSessions() async -> [AgentPresence] { live.withLock { $0 } }
+    /// How many times the registry was read.
+    let liveReads = Mutex(0)
+
+    func liveSessions() async -> [AgentPresence] {
+        liveReads.withLock { $0 += 1 }
+        return live.withLock { $0 }
+    }
     func liveSessionUpdates() -> AsyncStream<[AgentPresence]> { AsyncStream { _ in } }
     func rename(_ session: SessionSummary, to title: String) async throws(SessionStoreError) {}
 

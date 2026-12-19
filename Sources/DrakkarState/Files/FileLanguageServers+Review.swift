@@ -381,15 +381,17 @@ extension FileLanguageServers {
 
     // MARK: - Helpers
 
-    /// Whether the server of a file's language is installed, looked for once per language.
+    /// Whether the server of a file's language is installed, looked for once per language and copy: a command with
+    /// `${ROOT}` or a copy's own `lsp.json` finds it in one copy and not in another.
     private func availability(of file: ReviewedFile) async -> LanguageServerAvailability {
         let servers = servers
         guard let language = await servers.language(forFile: file.serverPath, firstLine: file.firstLine) else {
             return .unsupported
         }
-        if let known = serverAvailability[language] { return known }
+        let key = LanguageServerKey(language: language, root: file.serverCopy)
+        if let known = serverAvailability[key] { return known }
         let found = await servers.availability(forFile: file.serverPath, in: file.serverCopy, firstLine: file.firstLine)
-        serverAvailability[language] = found
+        serverAvailability[key] = found
         return found
     }
 
