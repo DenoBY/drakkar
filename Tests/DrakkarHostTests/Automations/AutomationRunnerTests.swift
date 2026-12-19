@@ -608,6 +608,55 @@ struct HostAutomationRunnerTests {
         #expect(fixture.inbox.all().first?.automationID == automation.id)
     }
 
+    @Test(
+        "an answer taken while the scheduler went away resumes the session with the next one",
+        arguments: [AutomationRunnerExit.stopped, .draining]
+    )
+    func answerOnTheWayOut(_ exit: AutomationRunnerExit) async throws {
+        let fixture = try Fixture()
+        let automation = try await fixture.make("Deploy check")
+        var question = InboxItem(
+            id: UUID(),
+            automationID: automation.id,
+            automationName: automation.name,
+            createdAt: fixture.clock.now,
+            title: "Deploy now?",
+            kind: .question(options: [InboxOption(label: "Yes", outcome: "Deploy.")], answer: nil)
+        )
+        question.sessionID = "deploy-session"
+        try fixture.inbox.write(question)
+        let requests = AutomationRequestFolder(places: fixture.places, log: DrakkarLog.silent)
+        try requests.submit(.answer(itemID: question.id, label: "Yes"), now: fixture.clock.now)
+        // The scheduler reads the automations before it resumes the session: that read waits for the test.
+        let read = HeldRead()
+        var parts = fixture.parts
+        parts.hashing = { read.hasher() }
+        let runner = AutomationRunner(parts: parts, news: fixture.record.news)
+        read.arm()
+        let ticking = Task { await runner.tick() }
+        await read.entered.wait()
+        switch exit {
+        case .stopped: await runner.stopRuns()
+        case .draining: await runner.receivedTermination()
+        }
+        read.release()
+        await ticking.value
+        await runner.waitForRuns()
+
+        #expect(fixture.agent.requests.isEmpty)
+        #expect(requests.pending().map(\.action) == [.answer(itemID: question.id, label: "Yes")])
+        let next = fixture.runner()
+        await next.tick()
+        await next.waitForRuns()
+        #expect(fixture.agent.requests.map(\.resumeSessionID) == ["deploy-session"])
+        #expect(requests.pending().isEmpty)
+        guard case .question(_, let answer) = fixture.inbox.item(question.id)?.kind else {
+            Issue.record("the question is gone")
+            return
+        }
+        #expect(answer == "Yes")
+    }
+
     @Test("a Run now behind a pile of the window's requests still reaches the scheduler")
     func runNowPastTheWindowsPile() async throws {
         let fixture = try Fixture()
