@@ -11,36 +11,55 @@ import Observation
 @Observable
 package final class ProjectStore: Identifiable {
     package var id: URL { project.root }
-    package let project: Project
+    /// The project's copies, tabs and services, which its parts share.
+    package let model: ProjectModel
+    /// See ``ProjectModel/project``.
+    package var project: Project { model.project }
     /// Where this store's checkout is: the project's root on this Mac, or its place on a server.
     package var place: ProjectPlace {
         ProjectPlace(hostId: services.server?.id ?? services.thisMacId, path: project.root)
     }
-    package internal(set) var repository: RepositoryState = .unknown
+    /// See ``ProjectModel/repository``.
+    package internal(set) var repository: RepositoryState {
+        get { model.repository }
+        set { model.repository = newValue }
+    }
     /// Hidden stores of the repositories on the first level of a folder of several, in the order of
     /// ``RepositoryState/projects``; the root's own repository is this store.
     package internal(set) var members: [ProjectStore] = []
     /// The folder of several this store is a hidden member of; `nil` for a project with a window.
     @ObservationIgnored package private(set) weak var owner: ProjectStore?
-    /// The project's own checkout: YOUR BRANCH, or YOUR FOLDER without git.
-    package let main: WorkspaceModel
-    /// Workspaces of the project, in the workspace root and the old in-repository folder, in creation
-    /// order; a missing one stays while it has tabs.
-    package internal(set) var workspaces: [WorkspaceModel] = []
-    /// Child workspaces by the path of their parent, one of ``workspaces``; ``workspaces`` holds them too.
-    ///
-    /// A child whose parent is not listed is not here: it is a top-level workspace.
-    package internal(set) var childWorkspaces: [URL: [WorkspaceModel]] = [:]
-    /// Agents' copies by the path of the copy they are shown under: ``main`` or one of ``workspaces``.
-    package internal(set) var agentWorktrees: [URL: [WorkspaceModel]] = [:]
-    /// Worktrees of the repository that are neither the project's nor its agents', for the EXTERNAL group.
-    package internal(set) var externalWorktrees: [WorkspaceModel] = []
-    /// Every tab, open or running in the background, in creation order as the user reordered it
-    /// (``moveTab(_:to:)``).
-    package internal(set) var tabs: [TabModel] = []
+    /// See ``ProjectModel/main``.
+    package var main: WorkspaceModel { model.main }
+    /// See ``ProjectModel/workspaces``.
+    package internal(set) var workspaces: [WorkspaceModel] {
+        get { model.workspaces }
+        set { model.workspaces = newValue }
+    }
+    /// See ``ProjectModel/childWorkspaces``.
+    package internal(set) var childWorkspaces: [URL: [WorkspaceModel]] {
+        get { model.childWorkspaces }
+        set { model.childWorkspaces = newValue }
+    }
+    /// See ``ProjectModel/agentWorktrees``.
+    package internal(set) var agentWorktrees: [URL: [WorkspaceModel]] {
+        get { model.agentWorktrees }
+        set { model.agentWorktrees = newValue }
+    }
+    /// See ``ProjectModel/externalWorktrees``.
+    package internal(set) var externalWorktrees: [WorkspaceModel] {
+        get { model.externalWorktrees }
+        set { model.externalWorktrees = newValue }
+    }
+    /// See ``ProjectModel/tabs``.
+    package internal(set) var tabs: [TabModel] {
+        get { model.tabs }
+        set { model.tabs = newValue }
+    }
+    /// See ``ProjectModel/activeTabID``.
     package internal(set) var activeTabID: UUID? {
-        // The Files tree follows the copy of the tab in front, and a file tab shows its file.
-        didSet { if activeTabID != oldValue { files?.followActiveTab() } }
+        get { model.activeTabID }
+        set { model.activeTabID = newValue }
     }
     /// What agents did while the user did not look: the rows and the project tab ring their dots.
     var unseen = UnseenEvents()
@@ -92,12 +111,12 @@ package final class ProjectStore: Identifiable {
     @ObservationIgnored weak let app: (any ProjectApp)?
     /// The app as the project's window and views read it.
     package var windowApp: (any ProjectWindowApp)? { app }
-    /// Over the client its server is reached through now, for a server's place (``take(_:)``).
-    @ObservationIgnored private(set) var services: StoreServices
+    /// See ``ProjectModel/services``.
+    var services: StoreServices { model.services }
     /// What the agents' adapters tell about their files, copies and locks.
     package var agents: AgentRegistry { services.agents }
-    /// True once the project closed: it checks no more copies.
-    @ObservationIgnored private(set) var isClosed = false
+    /// See ``ProjectModel/isClosed``.
+    var isClosed: Bool { model.isClosed }
     /// The project's Review, once it was made; it keeps notes and choices by the path of each copy.
     @ObservationIgnored weak var review: ReviewStore?
     /// The project's files: the tree, the file tabs and the language servers, once they were made.
@@ -114,13 +133,9 @@ package final class ProjectStore: Identifiable {
         owner: ProjectStore? = nil,
         home: ProjectStore? = nil
     ) {
-        var services = services
-        services.folderWatcher = services.folderWatcher.serving(project: project.root)
-        self.project = project
-        self.services = services
+        model = ProjectModel(project: project, services: services)
         self.app = app
         self.owner = owner
-        main = WorkspaceModel(path: project.root, isMain: true, branch: nil, folderName: project.name)
         setups = WorkspaceSetups(root: project.root)
         agentCopies = AgentCopies(root: project.root)
         settings = WorkspaceSettingsState(root: project.root)
@@ -137,6 +152,7 @@ package final class ProjectStore: Identifiable {
                 unstarred: Set(preferences?.unstarredBranches ?? [])
             )
         )
+        model.delegate = self
         setups.delegate = self
         agentCopies.delegate = self
         removals.delegate = self
@@ -167,37 +183,21 @@ package final class ProjectStore: Identifiable {
 
     // MARK: - Derived
 
-    /// Tabs in strip order: the main checkout's terminal tabs, then each workspace's in sidebar
-    /// order, then custom tabs in the order they opened.
-    package var orderedTabs: [TabModel] {
-        let workspaceTabs = workspaces.flatMap { workspace in
-            tabs.filter { $0.workspacePath == workspace.path && $0.content == .panes }
-        }
-        let known = Set(mainTabs.map(\.id) + workspaceTabs.map(\.id))
-        return mainTabs + workspaceTabs + tabs.filter { !known.contains($0.id) }
-    }
+    /// See ``ProjectModel/orderedTabs``.
+    package var orderedTabs: [TabModel] { model.orderedTabs }
 
-    /// Tabs shown in the strip.
-    package var openTabs: [TabModel] {
-        orderedTabs.filter(\.isOpen)
-    }
+    /// See ``ProjectModel/openTabs``.
+    package var openTabs: [TabModel] { model.openTabs }
 
-    /// The tab shown in the work area.
-    package var activeTab: TabModel? {
-        activeTabID.flatMap(tab(id:))
-    }
+    /// See ``ProjectModel/activeTab``.
+    package var activeTab: TabModel? { model.activeTab }
 
-    /// Terminal tabs of the main checkout, open or in the background.
-    ///
-    /// Tabs another part of the app draws are not counted or listed under
-    /// YOUR BRANCH.
-    package var mainTabs: [TabModel] {
-        tabs.filter { $0.workspacePath == main.path && $0.content == .panes }
-    }
+    /// See ``ProjectModel/mainTabs``.
+    package var mainTabs: [TabModel] { model.mainTabs }
 
-    /// The tab with `id`, open or in the background.
+    /// See ``ProjectModel/tab(id:)``.
     package func tab(id: UUID) -> TabModel? {
-        tabs.first { $0.id == id }
+        model.tab(id: id)
     }
 
     /// The terminal tab of a workspace that was shown last, or its first one.
@@ -208,9 +208,9 @@ package final class ProjectStore: Identifiable {
         return own.first { $0.id == tabState.lastTabID(of: workspace.path) } ?? own.first
     }
 
-    /// The terminal tabs of a copy in strip order, open or in the background.
+    /// See ``ProjectModel/tabs(for:)``.
     package func tabs(for workspace: WorkspaceModel) -> [TabModel] {
-        tabs.filter { $0.workspacePath == workspace.path && $0.content == .panes }
+        model.tabs(for: workspace)
     }
 
     /// The working copy a tab runs in.
@@ -225,25 +225,19 @@ package final class ProjectStore: Identifiable {
         return copies.first { $0.path == path } ?? groupWorkspace(withMemberAt: path)
     }
 
-    /// Every working copy but the main checkout: workspaces, agents' copies, external worktrees.
-    var copies: [WorkspaceModel] {
-        workspaces + agentWorktrees.values.flatMap(\.self) + externalWorktrees
-    }
+    /// See ``ProjectModel/copies``.
+    var copies: [WorkspaceModel] { model.copies }
 
-    /// The agents' copies shown under `workspace`, in the order git lists them.
+    /// See ``ProjectModel/agentWorktrees(of:)``.
     package func agentWorktrees(of workspace: WorkspaceModel) -> [WorkspaceModel] {
-        agentWorktrees[workspace.path] ?? []
+        model.agentWorktrees(of: workspace)
     }
 
-    /// The most important status of the whole project, for its tab in the title bar.
-    package var status: AgentStatus {
-        AgentStatus.rollup(tabs.map(\.status))
-    }
+    /// See ``ProjectModel/status``.
+    package var status: AgentStatus { model.status }
 
-    /// The most important status of the main checkout's tabs.
-    package var mainStatus: AgentStatus {
-        AgentStatus.rollup(mainTabs.map(\.status))
-    }
+    /// See ``ProjectModel/mainStatus``.
+    package var mainStatus: AgentStatus { model.mainStatus }
 
     /// The name of the main checkout's tabs and row: its branch, or the folder without git.
     ///
@@ -357,9 +351,9 @@ package final class ProjectStore: Identifiable {
         return parts.joined(separator: " · ")
     }
 
-    /// The status of a workspace row: the most important of its tabs.
+    /// See ``ProjectModel/status(of:)``.
     package func status(of workspace: WorkspaceModel) -> AgentStatus {
-        AgentStatus.rollup(tabs(for: workspace).map(\.status))
+        model.status(of: workspace)
     }
 
     /// The second line of the main row: `uncommitted · 2 tabs`; untracked files alone do not count.
@@ -431,7 +425,7 @@ package final class ProjectStore: Identifiable {
 
     /// Stops every pane: the project is closing.
     func close() {
-        isClosed = true
+        model.isClosed = true
         // The machine stops following the list of a project no window shows.
         let (inventory, root) = (services.inventory, project.root)
         Task { await inventory.unfollow(root) }
@@ -458,7 +452,7 @@ package final class ProjectStore: Identifiable {
     func take(_ services: StoreServices) {
         guard let old = self.services.server?.client, let client = services.server?.client else { return }
         let stores = [self] + members
-        for store in stores { store.services = services }
+        for store in stores { store.model.services = services }
         for pane in stores.flatMap(\.tabs).flatMap(\.orderedPanes) {
             pane.moveSession(from: old, to: client, terminals: services.serverTerminals)
         }
