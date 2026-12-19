@@ -41,6 +41,8 @@ package enum WorkspaceHold: Sendable, Hashable, Codable {
     case agentWorkingBeforeRebase
     /// It has uncommitted files, at these paths, that a removal would lose.
     case uncommittedFiles([String])
+    /// It left the window's list meanwhile.
+    case gone
 
     /// Returns the refusal about the workspace `name` as the agent reads it.
     package func sentence(of name: String) -> String {
@@ -77,6 +79,7 @@ package enum WorkspaceHold: Sendable, Hashable, Codable {
         case .agentWorkingBeforeRebase:
             "\(possessive) agent is working — a rebase rewrites the branch under it. Try again when it stops."
         case .uncommittedFiles(let paths): "\(subject) has uncommitted files: \(paths.joined(separator: ", "))."
+        case .gone: "\(subject) is gone."
         }
     }
 }

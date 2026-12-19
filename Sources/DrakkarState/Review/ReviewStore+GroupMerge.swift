@@ -717,7 +717,7 @@ extension ReviewStore {
     ) async -> MCPToolResult {
         let name = project?.toolName(of: workspace) ?? workspace.name
         guard let project, let app = project.app, let group = project.workspaceGroup(of: workspace) else {
-            let result = GroupMergeResult(workspace: name, refusal: AgentDelete.gone(name))
+            let result = GroupMergeResult(workspace: name, refusal: WorkspaceHold.gone.sentence(of: name))
             return MCPToolResult(text: result.answer(undo: TrashKeeper.undoWindow), isError: true)
         }
         // This Mac's host reads the projects and checks them all again before git.
@@ -793,7 +793,7 @@ extension ReviewStore {
             return change
         }
         guard let app = project?.app else {
-            change.hold = .kept(AgentDelete.gone(workspace.name))
+            change.hold = .held(.gone)
             return change
         }
         let undo = HostWorkspaceDeletes.seconds(of: app.trash.undo)

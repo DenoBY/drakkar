@@ -87,7 +87,7 @@ extension ReviewStore {
         let name = project?.toolName(of: workspace) ?? workspace.name
         guard let project, let app = project.app else {
             let report = AgentMerge(
-                outcome: .refused(AgentDelete.gone(name)),
+                outcome: .refused(WorkspaceHold.gone.sentence(of: name)),
                 workspace: name,
                 target: "",
                 folder: workspace.path
@@ -163,7 +163,7 @@ extension ReviewStore {
         }
         // Re-check after await: the workspace may have been deleted meanwhile.
         guard isCurrent(workspace), let app = project?.app else {
-            facts.hold = .kept(AgentDelete.gone(workspace.name))
+            facts.hold = .held(.gone)
             return facts
         }
         let undo = HostWorkspaceDeletes.seconds(of: app.trash.undo)

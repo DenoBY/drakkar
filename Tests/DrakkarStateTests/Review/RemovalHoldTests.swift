@@ -104,6 +104,8 @@ struct RemovalHoldTests {
         #expect(WorkspaceHold.openDialog("Merge").sentence(of: "ws-3") == "ws-3 is open in Review's Merge dialog.")
         #expect(WorkspaceHold.openDialog("Merge").notice == "It is open in Review's Merge dialog.")
         #expect(WorkspaceHold.reviewBusy.notice == WorkspaceHold.reviewBusy.sentence(of: "ws-3"))
+        #expect(WorkspaceHold.gone.sentence(of: "ws-3") == "ws-3 is gone.")
+        #expect(WorkspaceHold.gone.notice == "It is gone.")
     }
 
     @Test("A refusal from a hold words the notice without the name; one without a hold words it as the agent reads it")

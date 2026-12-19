@@ -230,7 +230,7 @@ extension ReviewStore {
         }
         // Re-check after await: the workspace may have gone meanwhile.
         guard isCurrent(workspace) else {
-            notice = .failure(title: "\(workspace.name) not deleted", detail: "\(workspace.name) is gone.")
+            notice = .failure(title: "\(workspace.name) not deleted", detail: WorkspaceHold.gone.notice)
             return .notAsked
         }
         let id = UUID()
