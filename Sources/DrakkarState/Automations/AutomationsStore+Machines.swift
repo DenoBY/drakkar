@@ -169,7 +169,8 @@ extension AutomationsStore {
         serverAutomations[host]?.reads += 1
         let current = serverAutomations[host]?.reads ?? 0
         let automations = HostAutomations(client: client)
-        let read = await automations.list()
+        // A host that did not answer leaves the rows as they were.
+        guard let read = await automations.listIfRead() else { return }
         let waiting = Self.waitingVersions(read)
         let found = waiting.isEmpty ? [:] : await automations.authors(of: waiting)
         // Re-check after await: the server may have gone, or stopped answering, or a later read shown meanwhile.

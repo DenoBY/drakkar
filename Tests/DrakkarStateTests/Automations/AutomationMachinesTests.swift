@@ -323,6 +323,27 @@ struct AutomationMachinesTests {
         #expect(fixture.app.machines.caches[server.id]?.automations?.count == 2)
         await client.disconnect()
     }
+
+    @Test("A server's read that fails leaves its automations as last read")
+    func failedReadKeepsTheRows() async throws {
+        let fixture = try AutomationsFixture()
+        _ = await fixture.harness.open()
+        let server = try Server(base: fixture.base)
+        let log = HostCallLog()
+        let client = try await server.client(log: log)
+        let theirs = try await HostAutomations(client: client).create(automation("Disk watch"), prompt: "Look.")
+        fixture.automations.serverAutomations[server.id] = ServerAutomations(name: "dev-1", client: client)
+        await fixture.automations.reloadServer(server.id)
+        let key = AutomationsStore.rowKey(theirs.slug, on: server.id)
+        #expect(fixture.automations.entry(slug: key) != nil)
+
+        log.refuseNext(RPCMethod<AutomationCall, StreamedAnswer>("automation.list", changesState: false))
+        await fixture.automations.reloadServer(server.id)
+
+        #expect(fixture.automations.entry(slug: key) != nil)
+        #expect(fixture.app.machines.caches[server.id]?.automations?.map(\.slug) == [theirs.slug])
+        await client.disconnect()
+    }
 }
 
 /// The steps a move told, in order.
