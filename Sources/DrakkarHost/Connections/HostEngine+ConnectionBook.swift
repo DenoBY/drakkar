@@ -253,11 +253,14 @@ extension HostEngine {
         }
     }
 
-    /// Keeps a staging for its commit, taking it back once ``ConnectionStaging/lifetime`` passes without one.
+    /// Keeps a staging for its commit, taking it back once ``ConnectionStaging/lifetime`` passes without one, or at the
+    /// engine's stop: values never stay without the save they were written for, as a new SSH key would without the
+    /// settings that use it.
     private func keepStaged(_ staged: EngineConnectionStagings.Staged) -> ConnectionStaging {
         let id = UUID()
         connectionStagings.staged[id] = staged
         background.follow { [weak self] in
+            // The stop cancels the wait, and the stop waits for what follows it.
             try? await Task.sleep(for: ConnectionStaging.lifetime)
             await self?.stagingOutlived(id)
         }

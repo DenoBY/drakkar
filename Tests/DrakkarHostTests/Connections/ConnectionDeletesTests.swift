@@ -122,6 +122,26 @@ struct ConnectionDeletesTests {
         }
     }
 
+    @Test("A stop leaves a deleted connection's values for the next start and takes back what a form left unsaved")
+    func stop() async throws {
+        let fixture = try await Fixture()
+        #expect(await eventually { !fixture.hasValues(of: "GONE") })
+        try await fixture.engine.deleteConnection("FREE", by: nil, origin: "mac-1")
+        let book = HostConnectionBook(client: fixture.client)
+        let added = Connection(name: "NEW", kind: .secret)
+        _ = try await book.stage([ConnectionAddition(connection: added, values: ["NEW": SecretValue("typed")])])
+        let key = ["OWN": SecretValue("new")]
+        let owned = Connection(name: "OWN", kind: .secret)
+        fixture.book.state.withLock { _ = $0.values.remove(SecretKey(connection: "OWN", name: "OWN")) }
+        _ = try await book.stageKey(key, of: owned, replacing: owned)
+        #expect(fixture.hasValues(of: "NEW") && fixture.hasValues(of: "OWN"))
+
+        await fixture.engine.stop()
+        #expect(fixture.hasValues(of: "FREE"))
+        #expect(!fixture.hasValues(of: "NEW") && !fixture.hasValues(of: "OWN"))
+        #expect(fixture.book.state.withLock { $0.erased } == ["NEW"])
+    }
+
     @Test("The values go only when the window ends, and the Undo with them")
     func valuesGoAfterTheWindow() async throws {
         var fixture = try await Fixture(window: .milliseconds(200))

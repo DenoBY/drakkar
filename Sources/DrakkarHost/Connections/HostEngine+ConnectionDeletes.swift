@@ -87,6 +87,8 @@ extension HostEngine {
 
     /// Deletes a connection, keeping it and its values for an Undo until the window ends.
     ///
+    /// The engine's stop ends the Undo without erasing them: the next start erases values no connection names.
+    ///
     /// - Parameters:
     ///   - name: The connection.
     ///   - author: The agent that deletes it, `nil` for the user.
@@ -115,6 +117,7 @@ extension HostEngine {
         advanceConnectionBook()
         background.follow { [weak self] in
             try? await Task.sleep(for: window)
+            // Stopped: the values wait for the next start.
             guard !Task.isCancelled else { return }
             await self?.undoWindowEnded(of: name, id: id)
         }
