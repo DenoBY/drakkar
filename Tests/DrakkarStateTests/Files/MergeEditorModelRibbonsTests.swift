@@ -22,6 +22,7 @@ struct MergeEditorModelRibbonsTests {
         #expect(conflict.fillsResult(inGutterOf: .left))
         #expect(conflict.fillsResult(inGutterOf: .right))
         #expect(conflict.marksResultWords)
+        #expect(conflict.resultRibbon == .open)
     }
 
     @Test("Half-taken: the waiting side runs pending, the taken one has none; the result fills there and on the left")
@@ -35,6 +36,7 @@ struct MergeEditorModelRibbonsTests {
         #expect(conflict.fillsResult(inGutterOf: .left))
         #expect(conflict.fillsResult(inGutterOf: .right))
         #expect(!conflict.marksResultWords)
+        #expect(conflict.resultRibbon == .pending)
 
         model = Self.model
         model.apply(.right, at: 1)
@@ -57,6 +59,7 @@ struct MergeEditorModelRibbonsTests {
         #expect(!conflict.fillsResult(inGutterOf: .left))
         #expect(!conflict.fillsResult(inGutterOf: .right))
         #expect(!conflict.marksResultWords)
+        #expect(conflict.resultRibbon == nil)
     }
 
     @Test("A one-sided change has no ribbon on the side that kept the base; settled, its side keeps an outline")
