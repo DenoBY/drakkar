@@ -303,3 +303,22 @@ func noJump() {
     let result13 = jump.correction(of: jumped, cover: 0, rowHeight: 17)
     #expect(result13 == nil)
 }
+
+@Test("A find jump the user scrolled away from or closed find on is not corrected, nor what the screen does next")
+func cancelledJump() {
+    let now = ContinuousClock.now
+    var jump = TerminalSearchJump()
+    let before = TerminalScrollbar(total: 300, offset: 250, length: 40)
+    let jumped = TerminalScrollbar(total: 300, offset: 28, length: 40)
+    jump.moved(at: now)
+    let result1 = jump.screenMoved(from: before, to: jumped, at: now)
+    #expect(result1)
+    jump.cancel()
+    let result2 = jump.correction(of: jumped, cover: 46, rowHeight: 17)
+    #expect(result2 == nil)
+    let top = TerminalScrollbar(total: 300, offset: 0, length: 40)
+    let result3 = jump.screenMoved(from: jumped, to: top, at: now)
+    #expect(!result3)
+    let result4 = jump.correction(of: top, cover: 46, rowHeight: 17)
+    #expect(result4 == nil)
+}

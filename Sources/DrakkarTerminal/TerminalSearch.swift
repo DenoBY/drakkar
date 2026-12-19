@@ -281,6 +281,13 @@ package nonisolated struct TerminalSearchJump: Sendable, Equatable {
         corrected = false
     }
 
+    /// Forgets the last find move and its jump: the user moved the screen or closed find, and it stays where they
+    /// left it.
+    package mutating func cancel() {
+        movedAt = nil
+        jumped = false
+    }
+
     /// Takes a move of the screen; true when it is a find jump to correct after ``settleDelay``.
     package mutating func screenMoved(
         from old: TerminalScrollbar?,

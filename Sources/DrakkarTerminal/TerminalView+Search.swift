@@ -39,6 +39,7 @@ extension TerminalView {
 
     /// Closes find: the matches are no longer painted.
     package func endSearch() {
+        cancelJumpCorrection()
         searchDriver.end()
     }
 

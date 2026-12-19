@@ -173,9 +173,25 @@ struct UIProbe {
             Self.subtree(row).contains { ($0 as? NSTextField)?.stringValue == name }
         }
         guard let row else {
-            throw ScenarioCheckFailure(expected: "a sidebar row named “\(name)”", actual: summary(of: window))
+            throw ScenarioCheckFailure(
+                expected: "a sidebar row named “\(name)”",
+                actual: summary(of: window) + offScreenRows(in: window)
+            )
         }
         return row
+    }
+
+    /// The sidebar rows not on screen in `window`, with their names and frames: ` · off screen: ws-4 (0,0,0,0)`.
+    private func offScreenRows(in window: NSWindow) -> String {
+        let rows = Self.windows(of: window).compactMap(\.contentView).flatMap(Self.subtree)
+            .compactMap { $0 as? WorkspaceRowView }.filter { !Self.isOnScreen($0) }
+        guard !rows.isEmpty else { return "" }
+        let described = rows.map { row in
+            let name = Self.subtree(row).compactMap { ($0 as? NSTextField)?.stringValue }.first { !$0.isEmpty }
+            let hidden = row.isHiddenOrHasHiddenAncestor ? ", hidden" : ""
+            return "\(name ?? "unnamed") \(NSStringFromRect(row.frame))\(hidden)"
+        }
+        return " · off screen: " + described.joined(separator: ", ")
     }
 
     /// The button of the mode rail that VoiceOver names `name`, such as `Workspaces`.
