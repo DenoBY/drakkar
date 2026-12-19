@@ -58,7 +58,7 @@ enum MultiRepoMCPScenario {
             "Sources/Drakkar/Debug/Scenarios/MultiRepoScenario.swift",
             "Sources/Drakkar/Debug/Scenarios/MultiRepoMCPScenario+Settings.swift",
             "Sources/DrakkarState/Agents/WorkspaceSettingsToolBroker.swift",
-            "Sources/DrakkarState/Project/ProjectStore+WorkspaceFile.swift",
+            "Sources/DrakkarState/Project/WorkspaceSettings/ProjectStore+WorkspaceFile.swift",
             "Sources/DrakkarServices/Worktree/WorkspaceFileTools.swift",
             "Sources/DrakkarUI/WorkspaceSettings/FolderWaitingList.swift",
             "Sources/DrakkarUI/WorkspaceSettings/WorkspaceSettingsSelection.swift",

@@ -232,7 +232,7 @@ enum Scenarios {
         "Sources/DrakkarState/Project/WorkspaceCreationFailure.swift",
         "Sources/DrakkarState/Project/WorkspaceCreationError.swift",
         "Sources/DrakkarState/Project/ProjectDialog.swift",
-        "Sources/DrakkarState/Project/WorkspaceSetupQuestion.swift",
+        "Sources/DrakkarState/Project/WorkspaceSettings/WorkspaceSetupQuestion.swift",
         "Sources/DrakkarServices/Claude/SandboxHomes.swift",
         "Sources/DrakkarState/App/AppStore+HookServer.swift",
         "Sources/DrakkarState/App/ThisMacAwake.swift",
@@ -259,7 +259,7 @@ enum Scenarios {
     /// ⌘N and the question that sets workspaces up.
     static let newWorkspace = [
         "Sources/DrakkarState/Project/ProjectStore+Workspaces.swift",
-        "Sources/DrakkarState/Project/ProjectStore+WorkspaceSetupQuestion.swift",
+        "Sources/DrakkarState/Project/WorkspaceSettings/ProjectStore+WorkspaceSetupQuestion.swift",
         "Sources/DrakkarState/Project/Setup/ProjectStore+Setup.swift",
         "Sources/DrakkarState/Project/Setup/WorkspaceSetups.swift",
         "Sources/DrakkarState/Project/BranchNameProblem.swift",

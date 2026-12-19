@@ -25,7 +25,7 @@ enum ServerPlaceDialogsScenario {
             "Sources/DrakkarUI/Window/WindowCoordinator.swift",
             "Sources/DrakkarUI/Window/ProjectWindowController.swift",
             "Sources/DrakkarUI/Review/ReviewCoordinator.swift",
-            "Sources/DrakkarState/Project/ProjectStore+WorkspaceSettings.swift",
+            "Sources/DrakkarState/Project/WorkspaceSettings/ProjectStore+WorkspaceSettings.swift",
             "Sources/DrakkarState/Machines/AppStore+PlacePreferences.swift",
             "Sources/DrakkarUI/WorkspaceSettings/WorkspaceSettingsMachines.swift",
             "Sources/DrakkarUI/WorkspaceSettings/WorkspaceSettingsMachines+Copies.swift",

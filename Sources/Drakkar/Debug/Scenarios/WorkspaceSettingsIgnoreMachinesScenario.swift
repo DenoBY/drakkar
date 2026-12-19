@@ -22,7 +22,7 @@ enum WorkspaceSettingsIgnoreMachinesScenario {
             "Sources/DrakkarUI/WorkspaceSettings/WorkspaceSettingsView.swift",
             "Sources/DrakkarUI/WorkspaceSettings/WorkspaceCopyRows.swift",
             "Sources/DrakkarUI/WorkspaceSettings/WorkspaceSettingsForm.swift",
-            "Sources/DrakkarState/Project/ProjectStore+WorkspaceFile.swift",
+            "Sources/DrakkarState/Project/WorkspaceSettings/ProjectStore+WorkspaceFile.swift",
             "Sources/DrakkarHost/Workspaces/InfoExclude.swift",
         ),
         summary:
