@@ -350,25 +350,31 @@ extension HostEngine {
             }
             return .object(json)
         }
-        // A project of a folder lists its own workspaces, as its window does.
+        // A project of a folder lists its own workspaces, then its worktrees in the folder's workspaces by their names,
+        // as its window does.
+        let isMember = target.root != project.root
         let listed =
-            target.root == project.root
-            ? project
-            : await toolProject(
+            isMember
+            ? await toolProject(
                 of: AgentWorkspace(
                     project: target.root.path(percentEncoded: false),
                     folder: target.root.path(percentEncoded: false),
                     projectName: target.name
                 )
-            )
+            ) : project
+        var shown = listed.workspaces.map { (name: $0.name, key: $0.key) }
+        if isMember {
+            shown += project.workspaces.compactMap { workspace in
+                guard let member = workspace.group?.member(of: target.root) else { return nil }
+                return (name: workspace.name, key: PathKey.normalized(member.worktree))
+            }
+        }
         let runs = await runLog.load()
         let now = await runningNow()
         var json: [String: JSONValue] = [
             "settings": .object(object),
             "workspaces": .array(
-                listed.workspaces.map { workspace in
-                    Self.lastRuns(of: workspace.name, runs.workspaces[workspace.key], now: now.at(workspace.key))
-                }
+                shown.map { Self.lastRuns(of: $0.name, runs.workspaces[$0.key], now: now.at($0.key)) }
             ),
         ]
         if let removed = runs.removed[listed.key] {
