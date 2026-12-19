@@ -8,6 +8,21 @@ import Testing
 struct HookWaitsTests {
     private let body = Array(#"{"copy": "/tmp/project/.claude/worktrees/agent-1"}"#.utf8)
 
+    @Test func aFlowCheckIsAnsweredByItsOutputOrEmptyPastItsDeadline() async {
+        let decision = Data(#"{"decision":"block"}"#.utf8)
+        #expect(await HookWaits.flow(within: .seconds(3600)) { decision } == decision)
+        #expect(await HookWaits.flow(within: .seconds(3600)) { nil } == nil)
+        let windDown = Latch(endsOnCancellation: false)
+        let late = await HookWaits.flow(within: .milliseconds(50)) {
+            try? await Task.sleep(for: .seconds(3600))
+            // Cancelled, the check ends only once the test has its answer: one that waited for it never comes.
+            await windDown.wait()
+            return decision
+        }
+        windDown.open()
+        #expect(late == nil)
+    }
+
     @Test func aCopyIsAnsweredByWhatItsFillDid() async {
         #expect(await HookWaits.copy(body, within: .seconds(3600)) { _ in true } == .ok)
         #expect(await HookWaits.copy(body, within: .seconds(3600)) { _ in false } == .notFound)

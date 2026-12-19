@@ -139,9 +139,9 @@ package enum HookServerError: Error, Sendable, Hashable {
 ///
 /// `POST /flow?line=<id>&check=<fingerprint>&limit=<s>` runs a flow line's check (`FlowCheckProvider`, this Mac's
 /// host) and answers with its decision. It is not a hook event: nothing reaches the receiver. A check may run a test
-/// suite, so such a request waits up to its line's limit plus 5 s instead of the 10 s of the others,
-/// and once its head is read it moves to a pool of its own (``HookPool``), as MCP calls and waits for reports do:
-/// busy checks never take the slots status hooks need.
+/// suite, so such a request waits up to its line's limit plus 5 s, then is answered empty, instead of the 10 s of the
+/// others, and once its head is read it moves to a pool of its own (``HookPool``), as MCP calls and waits for reports
+/// do: busy checks never take the slots status hooks need.
 ///
 /// `POST /copy` with `{"copy": "<absolute path>", "reused": false}` comes from the hook that made an agent's
 /// copy: the reply, empty, waits until this Mac's host gave the agent copy the project's synced and copied
@@ -155,7 +155,7 @@ package enum HookServerError: Error, Sendable, Hashable {
 /// to wait for or the wait ends. It may wait for hours, so it takes a slot of a pool of its own, apart from
 /// the flow checks' and the status hooks'; a hook that goes away ends its wait.
 ///
-/// What `/copy` and `/reports` answer, and when, ``HookWaits`` decides, as on a server; this server writes it.
+/// What `/flow`, `/copy` and `/reports` answer, and when, ``HookWaits`` decides, as on a server; this server writes it.
 package actor LocalHookServer: HookServer {
     private static let log = DrakkarLog(.hooks)
 
@@ -593,12 +593,10 @@ final class FlowCheckSource: Sendable {
         self.provider.withLock { $0 = Provider(call: provider) }
     }
 
-    /// The check's decision as the hook's JSON output; empty without a provider.
-    func response(to request: FlowCheckRequest) async -> Data {
-        guard let provider = provider.withLock({ $0 }), let output = await provider.call(request) else {
-            return HookStatus.ok.response
-        }
-        return HookStatus.ok.response(json: output)
+    /// The check's decision as the hook's JSON output; `nil` for none, and without a provider.
+    func output(of request: FlowCheckRequest) async -> Data? {
+        guard let provider = provider.withLock({ $0 }) else { return nil }
+        return await provider.call(request)
     }
 }
 
@@ -667,7 +665,8 @@ private final class HookConnection: Sendable {
     /// own limit on a silent call bounds (`MCPConfig.toolIdleLimit`).
     private static let connectionCallTimeout = DispatchTimeInterval.seconds(1800)
     private static let readSize = 64 * 1024
-    /// How long past its own deadline a copy or a wait for reports may take to answer before the connection drops.
+    /// How long past its own deadline a flow check, a copy or a wait for reports may take to answer before the
+    /// connection drops.
     private static let deadlineGrace = Duration.seconds(5)
 
     private let connection: NWConnection
@@ -819,7 +818,10 @@ private final class HookConnection: Sendable {
             watchHangUp()
         case .flow(let request, let deadline):
             let source = handler.flowChecks
-            answerLong(within: deadline, on: queue) { LongAnswer(await source.response(to: request)) }
+            answerLong(within: deadline + Self.deadlineGrace, on: queue) {
+                let output = await HookWaits.flow(within: deadline) { await source.output(of: request) }
+                return LongAnswer(output.map { HookStatus.ok.response(json: $0) } ?? HookStatus.ok.response)
+            }
         case .copy(let body, let deadline):
             let receiver = handler.receiver
             answerLong(within: deadline + Self.deadlineGrace, on: queue) {

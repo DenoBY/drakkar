@@ -21,9 +21,17 @@ package struct WorkspaceReportsAnswer: Sendable {
     }
 }
 
-/// The replies of the hook routes that wait on work, `/copy` and `/reports`, the same on the Mac's hook server and a
-/// server's listener: each only writes them.
+/// The replies of the hook routes that wait on work, `/flow`, `/copy` and `/reports`, the same on the Mac's hook server
+/// and a server's listener: each only writes them.
 package enum HookWaits {
+    /// The reply to `/flow`: the output `check` gives of the flow line's check, before the agent's hook gives up.
+    ///
+    /// - Returns: The agent's JSON output; `nil`, an empty reply that decides nothing, when the line has nothing to say
+    ///   and once `deadline` passed first: `check` is cancelled, and the reply goes without waiting for it to wind down.
+    package static func flow(within deadline: Duration, check: @escaping @Sendable () async -> Data?) async -> Data? {
+        await TimeLimit.run(within: deadline, check) ?? nil
+    }
+
     /// The reply to `/copy`, whose body names the agent's copy `fill` gives the synced and copied files.
     ///
     /// - Returns: 400 for a body that names no copy; 200 once `fill` filled it, 404 when it did nothing for it, so
