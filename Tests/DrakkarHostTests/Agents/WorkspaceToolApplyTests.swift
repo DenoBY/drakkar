@@ -222,21 +222,32 @@ struct WorkspaceToolApplyTests {
         await fixture.server.finish()
     }
 
-    @Test("A full setup not allowed as it is when it ran is refused by the commands now; a setup is told as it ran")
+    @Test("A setup or full setup not allowed as it is when it ran is refused by the commands now, as on a server")
     func notApprovedMeanwhile() async throws {
         let fixture = try await fixture()
-        let full = try #require(await fixture.run(["workspace": "fix-it", "full": true]).apply)
-        let refused = await fixture.run(
-            [:],
-            applied: WorkspaceToolApplied(id: full.id, outcome: .setupRan(Self.ran("", result: .notApproved)))
-        )
-        #expect(refused.isError && refused.text == WorkspaceSettingsWords.notRun(.usersOwn), "\(refused.text)")
-        let setup = try #require(await fixture.run(["workspace": "fix-it"]).apply)
-        let told = await fixture.run(
-            [:],
-            applied: WorkspaceToolApplied(id: setup.id, outcome: .setupRan(Self.ran("", result: .notApproved)))
-        )
-        #expect(!told.isError && told.text.contains("not run: waiting for the user's Allow"), "\(told.text)")
+        let notRun = WorkspaceSettingsWords.notRun(.usersOwn)
+        for full in [true, false] {
+            let apply = try #require(await fixture.run(["workspace": "fix-it", "full": .bool(full)]).apply)
+            let refused = await fixture.run(
+                [:],
+                applied: WorkspaceToolApplied(id: apply.id, outcome: .setupRan(Self.ran("", result: .notApproved)))
+            )
+            #expect(refused.isError && refused.text == notRun, "\(refused.text)")
+            let words = RunSetupWords(
+                name: "fix-it",
+                full: full,
+                projects: nil,
+                project: fixture.server.repository,
+                preferences: nil,
+                wait: .seconds(1),
+                onRow: false
+            )
+            let onServer = await fixture.server.engine.runSetupAnswer(
+                words,
+                .setupRan(Self.ran("", result: .notApproved))
+            )
+            #expect(onServer == refused)
+        }
         await fixture.server.finish()
     }
 

@@ -88,14 +88,13 @@ struct RunSetupWords: Sendable {
     let full: Bool
     /// The projects of a workspace of several repositories whose setups run; `nil` for one repository.
     let projects: [String]?
-    /// The project whose commands a full setup not allowed as they are is refused by.
+    /// The project whose commands a setup not allowed as they are is refused by.
     let project: URL
     /// The preferences the engine ran it by; `nil` when this Mac's window ran it, by those this Mac's host keeps.
     let preferences: ProjectPreferences?
     /// How long the call waited for it.
     let wait: Duration
-    /// True when it runs on the workspace's row in this Mac's window, which asks "Run this setup?" of a setup not
-    /// allowed as it is.
+    /// True when it runs on the workspace's row in this Mac's window.
     let onRow: Bool
 }
 
@@ -550,8 +549,9 @@ extension HostEngine {
         switch outcome {
         case .setupRan(nil):
             return AgentToolAnswer(text: WorkspaceSettingsWords.wentAway(words.name, full: words.full), isError: true)
-        case .setupRan(let run?) where run.result == .notApproved && (words.full || !words.onRow):
-            // The commands or their approval changed since they were read. On a row, Run this setup? asks of a setup.
+        case .setupRan(let run?) where run.result == .notApproved:
+            // The commands or their approval changed since they were read: refused as the check before the run would
+            // have, on this Mac's row and on a server alike.
             let kept: ProjectPreferences
             if let told = words.preferences { kept = told } else { kept = await preferences.entry(for: words.project) }
             let now = await maker.settings(of: words.project, preferences: kept)
