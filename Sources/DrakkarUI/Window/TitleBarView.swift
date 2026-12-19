@@ -1145,7 +1145,8 @@ enum BranchMenu {
                 )
             )
         }
-        let changed = projects.filter { $0.repository.store.gitState.uncommittedCount > 0 }.map(\.repository.project.name)
+        let changed = projects.filter { $0.repository.store.gitState.uncommittedCount > 0 }
+            .map(\.repository.project.name)
         commit.detail = changed.isEmpty ? nil : "in " + changed.joined(separator: ", ")
         entries.append(.item(commit))
         var push = action("Push…", .push, "push") { $0.perform(.pushAllProjects($1)) }
@@ -1293,8 +1294,8 @@ enum BranchMenu {
             item.indent = Self.indent(depth: depth)
             return .item(item)
         }
-        for slot in slots(refs, holders: inWorkspace, agents: project.agents, favouritesFirst: project.gitState.favouritesFirst)
-        {
+        let favouritesFirst = project.gitState.favouritesFirst
+        for slot in slots(refs, holders: inWorkspace, agents: project.agents, favouritesFirst: favouritesFirst) {
             switch slot {
             case .group(let title, let depth, let isFolder, let isCollapsed):
                 entries.append(group(title, depth: depth, folder: isFolder, collapsed: isCollapsed))

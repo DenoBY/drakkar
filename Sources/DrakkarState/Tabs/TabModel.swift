@@ -304,7 +304,7 @@ package final class WorkspaceModel: Identifiable {
     /// Agent files an agent's copy changed and did not carry into its parent, read with
     /// ``uncommittedCount``: they keep the copy like uncommitted files.
     package internal(set) var agentFileEdits = AgentFileEdits.none
-    /// The number of the refs read (``ProjectStore/refsReads``) the work shown above was read with: work
+    /// The number of the refs read (``AgentCopies/readRefs()``) the work shown above was read with: work
     /// read with older refs does not replace it.
     @ObservationIgnored var workRefsRead = 0
     /// The commits of a subagent's copy and of its parent's branch when a refresh last sent it to the

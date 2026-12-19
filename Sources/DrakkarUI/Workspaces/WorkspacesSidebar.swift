@@ -201,7 +201,8 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         prunePlaceRows(keeping: order)
         copyGroups[project].keepTabs(Set(project.tabs.map(\.id)))
         for view in order.map(\.view) where view.superview !== self { addSubview(view) }
-        let reviewTip = Keymap.tip("Review changes", command: "reviewMode", in: project.windowApp?.settings.keymap ?? [:])
+        let keymap = project.windowApp?.settings.keymap ?? [:]
+        let reviewTip = Keymap.tip("Review changes", command: "reviewMode", in: keymap)
         for case let row as WorkspaceRowView in subviews { row.reviewTip = reviewTip }
         self.order = order
         needsLayout = true

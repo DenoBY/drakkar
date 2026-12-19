@@ -10,7 +10,8 @@ extension ProjectStore {
 
     /// Puts the warning strip under a workspace just made without a setup.
     func noteSharedDatabase(in path: URL, agent: AgentKind) {
-        guard agent.isAgent, !setups.waitsForApproval(path), setups.status(at: path) == nil, settings.sharedDatabaseWarning
+        guard agent.isAgent, !setups.waitsForApproval(path), setups.status(at: path) == nil,
+            settings.sharedDatabaseWarning
         else {
             return
         }

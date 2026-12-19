@@ -130,6 +130,8 @@ package final class WorkspaceCreation {
     /// Picks a free `ws-N` that no creation running alongside, in any project, holds, and holds it.
     ///
     /// - Parameter nextFree: Reads the next free name past the held ones from the machine.
+    /// - Returns: The name held, `nil` when none could be held in a few tries.
+    /// - Throws: The error of `nextFree`.
     func reserveName(_ nextFree: (Set<String>) async throws -> String) async throws -> String? {
         // A miss means another creation reserved a name or finished meanwhile; the bound guards a broken
         // service.

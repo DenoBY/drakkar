@@ -763,7 +763,8 @@ package final class TabStripView: Surface {
         // Close pane's key closes the focused pane of the tab in front: this tab only when it is that tab
         // and has one pane.
         let keyClosesTab = project.activeTab === tab && tab.orderedPanes.count == 1
-        let closeKey = keyClosesTab ? Keymap.keys(ofCommand: "closep", in: project.windowApp?.settings.keymap ?? [:]) : nil
+        let keymap = project.windowApp?.settings.keymap ?? [:]
+        let closeKey = keyClosesTab ? Keymap.keys(ofCommand: "closep", in: keymap) : nil
         let close = MenuItem("Close tab", icon: .close, key: closeKey, hint: closeHint) { [weak self] in
             self?.close(tab)
         }

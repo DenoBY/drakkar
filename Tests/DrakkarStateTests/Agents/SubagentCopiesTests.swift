@@ -132,7 +132,9 @@ struct SubagentCopiesTests {
 
     /// Waits until the store has no pending checks, so "kept" is a result and not a race.
     func settled(_ fixture: Fixture) async -> Bool {
-        await eventually { fixture.project.agentCopies.removalCheckTask == nil && fixture.project.watch.refreshTask == nil }
+        await eventually {
+            fixture.project.agentCopies.removalCheckTask == nil && fixture.project.watch.refreshTask == nil
+        }
     }
 
     // MARK: - Tests

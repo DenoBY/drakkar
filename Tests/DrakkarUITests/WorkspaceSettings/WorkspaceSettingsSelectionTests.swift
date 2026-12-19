@@ -33,9 +33,12 @@ struct WorkspaceSettingsSelectionTests {
     }
 
     /// - Parameter inApp: Opens the projects in one app, made on the folder's services.
+    /// - Returns: The three projects.
+    /// - Throws: An error of the file system when a project cannot be made.
     private func fixture(inApp: Bool = false) throws -> Fixture {
         let names = ["xyz", "xyz-backend", "xyz-admin"]
-        return Fixture(benches: inApp ? try BenchProject.sharingApp(names) : try names.map { try BenchProject(name: $0) })
+        let benches = inApp ? try BenchProject.sharingApp(names) : try names.map { try BenchProject(name: $0) }
+        return Fixture(benches: benches)
     }
 
     @Test("The list names the folder over a divider, then its projects, each marked folder, setup or no setup")

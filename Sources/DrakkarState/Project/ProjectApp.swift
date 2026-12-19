@@ -53,7 +53,12 @@ extension AppStore: ProjectGroupsApp {}
 protocol ProjectAgentsApp: AnyObject {
     func launchAgent(in pane: PaneModel, start: AgentStart?)
     func launchServerAgent(in pane: PaneModel, start: AgentStart?, of store: ProjectStore)
-    func reattachServerAgent(in pane: PaneModel, to session: TerminalSessionID, or start: AgentStart?, of store: ProjectStore)
+    func reattachServerAgent(
+        in pane: PaneModel,
+        to session: TerminalSessionID,
+        or start: AgentStart?,
+        of store: ProjectStore
+    )
     func agentsStopped(_ panes: [PaneModel])
     func agentExited(_ pane: PaneModel, code: Int32)
     func statusChanged(of pane: PaneModel, in tab: TabModel, of project: ProjectStore, from before: AgentStatus)
@@ -84,7 +89,12 @@ extension AppStore: ProjectSubagentsApp {}
 @MainActor
 protocol ProjectNoticesApp: AnyObject {
     /// Posts `content` to the notice center, in the window that shows `project`.
-    func postNotice(_ content: NoticeContent, category: NoticeCategory?, from source: NoticeSource, of project: ProjectStore)
+    func postNotice(
+        _ content: NoticeContent,
+        category: NoticeCategory?,
+        from source: NoticeSource,
+        of project: ProjectStore
+    )
     @discardableResult
     func post(_ notice: MachineNotice, showing tab: TabModel?, of store: ProjectStore?) -> UUID
     func forgetNotifications(of tab: TabModel)
@@ -94,7 +104,12 @@ protocol ProjectNoticesApp: AnyObject {
 }
 
 extension AppStore: ProjectNoticesApp {
-    func postNotice(_ content: NoticeContent, category: NoticeCategory?, from source: NoticeSource, of project: ProjectStore) {
+    func postNotice(
+        _ content: NoticeContent,
+        category: NoticeCategory?,
+        from source: NoticeSource,
+        of project: ProjectStore
+    ) {
         noticeCenter.post(content, category: category, from: source, in: projectNoticeWindow(of: project))
     }
 }

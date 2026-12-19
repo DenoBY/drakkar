@@ -182,7 +182,8 @@ extension ProjectStore: ProjectWatchDelegate {
         let root = project.root
         let git = services.git
         // Worktrees nested in the main checkout show up as untracked folders; they are not its work.
-        let status = try await git.status(in: root).excluding(nested: inventory.map { ProjectWatch.nested(in: $0, of: root) } ?? [])
+        let nested = inventory.map { ProjectWatch.nested(in: $0, of: root) } ?? []
+        let status = try await git.status(in: root).excluding(nested: nested)
         main.update(branch: status.branch)
         gitState.take(status)
         if repository.rootHasCommits == false, status.head != nil { repository = repository.withRootCommit }

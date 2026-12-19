@@ -19,7 +19,9 @@ extension GitFeature {
     ///   - ref: The branch.
     /// - Returns: The rows, empty when the branch has none.
     func integrationItems(_ project: ProjectStore, ref: BranchRef) -> [MenuItem] {
-        guard !ref.isCurrent, let current = project.gitState.inProgress?.branch ?? project.main.branch else { return [] }
+        guard !ref.isCurrent, let current = project.gitState.inProgress?.branch ?? project.main.branch else {
+            return []
+        }
         let room = PopupMenu.titleRoom(inWidth: Self.branchMenuWidths.upperBound)
         let rebase = Self.integrationItem(
             icon: .rebase,

@@ -122,7 +122,7 @@ struct BenchProject {
     ///   - sessions: The agent's sessions; `nil` reads the transcripts in the sandbox's Claude folder.
     ///   - throughHost: Reaches git through this Mac's in-process host, as the app does, rather than directly.
     ///   - home: The store of the project's tab, for the store of a server's place it shows.
-    ///   - app: Makes the app the project opens in, on the project's services; `nil` opens it in none.
+    ///   - makeApp: Makes the app the project opens in, on the project's services; `nil` opens it in none.
     /// - Throws: An error of the file system when the folders cannot be made.
     init(
         name: String,
