@@ -30,7 +30,7 @@ enum BranchSwitchScenario {
             "Sources/DrakkarState/Git/GitScreenServices.swift",
             "Sources/DrakkarState/Git/PushStore.swift",
             "Sources/DrakkarState/Git/UpstreamText.swift",
-            "Sources/DrakkarState/Project/ProjectStore+BranchFavourites.swift",
+            "Sources/DrakkarState/Project/Git/ProjectStore+BranchFavourites.swift",
         ).adding(Scenarios.notices, Scenarios.hostGit),
         summary:
             "Branch menu: New branch… feature/x, Checkout feature/x from its › submenu, back to main with "

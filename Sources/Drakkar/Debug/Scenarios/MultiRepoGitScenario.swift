@@ -32,7 +32,7 @@ enum MultiRepoGitScenario {
             "Sources/DrakkarState/Git/UpdateStore.swift",
             "Sources/DrakkarState/Git/NewBranchStore.swift",
             "Sources/DrakkarState/Review/ReviewStore+Commit.swift",
-            "Sources/DrakkarState/Project/ProjectStore+RootBranches.swift",
+            "Sources/DrakkarState/Project/Git/ProjectStore+RootBranches.swift",
             "Sources/DrakkarUI/Git/GitFeature.swift",
             "Sources/DrakkarUI/Git/UpdateDialog.swift",
             "Sources/DrakkarUI/Git/NewBranchDialog.swift",

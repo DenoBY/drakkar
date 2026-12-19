@@ -34,7 +34,7 @@ enum MergeInProgressScenario {
             "Sources/DrakkarState/Git/OperationText.swift",
             "Sources/DrakkarState/Git/GitLogStore.swift",
             "Sources/DrakkarState/Git/GitScreenServices.swift",
-            "Sources/DrakkarState/Project/ProjectStore+GitOperation.swift",
+            "Sources/DrakkarState/Project/Git/ProjectStore+GitOperation.swift",
             "Sources/DrakkarUI/Git/CommitDialog.swift",
             "Sources/DrakkarUI/Review/CheckTree.swift",
             "Sources/DrakkarUI/Files/ConflictBars.swift",
