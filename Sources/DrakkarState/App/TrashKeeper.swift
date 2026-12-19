@@ -11,6 +11,8 @@ protocol TrashKeeperDelegate: AnyObject {
     func notePurge(_ result: PurgeResult)
     /// Takes a Delete whose Undo is over: its batch was purged.
     func batchGone(_ batch: UUID)
+    /// Takes the folders of the Deletes a purge ended: nothing kept by their paths belongs to them any more.
+    func foldersPurged(_ folders: [URL])
 }
 
 /// Knows what Deletes put in the trash of this Mac while Undo is offered, as its host keeps it: the host's keeper of
@@ -203,13 +205,16 @@ final class TrashKeeper {
 
     /// Takes what a purge the host started by itself did: its Deletes are gone.
     func took(_ purge: TrashPurge) {
+        var folders: [URL] = []
         for batch in purge.batches {
             batches[batch]?.timer?.cancel()
+            folders += batches[batch]?.folders ?? []
             batches[batch] = nil
         }
         note(purge.result)
         delegate?.notePurge(purge.result)
         for batch in purge.batches { delegate?.batchGone(batch) }
+        delegate?.foldersPurged(folders)
     }
 
     /// Starts the Undo of a batch: returns it, kept busy until ``finishUndo(_:)``; `nil` when it is purged or
@@ -262,6 +267,7 @@ final class TrashKeeper {
             note(result)
             delegate?.notePurge(result)
             delegate?.batchGone(batch)
+            delegate?.foldersPurged(kept.folders)
         }
     }
 

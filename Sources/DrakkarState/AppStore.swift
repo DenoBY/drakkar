@@ -1873,6 +1873,22 @@ extension AppStore: TrashKeeperDelegate {
         inbox.record(.batchPurged(batch))
         forgetRetiredTabs(of: batch)
     }
+
+    /// Forgets the names the user gave the workspaces at `folders`: a workspace a typed name makes in one of them
+    /// before the next listing would take the name.
+    func foldersPurged(_ folders: [URL]) {
+        let keys = Set(folders.map(PathKey.normalized))
+        var seen: Set<ObjectIdentifier> = []
+        for store in allStores + placeStores where seen.insert(ObjectIdentifier(store)).inserted {
+            let names = preferences(for: store.project.root).workspaceNames
+            let listed = Set(store.workspaces.map { PathKey.normalized($0.path) })
+            let gone = keys.filter { names[$0] != nil && !listed.contains($0) && !trash.keepsWorkspace(at: $0) }
+            guard !gone.isEmpty else { continue }
+            store.updatePreferences { entry in
+                for key in gone { entry.workspaceNames[key] = nil }
+            }
+        }
+    }
 }
 
 extension AppStore: MoveCleanupDelegate, ReplicaRunnerDelegate, ConnectionsSyncDelegate {}
