@@ -171,10 +171,11 @@ extension HostEngine {
         return await runSetupAnswer(words, outcome)
     }
 
-    /// One project's run of a workspace of several repositories, for the agent.
-    static func facts(of run: WorkspaceCommandRun?, project: String, full: Bool) -> JSONValue {
+    /// One project's run of a workspace of several repositories, for the agent: a setup or full setup not allowed as
+    /// it is when it ran did not run, on this Mac's row and on a server alike.
+    static func facts(of run: WorkspaceCommandRun?, project: String) -> JSONValue {
         guard let run else { return WorkspaceSettingsWords.groupRunNotRun(project, notAllowed: false) }
-        if full, run.result == .notApproved { return WorkspaceSettingsWords.groupRunNotRun(project, notAllowed: true) }
+        if run.result == .notApproved { return WorkspaceSettingsWords.groupRunNotRun(project, notAllowed: true) }
         var object = WorkspaceSettingsWords.setupRun(run)
         object["project"] = .string(project)
         return .object(object)

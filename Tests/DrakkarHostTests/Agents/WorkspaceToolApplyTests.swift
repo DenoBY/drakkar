@@ -251,6 +251,35 @@ struct WorkspaceToolApplyTests {
         await fixture.server.finish()
     }
 
+    @Test("A project of a folder whose setup or full setup was not allowed as it is when it ran did not run, as alone")
+    func groupNotApprovedMeanwhile() async throws {
+        let fixture = try await fixture()
+        for full in [true, false] {
+            let words = RunSetupWords(
+                name: "fix-it",
+                full: full,
+                projects: ["api", "web"],
+                project: fixture.server.repository,
+                preferences: nil,
+                wait: .seconds(1),
+                onRow: !full
+            )
+            let answer = await fixture.server.engine.runSetupAnswer(
+                words,
+                .groupRan([
+                    WorkspaceToolApplied.ProjectRun(project: "api", run: Self.ran("", result: .notApproved)),
+                    WorkspaceToolApplied.ProjectRun(project: "web", run: Self.ran("done")),
+                ])
+            )
+            let reply = try JSONDecoder().decode(JSONValue.self, from: Data(answer.text.utf8))
+            let projects = reply.objectValue?["projects"]?.arrayValue
+            #expect(!answer.isError)
+            #expect(projects?.first == WorkspaceSettingsWords.groupRunNotRun("api", notAllowed: true), "\(answer.text)")
+            #expect(projects?.last?.objectValue?["project"] == "web")
+        }
+        await fixture.server.finish()
+    }
+
     @Test("For the window the engine decides an Add project, adds nothing itself and words the window's report")
     func addsProjectThroughTheWindow() async throws {
         let server = try await ToolServer(projects: ["api": nil, "web": nil])

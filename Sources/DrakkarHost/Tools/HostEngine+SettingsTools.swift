@@ -569,7 +569,7 @@ extension HostEngine {
         case .groupRan(let runs):
             object = [
                 "workspace": .string(words.name),
-                "projects": .array(runs.map { Self.facts(of: $0.run, project: $0.project, full: words.full) }),
+                "projects": .array(runs.map { Self.facts(of: $0.run, project: $0.project) }),
             ]
         case .alreadyRunning(let full):
             return AgentToolAnswer(text: WorkspaceSettingsWords.alreadyRunning(words.name, full: full), isError: true)
