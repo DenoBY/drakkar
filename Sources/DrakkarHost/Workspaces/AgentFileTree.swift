@@ -17,7 +17,8 @@ import DrakkarModel
 ///
 /// A link is an entry of its own, compared by the path it holds; a folder on the way to a file that is
 /// a link stops the write; a nested repository is skipped. So no read or write here reaches outside the
-/// folder, such as the main checkout's `.claude` through a link an earlier Drakkar made.
+/// folder, such as the main checkout's `.claude` through a link an earlier Drakkar made. Only
+/// ``scanFollowingLinks(_:roots:set:)`` follows them, and it only reads, to compare.
 struct AgentFileTree: Sendable {
     /// Most files one scan takes; a larger tree is not synced.
     static let fileLimit = 20_000

@@ -881,6 +881,53 @@ struct AgentFilesSyncTests {
         #expect(try await differences() == [Self.skill, ".claude/skills/new/SKILL.md"])
     }
 
+    @Test("Without a record, a link on either side, to a folder root or a file, is compared by what it leads to")
+    func unrecordedDifferencesThroughLinks() async throws {
+        let project = try await Project()
+        let workspace = try await project.workspace()
+        let differences = { () async throws -> [String] in
+            try await project.sync.unrecordedDifferences(
+                of: workspace.path,
+                from: project.repo.url,
+                roots: ["CLAUDE.md", ".claude", "CLAUDE.local.md"]
+            )
+        }
+        let shared = project.repo.sibling("shared")
+        try FileManager.default.createDirectory(at: shared, withIntermediateDirectories: true)
+        // The base's own `.claude` and `CLAUDE.md` kept elsewhere behind links, the copy's files copies of theirs.
+        try Self.moveBehindLink(".claude", of: project.repo.url, to: shared.appending(path: "claude"))
+        try Self.moveBehindLink("CLAUDE.md", of: project.repo.url, to: shared.appending(path: "rules.md"))
+        #expect(try await differences() == [])
+        try project.repo.write(Self.skill, Self.edited("three", to: "the copy's"), in: workspace.path)
+        #expect(try await differences() == [Self.skill])
+
+        // The copy's own links to the base's files, as an agent's copy gets them: its edits are already there.
+        let baseClaude = PathKey.real(project.repo.url.appending(path: ".claude"))
+        try Self.replaceWithLink(".claude", in: workspace.path, to: baseClaude)
+        try Self.replaceWithLink("CLAUDE.md", in: workspace.path, to: PathKey.real(shared.appending(path: "rules.md")))
+        #expect(try await differences() == [])
+
+        // A link to other files that hold an edit.
+        let other = project.repo.sibling("other-claude")
+        try FileManager.default.copyItem(atPath: baseClaude, toPath: other.path(percentEncoded: false))
+        try project.repo.write(Self.skill.replacingOccurrences(of: ".claude/", with: ""), "other\n", in: other)
+        try Self.replaceWithLink(".claude", in: workspace.path, to: other.path(percentEncoded: false))
+        #expect(try await differences() == [Self.skill])
+    }
+
+    /// Moves `name` of `folder` to `place`, leaving an absolute link to it in its stead.
+    private static func moveBehindLink(_ name: String, of folder: URL, to place: URL) throws {
+        try FileManager.default.moveItem(at: folder.appending(path: name), to: place)
+        try replaceWithLink(name, in: folder, to: place.path(percentEncoded: false))
+    }
+
+    /// Puts a link to `destination` in place of `name` in `folder`.
+    private static func replaceWithLink(_ name: String, in folder: URL, to destination: String) throws {
+        let path = folder.appending(path: name).path(percentEncoded: false)
+        try? FileManager.default.removeItem(atPath: path)
+        try FileManager.default.createSymbolicLink(atPath: path, withDestinationPath: destination)
+    }
+
     // MARK: - Unreadable agent files
 
     static let reviewer = ".claude/agents/reviewer.md"

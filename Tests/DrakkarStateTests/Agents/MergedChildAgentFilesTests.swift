@@ -24,10 +24,14 @@ struct MergedChildAgentFilesTests {
 
     /// A repository that keeps `.claude/` out of git with a skill on disk, a parent workspace and its
     /// child `form`, made by the parent's agent.
-    private func fixture() async throws -> Fixture {
+    ///
+    /// With `parentLink`, the parent's `.claude` is kept in another folder behind a link before the child is made: the
+    /// child copies the files through it, without a record.
+    private func fixture(parentLink: Bool = false) async throws -> Fixture {
         let disk = try await DiskWorkspaces()
         let repo = disk.repo()
-        try disk.write(".gitignore", ".claude/\n", in: repo)
+        // A link is no folder: only `.claude` without the slash hides it.
+        try disk.write(".gitignore", parentLink ? ".claude\n" : ".claude/\n", in: repo)
         try await disk.commitAll("ignore", in: repo)
         try disk.write(Self.skill, Self.agreed, in: repo)
         await disk.app.start(launchDirectory: nil)
@@ -35,6 +39,12 @@ struct MergedChildAgentFilesTests {
         let parent = try await disk.newWorkspace(in: project, type: "feature", name: "login-redirect")
         try disk.write("redirect.txt", "parent work\n", in: parent.path)
         try await disk.commitAll("parent work", in: parent.path)
+        if parentLink {
+            let claude = parent.path.appending(path: ".claude").path(percentEncoded: false)
+            let elsewhere = disk.base.appending(path: "parent-claude").path(percentEncoded: false)
+            try FileManager.default.moveItem(atPath: claude, toPath: elsewhere)
+            try FileManager.default.createSymbolicLink(atPath: claude, withDestinationPath: elsewhere)
+        }
         let pane = try #require(project.addTab(in: parent.path, kind: .shell, start: nil).orderedPanes.first)
         let task: JSONValue = ["task": "Do form", "name": "form", "type": "feature"]
         let result = await AgentWorkspaceBroker(app: disk.app)
@@ -43,11 +53,13 @@ struct MergedChildAgentFilesTests {
         #expect(await eventually { project.creatingWorkspaces.isEmpty })
         let child = try #require(project.workspaces.first { $0.name == "form" })
         #expect(read(Self.skill, in: child.path) == Self.agreed)
-        let record = try #require(
-            await AgentFilesSync(git: disk.client).record(of: child.path),
-            "the child's synced files have no record: its edits would go with it once merged"
-        )
-        #expect(PathKey.real(record.base) == PathKey.real(standardizing: parent.path))
+        let record = await AgentFilesSync(git: disk.client).record(of: child.path)
+        if parentLink {
+            #expect(record == nil, "a root that is a link in the base is copied without a record")
+        } else {
+            let record = try #require(record, "the child's synced files have no record: its edits would go with it")
+            #expect(PathKey.real(record.base) == PathKey.real(standardizing: parent.path))
+        }
         return Fixture(disk: disk, project: project, parent: parent, child: child)
     }
 
@@ -163,6 +175,28 @@ struct MergedChildAgentFilesTests {
         try await dropRecord(of: fixture.child, in: fixture.disk)
         try await mergeAndStop(fixture)
         #expect(await eventually { !isListed(fixture.child, in: fixture.project) })
+    }
+
+    // MARK: - A parent whose .claude is a link
+
+    @Test("A merged child whose files, copied through the link of its parent's .claude, match the files there goes")
+    func linkedParentSameGoes() async throws {
+        let fixture = try await fixture(parentLink: true)
+        try await mergeAndStop(fixture)
+        #expect(await eventually { !isListed(fixture.child, in: fixture.project) })
+    }
+
+    @Test("A merged child whose skill differs from the one behind its parent's .claude link stays, its edit kept")
+    func linkedParentEditKeepsChild() async throws {
+        let fixture = try await fixture(parentLink: true)
+        let (disk, project, child) = (fixture.disk, fixture.project, fixture.child)
+        try disk.write(Self.skill, Self.agreed + "from the child\n", in: child.path)
+        try await mergeAndStop(fixture)
+        await settle(project)
+        #expect(child.mergedTip != nil)
+        #expect(isListed(child, in: project), "\(String(describing: project.notice))")
+        #expect(read(Self.skill, in: child.path) == Self.agreed + "from the child\n")
+        #expect(read(Self.skill, in: fixture.parent.path) == Self.agreed)
     }
 
     // MARK: - A child whose parent is gone
