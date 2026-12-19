@@ -155,6 +155,8 @@ package final class ProjectStore: Identifiable {
     package internal(set) var languageServersAllowed = false
     /// The setups and full setups of the project's workspaces and their questions and strips.
     @ObservationIgnored package let setups: WorkspaceSetups
+    /// The checks, watches and caches that follow the agents' copies.
+    @ObservationIgnored let agentCopies: AgentCopies
 
     /// The app the project belongs to.
     @ObservationIgnored package internal(set) weak var app: AppStore?
@@ -214,45 +216,11 @@ package final class ProjectStore: Identifiable {
     @ObservationIgnored var removingMerged: [String: RemovingMerged] = [:]
     /// Worktrees a removal plan tears down, removes or drops while it is under way, by normalized path.
     @ObservationIgnored var removingWorktrees: Set<String> = []
-    /// True while Clean up moves clean agents' copies to the trash, so two never run at once.
-    @ObservationIgnored var isCleaningCopies = false
-    /// When a listing first found each subagent's copy in the agents folder that still has no marker, by
-    /// normalized path (``markerWaitStart(of:isKnown:firstListing:)``).
-    @ObservationIgnored var copiesAwaitingMarker: [String: ContinuousClock.Instant] = [:]
-    /// How long a new subagent's copy stays out of the lists waiting for its marker before it shows without
-    /// an owner.
-    @ObservationIgnored var markerWait = Duration.seconds(10)
-    /// The rows of subagents' copies of this folder's workspaces when the folder has no git, which no
-    /// worktree list names, by the copy's normalized folder.
-    @ObservationIgnored var groupCopyRows: [String: GroupCopyRow] = [:]
-    /// Subagents' copies to check for removal, by normalized path; one task checks them in turn.
-    @ObservationIgnored var pendingSubagentChecks: Set<String> = []
-    @ObservationIgnored var subagentCheckTask: Task<Void, Never>?
-    /// Checks the processes that keep copies busy, while any does, for having exited.
-    @ObservationIgnored var busyProcessWatch: Task<Void, Never>?
     /// True once the project closed: it checks no more copies.
     @ObservationIgnored private(set) var isClosed = false
-    /// Copies whose agent files to check for a merge either way, by normalized path; one task checks them in turn.
-    @ObservationIgnored var pendingAgentFileChecks: Set<String> = []
-    @ObservationIgnored var agentFileCheckTask: Task<Void, Never>?
-    /// Agents' copies the last quit check found Drakkar's own work in, by normalized path
-    /// (``checkCopiesStoppedByQuit()``).
-    @ObservationIgnored var copiesStoppedByQuit: Set<String> = []
-    /// What git's trial merges said about branches whose commits a parent lacks, by both commits:
-    /// whether the parent has their changes anyway (``ProjectStore/hold(of:in:)``).
-    @ObservationIgnored var heldChanges: [HeldChangesKey: Bool] = [:]
-    /// How a parent's commit holds a copy's commit, by both commits (``ProjectStore/hold(of:in:)``).
-    @ObservationIgnored var parentHolds: [HeldChangesKey: ParentHold] = [:]
-    /// The branches and remote branches as last read for the copies' work, and the number that names
-    /// that set of refs: it changes whenever a read finds them different.
-    @ObservationIgnored var branchTips: (tips: [String], generation: Int) = ([], 0)
     /// The local branches as last read for where workspaces merge, `nil` before any read
     /// (``readLocalBranches()``): a base checked out nowhere is merged into only once found here.
     package internal(set) var localBranches: Set<String>?
-    /// Reads of the refs for the copies' work started so far; each one's number orders the work it reads.
-    @ObservationIgnored var refsReads = 0
-    /// Unique commits of branches, by branch, as counted with the refs of ``branchTips`` generation.
-    @ObservationIgnored var uniqueCommitCounts: (generation: Int, counts: [String: Int]) = (0, [:])
     /// Workspaces being merged or removed right now, by normalized path.
     ///
     /// The user's Merge or Delete from Review claims one, and so does Drakkar's removal of a merged
@@ -316,6 +284,7 @@ package final class ProjectStore: Identifiable {
         self.owner = owner
         main = WorkspaceModel(path: project.root, isMain: true, branch: nil, folderName: project.name)
         setups = WorkspaceSetups(root: project.root)
+        agentCopies = AgentCopies(root: project.root)
         let preferences = app?.preferences(for: project.root)
         setupCommand = preferences?.setupCommand
         languageServersAllowed = preferences?.languageServersAllowed ?? false
@@ -324,6 +293,7 @@ package final class ProjectStore: Identifiable {
             unstarred: Set(preferences?.unstarredBranches ?? [])
         )
         setups.delegate = self
+        agentCopies.delegate = self
     }
 
     /// Takes what was saved about the project again, as its start does: a server's place once its server's word is
@@ -695,9 +665,7 @@ package final class ProjectStore: Identifiable {
         refreshTask?.cancel()
         // A closed project removes nothing by itself: no window would show the notice or its Undo.
         mergeCheckTask?.cancel()
-        subagentCheckTask?.cancel()
-        agentFileCheckTask?.cancel()
-        busyProcessWatch?.cancel()
+        agentCopies.stop()
         repositoryRetry?.cancel()
         repositoryRetry = nil
         projectsCheck?.cancel()
@@ -709,12 +677,7 @@ package final class ProjectStore: Identifiable {
         watchTask = nil
         refreshTask = nil
         mergeCheckTask = nil
-        subagentCheckTask = nil
-        agentFileCheckTask = nil
-        busyProcessWatch = nil
         pendingMergeChecks = []
-        pendingSubagentChecks = []
-        pendingAgentFileChecks = []
     }
 
     /// Notes that ``AppStore`` began loading the project and placing its tabs.

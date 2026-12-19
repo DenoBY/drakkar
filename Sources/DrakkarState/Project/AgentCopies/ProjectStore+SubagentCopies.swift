@@ -439,13 +439,15 @@ extension AppStore {
     }
 }
 
-extension ProjectStore {
+extension ProjectStore: AgentCopiesDelegate {
     // MARK: - Subagents' copies
+
+    var busyProcessCheckInterval: Duration? { app?.busyProcessCheckInterval }
 
     /// True while subagents' copies wait for or go through the removal check: a copy kept meanwhile may
     /// still go.
     package var checksSubagentCopies: Bool {
-        subagentCheckTask != nil || !pendingSubagentChecks.isEmpty
+        agentCopies.checksRemovals
     }
 
     /// The agents' copies the `worktree-create` hook made, with their markers.
@@ -520,7 +522,7 @@ extension ProjectStore {
     /// cannot work in them any more.
     ///
     /// A clean copy whose commits are all in its parent's branch, or whose changes are there after a
-    /// squash or a cherry-pick (``hold(of:in:)``), loses nothing: it goes without the trash and Undo,
+    /// squash or a cherry-pick (``AgentCopies/hold(of:in:)``), loses nothing: it goes without the trash and Undo,
     /// with `git worktree remove` without `--force`, and its branch with `-D`
     /// only while the parent's branch still holds it. A copy with work stays an `unmerged` row until its
     /// branch is merged, and one with agent-file edits until they are carried.
@@ -538,16 +540,7 @@ extension ProjectStore {
             else { return nil }
             return PathKey.normalized(copy.path)
         }
-        guard !keys.isEmpty else { return }
-        pendingSubagentChecks.formUnion(keys)
-        guard subagentCheckTask == nil else { return }
-        // Holds the store only while one copy is checked; closing the project cancels it.
-        subagentCheckTask = Task { [weak self] in
-            while !Task.isCancelled, let copy = self?.nextSubagentCheck() {
-                await self?.removeIfClean(copy)
-            }
-            if !Task.isCancelled { self?.subagentCheckTask = nil }
-        }
+        agentCopies.queueRemovalChecks(keys)
     }
 
     /// Sends a subagent's copy a refresh just read to the removal check when it has no uncommitted files
@@ -580,15 +573,12 @@ extension ProjectStore {
         scheduleSubagentCopyChecks(of: [copy])
     }
 
-    /// Takes the next pending copy that is still listed; `nil` when none is left.
-    private func nextSubagentCheck() -> WorkspaceModel? {
-        while let key = pendingSubagentChecks.popFirst() {
-            // Re-check after await: an earlier check may have removed it.
-            if let copy = agentWorktrees.values.joined().first(where: { PathKey.normalized($0.path) == key }) {
-                return copy
-            }
+    func checkRemoval(ofCopyAt key: String) async {
+        // Re-check after await: an earlier check may have removed it.
+        guard let copy = agentWorktrees.values.joined().first(where: { PathKey.normalized($0.path) == key }) else {
+            return
         }
-        return nil
+        await removeIfClean(copy)
     }
 
     /// Removes a subagent's copy that holds nothing its parent lacks, when nothing uses it.
@@ -644,7 +634,7 @@ extension ProjectStore {
             head = tip
             var beyond: Int?
             if head != marker.base {
-                let hold = try await hold(of: head, in: parentRef)
+                let hold = try await agentCopies.hold(of: head, in: parentRef)
                 beyond = hold.holdsAll ? 0 : hold.missing
             }
             guard
@@ -812,7 +802,7 @@ extension ProjectStore {
     /// Deletes the branch the hook made for a removed copy while its parent's branch still holds it.
     ///
     /// `-D`, so a squashed or cherry-picked branch goes too, but only while the branch is still at the
-    /// commit the copy had and ``hold(of:in:)`` still says so, or that commit is the base it was made
+    /// commit the copy had and ``AgentCopies/hold(of:in:)`` still says so, or that commit is the base it was made
     /// from: it adds nothing, even after the parent switched to a branch without it. Otherwise it stays.
     /// No other branch is ever deleted.
     private func deleteBranch(of marker: DrakkarWorktreeMarker, removedAt head: String, parentRef: String) async {
@@ -826,7 +816,7 @@ extension ProjectStore {
                 Self.log.info("Kept the branch of a removed subagent's copy: it got new commits")
                 return
             }
-            let held = try await tip == marker.base ? true : hold(of: tip, in: parentRef).holdsAll
+            let held = try await tip == marker.base ? true : agentCopies.hold(of: tip, in: parentRef).holdsAll
             guard held else {
                 Self.log.info("Kept the branch of a removed subagent's copy: its parent's branch lacks its commits")
                 return
@@ -851,7 +841,7 @@ extension ProjectStore {
         // What ``isStillClean(_:)`` goes by until the removal.
         copy.update(busy: busy)
         guard busy.isEmpty else {
-            watchBusyProcesses()
+            agentCopies.watchBusyProcesses()
             return false
         }
         return true

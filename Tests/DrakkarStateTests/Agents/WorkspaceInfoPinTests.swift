@@ -182,7 +182,7 @@ struct WorkspaceInfoPinTests {
         try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: unreadable)
         defer { try? FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: unreadable) }
         await project.refreshGit()
-        await project.agentFileCheckTask?.value
+        await project.agentCopies.agentFileCheckTask?.value
         #expect(workspace.syncsAgentFiles)
         let path = Self.path(workspace.path)
         let root = Self.path(project.project.root)

@@ -45,7 +45,7 @@ struct AgentFilesEndToEndTests {
 
     private func refresh(_ project: ProjectStore) async {
         await project.refreshGit()
-        await project.agentFileCheckTask?.value
+        await project.agentCopies.agentFileCheckTask?.value
     }
 
     @Test("A workspace merged with git in a terminal carries its skill edit at the next refresh, with a notice")

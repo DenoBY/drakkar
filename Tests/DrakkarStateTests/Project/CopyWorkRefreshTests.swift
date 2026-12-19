@@ -147,9 +147,9 @@ struct CopyWorkRefreshTests {
         let copy = fixture.copy
         try fixture.disk.write("work.txt", "one\n", in: fixture.copyPath)
         try await fixture.disk.commitAll("copy work", in: fixture.copyPath)
-        let older = await fixture.project.readCopyRefs()
+        let older = await fixture.project.agentCopies.readRefs()
         try await fixture.disk.git("merge", "--ff-only", "--quiet", "worktree-agent-a1", in: fixture.repo)
-        let newer = await fixture.project.readCopyRefs()
+        let newer = await fixture.project.agentCopies.readRefs()
 
         await fixture.project.refreshCounts(of: copy, refs: newer)
         #expect(copy.commitsAhead == 0)

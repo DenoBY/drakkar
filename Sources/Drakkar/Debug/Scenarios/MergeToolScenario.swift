@@ -36,7 +36,7 @@ enum MergeToolScenario {
             "Sources/DrakkarState/Review/MergeTarget.swift",
             "Sources/DrakkarState/Review/ProjectStore+Merged.swift",
             "Sources/DrakkarState/Agents/ProjectStore+MergedChildren.swift",
-            "Sources/DrakkarState/Project/AgentCopies/ProjectStore+ParentHold.swift",
+            "Sources/DrakkarState/Project/AgentCopies/AgentCopies.swift",
             "Sources/DrakkarUI/Review/ReviewCoordinator.swift",
             "Sources/DrakkarUI/Git/GitFeature.swift",
             "Sources/DrakkarUI/Git/GitLogPanel.swift",

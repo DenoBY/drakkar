@@ -345,7 +345,7 @@ struct ProjectStoreTests {
         project.scheduleMergeChecks(after: [workspace])
         project.scheduleAgentFileChecks(after: [workspace])
         #expect(project.mergeCheckTask == nil)
-        #expect(project.agentFileCheckTask == nil)
+        #expect(project.agentCopies.agentFileCheckTask == nil)
     }
 
     @Test("Custom tabs are not main tabs: no row under YOUR BRANCH, not in its tab count")

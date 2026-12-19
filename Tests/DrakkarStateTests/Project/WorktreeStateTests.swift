@@ -309,11 +309,11 @@ struct BusyCopyTests {
         #expect(models[1].copyState == .working)
         let asked = harness.occupancy.asked.withLock { Array($0.dropFirst(askedBefore)) }
         #expect(asked == [[copy]])
-        #expect(project.busyProcessWatch != nil)
+        #expect(project.agentCopies.busyProcessWatch != nil)
 
         harness.occupancy.reasons.withLock { $0[other] = [] }
         harness.occupancy.exited.withLock { _ = $0.insert(5151) }
-        #expect(await eventually { project.busyProcessWatch == nil })
+        #expect(await eventually { project.agentCopies.busyProcessWatch == nil })
         #expect(models[1].copyState != .working)
     }
 
@@ -328,7 +328,7 @@ struct BusyCopyTests {
 
         // The pid is gone, yet the check still reports it, as for a copy whose reasons went stale.
         harness.occupancy.exited.withLock { $0 = [4242] }
-        #expect(await eventually { project.busyProcessWatch == nil })
+        #expect(await eventually { project.agentCopies.busyProcessWatch == nil })
         try await Task.sleep(for: .milliseconds(100))
         #expect(harness.occupancy.asked.withLock { $0.count } == askedBefore + 1)
     }

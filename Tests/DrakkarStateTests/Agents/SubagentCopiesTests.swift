@@ -132,7 +132,7 @@ struct SubagentCopiesTests {
 
     /// Waits until the store has no pending checks, so "kept" is a result and not a race.
     func settled(_ fixture: Fixture) async -> Bool {
-        await eventually { fixture.project.subagentCheckTask == nil && fixture.project.refreshTask == nil }
+        await eventually { fixture.project.agentCopies.removalCheckTask == nil && fixture.project.refreshTask == nil }
     }
 
     // MARK: - Tests
@@ -687,9 +687,9 @@ struct SubagentCopiesTests {
         let path = try await makeCopy(fixture, name: "agent-a9")
         await fixture.project.refreshGit()
         send(fixture, .subagentStop, subagent: "a9")
-        #expect(fixture.project.subagentCheckTask != nil)
+        #expect(fixture.project.agentCopies.removalCheckTask != nil)
         fixture.project.close()
-        #expect(fixture.project.subagentCheckTask == nil)
+        #expect(fixture.project.agentCopies.removalCheckTask == nil)
         try await Task.sleep(for: .milliseconds(500))
         #expect(fixture.disk.exists(URL(filePath: path)))
     }
@@ -1548,7 +1548,7 @@ struct SubagentCopiesTests {
 
         await fixture.disk.relaunch()
         let reopened = try #require(fixture.disk.app.projects.first)
-        #expect(await eventually { reopened.refreshTask == nil && reopened.subagentCheckTask == nil })
+        #expect(await eventually { reopened.refreshTask == nil && reopened.agentCopies.removalCheckTask == nil })
         #expect(fixture.disk.exists(URL(filePath: path)))
     }
 

@@ -77,7 +77,7 @@ struct MergeWorkspacePinTests {
 
     private func refresh(_ project: ProjectStore) async {
         await project.refreshGit()
-        await project.agentFileCheckTask?.value
+        await project.agentCopies.agentFileCheckTask?.value
     }
 
     private func read(_ path: String, in folder: URL) -> String? {

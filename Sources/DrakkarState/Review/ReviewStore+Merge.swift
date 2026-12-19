@@ -459,7 +459,7 @@ extension ReviewStore {
     private func countMergeCarry(_ carried: CarriedAgentFiles?, of workspace: WorkspaceModel) async -> Int {
         guard let project else { return 0 }
         return await project.holdingNotices {
-            await project.agentFileCheckTask?.value
+            await project.agentCopies.agentFileCheckTask?.value
             if let carried { return showMergeCarry(carried, of: workspace) }
             return takeShownCarry(of: workspace)
         }

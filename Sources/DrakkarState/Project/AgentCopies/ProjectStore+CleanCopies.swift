@@ -129,7 +129,7 @@ extension ProjectStore {
     /// and those it leaves; `nil` when the row has no copies.
     ///
     /// A copy goes only when it has no uncommitted files or agent-file edits not carried, every commit it
-    /// is on is in the parent's branch or merging it there would change no file (``hold(of:in:)``),
+    /// is on is in the parent's branch or merging it there would change no file (``AgentCopies/hold(of:in:)``),
     /// nothing works there (a process, an agent's lock, a Drakkar tab, a subagent or workflow agent its
     /// agent still runs) and no worktree is nested in it. It works the same for copies without
     /// Drakkar's marker, such as `wf_…` ones of older Claude Code workflows: git decides.
@@ -289,7 +289,7 @@ extension ProjectStore {
         do {
             let status = try await services.git.status(in: copy.path)
             guard status.changes.isEmpty, let head = status.head else { return .work(commits: 0) }
-            let hold = try await hold(of: head, in: parentBranch)
+            let hold = try await agentCopies.hold(of: head, in: parentBranch)
             // Re-check after await: a tab may have opened there meanwhile.
             if isInUse(copy) { return .inUse }
             return hold.holdsAll ? .clean(head: head) : .work(commits: hold.missing)
@@ -313,9 +313,9 @@ extension ProjectStore {
     /// parent's goes with `-D`, and only while it is at the same tip and the parent's branch still
     /// holds it. A copy git or the trash refused is named in the notice with the reason.
     package func runCleanup(_ plan: CopyCleanupPlan) async {
-        guard let app, !plan.going.isEmpty, !isCleaningCopies else { return }
-        isCleaningCopies = true
-        defer { isCleaningCopies = false }
+        guard let app, !plan.going.isEmpty, !agentCopies.isCleaning else { return }
+        agentCopies.isCleaning = true
+        defer { agentCopies.isCleaning = false }
         let batch = UUID()
         var removed = 0
         var changed: [String] = []
@@ -432,7 +432,7 @@ extension ProjectStore {
         let changesOnly: Bool
         do {
             // Asked again: the parent's branch may have moved since the confirmation.
-            let hold = try await hold(of: going.head, in: parentBranch)
+            let hold = try await agentCopies.hold(of: going.head, in: parentBranch)
             guard hold.holdsAll else { return .changed }
             changesOnly = hold != .inHistory
             // At a tip whose changes only are in the parent's branch, the snapshot counts it merged

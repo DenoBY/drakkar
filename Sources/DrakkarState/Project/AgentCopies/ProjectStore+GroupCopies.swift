@@ -152,37 +152,11 @@ extension ProjectStore {
             for copy in copies {
                 let holder = WorkspaceGroup.copyFolder(of: copy.path, project: member.project, root: group.root)
                 guard shown.insert(PathKey.normalized(holder)).inserted else { continue }
-                rows.append(groupCopyRow(at: holder, like: copy, of: group, under: folder))
+                rows.append(agentCopies.groupCopyRow(at: holder, like: copy, of: group, under: folder))
             }
         }
-        let under = PathKey.normalized(folder)
-        groupCopyRows = groupCopyRows.filter { $0.value.workspace != under || shown.contains($0.key) }
+        agentCopies.keepGroupCopyRows(under: PathKey.normalized(folder), only: shown)
         return rows
-    }
-
-    /// The row of the copy at `folder`, made once, named and shown like `copy`, one of its projects' copies.
-    private func groupCopyRow(
-        at folder: URL,
-        like copy: WorkspaceModel,
-        of group: WorkspaceGroup,
-        under workspace: URL
-    ) -> WorkspaceModel {
-        let key = PathKey.normalized(folder)
-        if let row = groupCopyRows[key], row.group == group.id {
-            row.model.update(branch: copy.branch)
-            return row.model
-        }
-        let model = WorkspaceModel(
-            path: folder,
-            isMain: false,
-            branch: copy.branch,
-            folderName: folder.lastPathComponent,
-            kind: copy.kind
-        )
-        model.markerBranch = copy.markerBranch
-        model.update(parentPath: workspace)
-        groupCopyRows[key] = GroupCopyRow(model: model, group: group.id, workspace: PathKey.normalized(workspace))
-        return model
     }
 
     /// True when the row `copy` stands for a subagent's copy of a workspace of several repositories, which goes
@@ -195,8 +169,7 @@ extension ProjectStore {
     /// a root without git, or the root's own copy; `nil` for any other copy and in a project's own store.
     func groupCopy(of copy: WorkspaceModel) -> GroupCopy? {
         guard owner == nil, case .multiRepo = repository, let app else { return nil }
-        let key = PathKey.normalized(copy.path)
-        if let row = groupCopyRows[key], row.model === copy,
+        if let row = agentCopies.groupCopyRow(of: copy),
             let group = app.workspaceGroups.first(where: { $0.id == row.group })
         {
             return GroupCopy(folder: copy.path, group: group, parts: app.groupCopyParts(in: copy.path, of: group))

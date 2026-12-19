@@ -25,7 +25,7 @@ extension ProjectStore {
     /// Known models are kept, with their tabs, names and counts. A copy git no longer lists, or whose
     /// folder is gone, turns missing while it has tabs, so its agents keep running until Forget; without
     /// tabs it leaves the list. A new subagent's copy stays out until its marker names the tab it goes under
-    /// (``markerWaitStart(of:isKnown:firstListing:)``).
+    /// (``AgentCopies/markerWaitStart(of:isKnown:firstListing:)``).
     func adopt(_ inventory: Inventory) {
         let present = presentWorkspaces
         defer { tellWorkspacesLost(present: present) }
@@ -52,9 +52,13 @@ extension ProjectStore {
         var awaitingMarker: [String: ContinuousClock.Instant] = [:]
         for entry in entries where entry.kind != .workspace && entry.kind != .inRepositoryWorkspace {
             let key = PathKey.normalized(entry.worktree.path)
-            if let since = markerWaitStart(of: entry, isKnown: known[key] != nil, firstListing: before == nil) {
+            if let since = agentCopies.markerWaitStart(
+                of: entry,
+                isKnown: known[key] != nil,
+                firstListing: before == nil
+            ) {
                 awaitingMarker[key] = since
-                if .now < since + markerWait { continue }
+                if .now < since + agentCopies.markerWait { continue }
             }
             let parent = displayParent(of: entry, in: inventory, workspaces: lists.workspaces)
             let shownParent: URL? = if case .agent = entry.kind { parent } else { nil }
@@ -62,7 +66,7 @@ extension ProjectStore {
                 lists.add(model, parent: parent)
             }
         }
-        copiesAwaitingMarker = awaitingMarker
+        agentCopies.awaitingMarker = awaitingMarker
         // Copies git stopped listing stay where they were while they have tabs.
         let listed = Set(entries.map { PathKey.normalized($0.worktree.path) })
         for model in copies where !listed.contains(PathKey.normalized(model.path)) && !tabs(for: model).isEmpty {
@@ -391,7 +395,7 @@ extension ProjectStore {
     @discardableResult
     func refreshCounts(of copies: [WorkspaceModel]) async -> Set<ObjectIdentifier> {
         let agents = Set(agentWorktrees.values.joined().map(ObjectIdentifier.init))
-        let refs = copies.contains { agents.contains(ObjectIdentifier($0)) } ? await readCopyRefs() : nil
+        let refs = copies.contains { agents.contains(ObjectIdentifier($0)) } ? await agentCopies.readRefs() : nil
         return await forEachCopy(copies) { copy in await self.refreshCounts(of: copy, refs: refs) }
     }
 
@@ -411,7 +415,7 @@ extension ProjectStore {
         } else if let parentPath = agentWorktrees.first(where: { $0.value.contains { $0 === copy } })?.key {
             await updateCounts(of: copy, base: countBase(of: parentPath))
             let shared: CopyRefs
-            if let refs { shared = refs } else { shared = await readCopyRefs() }
+            if let refs { shared = refs } else { shared = await agentCopies.readRefs() }
             let commits = await refreshWork(of: copy, refs: shared)
             readWork = true
             if let commits { scheduleRemovalCheck(of: copy, at: commits) }
@@ -513,20 +517,22 @@ extension ProjectStore {
     ///
     /// The sidebar calls it when it opens a `⑂ agent worktrees` row or the EXTERNAL group, and before
     /// Delete. It walks every process of the user, so it does not run with each refresh; a copy a process
-    /// keeps busy is checked again by itself once that process exits (``watchBusyProcesses()``).
+    /// keeps busy is checked again by itself once that process exits (``AgentCopies/watchBusyProcesses()``).
     ///
     /// - Parameter workRead: Copies whose work the caller has just read, by identity: only what keeps
     ///   them busy is checked.
     package func refreshBusy(workRead: Set<ObjectIdentifier> = []) async {
-        let checked = (agentWorktrees.values.flatMap(\.self) + externalWorktrees).filter {
-            $0.availability == .present
-        }
-        await refreshBusy(of: checked, workRead: workRead)
-        watchBusyProcesses()
+        await refreshBusy(of: watchedCopies, workRead: workRead)
+        agentCopies.watchBusyProcesses()
+    }
+
+    /// The present agents' copies and external worktrees.
+    var watchedCopies: [WorkspaceModel] {
+        (agentWorktrees.values.flatMap(\.self) + externalWorktrees).filter { $0.availability == .present }
     }
 
     /// Checks what keeps `checked` busy and reads the work they hold, but for the copies in `workRead`.
-    private func refreshBusy(of checked: [WorkspaceModel], workRead: Set<ObjectIdentifier> = []) async {
+    func refreshBusy(of checked: [WorkspaceModel], workRead: Set<ObjectIdentifier>) async {
         let entries = checked.compactMap { entry(at: $0.path) }
         guard !entries.isEmpty else { return }
         let found = await services.occupancy.busyReasons(of: entries)
@@ -535,7 +541,7 @@ extension ProjectStore {
         var works: [ObjectIdentifier: (work: CopyWork, commits: CopyCommits?)] = [:]
         var refsRead = 0
         if !unread.isEmpty {
-            let refs = await readCopyRefs()
+            let refs = await agentCopies.readRefs()
             refsRead = refs.number
             for copy in unread {
                 // A failed read leaves the state to the line counts alone.
@@ -556,52 +562,6 @@ extension ProjectStore {
             if copy.copyState != nil { copy.update(agentWork: work) }
             // This read may have overtaken a refresh's, which then sent nothing to the removal check.
             if let commits { scheduleRemovalCheck(of: copy, at: commits) }
-        }
-    }
-
-    /// Checks every ``AppStore/busyProcessCheckInterval`` whether the processes that keep copies busy
-    /// still run, while any does; a copy none of whose processes runs any more is checked again by itself,
-    /// and a subagent's copy then goes through the removal check like any other.
-    ///
-    /// A process exits without telling anyone, such as a test an agent left stopped in its copy and the
-    /// user killed: its copy would say `working` until its row opened again.
-    func watchBusyProcesses() {
-        guard busyProcessWatch == nil, !isClosed, !processBusyCopies.isEmpty else { return }
-        busyProcessWatch = Task { [weak self] in
-            // Pids already found gone: a copy that still names only these is not checked again for them.
-            var gone: Set<Int32> = []
-            while let interval = self?.app?.busyProcessCheckInterval {
-                try? await Task.sleep(for: interval)
-                guard !Task.isCancelled, let self else { return }
-                let watched = processBusyCopies.filter { !$0.pids.isSubset(of: gone) }
-                guard !watched.isEmpty else { break }
-                let pids = watched.reduce(into: Set<Int32>()) { $0.formUnion($1.pids) }
-                let running = await services.occupancy.runningProcesses(among: pids)
-                // Re-check after await: the project may have closed.
-                guard !Task.isCancelled else { return }
-                gone.formUnion(pids.subtracting(running))
-                let freed = watched.filter { $0.pids.isDisjoint(with: running) }.map(\.copy)
-                guard !freed.isEmpty else { continue }
-                await refreshBusy(of: freed)
-                guard !Task.isCancelled else { return }
-                scheduleSubagentCopyChecks(of: freed)
-            }
-            self?.busyProcessWatch = nil
-        }
-    }
-
-    /// The present agents' copies and external worktrees that processes keep busy, as last checked, with
-    /// the pids of those processes.
-    private var processBusyCopies: [(copy: WorkspaceModel, pids: Set<Int32>)] {
-        (agentWorktrees.values.flatMap(\.self) + externalWorktrees).compactMap { copy in
-            guard copy.availability == .present else { return nil }
-            let pids = Set(
-                (copy.busyReasons ?? []).compactMap { reason -> Int32? in
-                    guard case .process(let pid, _) = reason else { return nil }
-                    return pid
-                }
-            )
-            return pids.isEmpty ? nil : (copy, pids)
         }
     }
 
@@ -635,29 +595,14 @@ extension ProjectStore {
         let checked = agentWorktrees.values.flatMap(\.self).filter {
             $0.availability == .present && tabs(for: $0).isEmpty
         }
-        let entries = checked.compactMap { entry(at: $0.path) }
-        guard !entries.isEmpty else {
-            copiesStoppedByQuit = []
-            return
-        }
-        let found = await services.occupancy.busyReasons(of: entries, own: .stoppedByQuit)
-        copiesStoppedByQuit = Set(
-            found.filter { $0.value.contains(where: Self.isStoppedByQuit) }.map { PathKey.normalized($0.key) }
-        )
-    }
-
-    private static func isStoppedByQuit(_ reason: BusyReason) -> Bool {
-        switch reason {
-        case .process, .leftBehind, .agentLock(_, alive: true): true
-        case .agentLock(_, alive: false), .foreignLock, .drakkarTab, .setup, .unchecked: false
-        }
+        await agentCopies.checkStoppedByQuit(checked.compactMap { entry(at: $0.path) })
     }
 
     /// True when quitting Drakkar would stop work in the agent's copy, by the last quit check and the
     /// subagents Drakkar's hooks follow; a copy with a Drakkar tab never, its agents are named instead.
     func isStoppedByQuit(_ copy: WorkspaceModel) -> Bool {
         guard tabs(for: copy).isEmpty else { return false }
-        if copiesStoppedByQuit.contains(PathKey.normalized(copy.path)) { return true }
+        if agentCopies.stoppedByQuit.contains(PathKey.normalized(copy.path)) { return true }
         guard let app else { return false }
         let activity = app.subagentActivity
         let runner = subagentMarker(of: copy).flatMap { activity.runner(in: $0, at: copy.path) }
@@ -673,7 +618,8 @@ extension ProjectStore {
     ///
     /// The working tree is read every time: an edit changes neither a commit nor the index. The commit
     /// counts depend on commits alone, so they are kept by the copy's commit, its parent's and the
-    /// refs (``hold(of:in:)``, ``uniqueCommits(of:in:refs:)``) and git is asked only once one moved.
+    /// refs (``AgentCopies/hold(of:in:)``, ``AgentCopies/uniqueCommits(of:in:refs:)``) and git is asked only
+    /// once one moved.
     ///
     /// - Returns: The work, and the commits of the copy and of its parent's branch it was measured at:
     ///   `nil` outside an agent's copy or for one without a commit.
@@ -690,7 +636,7 @@ extension ProjectStore {
             let status = try await git.status(in: copy.path).excluding(nested: inside)
             uncommitted = status.changes.count
             if let branch = copy.branch {
-                unique = try await uniqueCommits(of: branch, in: copy.path, refs: refs)
+                unique = try await agentCopies.uniqueCommits(of: branch, in: copy.path, refs: refs)
             }
             if let parentPath = agentWorktrees.first(where: { $0.value.contains { $0 === copy } })?.key,
                 let head = status.head
@@ -699,7 +645,7 @@ extension ProjectStore {
                 let base = countBase(of: parentPath)
                 let parentTip = refs.commit(of: base) ?? base
                 commits = CopyCommits(head: head, parentTip: parentTip)
-                let hold = try await hold(of: head, in: parentTip)
+                let hold = try await agentCopies.hold(of: head, in: parentTip)
                 ahead = hold.missing
                 changesInParent = hold.missing > 0 && hold.holdsAll
                 agentFileEdits = await uncarriedAgentFiles(of: copy)

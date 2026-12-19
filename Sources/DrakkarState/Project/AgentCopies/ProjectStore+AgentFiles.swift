@@ -30,24 +30,13 @@ extension ProjectStore {
     /// unmerged takes them with it.
     func scheduleAgentFileChecks(after refreshed: [WorkspaceModel]) {
         let candidates = refreshed.flatMap(agentFileCandidates(after:))
-        guard !isClosed, !candidates.isEmpty else { return }
-        pendingAgentFileChecks.formUnion(candidates.map { PathKey.normalized($0.path) })
-        guard agentFileCheckTask == nil else { return }
-        // Holds the store only while one workspace is checked; closing the project cancels it.
-        agentFileCheckTask = Task { [weak self] in
-            while !Task.isCancelled, let copy = self?.nextAgentFileCheck() {
-                await self?.syncAgentFiles(of: copy)
-            }
-            if !Task.isCancelled { self?.agentFileCheckTask = nil }
-        }
+        agentCopies.queueAgentFileChecks(candidates.map { PathKey.normalized($0.path) })
     }
 
-    private func nextAgentFileCheck() -> WorkspaceModel? {
-        while let key = pendingAgentFileChecks.popFirst() {
-            // Re-check after await: an earlier check or a removal may have taken it.
-            if let copy = copies.first(where: { PathKey.normalized($0.path) == key }) { return copy }
-        }
-        return nil
+    func syncAgentFiles(ofCopyAt key: String) async {
+        // Re-check after await: an earlier check or a removal may have taken it.
+        guard let copy = copies.first(where: { PathKey.normalized($0.path) == key }) else { return }
+        await syncAgentFiles(of: copy)
     }
 
     private func agentFileCandidates(after copy: WorkspaceModel) -> [WorkspaceModel] {

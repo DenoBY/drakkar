@@ -83,7 +83,7 @@ struct MergedChildAgentFilesTests {
 
     private func settle(_ project: ProjectStore) async {
         await project.refreshGit()
-        await project.agentFileCheckTask?.value
+        await project.agentCopies.agentFileCheckTask?.value
         await project.mergeCheckTask?.value
     }
 

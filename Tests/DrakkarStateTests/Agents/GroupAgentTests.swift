@@ -88,7 +88,9 @@ struct GroupAgentTests {
     /// Waits until no store has removal checks pending, so "kept" is a result and not a race.
     func settled(_ fixture: Fixture) async -> Bool {
         await eventually {
-            (fixture.root.members + [fixture.root]).allSatisfy { $0.subagentCheckTask == nil && $0.refreshTask == nil }
+            (fixture.root.members + [fixture.root]).allSatisfy {
+                $0.agentCopies.removalCheckTask == nil && $0.refreshTask == nil
+            }
         }
     }
 

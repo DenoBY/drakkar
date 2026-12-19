@@ -510,7 +510,7 @@ struct LiveClaudeTests {
         project.stopWatching()
         await project.refreshTask?.value
         await project.mergeCheckTask?.value
-        await project.subagentCheckTask?.value
+        await project.agentCopies.removalCheckTask?.value
 
         runner.gitFolders.withLock { $0 = [] }
         var clock = ContinuousClock.now
@@ -1226,7 +1226,7 @@ struct LiveClaudeTests {
         #expect(PathKey.normalized(copy).hasPrefix(PathKey.normalized(URL(filePath: folder)) + "/agent-"))
         #expect(events.contains { $0.name == .subagentStop })
         #expect(await eventually { !disk.exists(copy) })
-        #expect(await eventually { fixture.project.subagentCheckTask == nil })
+        #expect(await eventually { fixture.project.agentCopies.removalCheckTask == nil })
         let listed = try await disk.listedWorktrees(in: disk.repo())
         #expect(!listed.contains { $0.hasPrefix(folder) })
         let branches = try await disk.git("branch", "--list", "drakkar/agent-*", in: disk.repo())
