@@ -20,13 +20,19 @@ struct HostDaemonEndTests {
         let server = try RecordedServer(in: temp.url, keepsAChild: true)
         let store = ConnectionStore(folder: nil, log: DrakkarLog.silent)
         try await store.put(server.connection)
+        let platform = LinuxPlatform(logFile: nil, process: "test")
         let engine = HostEngine(
             identity: HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: "test-build"),
-            platform: LinuxPlatform(logFile: nil, process: "test"),
+            platform: platform,
             storage: .inMemory,
             adapters: HostAgentAdapters([ClaudeHostAdapter(folders: ClaudeFolders(root: temp.url))]),
             home: temp.url,
-            connections: store
+            connections: ServerConnectionsBook(
+                store: store,
+                machineFolder: nil,
+                processes: platform.processes,
+                log: DrakkarLog.silent
+            )
         )
         let (ends, end) = AsyncStream.makeStream(of: (status: Int32, serverGone: Bool).self)
         let daemon = HostDaemon(
