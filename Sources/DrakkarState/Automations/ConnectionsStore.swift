@@ -52,9 +52,12 @@ package final class ConnectionsStore {
     /// True once the journal of calls was read: failures from before then are shown, not told.
     @ObservationIgnored private(set) var callsRead = false
     @ObservationIgnored private var callReads = 0
-    /// When the store was made, in the whole seconds of the journal of calls: a call that ended before it is shown,
-    /// not told.
+    /// When the store was made, in the whole seconds of the journal of calls: a server's call that ended before it is
+    /// shown, not told.
     @ObservationIgnored private let madeAt = Date(timeIntervalSince1970: Date().timeIntervalSince1970.rounded(.down))
+    /// The connections whose older calls of a server go into the journal now: this Mac's engine may tell them before
+    /// the journal answers, and they are shown, not told.
+    @ObservationIgnored private var quietCalls: Set<String> = []
     /// When the Undo of each deleted connection whose Undo works ends, by name, as the engine told.
     @ObservationIgnored private var deleting: [String: Date] = [:]
     /// What the servers got as of the last read; a read that changes it syncs them.
@@ -799,8 +802,7 @@ package final class ConnectionsStore {
         }
         for (name, record) in failing.sorted(by: { $0.key < $1.key }) where toldCalls[name] != record.failingSince {
             toldCalls[name] = record.failingSince
-            // A call that ended before the app started, such as a server's told late, is shown, not told.
-            guard tells, record.at >= madeAt, let failure = record.failure else { continue }
+            guard tells, !quietCalls.contains(name), let failure = record.failure else { continue }
             if failure.cause == .needsSignIn, signIns.isExpired(name) { continue }
             tell(name, failure)
         }
@@ -821,12 +823,18 @@ package final class ConnectionsStore {
     package func noteServerCalls(_ calls: [String: ConnectionCallRecord], on server: String) async {
         let known = calls.filter { entry(named: $0.key) != nil }
         guard !known.isEmpty, let book else { return }
+        let older = Set(known.filter { $0.value.failure != nil && $0.value.at < madeAt }.keys)
+        quietCalls.formUnion(older)
+        defer { quietCalls.subtract(older) }
         let kept: [String: ConnectionCallRecord]
         do throws(HostError) {
             kept = try await book.noteCalls(known, madeOn: server)
         } catch {
             Self.log.error("A server's calls were not noted", error: error)
             return
+        }
+        for (name, record) in kept where record.failure != nil && record.at < madeAt {
+            toldCalls[name] = ConnectionCallNews(connection: name, record: record).record(after: nil).failingSince
         }
         await takeCalls(kept)
     }
