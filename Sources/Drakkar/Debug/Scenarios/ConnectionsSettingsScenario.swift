@@ -52,6 +52,7 @@ enum ConnectionsSettingsScenario {
         block: .settings,
         covers: ScenarioPaths(
             "Sources/Drakkar/Debug/Scenarios/ConnectionsSettingsScenario+List.swift",
+            "Sources/Drakkar/Debug/Scenarios/ConnectionsSettingsScenario+BoundTo.swift",
             "Sources/DrakkarUI/Settings/ConnectionsPage.swift",
             "Sources/DrakkarUI/Settings/ConnectionsPageState.swift",
             "Sources/DrakkarUI/Settings/ConnectionsDialogs.swift",
