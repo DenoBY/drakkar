@@ -218,7 +218,7 @@ extension HostEngine {
                 agentID: params.agentID
             )
         default:
-            return refuse("Drakkar has no tool \(params.tool).")
+            return refuse(DrakkarMCPTools.noTool(params.tool))
         }
     }
 

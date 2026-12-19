@@ -141,7 +141,7 @@ final class AgentWorkspaceBroker: MCPToolHandler {
         case DrakkarMCPTools.deleteWorkspace:
             return await deleteWorkspace(arguments, agentID: agentID)
         default:
-            return .error("Drakkar has no tool \(tool).")
+            return .error(DrakkarMCPTools.noTool(tool))
         }
     }
 

@@ -71,7 +71,10 @@ struct ScratchClaimTests {
                 backlog: BacklogToolFacts(projects: [Self.listed], open: nil)
             )
         )
-        #expect(backlog.isError && backlog.text == "Drakkar has no tool backlog_list.", "\(backlog.text)")
+        #expect(
+            backlog.isError && backlog.text == DrakkarMCPTools.noTool(BacklogMCPTools.backlogList),
+            "\(backlog.text)"
+        )
         let flow = try await call(
             server,
             AgentToolParams(
@@ -81,7 +84,7 @@ struct ScratchClaimTests {
                 flow: FlowToolFacts(inScratch: true)
             )
         )
-        #expect(flow.isError && flow.text == "Drakkar has no tool flow_get.", "\(flow.text)")
+        #expect(flow.isError && flow.text == DrakkarMCPTools.noTool(FlowMCPTools.flowGet), "\(flow.text)")
         await server.finish()
     }
 }

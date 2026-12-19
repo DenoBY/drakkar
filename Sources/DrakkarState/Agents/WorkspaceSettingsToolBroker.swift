@@ -126,7 +126,7 @@ final class WorkspaceSettingsToolBroker {
         case WorkspaceSettingsMCPTools.tryWorkspaceSetup:
             return await trySetup(arguments, for: caller, agentID: agentID, app: app)
         default:
-            return .error("Drakkar has no tool \(tool).")
+            return .error(DrakkarMCPTools.noTool(tool))
         }
     }
 

@@ -217,7 +217,7 @@ extension HostEngine {
         case DrakkarMCPTools.deleteWorkspace:
             return await deleteWorkspace(params, from: caller, in: project, at: place, origin: origin)
         default:
-            return AgentToolAnswer(text: "Drakkar has no tool \(params.tool).", isError: true)
+            return AgentToolAnswer(text: DrakkarMCPTools.noTool(params.tool), isError: true)
         }
     }
 
@@ -240,7 +240,7 @@ extension HostEngine {
             )
         }
         guard let rows = params.rows, let facts = params.creation else {
-            return AgentToolAnswer(text: "Drakkar has no tool \(params.tool).", isError: true)
+            return AgentToolAnswer(text: DrakkarMCPTools.noTool(params.tool), isError: true)
         }
         let window = CreationWindow(call: WindowCall(origin: origin, agentID: params.agentID, rows: rows), facts: facts)
         return await createForWindow(params.arguments, from: caller, in: project, at: place, window: window)

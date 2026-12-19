@@ -62,7 +62,7 @@ extension HostEngine {
         guard Self.engineToolNames.contains(params.tool),
             origin == nil || !Self.agentOnlyToolNames.contains(params.tool)
         else {
-            return AgentToolAnswer(text: "Drakkar has no tool \(params.tool).", isError: true)
+            return AgentToolAnswer(text: DrakkarMCPTools.noTool(params.tool), isError: true)
         }
         if FlowMCPTools.names.contains(params.tool) {
             // The pane's agent as the engine saw it start or speak.
@@ -89,7 +89,7 @@ extension HostEngine {
     private func answerWindowCall(_ params: AgentToolParams, origin: String, agent: AgentKind) async
         -> AgentToolAnswer?
     {
-        let noTool = AgentToolAnswer(text: "Drakkar has no tool \(params.tool).", isError: true)
+        let noTool = AgentToolAnswer(text: DrakkarMCPTools.noTool(params.tool), isError: true)
         let claimsScratch =
             params.automation?.inScratch == true || params.backlog != nil || params.flow?.inScratch == true
         if claimsScratch, places.workspace(of: params.agentID) != nil {

@@ -55,7 +55,7 @@ extension HostSuites.HostConformanceTests {
             // The Mac's window saves its own agents' workspace settings; of the rest, it tells facts.
             let save = WorkspaceSettingsMCPTools.saveWorkspaceSettings
             let asked = try await client.agentTool(AgentToolParams(agentID: "pane-ws", tool: save, arguments: [:]))
-            #expect(asked.isError && asked.text == "Drakkar has no tool \(save).")
+            #expect(asked.isError && asked.text == DrakkarMCPTools.noTool(save))
             for tool in [DrakkarMCPTools.mergeWorkspace, DrakkarMCPTools.deleteWorkspace] {
                 let unheld = try await client.agentTool(AgentToolParams(agentID: "pane-ws", tool: tool, arguments: [:]))
                 #expect(unheld.isError && unheld.text == AgentDelete.reviewNotReady && unheld.change == nil)

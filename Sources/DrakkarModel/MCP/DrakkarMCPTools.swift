@@ -25,6 +25,11 @@ package enum DrakkarMCPTools {
         "Drakkar has no pane \(agentID); this agent cannot use Drakkar's tools."
     }
 
+    /// The error of a call to a tool Drakkar does not offer this agent.
+    package static func noTool(_ tool: String) -> String {
+        "Drakkar has no tool \(tool)."
+    }
+
     /// Every tool name, for checking a `tools/call` before it reaches the handler.
     package static let names: Set<String> = [
         createWorkspaces, listWorkspaces, workspaceStatus, workspaceInfo, mergeWorkspace, deleteWorkspace,

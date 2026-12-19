@@ -141,7 +141,7 @@ extension HostEngine {
         case BacklogMCPTools.backlogAdd: return await addTask(arguments, for: caller)
         case BacklogMCPTools.backlogUpdate: return await updateTask(arguments, for: caller)
         case BacklogMCPTools.backlogDelete: return await deleteTask(arguments, for: caller)
-        default: return AgentToolAnswer(text: "Drakkar has no tool \(tool).", isError: true)
+        default: return AgentToolAnswer(text: DrakkarMCPTools.noTool(tool), isError: true)
         }
     }
 

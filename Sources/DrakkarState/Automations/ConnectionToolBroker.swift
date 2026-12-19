@@ -82,7 +82,7 @@ final class ConnectionToolBroker {
         case AutomationMCPTools.connectionList: await listConnections(for: caller)
         case AutomationMCPTools.connectionDelete: try await deleteConnection(arguments, for: caller)
         case AutomationMCPTools.connectionCall: await callConnection(arguments, for: caller)
-        default: .error("Drakkar has no tool \(tool).")
+        default: .error(DrakkarMCPTools.noTool(tool))
         }
     }
 

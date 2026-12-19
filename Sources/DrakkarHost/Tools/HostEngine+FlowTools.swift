@@ -69,7 +69,7 @@ extension HostEngine {
             case FlowMCPTools.flowLineDelete: ask = try Self.lineDelete(arguments, answers)
             case FlowMCPTools.flowSave: ask = try Self.flowSave(arguments, answers)
             case FlowMCPTools.flowSetSave: ask = try Self.setSave(arguments, answers)
-            default: return AgentToolAnswer(text: "Drakkar has no tool \(params.tool).", isError: true)
+            default: return AgentToolAnswer(text: DrakkarMCPTools.noTool(params.tool), isError: true)
             }
             return answer(of: ask, params, agent: agent)
         } catch {

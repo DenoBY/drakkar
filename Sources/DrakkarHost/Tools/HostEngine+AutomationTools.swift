@@ -65,7 +65,7 @@ extension HostEngine {
 
     private func answerAutomationTool(_ params: AgentToolParams, as caller: AutomationCaller) async -> AgentToolAnswer {
         guard let parts = automationParts else {
-            return AgentToolAnswer(text: "Drakkar has no tool \(params.tool).", isError: true)
+            return AgentToolAnswer(text: DrakkarMCPTools.noTool(params.tool), isError: true)
         }
         if params.tool == AutomationMCPTools.automationGuide {
             if let unknown = params.arguments.keys.sorted().first {
@@ -124,7 +124,7 @@ extension HostEngine {
                     + "them to its servers. Ask the user to do it in Drakkar's Settings › Connections."
             )
         default:
-            throw AutomationToolRefusal("Drakkar has no tool \(params.tool).")
+            throw AutomationToolRefusal(DrakkarMCPTools.noTool(params.tool))
         }
     }
 
