@@ -166,6 +166,15 @@ extension WorkspaceDeleter {
         return await AgentFileEdits.uncarried(at: workspace, in: agentFiles).keepsCopy
     }
 
+    /// True when a project's worktree of a merged workspace of several repositories has no synced-files record and its
+    /// synced files differ from those of where it merges, or could not be compared: its removal by itself carries none.
+    func unrecordedFilesKeep(_ merged: MergedRead) async -> Bool {
+        guard let base = merged.destination.agentFilesBase,
+            await agentFiles.record(of: merged.request.workspace) == nil
+        else { return false }
+        return await differsWithoutRecord(merged.request, from: base.folder)
+    }
+
     /// True when the synced files of a worktree without a record differ from those of `base`, or could not be
     /// compared: no carry takes them, and its folder going would lose them.
     ///

@@ -253,15 +253,17 @@ extension HostEngine {
             await noteMergedInBacklog(of: delete.group, commit: first.mergeCommit)
         }
         guard reads.allSatisfy({ $0.isClean && $0.isOwnBranch }), !cameBack, child.idle else { return answer }
-        await removeMergedGroup(delete, request: request, into: first.destination.target)
+        await removeMergedGroup(delete, request: request, reads: reads, into: first.destination.target)
         return answer
     }
 
     /// Removes a merged workspace of several repositories by an agent's Delete: every project read again, and work, a
-    /// setup or anything Delete would ask about keeps it.
+    /// setup, anything Delete would ask about or a project's synced files without a record that differ from its
+    /// target's keep it.
     private func removeMergedGroup(
         _ delete: WorkspaceDeleter.GroupDelete,
         request: GroupDeleteRequest,
+        reads: [WorkspaceDeleter.MergedRead],
         into: MergeTarget
     )
         async
@@ -276,6 +278,8 @@ extension HostEngine {
         guard case .success(let read) = await deleter.groupRead(delete, agents: deleteAgents),
             await deleter.groupAgentRefusal(read, of: group, choice: choice) == nil
         else { return }
+        // Only here, not in the refusal an agent's own Delete shares: that Delete goes as it always did.
+        for merged in reads where await deleter.unrecordedFilesKeep(merged) { return }
         _ = await runGroupDelete(
             delete,
             request: request,
