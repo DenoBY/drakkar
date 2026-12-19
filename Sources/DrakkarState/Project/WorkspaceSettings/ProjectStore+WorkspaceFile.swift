@@ -549,7 +549,7 @@ extension ProjectStore {
     /// - Returns: The pane of the new tab.
     @discardableResult
     package func startSetupAssistant(prompt: String) -> PaneModel {
-        mode = .workspaces
+        viewState.mode = .workspaces
         let tab = addTab(in: main.path, kind: .defaultAgent, start: .request(sessionID: UUID(), prompt: prompt))
         tab.rename("workspace setup")
         // `addTab` always puts one pane in the new tab.

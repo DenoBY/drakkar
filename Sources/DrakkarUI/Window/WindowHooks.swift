@@ -153,10 +153,10 @@ package final class WindowHooks {
     /// The copy of the current context, for Commit ⌘K: the active tab's in Workspaces, a file tab's too, the shown
     /// one in Review, else the main checkout.
     package func currentCopy(of project: ProjectStore) -> WorkspaceModel {
-        switch project.mode {
+        switch project.viewState.mode {
         case .workspaces: project.activeTab.map(project.workspace(of:)) ?? project.main
         case .sessions, .backlog: project.main
-        case .review: provider(for: project.mode)?.shownCopy(of: project) ?? project.main
+        case .review: provider(for: project.viewState.mode)?.shownCopy(of: project) ?? project.main
         }
     }
 }

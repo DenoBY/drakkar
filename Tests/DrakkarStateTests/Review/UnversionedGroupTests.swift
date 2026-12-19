@@ -287,7 +287,7 @@ struct UnversionedReviewTests {
         repository.untracked = ["new.py"]
         let harness = ReviewHarness(repository)
         let (project, review) = await harness.open()
-        project.reviewPosition = ReviewPosition(target: project.main.path, file: "new.py")
+        project.viewState.reviewPosition = ReviewPosition(target: project.main.path, file: "new.py")
         review.resume()
         #expect(await eventually { !review.isLoading && review.selection != nil })
         #expect(review.selection?.file.path == "a.py")

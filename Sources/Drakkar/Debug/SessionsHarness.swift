@@ -181,7 +181,7 @@ final class SessionsHarness {
     private func build() async {
         await store.start(launchDirectory: nil)
         guard let project = await store.open(root) else { return }
-        project.show(.sessions)
+        project.viewState.show(.sessions)
         try? await Task.sleep(for: .milliseconds(600))
         guard let window = NSApp.windows.first(where: { $0.isVisible }) else { return }
         window.setContentSize(NSSize(width: 1440, height: 860))
@@ -214,7 +214,7 @@ final class SessionsHarness {
         case "branch":
             openBranchMenu(in: window)
             type("main", inMenuOf: window)
-        case "gitlog": project.toggleGitLog()
+        case "gitlog": project.viewState.toggleGitLog()
         case "empty":
             type("zzz", in: window)
             click(.checkBox, "Live only", in: window)

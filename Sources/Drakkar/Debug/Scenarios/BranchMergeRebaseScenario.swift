@@ -68,7 +68,7 @@ enum BranchMergeRebaseScenario {
         } expect: {
             let menus = openMenus(in: window, s: s)
             try s.check(menus == 0, "both menus closed", got: "\(menus) open")
-            try ScenarioCheckFailure.requireEqual(project.mode, .review, "the mode")
+            try ScenarioCheckFailure.requireEqual(project.viewState.mode, .review, "the mode")
             let review = try s.found(s.app.store.reviews?.store(for: project), "the project's review")
             try s.check(review.target === project.main, "Review of your branch", got: review.target?.name ?? "none")
             try ScenarioCheckFailure.requireEqual(try s.ui.compareText(in: window), "main vs docs", "the vs side")

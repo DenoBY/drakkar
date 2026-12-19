@@ -148,7 +148,7 @@ final class FilesHarness {
     /// The project open, in the state the harness shows.
     private func show(_ project: ProjectStore) async {
         await settle(1.0)
-        project.isFilesPanelShown = true
+        project.viewState.isFilesPanelShown = true
         let files = provider.store(for: project)
         // The other states show a running server; `serveroff` shows the question,
         // even when an earlier run with the same support folder saved Start.
@@ -160,8 +160,8 @@ final class FilesHarness {
         let worktree = project.workspaces.first { $0.folderName == "fix-reattach" }?.path ?? project.main.path
         await settle(0.5)
         guard state != "notabs" else { return }
-        if state.hasPrefix("gitlog") { project.toggleGitLog() }
-        if state == "gitlog-nosidebar" { project.toggleSidebar() }
+        if state.hasPrefix("gitlog") { project.viewState.toggleGitLog() }
+        if state == "gitlog-nosidebar" { project.viewState.toggleSidebar() }
         files.open("daemon/conn.py", in: worktree)
         files.open("daemon/session.py", in: worktree)
         files.open("README.md", in: project.main.path)

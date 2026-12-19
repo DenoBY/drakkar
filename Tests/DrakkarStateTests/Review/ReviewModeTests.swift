@@ -23,24 +23,24 @@ struct ReviewModeTests {
         let harness = ReviewHarness(Self.twoFiles)
         let (project, review) = await harness.open()
         let fix = try #require(project.workspaces.first)
-        project.show(.sessions)
+        project.viewState.show(.sessions)
         review.pick(fix)
-        #expect(project.mode == .sessions)
+        #expect(project.viewState.mode == .sessions)
         review.review(fix)
-        #expect(project.mode == .review)
+        #expect(project.viewState.mode == .review)
         #expect(await loaded(review))
         review.select("b.py")
         #expect(await eventually { review.selection?.file.path == "b.py" })
 
         review.pick(project.main)
-        #expect(project.mode == .review)
+        #expect(project.viewState.mode == .review)
         #expect(review.target === project.main)
         #expect(await eventually { review.selection?.file.path == "a.py" })
-        #expect(project.reviewPosition == ReviewPosition(target: project.main.path, file: "a.py"))
+        #expect(project.viewState.reviewPosition == ReviewPosition(target: project.main.path, file: "a.py"))
 
         review.pick(fix)
         #expect(await eventually { review.selection?.file.path == "b.py" })
-        #expect(project.reviewPosition == ReviewPosition(target: fix.path, file: "b.py"))
+        #expect(project.viewState.reviewPosition == ReviewPosition(target: fix.path, file: "b.py"))
     }
 
     @Test("Sending notes or the status link leaves for the agent's tab; coming back shows the same file")
@@ -54,10 +54,10 @@ struct ReviewModeTests {
         review.select("b.py")
         #expect(await eventually { review.selection?.file.path == "b.py" })
         review.openAgentTab()
-        #expect(project.mode == .workspaces)
+        #expect(project.viewState.mode == .workspaces)
         #expect(project.activeTab.map(project.workspace(of:)) === fix)
         review.review(fix)
-        #expect(project.mode == .review)
+        #expect(project.viewState.mode == .review)
         #expect(await loaded(review))
         #expect(review.selection?.file.path == "b.py")
     }
@@ -80,7 +80,7 @@ struct ReviewModeTests {
         appState.saved.withLock { $0 = state }
         let again = ReviewHarness(Self.twoFiles, root: harness.root, appState: appState)
         let (restored, restoredReview) = await again.open()
-        #expect(restored.mode == .review)
+        #expect(restored.viewState.mode == .review)
         #expect(restoredReview.target == nil)
         restoredReview.resume()
         #expect(restoredReview.target?.path == fix.path)
@@ -93,7 +93,7 @@ struct ReviewModeTests {
         let (project, review) = await harness.open()
         review.resume()
         #expect(review.target === project.main)
-        #expect(project.mode == .workspaces)
+        #expect(project.viewState.mode == .workspaces)
     }
 
     @Test("A saved layout without a mode, with an unknown one, from before Review, or of Files opens Workspaces")
@@ -101,13 +101,13 @@ struct ReviewModeTests {
         let harness = ReviewHarness(Self.twoFiles)
         let (project, _) = await harness.open()
         for mode in [nil, "inbox", "files"] {
-            project.show(.sessions)
+            project.viewState.show(.sessions)
             project.restore(ProjectLayout(root: project.project.root, mode: mode))
-            #expect(project.mode == .workspaces)
+            #expect(project.viewState.mode == .workspaces)
             #expect(project.tabs.allSatisfy { $0.content == .panes })
         }
         project.restore(ProjectLayout(root: project.project.root, mode: "review"))
-        #expect(project.mode == .review)
+        #expect(project.viewState.mode == .review)
     }
 
     @Test("A folder without git has no Review mode")
@@ -115,10 +115,10 @@ struct ReviewModeTests {
         let harness = ReviewHarness(Self.twoFiles)
         let (project, review) = await harness.open()
         project.repository = .plainFolder
-        project.show(.review)
-        #expect(project.mode == .workspaces)
+        project.viewState.show(.review)
+        #expect(project.viewState.mode == .workspaces)
         review.review(project.main)
-        #expect(project.mode == .workspaces)
+        #expect(project.viewState.mode == .workspaces)
         #expect(review.target == nil)
     }
 }

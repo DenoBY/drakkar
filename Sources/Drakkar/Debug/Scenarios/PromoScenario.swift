@@ -209,7 +209,7 @@ enum PromoScenario {
         }
         try await s.prepare("The user clicks pagination in the sidebar") {
             project.showPlace(project)
-            project.show(.workspaces)
+            project.viewState.show(.workspaces)
             if let workspace = workspaces[.pagination], let tab = project.tab(for: workspace) { project.activate(tab) }
         }
         try await SiteShotsScenario.waitForQuiet(window, s: s)
@@ -450,7 +450,11 @@ enum PromoScenario {
         try await s.step("Choose View › Review", within: .seconds(30)) {
             try s.user.choose("View", "Review", in: site.window)
         } expect: {
-            try s.check(site.project.mode == .review, "the Review mode", got: "\(site.project.mode)")
+            try s.check(
+                site.project.viewState.mode == .review,
+                "the Review mode",
+                got: "\(site.project.viewState.mode)"
+            )
             _ = try s.ui.changedFileRow("bookmarks/app.py", in: site.window)
         }
         try await Task.sleep(for: .seconds(2))

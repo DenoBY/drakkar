@@ -262,7 +262,7 @@ extension WorkspaceSettingsScenario {
         try await s.step("Press ⌘1 (Workspaces)") {
             try s.user.press("1", .command, in: window)
         } expect: {
-            try ScenarioCheckFailure.requireEqual(project.mode, .workspaces, "the mode")
+            try ScenarioCheckFailure.requireEqual(project.viewState.mode, .workspaces, "the mode")
             _ = try moreButton(in: window, s: s)
         }
         try await openSheet(window: window, s: s) {

@@ -194,7 +194,7 @@ extension FilesStore {
     ///
     /// Switches the tree to `copy` and to Project, and shows the excluded folders when the folder lies in one.
     package func revealFolder(_ path: String, in copy: URL) {
-        project?.showFilesPanel()
+        project?.viewState.showFilesPanel()
         if copy != copyPath { showCopy(copy) }
         if filter != .project { filter = .project }
         if !showsExcluded(in: copy), tree(of: copy)?.isExcluded(path + "/") == true { excludedShown.insert(copy) }

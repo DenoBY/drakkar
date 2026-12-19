@@ -583,7 +583,7 @@ struct SessionsStoreTests {
         store.filter.favouritesOnly = true
         #expect(await eventually { store.listed?.rows.map(\.id) == ["b"] })
 
-        project.showSession("a")
+        project.viewState.showSession("a")
         #expect(await eventually { store.selectedID == "a" })
         #expect(!store.filter.favouritesOnly)
         #expect(harness.preferences.first?.favouritesOnly == true)

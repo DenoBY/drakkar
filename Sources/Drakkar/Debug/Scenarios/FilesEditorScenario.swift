@@ -106,9 +106,9 @@ enum FilesEditorScenario {
             try s.user.press("e", [.command, .shift], in: window)
         } expect: {
             try s.check(
-                project.mode == .workspaces && project.isFilesPanelShown,
+                project.viewState.mode == .workspaces && project.viewState.isFilesPanelShown,
                 "the Files panel",
-                got: "\(project.mode)"
+                got: "\(project.viewState.mode)"
             )
             try ScenarioCheckFailure.requireEqual(
                 s.ui.treeRowNames(in: window).sorted(),
@@ -389,7 +389,7 @@ enum FilesEditorScenario {
         try await s.step("Click Open in Review") {
             try s.user.press(try s.ui.menuItem("Open in Review", in: window))
         } expect: {
-            try ScenarioCheckFailure.requireEqual(project.mode, .review, "the mode")
+            try ScenarioCheckFailure.requireEqual(project.viewState.mode, .review, "the mode")
             let diff = try s.ui.diffView(in: window)
             let shown = try s.found(diff.document, "a file in the diff")
             try ScenarioCheckFailure.requireEqual(shown.diff.change.path, dotenv, "the file in the diff")
@@ -406,9 +406,9 @@ enum FilesEditorScenario {
             try s.user.press("e", [.command, .shift], in: window)
         } expect: {
             try s.check(
-                project.mode == .workspaces && project.isFilesPanelShown,
+                project.viewState.mode == .workspaces && project.viewState.isFilesPanelShown,
                 "the Files panel",
-                got: "\(project.mode)"
+                got: "\(project.viewState.mode)"
             )
             _ = try s.ui.treeRow(row, in: window)
         }
@@ -525,7 +525,7 @@ enum FilesEditorScenario {
             try s.user.press("O", .command, in: window)
         } expect: {
             _ = try s.found(s.ui.quickOpen(in: window), "the Open file panel")
-            try s.check(!project.isFilesPanelShown, "the Files panel hidden", got: "shown")
+            try s.check(!project.viewState.isFilesPanelShown, "the Files panel hidden", got: "shown")
         }
 
         try await s.step("Type “app”") {
@@ -540,7 +540,7 @@ enum FilesEditorScenario {
             s.user.type("\n", in: window)
         } expect: {
             try s.check(s.ui.quickOpen(in: window) == nil, "the panel closed", got: "still open")
-            try s.check(project.isFilesPanelShown, "the Files panel shown", got: "hidden")
+            try s.check(project.viewState.isFilesPanelShown, "the Files panel shown", got: "hidden")
             let row = try s.ui.treeRow("app/", in: window)
             try s.check(row.isAccessibilitySelected(), "app/ selected in the tree", got: "not selected")
             try s.check(mode.expanded[mode.copyPath]?.contains("app") == true, "app/ open", got: "closed")
@@ -1110,9 +1110,9 @@ enum FilesEditorScenario {
             try s.user.press("e", [.command, .shift], in: window)
         } expect: {
             try s.check(
-                project.mode == .workspaces && project.isFilesPanelShown,
+                project.viewState.mode == .workspaces && project.viewState.isFilesPanelShown,
                 "the Files panel",
-                got: "\(project.mode)"
+                got: "\(project.viewState.mode)"
             )
             // The tree of an empty project is on screen before ⇧⌘O.
             try s.check(

@@ -83,7 +83,7 @@ enum GitLogBranchRenameScenario {
         try await s.step("Press ⌘9 (Git Log)") {
             try s.user.press("9", .command, in: window)
         } expect: {
-            try s.check(try s.ui.project(at: repo).isGitLogOpen, "the Git log open", got: "closed")
+            try s.check(try s.ui.project(at: repo).viewState.isGitLogOpen, "the Git log open", got: "closed")
             _ = try GitLogBranchDeleteScenario.treeRow(cart, in: window, s: s)
         }
 
@@ -215,8 +215,8 @@ enum GitLogBranchRenameScenario {
         try await s.step("Click Diff with '\(branch)'") {
             try s.user.press(try s.ui.menuItem("Diff with '\(branch)'", in: window))
         } expect: {
-            try ScenarioCheckFailure.requireEqual(project.mode, .review, "the mode")
-            try s.check(project.isGitLogOpen, "the Git log open", got: "closed")
+            try ScenarioCheckFailure.requireEqual(project.viewState.mode, .review, "the mode")
+            try s.check(project.viewState.isGitLogOpen, "the Git log open", got: "closed")
             let review = try s.found(s.app.store.reviews?.store(for: project), "the project's review")
             try s.check(review.target === project.main, "Review of your branch", got: review.target?.name ?? "none")
             try ScenarioCheckFailure.requireEqual(try s.ui.compareText(in: window), "main vs \(branch)", "the vs side")

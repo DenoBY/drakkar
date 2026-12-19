@@ -44,24 +44,6 @@ package final class ProjectStore: Identifiable {
     }
     /// What agents did while the user did not look: the rows and the project tab ring their dots.
     var unseen = UnseenEvents()
-    package var mode: WorkMode = .workspaces
-    /// The session ``showSession(_:)`` asked for; the Sessions mode takes it once its list holds it.
-    var sessionToShow: String?
-    /// The copy and file the Review mode shows, saved for the next launch; Review keeps it current.
-    package internal(set) var reviewPosition: ReviewPosition?
-    /// Width the user dragged the Backlog's task card to, saved with the project; `nil` for the default.
-    package internal(set) var backlogCardWidth: Double?
-    /// The backlog task Show on an agent's notice asked for; the Backlog selects it when it comes on screen.
-    package internal(set) var backlogTaskToShow: Int?
-    /// The UNVERSIONED group of the Commit window, per copy; the window comes and goes, the fold stays
-    /// while Drakkar runs.
-    var commitUnversionedFolds = CopyFolds()
-    /// True while the Inbox covers the side panel and the work area of this project; no mode, so the mode stays.
-    package var isInboxOpen: Bool {
-        guard let window = app?.window(of: self) else { return false }
-        return window.isInboxOpen && window.selectedProject?.shownStore === self
-    }
-    package internal(set) var renaming: RenameTarget?
     package internal(set) var dialog: ProjectDialog?
     /// The latest outcome that has no place of its own, read as the result of the operation that set it;
     /// the notice center shows each new one (``ProjectStore/holdingNotices(_:)``).
@@ -103,6 +85,8 @@ package final class ProjectStore: Identifiable {
     @ObservationIgnored let groupState = WorkspaceGroups()
     /// What the project keeps about its tabs besides them: the last shown, the closed, the saved still to place.
     @ObservationIgnored let tabState = ProjectTabs()
+    /// How the window shows the project: its mode and panels, the name being renamed, the saved positions.
+    @ObservationIgnored package let viewState: ProjectViewState
 
     /// The app the project belongs to.
     @ObservationIgnored package internal(set) weak var app: AppStore?
@@ -118,8 +102,6 @@ package final class ProjectStore: Identifiable {
     @ObservationIgnored package internal(set) weak var files: FilesStore?
     /// The conversations about the place's code, once they were made (``ask``).
     @ObservationIgnored var askStore: AskStore?
-    /// Grows each time a menu or ⇧⌘A asks for the keyboard in the Ask panel's field; the window gives it.
-    package internal(set) var askFieldRequests = 0
 
     static let log = DrakkarLog(.workspaces)
 
@@ -143,6 +125,7 @@ package final class ProjectStore: Identifiable {
         watch = ProjectWatch(root: project.root)
         creations = WorkspaceCreation(app: app)
         places = TabPlaces(root: project.root, home: home, watch: watch)
+        viewState = ProjectViewState(home: home?.viewState)
         let preferences = app?.preferences(for: project.root)
         languageServersAllowed = preferences?.languageServersAllowed ?? false
         gitState = ProjectGitState(
@@ -158,6 +141,7 @@ package final class ProjectStore: Identifiable {
         settings.delegate = self
         gitState.delegate = self
         watch.delegate = self
+        viewState.delegate = self
     }
 
     /// Takes what was saved about the project again, as its start does: a server's place once its server's word is
@@ -391,94 +375,6 @@ package final class ProjectStore: Identifiable {
         if count == 1 { return state ?? "" }
         let tabsText = count == 0 ? "no tabs open" : "\(count) tabs"
         return [state, tabsText].compactMap(\.self).joined(separator: " · ")
-    }
-
-    // MARK: - Mode and panels
-
-    /// Switches the work area and shows the new mode's panel; a folder without repositories has no Review.
-    package func show(_ mode: WorkMode) {
-        guard mode != .review || repository.hasRepositories else { return }
-        closeInbox()
-        if mode != self.mode { isSidebarHidden = false }
-        self.mode = mode
-        app?.visibilityChanged()
-        app?.scheduleSave()
-    }
-
-    /// Switches to the mode a rail button or its shortcut picked; picking the current mode shows or
-    /// hides its panel.
-    package func pick(_ mode: WorkMode) {
-        if mode == self.mode, isInboxOpen {
-            // Back to where the Inbox was opened from, with the panel as it was.
-            closeInbox()
-        } else if mode == self.mode {
-            toggleSidebar()
-        } else {
-            show(mode)
-        }
-    }
-
-    /// Shows or hides the Files panel (⇧⌘E) of the Workspaces mode; from another mode, goes to Workspaces with it shown.
-    package func toggleFilesPanel() {
-        if mode != .workspaces || isInboxOpen {
-            show(.workspaces)
-            isFilesPanelShown = true
-        } else {
-            isFilesPanelShown.toggle()
-        }
-    }
-
-    /// Shows the Files panel (⇧⌘E), from another mode in Workspaces.
-    package func showFilesPanel() {
-        if mode != .workspaces || isInboxOpen { show(.workspaces) }
-        isFilesPanelShown = true
-    }
-
-    /// Shows or hides the Ask panel of the Workspaces and Review modes; from another mode, goes to Workspaces with it
-    /// shown, and from under the Inbox shows it.
-    package func toggleAskPanel() {
-        if mode == .workspaces || mode == .review, !isInboxOpen {
-            isAskPanelShown.toggle()
-        } else {
-            showAskPanel()
-        }
-    }
-
-    /// Shows the Ask panel of the Workspaces and Review modes; from another mode, in Workspaces.
-    package func showAskPanel() {
-        if mode == .workspaces || mode == .review { closeInbox() } else { show(.workspaces) }
-        isAskPanelShown = true
-    }
-
-    /// Shows or hides the side panel (⌘B); Sessions and Backlog have none.
-    package func toggleSidebar() {
-        guard mode.hasPanel else { return }
-        isSidebarHidden.toggle()
-    }
-
-    /// Opens or closes the Inbox over whatever the project shows (⌘8).
-    package func toggleInbox() {
-        if isInboxOpen { closeInbox() } else { openInbox() }
-    }
-
-    /// Opens the Inbox over whatever the project shows.
-    package func openInbox() {
-        guard !isInboxOpen, let window = app?.window(of: self) else { return }
-        window.isInboxOpen = true
-        app?.visibilityChanged()
-    }
-
-    /// Closes the Inbox: the project shows what it showed; a session in it goes on.
-    package func closeInbox() {
-        guard isInboxOpen, let window = app?.window(of: self) else { return }
-        window.isInboxOpen = false
-        app?.visibilityChanged()
-    }
-
-    /// Shows or hides the Git log; a folder without repositories has none.
-    package func toggleGitLog() {
-        guard repository.hasRepositories else { return }
-        isGitLogOpen.toggle()
     }
 
     // MARK: - Lifecycle

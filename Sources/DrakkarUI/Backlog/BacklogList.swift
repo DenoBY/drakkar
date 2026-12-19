@@ -63,11 +63,11 @@ final class BacklogListScreen: Panel, NSTextFieldDelegate {
         cardEdge.onEnd = { [weak self] in
             guard let self, let width = draggedWidth else { return }
             draggedWidth = nil
-            controller.project?.resizeBacklogCard(to: Double(Self.cardWidth(width, total: bounds.width)))
+            controller.project?.viewState.resizeBacklogCard(to: Double(Self.cardWidth(width, total: bounds.width)))
         }
         cardEdge.onReset = { [weak self] in
             self?.draggedWidth = nil
-            self?.controller.project?.resizeBacklogCard(to: nil)
+            self?.controller.project?.viewState.resizeBacklogCard(to: nil)
         }
         loop = ObservationLoop { [weak self] in self?.render() }
     }
@@ -106,7 +106,7 @@ final class BacklogListScreen: Panel, NSTextFieldDelegate {
         let selected = controller.task(screen.selected)
         taskView.isHidden = selected == nil
         cardEdge.isHidden = selected == nil
-        _ = controller.project?.backlogCardWidth
+        _ = controller.project?.viewState.backlogCardWidth
         needsLayout = true
     }
 
@@ -136,7 +136,7 @@ final class BacklogListScreen: Panel, NSTextFieldDelegate {
         let body = NSRect(x: 0, y: barHeight, width: width, height: max(0, bounds.height - barHeight))
         var listWidth = width
         if !taskView.isHidden {
-            let wanted = draggedWidth ?? controller.project?.backlogCardWidth.map { CGFloat($0) }
+            let wanted = draggedWidth ?? controller.project?.viewState.backlogCardWidth.map { CGFloat($0) }
             let cardWidth = Self.cardWidth(wanted, total: width)
             listWidth = width - cardWidth
             taskView.frame = NSRect(x: listWidth, y: body.minY, width: cardWidth, height: body.height)

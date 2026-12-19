@@ -85,7 +85,7 @@ enum BacklogScenario {
         try await s.step("Press ⌘3 (Backlog)") {
             try s.user.press("3", .command, in: window)
         } expect: {
-            try ScenarioCheckFailure.requireEqual(project.mode, .backlog, "the mode")
+            try ScenarioCheckFailure.requireEqual(project.viewState.mode, .backlog, "the mode")
             try s.check(backlog.isLoaded, "the saved backlog read", got: "not yet")
             _ = try s.ui.label("Backlog is empty", in: window)
             _ = try s.ui.button("New task", in: window)
@@ -231,7 +231,7 @@ enum BacklogScenario {
         try await s.step("Press ⌘3 (Backlog)") {
             try s.user.press("3", .command, in: window)
         } expect: {
-            try ScenarioCheckFailure.requireEqual(project.mode, .backlog, "the mode")
+            try ScenarioCheckFailure.requireEqual(project.viewState.mode, .backlog, "the mode")
             let feature = try row(2, in: window, s: s)
             let bug = try row(1, in: window, s: s)
             try s.check(
@@ -395,7 +395,7 @@ enum BacklogScenario {
         try await s.step("Click Go to workspace") {
             try s.user.press(try s.ui.button("Go to workspace", in: window))
         } expect: {
-            try ScenarioCheckFailure.requireEqual(project.mode, .workspaces, "the mode")
+            try ScenarioCheckFailure.requireEqual(project.viewState.mode, .workspaces, "the mode")
             let tab = try s.found(project.activeTab, "an active tab")
             try s.check(
                 same(tab.workspacePath, workspace.path),
@@ -407,7 +407,7 @@ enum BacklogScenario {
         try await s.step("Press ⌘4 (Review of \(workspace.name))", within: .seconds(30)) {
             try s.user.choose("View", "Review", in: window)
         } expect: {
-            try ScenarioCheckFailure.requireEqual(project.mode, .review, "the mode")
+            try ScenarioCheckFailure.requireEqual(project.viewState.mode, .review, "the mode")
             let merge = try s.ui.button("Merge into main…", in: window)
             try s.check(merge.isEnabled, "Merge into main… on", got: "off")
         }
@@ -435,7 +435,7 @@ enum BacklogScenario {
         try await s.step("Press ⌘3 and unfold Done") {
             try s.user.press("3", .command, in: window)
         } expect: {
-            try ScenarioCheckFailure.requireEqual(project.mode, .backlog, "the mode")
+            try ScenarioCheckFailure.requireEqual(project.viewState.mode, .backlog, "the mode")
             // Done starts folded: its heading only.
             try s.check((try? row(1, in: window, s: s)) == nil, "#1 under the folded Done", got: "shown")
             _ = try heading("Done", in: window, s: s)
@@ -464,7 +464,7 @@ enum BacklogScenario {
         try await s.step("Press ⌘1 (Workspaces)") {
             try s.user.press("1", .command, in: window)
         } expect: {
-            try ScenarioCheckFailure.requireEqual(project.mode, .workspaces, "the mode")
+            try ScenarioCheckFailure.requireEqual(project.viewState.mode, .workspaces, "the mode")
             try s.check(UIProbe.isOnScreen(try s.ui.workspaceRow(name, in: window)), "the \(name) row", got: "not yet")
         }
 
@@ -514,7 +514,7 @@ enum BacklogScenario {
         try await s.step("Press ⌘3 (Backlog)") {
             try s.user.press("3", .command, in: window)
         } expect: {
-            try ScenarioCheckFailure.requireEqual(project.mode, .backlog, "the mode")
+            try ScenarioCheckFailure.requireEqual(project.viewState.mode, .backlog, "the mode")
             let label = try s.found(try row(2, in: window, s: s).accessibilityLabel(), "the label of #2's row")
             try s.check(label.contains(name), "#2 in \(name) again", got: label)
         }

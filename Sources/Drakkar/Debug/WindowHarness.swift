@@ -525,7 +525,7 @@ final class WindowHarness {
         guard state != "tabtitles", let window = controller?.window else { return }
         await settle(0.5)
         if state == "tabtitles-rename" {
-            project.beginRename(.tabRow(prompted.id))
+            project.viewState.beginRename(.tabRow(prompted.id))
             return
         }
         let title = project.title(of: prompted)
@@ -783,13 +783,13 @@ final class WindowHarness {
         case "inbox":
             InboxHarnessServices.fill(store, project: project)
         case "gitlog", "gitlog-sessions", "gitlog-files", "gitlog-nosidebar":
-            project.toggleGitLog()
+            project.viewState.toggleGitLog()
             showGitLogState(state, project: project)
         case "resized", "resized-files":
             store.resizeSidebar(to: 360)
             store.resizeGitLog(to: 480)
-            project.toggleGitLog()
-            if state == "resized-files" { project.isFilesPanelShown = true }
+            project.viewState.toggleGitLog()
+            if state == "resized-files" { project.viewState.isFilesPanelShown = true }
         default:
             return changeWorkspaceTab(state, project: project)
         }
@@ -803,7 +803,7 @@ final class WindowHarness {
         case "close":
             if let tab = fix.flatMap(project.tab(for:)) { project.requestClose(tab) }
         case "rename":
-            if let fix { project.beginRename(.workspace(fix.path)) }
+            if let fix { project.viewState.beginRename(.workspace(fix.path)) }
         case "exited", "exited-clean":
             guard let tab = ring.flatMap(project.tab(for:)) else { break }
             project.activate(tab)
@@ -929,9 +929,9 @@ final class WindowHarness {
     /// The Git log open in another mode, or with the sidebar hidden (⌘B).
     private func showGitLogState(_ state: String, project: ProjectStore) {
         switch state {
-        case "gitlog-sessions": project.show(.sessions)
-        case "gitlog-files": project.isFilesPanelShown = true
-        case "gitlog-nosidebar": project.toggleSidebar()
+        case "gitlog-sessions": project.viewState.show(.sessions)
+        case "gitlog-files": project.viewState.isFilesPanelShown = true
+        case "gitlog-nosidebar": project.viewState.toggleSidebar()
         default: break
         }
     }
@@ -1279,7 +1279,7 @@ final class WindowHarness {
             }
         }
         if remote.state == "remote-backlog" {
-            drakkar.show(.backlog)
+            drakkar.viewState.show(.backlog)
             await BacklogHarness.show("backlog", project: drakkar, mode: backlog, window: window)
             remote.markBacklog(of: drakkar)
         }
@@ -1294,7 +1294,7 @@ final class WindowHarness {
         await settle()
         if remote.state.hasPrefix("remote-sessions") { remote.showSessions(of: drakkar) }
         // Its tab came forward meanwhile: the Backlog again.
-        if remote.state == "remote-backlog" { drakkar.show(.backlog) }
+        if remote.state == "remote-backlog" { drakkar.viewState.show(.backlog) }
         if remote.state == "remote-picker" { controller.openProjectPicker(nil) }
         if remote.state.hasPrefix("remote-scratch"), let scratch = coordinator.scratch?.window {
             // The snapshot draws the largest window on screen: the Scratch window alone.
@@ -1644,7 +1644,7 @@ final class WindowHarness {
     /// notices gone, as they would cover its columns.
     private func showRootLog(_ ivroshe: ProjectStore) async {
         guard let gitFeature else { return }
-        ivroshe.toggleGitLog()
+        ivroshe.viewState.toggleGitLog()
         let log = gitFeature.log(of: ivroshe)
         for _ in 0..<20 where log.commits.isEmpty {
             await settle(0.5)

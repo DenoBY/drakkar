@@ -41,7 +41,7 @@ struct ProjectStoreTests {
         #expect(project.workspaces.map(\.folderName) == ["fix"])
         #expect(project.tabs.isEmpty)
         #expect(project.activeTabID == nil)
-        #expect(project.mode == .workspaces)
+        #expect(project.viewState.mode == .workspaces)
         #expect(project.mainName == "main")
         #expect(project.mainNote == "uncommitted · no tabs open")
         #expect(project.main.additions == 5)
@@ -261,10 +261,10 @@ struct ProjectStoreTests {
         harness.store.handle(ClaudeHookEvent(name: .stop, sessionID: pane.hookSession, agentID: pane.agentID))
         #expect(await eventually { harness.notifier.posted.withLock { $0.count } == 1 })
         #expect(harness.notifier.posted.withLock { $0.first?.body } == "Finished")
-        project.mode = .review
+        project.viewState.mode = .review
         tab.focusedPaneID = nil
         harness.store.showTab(id: tab.id.uuidString)
-        #expect(project.mode == .workspaces)
+        #expect(project.viewState.mode == .workspaces)
         #expect(project.activeTabID == tab.id)
         #expect(tab.focusedPaneID == pane.id)
         #expect(harness.store.windowToFocus != nil)
@@ -326,11 +326,11 @@ struct ProjectStoreTests {
         let harness = Harness(repository: FakeRepository(workspaces: ["ws-1"]))
         let project = await harness.open()
         let workspace = try #require(project.workspaces.first)
-        project.beginRename(.workspace(workspace.path))
+        project.viewState.beginRename(.workspace(workspace.path))
         project.rename(workspace, to: "  reattach  ")
         #expect(workspace.name == "reattach")
         #expect(workspace.folderName == "ws-1")
-        #expect(project.renaming == nil)
+        #expect(project.viewState.renaming == nil)
         #expect(project.isWorkspaceNameTaken("reattach"))
         #expect(project.isWorkspaceNameTaken("ws-1"))
     }
@@ -542,7 +542,7 @@ struct ProjectStoreTests {
         let restored = try #require(again.store.projects.first)
         #expect(restored.tabs.isEmpty)
         #expect(restored.activeTabID == nil)
-        #expect(restored.mode == .workspaces)
+        #expect(restored.viewState.mode == .workspaces)
     }
 
     @Test("Dragged sidebar and Git log sizes are saved, restored, and reset to the default")

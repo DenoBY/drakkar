@@ -54,7 +54,7 @@ enum GitLogMergeFilesScenario {
         try await s.step("Press ⌘9 (Git Log)") {
             try s.user.press("9", .command, in: window)
         } expect: {
-            try s.check(project.isGitLogOpen, "the Git log open", got: "closed")
+            try s.check(project.viewState.isGitLogOpen, "the Git log open", got: "closed")
             _ = try s.found(s.ui.labels("1 FILE", in: window).first, "the header 1 FILE")
             let own = try s.found(s.ui.drawnRows(inListLabeled: "Changed files", in: window), "the merge's own files")
             try ScenarioCheckFailure.requireEqual(
@@ -108,7 +108,7 @@ enum GitLogMergeFilesScenario {
         try await s.step("Click m.txt in it") {
             try s.user.press(try s.ui.drawnRow("m.txt · added", inListLabeled: "Changes to \(short)", in: window))
         } expect: {
-            try ScenarioCheckFailure.requireEqual(project.mode, .workspaces, "the mode")
+            try ScenarioCheckFailure.requireEqual(project.viewState.mode, .workspaces, "the mode")
             let file = try s.found(project.activeTab?.commitFile, "a tab of a commit's file in front")
             try ScenarioCheckFailure.requireEqual(file.path, "m.txt", "the file of the tab")
             try ScenarioCheckFailure.requireEqual(file.parent, fixParent, "the parent the diff is against")

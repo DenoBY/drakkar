@@ -90,7 +90,9 @@ extension ProjectStore: WorkspaceSetupsDelegate {
     /// one the new workspace started may already run there.
     func forgetWorkspaceState(at path: URL, stoppingServers: Bool = true) {
         let key = PathKey.normalized(path)
-        if case .workspace(let renamed) = renaming, PathKey.normalized(renamed) == key { renaming = nil }
+        if case .workspace(let renamed) = viewState.renaming, PathKey.normalized(renamed) == key {
+            viewState.renaming = nil
+        }
         creations.agentTasks[key] = nil
         setups.forget(key)
         services.workspaceRuns.forget(key)

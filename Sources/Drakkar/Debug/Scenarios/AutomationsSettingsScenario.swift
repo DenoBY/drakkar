@@ -1268,7 +1268,7 @@ enum AutomationsSettingsScenario {
         } expect: {
             try ScenarioCheckFailure.requireEqual(inbox.selectedID, report.id, "the record selected")
             try ScenarioCheckFailure.requireEqual(inbox.view, .inbox, "the view")
-            try s.check(project.isInboxOpen, "the Inbox open", got: "closed")
+            try s.check(project.viewState.isInboxOpen, "the Inbox open", got: "closed")
             try s.check(!s.ui.labels(reportTitle, in: window).isEmpty, "its card", got: s.ui.summary(of: window))
             try s.check(settings.isVisible, "Settings still open", got: "closed")
             try s.check(s.ui.accessibleButtons("‹ Runs", in: settings).isEmpty, "the list, not a page", got: "a page")
@@ -1279,11 +1279,11 @@ enum AutomationsSettingsScenario {
         try await s.prepare("The report goes to Archive and the Inbox closes") {
             _ = inbox.archive(report.id, confirmed: true)
             await inbox.writesEnded()
-            project.closeInbox()
+            project.viewState.closeInbox()
         }
         try await s.step("Wait for the Inbox to close") {
         } expect: {
-            try s.check(!project.isInboxOpen, "the Inbox closed", got: "open")
+            try s.check(!project.viewState.isInboxOpen, "the Inbox closed", got: "open")
             try ScenarioCheckFailure.requireEqual(inbox.view, .inbox, "the view")
         }
         try await s.step("Click the run with the report in Archive") {
@@ -1291,19 +1291,19 @@ enum AutomationsSettingsScenario {
         } expect: {
             try ScenarioCheckFailure.requireEqual(inbox.selectedID, report.id, "the record selected")
             try ScenarioCheckFailure.requireEqual(inbox.view, .archive, "the view")
-            try s.check(project.isInboxOpen, "the Inbox open", got: "closed")
+            try s.check(project.viewState.isInboxOpen, "the Inbox open", got: "closed")
             try s.check(settings.isVisible, "Settings still open", got: "closed")
         }
         await s.shot("run-report-archive", of: window)
 
-        try await s.prepare("The Inbox closes") { project.closeInbox() }
+        try await s.prepare("The Inbox closes") { project.viewState.closeInbox() }
         try await failureGoesQuietly(s, settings: settings, repo: repo)
         try await s.step("Click the run with no report") {
             try s.user.press(try s.found(doneRows(in: settings, s: s).first, "the run's row"))
         } expect: {
             _ = try s.ui.accessibleButton("‹ Runs", in: settings)
             try s.check(s.ui.showsText("Fake claude: done.", in: settings), "the output", got: "no output")
-            try s.check(!project.isInboxOpen, "the Inbox closed", got: "open")
+            try s.check(!project.viewState.isInboxOpen, "the Inbox closed", got: "open")
         }
         await s.shot("run-no-report", of: settings)
 
@@ -1329,7 +1329,7 @@ enum AutomationsSettingsScenario {
         } expect: {
             _ = try s.ui.accessibleButton("‹ Runs", in: settings)
             try s.check(s.ui.showsText("Fake claude: done.", in: settings), "the output", got: "no output")
-            try s.check(!project.isInboxOpen, "the Inbox closed", got: "open")
+            try s.check(!project.viewState.isInboxOpen, "the Inbox closed", got: "open")
         }
         await s.shot("run-output", of: settings)
     }

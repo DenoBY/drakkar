@@ -43,7 +43,8 @@ extension PlaceSheets: ProjectPlaces {
     /// Backlog, or no tab open), then the one a workspace of the project was last created on.
     private func chosenHost(for project: ProjectStore, projectAt root: URL, in app: AppStore) -> HostID {
         let shown = project.tabStore.shownStore
-        let namesNone = shown.mode == .backlog || (shown.activeTab == nil && project.tabStore.places.shown == nil)
+        let namesNone =
+            shown.viewState.mode == .backlog || (shown.activeTab == nil && project.tabStore.places.shown == nil)
         if namesNone, let last = app.knownProject(at: root)?.lastWorkspaceHost,
             project.placeGroup.contains(where: { $0.place.hostId == last })
         {

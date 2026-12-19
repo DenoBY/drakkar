@@ -312,7 +312,7 @@ enum MultiRepoGitScenario {
         try await s.step("Press ⌘9 (Git Log)", within: .seconds(30)) {
             try s.user.press("9", .command, in: window)
         } expect: {
-            try s.check(project.isGitLogOpen, "the Git log open", got: "closed")
+            try s.check(project.viewState.isGitLogOpen, "the Git log open", got: "closed")
             let rows = try s.found(s.ui.drawnRows(inListLabeled: "Commits", in: window), "the log's commits")
             try s.check(
                 rows.contains { $0.name == teammateSubject },
@@ -328,7 +328,7 @@ enum MultiRepoGitScenario {
         try await s.step("Click web/README.md", within: .seconds(30)) {
             try s.user.press(try s.ui.changedFileRow("web/README.md", in: window))
         } expect: {
-            try ScenarioCheckFailure.requireEqual(project.mode, .workspaces, "the mode")
+            try ScenarioCheckFailure.requireEqual(project.viewState.mode, .workspaces, "the mode")
             let file = try s.found(project.activeTab?.commitFile, "a tab of a commit's file in front")
             try ScenarioCheckFailure.requireEqual(file.path, "README.md", "the file in web's repository")
             try ScenarioCheckFailure.requireEqual(file.project, "web", "the project of the commit")

@@ -295,7 +295,7 @@ extension InboxStore {
         let rootURL = URL(filePath: root, directoryHint: .isDirectory)
         guard let app, let store = app.project(at: rootURL) else { return }
         bringForward(store)
-        store.mode = .workspaces
+        store.viewState.mode = .workspaces
         if let workspace = store.workspace(at: URL(filePath: path, directoryHint: .isDirectory)),
             let tab = store.tab(for: workspace)
         {
@@ -354,7 +354,7 @@ extension InboxStore {
         // Re-check after await: the project may have closed.
         guard !store.isClosed else { return }
         bringForward(store)
-        store.showSession(session)
+        store.viewState.showSession(session)
     }
 
     private func showWorkspace(of taken: InboxPlanPoint.Taken, in store: ProjectStore) async throws(InboxActionError) {
@@ -372,13 +372,13 @@ extension InboxStore {
         if let tab = workspace.flatMap(store.tab(for:)) {
             store.activate(tab)
         } else {
-            store.show(.workspaces)
+            store.viewState.show(.workspaces)
         }
     }
 
     private func bringForward(_ store: ProjectStore) {
         guard let app else { return }
-        for project in app.projects { project.closeInbox() }
+        for project in app.projects { project.viewState.closeInbox() }
         app.select(store)
     }
 

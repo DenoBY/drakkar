@@ -737,7 +737,7 @@ package final class TabStripView: Surface {
             "Rename tab…",
             icon: .pencil,
             hint: isWorkspace ? "Only the tab title; the workspace keeps its name" : nil
-        ) { [weak project] in project?.beginRename(target ?? .tab(tab.id)) }
+        ) { [weak project] in project?.viewState.beginRename(target ?? .tab(tab.id)) }
         rename.iconColor = Theme.Color.textBody
         let right = MenuItem("Split right", icon: .splitRight) { [weak self] in
             project.activate(tab)
@@ -924,7 +924,7 @@ private final class TabButton: Surface {
         [icon, name, machine, dot, count, close, accentLine, hoverBar].forEach(addSubview)
         accentLine.isHidden = !isSelected
         hoverBar.isHidden = true
-        if project.renaming == .tab(tab.id) { startRename(project, draft: draft) }
+        if project.viewState.renaming == .tab(tab.id) { startRename(project, draft: draft) }
         updateClose()
     }
 
@@ -1132,7 +1132,7 @@ extension TabButton: NSTextFieldDelegate {
             project?.rename(tab, to: control.stringValue)
             return true
         case #selector(NSResponder.cancelOperation(_:)):
-            project?.cancelRename()
+            project?.viewState.cancelRename()
             return true
         default:
             return false

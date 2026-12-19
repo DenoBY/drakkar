@@ -144,7 +144,7 @@ enum SessionsScenario {
         try await s.step("Press ⌘2 (Sessions)") {
             try s.user.press("2", .command, in: window)
         } expect: {
-            try s.check(project.mode == .sessions, "the Sessions mode", got: "\(project.mode)")
+            try s.check(project.viewState.mode == .sessions, "the Sessions mode", got: "\(project.viewState.mode)")
             _ = try s.ui.label("2 of 2", in: window)
             // Rows are drawn; the selected one, the newest, carries its buttons.
             _ = try s.ui.sessionButton("View", in: window)

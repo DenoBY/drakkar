@@ -30,7 +30,7 @@ struct SetupAssistantEndToEndTests {
         #expect(await eventually { mainPane.command != nil })
         let workspaceTab = try #require(project.tab(for: workspace))
         project.activate(workspaceTab)
-        project.mode = .review
+        project.viewState.mode = .review
         let before = project.tabs.map(\.id)
         let mainCommand = mainPane.command
         let mainGeneration = mainPane.generation
@@ -41,7 +41,7 @@ struct SetupAssistantEndToEndTests {
         let tab = try #require(project.tab(of: pane))
         #expect(project.tabs.map(\.id) == before + [tab.id])
         #expect(project.activeTab === tab)
-        #expect(project.mode == .workspaces)
+        #expect(project.viewState.mode == .workspaces)
         #expect(tab.workspacePath == project.main.path)
         #expect(tab.customTitle == "workspace setup")
         #expect(project.title(of: tab) == "workspace setup")

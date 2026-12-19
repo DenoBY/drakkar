@@ -210,7 +210,7 @@ extension PromoScenario {
             timeline.click(at: middle(of: rail))
             try s.user.press(rail)
         } expect: {
-            try s.check(project.isFilesPanelShown, "the Files panel shown", got: "hidden")
+            try s.check(project.viewState.isFilesPanelShown, "the Files panel shown", got: "hidden")
             _ = try s.ui.treeRow("web/", in: window)
         }
         try await pause(0.6)
@@ -333,7 +333,11 @@ extension PromoScenario {
             timeline.click(at: point)
             try s.user.click(at: point, in: window)
         } expect: {
-            try s.check(site.project.mode == .review, "the Review mode", got: "\(site.project.mode)")
+            try s.check(
+                site.project.viewState.mode == .review,
+                "the Review mode",
+                got: "\(site.project.viewState.mode)"
+            )
             let diff = try s.ui.diffView(in: window)
             let app = diff.rows.contains { $0.line?.text.contains("/health") == true }
             try s.check(app, "app.py's diff", got: "another file")
@@ -405,8 +409,8 @@ extension PromoScenario {
             timeline.click(at: middle(of: button))
             try s.user.press(button)
         } expect: {
-            let inFront = project.mode == .workspaces && project.activeTab === tab
-            try s.check(inFront, "its claude in front", got: "\(project.mode)")
+            let inFront = project.viewState.mode == .workspaces && project.activeTab === tab
+            try s.check(inFront, "its claude in front", got: "\(project.viewState.mode)")
             let screen = try s.ui.screen(of: pane)
             try s.check(screen.contains("Review comments"), "the note at its claude", got: s.tail(screen))
         }
@@ -432,7 +436,11 @@ extension PromoScenario {
             timeline.click(at: point)
             try s.user.click(at: point, in: window)
         } expect: {
-            try s.check(site.project.mode == .review, "the Review mode", got: "\(site.project.mode)")
+            try s.check(
+                site.project.viewState.mode == .review,
+                "the Review mode",
+                got: "\(site.project.viewState.mode)"
+            )
             let diff = try s.ui.diffView(in: window)
             let fixed = diff.rows.contains { $0.line?.text.contains("store.count()") == true }
             try s.check(fixed, "the fixed line in the diff", got: "the line before the fix")
@@ -631,7 +639,7 @@ extension PromoScenario {
             timeline.click(at: middle(of: show))
             try s.user.press(show)
         } expect: {
-            try s.check(site.api.mode == .backlog, "the Backlog mode", got: "\(site.api.mode)")
+            try s.check(site.api.viewState.mode == .backlog, "the Backlog mode", got: "\(site.api.viewState.mode)")
             row = try BacklogScenario.row(added.number, in: window, s: s)
         }
         try await pause(0.5)
@@ -682,7 +690,7 @@ extension PromoScenario {
             timeline.click(at: middle(of: show))
             try s.user.press(show)
         } expect: {
-            try s.check(site.api.isInboxOpen, "the Inbox open over api", got: "closed")
+            try s.check(site.api.viewState.isInboxOpen, "the Inbox open over api", got: "closed")
             try ScenarioCheckFailure.requireEqual(inbox.selectedID, item.id, "the selection")
             _ = try s.ui.label(report.title, in: window)
             for task in report.tasks { _ = try s.ui.label(task.title, in: window) }

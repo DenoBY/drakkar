@@ -17,7 +17,7 @@ extension ProjectStore {
         if !tab.isOpen { tab.setOpen(true) }
         activeTabID = tab.id
         tabState.noteShown(tab)
-        mode = .workspaces
+        viewState.mode = .workspaces
         app?.visibilityChanged()
         app?.scheduleSave()
     }
@@ -442,7 +442,7 @@ extension ProjectStore {
         if activeTabID == tab.id { activateNeighbor(of: tab) }
         tabs.removeAll { $0 === tab }
         tabState.forget(tab)
-        if renaming == .tab(tab.id) || renaming == .tabRow(tab.id) { renaming = nil }
+        if viewState.renaming == .tab(tab.id) || viewState.renaming == .tabRow(tab.id) { viewState.renaming = nil }
         markSeen(tab)
         app?.forgetNotifications(of: tab)
         app?.scheduleSave()
@@ -670,19 +670,9 @@ extension ProjectStore {
 
     // MARK: - Rename
 
-    /// Turns a name into a field in place.
-    package func beginRename(_ target: RenameTarget) {
-        renaming = target
-    }
-
-    /// Closes the rename field without changing the name.
-    package func cancelRename() {
-        renaming = nil
-    }
-
     /// Renames a workspace in the list and on its tab; the branch and folder keep their names.
     package func rename(_ workspace: WorkspaceModel, to name: String) {
-        renaming = nil
+        viewState.renaming = nil
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, !workspace.isMain else { return }
         workspace.rename(trimmed == workspace.folderName ? nil : trimmed)
@@ -707,7 +697,7 @@ extension ProjectStore {
     ///
     /// An empty title gives the tab back its automatic one.
     package func rename(_ tab: TabModel, to title: String) {
-        renaming = nil
+        viewState.renaming = nil
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
         tab.rename(trimmed.isEmpty ? nil : trimmed)
         app?.scheduleSave()

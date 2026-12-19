@@ -135,7 +135,7 @@ final class RemoteScreensHarness {
         case "remote-sessions-loading-all": marks.loadingSessions = [place]
         default: break
         }
-        project.show(.sessions)
+        project.viewState.show(.sessions)
     }
 
     /// Puts drakkar's window in the state: what lives where, then the sheet or menu the state shows.

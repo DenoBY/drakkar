@@ -110,14 +110,14 @@ struct SessionListViewTests {
         }
         #expect(offset() == 0)
 
-        project.store.showSession(id)
+        project.store.viewState.showSession(id)
         #expect(await eventually { store.selectedID == id && offset() > 0 })
         let revealed = offset()
 
         scroll.contentView.scroll(to: .zero)
         scroll.reflectScrolledClipView(scroll.contentView)
         #expect(offset() == 0)
-        project.store.showSession(id)
+        project.store.viewState.showSession(id)
         #expect(await eventually { offset() == revealed })
         withExtendedLifetime(window) {}
     }

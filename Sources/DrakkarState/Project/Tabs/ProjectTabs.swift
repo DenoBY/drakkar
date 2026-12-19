@@ -126,6 +126,7 @@ final class ProjectTabs {
     ///   - closed: The tab to open again.
     ///   - tabs: Every tab of the project.
     ///   - own: The main checkout's tabs now.
+    /// - Returns: The index in `tabs` to insert the tab at.
     static func reopenIndex(of closed: ClosedTab, in tabs: [TabModel], among own: [TabModel]) -> Int {
         func position(of id: UUID?) -> Int? {
             guard let id, let tab = own.first(where: { $0.id == id }) else { return nil }

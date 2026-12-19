@@ -86,7 +86,7 @@ struct ServerSessionsTests {
         #expect(fixture.place.tabs.count == tabs + 1)
         let pane = try #require(fixture.place.tabs.last?.agentPane)
         #expect(pane.sessionID == "s-dev")
-        #expect(fixture.place.mode == .workspaces)
+        #expect(fixture.place.viewState.mode == .workspaces)
         #expect(fixture.project.tabs.allSatisfy { $0.agentPane?.sessionID != "s-dev" })
     }
 

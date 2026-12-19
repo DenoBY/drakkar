@@ -33,8 +33,8 @@ package final class FilesStore {
     /// `Project | Changes`, one for all places of the project's tab; a folder without git shows Project only
     /// (``shownFilter``).
     package var filter: TreeFilter {
-        get { project?.panels.filesFilter ?? .project }
-        set { project?.panels.filesFilter = newValue }
+        get { project?.viewState.panels.filesFilter ?? .project }
+        set { project?.viewState.panels.filesFilter = newValue }
     }
     /// Folders opened in Project per copy, paths without the trailing `/`; everything starts closed.
     package internal(set) var expanded: [URL: Set<String>] = [:]
@@ -151,7 +151,9 @@ package final class FilesStore {
     }
 
     private func revealActiveParents() {
-        guard let document = active, document.copy == copyPath, project?.isFilesPanelShown != false else { return }
+        guard let document = active, document.copy == copyPath, project?.viewState.isFilesPanelShown != false else {
+            return
+        }
         expandParents(of: document.path)
         treeReveal = TreeReveal(copy: copyPath, path: document.path)
     }
@@ -328,7 +330,8 @@ package final class FilesStore {
             show(document)
             return
         }
-        if project.mode != .workspaces || project.isInboxOpen { project.show(.workspaces) }
+        let view = project.viewState
+        if view.mode != .workspaces || view.isInboxOpen { view.show(.workspaces) }
         project.activate(tab)
         // The project's tab may be in front already.
         if activeID != document.id { show(document) }

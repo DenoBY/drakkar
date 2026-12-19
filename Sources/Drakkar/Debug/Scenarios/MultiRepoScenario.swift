@@ -746,7 +746,7 @@ enum MultiRepoScenario {
         try await s.step("Press ⌘9 (Git Log)", within: .seconds(30)) {
             try s.user.press("9", .command, in: window)
         } expect: {
-            try s.check(project.isGitLogOpen, "the Git log open", got: "closed")
+            try s.check(project.viewState.isGitLogOpen, "the Git log open", got: "closed")
             _ = try s.ui.filterChip("Project", in: window)
             let names = try commits(in: window, s: s)
             for name in projects {

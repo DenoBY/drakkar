@@ -76,7 +76,7 @@ extension ReviewStore {
             openCommits[key] = nil
             pick(main)
         }
-        project.show(.review)
+        project.viewState.show(.review)
     }
 
     /// The branch a copy is measured against by default: its parent's branch for a child workspace, else

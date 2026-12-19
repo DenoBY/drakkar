@@ -123,7 +123,7 @@ package final class WindowCoordinator: WindowPerformer {
         // Opened first: a change made inside this pass does not start another, and what the screen
         // selects counts as read only once it is told it opened.
         openWhatInboxWants()
-        let isShown = store.windows.contains { $0.selectedProject?.isInboxOpen == true }
+        let isShown = store.windows.contains { $0.selectedProject?.viewState.isInboxOpen == true }
         if isShown != inbox.isScreenOpen {
             if isShown { inbox.screenOpened() } else { inbox.screenClosed() }
         }
@@ -138,7 +138,7 @@ package final class WindowCoordinator: WindowPerformer {
         }
         if let project = front ?? store.windows.first?.selectedProject {
             store.select(project)
-            project.openInbox()
+            project.viewState.openInbox()
             inbox.showHandled()
         } else if store.isReady, !isOpeningForInbox {
             isOpeningForInbox = true

@@ -91,7 +91,7 @@ enum MergeInProgressScenario {
         try await s.step("Press ⌘9 (Git Log)") {
             try s.user.press("9", .command, in: window)
         } expect: {
-            try s.check(project.isGitLogOpen, "the Git log open", got: "closed")
+            try s.check(project.viewState.isGitLogOpen, "the Git log open", got: "closed")
             try requireBar(conflicted, continueEnabled: false, in: window, s: s)
         }
         await s.shot("merge-bar", of: window)
@@ -218,9 +218,9 @@ enum MergeInProgressScenario {
             try s.user.press("e", [.command, .shift], in: window)
         } expect: {
             try s.check(
-                project.mode == .workspaces && project.isFilesPanelShown,
+                project.viewState.mode == .workspaces && project.viewState.isFilesPanelShown,
                 "the Files panel",
-                got: "\(project.mode)"
+                got: "\(project.viewState.mode)"
             )
             _ = try treeRow(file, in: window, s: s)
         }

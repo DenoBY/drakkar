@@ -23,7 +23,7 @@ extension ProjectStore {
     package func askInPanel(about code: AskCode? = nil, in copy: URL? = nil) {
         if let code, let copy { ask.askAbout(code, in: copy) }
         let tab = tabStore
-        tab.showAskPanel()
-        tab.askFieldRequests += 1
+        tab.viewState.showAskPanel()
+        tab.viewState.askFieldRequests += 1
     }
 }

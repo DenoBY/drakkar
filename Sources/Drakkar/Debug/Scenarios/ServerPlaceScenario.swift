@@ -335,7 +335,7 @@ enum ServerPlaceScenario {
     /// Checks that the Files panel is on screen in `window` with its icon lit.
     private static func requireFilesShown(in window: NSWindow, s: ScenarioContext) throws(ScenarioCheckFailure) {
         let project = try s.found(s.app.store.projects.first, "the project")
-        try s.check(project.shownStore.isFilesPanelShown, "the Files panel shown", got: "hidden")
+        try s.check(project.shownStore.viewState.isFilesPanelShown, "the Files panel shown", got: "hidden")
         try s.check(
             s.ui.views(in: window).contains { $0 is FilesSidebarView },
             "the Files tree on screen",

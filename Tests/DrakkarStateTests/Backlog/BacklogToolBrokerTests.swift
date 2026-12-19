@@ -340,8 +340,8 @@ struct BacklogToolBrokerTests {
         await add(fixture)
         let notice = try #require(app.notices.first)
         app.showBacklogNotice(notice)
-        #expect(fixture.project.mode == .backlog)
-        #expect(fixture.project.backlogTaskToShow == 1)
+        #expect(fixture.project.viewState.mode == .backlog)
+        #expect(fixture.project.viewState.backlogTaskToShow == 1)
         #expect(app.notices.isEmpty)
 
         app.isActive = false
@@ -367,7 +367,7 @@ struct BacklogToolBrokerTests {
         #expect(Set([first.category, deleted.category]) == [.projectChanged])
 
         // A click on the Delete's banner: its window with the history, where its Undo waits.
-        fixture.project.show(.workspaces)
+        fixture.project.viewState.show(.workspaces)
         app.isActive = true
         let window = try #require(app.window(of: fixture.project))
         app.open(BannerNotification.Activation(tabID: deleted.tabID, notice: deleted.notice))

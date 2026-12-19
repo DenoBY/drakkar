@@ -314,7 +314,11 @@ enum SiteShotsScenario {
             try await s.step("Press ⌘2 (Sessions)", within: .seconds(30)) {
                 try s.user.press("2", .command, in: site.window)
             } expect: {
-                try s.check(site.project.mode == .sessions, "the Sessions mode", got: "\(site.project.mode)")
+                try s.check(
+                    site.project.viewState.mode == .sessions,
+                    "the Sessions mode",
+                    got: "\(site.project.viewState.mode)"
+                )
                 let count = s.ui.views(in: site.window).compactMap { ($0 as? NSTextField)?.stringValue }
                     .first { $0.hasSuffix(" live") && $0.contains(" sessions · ") }
                 try s.check(count != nil, "the sessions listed", got: "no count under the list")
@@ -361,7 +365,7 @@ enum SiteShotsScenario {
             try await s.step("Click bookmarks/app.py in the commit's files", within: .seconds(30)) {
                 try s.user.press(try commitFileRow("bookmarks/app.py", site, s: s))
             } expect: {
-                try ScenarioCheckFailure.requireEqual(site.project.mode, .workspaces, "the mode")
+                try ScenarioCheckFailure.requireEqual(site.project.viewState.mode, .workspaces, "the mode")
                 let file = try s.found(site.project.activeTab?.commitFile, "the tab of the commit's file")
                 try ScenarioCheckFailure.requireEqual(file.subject, paginationCommit, "the commit")
                 try ScenarioCheckFailure.requireEqual(file.path, "bookmarks/app.py", "the file shown")
@@ -395,7 +399,11 @@ enum SiteShotsScenario {
             try await s.step("Press ⌘3 (Backlog)") {
                 try s.user.press("3", .command, in: site.window)
             } expect: {
-                try s.check(site.project.mode == .backlog, "the Backlog mode", got: "\(site.project.mode)")
+                try s.check(
+                    site.project.viewState.mode == .backlog,
+                    "the Backlog mode",
+                    got: "\(site.project.viewState.mode)"
+                )
                 _ = try s.ui.label(backlog[0].title, in: site.window)
                 try s.check(
                     (try? s.ui.label("Add a description", in: site.window)) == nil,
@@ -829,7 +837,7 @@ enum SiteShotsScenario {
         let agentTab = try s.found(place.tab(for: site.server.workspace), "the tab of \(serverWorkspace)")
         let agent = try s.found(agentTab.agentPane, "the claude of \(serverWorkspace)")
         try await trustFolder(of: agent, named: serverWorkspace, in: site.window, s: s) {
-            site.project.show(.workspaces)
+            site.project.viewState.show(.workspaces)
             site.project.showPlace(place)
             place.activate(agentTab)
         }
@@ -930,12 +938,12 @@ enum SiteShotsScenario {
 
     /// Shows or hides the Files panel with ⇧⌘E, as the user does; one for every place of the project's tab.
     static func setFilesPanel(shown: Bool, _ site: Site, s: ScenarioContext) async throws {
-        guard site.project.isFilesPanelShown != shown else { return }
+        guard site.project.viewState.isFilesPanelShown != shown else { return }
         try await s.step("Press ⇧⌘E (Files)") {
             try s.user.press("e", [.command, .shift], in: site.window)
         } expect: {
             try s.check(
-                site.project.isFilesPanelShown == shown,
+                site.project.viewState.isFilesPanelShown == shown,
                 "the Files panel \(shown ? "shown" : "hidden")",
                 got: shown ? "hidden" : "shown"
             )
@@ -948,7 +956,7 @@ enum SiteShotsScenario {
         let pane = try s.found(tab.agentPane, "its claude")
         try await s.prepare("The user clicks the claude of \(serverWorkspace)") {
             site.project.showPlace(site.server.place)
-            site.project.show(.workspaces)
+            site.project.viewState.show(.workspaces)
             site.server.place.activate(tab)
         }
         try await s.step("Give the claude on the server its task", within: .seconds(60)) {
@@ -1350,7 +1358,7 @@ enum SiteShotsScenario {
             try s.user.press("9", .command, in: site.window)
             try s.user.press("E", .command, in: site.window)
         } expect: {
-            try s.check(!site.project.isGitLogOpen, "the Git log hidden", got: "open")
+            try s.check(!site.project.viewState.isGitLogOpen, "the Git log hidden", got: "open")
             _ = try s.ui.treeRow("bookmarks/", in: site.window)
         }
         for (folder, file) in [("bookmarks/", "bookmarks/store.py"), ("tests/", "tests/test_app.py")] {
@@ -1429,7 +1437,7 @@ enum SiteShotsScenario {
         let main = try s.found(project.mainTabs.first, "the tab of main")
         try await s.prepare("The user clicks main in the sidebar") {
             project.showPlace(project)
-            project.show(.workspaces)
+            project.viewState.show(.workspaces)
             project.activate(main)
         }
         var made: TabModel?
@@ -1564,10 +1572,10 @@ enum SiteShotsScenario {
     private static func serveAPIInMain(_ site: Site, s: ScenarioContext) async throws {
         let tab = try s.found(mainClaude, "main's claude")
         try await s.prepare("The user closes the Inbox and the Git log and clicks main's claude") {
-            if site.project.isInboxOpen { site.project.toggleInbox() }
-            if site.project.isGitLogOpen { site.project.toggleGitLog() }
+            if site.project.viewState.isInboxOpen { site.project.viewState.toggleInbox() }
+            if site.project.viewState.isGitLogOpen { site.project.viewState.toggleGitLog() }
             site.project.showPlace(site.project)
-            site.project.show(.workspaces)
+            site.project.viewState.show(.workspaces)
             site.project.activate(tab)
         }
         // Files has a shot of its own: the terminals here take the width.
@@ -1763,7 +1771,7 @@ enum SiteShotsScenario {
         let tab = try s.found(site.project.tab(for: workspace), "the tab of \(agent.name)")
         try await s.prepare("The user clicks \(agent.name) in the sidebar") {
             site.project.showPlace(site.project)
-            site.project.show(.workspaces)
+            site.project.viewState.show(.workspaces)
             site.project.activate(tab)
         }
         try await s.step("Look at \(agent.name)") {
@@ -1779,7 +1787,11 @@ enum SiteShotsScenario {
         try await s.step("Choose View › Review", within: .seconds(30)) {
             try s.user.choose("View", "Review", in: window)
         } expect: {
-            try s.check(site.project.mode == .review, "the Review mode", got: "\(site.project.mode)")
+            try s.check(
+                site.project.viewState.mode == .review,
+                "the Review mode",
+                got: "\(site.project.viewState.mode)"
+            )
             _ = try s.ui.changedFileRow("bookmarks/app.py", in: window)
         }
         try await dismissLanguageServers(in: window, s: s)
@@ -1890,8 +1902,8 @@ enum SiteShotsScenario {
                 .first { $0.title.hasPrefix("Send") && !$0.isHiddenOrHasHiddenAncestor }
             try s.user.press(try s.found(send, "Send in Review's footer"))
         } expect: {
-            let inFront = project.mode == .workspaces && project.activeTab === tab
-            try s.check(inFront, "its claude in front", got: "\(project.mode)")
+            let inFront = project.viewState.mode == .workspaces && project.activeTab === tab
+            try s.check(inFront, "its claude in front", got: "\(project.viewState.mode)")
             let screen = try s.ui.screen(of: pane)
             try s.check(screen.contains("# Review comments"), "the notes at its claude", got: s.tail(screen))
         }

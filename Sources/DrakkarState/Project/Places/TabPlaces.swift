@@ -5,8 +5,8 @@ import DrakkarServices
 import Foundation
 import Observation
 
-/// The places of a project on servers in its one tab: their stores, the one on show, their saved tabs and the panels
-/// of the tab; for the store of a server's place, how it follows its machine and what the last run kept of it.
+/// The places of a project on servers in its one tab: their stores, the one on show and their saved tabs; for the
+/// store of a server's place, how it follows its machine and what the last run kept of it.
 @MainActor
 @Observable
 package final class TabPlaces {
@@ -24,9 +24,6 @@ package final class TabPlaces {
     /// The saved tabs of the project's places on servers whose store is not made yet: each comes back once its
     /// server answers.
     @ObservationIgnored var pendingLayouts: [PlaceLayout] = []
-    /// The panels of the project's tab when this is its store; a store of a server's place reads its tab's
-    /// (``ProjectStore/panels``).
-    var panels = TabPanels()
     /// True while this store of a server's place follows its machine: its host answers and it read the place since.
     @ObservationIgnored var isLive = false
     /// Review notes the last run held for this place's server, until its Review takes them; observed, as the panes

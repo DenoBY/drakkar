@@ -42,7 +42,7 @@ struct PlaceRowMenuTests {
 
         #expect(project.shownStore === project)
         #expect(project.activeTab === fixture.macTab)
-        #expect(project.mode == .workspaces)
+        #expect(project.viewState.mode == .workspaces)
         #expect(place.tabs.isEmpty)
         await fixture.server.client.disconnect()
     }
@@ -57,7 +57,7 @@ struct PlaceRowMenuTests {
         place.openNewTab(.claude, in: place.main)
 
         #expect(project.shownStore === place)
-        #expect(place.mode == .workspaces)
+        #expect(place.viewState.mode == .workspaces)
         #expect(place.activeTab?.agentPane?.kind == .claude)
         // This Mac's place keeps its tab in front, for when it is shown again.
         #expect(project.activeTab === fixture.macTab)
@@ -70,13 +70,13 @@ struct PlaceRowMenuTests {
         let project = fixture.project
         let place = fixture.place
         let placeTab = place.newTab(.shell)
-        project.show(.review)
+        project.viewState.show(.review)
 
         #expect(place.clickRow(place.main) == .showedTab)
 
         #expect(project.shownStore === place)
         #expect(place.activeTab === placeTab)
-        #expect(place.mode == .workspaces)
+        #expect(place.viewState.mode == .workspaces)
         #expect(project.activeTab === fixture.macTab)
         await fixture.server.client.disconnect()
     }

@@ -159,7 +159,7 @@ enum AgentCopiesScenario {
         try await s.step("Click \(name)") {
             try s.user.press(try s.ui.sidebarButton(name, in: window))
         } expect: {
-            try ScenarioCheckFailure.requireEqual(project.mode, .review, "the mode")
+            try ScenarioCheckFailure.requireEqual(project.viewState.mode, .review, "the mode")
             _ = try s.ui.reviewTargetChip(in: window)
             try AgentStatusScenario.requireRings(0, in: window, s: s)
         }
@@ -188,7 +188,7 @@ enum AgentCopiesScenario {
         try await s.step("Press ⌘1 (Workspaces)") {
             try s.user.press("1", .command, in: window)
         } expect: {
-            try ScenarioCheckFailure.requireEqual(project.mode, .workspaces, "the mode")
+            try ScenarioCheckFailure.requireEqual(project.viewState.mode, .workspaces, "the mode")
             _ = try s.ui.sidebarButton(name, in: window)
             try AgentStatusScenario.requireRings(0, in: window, s: s)
         }

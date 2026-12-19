@@ -308,7 +308,7 @@ enum AskAboutCodeScenario {
         try await s.step("Press ⌘1 (Workspaces)") {
             try s.user.press("1", .command, in: window)
         } expect: {
-            try ScenarioCheckFailure.requireEqual(project.mode, .workspaces, "the mode")
+            try ScenarioCheckFailure.requireEqual(project.viewState.mode, .workspaces, "the mode")
             let tab = try s.found(project.activeTab, "the tab in front")
             try s.check(!tab.isFile, "the terminal tab in front", got: "a file")
             _ = try askPanel(in: window, s: s)
@@ -379,7 +379,7 @@ enum AskAboutCodeScenario {
         try await s.step("Click Ask in the right rail") {
             try s.user.press(try s.ui.railButton("Ask", in: window))
         } expect: {
-            try s.check(!project.isAskPanelShown, "Ask closed", got: "open")
+            try s.check(!project.viewState.isAskPanelShown, "Ask closed", got: "open")
             try requireSidebar(shown: true, in: window, project: project, s: s)
         }
         try await s.step("Narrow the window to its narrowest") {
@@ -401,7 +401,7 @@ enum AskAboutCodeScenario {
         try await s.step("Click Ask in the right rail: the side panel back") {
             try s.user.press(try s.ui.railButton("Ask", in: window))
         } expect: {
-            try s.check(!project.isAskPanelShown, "Ask closed", got: "open")
+            try s.check(!project.viewState.isAskPanelShown, "Ask closed", got: "open")
             try requireSidebar(shown: true, in: window, project: project, s: s)
         }
         try await s.step("Click Ask in the right rail once more") {
@@ -425,7 +425,7 @@ enum AskAboutCodeScenario {
         try await s.step("Click Ask in the right rail: the side panel stays hidden, as ⌘B left it") {
             try s.user.press(try s.ui.railButton("Ask", in: window))
         } expect: {
-            try s.check(!project.isAskPanelShown, "Ask closed", got: "open")
+            try s.check(!project.viewState.isAskPanelShown, "Ask closed", got: "open")
             try requireSidebar(shown: false, in: window, project: project, s: s)
         }
     }
@@ -439,7 +439,7 @@ enum AskAboutCodeScenario {
         project: ProjectStore,
         s: ScenarioContext
     ) throws {
-        try ScenarioCheckFailure.requireEqual(!project.isSidebarHidden, shown, "the side panel shown")
+        try ScenarioCheckFailure.requireEqual(!project.viewState.isSidebarHidden, shown, "the side panel shown")
         let isOnScreen = s.ui.views(in: window).contains { $0 is SidebarView }
         try ScenarioCheckFailure.requireEqual(isOnScreen, shown, "the side panel on screen")
     }

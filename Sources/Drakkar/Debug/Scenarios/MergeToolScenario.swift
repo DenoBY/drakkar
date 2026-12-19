@@ -151,7 +151,7 @@ enum MergeToolScenario {
             let shown = try s.notice(notice, in: window)
             try s.user.press(try s.ui.button("View in Git log", in: window, inside: shown))
         } expect: {
-            try s.check(project.isGitLogOpen, "the Git log open", got: "closed")
+            try s.check(project.viewState.isGitLogOpen, "the Git log open", got: "closed")
             let rows = try s.found(s.ui.drawnRows(inListLabeled: "Commits", in: window), "the log's commits")
             try ScenarioCheckFailure.requireEqual(rows.first?.name, "Plan the next release", "the newest commit")
             let selected = rows.filter(\.isSelected).map(\.name)

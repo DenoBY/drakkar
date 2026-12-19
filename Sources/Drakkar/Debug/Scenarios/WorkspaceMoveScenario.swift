@@ -176,7 +176,7 @@ enum WorkspaceMoveScenario {
         try await s.step("Press ⌘2: the moved session lists with \(server.name)", within: .seconds(30)) {
             try s.user.press("2", .command, in: window)
         } expect: {
-            try ScenarioCheckFailure.requireEqual(project.shownStore.mode, .sessions, "the mode")
+            try ScenarioCheckFailure.requireEqual(project.shownStore.viewState.mode, .sessions, "the mode")
             _ = try s.ui.drawnRow("draft the notes", inListLabeled: "Sessions", in: window)
             let marks = try s.found(s.app.delegate.hooks.machines, "the machines' labels")
             try ScenarioCheckFailure.requireEqual(
@@ -189,7 +189,7 @@ enum WorkspaceMoveScenario {
         try await s.step("Press ⌘1") {
             try s.user.press("1", .command, in: window)
         } expect: {
-            try ScenarioCheckFailure.requireEqual(project.shownStore.mode, .workspaces, "the mode")
+            try ScenarioCheckFailure.requireEqual(project.shownStore.viewState.mode, .workspaces, "the mode")
         }
         try await s.quitForNextLaunch(from: window)
     }

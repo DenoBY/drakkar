@@ -156,7 +156,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         }
 
         let places = listedPlaces(of: project)
-        if let (id, row) = tabRenameRow, !places.contains(where: { $0.renaming == .tabRow(id) }) {
+        if let (id, row) = tabRenameRow, !places.contains(where: { $0.viewState.renaming == .tabRow(id) }) {
             row.removeFromSuperview()
             tabRenameRow = nil
         }
@@ -380,7 +380,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
 
     /// The workspace being renamed, `nil` when none is.
     private static func renamingPath(of project: ProjectStore) -> URL? {
-        if case .workspace(let path) = project.renaming { return path }
+        if case .workspace(let path) = project.viewState.renaming { return path }
         return nil
     }
 
@@ -522,7 +522,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
     /// The row of a tab of `store` under its copy's row, by the tab's title; its rename field while it is renamed
     /// from the row's menu.
     private func tabRow(_ tab: TabModel, of store: ProjectStore, isCurrent: Bool) -> Slot {
-        if store.renaming == .tabRow(tab.id) {
+        if store.viewState.renaming == .tabRow(tab.id) {
             tabRows.removeValue(forKey: tab.id)?.removeFromSuperview()
             let row = tabRenameRow.flatMap { $0.0 == tab.id ? $0.1 : nil } ?? makeTabRenameRow(tab, of: store)
             return Slot(row, row.height(forWidth: bounds.width), 0)
@@ -550,7 +550,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             guard let store, let tab else { return }
             store.rename(tab, to: title)
         }
-        row.field.onCancel = { [weak store] in store?.cancelRename() }
+        row.field.onCancel = { [weak store] in store?.viewState.cancelRename() }
         tabRenameRow = (tab.id, row)
         addSubview(row)
         DispatchQueue.main.async { [weak row] in row?.field.beginEditing() }
@@ -645,7 +645,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             guard let workspace = Self.workspace(at: path, in: project) else { return }
             project?.rename(workspace, to: name)
         }
-        row.field.onCancel = { [weak project] in project?.cancelRename() }
+        row.field.onCancel = { [weak project] in project?.viewState.cancelRename() }
         renameRow = (workspace.path, row)
         addSubview(row)
         DispatchQueue.main.async { [weak row] in row?.field.beginEditing() }
@@ -798,7 +798,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
     /// checkout of its own, so the Review mode shows its projects.
     private func reviewMain(of project: ProjectStore) {
         guard project.repository.isGit else {
-            project.show(.review)
+            project.viewState.show(.review)
             return
         }
         hooks.perform(.reviewChanges(project, project.main))
@@ -1007,7 +1007,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
                         hint: "Renames it in the list and its tab; the branch and folder stay",
                         action: inPlace(of: project) { [weak project, weak workspace] in
                             guard let workspace else { return }
-                            project?.beginRename(.workspace(workspace.path))
+                            project?.viewState.beginRename(.workspace(workspace.path))
                         }
                     )
                 )

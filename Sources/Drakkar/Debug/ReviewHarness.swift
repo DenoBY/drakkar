@@ -232,7 +232,7 @@ final class ReviewHarness {
         case "picker":
             pressTargetChip()
         case "gitlog":
-            project.isGitLogOpen = true
+            project.viewState.isGitLogOpen = true
         default:
             pressSendMore(state)
             leaveDraft(state, store: reviewStore)
@@ -269,7 +269,7 @@ final class ReviewHarness {
     private func showAsk(in project: ProjectStore, fix: WorkspaceModel) async {
         guard state.hasPrefix("ask") else { return }
         guard state != "ask-term" else {
-            project.show(.workspaces)
+            project.viewState.show(.workspaces)
             if let tab = project.tabs.first(where: { project.workspace(of: $0) === fix }) { project.activate(tab) }
             await settle(0.4)
             await AskHarnessSample.showPanel(of: project, typing: nil)
@@ -297,7 +297,7 @@ final class ReviewHarness {
     /// `wsmenu`: the context menu of `fresh`, a workspace without commits.
     private func showWorkspaceMenu(_ state: String, in project: ProjectStore) async {
         guard state == "wsmenu" else { return }
-        project.show(.workspaces)
+        project.viewState.show(.workspaces)
         await settle()
         let root = NSApp.windows.first(where: { $0.windowController is ProjectWindowController })?.contentView
         views(of: WorkspacesSidebar.self, in: root).first?.showMenu(forWorkspace: "fresh")
@@ -532,7 +532,7 @@ final class ReviewHarness {
         await settle(0.4)
         switch state {
         case "stopped-menu": pressSplitMore()
-        case "stopped-sidebar": project.show(.workspaces)
+        case "stopped-sidebar": project.viewState.show(.workspaces)
         default: break
         }
     }

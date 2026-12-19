@@ -63,7 +63,7 @@ enum GitLogFetchScenario {
         try await s.step("Press ⌘9 (Git Log)") {
             try s.user.press("9", .command, in: window)
         } expect: {
-            try s.check(project.isGitLogOpen, "the Git log open", got: "closed")
+            try s.check(project.viewState.isGitLogOpen, "the Git log open", got: "closed")
             let button = try fetchButton(in: window, s: s)
             try UIProbe.requireWhole(button, "Fetch and refresh")
             let tip = button.toolTip ?? "none"
@@ -141,7 +141,11 @@ enum GitLogFetchScenario {
             let line = try branchesLine(in: window, s: s)
             try s.check(line.contains("origin/main"), "origin/main on \(shipped)", got: line)
             let counts = "↑\(project.gitState.ahead) ↓\(project.gitState.behind)"
-            try s.check(project.gitState.ahead == 0 && project.gitState.behind == 0, "feature's counts unchanged, ↑0 ↓0", got: counts)
+            try s.check(
+                project.gitState.ahead == 0 && project.gitState.behind == 0,
+                "feature's counts unchanged, ↑0 ↓0",
+                got: counts
+            )
         }
         await s.shot("pushed-elsewhere", of: window)
     }

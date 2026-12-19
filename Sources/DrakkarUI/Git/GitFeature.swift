@@ -175,7 +175,7 @@ package final class GitFeature {
     ///   - parent: The parent of a merge commit to show it against; `nil` for its first parent.
     package func openFile(_ project: ProjectStore, commit: Commit, path: String, parent: String? = nil) {
         let window = host(of: project)
-        if window.mode == .review {
+        if window.viewState.mode == .review {
             openInReview(project, commit: commit, path: path, parent: parent)
             return
         }
@@ -191,7 +191,7 @@ package final class GitFeature {
     /// commit is selected, read back to and shown through any filter.
     func showLog(_ project: ProjectStore, focus: GitLogFocus? = nil) {
         let window = host(of: project)
-        if !window.isGitLogOpen { window.toggleGitLog() }
+        if !window.viewState.isGitLogOpen { window.viewState.toggleGitLog() }
         focusCommits(of: project)
         let log = state(of: project).log
         if case .commit(let hash, let name) = focus {

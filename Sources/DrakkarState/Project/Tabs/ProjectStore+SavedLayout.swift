@@ -28,9 +28,9 @@ extension ProjectStore {
             root: project.root,
             workspaces: workspaceLayouts,
             selectedWorkspace: activeTab.map(\.workspacePath),
-            mode: mode.rawValue,
-            review: reviewPosition,
-            backlogCardWidth: backlogCardWidth,
+            mode: viewState.mode.rawValue,
+            review: viewState.reviewPosition,
+            backlogCardWidth: viewState.backlogCardWidth,
             places: places.savedLayouts(),
             shownPlace: places.savedShown?.rawValue,
             commitDiffs: commitFiles.tabs.isEmpty ? nil : commitFiles.tabs,
@@ -52,10 +52,10 @@ extension ProjectStore {
         tabState.layoutToRestore = nil
         places.restore(layout)
         restoreTabs(layout, startingPanes: startingPanes)
-        reviewPosition = layout.review
-        backlogCardWidth = layout.backlogCardWidth
+        viewState.reviewPosition = layout.review
+        viewState.backlogCardWidth = layout.backlogCardWidth
         // After the tabs: activating one switches to Workspaces.
-        show(layout.mode.flatMap(WorkMode.init(rawValue:)) ?? .workspaces)
+        viewState.show(layout.mode.flatMap(WorkMode.init(rawValue:)) ?? .workspaces)
         // In that mode: the place takes the mode of the one on show.
         app?.showWaitingPlace(of: self)
     }

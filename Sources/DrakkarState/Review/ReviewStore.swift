@@ -347,7 +347,7 @@ package final class ReviewStore {
     package func review(_ workspace: WorkspaceModel) {
         guard let project, project.repository.hasRepositories else { return }
         pick(workspace)
-        project.show(.review)
+        project.viewState.show(.review)
     }
 
     /// Shows `file` of `workspace` in the Review mode; the requested file wins over the one the copy left selected.
@@ -364,7 +364,7 @@ package final class ReviewStore {
         pick(workspace)
         // Set after `pick`, which drops a file asked for in the copy it leaves.
         requestedFile = file
-        project.show(.review)
+        project.viewState.show(.review)
     }
 
     /// Points the review at `workspace` without changing the mode: the target picker of the sidebar.
@@ -435,7 +435,7 @@ package final class ReviewStore {
     /// Does nothing once a target is set.
     package func resume() {
         guard let project, target == nil, project.repository.hasRepositories else { return }
-        let saved = project.reviewPosition
+        let saved = project.viewState.reviewPosition
         guard let saved, let workspace = project.workspace(at: saved.target) else {
             pick(project.main)
             return
@@ -449,8 +449,8 @@ package final class ReviewStore {
     private func rememberPosition(file: String?) {
         guard let project, let target, comparison.commit == nil else { return }
         let position = ReviewPosition(target: target.path, file: file)
-        guard project.reviewPosition != position else { return }
-        project.reviewPosition = position
+        guard project.viewState.reviewPosition != position else { return }
+        project.viewState.reviewPosition = position
         project.app?.scheduleSave()
     }
 

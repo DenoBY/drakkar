@@ -59,7 +59,7 @@ package final class AskStore {
     /// The copy the panel is about: Review's target in Review, else the copy of the tab in front.
     package var copy: URL? {
         guard let project else { return nil }
-        if project.mode == .review { return project.review?.target?.path }
+        if project.viewState.mode == .review { return project.review?.target?.path }
         return project.activeTab.map { project.workspace(of: $0).path } ?? project.main.path
     }
 
@@ -347,7 +347,8 @@ package final class AskStore {
     /// What shows code in front: Review, or the tab in front in Workspaces.
     private var front: AskFront? {
         guard let project else { return nil }
-        return AskFront(mode: project.mode, tab: project.mode == .review ? nil : project.activeTabID)
+        let mode = project.viewState.mode
+        return AskFront(mode: mode, tab: mode == .review ? nil : project.activeTabID)
     }
 
     /// Why an answer under way when the project closed has no end.

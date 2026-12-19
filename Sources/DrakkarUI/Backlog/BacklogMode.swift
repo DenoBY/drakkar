@@ -388,10 +388,10 @@ private final class BacklogArea: NSView {
 
     private func render() {
         let screen = controller.screen
-        if let project = controller.project, let number = project.backlogTaskToShow,
+        if let project = controller.project, let number = project.viewState.backlogTaskToShow,
             controller.backlog?.isLoaded == true
         {
-            project.backlogTaskShown()
+            project.viewState.backlogTaskShown()
             controller.reveal(number)
         }
         screen.forget(missingFrom: controller.tasks)
