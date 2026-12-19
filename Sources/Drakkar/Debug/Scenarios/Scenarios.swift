@@ -239,6 +239,8 @@ enum Scenarios {
         "Sources/DrakkarState/App/ThisMacAwake.swift",
         "Sources/DrakkarState/App/SettingsEchoes.swift",
         "Sources/DrakkarState/Project/ProjectStore.swift",
+        "Sources/DrakkarState/Project/ProjectApp.swift",
+        "Sources/DrakkarState/Project/ProjectWindowApp.swift",
         "Sources/DrakkarState/Project/Watch/ProjectStore+Git.swift",
         "Sources/DrakkarState/Project/Watch/ProjectWatch.swift",
         "Sources/DrakkarState/Project/ProjectStore+Worktrees.swift",
