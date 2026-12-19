@@ -333,34 +333,6 @@ extension ServerMachines {
 }
 
 /// Takes what the setup tells of the server by its client, not its name: it may be renamed while the card is up.
-extension ServerMachines: MachineSetupOpeningDelegate, MachineSetupDelegate {
-    package func close(_ opening: MachineSetupOpening) {
-        guard let opener = self.opening, opener.card === opening else { return }
-        closeOpening(opener)
-    }
-
-    package func retry(_ opening: MachineSetupOpening) {
-        guard let opener = self.opening, opener.card === opening else { return }
-        opener.answered(true)
-    }
-
-    package func setupClosed(_ setup: MachineSetupModel) {
-        closeSetup()
-    }
-
-    package func setupCancelled(_ setup: MachineSetupModel) {
-        cancelSetup()
-    }
-
-    package func setup(_ setup: MachineSetupModel, opensInTab command: String) {
-        windows?.openInTab(command)
-    }
-
-    package func setupPicksAnotherProject(_ setup: MachineSetupModel) {
-        windows?.showWelcome()
-    }
-}
-
 extension ServerMachines: ServerSetterDelegate {
     package func currentName(of setter: ServerSetter) -> String? {
         currentName(of: setter.remote)
@@ -407,5 +379,33 @@ extension ServerMachines: ServerSetterDelegate {
     package func setter(_ setter: ServerSetter, setIdentity identity: GitIdentity) {
         guard let name = currentName(of: setter.remote) else { return }
         noteIdentity(name, identity)
+    }
+}
+
+extension ServerMachines: MachineSetupOpeningDelegate, MachineSetupDelegate {
+    package func close(_ opening: MachineSetupOpening) {
+        guard let opener = self.opening, opener.card === opening else { return }
+        closeOpening(opener)
+    }
+
+    package func retry(_ opening: MachineSetupOpening) {
+        guard let opener = self.opening, opener.card === opening else { return }
+        opener.answered(true)
+    }
+
+    package func setupClosed(_ setup: MachineSetupModel) {
+        closeSetup()
+    }
+
+    package func setupCancelled(_ setup: MachineSetupModel) {
+        cancelSetup()
+    }
+
+    package func setup(_ setup: MachineSetupModel, opensInTab command: String) {
+        windows?.openInTab(command)
+    }
+
+    package func setupPicksAnotherProject(_ setup: MachineSetupModel) {
+        windows?.showWelcome()
     }
 }
