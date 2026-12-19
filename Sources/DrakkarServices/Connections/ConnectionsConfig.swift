@@ -26,6 +26,8 @@ package enum ConnectionsConfigError: Error, Sendable, Hashable, UserFacingError,
     case folderRemoval(connection: String, ConnectionNameProblem)
     /// A sign-in of a connection to rename was busy for too long, or the change was cancelled while it waited.
     case signInBusy
+    /// A new name stays taken by a deleted connection's values, as the sentence tells.
+    case notFreed(String)
 
     package var description: String {
         switch self {
@@ -61,6 +63,8 @@ package enum ConnectionsConfigError: Error, Sendable, Hashable, UserFacingError,
             "Its \(connection) can't move up: \(problem). Rename one of them first."
         case .signInBusy:
             "A connection is signing in. Try again in a moment."
+        case .notFreed(let sentence):
+            sentence
         }
     }
 }
@@ -98,6 +102,8 @@ package actor ConnectionsConfig {
     /// The names ``add(_:)`` writes values under, before the file has them.
     private var importing: Set<String> = []
     private var waitingToMove: [CheckedContinuation<Void, Never>] = []
+    /// The removal of the values no connection names this launch, which ``removeLeftValuesOnce()`` runs.
+    private var leftValuesRemoval: Task<Result<Int, ConnectionsConfigError>, Never>?
 
     /// Takes the files in `folder`.
     ///
@@ -1291,5 +1297,26 @@ private enum StoredConnection: Decodable {
         } else {
             self = .known(try Connection(from: decoder))
         }
+    }
+}
+
+extension ConnectionsConfig {
+    /// ``removeLeftValues()`` once for everyone who keeps values outside the files' names this launch: the window and
+    /// the engine wait for the same removal, and neither's runs again over the other's kept values.
+    ///
+    /// - Returns: How many values went.
+    /// - Throws: `ConnectionsConfigError`.
+    package func removeLeftValuesOnce() async throws(ConnectionsConfigError) -> Int {
+        let removal =
+            leftValuesRemoval
+            ?? Task { () -> Result<Int, ConnectionsConfigError> in
+                do throws(ConnectionsConfigError) {
+                    return .success(try await removeLeftValues())
+                } catch {
+                    return .failure(error)
+                }
+            }
+        leftValuesRemoval = removal
+        return try await removal.value.get()
     }
 }

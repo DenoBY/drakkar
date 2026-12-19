@@ -130,6 +130,8 @@ package actor HostEngine {
     let automationParts: AutomationRunnerParts?
     /// The machine's connections, which its agents' connection tools reach; `nil` for a host without them.
     nonisolated let connections: (any ConnectionsBook)?
+    /// The deleted connections whose Undo works (`HostEngine+ConnectionDeletes`).
+    var connectionDeletes: EngineConnectionDeletes
     /// The last call of each connection as the clients were last told it.
     var toldConnectionCalls: [String: ConnectionCallRecord] = [:]
     /// The server's sign-ins as the clients were last told them, by connection.
@@ -180,6 +182,7 @@ package actor HostEngine {
     ///   - configuration: The timings of its connections.
     ///   - turnTimings: How long it waits, and how often it checks, for the turns of its agents.
     ///   - retireWait: How long a Delete waits for the clients to retire the tabs of its folders.
+    ///   - connectionUndoWindow: How long the Undo of a deleted connection works.
     ///   - liveSessions: What the agents' session registry tells of their processes, each time it changes; `nil` for
     ///     the registry the default agent's adapter reads.
     ///   - listInventory: Reads the projects' lists of workspaces in place of the disk, such as a client's fake
@@ -207,6 +210,7 @@ package actor HostEngine {
         configuration: FrameConnection.Configuration = FrameConnection.Configuration(),
         turnTimings: AgentTurnTimings = AgentTurnTimings(),
         retireWait: Duration = HostEngine.retireWait,
+        connectionUndoWindow: Duration = RemovedConnection.undoWindow,
         liveSessions: (@Sendable () -> AsyncStream<[AgentPresence]>)? = nil,
         listInventory: (any WorktreeInventory)? = nil,
         deleteParts: DeleteParts = DeleteParts()
@@ -227,6 +231,7 @@ package actor HostEngine {
         self.retireWait = retireWait
         automationParts = automations
         self.connections = connections
+        connectionDeletes = EngineConnectionDeletes(window: connectionUndoWindow)
         let replica = (connections as? ServerConnectionsBook)?.store
         self.role = role
         self.adapters = adapters
@@ -470,6 +475,7 @@ package actor HostEngine {
         if let automations, let watcher = platform.watcher { followAutomationFiles(automations, watcher: watcher) }
         followConnectionCalls(watcher: platform.watcher)
         followSignIns(of: replica, watcher: platform.watcher)
+        removeLeftConnectionValues()
         background.follow { [weak self] in
             for await news in listNews {
                 await self?.publish(news)
@@ -1149,6 +1155,7 @@ package actor HostEngine {
         case .agentStarts: agentStartsSnapshot()
         case .connections: connectionCallsSnapshot()
         case .connectionSignIns: connectionSignInsSnapshot()
+        case .connectionBook: connectionBookSnapshot()
         default: .null
         }
     }

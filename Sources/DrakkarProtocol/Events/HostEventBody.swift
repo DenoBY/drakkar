@@ -53,6 +53,12 @@ package enum HostEventBody: Hashable, Sendable {
     case connectionCall(ConnectionCallNews)
     /// `connectionSignIns`, key the connection: where the machine stands with its sign-in.
     case connectionSignIn(ConnectionSignInState)
+    /// `connectionBook`, key `""`: the connections changed through the engine.
+    case connectionsChanged(ConnectionBookChange)
+    /// `connectionBook`, key the connection: it was deleted, its Undo working for a while.
+    case connectionDeleted(ConnectionDeletion)
+    /// `connectionBook`, key the connection: the Undo of its deletion ended.
+    case connectionDeleteEnded(ConnectionDeleteEnd)
     /// A kind this build does not know, or a payload it cannot read, as it came.
     case unknown(EventTopic, kind: String, payload: JSONValue)
 
@@ -79,6 +85,7 @@ package enum HostEventBody: Hashable, Sendable {
         case .changed(let topic, _, _), .unknown(let topic, _, _): topic
         case .connectionCall: .connections
         case .connectionSignIn: .connectionSignIns
+        case .connectionsChanged, .connectionDeleted, .connectionDeleteEnded: .connectionBook
         }
     }
 
@@ -106,6 +113,9 @@ package enum HostEventBody: Hashable, Sendable {
         case .changed(_, let kind, _): kind
         case .connectionCall: Kinds.connectionCall
         case .connectionSignIn: Kinds.connectionSignIn
+        case .connectionsChanged: Kinds.connectionsChanged
+        case .connectionDeleted: Kinds.connectionDeleted
+        case .connectionDeleteEnded: Kinds.connectionDeleteEnded
         case .unknown(_, let kind, _): kind
         }
     }
@@ -140,6 +150,9 @@ package enum HostEventBody: Hashable, Sendable {
         case .trashPurged(let purge): purge
         case .connectionCall(let news): news
         case .connectionSignIn(let state): state
+        case .connectionsChanged(let change): change
+        case .connectionDeleted(let deletion): deletion
+        case .connectionDeleteEnded(let end): end
         case .flowsSynced, .agentForgotten, .setupSettled, .setupEnded, .changed, .unknown: nil
         }
     }
@@ -161,10 +174,8 @@ package enum HostEventBody: Hashable, Sendable {
             return flows(kind: kind, payload: payload)
         case (.agentStarts, _):
             return agentStart(kind: kind, payload: payload)
-        case (.connections, Kinds.connectionCall):
-            return (try? payload.decode(ConnectionCallNews.self)).map(Self.connectionCall)
-        case (.connectionSignIns, Kinds.connectionSignIn):
-            return (try? payload.decode(ConnectionSignInState.self)).map(Self.connectionSignIn)
+        case (.connections, _), (.connectionSignIns, _), (.connectionBook, _):
+            return connection(topic: topic, kind: kind, payload: payload)
         case (.workspaces, _):
             return workspaces(kind: kind, payload: payload)
         case _ where changeTopics.contains(topic):
@@ -192,6 +203,22 @@ package enum HostEventBody: Hashable, Sendable {
         case Kinds.setupRunning: (try? payload.decode(HostRunningSetup.self)).map(Self.setupRunning)
         case Kinds.setupEnded: .setupEnded
         case Kinds.settingsSave: (try? payload.decode(AgentSettingsSave.self)).map(Self.settingsSave)
+        default: nil
+        }
+    }
+
+    private static func connection(topic: EventTopic, kind: String, payload: JSONValue) -> Self? {
+        switch (topic, kind) {
+        case (.connections, Kinds.connectionCall):
+            (try? payload.decode(ConnectionCallNews.self)).map(Self.connectionCall)
+        case (.connectionSignIns, Kinds.connectionSignIn):
+            (try? payload.decode(ConnectionSignInState.self)).map(Self.connectionSignIn)
+        case (.connectionBook, Kinds.connectionsChanged):
+            (try? payload.decode(ConnectionBookChange.self)).map(Self.connectionsChanged)
+        case (.connectionBook, Kinds.connectionDeleted):
+            (try? payload.decode(ConnectionDeletion.self)).map(Self.connectionDeleted)
+        case (.connectionBook, Kinds.connectionDeleteEnded):
+            (try? payload.decode(ConnectionDeleteEnd.self)).map(Self.connectionDeleteEnded)
         default: nil
         }
     }
@@ -236,5 +263,8 @@ package enum HostEventBody: Hashable, Sendable {
         static let trashPurged = "workspace.trash.purged"
         static let connectionCall = "connection.call"
         static let connectionSignIn = "connection.signIn"
+        static let connectionsChanged = "connection.changed"
+        static let connectionDeleted = "connection.deleted"
+        static let connectionDeleteEnded = "connection.delete.ended"
     }
 }

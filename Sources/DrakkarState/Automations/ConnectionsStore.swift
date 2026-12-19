@@ -333,7 +333,7 @@ package final class ConnectionsStore {
     private func removeLeftValues(_ config: ConnectionsConfig) -> Task<Void, Never> {
         Task {
             do throws(ConnectionsConfigError) {
-                let count = try await config.removeLeftValues()
+                let count = try await config.removeLeftValuesOnce()
                 if count > 0 { Self.log.notice("Removed \(count) values of deleted connections") }
             } catch {
                 Self.log.error("Values of deleted connections stayed", error: error)

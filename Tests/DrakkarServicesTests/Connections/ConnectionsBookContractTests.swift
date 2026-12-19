@@ -2,6 +2,7 @@ import DrakkarCore
 import DrakkarModel
 import DrakkarTestSupport
 import Foundation
+import Synchronization
 import Testing
 
 @testable import DrakkarHost
@@ -72,7 +73,7 @@ struct ConnectionsBookContractTests {
                 for (key, value) in ConnectionsBookContractTests.values {
                     try await services.config.secrets.set(value, for: key.name, in: key.connection)
                 }
-                book = MacConnectionsBook(services: services, folder: support)
+                book = MacConnectionsBook(services: services, folder: support, removesLeftValues: false)
                 folder = temp
                 self.keychain = keychain
             case .server:
@@ -166,7 +167,7 @@ struct ConnectionsBookContractTests {
     @Test("A rename takes the values, the Allow and the binding along", arguments: Kind.changing)
     func rename(_ kind: Kind) async throws {
         let fixture = try await Fixture(kind)
-        let renames = try await fixture.edits.rename("OWN", to: "MINE")
+        let renames = try await fixture.edits.rename("OWN", to: "MINE", freeing: Self.noneTaken)
         #expect(renames == [ConnectionRename(from: "OWN", to: "MINE")])
         let snapshot = try await fixture.snapshot()
         #expect(snapshot.entry(named: "OWN") == nil)
@@ -175,14 +176,16 @@ struct ConnectionsBookContractTests {
         let mine = Connection(name: "MINE", kind: .secret)
         #expect(await fixture.book.secretsSet(of: [mine]) == ["MINE": ["MINE": true]])
         await #expect(throws: ConnectionsBookError.self) {
-            _ = try await fixture.edits.rename("MINE", to: "FREE")
+            _ = try await fixture.edits.rename("MINE", to: "FREE", freeing: Self.noneTaken)
         }
     }
 
     @Test("A connection goes into a new folder and out of it again under its folder's name", arguments: Kind.changing)
     func folders(_ kind: Kind) async throws {
         let fixture = try await Fixture(kind)
-        let filed = try await fixture.edits.addFolder("ops", moving: "tracker")
+        let freed = Mutex<[String]>([])
+        let freeing: ConnectionNamesFreeing = { names in freed.withLock { $0 += names } }
+        let filed = try await fixture.edits.addFolder("ops", moving: "tracker", freeing: freeing)
         #expect(filed == [ConnectionRename(from: "tracker", to: "ops.tracker")])
         #expect(try await fixture.snapshot().folder(of: "ops.tracker") == "ops")
         let tracker = Connection(
@@ -190,8 +193,9 @@ struct ConnectionsBookContractTests {
             kind: .mcpStdio(MCPStdioServer(command: "tracker", args: [], env: ["TOKEN": "${TOKEN}"]))
         )
         #expect(await fixture.book.secretsSet(of: [tracker]) == ["ops.tracker": ["TOKEN": true]])
-        let out = try await fixture.edits.move("ops.tracker", toFolder: nil)
+        let out = try await fixture.edits.move("ops.tracker", toFolder: nil, freeing: freeing)
         #expect(out == [ConnectionRename(from: "ops.tracker", to: "tracker")])
+        #expect(freed.withLock { $0 } == ["ops.tracker", "tracker"])
         #expect(try await fixture.snapshot().entry(named: "tracker") != nil)
     }
 
@@ -202,15 +206,43 @@ struct ConnectionsBookContractTests {
         #expect(try await fixture.snapshot().reaches("FREE", as: .agent(.project(Self.root))))
     }
 
-    @Test("A deleted connection is gone, and one not there is refused", arguments: Kind.changing)
-    func remove(_ kind: Kind) async throws {
+    @Test("A name not freed is not taken", arguments: Kind.changing)
+    func notFreed(_ kind: Kind) async throws {
         let fixture = try await Fixture(kind)
-        try await fixture.edits.remove("FREE")
-        #expect(try await fixture.snapshot().entry(named: "FREE") == nil)
-        await #expect(throws: ConnectionsBookError.self) { try await fixture.edits.remove("FREE") }
+        let refusal = ConnectionsBookError("The values of the deleted MINE are still in Keychain: Keychain is locked.")
+        let error = await #expect(throws: ConnectionsBookError.self) {
+            _ = try await fixture.edits.rename("OWN", to: "MINE") { _ throws(ConnectionsBookError) in throw refusal }
+        }
+        #expect(error == refusal)
+        #expect(try await fixture.snapshot().entry(named: "OWN") != nil)
+    }
+
+    @Test("A deleted connection keeps its values until they are erased, and comes back as it stood",
+        arguments: Kind.changing)
+    func removeAndRestore(_ kind: Kind) async throws {
+        let fixture = try await Fixture(kind)
+        let removed = try await fixture.edits.remove("OWN")
+        #expect(removed.entry.name == "OWN")
+        #expect(ConnectionReach.agent(.project(Self.root)).reaches(removed.binding))
+        #expect(try await fixture.snapshot().entry(named: "OWN") == nil)
+        await #expect(throws: ConnectionsBookError.self) { _ = try await fixture.edits.remove("OWN") }
+        let own = Connection(name: "OWN", kind: .secret)
+        #expect(await fixture.book.secretsSet(of: [own]) == ["OWN": ["OWN": true]])
+
+        try await fixture.edits.restore(removed)
+        let back = try await fixture.snapshot()
+        #expect(back.entry(named: "OWN")?.allowed == own)
+        #expect(back.reaches("OWN", as: .agent(.project(Self.root))))
+        await #expect(throws: ConnectionsBookError.self) { try await fixture.edits.restore(removed) }
+
+        _ = try await fixture.edits.remove("OWN")
+        try await fixture.edits.eraseValues(of: "OWN")
+        #expect(await fixture.book.secretsSet(of: [own]) == ["OWN": ["OWN": false]])
     }
 
     // MARK: - The Mac's
+
+    private static let noneTaken: ConnectionNamesFreeing = { _ in }
 
     @Test("The Mac notes which agent proposed a change, by the connection's name after a rename")
     func macNotesTheAuthor() async throws {
@@ -222,7 +254,7 @@ struct ConnectionsBookContractTests {
             kind: .mcpStdio(MCPStdioServer(command: "tracker-2", args: [], env: ["TOKEN": "${TOKEN}"]))
         )
         _ = try await fixture.edits.propose(proposed, by: author, asNew: false)
-        _ = try await fixture.edits.rename("tracker", to: "tickets")
+        _ = try await fixture.edits.rename("tracker", to: "tickets", freeing: Self.noneTaken)
         var renamed = proposed
         renamed.name = "tickets"
         #expect(AgentChangeLog(folder: folder).authors(ofConnections: [renamed]) == ["tickets": author])
@@ -232,12 +264,40 @@ struct ConnectionsBookContractTests {
     func macKeychain() async throws {
         let fixture = try await Fixture(.mac)
         let keychain = try #require(fixture.keychain)
-        _ = try await fixture.edits.rename("tracker", to: "tickets")
+        _ = try await fixture.edits.rename("tracker", to: "tickets", freeing: Self.noneTaken)
         let moved = keychain.items
         #expect(moved.values.contains(Self.token))
         #expect(moved.keys.contains { $0.contains("tickets") })
         #expect(!moved.keys.contains { $0.contains("tracker") })
-        try await fixture.edits.remove("OWN")
+        _ = try await fixture.edits.remove("OWN")
+        #expect(keychain.items.values.contains(Self.value))
+    }
+
+    @Test("The Mac erases the values no connection names once a launch, and only where it is asked to")
+    func macLeftValues() async throws {
+        let fixture = try await Fixture(.mac)
+        let keychain = try #require(fixture.keychain)
+        _ = try await fixture.edits.remove("OWN")
+        await (try fixture.edits).removeLeftValues()
+        #expect(keychain.items.values.contains(Self.value))
+
+        let folder = try #require(fixture.folder)
+        let services = ConnectionServices(
+            folder: AppSupportFolder(url: folder.url),
+            keychain: keychain,
+            client: MCPClient(),
+            processes: TestProcesses()
+        )
+        let book = MacConnectionsBook(
+            services: services,
+            folder: AppSupportFolder(url: folder.url),
+            removesLeftValues: true
+        )
+        await book.removeLeftValues()
+        #expect(!keychain.items.values.contains(Self.value))
+        #expect(keychain.items.values.contains(Self.token))
+        try await services.config.secrets.set(Self.value, for: "LEFT", in: "LEFT")
+        await book.removeLeftValues()
         #expect(keychain.items.values.contains(Self.value))
     }
 }

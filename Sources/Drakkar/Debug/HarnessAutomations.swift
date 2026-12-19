@@ -39,7 +39,7 @@ enum HarnessAutomations {
             storage: .inMemory,
             claude: ClaudeFolders(root: folder.url.appending(path: "claude", directoryHint: .isDirectory)),
             home: folder.url,
-            connections: MacConnectionsBook(services: connections, folder: folder),
+            connections: MacConnectionsBook(services: connections, folder: folder, removesLeftValues: false),
             automations: parts
         ).host
         hosts.withLock { $0.append(host) }

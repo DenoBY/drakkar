@@ -1,0 +1,175 @@
+import DrakkarModel
+import DrakkarProtocol
+
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
+
+/// The deletes of the user's Mac's connections whose Undo still works: the connection is out of the files, its values
+/// stay until the window ends, its name is taken again or its Undo fails.
+struct EngineConnectionDeletes {
+    /// A deleted connection whose Undo works.
+    struct Pending {
+        var removed: RemovedConnection
+        var until: Date
+        /// Tells this deletion's end of the window from a later one's of the same name.
+        var id: UUID
+    }
+
+    /// How long the Undo of a delete works.
+    let window: Duration
+    /// The deletions whose Undo works, by name.
+    var pending: [String: Pending] = [:]
+    /// The erasures of deleted connections' values under way, by name, each with why it failed: a new connection of
+    /// that name waits for its end, so no value set for it goes with them.
+    var erasures: [String: Task<ConnectionsBookError?, Never>] = [:]
+    /// How many changes the topic told since the engine started.
+    var revision: UInt64 = 0
+
+    init(window: Duration) {
+        self.window = window
+    }
+}
+
+// The Undo of deleted connections on the user's Mac, for every client and the agents alike: the `connectionBook` topic
+// tells each delete with the end of its Undo, which a notice offers, and each end.
+extension HostEngine {
+    /// Erases, at the start, the values no connection names: a delete's whose Undo outlived the last launch.
+    nonisolated func removeLeftConnectionValues() {
+        guard let edits = connections?.edits else { return }
+        background.run { await edits.removeLeftValues() }
+    }
+
+    /// Deletes a connection, keeping it and its values for an Undo until the window ends.
+    ///
+    /// - Parameters:
+    ///   - name: The connection.
+    ///   - author: The agent that deletes it, `nil` for the user.
+    ///   - origin: The connection of the client whose call deletes it, `nil` for an agent's.
+    /// - Returns: When its Undo ends.
+    /// - Throws: ``ConnectionsBookError``.
+    @discardableResult
+    func deleteConnection(
+        _ name: String,
+        by author: AgentChangeAuthor?,
+        origin: String?
+    ) async throws(ConnectionsBookError) -> Date {
+        let edits = try connectionEdits()
+        await edits.removeLeftValues()
+        if let failure = await endConnectionDeletion(of: name) {
+            throw ConnectionsBookError.deletedValuesStayed(name, failure)
+        }
+        let removed = try await edits.remove(name)
+        let window = connectionDeletes.window
+        let until = Date() + window.timeInterval
+        let id = UUID()
+        connectionDeletes.pending[name] = EngineConnectionDeletes.Pending(removed: removed, until: until, id: id)
+        connectionDeletes.revision += 1
+        background.follow { [weak self] in
+            try? await Task.sleep(for: window)
+            guard !Task.isCancelled else { return }
+            await self?.undoWindowEnded(of: name, id: id)
+        }
+        publish(.connectionDeleted(ConnectionDeletion(until: Timestamp(until), by: author, origin: origin)), key: name)
+        return until
+    }
+
+    /// Puts back a deleted connection whose Undo works: what was allowed runs again, what waited for Allow waits.
+    ///
+    /// - Parameters:
+    ///   - name: The connection.
+    ///   - origin: The connection of the client whose call puts it back.
+    /// - Throws: ``ConnectionsBookError``; a name taken meanwhile ends the Undo, its values erased.
+    func undoConnectionDelete(_ name: String, origin: String?) async throws(ConnectionsBookError) {
+        let edits = try connectionEdits()
+        guard let pending = connectionDeletes.pending.removeValue(forKey: name) else {
+            throw ConnectionsBookError("The Undo of \(name) is over.")
+        }
+        do throws(ConnectionsBookError) {
+            try await edits.restore(pending.removed)
+        } catch {
+            // The Undo is spent: values left under the name would go to the next connection given it.
+            eraseValues(of: name)
+            tellDeleteEnded(of: name, undone: false)
+            if let failure = await endConnectionDeletion(of: name) {
+                platform.log.error("A deleted connection's values stayed", detail: failure.sentence)
+            }
+            throw error
+        }
+        tellDeleteEnded(of: name, undone: true)
+    }
+
+    /// Ends the deletion of `name` now, if its Undo works: the Undo goes and its values are erased; an erasure under
+    /// way is waited for.
+    ///
+    /// A new connection of that name calls it before it is written, so it starts with none of those values.
+    ///
+    /// - Returns: Why the values stayed; `nil` when they are gone or there were none.
+    func endConnectionDeletion(of name: String) async -> ConnectionsBookError? {
+        if connectionDeletes.pending.removeValue(forKey: name) != nil {
+            eraseValues(of: name)
+            tellDeleteEnded(of: name, undone: false)
+        }
+        guard let erasure = connectionDeletes.erasures[name] else { return nil }
+        let failure = await erasure.value
+        if connectionDeletes.erasures[name] == erasure { connectionDeletes.erasures[name] = nil }
+        return failure
+    }
+
+    /// Clears the names a change of the connections gives, ending their deletions first.
+    var freeingDeletedNames: ConnectionNamesFreeing {
+        { [weak self] names throws(ConnectionsBookError) in
+            for name in names {
+                if let failure = await self?.endConnectionDeletion(of: name) {
+                    throw ConnectionsBookError.deletedValuesStayed(name, failure)
+                }
+            }
+        }
+    }
+
+    /// The snapshot of `connectionBook`: the revision and the deletions whose Undo works.
+    func connectionBookSnapshot() -> JSONValue {
+        let deleting = connectionDeletes.pending.sorted { $0.key < $1.key }.map {
+            ConnectionBookSnapshot.Deleting(name: $0.key, until: Timestamp($0.value.until))
+        }
+        let snapshot = ConnectionBookSnapshot(revision: connectionDeletes.revision, deleting: deleting)
+        return (try? JSONValue(encoding: snapshot)) ?? .null
+    }
+
+    /// Tells the subscribers of `connectionBook` that the connections changed, with the new names.
+    func tellConnectionsChanged(renames: [ConnectionRename], origin: String?) {
+        connectionDeletes.revision += 1
+        publish(.connectionsChanged(ConnectionBookChange(renames: renames, origin: origin)), key: "")
+    }
+
+    private func connectionEdits() throws(ConnectionsBookError) -> any ConnectionsBookEdits {
+        guard let edits = connections?.edits else { throw ConnectionsBookError(ConnectionToolRules.onlyOnTheMac) }
+        return edits
+    }
+
+    private func undoWindowEnded(of name: String, id: UUID) async {
+        guard connectionDeletes.pending[name]?.id == id else { return }
+        if let failure = await endConnectionDeletion(of: name) {
+            platform.log.error("A deleted connection's values stayed", detail: failure.sentence)
+        }
+    }
+
+    private func eraseValues(of name: String) {
+        guard let edits = connections?.edits else { return }
+        connectionDeletes.erasures[name] = background.run { () -> ConnectionsBookError? in
+            do throws(ConnectionsBookError) {
+                try await edits.eraseValues(of: name)
+                return nil
+            } catch {
+                return error
+            }
+        }
+    }
+
+    private func tellDeleteEnded(of name: String, undone: Bool) {
+        connectionDeletes.revision += 1
+        publish(.connectionDeleteEnded(ConnectionDeleteEnd(undone: undone)), key: name)
+    }
+}

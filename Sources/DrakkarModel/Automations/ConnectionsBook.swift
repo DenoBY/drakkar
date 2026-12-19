@@ -52,27 +52,80 @@ package protocol ConnectionsBookEdits: Sendable {
         asNew: Bool
     ) async throws(ConnectionsBookError) -> ConnectionEntry?
 
-    /// Renames a connection with its values, its Allow and the automations that use it.
+    /// Renames a connection with its values and its Allow.
     ///
+    /// - Parameters:
+    ///   - name: The connection.
+    ///   - newName: Its new full name.
+    ///   - freeing: Clears the new name before the values move there.
     /// - Returns: The new names.
-    func rename(_ name: String, to newName: String) async throws(ConnectionsBookError) -> [ConnectionRename]
+    func rename(_ name: String, to newName: String, freeing: @escaping ConnectionNamesFreeing)
+        async throws(ConnectionsBookError) -> [ConnectionRename]
 
     /// Moves a connection to the end of the folder `folder`, or with `nil` out of folders.
     ///
+    /// - Parameters:
+    ///   - connection: The connection.
+    ///   - folder: The folder, which is there; `nil` for none.
+    ///   - freeing: Clears the new name before the values move there.
     /// - Returns: The new names.
-    func move(_ connection: String, toFolder folder: String?) async throws(ConnectionsBookError) -> [ConnectionRename]
+    func move(_ connection: String, toFolder folder: String?, freeing: @escaping ConnectionNamesFreeing)
+        async throws(ConnectionsBookError) -> [ConnectionRename]
 
     /// Makes the folder `name`, moving `connection` into it.
     ///
+    /// - Parameters:
+    ///   - name: The folder's name as asked.
+    ///   - connection: The connection.
+    ///   - freeing: Clears the new name before the values move there.
     /// - Returns: The new names.
-    func addFolder(_ name: String, moving connection: String) async throws(ConnectionsBookError)
-        -> [ConnectionRename]
+    func addFolder(_ name: String, moving connection: String, freeing: @escaping ConnectionNamesFreeing)
+        async throws(ConnectionsBookError) -> [ConnectionRename]
 
     /// Binds a connection to the agents of projects beside its folder's.
     func bind(connection: String, to binding: ConnectionBinding) async throws(ConnectionsBookError)
 
-    /// Deletes a connection.
-    func remove(_ name: String) async throws(ConnectionsBookError)
+    /// Deletes a connection from the files; its values stay, for ``restore(_:)``, until ``eraseValues(of:)``.
+    ///
+    /// - Returns: What puts it back.
+    func remove(_ name: String) async throws(ConnectionsBookError) -> RemovedConnection
+
+    /// Puts back a deleted connection as it stood: what was allowed runs again, what waited for Allow waits.
+    ///
+    /// - Throws: ``ConnectionsBookError``; a name taken meanwhile changes nothing.
+    func restore(_ removed: RemovedConnection) async throws(ConnectionsBookError)
+
+    /// Erases the values of the deleted connection `name`.
+    func eraseValues(of name: String) async throws(ConnectionsBookError)
+
+    /// Erases, once a launch, the values no connection names, such as a delete's whose Undo outlived the last one; a
+    /// later call waits for that.
+    ///
+    /// A change that keeps values outside the files' names, a delete waiting for Undo among them, waits for it first,
+    /// else it would erase them.
+    func removeLeftValues() async
+}
+
+/// Clears the names a change gives connections before their values move there: a deleted connection's values kept for
+/// its Undo would go along.
+package typealias ConnectionNamesFreeing = @Sendable ([String]) async throws(ConnectionsBookError) -> Void
+
+/// A connection deleted with its values kept, as its Undo puts it back.
+package struct RemovedConnection: Sendable, Hashable {
+    /// How long the Undo of a deleted connection works, its values kept.
+    package static let undoWindow = Duration.seconds(120)
+
+    package var entry: ConnectionEntry
+    /// Where it stood in the list, `nil` for the end of it.
+    package var place: ConnectionListPlace?
+    /// Its own binding.
+    package var binding: ConnectionBinding
+
+    package init(entry: ConnectionEntry, place: ConnectionListPlace?, binding: ConnectionBinding) {
+        self.entry = entry
+        self.place = place
+        self.binding = binding
+    }
 }
 
 /// Why a machine could not read or change its connections, in words for the agent and the user; never a value.
@@ -84,4 +137,9 @@ package struct ConnectionsBookError: Error, Sendable, Hashable, UserFacingError,
     }
 
     package var description: String { sentence }
+
+    /// Why a deleted connection's name can't be used yet: its values stayed.
+    package static func deletedValuesStayed(_ name: String, _ failure: ConnectionsBookError) -> Self {
+        Self("The values of the deleted \(name) are still in Keychain: \(failure.sentence)")
+    }
 }

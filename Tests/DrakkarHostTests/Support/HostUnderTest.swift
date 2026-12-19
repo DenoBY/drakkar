@@ -161,6 +161,7 @@ struct InProcessHost: HostUnderTest {
         agents: AgentRegistry = AgentRegistry([]),
         connections: ConnectionStore? = nil,
         book: (any ConnectionsBook)? = nil,
+        connectionUndoWindow: Duration = RemovedConnection.undoWindow,
         automations: AutomationRunnerParts? = nil,
         ask: AskParts? = nil,
         turnTimings: AgentTurnTimings = AgentTurnTimings(),
@@ -189,6 +190,7 @@ struct InProcessHost: HostUnderTest {
             ask: ask,
             flowPlugins: flowPlugins.map { FlowPluginSetup(root: $0) },
             turnTimings: turnTimings,
+            connectionUndoWindow: connectionUndoWindow,
             liveSessions: liveSessions
         )
     }

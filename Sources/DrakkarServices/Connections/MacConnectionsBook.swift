@@ -7,6 +7,7 @@ import Foundation
 package struct MacConnectionsBook: ConnectionsBook, ConnectionsBookEdits {
     private let services: ConnectionServices
     private let agentChanges: AgentChangeLog
+    private let removesLeftValues: Bool
     private static let log = DrakkarLog(.automations)
 
     /// Creates the book.
@@ -14,9 +15,13 @@ package struct MacConnectionsBook: ConnectionsBook, ConnectionsBookEdits {
     /// - Parameters:
     ///   - services: The connections of the data folder `folder`.
     ///   - folder: Drakkar's data folder, where who saved what is noted.
-    package init(services: ConnectionServices, folder: AppSupportFolder) {
+    ///   - removesLeftValues: Whether ``removeLeftValues()`` erases what no connection names: only on the standard data
+    ///     folder, as another one, a test's or a harness's, shares the service in Keychain with the user's connections
+    ///     and names none of them.
+    package init(services: ConnectionServices, folder: AppSupportFolder, removesLeftValues: Bool) {
         self.services = services
         agentChanges = AgentChangeLog(folder: folder)
+        self.removesLeftValues = removesLeftValues
     }
 
     private var config: ConnectionsConfig { services.config }
@@ -124,26 +129,29 @@ package struct MacConnectionsBook: ConnectionsBook, ConnectionsBookEdits {
         return await config.snapshot().entry(named: connection.name)
     }
 
-    package func rename(_ name: String, to newName: String) async throws(ConnectionsBookError) -> [ConnectionRename] {
+    package func rename(_ name: String, to newName: String, freeing: @escaping ConnectionNamesFreeing)
+        async throws(ConnectionsBookError) -> [ConnectionRename]
+    {
         try await relocating { () async throws(ConnectionsConfigError) in
+            try await Self.freeing([newName], freeing)
             try await config.rename(name, to: newName)
             return [ConnectionRename(from: name, to: newName)]
         }
     }
 
-    package func move(_ connection: String, toFolder folder: String?) async throws(ConnectionsBookError)
-        -> [ConnectionRename]
+    package func move(_ connection: String, toFolder folder: String?, freeing: @escaping ConnectionNamesFreeing)
+        async throws(ConnectionsBookError) -> [ConnectionRename]
     {
         try await relocating { () async throws(ConnectionsConfigError) in
-            try await config.file(connection, in: folder)
+            try await config.file(connection, in: folder, freeing: Self.bridged(freeing))
         }
     }
 
-    package func addFolder(_ name: String, moving connection: String) async throws(ConnectionsBookError)
-        -> [ConnectionRename]
+    package func addFolder(_ name: String, moving connection: String, freeing: @escaping ConnectionNamesFreeing)
+        async throws(ConnectionsBookError) -> [ConnectionRename]
     {
         try await relocating { () async throws(ConnectionsConfigError) in
-            try await config.addFolder(name, moving: connection)
+            try await config.addFolder(name, moving: connection, freeing: Self.bridged(freeing))
         }
     }
 
@@ -153,12 +161,58 @@ package struct MacConnectionsBook: ConnectionsBook, ConnectionsBookEdits {
         }
     }
 
-    package func remove(_ name: String) async throws(ConnectionsBookError) {
-        try await Self.refusing { () async throws(ConnectionsConfigError) in
-            guard await config.snapshot().entry(named: name) != nil else { throw .noSuchConnection(name) }
+    package func remove(_ name: String) async throws(ConnectionsBookError) -> RemovedConnection {
+        let removed = try await Self.refusing { () async throws(ConnectionsConfigError) -> RemovedConnection in
+            let snapshot = await config.snapshot()
+            guard let entry = snapshot.entry(named: name) else { throw .noSuchConnection(name) }
+            let removed = RemovedConnection(
+                entry: entry,
+                place: snapshot.layout.place(of: .connection(name)),
+                binding: snapshot.bindings.own(name)
+            )
             try await config.remove(name)
+            return removed
         }
         await services.callJournal.forget(name)
+        return removed
+    }
+
+    package func restore(_ removed: RemovedConnection) async throws(ConnectionsBookError) {
+        try await Self.refusing { () async throws(ConnectionsConfigError) in
+            try await config.restore(removed.entry, binding: removed.binding, at: removed.place)
+        }
+    }
+
+    package func eraseValues(of name: String) async throws(ConnectionsBookError) {
+        do throws(ConnectionSecretError) {
+            try await config.secrets.removeAll(of: name)
+        } catch {
+            throw ConnectionsBookError(ErrorText.of(error))
+        }
+    }
+
+    package func removeLeftValues() async {
+        guard removesLeftValues else { return }
+        do throws(ConnectionsConfigError) {
+            _ = try await config.removeLeftValuesOnce()
+        } catch {
+            Self.log.error("Values of deleted connections stayed", error: error)
+        }
+    }
+
+    /// The engine's clearing of names, as the files' changes call it.
+    private static func bridged(_ freeing: @escaping ConnectionNamesFreeing) -> ConnectionsConfig.NameFreeing {
+        { names throws(ConnectionsConfigError) in try await Self.freeing(names, freeing) }
+    }
+
+    private static func freeing(_ names: [String], _ freeing: ConnectionNamesFreeing)
+        async throws(ConnectionsConfigError)
+    {
+        do throws(ConnectionsBookError) {
+            try await freeing(names)
+        } catch {
+            throw .notFreed(ErrorText.of(error))
+        }
     }
 
     /// Runs a change that gives connections new names, then keeps by the new names who saved what waits for Allow and

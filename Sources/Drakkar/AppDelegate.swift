@@ -252,7 +252,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             languageServers: Self.languageServerSetup(locator),
             // From the start: this Mac's agents keep it awake before the windows send the setting.
             keepAwake: keepAwake,
-            connections: MacConnectionsBook(services: connections, folder: folder),
+            connections: MacConnectionsBook(
+                services: connections,
+                folder: folder,
+                removesLeftValues: folder.isStandard
+            ),
             automations: MacAutomationParts.make(
                 folder: folder,
                 connections: connections.config,

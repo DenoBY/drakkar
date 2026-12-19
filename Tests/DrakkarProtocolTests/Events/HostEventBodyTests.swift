@@ -320,6 +320,29 @@ struct HostEventBodyTests {
             json:
                 #"{"at":1700000000123,"hostId":"h1","key":"k","kind":"connection.signIn","payload":{"connection":"linear","status":{"signedOut":{}}},"runId":"11111111-1111-1111-1111-111111111111","seq":7,"topic":"connectionSignIns"}"#
         ),
+        Sample(
+            name: "connectionsChanged",
+            topic: .connectionBook,
+            body: .connectionsChanged(
+                ConnectionBookChange(renames: [ConnectionRename(from: "a", to: "ops.a")], origin: "c1")
+            ),
+            json:
+                #"{"at":1700000000123,"hostId":"h1","key":"k","kind":"connection.changed","payload":{"origin":"c1","renames":[{"from":"a","to":"ops.a"}]},"runId":"11111111-1111-1111-1111-111111111111","seq":7,"topic":"connectionBook"}"#
+        ),
+        Sample(
+            name: "connectionDeleted",
+            topic: .connectionBook,
+            body: .connectionDeleted(ConnectionDeletion(until: Self.at, by: nil, origin: nil)),
+            json:
+                #"{"at":1700000000123,"hostId":"h1","key":"k","kind":"connection.deleted","payload":{"until":1700000000123},"runId":"11111111-1111-1111-1111-111111111111","seq":7,"topic":"connectionBook"}"#
+        ),
+        Sample(
+            name: "connectionDeleteEnded",
+            topic: .connectionBook,
+            body: .connectionDeleteEnded(ConnectionDeleteEnd(undone: true)),
+            json:
+                #"{"at":1700000000123,"hostId":"h1","key":"k","kind":"connection.delete.ended","payload":{"undone":true},"runId":"11111111-1111-1111-1111-111111111111","seq":7,"topic":"connectionBook"}"#
+        ),
     ]
 
     static func event(_ body: HostEventBody) throws -> HostEvent {

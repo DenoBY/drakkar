@@ -14,6 +14,10 @@ package final class MemoryConnectionsBook: ConnectionsBook, ConnectionsBookEdits
         package var proposed: [AgentChangeAuthor] = []
         /// The connections deleted, in order.
         package var removed: [String] = []
+        /// The names whose values were erased, in order.
+        package var erased: [String] = []
+        /// How many times the values no connection names were erased: once a launch.
+        package var leftRemovals = 0
     }
 
     package let state: Mutex<State>
@@ -102,25 +106,30 @@ package final class MemoryConnectionsBook: ConnectionsBook, ConnectionsBookEdits
         }
     }
 
-    package func rename(_ name: String, to newName: String) async throws(ConnectionsBookError) -> [ConnectionRename] {
-        try state.withLock { state throws(ConnectionsBookError) -> [ConnectionRename] in
+    package func rename(_ name: String, to newName: String, freeing: @escaping ConnectionNamesFreeing)
+        async throws(ConnectionsBookError) -> [ConnectionRename]
+    {
+        try await freeing([newName])
+        return try state.withLock { state throws(ConnectionsBookError) -> [ConnectionRename] in
             try Self.rename(name, to: newName, in: &state)
         }
     }
 
-    package func move(_ connection: String, toFolder folder: String?) async throws(ConnectionsBookError)
-        -> [ConnectionRename]
+    package func move(_ connection: String, toFolder folder: String?, freeing: @escaping ConnectionNamesFreeing)
+        async throws(ConnectionsBookError) -> [ConnectionRename]
     {
         let newName = ConnectionName.full(ConnectionName.short(of: connection), in: folder)
+        try await freeing([newName])
         return try state.withLock { state throws(ConnectionsBookError) -> [ConnectionRename] in
             try Self.rename(connection, to: newName, in: &state)
         }
     }
 
-    package func addFolder(_ name: String, moving connection: String) async throws(ConnectionsBookError)
-        -> [ConnectionRename]
+    package func addFolder(_ name: String, moving connection: String, freeing: @escaping ConnectionNamesFreeing)
+        async throws(ConnectionsBookError) -> [ConnectionRename]
     {
         let newName = ConnectionName.full(ConnectionName.short(of: connection), in: name)
+        try await freeing([newName])
         return try state.withLock { state throws(ConnectionsBookError) -> [ConnectionRename] in
             state.snapshot.folders.append(ConnectionFolder(name: name))
             return try Self.rename(connection, to: newName, in: &state)
@@ -131,13 +140,47 @@ package final class MemoryConnectionsBook: ConnectionsBook, ConnectionsBookEdits
         state.withLock { $0.snapshot.bindings = $0.snapshot.bindings.binding(connection: connection, to: binding) }
     }
 
-    package func remove(_ name: String) async throws(ConnectionsBookError) {
-        try state.withLock { state throws(ConnectionsBookError) in
-            guard state.snapshot.entry(named: name) != nil else { throw ConnectionsBookError("\(name) is not there.") }
+    package func remove(_ name: String) async throws(ConnectionsBookError) -> RemovedConnection {
+        try state.withLock { state throws(ConnectionsBookError) -> RemovedConnection in
+            guard let entry = state.snapshot.entry(named: name) else {
+                throw ConnectionsBookError("\(name) is not there.")
+            }
+            let removed = RemovedConnection(
+                entry: entry,
+                place: state.snapshot.layout.place(of: .connection(name)),
+                binding: state.snapshot.bindings.own(name)
+            )
             state.snapshot.entries.removeAll { $0.name == name }
             state.snapshot.bindings = state.snapshot.bindings.removing(connection: name)
             state.removed.append(name)
             Self.refile(&state.snapshot)
+            return removed
+        }
+    }
+
+    package func restore(_ removed: RemovedConnection) async throws(ConnectionsBookError) {
+        try state.withLock { state throws(ConnectionsBookError) in
+            let name = removed.entry.name
+            guard state.snapshot.entry(named: name) == nil else { throw ConnectionsBookError("\(name) is taken.") }
+            state.snapshot.entries.append(removed.entry)
+            state.snapshot.bindings = state.snapshot.bindings.binding(connection: name, to: removed.binding)
+            Self.refile(&state.snapshot)
+        }
+    }
+
+    package func eraseValues(of name: String) async throws(ConnectionsBookError) {
+        state.withLock { state in
+            state.values = state.values.filter { $0.connection != name }
+            state.erased.append(name)
+        }
+    }
+
+    package func removeLeftValues() async {
+        state.withLock { state in
+            guard state.leftRemovals == 0 else { return }
+            let names = Set(state.snapshot.entries.map(\.name))
+            state.values = state.values.filter { names.contains($0.connection) }
+            state.leftRemovals += 1
         }
     }
 

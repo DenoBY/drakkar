@@ -103,7 +103,8 @@ extension HostEngine {
             case AutomationMCPTools.connectionSave:
                 answer = try await saveConnection(params, as: caller, edits: try edits())
             case AutomationMCPTools.connectionDelete:
-                answer = try await deleteConnection(params, as: caller, edits: try edits())
+                _ = try edits()
+                answer = try await deleteConnection(params, as: caller)
             default:
                 throw AutomationToolRefusal(DrakkarMCPTools.noTool(params.tool))
             }
@@ -231,34 +232,35 @@ extension HostEngine {
     ) async throws(AutomationToolRefusal) -> JSONValue {
         let request = try await connectionRules(for: caller.target).saveRequest(params.arguments)
         try checkStillPlaced(params, caller)
+        // Values a rename moves are outside the files' names until it ends.
+        await edits.removeLeftValues()
         var name = request.name
+        var renames: [ConnectionRename] = []
+        var changed = false
+        // Told even when a later part is refused: what was done stays done.
+        defer { if changed { tellConnectionsChanged(renames: renames, origin: nil) } }
         if let from = request.renamedFrom {
             try await connectionRules(for: caller.target).checkRenamable(from)
             do throws(ConnectionsBookError) {
-                _ = try await edits.rename(from, to: name)
+                renames += try await edits.rename(from, to: name, freeing: freeingDeletedNames)
+                changed = true
             } catch {
                 throw AutomationToolRefusal(ErrorText.of(error))
             }
         }
         let waits: Bool
         if let proposal = request.proposal {
-            let author = AgentChangeAuthor(
-                agent: caller.agent,
-                place: caller.placeName,
-                savedAt: automationParts?.now() ?? Date()
-            )
-            do throws(ConnectionsBookError) {
-                waits = try await edits.propose(proposal, by: author, asNew: request.isNew)?.change != nil
-            } catch {
-                let reason = ErrorText.of(error)
-                throw AutomationToolRefusal(
-                    request.renamedFrom == nil ? reason : ConnectionToolRules.renamedFirst(reason)
-                )
-            }
+            waits = try await propose(proposal, of: request, as: caller, edits: edits)
+            changed = true
         } else {
             waits = try await connectionRules(for: caller.target).snapshot.entry(named: name)?.change != nil
         }
-        if let folder = request.folder { name = try await file(name, in: folder, as: caller, edits: edits) }
+        if let folder = request.folder {
+            let filed = try await file(name, in: folder, as: caller, edits: edits)
+            renames += filed
+            changed = changed || !filed.isEmpty
+            name = filed.first { $0.from == name }?.to ?? name
+        }
         if request.isNew { try await bindNew(name, as: caller, edits: edits) }
         let rules = try await connectionRules(for: caller.target)
         let saved = request.proposal ?? rules.snapshot.entry(named: name)?.shown
@@ -285,30 +287,49 @@ extension HostEngine {
         return .object(json)
     }
 
+    /// Saves what the agent proposes, after a rename it asked for.
+    ///
+    /// - Returns: Whether it waits for the user's Allow.
+    private func propose(
+        _ proposal: Connection,
+        of request: ConnectionToolRules.SaveRequest,
+        as caller: ConnectionToolCaller,
+        edits: any ConnectionsBookEdits
+    ) async throws(AutomationToolRefusal) -> Bool {
+        let isNamed = try await connectionRules(for: caller.target).snapshot.entry(named: proposal.name) != nil
+        do throws(ConnectionsBookError) {
+            // A deleted connection's values must never reach what an agent wrote under its name, even once allowed.
+            if !isNamed { try await freeingDeletedNames([proposal.name]) }
+            return try await edits.propose(proposal, by: author(of: caller), asNew: request.isNew)?.change != nil
+        } catch {
+            let reason = ErrorText.of(error)
+            throw AutomationToolRefusal(request.renamedFrom == nil ? reason : ConnectionToolRules.renamedFirst(reason))
+        }
+    }
+
     /// Files a connection as `connection_save` asked: a folder of that name in any case takes it, else a new one.
     ///
-    /// - Returns: The connection's full name in the folder.
+    /// - Returns: The new names.
     private func file(
         _ connection: String,
         in folder: String,
         as caller: ConnectionToolCaller,
         edits: any ConnectionsBookEdits
-    ) async throws(AutomationToolRefusal) -> String {
+    ) async throws(AutomationToolRefusal) -> [ConnectionRename] {
         let rules = try await connectionRules(for: caller.target)
         let current = rules.snapshot.folder(of: connection)
-        let renames: [ConnectionRename]
+        let freeing = freeingDeletedNames
         do throws(ConnectionsBookError) {
             if folder.isEmpty {
-                renames = current == nil ? [] : try await edits.move(connection, toFolder: nil)
+                return current == nil ? [] : try await edits.move(connection, toFolder: nil, freeing: freeing)
             } else if let existing = rules.existingFolder(folder) {
-                renames = existing == current ? [] : try await edits.move(connection, toFolder: existing)
+                return existing == current ? [] : try await edits.move(connection, toFolder: existing, freeing: freeing)
             } else {
-                renames = try await edits.addFolder(folder, moving: connection)
+                return try await edits.addFolder(folder, moving: connection, freeing: freeing)
             }
         } catch {
             throw AutomationToolRefusal(ConnectionToolRules.notFiled(ErrorText.of(error)))
         }
-        return renames.first { $0.from == connection }?.to ?? connection
     }
 
     /// Binds the connection `name` an agent of a project added to that project, unless its folder gives it to it.
@@ -332,18 +353,22 @@ extension HostEngine {
     /// Deletes a connection nothing uses: the agent's word alone may not stop the user's automations.
     private func deleteConnection(
         _ params: AgentToolParams,
-        as caller: ConnectionToolCaller,
-        edits: any ConnectionsBookEdits
+        as caller: ConnectionToolCaller
     ) async throws(AutomationToolRefusal) -> JSONValue {
         let rules = try await connectionRules(for: caller.target)
         let name = try rules.deleted(params.arguments)
         try rules.checkUnused(name, users: caller.users)
         try checkStillPlaced(params, caller)
         do throws(ConnectionsBookError) {
-            try await edits.remove(name)
+            try await deleteConnection(name, by: author(of: caller), origin: nil)
         } catch {
             throw AutomationToolRefusal(ErrorText.of(error))
         }
         return ConnectionToolRules.deletedAnswer(name)
+    }
+
+    /// The agent of `caller` as the yellow block and the notice of its change name it.
+    private func author(of caller: ConnectionToolCaller) -> AgentChangeAuthor {
+        AgentChangeAuthor(agent: caller.agent, place: caller.placeName, savedAt: automationParts?.now() ?? Date())
     }
 }

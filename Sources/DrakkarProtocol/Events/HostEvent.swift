@@ -36,6 +36,9 @@ package struct EventTopic: RawRepresentable, Codable, Hashable, Sendable {
     package static let connections = EventTopic(rawValue: "connections")
     /// Where the machine stands with its own sign-ins to the MCP servers of connections (``ConnectionSignInState``).
     package static let connectionSignIns = EventTopic(rawValue: "connectionSignIns")
+    /// The connections of the user's Mac changed through its engine, and the deleted ones whose Undo works
+    /// (``ConnectionBookSnapshot``).
+    package static let connectionBook = EventTopic(rawValue: "connectionBook")
     /// The host's copy of the Mac's flows and the changes its agents ask for (``FlowsTopicSnapshot``).
     package static let flows = EventTopic(rawValue: "flows")
     /// The agents a host started itself in the workspaces its agents created, and the setups that wait before it does;
