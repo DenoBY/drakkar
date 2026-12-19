@@ -965,33 +965,10 @@ package actor HostEngine {
         _ = hookOrder.enqueue { await self.agentGone(agentID) }
     }
 
-    /// Fills the agent's copy `request` names within `deadline`.
+    /// Fills the agent's copy `request` names within `deadline` (``HookWaits/copy(_:within:fill:)``).
     private nonisolated func copy(_ request: HookRequest, within deadline: Duration) async -> HookAnswer {
-        guard let post = AgentCopyPost(json: request.body) else { return .badRequest }
-        return await Self.answer(within: deadline, else: .accepted) {
-            await self.fillAgentCopy(post) ? .empty : .notFound
-        }
-    }
-
-    /// The answer `work` gives, or `late` once `deadline` passed first: then `work` is cancelled, and the answer
-    /// goes without waiting for it to wind down, as a copy stopping mid-file may take a while.
-    static func answer(
-        within deadline: Duration,
-        else late: HookAnswer,
-        _ work: @escaping @Sendable () async -> HookAnswer
-    ) async -> HookAnswer {
-        let (answers, answer) = AsyncStream.makeStream(of: HookAnswer.self)
-        let worker = Task { answer.yield(await work()) }
-        let timer = Task {
-            guard (try? await Task.sleep(for: deadline)) != nil else { return }
-            answer.yield(late)
-        }
-        var first = answers.makeAsyncIterator()
-        let given = await first.next() ?? late
-        worker.cancel()
-        timer.cancel()
-        answer.finish()
-        return given
+        let status = await HookWaits.copy(request.body, within: deadline) { await self.fillAgentCopy($0) }
+        return HookAnswer(status: status.code, body: [])
     }
 
     /// Gives an agent's copy the synced and copied files of the workspace it was made from.

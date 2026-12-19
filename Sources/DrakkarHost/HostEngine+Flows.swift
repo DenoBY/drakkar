@@ -126,9 +126,8 @@ extension HostEngine {
     ///   that names no line.
     nonisolated func flowCheckAnswer(_ request: HookRequest) async -> HookAnswer {
         guard let call = request.flow else { return .badRequest }
-        return await Self.answer(within: call.deadline, else: .empty) {
-            await self.flowCheckReply(request).map { .json([UInt8]($0)) } ?? .empty
-        }
+        let output = await TimeLimit.run(within: call.deadline) { await self.flowCheckReply(request) } ?? nil
+        return output.map { .json([UInt8]($0)) } ?? .empty
     }
 
     /// Runs the check of the flow line `request` names until the caller stops waiting, for a hook server that keeps

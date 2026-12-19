@@ -24,7 +24,7 @@ struct WorkspaceReportsRouteTests {
             released.withLock { $0 = true }
         }
 
-        func wait(_ agentID: String) async -> WorkspaceReportAnswer? {
+        func wait(_ agentID: String) async -> WorkspaceReportsAnswer? {
             asked.withLock { $0.append(agentID) }
             while !released.withLock({ $0 }) {
                 try? await Task.sleep(for: .milliseconds(10))
@@ -36,8 +36,8 @@ struct WorkspaceReportsRouteTests {
             return answer()
         }
 
-        func answer() -> WorkspaceReportAnswer {
-            WorkspaceReportAnswer(text: "Workspace cart finished:\nDone.") { sent in
+        func answer() -> WorkspaceReportsAnswer {
+            WorkspaceReportsAnswer(text: "Workspace cart finished:\nDone.") { sent in
                 self.settled.withLock { $0.append(sent) }
             }
         }

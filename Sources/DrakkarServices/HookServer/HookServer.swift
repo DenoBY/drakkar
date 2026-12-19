@@ -7,21 +7,7 @@ import Synchronization
 /// wakes it with them; `nil` when there are none to wait for, or the wait ended without one.
 ///
 /// Cancelled when the hook's connection goes away.
-package typealias WorkspaceReportsProvider = @Sendable (_ agentID: String) async -> WorkspaceReportAnswer?
-
-/// Reports for a hook waiting since the agent's turn ended; they count as given only once the reply went out.
-package struct WorkspaceReportAnswer: Sendable {
-    /// The text that wakes the agent.
-    package var text: String
-    /// Called once: true when the reply was written to the hook's connection, false when it never was, such
-    /// as when the hook went away first.
-    package var settle: @Sendable (_ sent: Bool) -> Void
-
-    package init(text: String, settle: @escaping @Sendable (_ sent: Bool) -> Void) {
-        self.text = text
-        self.settle = settle
-    }
-}
+package typealias WorkspaceReportsProvider = @Sendable (_ agentID: String) async -> WorkspaceReportsAnswer?
 
 /// Gives the plain secrets the agent of a pane starts with, to a process of that pane only.
 package struct AgentEnvironmentProvider: Sendable {
@@ -168,6 +154,8 @@ package enum HookServerError: Error, Sendable, Hashable {
 /// the agent created: the reply, plain text, holds them once they are in, and is empty when there are none
 /// to wait for or the wait ends. It may wait for hours, so it takes a slot of a pool of its own, apart from
 /// the flow checks' and the status hooks'; a hook that goes away ends its wait.
+///
+/// What `/copy` and `/reports` answer, and when, ``HookWaits`` decides, as on a server; this server writes it.
 package actor LocalHookServer: HookServer {
     private static let log = DrakkarLog(.hooks)
 
@@ -459,11 +447,11 @@ struct RequestHandler: Sendable {
         case status(HookStatus)
         /// A flow line's check; the reply is its decision, given within `deadline`.
         case flow(FlowCheckRequest, deadline: Duration)
-        /// An agent's copy to give the copy list; the empty reply comes once it is copied, within `deadline`.
-        case copy(AgentCopyPost, deadline: Duration)
-        /// A wait for reports of the workspaces the agent in the pane `agentID` created; the reply holds
-        /// them, or is empty by `deadline`.
-        case reports(agentID: String, deadline: Duration)
+        /// The body of a copy into an agent's copy, answered within `deadline` (``HookWaits/copy(_:within:fill:)``).
+        case copy(Data, deadline: Duration)
+        /// A wait for reports of the workspaces the agent in the pane `agentID` created, answered within `deadline`
+        /// (``HookWaits/reports(of:within:wait:)``).
+        case reports(agentID: String?, deadline: Duration)
         /// A hook of `agent` in the pane `agentID`; the reply may carry context for a session that starts, or
         /// refuse a file edit.
         case hook(agent: AgentKind, agentID: String?, body: Data)
@@ -503,11 +491,10 @@ struct RequestHandler: Sendable {
             // Not a hook event of the agent: the line's own hook, so the receiver never sees it.
             return flowCheck(request, of: kind, agentID: agent)
         case .copy:
-            guard let post = AgentCopyPost(json: request.body) else { return .status(.badRequest) }
-            return .copy(post, deadline: timing.copyDeadline)
+            return .copy(request.body, deadline: timing.copyDeadline)
         case .reports:
             // Not a hook event either: the agent's Stop came to `/hook` on its own.
-            return agent.map { .reports(agentID: $0, deadline: timing.reportWait) } ?? .status(.ok)
+            return .reports(agentID: agent, deadline: timing.reportWait)
         case .env:
             return agent.map(Reply.env(agentID:)) ?? .status(.badRequest)
         case .statusLine:
@@ -627,13 +614,10 @@ final class WorkspaceReportSource: Sendable {
         self.provider.withLock { $0 = Provider(call: provider) }
     }
 
-    /// The reports for the agent in the pane `agentID` as a plain-text reply once they are in, with what to
-    /// call once it is written or not; empty when there are none to wait for, and without a provider.
-    func response(agentID: String) async -> LongAnswer {
-        guard let provider = provider.withLock({ $0 }), let answer = await provider.call(agentID) else {
-            return LongAnswer(HookStatus.ok.response)
-        }
-        return LongAnswer(HookStatus.ok.response(text: answer.text), settle: answer.settle)
+    /// Waits for the reports of the agent in the pane `agentID`; `nil` when there are none to wait for, and without
+    /// a provider.
+    func wait(agentID: String) async -> WorkspaceReportsAnswer? {
+        await provider.withLock({ $0 })?.call(agentID)
     }
 }
 
@@ -683,6 +667,8 @@ private final class HookConnection: Sendable {
     /// own limit on a silent call bounds (`MCPConfig.toolIdleLimit`).
     private static let connectionCallTimeout = DispatchTimeInterval.seconds(1800)
     private static let readSize = 64 * 1024
+    /// How long past its own deadline a copy or a wait for reports may take to answer before the connection drops.
+    private static let deadlineGrace = Duration.seconds(5)
 
     private let connection: NWConnection
     private let handler: RequestHandler
@@ -834,16 +820,20 @@ private final class HookConnection: Sendable {
         case .flow(let request, let deadline):
             let source = handler.flowChecks
             answerLong(within: deadline, on: queue) { LongAnswer(await source.response(to: request)) }
-        case .copy(let request, let deadline):
+        case .copy(let body, let deadline):
             let receiver = handler.receiver
-            answerLong(within: deadline, on: queue, atDeadline: HookStatus.accepted.response) {
-                let filled = await receiver.fillAgentCopy(request)
-                return LongAnswer(filled ? HookStatus.ok.response : HookStatus.notFound.response)
+            answerLong(within: deadline + Self.deadlineGrace, on: queue) {
+                let status = await HookWaits.copy(body, within: deadline) { await receiver.fillAgentCopy($0) }
+                return LongAnswer(status.response)
             }
         case .reports(let agentID, let deadline):
             let source = handler.workspaceReports
-            answerLong(within: deadline, on: queue, atDeadline: HookStatus.ok.response) {
-                await source.response(agentID: agentID)
+            answerLong(within: deadline + Self.deadlineGrace, on: queue) {
+                let answer = await HookWaits.reports(of: agentID, within: deadline) { await source.wait(agentID: $0) }
+                return LongAnswer(
+                    answer.map { HookStatus.ok.response(text: $0.text) } ?? HookStatus.ok.response,
+                    settle: answer?.settle
+                )
             }
             watchHangUp()
         }
@@ -862,14 +852,12 @@ private final class HookConnection: Sendable {
         }
     }
 
-    /// Answers with what `work` returns; past `deadline` cancels `work` and answers `atDeadline`, or drops
-    /// the connection without one.
+    /// Answers with what `work` returns; past `deadline` cancels `work` and drops the connection without an answer.
     ///
     /// The answer's `settle` learns whether it went out.
     private func answerLong(
         within deadline: Duration,
         on queue: DispatchQueue,
-        atDeadline: Data? = nil,
         _ work: @escaping @Sendable () async -> LongAnswer
     ) {
         answeringLong.withLock { $0 = true }
@@ -882,16 +870,11 @@ private final class HookConnection: Sendable {
             }
         }
         self.work.withLock { $0 = task }
-        // Past the deadline the caller is about to give up, or waits only for `atDeadline`: stop the check's
-        // command or the copy too.
+        // Past the deadline the caller is about to give up: stop the check's command or the copy too.
         queue.asyncAfter(deadline: .now() + Self.dispatchInterval(deadline)) { [weak self] in
             task.cancel()
-            guard let self else { return }
-            if let atDeadline, self.claimAnswer() {
-                self.respond(atDeadline)
-            } else {
-                self.close()
-            }
+            guard let self, self.claimAnswer() else { return }
+            self.close()
         }
     }
 
