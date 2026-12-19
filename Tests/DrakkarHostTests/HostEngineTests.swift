@@ -83,7 +83,12 @@ struct HostEngineTests {
         )
         try await client.connect(over: await host.connect())
         let folder = URL(filePath: "/tmp", directoryHint: .isDirectory)
-        let watch = FilesCall.watch(root: folder, latencyMilliseconds: 50, id: UUID())
+        let watch = FilesCall.watch(
+            root: folder,
+            latencyMilliseconds: 50,
+            id: UUID(),
+            project: folder.path(percentEncoded: false)
+        )
         await #expect(throws: HostError.refused(.notOnThisMachine)) {
             _ = try await client.open(RPCMethod<FilesCall, StreamedAnswer>(watch.method, changesState: false), watch)
         }

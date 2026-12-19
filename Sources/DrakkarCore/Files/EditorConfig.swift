@@ -1,3 +1,4 @@
+import DrakkarModel
 import Foundation
 
 /// One `.editorconfig` file: whether the search upwards stops at it, and its sections in order.
@@ -9,9 +10,9 @@ package struct EditorConfigFile: Sendable {
     }
 
     /// Files above this size are not read: a real one is a few lines, and a cloned repository is not to be trusted.
-    package static let largestRead = 64 * 1024
+    package static let largestRead = EditorConfigRead.largestRead
     /// The name of the file in every folder.
-    package static let fileName = ".editorconfig"
+    package static let fileName = EditorConfigRead.fileName
 
     /// `root = true` in the preamble: no file above this one counts.
     package private(set) var isRoot = false

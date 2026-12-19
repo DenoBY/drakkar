@@ -537,8 +537,8 @@ package final class SharedFilesRunner {
     /// when it could not tell, its checkout missing among the reasons, so a moved folder never reads as files deleted.
     private static func read(_ line: SharedLine, on machine: SharedFilesMachine) async -> Read? {
         guard let client = machine.store.placeClient else { return nil }
-        let files = HostProjectFiles(client: client)
         let root = machine.store.project.root
+        let files = HostProjectFiles(client: client).serving(project: root)
         guard (try? await files.kind(of: root)) == .folder else { return nil }
         let paths: [String]
         if WorkspaceCopyList.namesOnePath(line.pattern) {
@@ -586,8 +586,8 @@ package final class SharedFilesRunner {
         let (source, read) = from
         let (target, theirs) = to
         guard let fromClient = source.store.placeClient, let toClient = target.store.placeClient else { return false }
-        let files = HostProjectFiles(client: toClient)
         let root = target.store.project.root
+        let files = HostProjectFiles(client: toClient).serving(project: root)
         do {
             var plan = FileSendPlan(sending: read.files, over: theirs.files)
             let leftOver = SharedFilesSync.leftOver(on: theirs.version, by: read.version)

@@ -377,10 +377,20 @@ package actor HostEngine {
             await gitAccess?.remoteEnvironment(in: nil) ?? ["GIT_TERMINAL_PROMPT": "0"]
         }
         background.run { await placeKeeper.sweepLeftDrafts() }
+        let projectPlaces = ProjectPlaces(
+            layout: { [lists, scopes] in await lists.layout(of: $0) ?? scopes.folderLayout(of: $0) },
+            worktrees: { [git] in (try? await git.worktrees(in: $0))?.map(\.path) ?? [] }
+        )
         var services: [any CallService] = [
             GitService(git: git, languageServerIndexes: indexes),
-            FilesService(files: files, watcher: platform.watcher, watches: Watches(), sha256: platform.sha256),
-            SearchService(files: files),
+            FilesService(
+                files: files,
+                watcher: platform.watcher,
+                watches: Watches(),
+                sha256: platform.sha256,
+                places: projectPlaces
+            ),
+            SearchService(files: files, places: projectPlaces),
             TerminalService(terminals: platform.terminals, attachments: Attachments(), places: places),
             AgentService(
                 terminals: platform.terminals,
@@ -453,10 +463,7 @@ package actor HostEngine {
                     processes: platform.processes,
                     runs: serverRuns,
                     indexes: indexes,
-                    places: LanguageServerPlaces(
-                        layout: { [lists, scopes] in await lists.layout(of: $0) ?? scopes.folderLayout(of: $0) },
-                        worktrees: { [git] in (try? await git.worktrees(in: $0))?.map(\.path) ?? [] }
-                    )
+                    places: projectPlaces
                 )
             )
         }

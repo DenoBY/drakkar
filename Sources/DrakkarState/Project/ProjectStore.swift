@@ -327,6 +327,8 @@ package final class ProjectStore: Identifiable {
     static let log = DrakkarLog(.workspaces)
 
     init(project: Project, services: StoreServices, app: AppStore?, owner: ProjectStore? = nil) {
+        var services = services
+        services.folderWatcher = services.folderWatcher.serving(project: project.root)
         self.project = project
         self.services = services
         self.app = app

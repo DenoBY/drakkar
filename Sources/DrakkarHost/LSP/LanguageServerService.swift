@@ -15,13 +15,13 @@ import DrakkarProtocol
 /// stream. Whether a project's servers may run at all the client asks its user, as it does on a Mac.
 ///
 /// A call that reads the disk or starts a server stays in the places of the project it names
-/// (``LanguageServerPlaces``).
+/// (``ProjectPlaces``).
 struct LanguageServerService: CallService {
     let setup: LanguageServerSetup
     let processes: any ProcessRunner
     let runs: LanguageServerRuns
     let indexes: LanguageServerIndexes
-    let places: LanguageServerPlaces
+    let places: ProjectPlaces
 
     /// The longest `lsp.stderr` waits for a server's stderr to close.
     static let longestErrorWait: Duration = .seconds(10)
