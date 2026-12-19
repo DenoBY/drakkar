@@ -49,17 +49,14 @@ extension HostEngine {
         case .success(let (found, read)): (group, parts) = (found, read)
         }
         let folder = PathKey.normalized(group.folder)
+        let held = { (hold: WorkspaceHold) in GroupMergeDone(refusal: hold.sentence(of: name), hold: hold) }
         if !request.byUser {
             // The asking client checks its own dialogs as they are now: what it told may be a moment old.
-            if let open = dialog(at: folder, besides: origin) {
-                return refused(WorkspaceHold.openDialog(open).sentence(of: name))
-            }
+            if let open = dialog(at: folder, besides: origin) { return held(.openDialog(open)) }
             let busy = busyStatuses(in: Self.folders(of: group), besides: request.caller)
-            if !busy.isEmpty { return refused(WorkspaceHold.busy(busy).sentence(of: name)) }
+            if !busy.isEmpty { return held(.busy(busy)) }
         }
-        guard claimRemoval(of: folder) else {
-            return refused(WorkspaceHold.beingFinished.sentence(of: name))
-        }
+        guard claimRemoval(of: folder) else { return held(.beingFinished) }
         var done = await mergeGroupClaimed(params, group: group, parts: parts)
         deletes.removing.remove(folder)
         if done.isMerged {

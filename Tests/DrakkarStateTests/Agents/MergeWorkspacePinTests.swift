@@ -575,4 +575,21 @@ struct MergeWorkspacePinTests {
         fixture.root.finishingByUser.remove(key)
         #expect(!fixture.disk.exists(fixture.disk.repo("ivroshe/api").appending(path: "a.txt")))
     }
+
+    @Test("A workspace of several being merged and open in a Review dialog: the dialog refuses it, with no busy notice")
+    func groupRefusedByDialogFirst() async throws {
+        let fixture = try await groupFixture()
+        try await fixture.commit("a.txt", in: "api")
+        await fixture.review.beginGroupMerge(fixture.model)
+        guard case .groupMerge? = fixture.review.dialog else {
+            Issue.record("expected the Merge dialog, got \(String(describing: fixture.review.dialog))")
+            return
+        }
+        let key = PathKey.normalized(fixture.model.path)
+        fixture.root.finishingByUser.insert(key)
+        let open = await fixture.merge()
+        #expect(open.text == "Not merged: \(fixture.model.name) is open in Review's Merge dialog.")
+        #expect(fixture.review.notice == nil)
+        fixture.root.finishingByUser.remove(key)
+    }
 }

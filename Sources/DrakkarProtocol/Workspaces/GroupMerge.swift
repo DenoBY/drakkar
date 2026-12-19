@@ -197,6 +197,8 @@ package struct GroupMergeDone: Codable, Hashable, Sendable {
     package var leftOut: [String]
     /// Why nothing was tried, `nil` once git ran.
     package var refusal: String?
+    /// What kept the workspace from the merge, when a hold did.
+    package var hold: WorkspaceHold?
     /// True when its asker stopped it before git (`workspace.merge.stop`).
     package var byAsker: Bool
     /// The facts the merge went by, as the host read them; `nil` when it stopped before it read them.
@@ -212,6 +214,7 @@ package struct GroupMergeDone: Codable, Hashable, Sendable {
         projects: [GroupProjectEnd] = [],
         leftOut: [String] = [],
         refusal: String? = nil,
+        hold: WorkspaceHold? = nil,
         byAsker: Bool = false,
         facts: GroupMergeDialogFacts? = nil,
         carried: CarriedAgentFiles? = nil,
@@ -221,6 +224,7 @@ package struct GroupMergeDone: Codable, Hashable, Sendable {
         self.projects = projects
         self.leftOut = leftOut
         self.refusal = refusal
+        self.hold = hold
         self.byAsker = byAsker
         self.facts = facts
         self.carried = carried

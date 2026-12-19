@@ -100,19 +100,19 @@ extension HostEngine {
     private func agentGroupMerge(_ target: AgentMergeTarget, record: WorkspaceGroup, _ ask: AgentMergeAsk) async
         -> AgentToolAnswer
     {
-        let refuse = { (reason: String) -> AgentToolAnswer in
-            let result = GroupMergeResult(workspace: target.name, refusal: reason)
+        let refuse = { (refusal: DeleteRefusal) -> AgentToolAnswer in
+            let result = GroupMergeResult(workspace: target.name, refusal: refusal.reason)
             return AgentToolAnswer(
                 text: result.answer(undo: EngineTrash.undoWindow),
                 isError: true,
-                change: .groupMerged(GroupMergeDone(refusal: reason))
+                change: .groupMerged(GroupMergeDone(refusal: refusal.reason, hold: refusal.hold))
             )
         }
-        if let refusal = stop(target, folders: Self.folders(of: record), ask) { return refuse(refusal.reason) }
+        if let refusal = stop(target, folders: Self.folders(of: record), ask) { return refuse(refusal) }
         guard ask.facts.workspace == target.key, let merge = ask.facts.merge,
             case .group(let request) = merge.request,
             request.delete.group == record.id, request.delete.caller == ask.agentID, request.delete.copy == nil
-        else { return refuse(ask.missing) }
+        else { return refuse(DeleteRefusal(reason: ask.missing)) }
         let params = GroupMergeParams(
             request: request,
             way: .mergeCommit,
