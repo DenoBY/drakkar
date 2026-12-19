@@ -24,6 +24,8 @@ package final class MemoryConnectionsBook: ConnectionsBook, ConnectionsBookEdits
 
     package let state: Mutex<State>
     package let gateway: any ConnectionGateway
+    /// Runs once, the next time values no connection names are removed, as a test's change in the middle of a call.
+    package let beforeLeftValues = Mutex<(@Sendable () async -> Void)?>(nil)
     private let changes: Bool
 
     /// Creates the book.
@@ -293,6 +295,7 @@ package final class MemoryConnectionsBook: ConnectionsBook, ConnectionsBookEdits
     package func recoverMoves() async {}
 
     package func removeLeftValues() async {
+        if let meanwhile = beforeLeftValues.withLock({ $0.take() }) { await meanwhile() }
         state.withLock { state in
             guard state.leftRemovals == 0 else { return }
             let names = Set(state.snapshot.entries.map(\.name))

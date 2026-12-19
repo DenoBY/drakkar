@@ -249,6 +249,26 @@ struct ConnectionToolTests {
         #expect(fixture.book.state.withLock { $0.removed } == ["OWN"])
     }
 
+    @Test("A pane that leaves its place while a save or delete waits changes nothing", arguments: [true, false])
+    func aPaneThatLeftChangesNothing(saves: Bool) async throws {
+        let fixture = try await Fixture(Self.book())
+        let client = fixture.client
+        // The engine's start removes them once first.
+        #expect(await eventually { fixture.book.state.withLock { $0.leftRemovals } == 1 })
+        fixture.book.beforeLeftValues.withLock {
+            $0 = {
+                let elsewhere = AgentWorkspace(project: ConnectionToolTests.other, folder: ConnectionToolTests.other)
+                _ = try? await client.call(.agentPlace, AgentPlacement(agentID: "main", workspace: elsewhere))
+            }
+        }
+        let answer =
+            saves
+            ? try await fixture.call(AutomationMCPTools.connectionSave, ["name": "NEW", "kind": "secret"])
+            : try await fixture.call(AutomationMCPTools.connectionDelete, ["name": "OWN"])
+        #expect(answer.isError && answer.text == DrakkarMCPTools.noPane("main"), "\(answer.text)")
+        #expect(fixture.book.state.withLock { $0.proposed.isEmpty && $0.removed.isEmpty })
+    }
+
     @Test("A server's copy of the Mac's connections changes nothing: save and delete say only the Mac does")
     func aCopyChangesNothing() async throws {
         let fixture = try await Fixture(Self.book(changes: false), role: .server)

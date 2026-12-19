@@ -91,19 +91,22 @@ extension HostEngine {
     ///   - name: The connection.
     ///   - author: The agent that deletes it, `nil` for the user.
     ///   - origin: The connection of the client whose call deletes it, `nil` for an agent's.
+    ///   - stillAsked: Refuses the delete once what asked for it is gone, checked again right before it.
     /// - Returns: When its Undo ends.
     /// - Throws: ``ConnectionsBookError``.
     @discardableResult
     func deleteConnection(
         _ name: String,
         by author: AgentChangeAuthor?,
-        origin: String?
+        origin: String?,
+        stillAsked: () throws(ConnectionsBookError) -> Void = {}
     ) async throws(ConnectionsBookError) -> Date {
         let edits = try changingConnections()
         await edits.removeLeftValues()
         if let failure = await endConnectionDeletion(of: name) {
             throw ConnectionsBookError.deletedValuesStayed(name, failure)
         }
+        try stillAsked()
         let removed = try await edits.remove(name)
         let window = connectionDeletes.window
         let until = Date() + window.timeInterval

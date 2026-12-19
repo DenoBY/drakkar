@@ -18,6 +18,8 @@ extension HostEngine {
 
     /// Who calls a connection tool, as the engine and the window know it.
     struct ConnectionToolCaller {
+        /// The pane of the agent.
+        var agentID: String
         /// Its project, by its root here, or Scratch.
         var target: ConnectionTarget
         /// Where the engine placed its pane, `nil` in Scratch: a pane retired meanwhile changes nothing.
@@ -52,6 +54,7 @@ extension HostEngine {
         -> AgentToolAnswer
     {
         let caller = ConnectionToolCaller(
+            agentID: params.agentID,
             target: .project(place.project),
             place: place,
             folder: place.folder,
@@ -67,6 +70,7 @@ extension HostEngine {
         -> AgentToolAnswer
     {
         let caller = ConnectionToolCaller(
+            agentID: params.agentID,
             target: .scratch,
             folder: folder,
             agent: turns[params.agentID]?.kind ?? agent,
@@ -135,12 +139,20 @@ extension HostEngine {
         return ConnectionToolRules(snapshot: snapshot, caller: target, folding: flowFold)
     }
 
-    /// Refuses a change by an agent whose pane retired, or left its place, during the call.
-    private func checkStillPlaced(_ params: AgentToolParams, _ caller: ConnectionToolCaller)
-        throws(AutomationToolRefusal)
-    {
-        guard let place = caller.place, toolPlace(of: params.agentID) != place else { return }
-        throw AutomationToolRefusal(Self.unknownPane(params.agentID))
+    /// Refuses a change by an agent whose pane retired, or left its place, during the call: checked again after each
+    /// await, right before what it changes.
+    private func checkStillPlaced(_ caller: ConnectionToolCaller) throws(ConnectionsBookError) {
+        guard let place = caller.place, toolPlace(of: caller.agentID) != place else { return }
+        throw ConnectionsBookError(Self.unknownPane(caller.agentID))
+    }
+
+    /// ``checkStillPlaced(_:)`` in the words of a tool's refusal.
+    private func refuseUnlessStillPlaced(_ caller: ConnectionToolCaller) throws(AutomationToolRefusal) {
+        do throws(ConnectionsBookError) {
+            try checkStillPlaced(caller)
+        } catch {
+            throw AutomationToolRefusal(error.sentence)
+        }
     }
 
     // MARK: - connection_call
@@ -224,9 +236,9 @@ extension HostEngine {
         edits: any ConnectionsBookEdits
     ) async throws(AutomationToolRefusal) -> JSONValue {
         let request = try await connectionRules(for: caller.target).saveRequest(params.arguments)
-        try checkStillPlaced(params, caller)
         // Values a rename moves are outside the files' names until it ends.
         await edits.removeLeftValues()
+        try refuseUnlessStillPlaced(caller)
         var name = request.name
         var renames: [ConnectionRename] = []
         var changed = false
@@ -235,6 +247,7 @@ extension HostEngine {
         if let from = request.renamedFrom {
             try await connectionRules(for: caller.target).checkRenamable(from)
             do throws(ConnectionsBookError) {
+                try checkStillPlaced(caller)
                 renames += try await edits.rename(from, to: name, freeing: freeingDeletedNames)
                 changed = true
             } catch {
@@ -291,8 +304,10 @@ extension HostEngine {
     ) async throws(AutomationToolRefusal) -> Bool {
         let isNamed = try await connectionRules(for: caller.target).snapshot.entry(named: proposal.name) != nil
         do throws(ConnectionsBookError) {
+            try checkStillPlaced(caller)
             // A deleted connection's values must never reach what an agent wrote under its name, even once allowed.
             if !isNamed { try await freeingDeletedNames([proposal.name]) }
+            try checkStillPlaced(caller)
             return try await edits.propose(proposal, by: author(of: caller), asNew: request.isNew)?.change != nil
         } catch {
             let reason = ErrorText.of(error)
@@ -313,6 +328,7 @@ extension HostEngine {
         let current = rules.snapshot.folder(of: connection)
         let freeing = freeingDeletedNames
         do throws(ConnectionsBookError) {
+            try checkStillPlaced(caller)
             if folder.isEmpty {
                 return current == nil ? [] : try await edits.move(connection, toFolder: nil, freeing: freeing)
             } else if let existing = rules.existingFolder(folder) {
@@ -335,6 +351,7 @@ extension HostEngine {
     ) async throws(AutomationToolRefusal) {
         guard let binding = try await connectionRules(for: caller.target).bindsNew(name) else { return }
         do throws(ConnectionsBookError) {
+            try checkStillPlaced(caller)
             try await edits.bind(connection: name, to: binding)
         } catch {
             throw AutomationToolRefusal(ConnectionToolRules.notBound(ErrorText.of(error)))
@@ -351,9 +368,11 @@ extension HostEngine {
         let rules = try await connectionRules(for: caller.target)
         let name = try rules.deleted(params.arguments)
         try rules.checkUnused(name, users: caller.users)
-        try checkStillPlaced(params, caller)
         do throws(ConnectionsBookError) {
-            try await deleteConnection(name, by: author(of: caller), origin: nil)
+            try checkStillPlaced(caller)
+            try await deleteConnection(name, by: author(of: caller), origin: nil) { () throws(ConnectionsBookError) in
+                try self.checkStillPlaced(caller)
+            }
         } catch {
             throw AutomationToolRefusal(ErrorText.of(error))
         }
