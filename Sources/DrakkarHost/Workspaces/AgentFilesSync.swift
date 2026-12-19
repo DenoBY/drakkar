@@ -36,13 +36,13 @@ package struct AgentFilesSync: AgentFilesSyncing {
     /// Tries, 100 ms apart, to take the lock another Drakkar holds: a removal waits for the check.
     static let lockTries = 20
 
-    private let git: any GitClient
+    let git: any GitClient
     /// The agents whose files a record names.
-    private let agents: AgentRegistry
+    let agents: AgentRegistry
     /// Copies one file as the machine copies: a clone where its disk can.
     private let copyFile: AgentFileTree.FileCopy
     /// Reads and writes the files, hashing them as the machine hashes.
-    private let tree: AgentFileTree
+    let tree: AgentFileTree
     private let log: DrakkarLog
     /// One carry or check at a time on this host.
     private let gate = TurnGate()
@@ -852,7 +852,7 @@ package struct AgentFilesSync: AgentFilesSyncing {
         }
     }
 
-    private func gitCall<T>(_ body: () async throws -> T) async throws(AgentFilesError) -> T {
+    func gitCall<T>(_ body: () async throws -> T) async throws(AgentFilesError) -> T {
         do {
             return try await body()
         } catch {

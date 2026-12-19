@@ -141,6 +141,30 @@ struct MergedChildAgentFilesTests {
         #expect(read(Self.skill, in: fixture.parent.path) == Self.agreed)
     }
 
+    // MARK: - A child without a record
+
+    @Test("A merged child without a synced-files record whose skill differs from the parent's stays, its edit kept")
+    func unrecordedEditKeepsChild() async throws {
+        let fixture = try await fixture()
+        let (disk, project, child) = (fixture.disk, fixture.project, fixture.child)
+        try await dropRecord(of: child, in: disk)
+        try disk.write(Self.skill, Self.agreed + "from the child\n", in: child.path)
+        try await mergeAndStop(fixture)
+        await settle(project)
+        #expect(child.mergedTip != nil)
+        #expect(isListed(child, in: project), "\(String(describing: project.notice))")
+        #expect(read(Self.skill, in: child.path) == Self.agreed + "from the child\n")
+        #expect(read(Self.skill, in: fixture.parent.path) == Self.agreed)
+    }
+
+    @Test("A merged child without a synced-files record whose files match the parent's is removed")
+    func unrecordedSameGoes() async throws {
+        let fixture = try await fixture()
+        try await dropRecord(of: fixture.child, in: fixture.disk)
+        try await mergeAndStop(fixture)
+        #expect(await eventually { !isListed(fixture.child, in: fixture.project) })
+    }
+
     // MARK: - A child whose parent is gone
 
     @Test("A child whose parent was deleted merges into main with its skill edit, which reaches main")
@@ -240,6 +264,16 @@ struct MergedChildAgentFilesTests {
         // The folder is on its way back: the child's files do not move to the parent's target.
         #expect(project.agentFilesBase(of: child)?.replacing == nil)
         disk.app.trash.finishUndo(undo.batch)
+    }
+
+    /// Removes the record and snapshot of the child's agent files, as a copy that failed or a parent without a record
+    /// leaves it.
+    private func dropRecord(of child: WorkspaceModel, in disk: DiskWorkspaces) async throws {
+        let gitdir = try await disk.git("rev-parse", "--absolute-git-dir", in: child.path)
+        let store = URL(filePath: gitdir.trimmingCharacters(in: .whitespacesAndNewlines))
+            .appending(path: AgentFilesRecord.folderName)
+        try FileManager.default.removeItem(at: store)
+        #expect(await AgentFilesSync(git: disk.client).record(of: child.path) == nil)
     }
 
     /// Points the record of the child's agent files at `folder`.

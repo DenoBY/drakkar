@@ -141,6 +141,8 @@ extension WorkspaceDeleter {
 
     /// Carries the merged worktree's synced agent files to where it merges, adding what went to `carried`; returns true
     /// when edits are left that no carry took, or the check could not tell: git holds none of them, so they keep it.
+    ///
+    /// Without a record, files that differ from the target's keep it: nothing tells whose edits they are.
     func agentFilesKeep(_ merged: MergedRead, carried: inout CarriedAgentFiles?) async -> Bool {
         let workspace = merged.request.workspace
         if let base = merged.destination.agentFilesBase {
@@ -155,11 +157,35 @@ extension WorkspaceDeleter {
                     base: base.folder
                 )
                 if !carry.conflicts.isEmpty { return true }
-            case .notSynced, .unreadRecord:
+            case .notSynced:
+                return await differsWithoutRecord(merged.request, from: base.folder)
+            case .unreadRecord:
                 break
             }
         }
         return await AgentFileEdits.uncarried(at: workspace, in: agentFiles).keepsCopy
+    }
+
+    /// True when the synced files of a worktree without a record differ from those of `base`, or could not be
+    /// compared: no carry takes them, and its folder going would lose them.
+    ///
+    /// The roots are the project's synced ones now, as a new workspace would get them.
+    private func differsWithoutRecord(_ request: WorkspaceDeleteRequest, from base: URL) async -> Bool {
+        let files = await settings.files(of: request.project, copyListFiles: agents.copyListFiles)
+        let roots = ProjectWorkspaceSettings.read(files, preferences: request.told.preferences, agents: agents)
+            .syncedRoots
+        do {
+            let paths = try await agentFiles.unrecordedDifferences(of: request.workspace, from: base, roots: roots)
+            guard !paths.isEmpty else { return false }
+            log.info(
+                "A merged child stays: its synced files without a record differ from its target's",
+                detail: paths.joined(separator: ", ")
+            )
+            return true
+        } catch {
+            log.error("Comparing a merged child's synced files failed", error: error)
+            return true
+        }
     }
 
     /// Removes a merged worktree read by ``mergedRemoval(_:tabs:)`` as its Delete does; what went before a step stopped

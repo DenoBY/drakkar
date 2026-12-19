@@ -855,6 +855,32 @@ struct AgentFilesSyncTests {
         #expect(project.read(Self.skill, in: snapshot) == Self.lines)
     }
 
+    // MARK: - Without a record
+
+    @Test("Without a record, only the copy's own untracked synced files that the base lacks or has otherwise differ")
+    func unrecordedDifferences() async throws {
+        let project = try await Project()
+        let workspace = try await project.workspace()
+        let roots = ["CLAUDE.md", ".claude", "CLAUDE.local.md"]
+        let differences = { () async throws -> [String] in
+            try await project.sync.unrecordedDifferences(of: workspace.path, from: project.repo.url, roots: roots)
+        }
+        let before = project.counter.processes
+        #expect(try await differences() == [])
+        #expect(project.counter.processes == before, "files that agree ask git nothing")
+
+        try project.repo.write(Self.skill, Self.edited("three", to: "the copy's"), in: workspace.path)
+        try project.repo.write(".claude/skills/new/SKILL.md", "new\n", in: workspace.path)
+        try project.repo.write(".claude/settings.local.json", #"{"env": {"PORT": "41000"}}"#, in: workspace.path)
+        try project.repo.write(".claude/agents/main-only.md", "main's\n")
+        // A file the copy's history holds.
+        try project.repo.write(Self.reviewer, "tracked\n", in: workspace.path)
+        try await project.repo.git("add", "-f", Self.reviewer, in: workspace.path)
+        try await project.repo.git("commit", "--quiet", "-m", "track reviewer", in: workspace.path)
+
+        #expect(try await differences() == [Self.skill, ".claude/skills/new/SKILL.md"])
+    }
+
     // MARK: - Unreadable agent files
 
     static let reviewer = ".claude/agents/reviewer.md"
