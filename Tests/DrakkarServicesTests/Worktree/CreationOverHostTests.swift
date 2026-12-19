@@ -185,7 +185,7 @@ struct CreationOverHostTests {
                 agentID: "pane-child",
                 tool: DrakkarMCPTools.workspaceInfo,
                 arguments: [:],
-                workspaceInfo: WorkspaceInfoFacts(syncsFiles: false)
+                context: .pane(.workspaceInfo(WorkspaceInfoFacts(syncsFiles: false)))
             )
         )
         let ports = try #require(child.ports)

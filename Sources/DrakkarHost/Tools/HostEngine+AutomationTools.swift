@@ -72,7 +72,7 @@ extension HostEngine {
                 let text = "`\(unknown)` is not an argument: \(AutomationMCPTools.automationGuide) takes none."
                 return AgentToolAnswer(text: text, isError: true)
             }
-            let machine = params.automation?.savedOn ?? role.machine
+            let machine = Self.automationFacts(of: params)?.savedOn ?? role.machine
             return AgentToolAnswer(text: AutomationGuide.guide(inScratch: caller == .scratch, on: machine))
         }
         do throws(AutomationToolRefusal) {
@@ -93,7 +93,8 @@ extension HostEngine {
         if case .project(let place) = caller, toolPlace(of: params.agentID) != place {
             throw AutomationToolRefusal(Self.unknownPane(params.agentID))
         }
-        let suffix = params.automation?.machine.map { AutomationToolAnswers.rowKey("", onMachine: $0.id) } ?? ""
+        let machine = Self.automationFacts(of: params)?.machine
+        let suffix = machine.map { AutomationToolAnswers.rowKey("", onMachine: $0.id) } ?? ""
         let rows = AutomationRows(
             shown: entries.filter { Self.reaches($0, caller) }.map { entry in
                 var row = entry
@@ -104,7 +105,7 @@ extension HostEngine {
         )
         switch params.tool {
         case AutomationMCPTools.automationList:
-            let projects = params.automation?.projects
+            let projects = Self.automationFacts(of: params)?.projects
             return [
                 "automations": .array(
                     rows.shown.map { entry in
@@ -125,6 +126,14 @@ extension HostEngine {
             )
         default:
             throw AutomationToolRefusal(DrakkarMCPTools.noTool(params.tool))
+        }
+    }
+
+    /// What the window that asks tells of the call, `nil` for the agent's own call to `/mcp`.
+    private static func automationFacts(of params: AgentToolParams) -> AutomationToolFacts? {
+        switch params.context {
+        case .pane(.automation(let facts)), .scratch(.automation(let facts)): facts
+        default: nil
         }
     }
 
@@ -160,7 +169,7 @@ extension HostEngine {
         store: FileAutomationStore
     ) async throws(AutomationToolRefusal) -> JSONValue {
         let arguments = params.arguments
-        let facts = params.automation
+        let facts = Self.automationFacts(of: params)
         try AutomationToolAnswers.refuseUnknownKeys(of: arguments, inProject: caller != .scratch)
         let shown = try arguments["automation"].map { value throws(AutomationToolRefusal) in
             try AutomationToolAnswers.entry(value.stringValue ?? "", among: rows.shown)

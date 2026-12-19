@@ -65,7 +65,7 @@ extension HostSuites.HostConformanceTests {
                     agentID: "pane-ws",
                     tool: DrakkarMCPTools.workspaceInfo,
                     arguments: [:],
-                    workspaceInfo: WorkspaceInfoFacts(syncsFiles: false)
+                    context: .pane(.workspaceInfo(WorkspaceInfoFacts(syncsFiles: false)))
                 )
             )
             #expect(!told.isError && told.text.contains(#""parent":"main""#), "\(told.text)")
@@ -87,7 +87,12 @@ extension HostSuites.HostConformanceTests {
                 creating: [WorkspaceRowsFacts.Creating(name: "Pending", createdBy: .agent, copiedFiles: 3)]
             )
             let shown = try await client.agentTool(
-                AgentToolParams(agentID: "pane-main", tool: DrakkarMCPTools.listWorkspaces, arguments: [:], rows: rows)
+                AgentToolParams(
+                    agentID: "pane-main",
+                    tool: DrakkarMCPTools.listWorkspaces,
+                    arguments: [:],
+                    context: .pane(.rows(rows))
+                )
             )
             let facts = [
                 #""agent":"\#(WorkspaceToolFacts.agentState(.needsYou))""#, #""agent_status":"needs you · 2 tabs""#,
@@ -100,7 +105,7 @@ extension HostSuites.HostConformanceTests {
                     agentID: "pane-main",
                     tool: DrakkarMCPTools.workspaceStatus,
                     arguments: ["workspace": "pending"],
-                    rows: rows
+                    context: .pane(.rows(rows))
                 )
             )
             let setUp = WorkspaceToolFacts.creating("Pending", createdBy: .agent, copiedFiles: 3)

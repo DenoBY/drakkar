@@ -26,7 +26,7 @@ struct ScratchClaimTests {
                 agentID: "main",
                 tool: BacklogMCPTools.backlogList,
                 arguments: [BacklogMCPTools.backlogOfKey: "shop"],
-                backlog: BacklogToolFacts(projects: [Self.listed], open: nil)
+                context: .scratch(.backlog(BacklogToolFacts(projects: [Self.listed], open: nil)))
             )
         )
         #expect(backlog.isError && backlog.text == refusal, "\(backlog.text)")
@@ -36,7 +36,7 @@ struct ScratchClaimTests {
                 agentID: "main",
                 tool: FlowMCPTools.flowsList,
                 arguments: [:],
-                flow: FlowToolFacts(inScratch: true)
+                context: .scratch(.flow(chosenBy: [:]))
             )
         )
         #expect(flow.isError && flow.text == refusal, "\(flow.text)")
@@ -46,7 +46,7 @@ struct ScratchClaimTests {
                 agentID: "main",
                 tool: AutomationMCPTools.automationList,
                 arguments: [:],
-                automation: AutomationToolFacts(inScratch: true, projects: [Self.listed], takenNames: [])
+                context: .scratch(.automation(AutomationToolFacts(projects: [Self.listed], takenNames: [])))
             )
         )
         #expect(automation.isError && automation.text == refusal, "\(automation.text)")
@@ -68,7 +68,7 @@ struct ScratchClaimTests {
                 agentID: "scratch",
                 tool: BacklogMCPTools.backlogList,
                 arguments: [BacklogMCPTools.backlogOfKey: "shop"],
-                backlog: BacklogToolFacts(projects: [Self.listed], open: nil)
+                context: .scratch(.backlog(BacklogToolFacts(projects: [Self.listed], open: nil)))
             )
         )
         #expect(
@@ -81,7 +81,7 @@ struct ScratchClaimTests {
                 agentID: "scratch",
                 tool: FlowMCPTools.flowGet,
                 arguments: ["flow": "default"],
-                flow: FlowToolFacts(inScratch: true)
+                context: .scratch(.flow(chosenBy: [:]))
             )
         )
         #expect(flow.isError && flow.text == DrakkarMCPTools.noTool(FlowMCPTools.flowGet), "\(flow.text)")

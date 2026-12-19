@@ -188,9 +188,9 @@ extension HostEngine {
         let project = await toolProject(
             of: place,
             holding: folder,
-            rows: params.rows,
+            rows: params.context.rows,
             names: Self.workspaceNamed(in: params.arguments),
-            readAgain: params.change != nil
+            readAgain: Self.isChange(params.context)
         )
         // Re-check after await: the pane may have been forgotten or retired meanwhile.
         guard toolPlace(of: params.agentID) == place else {
@@ -199,19 +199,26 @@ extension HostEngine {
         let caller = project.workspace(holding: folder)
         switch params.tool {
         case DrakkarMCPTools.workspaceInfo:
-            let info = await workspaceInfo(caller, in: project, at: place, told: params.workspaceInfo)
+            let told: WorkspaceInfoFacts? =
+                if case .pane(.workspaceInfo(let facts)) = params.context { facts } else { nil }
+            let info = await workspaceInfo(caller, in: project, at: place, told: told)
             return AgentToolAnswer(text: BacklogToolAnswers.text(of: info))
         case DrakkarMCPTools.listWorkspaces:
-            return await listWorkspaces(for: caller, in: project, agentID: params.agentID, rows: params.rows)
+            return await listWorkspaces(for: caller, in: project, agentID: params.agentID, rows: params.context.rows)
         case DrakkarMCPTools.workspaceStatus:
-            return await workspaceStatus(params.arguments, in: project, agentID: params.agentID, rows: params.rows)
+            return await workspaceStatus(
+                params.arguments,
+                in: project,
+                agentID: params.agentID,
+                rows: params.context.rows
+            )
         case DrakkarMCPTools.mergeWorkspace:
             return await mergeWorkspace(params, from: caller, in: project, at: place, origin: origin)
         case DrakkarMCPTools.createWorkspaces:
             return await answerCreation(params, from: caller, in: project, at: place, origin: origin)
         case DrakkarMCPTools.addWorkspaceProject:
             let window = origin.flatMap { origin in
-                params.rows.map { WindowCall(origin: origin, agentID: params.agentID, rows: $0) }
+                params.context.rows.map { WindowCall(origin: origin, agentID: params.agentID, rows: $0) }
             }
             return await addWorkspaceProject(params.arguments, from: caller, in: project, window: window)
         case DrakkarMCPTools.deleteWorkspace:
@@ -239,11 +246,16 @@ extension HostEngine {
                 agentID: params.agentID
             )
         }
-        guard let rows = params.rows, let facts = params.creation else {
+        guard case .pane(.creation(let facts, let rows)) = params.context else {
             return AgentToolAnswer(text: DrakkarMCPTools.noTool(params.tool), isError: true)
         }
         let window = CreationWindow(call: WindowCall(origin: origin, agentID: params.agentID, rows: rows), facts: facts)
         return await createForWindow(params.arguments, from: caller, in: project, at: place, window: window)
+    }
+
+    /// Whether the window asks for a Merge or Delete it holds the workspace for.
+    private static func isChange(_ context: ToolContext) -> Bool {
+        if case .pane(.change) = context { true } else { false }
     }
 
     /// The workspace a tool's `arguments` name, `nil` for none or a blank name.

@@ -23,8 +23,7 @@ extension HostEngine {
         .union(settingsToolNames).subtracting(clientToolNames)
 
     /// The workspace and workspace settings tools the engine answers for the Mac's window too: what only the window
-    /// knows comes as ``AgentToolParams/workspaceInfo``, ``AgentToolParams/rows``, ``AgentToolParams/settings``,
-    /// ``AgentToolParams/creation`` and ``AgentToolParams/change``, and what only it can do it applies
+    /// knows comes as ``PaneToolFacts``, and what only it can do it applies
     /// (``AgentToolAnswer/apply``) or shows as its own (``AgentToolAnswer/change``).
     static let clientToolNames: Set<String> = [
         DrakkarMCPTools.workspaceInfo, DrakkarMCPTools.listWorkspaces, DrakkarMCPTools.workspaceStatus,
@@ -43,15 +42,12 @@ extension HostEngine {
     ///     pane's agent start or speak.
     /// - Returns: The answer; an unknown pane, one outside every project or a tool the engine does not answer gets an
     ///   error the agent reads. A client gets no connection tool and no settings tool that saves the settings, as the
-    ///   Mac's window answers its agents' own, and a flow tool only with ``AgentToolParams/flow``: the window applies
+    ///   Mac's window answers its agents' own, and a flow tool only with ``PaneToolFacts/flow``: the window applies
     ///   the change itself. A client's report of what it applied is answered even once the pane went, as a trial's
     ///   after its call was answered.
     func answerTool(_ params: AgentToolParams, origin: String? = nil, agent: AgentKind = .defaultAgent) async
         -> AgentToolAnswer
     {
-        if origin != nil, let applied = params.applied {
-            return await answerApplied(applied, origin: origin, agentID: params.agentID, rows: params.rows)
-        }
         if let origin, let answer = await answerWindowCall(params, origin: origin, agent: agent) { return answer }
         guard let place = toolPlace(of: params.agentID) else {
             if let folder = scratchAgents[params.agentID], Self.scratchToolNames.contains(params.tool) {
@@ -78,8 +74,9 @@ extension HostEngine {
         return await answerBacklogTool(params, at: place, origin: origin)
     }
 
-    /// Answers a client's call the engine places no pane for: an automation, flow or backlog tool of the agent of the
-    /// window's Scratch, and a flow tool without the window's facts, which no client gets.
+    /// Answers a client's report of what it applied, and a call the engine places no pane for: an automation, flow or
+    /// backlog tool of the agent of the window's Scratch, and a flow tool without the window's facts, which no client
+    /// gets.
     ///
     /// The window's word that the caller is its Scratch's agent holds only for a pane the engine placed in no project;
     /// a backlog or flow tool of Scratch only on this Mac, whose host keeps the backlogs and the flows Scratch reaches.
@@ -90,26 +87,40 @@ extension HostEngine {
         -> AgentToolAnswer?
     {
         let noTool = AgentToolAnswer(text: DrakkarMCPTools.noTool(params.tool), isError: true)
-        let claimsScratch =
-            params.automation?.inScratch == true || params.backlog != nil || params.flow?.inScratch == true
-        if claimsScratch, places.workspace(of: params.agentID) != nil {
+        switch params.context {
+        case .applied(let applied, let rows):
+            return await answerApplied(applied, origin: origin, agentID: params.agentID, rows: rows)
+        case .scratch(let facts):
+            return await answerScratchCall(params, facts: facts, origin: origin, agent: agent)
+        case .pane(.flow):
+            return nil
+        case .agent, .pane:
+            return FlowMCPTools.names.contains(params.tool) ? noTool : nil
+        }
+    }
+
+    /// Answers a client's call that says the caller is the agent of its Scratch.
+    private func answerScratchCall(
+        _ params: AgentToolParams,
+        facts: ScratchToolFacts,
+        origin: String,
+        agent: AgentKind
+    ) async -> AgentToolAnswer {
+        let noTool = AgentToolAnswer(text: DrakkarMCPTools.noTool(params.tool), isError: true)
+        if places.workspace(of: params.agentID) != nil {
             return AgentToolAnswer(text: Self.notScratch(params.agentID), isError: true)
         }
-        if params.automation?.inScratch == true {
+        switch facts {
+        case .automation:
             guard AutomationMCPTools.automationNames.contains(params.tool) else { return noTool }
             return await answerScratchAutomationTool(params)
-        }
-        if let facts = params.backlog {
-            guard BacklogMCPTools.names.contains(params.tool), role.servesScratchBacklogAndFlows else {
-                return noTool
-            }
+        case .backlog(let facts):
+            guard BacklogMCPTools.names.contains(params.tool), role.servesScratchBacklogAndFlows else { return noTool }
             return await answerScratchBacklogTool(params, facts: facts, origin: origin)
+        case .flow:
+            guard FlowMCPTools.names.contains(params.tool), role.servesScratchBacklogAndFlows else { return noTool }
+            return await answerFlowTool(params, at: nil, agent: agent)
         }
-        guard FlowMCPTools.names.contains(params.tool) else { return nil }
-        guard let facts = params.flow else { return noTool }
-        guard facts.inScratch else { return nil }
-        guard role.servesScratchBacklogAndFlows else { return noTool }
-        return await answerFlowTool(params, at: nil, agent: agent)
     }
 
     /// The error of a call that names the pane `agentID` the agent of Scratch, which the engine placed in a project.

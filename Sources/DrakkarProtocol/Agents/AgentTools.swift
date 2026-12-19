@@ -10,66 +10,32 @@ import DrakkarModel
 ///
 /// The caller is the pane only (SEC-5): nothing in `arguments` says who calls. The window's facts say only that the
 /// pane is its Scratch's agent, which the host believes of no pane it placed in a project.
-package struct AgentToolParams: Codable, Hashable, Sendable {
+package struct AgentToolParams: Hashable, Sendable {
     /// The pane, as `X-Drakkar-Agent` named it.
     package var agentID: String
     package var tool: String
     /// The `arguments` object as the agent sent it, unchecked.
     package var arguments: [String: JSONValue]
-    /// What the asking window knows of an automation tool's call that the engine does not; `nil` from the agent's own
-    /// call to `/mcp`.
-    package var automation: AutomationToolFacts?
-    /// What this Mac's window knows of a `workspace_settings` call that the engine does not; `nil` from the agent's own
-    /// call to `/mcp`.
-    package var settings: SettingsToolFacts?
-    /// What this Mac's window knows of a flow tool's call that the engine does not; `nil` from the agent's own call to
-    /// `/mcp`.
-    package var flow: FlowToolFacts?
-    /// What this Mac's window knows of a backlog tool's call by the agent of its Scratch; `nil` from any other caller.
-    package var backlog: BacklogToolFacts?
-    /// What this Mac's window knows of a `workspace_info` call that the engine does not; `nil` from the agent's own call
-    /// to `/mcp`.
-    package var workspaceInfo: WorkspaceInfoFacts?
-    /// What this Mac's window shows of the workspaces of the caller's project, for `list_workspaces`,
-    /// `workspace_status`, `add_workspace_project`, `run_workspace_setup`, `try_workspace_setup`, `create_workspaces`
-    /// and `delete_workspace`, and with the report of what it applied; `nil` from the agent's own call to `/mcp`.
-    package var rows: WorkspaceRowsFacts?
-    /// What this Mac's window knows of a `create_workspaces` call that the engine does not; `nil` from the agent's own
-    /// call to `/mcp`.
-    package var creation: CreationToolFacts?
-    /// What came of what the engine's answer to the same call had this Mac's window apply; `nil` for the call itself.
-    package var applied: WorkspaceToolApplied?
-    /// What this Mac's window knows of the Merge or Delete a `merge_workspace` or `delete_workspace` call asks for;
-    /// `nil` from the agent's own call to `/mcp`, and when the window's Review is not ready or it finds no workspace the
-    /// call names.
-    package var change: WorkspaceChangeFacts?
+    package var context: ToolContext
 
+    package init(agentID: String, tool: String, arguments: [String: JSONValue], context: ToolContext = .agent) {
+        self.agentID = agentID
+        self.tool = tool
+        self.arguments = arguments
+        self.context = context
+    }
+
+    /// A window's `merge_workspace` or `delete_workspace` call with what it knows of the Merge or Delete, and for a
+    /// Delete what it shows of the caller's project; with no `change`, one that has nothing to tell.
     package init(
         agentID: String,
         tool: String,
         arguments: [String: JSONValue],
-        automation: AutomationToolFacts? = nil,
-        settings: SettingsToolFacts? = nil,
-        flow: FlowToolFacts? = nil,
-        backlog: BacklogToolFacts? = nil,
-        workspaceInfo: WorkspaceInfoFacts? = nil,
         rows: WorkspaceRowsFacts? = nil,
-        creation: CreationToolFacts? = nil,
-        applied: WorkspaceToolApplied? = nil,
-        change: WorkspaceChangeFacts? = nil
+        change: WorkspaceChangeFacts?
     ) {
-        self.agentID = agentID
-        self.tool = tool
-        self.arguments = arguments
-        self.automation = automation
-        self.settings = settings
-        self.flow = flow
-        self.backlog = backlog
-        self.workspaceInfo = workspaceInfo
-        self.rows = rows
-        self.creation = creation
-        self.applied = applied
-        self.change = change
+        let context = change.map { ToolContext.pane(.change($0, rows: rows)) } ?? .agent
+        self.init(agentID: agentID, tool: tool, arguments: arguments, context: context)
     }
 }
 
@@ -151,22 +117,6 @@ package struct BacklogToolFacts: Codable, Hashable, Sendable {
     }
 }
 
-/// What this Mac's window tells the engine of a flow tool's call that the engine does not know.
-///
-/// Whether the caller is the agent of its Scratch, which no host places, and the projects that chose each flow. Which
-/// flow the caller's project names the engine reads in the preferences the window sent it first.
-package struct FlowToolFacts: Codable, Hashable, Sendable {
-    /// Whether the caller is the agent of the window's Scratch: it reaches every flow and names the one it means.
-    package var inScratch: Bool
-    /// The names of the projects that chose a flow, by its slug: only the agent of Scratch is told them.
-    package var chosenBy: [String: [String]]?
-
-    package init(inScratch: Bool, chosenBy: [String: [String]]? = nil) {
-        self.inScratch = inScratch
-        self.chosenBy = chosenBy
-    }
-}
-
 /// What this Mac's window tells the engine of a `workspace_settings` call that the engine does not know.
 ///
 /// The projects it has read, the machines that hold each, and the workspaces it lists. The preferences and the last
@@ -216,12 +166,9 @@ package struct SettingsToolFacts: Codable, Hashable, Sendable {
     }
 }
 
-/// What a client's window tells the engine of an agent's automation tool: the agent of its Scratch, which no host
-/// places, the projects on its list, and the automations it shows on its other machines.
+/// What a client's window tells the engine of an agent's automation tool: the projects on its list, by which the agent
+/// of its Scratch names one, and the automations it shows on its other machines.
 package struct AutomationToolFacts: Codable, Hashable, Sendable {
-    /// Whether the caller is the agent of the window's Scratch: it reaches every automation of the machine and names a
-    /// project by the list.
-    package var inScratch: Bool
     /// The engine's machine as the window knows it, `nil` when it is the window's own Mac: the window keys the rows of
     /// another by machine, and leaves their change to the machine's own agents.
     package var machine: Machine?
@@ -243,8 +190,7 @@ package struct AutomationToolFacts: Codable, Hashable, Sendable {
         }
     }
 
-    package init(inScratch: Bool, machine: Machine? = nil, projects: [ListedProject], takenNames: [String]) {
-        self.inScratch = inScratch
+    package init(machine: Machine? = nil, projects: [ListedProject], takenNames: [String]) {
         self.machine = machine
         self.projects = projects
         self.takenNames = takenNames
@@ -267,7 +213,7 @@ package struct AgentToolAnswer: Codable, Hashable, Sendable {
     /// answers the agent with what it did in place of ``text``; `nil` for none.
     package var flow: FlowProposalChange?
     /// What this Mac's window applies before the agent gets its answer, which the window asks for with
-    /// ``AgentToolParams/applied``; ``text`` says what the agent reads should the window not get that far. `nil` for
+    /// ``ToolContext/applied(_:rows:)``; ``text`` says what the agent reads should the window not get that far. `nil` for
     /// none.
     package var apply: WorkspaceToolApply?
     /// What the engine did for this Mac's window that the window shows as its own, before the agent gets ``text``;

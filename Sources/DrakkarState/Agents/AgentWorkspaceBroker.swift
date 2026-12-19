@@ -210,14 +210,14 @@ final class AgentWorkspaceBroker: MCPToolHandler {
                     tool,
                     arguments: arguments,
                     agentID: agentID,
-                    workspaceInfo: WorkspaceInfoFacts(syncsFiles: info.workspace.syncsAgentFiles)
+                    context: .pane(.workspaceInfo(WorkspaceInfoFacts(syncsFiles: info.workspace.syncsAgentFiles)))
                 )
             } else {
                 await app.runInHost(
                     tool,
                     arguments: arguments,
                     agentID: agentID,
-                    rows: app.workspaceRowsFacts(of: info.project)
+                    context: .pane(.rows(app.workspaceRowsFacts(of: info.project)))
                 )
             }
         switch answer {

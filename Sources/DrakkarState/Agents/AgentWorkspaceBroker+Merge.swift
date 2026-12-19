@@ -22,7 +22,8 @@ extension AgentWorkspaceBroker {
             let review = app.reviews?.presentedStore(for: project) ?? project.review
         else { return await hostAnswer(tool, arguments, agentID: agentID) }
         let ask: ReviewStore.HostChangeAsk = { facts throws(HostError) in
-            try await app.runInHost(tool, arguments: arguments, agentID: agentID, change: facts).get()
+            let context = ToolContext.pane(.change(facts, rows: nil))
+            return try await app.runInHost(tool, arguments: arguments, agentID: agentID, context: context).get()
         }
         let deleteAfter = arguments["delete"]?.boolValue ?? false
         // Its projects merge together, each into its own target: one repository's Merge would take the root's alone.

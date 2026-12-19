@@ -157,6 +157,11 @@ extension HostEngine {
     /// The workspace settings tools the engine answers.
     static let settingsToolNames = WorkspaceSettingsMCPTools.names
 
+    /// What the window that asks tells of the settings, `nil` for the agent's own call to `/mcp`.
+    private static func settingsFacts(of context: ToolContext) -> SettingsToolFacts? {
+        if case .pane(.settings(let facts, _)) = context { facts } else { nil }
+    }
+
     /// Runs workspace settings tool `params.tool` for the agent placed in `place`, for the client `origin`, `nil` for
     /// the agent's own call to `/mcp`.
     func answerSettingsTool(_ params: AgentToolParams, at place: AgentWorkspace, origin: String?) async
@@ -167,10 +172,11 @@ extension HostEngine {
         let project = await toolProject(
             of: place,
             holding: folder,
-            rows: params.rows,
+            rows: params.context.rows,
             names: Self.workspaceNamed(in: params.arguments)
         )
-        let kept = await keptPreferences(of: params.settings)
+        let settings = Self.settingsFacts(of: params.context)
+        let kept = await keptPreferences(of: settings)
         // Re-check after await: the pane may have been forgotten or retired meanwhile.
         guard toolPlace(of: params.agentID) == place else { return refuse(Self.unknownPane(params.agentID)) }
         if params.tool == WorkspaceSettingsMCPTools.workspaceSetupGuide { return guide(params.arguments, of: project) }
@@ -183,7 +189,7 @@ extension HostEngine {
             let tool = WorkspaceSettingsMCPTools.workspaceSettings
             return refuse("`\(unknown)` is not an argument: \(tool) takes only project.")
         }
-        let told = ToldSettings(mac: flows.macSettings, window: params.settings, kept: kept)
+        let told = ToldSettings(mac: flows.macSettings, window: settings, kept: kept)
         let (preferences, named): (ProjectPreferences, String?)
         switch Self.asked(params.arguments, of: project, told: told) {
         case .success(let found): (preferences, named) = found
@@ -191,7 +197,7 @@ extension HostEngine {
         }
         let caller = project.workspace(holding: folder)
         let window = origin.flatMap { origin in
-            params.rows.map { WindowCall(origin: origin, agentID: params.agentID, rows: $0) }
+            params.context.rows.map { WindowCall(origin: origin, agentID: params.agentID, rows: $0) }
         }
         switch params.tool {
         case WorkspaceSettingsMCPTools.workspaceSettings:
