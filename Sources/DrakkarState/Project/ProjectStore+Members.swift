@@ -36,10 +36,10 @@ extension ProjectStore {
     /// repositories the first stopped one in the folder's order; `nil` while none waits.
     package var mainStop: MainStop? {
         guard repository.isMultiRepo, owner == nil else {
-            return inProgress.map { MainStop(store: self, operation: $0, project: nil) }
+            return gitState.inProgress.map { MainStop(store: self, operation: $0, project: nil) }
         }
         for repository in rootRepositories {
-            guard let operation = repository.store.inProgress else { continue }
+            guard let operation = repository.store.gitState.inProgress else { continue }
             let name = repository.project.isRoot ? nil : repository.project.name
             return MainStop(store: repository.store, operation: operation, project: name)
         }

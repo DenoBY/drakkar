@@ -718,7 +718,7 @@ struct ResolveConflictsTests {
         defer { withExtendedLifetime(harness) {} }
         review.review(project.main, file: "daemon/conn.py")
         #expect(await eventually { !review.isLoading && review.selection?.file.path == "daemon/conn.py" })
-        #expect(project.inProgress != nil)
+        #expect(project.gitState.inProgress != nil)
         #expect(review.rollsBackBlocks)
         #expect(review.blockRollbackRefusal == "Resolve the conflict first")
         let block = try #require(review.selection?.diff.changeBlocks.first)

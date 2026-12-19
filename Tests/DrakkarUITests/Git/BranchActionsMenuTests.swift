@@ -263,7 +263,7 @@ struct BranchActionsMenuTests {
     func integrationOffOnStop() async throws {
         let fixture = try await Fixture()
         defer { fixture.bench.remove() }
-        fixture.project.inProgress = GitOperation(
+        fixture.project.gitState.inProgress = GitOperation(
             kind: .merge,
             branch: "main",
             incoming: "feature/b",
@@ -332,7 +332,7 @@ struct BranchActionsMenuTests {
         let merged = fixture.feature.cherryPickItem(merge, in: fixture.project, holdsIt: false)
         #expect(!merged.isEnabled && merged.note == "merge commit")
 
-        fixture.project.inProgress = GitOperation(
+        fixture.project.gitState.inProgress = GitOperation(
             kind: .cherryPick,
             branch: "main",
             incoming: "0a38321",

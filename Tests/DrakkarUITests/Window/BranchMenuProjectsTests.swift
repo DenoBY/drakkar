@@ -157,7 +157,7 @@ struct BranchMenuProjectsTests {
         func api() -> MenuItem? { rows(in: menu).first { $0.item.title == "api" }?.item }
         #expect(api()?.note == "feature/x")
         let store = try #require(root.rootRepositories.first { $0.project.name == "api" }?.store)
-        let main = try #require(await store.branchRefs().first { $0.kind == .local && $0.name == "main" })
+        let main = try #require(await store.gitState.branchRefs().first { $0.kind == .local && $0.name == "main" })
 
         _ = try await CheckoutStore.checkout(main, in: store, details: folder.git)
 

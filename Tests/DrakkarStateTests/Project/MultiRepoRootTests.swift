@@ -112,7 +112,7 @@ struct MultiRepoRootTests {
         try disk.write("a.txt", "changed\n", in: api)
         let file = api.appending(path: "a.txt").path(percentEncoded: false)
         watcher.send([FileEvent(path: file, flags: .modified)], under: project.project.root)
-        #expect(await eventually { member.uncommittedCount == 1 })
+        #expect(await eventually { member.gitState.uncommittedCount == 1 })
         try FileManager.default.removeItem(at: api)
         watcher.send(
             [FileEvent(path: api.path(percentEncoded: false), flags: [.removed, .isDirectory])],

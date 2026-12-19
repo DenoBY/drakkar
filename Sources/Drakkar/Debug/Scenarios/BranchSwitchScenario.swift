@@ -30,7 +30,8 @@ enum BranchSwitchScenario {
             "Sources/DrakkarState/Git/GitScreenServices.swift",
             "Sources/DrakkarState/Git/PushStore.swift",
             "Sources/DrakkarState/Git/UpstreamText.swift",
-            "Sources/DrakkarState/Project/Git/ProjectStore+BranchFavourites.swift",
+            "Sources/DrakkarState/Project/Git/ProjectGitState.swift",
+            "Sources/DrakkarState/Project/Git/ProjectGitState+Favourites.swift",
         ).adding(Scenarios.notices, Scenarios.hostGit),
         summary:
             "Branch menu: New branch… feature/x, Checkout feature/x from its › submenu, back to main with "
@@ -115,7 +116,7 @@ enum BranchSwitchScenario {
         } expect: {
             let menus = openMenus(in: window, s: s)
             try s.check(menus == 1, "the branch menu alone", got: "\(menus) menus")
-            let unstarred = try s.ui.project(at: repo).branchFavourites.unstarred
+            let unstarred = try s.ui.project(at: repo).gitState.branchFavourites.unstarred
             try s.check(
                 unstarred.contains { $0.hasSuffix("/main") },
                 "main out of the favourites",
@@ -178,7 +179,7 @@ enum BranchSwitchScenario {
                 try s.check(menus == 1, "the branch menu alone", got: "\(menus) menus")
                 _ = try s.ui.menuItem(row, in: window)
                 let project = try s.ui.project(at: repo)
-                let starred = project.branchFavourites.starred
+                let starred = project.gitState.branchFavourites.starred
                 try s.check(
                     starred.contains { $0.hasSuffix("/\(branch)") },
                     "\(branch) a favourite",

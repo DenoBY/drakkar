@@ -131,7 +131,7 @@ extension ProjectStore {
                 path: repository.project.path,
                 isRoot: repository.project.isRoot,
                 branch: repository.store.main.branch ?? "HEAD",
-                uncommitted: repository.store.uncommittedCount,
+                uncommitted: repository.store.gitState.uncommittedCount,
                 hasSetup: repository.store.settings.snapshot().setup != nil
             )
         }

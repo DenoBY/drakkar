@@ -24,10 +24,10 @@ extension ReviewStore {
         guard let target, let path = selection?.file.path else { return nil }
         // In a folder of several repositories the file's project stops on its own.
         if let place = CopyProject.project(of: path, in: targetProjects) {
-            let stopped = target.isMain ? project?.store(of: place)?.inProgress : nil
+            let stopped = target.isMain ? project?.store(of: place)?.gitState.inProgress : nil
             return stopped?.unmergedPaths.contains(place.path(of: path)) == true ? "Resolve the conflict first" : nil
         }
-        let stopped = target.isMain ? project?.inProgress : target.stoppedOperation
+        let stopped = target.isMain ? project?.gitState.inProgress : target.stoppedOperation
         return stopped?.unmergedPaths.contains(path) == true ? "Resolve the conflict first" : nil
     }
 

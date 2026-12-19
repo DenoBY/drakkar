@@ -364,7 +364,7 @@ enum MultiRepoGitScenario {
         let project = try s.ui.project(at: root)
         try await s.step("Wait for api and infra to tell a commit to push", within: .seconds(30)) {
         } expect: {
-            let counts = project.rootRepositories.filter { $0.store.ahead > 0 }.map(\.project.name)
+            let counts = project.rootRepositories.filter { $0.store.gitState.ahead > 0 }.map(\.project.name)
             try ScenarioCheckFailure.requireEqual(counts, ["api", "infra"], "the projects ahead")
         }
         try await s.step("Press ⇧⌘K (Push…)") {

@@ -340,7 +340,7 @@ struct WorktreeEndToEndTests {
         let legacy = try #require(project.workspaces.first)
         #expect(legacy.kind == .inRepositoryWorkspace)
         #expect(legacy.folderName == "ws-1")
-        #expect(project.uncommittedCount == 0)
+        #expect(project.gitState.uncommittedCount == 0)
 
         let next = try await disk.newWorkspace(in: project)
         #expect(next.folderName == "ws-4")
@@ -392,7 +392,7 @@ struct WorktreeEndToEndTests {
         try disk.write("work.txt", "work\n", in: copy)
         try disk.write("mine.txt", "mine\n", in: repo)
         let project = await disk.open(repo)
-        #expect(project.uncommittedCount == 1)
+        #expect(project.gitState.uncommittedCount == 1)
 
         let review = disk.center.store(for: project)
         review.review(project.main)

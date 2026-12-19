@@ -19,7 +19,7 @@ extension GitFeature {
     ///   - ref: The branch.
     /// - Returns: The rows, empty when the branch has none.
     func integrationItems(_ project: ProjectStore, ref: BranchRef) -> [MenuItem] {
-        guard !ref.isCurrent, let current = project.inProgress?.branch ?? project.main.branch else { return [] }
+        guard !ref.isCurrent, let current = project.gitState.inProgress?.branch ?? project.main.branch else { return [] }
         let room = PopupMenu.titleRoom(inWidth: Self.branchMenuWidths.upperBound)
         let rebase = Self.integrationItem(
             icon: .rebase,
@@ -54,7 +54,7 @@ extension GitFeature {
             )
         }
         let git = state(of: project)
-        let stop = project.inProgress
+        let stop = project.gitState.inProgress
         guard stop != nil || git.isBusy else { return [rebase, merge] }
         return [rebase, merge].map { item in
             var item = item
@@ -126,7 +126,7 @@ extension GitFeature {
     ///   - holdsIt: True when the main checkout's branch holds the commit, as the log read for the selected one.
     /// - Returns: The row.
     func cherryPickItem(_ commit: Commit, in repository: ProjectStore, holdsIt: Bool) -> MenuItem {
-        let current = repository.inProgress?.branch ?? repository.main.branch ?? "HEAD"
+        let current = repository.gitState.inProgress?.branch ?? repository.main.branch ?? "HEAD"
         var item = MenuItem(
             "Cherry-pick",
             icon: .cherryPick,
@@ -136,7 +136,7 @@ extension GitFeature {
             self.cherryPick(commit.hash, in: repository)
         }
         let git = state(of: repository)
-        if let stop = repository.inProgress {
+        if let stop = repository.gitState.inProgress {
             item.isEnabled = false
             item.note = OperationText.shortState(stop)
             item.hint = OperationText.stoppedHint(stop)

@@ -20,7 +20,7 @@ extension PlaceSheets: ProjectPlaces {
                 machine: summary,
                 path: store.project.root.path(percentEncoded: false),
                 workspacesFolder: store.workspacesFolder.path(percentEncoded: false),
-                branches: store.localBranches
+                branches: store.gitState.localBranches
             )
         }
         let taken = Set(places.map(\.machine.name))

@@ -93,7 +93,7 @@ extension GitLogStore {
             let name = repository.project.name
             switch reads[name] {
             case .success(let read) where read.hasCommits:
-                repository.store.pruneFavourites(keeping: read.refs)
+                repository.store.gitState.pruneFavourites(keeping: read.refs)
                 projects.append(
                     LogProject(
                         name: name,
@@ -134,7 +134,7 @@ extension GitLogStore {
     private static func refreshDefaultBranches(of stores: [ProjectStore]) async {
         await withDiscardingTaskGroup { group in
             for store in stores {
-                group.addTask { await store.refreshDefaultBranch() }
+                group.addTask { await store.gitState.refreshDefaultBranch() }
             }
         }
     }
@@ -282,7 +282,7 @@ extension GitLogStore {
         guard let project else { return "" }
         let stores = [project] + project.members
         let parts = stores.map {
-            "\($0.main.branch ?? "")|\($0.ahead)|\($0.behind)|\($0.uncommittedCount)|\($0.refsRevision)"
+            "\($0.main.branch ?? "")|\($0.gitState.ahead)|\($0.gitState.behind)|\($0.gitState.uncommittedCount)|\($0.gitState.refsRevision)"
         }
         return parts.joined(separator: ";") + "|\(project.repository)"
     }

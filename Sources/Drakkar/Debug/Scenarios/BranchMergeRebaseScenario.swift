@@ -92,7 +92,7 @@ enum BranchMergeRebaseScenario {
         try await s.step("Click Merge 'clash' into 'main'") {
             try s.user.press(try s.ui.menuItem("Merge 'clash' into 'main'", in: window))
         } expect: {
-            let stop = try s.found(project.inProgress, "a merge stopped in the main checkout")
+            let stop = try s.found(project.gitState.inProgress, "a merge stopped in the main checkout")
             try ScenarioCheckFailure.requireEqual(stop.conflictedPaths, ["README.md"], "the files with conflicts")
             let notice = try s.notice(
                 "Merge stopped on conflicts",

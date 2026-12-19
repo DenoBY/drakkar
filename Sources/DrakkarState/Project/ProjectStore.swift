@@ -65,29 +65,6 @@ package final class ProjectStore: Identifiable {
     }
     /// What agents did while the user did not look: the rows and the project tab ring their dots.
     var unseen = UnseenEvents()
-    /// Commits the main branch is ahead of and behind its upstream.
-    package internal(set) var ahead = 0
-    package internal(set) var behind = 0
-    /// Goes up each time refs may have moved: a ref file changed, or the full pass ran.
-    ///
-    /// The Git log reads its labels again on it, as a push of a branch not checked out changes none of the counts.
-    package internal(set) var refsRevision = 0
-    /// The branches ``branchRefs()`` read last and the ``refsRevision`` that read began at.
-    @ObservationIgnored var lastRefsRead: (revision: Int, refs: [BranchRef])?
-    /// The main branch's upstream, which ``ahead`` and ``behind`` compare with; `nil` until the
-    /// status is first read, so the tooltip does not call a tracking branch unpushed meanwhile.
-    package internal(set) var upstream: UpstreamState?
-    /// Branches the user starred, and default ones they unstarred; ``isFavourite(_:)`` reads them.
-    package internal(set) var branchFavourites = BranchFavourites()
-    /// The branch `origin/HEAD` names, else `main` or `master`, read with the refs; `nil` before that or
-    /// when there is none.
-    package internal(set) var defaultBranch: String?
-    /// Files with uncommitted changes in the main checkout.
-    package internal(set) var uncommittedCount = 0
-    /// The part of ``uncommittedCount`` that touches tracked files; untracked files alone leave it zero.
-    package internal(set) var trackedChangeCount = 0
-    /// The merge or rebase stopped halfway in the main checkout.
-    package internal(set) var inProgress: GitOperation?
     package var mode: WorkMode = .workspaces
     /// The session ``showSession(_:)`` asked for; the Sessions mode takes it once its list holds it.
     var sessionToShow: String?
@@ -116,8 +93,6 @@ package final class ProjectStore: Identifiable {
     @ObservationIgnored var creationTasks: [PendingWorkspace.ID: Task<CreatedWorkspace, any Error>] = [:]
     package internal(set) var workspaceError: WorkspaceCreationError?
     package internal(set) var dialog: ProjectDialog?
-    /// True when the main checkout has uncommitted changes.
-    package var hasUncommittedChanges: Bool { uncommittedCount > 0 }
     /// The latest outcome that has no place of its own, read as the result of the operation that set it;
     /// the notice center shows each new one (``ProjectStore/holdingNotices(_:)``).
     package internal(set) var notice: ProjectNotice? {
@@ -146,6 +121,8 @@ package final class ProjectStore: Identifiable {
     @ObservationIgnored let removals = WorkspaceRemovals()
     /// The files of the project's workspace settings as its machine last told them, and what they make.
     @ObservationIgnored package let settings: WorkspaceSettingsState
+    /// The git state of the main checkout, its refs and the branches the user starred.
+    @ObservationIgnored package let gitState: ProjectGitState
 
     /// The app the project belongs to.
     @ObservationIgnored package internal(set) weak var app: AppStore?
@@ -200,9 +177,6 @@ package final class ProjectStore: Identifiable {
     @ObservationIgnored var pendingRefresh: GitRefreshScope?
     /// True once the project closed: it checks no more copies.
     @ObservationIgnored private(set) var isClosed = false
-    /// The local branches as last read for where workspaces merge, `nil` before any read
-    /// (``readLocalBranches()``): a base checked out nowhere is merged into only once found here.
-    package internal(set) var localBranches: Set<String>?
     /// `ws-N` names promised to workspaces being created when the store has no app; with one,
     /// ``AppStore/reservedWorkspaceNames`` holds them for every project (``reservedWorkspaceNames``).
     @ObservationIgnored var ownReservedNames: Set<String> = []
@@ -265,14 +239,18 @@ package final class ProjectStore: Identifiable {
         settings = WorkspaceSettingsState(root: project.root)
         let preferences = app?.preferences(for: project.root)
         languageServersAllowed = preferences?.languageServersAllowed ?? false
-        branchFavourites = BranchFavourites(
-            starred: Set(preferences?.favouriteBranches ?? []),
-            unstarred: Set(preferences?.unstarredBranches ?? [])
+        gitState = ProjectGitState(
+            root: project.root,
+            branchFavourites: BranchFavourites(
+                starred: Set(preferences?.favouriteBranches ?? []),
+                unstarred: Set(preferences?.unstarredBranches ?? [])
+            )
         )
         setups.delegate = self
         agentCopies.delegate = self
         removals.delegate = self
         settings.delegate = self
+        gitState.delegate = self
     }
 
     /// Takes what was saved about the project again, as its start does: a server's place once its server's word is
@@ -284,7 +262,7 @@ package final class ProjectStore: Identifiable {
             starred: Set(preferences.favouriteBranches),
             unstarred: Set(preferences.unstarredBranches)
         )
-        if branchFavourites != favourites { branchFavourites = favourites }
+        if gitState.branchFavourites != favourites { gitState.branchFavourites = favourites }
     }
 
     // `@MainActor` on the class is spelled out, not left to the module default: Swift 6.3 with
@@ -381,7 +359,7 @@ package final class ProjectStore: Identifiable {
     /// ``WorkspaceModel/branch`` of ``main``, never this name.
     package var mainName: String {
         guard repository.isGit else { return project.name }
-        return main.branch ?? inProgress?.branch ?? "HEAD"
+        return main.branch ?? gitState.inProgress?.branch ?? "HEAD"
     }
 
     /// The branch the title bar shows: the main checkout's; in a folder of several repositories, the
@@ -499,7 +477,7 @@ package final class ProjectStore: Identifiable {
         let state: String? =
             switch repository {
             case .git(hasCommits: false): "no commits yet"
-            case .git where trackedChangeCount > 0, .multiRepo where trackedChangeCount > 0: "uncommitted"
+            case .git where gitState.trackedChangeCount > 0, .multiRepo where gitState.trackedChangeCount > 0: "uncommitted"
             default: nil
             }
         if count == 1 { return state ?? "" }

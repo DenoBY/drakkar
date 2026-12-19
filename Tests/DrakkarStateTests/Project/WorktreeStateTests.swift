@@ -104,8 +104,8 @@ struct WorktreeListTests {
         let harness = Harness(repository: repository)
         harness.inventory.nested.withLock { $0[harness.root] = [".claude/worktrees/agent-a"] }
         let project = await harness.open()
-        #expect(project.uncommittedCount == 2)
-        #expect(project.trackedChangeCount == 1)
+        #expect(project.gitState.uncommittedCount == 2)
+        #expect(project.gitState.trackedChangeCount == 1)
     }
 }
 

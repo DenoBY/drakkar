@@ -71,7 +71,7 @@ extension ProjectStore {
         let stores = rootRepositories.map(\.store)
         return MultiRepoRootRow(
             projectCount: root.projects.count,
-            hasUncommitted: stores.contains { $0.trackedChangeCount > 0 },
+            hasUncommitted: stores.contains { $0.gitState.trackedChangeCount > 0 },
             additions: stores.reduce(0) { $0 + $1.main.additions },
             deletions: stores.reduce(0) { $0 + $1.main.deletions }
         )

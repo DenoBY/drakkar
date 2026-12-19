@@ -73,7 +73,7 @@ enum GitLogCherryPickScenario {
         try await s.step("Click Cherry-pick") {
             try s.user.press(try s.ui.menuItem("Cherry-pick", in: window))
         } expect: {
-            let stop = try s.found(project.inProgress, "a cherry-pick stopped in the main checkout")
+            let stop = try s.found(project.gitState.inProgress, "a cherry-pick stopped in the main checkout")
             try ScenarioCheckFailure.requireEqual(stop.kind, .cherryPick, "the stop")
             _ = try s.notice(
                 "Cherry-pick stopped on conflicts",

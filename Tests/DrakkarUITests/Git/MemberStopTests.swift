@@ -38,7 +38,7 @@ struct MemberStopTests {
 
         let stop = try #require(root.mainStop)
         #expect(stop.project == "web")
-        #expect(root.inProgress == nil)
+        #expect(root.gitState.inProgress == nil)
 
         let app = AppStore(
             services: folder.store.services,

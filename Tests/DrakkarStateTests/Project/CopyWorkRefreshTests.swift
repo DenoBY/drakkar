@@ -212,7 +212,7 @@ struct CopyWorkRefreshTests {
             #expect(copy.additions == 2, "brings: \(brings)")
             #expect(copy.commitsAhead == 1, "brings: \(brings)")
             if brings {
-                #expect(project.behind == 1)
+                #expect(project.gitState.behind == 1)
             } else {
                 // The copy alone: neither the main checkout nor the worktree list, and no commit counts.
                 #expect(runner.counts["git status", default: 0] == 1)

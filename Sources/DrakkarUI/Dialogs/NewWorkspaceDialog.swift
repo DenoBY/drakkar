@@ -530,7 +530,7 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
             )
         } else if base == project.main.branch {
             text.append(NSAttributedString(string: "Starts at the last commit of \(base). ", attributes: muted))
-            let count = project.uncommittedCount
+            let count = project.gitState.uncommittedCount
             if count > 0 {
                 let opener = "\(AgentKind.defaultAgent.mark) \(AgentKind.defaultAgent.name.capitalized)"
                 text.append(

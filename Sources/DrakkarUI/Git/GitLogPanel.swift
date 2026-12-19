@@ -470,7 +470,7 @@ final class GitLogPanel: FlippedView {
             guard isOpen(key) else { continue }
             let owner = store.store(of: name)
             let locals = logProject.refs.filter { $0.kind == .local }
-            let parts = owner?.favouritesFirst(locals) ?? (favourites: [], others: locals)
+            let parts = owner?.gitState.favouritesFirst(locals) ?? (favourites: [], others: locals)
             rows += parts.favourites.map { branchRow($0, title: $0.name, depth: 1, project: name, owner: owner) }
             rows += folderRows(parts.others, depth: 1, groups: key + "/Local", project: name, owner: owner)
             let remotes = logProject.refs.filter { $0.kind == .remote }
@@ -529,7 +529,7 @@ final class GitLogPanel: FlippedView {
                 )
             )
             if isOpen("Local") {
-                let parts = project?.favouritesFirst(locals) ?? (favourites: [], others: locals)
+                let parts = project?.gitState.favouritesFirst(locals) ?? (favourites: [], others: locals)
                 rows += parts.favourites.map { branchRow($0, title: $0.name, depth: 1) }
                 rows += folderRows(parts.others, depth: 1)
             }
@@ -547,7 +547,7 @@ final class GitLogPanel: FlippedView {
                 )
             )
             if isOpen("Remote") {
-                let parts = project?.favouritesFirst(remotes) ?? (favourites: [], others: remotes)
+                let parts = project?.gitState.favouritesFirst(remotes) ?? (favourites: [], others: remotes)
                 rows += parts.favourites.map { branchRow($0, title: $0.name, depth: 1) }
                 let known = store.remotes
                 let byRemote = Dictionary(grouping: parts.others) {
@@ -640,7 +640,7 @@ final class GitLogPanel: FlippedView {
         var row = BranchTree.Row(title: title, depth: depth, icon: .branch, ref: branch.name)
         row.branch = branch
         row.project = name
-        row.isFavourite = (owner ?? project)?.isFavourite(branch) ?? false
+        row.isFavourite = (owner ?? project)?.gitState.isFavourite(branch) ?? false
         return row
     }
 
@@ -818,7 +818,7 @@ final class GitLogPanel: FlippedView {
             guard !refs.isEmpty else { continue }
             rows.append(.label(title))
             for ref in refs {
-                let favourite = project?.isFavourite(ref) ?? false
+                let favourite = project?.gitState.isFavourite(ref) ?? false
                 rows.append(
                     .option(
                         title: ref.name,
@@ -887,7 +887,7 @@ final class GitLogPanel: FlippedView {
             rows.append(.divider)
             rows.append(.label(name.uppercased()))
             for ref in refs {
-                let favourite = owner?.isFavourite(ref) ?? false
+                let favourite = owner?.gitState.isFavourite(ref) ?? false
                 let branch = LogBranch(ref: ref.name, project: name)
                 let isOn = filters.contains(branch)
                 rows.append(

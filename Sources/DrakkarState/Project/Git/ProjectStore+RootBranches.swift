@@ -12,13 +12,13 @@ extension ProjectStore {
     /// Commits to push: in every repository of a folder of several, else in the main checkout.
     package var totalAhead: Int {
         let repositories = rootRepositories
-        return repositories.isEmpty ? ahead : repositories.reduce(0) { $0 + $1.store.ahead }
+        return repositories.isEmpty ? gitState.ahead : repositories.reduce(0) { $0 + $1.store.gitState.ahead }
     }
 
     /// Commits to pull: in every repository of a folder of several, else in the main checkout.
     package var totalBehind: Int {
         let repositories = rootRepositories
-        return repositories.isEmpty ? behind : repositories.reduce(0) { $0 + $1.store.behind }
+        return repositories.isEmpty ? gitState.behind : repositories.reduce(0) { $0 + $1.store.gitState.behind }
     }
 
     /// The tooltip of the branch button of a folder of several: `Every project is on main`, or which projects
@@ -53,10 +53,6 @@ extension ProjectStore {
         // `max(by:)` keeps the first of equal elements.
         return branches.max { counts[$0, default: 0] < counts[$1, default: 0] }
     }
-
-    /// Whether Push… of the project's own branch has nothing to send: it tracks an upstream it is not ahead of.
-    package var isUpToDateWithUpstream: Bool {
-        guard case .tracking = upstream else { return false }
-        return ahead == 0
-    }
 }
+
+extension ProjectStore: ProjectGitStateDelegate {}

@@ -1,7 +1,7 @@
 import DrakkarModel
 import Foundation
 
-extension ProjectStore {
+extension ProjectGitState {
     /// The remote whose default branch starts as a favourite.
     static let favouritesRemote = "origin"
 
@@ -50,8 +50,9 @@ extension ProjectStore {
     ///
     /// Callers start it alongside reading the refs, so the menu waits for one process, not two.
     func refreshDefaultBranch() async {
+        guard let services = delegate?.services else { return }
         do {
-            let head = try await services.git.defaultBranch(remote: Self.favouritesRemote, in: project.root)
+            let head = try await services.git.defaultBranch(remote: Self.favouritesRemote, in: root)
             if head != defaultBranch { defaultBranch = head }
         } catch {
             // The stars keep the default branch last read; main and master stand in before the first read.
@@ -75,7 +76,7 @@ extension ProjectStore {
     private func saveBranchFavourites() {
         let starred = branchFavourites.starred.sorted()
         let unstarred = branchFavourites.unstarred.sorted()
-        updatePreferences {
+        delegate?.updatePreferences {
             $0.favouriteBranches = starred
             $0.unstarredBranches = unstarred
         }

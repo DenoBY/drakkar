@@ -499,7 +499,7 @@ struct WorktreeEdgeCaseTests {
         let innerModel = try #require(project.agentWorktrees(of: workspace).first { $0.folderName == "agent-i" })
         // Shown under the workspace the outer copy belongs to.
         #expect(PathKey.normalized(try #require(innerModel.parentPath)) == PathKey.normalized(workspace.path))
-        #expect(project.uncommittedCount == 0)
+        #expect(project.gitState.uncommittedCount == 0)
 
         let review = disk.center.store(for: project)
         await review.beginDelete(workspace)
@@ -569,7 +569,7 @@ struct WorktreeEdgeCaseTests {
         try disk.write("ü.txt", "ü\n", in: copy)
         await project.refreshGit()
         #expect(project.agentWorktrees(of: workspace).map(\.folderName) == ["agent-ü"])
-        #expect(project.uncommittedCount == 0)
+        #expect(project.gitState.uncommittedCount == 0)
 
         let review = disk.center.store(for: project)
         await review.beginDelete(workspace)
@@ -595,7 +595,7 @@ struct WorktreeEdgeCaseTests {
         let second = try await disk.newWorkspace(in: project)
         await project.refreshGit()
         #expect(project.workspaces.count == 2)
-        #expect(project.uncommittedCount == 0)
+        #expect(project.gitState.uncommittedCount == 0)
         #expect(project.agentWorktrees(of: project.main).map(\.folderName) == ["agent-s"])
         _ = second
 
@@ -639,7 +639,7 @@ struct WorktreeEdgeCaseTests {
         let workspace = try await disk.newWorkspace(in: project)
         #expect(PathKey.normalized(workspace.path) == PathKey.normalized(repo.appending(path: ".worktrees/ws-1")))
         await project.refreshGit()
-        #expect(project.uncommittedCount == 0)
+        #expect(project.gitState.uncommittedCount == 0)
         // Drakkar's marker makes it a workspace wherever it lies.
         #expect(workspace.kind == .workspace)
     }

@@ -137,7 +137,7 @@ extension GitLogStore {
                 // read the refs before the branch came back and would take it off again.
                 if branch.isFavourite {
                     dropReloadsInFlight()
-                    owner.restoreFavourite(branch.key.ref)
+                    owner.gitState.restoreFavourite(branch.key.ref)
                 }
                 result.restored.append(branch)
             } catch {
@@ -197,7 +197,7 @@ extension GitLogStore {
             name: item.ref.name,
             target: item.ref.target,
             tracking: try await owner.services.git.tracking(of: item.ref.name, in: folder),
-            isFavourite: owner.isFavourite(item.ref)
+            isFavourite: owner.gitState.isFavourite(item.ref)
         )
     }
 

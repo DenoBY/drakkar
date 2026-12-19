@@ -382,7 +382,7 @@ final class ReviewView: FlippedView, DiffViewDelegate {
     private func reloadWhenChanged(_ project: ProjectStore, _ target: WorkspaceModel) {
         var signature = [
             target.gitRevision, target.additions, target.deletions,
-            target.isMain ? project.uncommittedCount : target.uncommittedCount ?? -1, target.isMerged ? 1 : 0,
+            target.isMain ? project.gitState.uncommittedCount : target.uncommittedCount ?? -1, target.isMerged ? 1 : 0,
             // A carry or a check of the agent files changes what SYNCED FILES lists.
             target.syncsAgentFiles ? 1 : 0, target.agentFileConflicts.count,
         ]

@@ -355,7 +355,7 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         // `project` is held for the work, while the dialog's actions hold it weakly.
         Task { [weak self, project] in
             let name = await project.suggestedWorkspaceName()
-            let refs = await project.branchRefs()
+            let refs = await project.gitState.branchRefs()
             // Re-check after await: the project may have closed or another one been selected meanwhile.
             guard let self, let window = self.window, self.project === project else { return }
             let dialog = NewWorkspaceDialog(

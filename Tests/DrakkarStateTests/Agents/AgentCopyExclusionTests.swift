@@ -135,7 +135,7 @@ struct AgentCopyExclusionTests {
         try disk.write("draft.txt", "draft\n", in: copy)
         let project = await disk.open(repo)
         #expect(project.agentWorktrees(of: project.main).map(\.folderName) == ["agent-a1"])
-        #expect(project.uncommittedCount == 0)
+        #expect(project.gitState.uncommittedCount == 0)
         #expect(try await disk.git("status", "--porcelain", in: repo).isEmpty)
 
         let store = await filesStore(of: project, disk: disk)
@@ -182,7 +182,7 @@ struct AgentCopyExclusionTests {
         #expect(try await disk.git("status", "--porcelain", "--ignored", in: repo).isEmpty)
         #expect(try await disk.git("status", "--porcelain", in: workspace.path).isEmpty)
         await project.refreshGit()
-        #expect(project.uncommittedCount == 0)
+        #expect(project.gitState.uncommittedCount == 0)
         #expect(project.agentWorktrees(of: workspace).map(\.folderName) == ["agent-a1234567"])
     }
 
@@ -212,7 +212,7 @@ struct AgentCopyExclusionTests {
         #expect(try await disk.git("status", "--porcelain", in: repo).isEmpty)
         #expect(count("/wt/", in: try excludeText(of: repo)) == 1)
         await project.refreshGit()
-        #expect(project.uncommittedCount == 0)
+        #expect(project.gitState.uncommittedCount == 0)
 
         let store = await filesStore(of: project, disk: disk)
         #expect(store.listings[store.copyPath]?.files.contains { $0.hasPrefix("wt/") } == false)
@@ -247,7 +247,7 @@ struct AgentCopyExclusionTests {
         let exclude = try excludeText(of: repo)
         #expect(count("/.claude/worktrees/", in: exclude) == 1 && count("/.worktrees/", in: exclude) == 1)
         await project.refreshGit()
-        #expect(project.uncommittedCount == 0)
+        #expect(project.gitState.uncommittedCount == 0)
         #expect(project.agentWorktrees(of: workspace).map(\.folderName) == ["agent-a1111111"])
     }
 }

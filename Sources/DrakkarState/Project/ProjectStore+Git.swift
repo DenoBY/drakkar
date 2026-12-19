@@ -114,7 +114,7 @@ extension ProjectStore {
             await assignMissingPorts()
             let workRead = await refreshCounts()
             for copy in [main] + copies { copy.gitRevision += 1 }
-            refsRevision += 1
+            gitState.refsRevision += 1
             // A closed `⑂ N agent worktrees` row shows `N clean · Clean up` once each copy was checked:
             // copies never checked, on opening the project or new since, get it now; the others when
             // their row opens or Clean up asks, as the check walks the user's processes. The work the
@@ -171,7 +171,7 @@ extension ProjectStore {
             return
         }
         // Last, once the counts are read: the log reads its labels again once.
-        defer { if targets.refs { refsRevision += 1 } }
+        defer { if targets.refs { gitState.refsRevision += 1 } }
         if targets.main {
             let branch = main.branch
             do {
@@ -204,18 +204,13 @@ extension ProjectStore {
         // Worktrees nested in the main checkout show up as untracked folders; they are not its work.
         let status = try await git.status(in: root).excluding(nested: inventory.map { nested(in: $0, of: root) } ?? [])
         main.update(branch: status.branch)
-        ahead = status.ahead
-        behind = status.behind
-        let upstream = status.upstreamState
-        if upstream != self.upstream { self.upstream = upstream }
-        uncommittedCount = status.changes.count
-        trackedChangeCount = status.changes.filter { $0.kind != .untracked }.count
+        gitState.take(status)
         if repository.rootHasCommits == false, status.head != nil { repository = repository.withRootCommit }
         let mainStats = try await git.numstat(.workingTree, paths: [], in: root)
         main.update(additions: mainStats.additionsTotal, deletions: mainStats.deletionsTotal)
         do {
             let operation = try await git.operationInProgress(in: root, status: status)
-            if operation != inProgress { inProgress = operation }
+            if operation != gitState.inProgress { gitState.inProgress = operation }
         } catch {
             // The branch and counts are read; the stop shown keeps its last known state.
             Self.log.error("Reading a stopped merge or rebase failed", error: error)
@@ -386,39 +381,6 @@ extension ProjectStore {
         repository = .git(hasCommits: false)
         await refreshGit()
         notice = .gitInitialized(branch: main.branch ?? "main")
-    }
-
-    /// Local and remote branches and tags, for the branch menu and the New workspace form.
-    package func branchRefs() async -> [BranchRef] {
-        let revision = refsRevision
-        let refs = await readBranchRefs()
-        // A read that began before another one's finished last: the other's refs are as new or newer.
-        if revision >= lastRefsRead?.revision ?? .min { lastRefsRead = (revision, refs) }
-        return refs
-    }
-
-    /// The branches ``branchRefs()`` read last; none before its first read.
-    package var lastBranchRefs: [BranchRef] {
-        lastRefsRead?.refs ?? []
-    }
-
-    /// Whether the refs moved since ``branchRefs()`` began its last read, or it never read them.
-    package var branchRefsAreStale: Bool {
-        lastRefsRead?.revision != refsRevision
-    }
-
-    private func readBranchRefs() async -> [BranchRef] {
-        guard repository.isGit else { return [] }
-        async let defaultBranchRead: Void = refreshDefaultBranch()
-        do {
-            let refs = try await services.git.refs(in: project.root)
-            pruneFavourites(keeping: refs)
-            await defaultBranchRead
-            return refs
-        } catch {
-            Self.log.error("Reading refs failed", error: error)
-            return []
-        }
     }
 
     /// The exit status of a failed git command and the lines it printed on stderr, without blank lines

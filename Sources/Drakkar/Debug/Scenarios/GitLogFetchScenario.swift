@@ -140,8 +140,8 @@ enum GitLogFetchScenario {
         } expect: {
             let line = try branchesLine(in: window, s: s)
             try s.check(line.contains("origin/main"), "origin/main on \(shipped)", got: line)
-            let counts = "↑\(project.ahead) ↓\(project.behind)"
-            try s.check(project.ahead == 0 && project.behind == 0, "feature's counts unchanged, ↑0 ↓0", got: counts)
+            let counts = "↑\(project.gitState.ahead) ↓\(project.gitState.behind)"
+            try s.check(project.gitState.ahead == 0 && project.gitState.behind == 0, "feature's counts unchanged, ↑0 ↓0", got: counts)
         }
         await s.shot("pushed-elsewhere", of: window)
     }

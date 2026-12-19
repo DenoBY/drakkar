@@ -809,8 +809,8 @@ package final class GitFeature {
 
     /// Add to favourites or Remove from favourites, the star from the keyboard and the right click.
     static func favouriteItem(_ project: ProjectStore, ref: BranchRef) -> MenuItem {
-        let title = project.isFavourite(ref) ? "Remove from favourites" : "Add to favourites"
-        return MenuItem(title, icon: .star) { [weak project] in project?.toggleFavourite(ref) }
+        let title = project.gitState.isFavourite(ref) ? "Remove from favourites" : "Add to favourites"
+        return MenuItem(title, icon: .star) { [weak project] in project?.gitState.toggleFavourite(ref) }
     }
 }
 

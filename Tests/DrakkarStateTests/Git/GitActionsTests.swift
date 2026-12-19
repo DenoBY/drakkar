@@ -161,8 +161,8 @@ struct GitActionsTests {
         let projects = ["api", "docs", "web"].map { name in
             ProjectStore(project: Project(root: URL(filePath: "/tmp/\(name)")), services: opened.services, app: nil)
         }
-        projects[0].ahead = 2
-        projects[2].ahead = 1
+        projects[0].gitState.ahead = 2
+        projects[2].gitState.ahead = 1
         var queue = PushQueue(projects)
         #expect(!queue.isEmpty)
         #expect(queue.next() === projects[0])
