@@ -178,6 +178,29 @@ struct WorkspaceCreateToolTests {
         await server.finish()
     }
 
+    @Test("A marker's change is in the engine's list once it returns, before the watches tell of it")
+    func markerChangeListedAtOnce() async throws {
+        let server = try await ToolServer()
+        try await server.tell()
+        _ = try await server.engine.lists.list(server.repository, origin: "window")
+        _ = await server.create(#"[{"task":"Fix it.","name":"fix-it"}]"#)
+        let started = try #require(await eventuallyRead { await server.engine.childStarts.started.values.first })
+        let key = PathKey.normalized(URL(filePath: started.workspace.folder, directoryHint: .isDirectory))
+        let marker = { () async -> DrakkarWorktreeMarker? in
+            await server.engine.lists.current(of: server.repository)?.entries.first {
+                PathKey.normalized($0.worktree.path) == key
+            }?.marker
+        }
+        #expect(await eventually { await marker() != nil })
+
+        try await server.engine.maker.changeMarker(
+            of: URL(filePath: started.workspace.folder, directoryHint: .isDirectory),
+            .requester(paneID: "pane-new", sessionID: "sess-new")
+        )
+        #expect(await marker()?.paneID == "pane-new")
+        await server.finish()
+    }
+
     @Test("The agents the engine started and the setups that wait are there again after the daemon restarts")
     func startsSurviveARestart() async throws {
         let config = #"{"setup":"echo ready > setup-ran.txt"}"#

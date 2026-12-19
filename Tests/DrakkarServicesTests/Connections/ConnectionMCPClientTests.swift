@@ -231,6 +231,37 @@ struct ConnectionMCPClientTests {
         }
     }
 
+    @Test(arguments: [
+        MCPClientError.notFound(program: "/opt/\(secretValue)/server"),
+        .couldNotStart(program: "/opt/\(secretValue)/server"),
+    ])
+    func aProgramThatDidNotStartHidesTheSecretInItsFailure(error: MCPClientError) {
+        let failure = error.failure(
+            of: .mcpStdio(MCPStdioServer(command: "server")),
+            hiding: ConnectionSecretSet(values: ["API_KEY": secretValue])
+        )
+
+        #expect(failure.detail.contains("/opt/"))
+        #expect(!failure.detail.contains(secretValue))
+        #expect(!failure.short.contains(secretValue))
+        #expect(!error.hiding([secretValue]).text.contains(secretValue))
+    }
+
+    @Test(arguments: [
+        MCPClientError.needsSignIn(nil),
+        .notFound(program: "/opt/server"),
+        .couldNotStart(program: "/opt/server"),
+        .timedOut(seconds: 30),
+        .refused("initialize", RPCResponseError(code: -32601, message: "unknown method")),
+        .refused("tools/list", RPCResponseError(code: -32603, message: "broken")),
+    ])
+    func anErrorReadsAsTheDetailOfItsFailure(error: MCPClientError) {
+        let server = ConnectionKind.mcpStdio(MCPStdioServer(command: "server"))
+        let failure = error.failure(of: server, hiding: ConnectionSecretSet(values: [:]))
+
+        #expect(error.text == failure.detail)
+    }
+
     @Test func aServerThatRefusesFailsWithItsWordsAndTheSecretHidden() async throws {
         let fixture = try Fixture()
         _ = try await fixture.saveStdio(.refusesInitialize(message: "no \(secretValue)"))
@@ -247,7 +278,7 @@ struct ConnectionMCPClientTests {
 
         let failure = try #require(reason(await fixture.statuses(timeout: .seconds(1)).last))
 
-        #expect(failure.contains("within 1 seconds"))
+        #expect(failure.contains("within 1 s."))
         // Under load a second can pass before the script's first line: then it was stopped before it noted anything.
         guard let noted = try? fixture.noted("started-pid"), let pid = Int32(noted) else { return }
         #expect(await eventually { kill(pid, 0) != 0 })
@@ -446,7 +477,7 @@ struct ConnectionMCPClientTests {
         let server = try await FakeHTTPServer { _ in nil }
         try await fixture.saveHTTP(server)
 
-        #expect(try #require(reason(await fixture.statuses(timeout: .seconds(1)).last)).contains("within 1 seconds"))
+        #expect(try #require(reason(await fixture.statuses(timeout: .seconds(1)).last)).contains("within 1 s."))
     }
 
     @Test func nobodyListeningFailsWithAReason() async throws {

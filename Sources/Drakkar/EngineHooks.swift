@@ -53,8 +53,7 @@ struct EngineHooks: HookReceiver {
 
     /// Waits for the reports of the workspaces the agent in the pane `agentID` created, for its end of turn
     /// (`/reports`); cancelled once the hook's connection is gone.
-    func waitForReports(ofAgent agentID: String) async -> WorkspaceReportAnswer? {
-        guard let answer = await engine.waitForReports(ofAgent: agentID) else { return nil }
-        return WorkspaceReportAnswer(text: answer.text, settle: answer.settle)
+    func waitForReports(ofAgent agentID: String) async -> WorkspaceReportsAnswer? {
+        await engine.waitForReports(ofAgent: agentID)
     }
 }

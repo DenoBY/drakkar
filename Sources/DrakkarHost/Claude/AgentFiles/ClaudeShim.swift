@@ -13,6 +13,9 @@ package struct ClaudeShim: Sendable, Hashable {
     static let insideClaude = ClaudeCommandLine.insideClaude
     /// Seconds the shim waits for the secrets of the pane before it runs `claude` without them.
     static let environmentWaitSeconds = 10
+    /// What the shim tells a `claude` started outside the pane's terminal session, such as in tmux, which Drakkar
+    /// gives no secrets.
+    static let secretsRefused = "Drakkar: no connection secrets outside the pane's own terminal (tmux, screen)."
     /// The file of the proxy variables beside the settings file, which the runs without those settings take.
     package static let proxyFileName = "proxy.env"
     /// The commands of `claude` that start no session: they take no settings of the command line.
@@ -147,12 +150,18 @@ package struct ClaudeShim: Sendable, Hashable {
             export NO_PROXY="$no_proxy_hosts" no_proxy="$no_proxy_hosts"
             # The plain secrets bound to the pane's project, as `export NAME='value'` lines; the token stays off
             # the command line.
-            secrets=$(curl -s -f -m \(Self.environmentWaitSeconds) -d '' -K /dev/fd/3 \\
+            answer=$(curl -s -m \(Self.environmentWaitSeconds) -d '' -w '\\n%{http_code}' -K /dev/fd/3 \\
               "${\(DrakkarEnvironment.hookURL)%/hook}/env" 2>/dev/null 3<<DRAKKAR_HEADERS
             header = "\(HookHeader.token): $\(DrakkarEnvironment.token)"
             header = "\(HookHeader.agent): $\(DrakkarEnvironment.agentID)"
             DRAKKAR_HEADERS
-            ) || secrets=
+            ) || answer=
+            nl='\n'
+            case $answer in
+              *"$nl"200) secrets=${answer%"$nl"200} ;;
+              *"$nl"403) secrets=; printf '%s\\n' \(quote(Self.secretsRefused)) >&2 ;;
+              *) secrets= ;;
+            esac
             set -- \(mcpConfig)--settings \(quote(settingsFile.path(percentEncoded: false))) "$@"
             flow_plugins=${\(shell.flowPlugins)-}
             if [ -n "$flow_plugins" ] && [ -d "$flow_plugins" ]; then

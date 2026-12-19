@@ -96,6 +96,7 @@ extension HostSuites {
                     executable: project.server,
                     arguments: [],
                     directory: project.path,
+                    project: project.path,
                     environment: ["FAKE_PIDFILE": pidFile]
                 )
             )
@@ -130,20 +131,171 @@ extension HostSuites {
             let nested = try await servers.projectRoot(
                 of: project.path + "/app/src/main.fake",
                 repositoryRoot: project.path,
-                markers: ["fake.project"]
+                markers: ["fake.project"],
+                project: project.path
             )
             #expect(nested == project.path + "/app")
             let unmarked = try await servers.projectRoot(
                 of: project.path + "/bin/fake-server",
                 repositoryRoot: project.path,
-                markers: ["fake.project"]
+                markers: ["fake.project"],
+                project: project.path
             )
             #expect(unmarked == project.path)
 
-            #expect(try await servers.hasProjectIndex(language: "fake", root: project.path))
-            #expect(try await !servers.hasProjectIndex(language: "swift", root: project.path))
+            #expect(try await servers.hasProjectIndex(language: "fake", root: project.path, project: project.path))
+            #expect(try await !servers.hasProjectIndex(language: "swift", root: project.path, project: project.path))
             try await host.disk.write([(project.root.appending(path: ".build/debug/index/store/v5"), Data())])
-            #expect(try await servers.hasProjectIndex(language: "swift", root: project.path))
+            #expect(try await servers.hasProjectIndex(language: "swift", root: project.path, project: project.path))
+        }
+
+        @Test(arguments: HostKind.allCases)
+        func pathsOutOfTheProjectsPlacesAreRefused(kind: HostKind) async throws {
+            let host = try kind.start()
+            let project = try await Project(on: host.disk)
+            let other = try await Project(on: host.disk)
+            defer {
+                Task {
+                    try? await host.disk.remove(project.root)
+                    try? await host.disk.remove(other.root)
+                }
+            }
+            let link = project.root.appending(path: "linked")
+            try await host.disk.makeLink(at: link, to: other.root.appending(path: "app"))
+            let servers = try await connected(host)
+            let climbed = project.path + "/../" + other.root.lastPathComponent
+            let markers = ["fake.project"]
+
+            // `linked/..` is the project by its text, and `other` where the system climbs from the link.
+            for copy in [other.path, climbed, project.path + "/linked/.."] {
+                await #expect(throws: HostError.files(.outsideProject(copy))) {
+                    _ = try await servers.projectRoot(
+                        of: copy + "/app/src/main.fake",
+                        repositoryRoot: copy,
+                        markers: markers,
+                        project: project.path
+                    )
+                }
+                await #expect(throws: HostError.files(.outsideProject(copy))) {
+                    _ = try await servers.hasProjectIndex(language: "fake", root: copy, project: project.path)
+                }
+                await #expect(throws: LanguageServerStartFailure.failed) {
+                    _ = try await servers.start(
+                        LanguageServerLaunch(
+                            executable: project.server,
+                            arguments: [],
+                            directory: copy,
+                            project: project.path,
+                            environment: [:]
+                        )
+                    )
+                }
+            }
+            // A file `..` leads out of the copy to is not read: it gets the copy's root.
+            #expect(
+                try await servers.projectRoot(
+                    of: climbed + "/app/src/main.fake",
+                    repositoryRoot: project.path,
+                    markers: markers,
+                    project: project.path
+                ) == project.path
+            )
+            // A link in the project is its place wherever it leads.
+            #expect(
+                try await servers.projectRoot(
+                    of: project.path + "/linked/src/main.fake",
+                    repositoryRoot: project.path,
+                    markers: markers,
+                    project: project.path
+                ) == project.path + "/linked"
+            )
+            let linked = project.path + "/linked"
+            _ = try await servers.hasProjectIndex(language: "fake", root: linked, project: project.path)
+            #expect(
+                try await servers.projectRoot(
+                    of: project.path + "/app/src/main.fake",
+                    repositoryRoot: project.path + "/app",
+                    markers: markers,
+                    project: project.path
+                ) == project.path + "/app"
+            )
+        }
+
+        @Test(arguments: HostKind.allCases)
+        func aCallWithoutItsProjectIsRefused(kind: HostKind) async throws {
+            let host = try kind.start()
+            let project = try await Project(on: host.disk)
+            defer { Task { try? await host.disk.remove(project.root) } }
+            let client = try await connectedClient(host)
+            let root = LanguageServerCall.projectRoot(
+                file: project.path + "/app/src/main.fake",
+                repositoryRoot: project.path,
+                markers: ["fake.project"],
+                project: nil
+            )
+            let index = LanguageServerCall.projectIndex(language: "fake", root: project.path, project: nil)
+            let rootMethod = RPCMethod<LanguageServerCall, LanguageServerRoot>(root.method, changesState: false)
+            let indexMethod = RPCMethod<LanguageServerCall, LanguageServerProjectIndex>(
+                index.method,
+                changesState: false
+            )
+
+            await #expect(throws: HostError.files(.outsideProject(project.path))) {
+                _ = try await client.call(rootMethod, root)
+            }
+            await #expect(throws: HostError.files(.outsideProject(project.path))) {
+                _ = try await client.call(indexMethod, index)
+            }
+            var launch = LanguageServerLaunch(
+                executable: project.server,
+                arguments: [],
+                directory: project.path,
+                project: project.path,
+                environment: [:]
+            )
+            launch.project = nil
+            await #expect(throws: LanguageServerStartFailure.failed) {
+                _ = try await HostLanguageServers(client: client).start(launch)
+            }
+        }
+
+        @Test(arguments: HostKind.allCases)
+        func aWorktreeOfTheProjectElsewhereIsItsPlace(kind: HostKind) async throws {
+            let host = try kind.start()
+            let project = try await Project(on: host.disk)
+            let elsewhere = try await host.disk.makeFolder(named: "lsp-worktree")
+            let worktree = elsewhere.appending(path: "ws-1")
+            defer {
+                Task {
+                    try? await host.disk.remove(project.root)
+                    try? await host.disk.remove(elsewhere)
+                }
+            }
+            for step in [
+                ["git", "init", "-q"], ["git", "add", "-A"], ["git", "commit", "-q", "-m", "start"],
+                ["git", "worktree", "add", "-q", worktree.path(percentEncoded: false)],
+            ] {
+                #expect(try await host.disk.run(step, in: project.root).status == 0)
+            }
+            let servers = try await connected(host)
+            let path = worktree.path(percentEncoded: false)
+
+            #expect(
+                try await servers.projectRoot(
+                    of: path + "/app/src/main.fake",
+                    repositoryRoot: path,
+                    markers: ["fake.project"],
+                    project: project.path
+                ) == path + "/app"
+            )
+            #expect(try await servers.hasProjectIndex(language: "fake", root: path + "/app", project: project.path))
+            await #expect(throws: HostError.files(.outsideProject(elsewhere.path(percentEncoded: false)))) {
+                _ = try await servers.hasProjectIndex(
+                    language: "fake",
+                    root: elsewhere.path(percentEncoded: false),
+                    project: project.path
+                )
+            }
         }
 
         @Test(arguments: HostKind.allCases)
@@ -157,6 +309,7 @@ extension HostSuites {
                     executable: project.server,
                     arguments: [],
                     directory: project.path + "/app",
+                    project: project.path,
                     environment: ["FAKE_VAR": "from the client"]
                 )
             )
@@ -193,6 +346,7 @@ extension HostSuites {
                     executable: project.server,
                     arguments: [],
                     directory: project.path,
+                    project: project.path,
                     environment: [:]
                 )
             )
@@ -219,6 +373,7 @@ extension HostSuites {
                     executable: project.server,
                     arguments: [],
                     directory: project.path,
+                    project: project.path,
                     environment: [:]
                 )
             )
@@ -243,6 +398,7 @@ extension HostSuites {
                         executable: project.path + "/bin/no-such-server",
                         arguments: [],
                         directory: project.path,
+                        project: project.path,
                         environment: [:]
                     )
                 )
@@ -253,6 +409,7 @@ extension HostSuites {
                         executable: project.server,
                         arguments: [],
                         directory: project.path + "/no-such-folder",
+                        project: project.path,
                         environment: [:]
                     )
                 )
@@ -280,6 +437,7 @@ extension HostSuites {
                             + "echo $i > '\(progress)'; done; : > '\(done)'; exec cat",
                     ],
                     directory: project.path,
+                    project: project.path,
                     environment: [:]
                 )
             )

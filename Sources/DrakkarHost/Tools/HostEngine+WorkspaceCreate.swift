@@ -48,6 +48,14 @@ enum ChildEntry {
     static func failed(_ message: String) -> JSONValue {
         ["status": "failed", "error": .string(message)]
     }
+
+    /// The child `made` names, whose creation failed after its worktree was added, for `message`.
+    static func failed(_ made: [String: JSONValue], _ message: String) -> JSONValue {
+        var object = made.filter { $0.key == "workspace" || $0.key == "project" }
+        object["status"] = "failed"
+        object["error"] = .string(message)
+        return .object(object)
+    }
 }
 
 // `create_workspaces` of a server's agent: the engine makes each child workspace of the caller's, runs its setup as

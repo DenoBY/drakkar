@@ -30,9 +30,9 @@ package struct FileSend: Sendable {
 
     /// Sends from the copy at `sourceRoot` on the first machine to the place at `targetRoot` on the other.
     package init(from source: HostClient, at sourceRoot: URL, to target: HostClient, at targetRoot: URL) {
-        self.source = HostProjectFiles(client: source)
+        self.source = HostProjectFiles(client: source).serving(project: sourceRoot)
         self.sourceRoot = sourceRoot
-        self.target = HostProjectFiles(client: target)
+        self.target = HostProjectFiles(client: target).serving(project: targetRoot)
         self.targetRoot = targetRoot
     }
 

@@ -35,4 +35,33 @@ struct ShellAgentEnvironmentTests {
         #expect(await fixture.app.shellAgentEnvironment(ofPane: "").isEmpty)
         store.stop()
     }
+
+    @Test("A pane's caller must run in the process session of that pane's terminal; a pane of no project has none")
+    func paneSessionFromItsTerminal() async throws {
+        let fixture = try AutomationsFixture(repository: FakeRepository())
+        let project = await fixture.harness.open()
+        let pane = try #require(project.addTab(in: project.main.path, kind: .shell, start: nil).orderedPanes.first)
+        let other = try #require(project.addTab(in: project.main.path, kind: .shell, start: nil).orderedPanes.first)
+        let scratch = try #require(await fixture.harness.scratchAgent())
+        let terminals = SessionsOfPanes(sessions: [pane.id: 4242])
+        fixture.app.paneTerminals = terminals
+
+        #expect(fixture.app.shellPaneSession(ofPane: pane.agentID) == 4242)
+        #expect(fixture.app.shellPaneSession(ofPane: other.agentID) == nil)
+        #expect(fixture.app.shellPaneSession(ofPane: scratch) == nil)
+        #expect(fixture.app.shellPaneSession(ofPane: "") == nil)
+        fixture.connections.stop()
+    }
+}
+
+private final class SessionsOfPanes: PaneTerminals {
+    let sessions: [UUID: Int32]
+
+    init(sessions: [UUID: Int32]) {
+        self.sessions = sessions
+    }
+
+    func processSession(ofPane id: UUID) -> Int32? {
+        sessions[id]
+    }
 }

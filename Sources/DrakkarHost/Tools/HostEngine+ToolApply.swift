@@ -81,6 +81,9 @@ extension HostEngine {
         rows: WorkspaceRowsFacts? = nil
     ) async -> AgentToolAnswer {
         forgetOldApplies()
+        if case .childFailed(let path, let reason) = applied.outcome {
+            return createFailedLate(applied.id, path: path, reason: reason, origin: origin)
+        }
         let forgotten = AgentToolAnswer(text: WorkspaceToolAction.callForgotten, isError: true)
         if let answered = applies.answered[applied.id] {
             guard answered.origin == origin else { return forgotten }

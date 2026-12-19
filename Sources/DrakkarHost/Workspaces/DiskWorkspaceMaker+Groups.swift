@@ -55,7 +55,7 @@ extension DiskWorkspaceMaker {
         let added = try await addGate.run { () async throws(GroupCreationError) in
             try await addGroupWorktrees(options, location: location)
         }
-        for project in options.projects { await worktreesAdded(project.project) }
+        for project in options.projects { await worktreesChanged(project.project) }
         events(.added(folder: added.folder))
         let (name, branch, folder) = (added.name, added.branch, added.folder)
         let workspace = { (path: URL) in Workspace(name: name, path: path, branch: branch, isMain: false) }
@@ -152,7 +152,7 @@ extension DiskWorkspaceMaker {
             try await addWorktree(at: path, project: project.project, marker: marker)
             return (marker.ports, ports.group)
         }
-        await worktreesAdded(project.project)
+        await worktreesChanged(project.project)
         return await prepare(
             Workspace(name: group.name, path: path, branch: group.branch, isMain: false),
             ports: given.ports,

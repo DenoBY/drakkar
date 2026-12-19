@@ -90,6 +90,8 @@ package final class CommitStore {
         allFiles: Bool,
         message: String?
     ) {
+        var services = services
+        services.files = services.files.serving(project: project.project.root)
         self.project = project
         self.copy = copy ?? project.main
         self.services = services

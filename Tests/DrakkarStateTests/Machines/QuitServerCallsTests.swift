@@ -54,9 +54,9 @@ struct QuitServerCallsTests {
         #expect(await eventually { !place.workspaces.isEmpty && place.isPlaceLive })
         let center = ReviewCenter(
             services: ReviewServices(
-                trash: { _ in },
-                readFile: { _ in nil },
-                fileSize: { _ in nil },
+                trash: { _, _ in },
+                readFile: { _, _ in nil },
+                fileSize: { _, _ in nil },
                 rollBackBlocks: { _ in .changedOnDisk },
                 details: FakeDetails()
             )

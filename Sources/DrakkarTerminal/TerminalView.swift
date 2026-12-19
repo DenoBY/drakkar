@@ -124,6 +124,30 @@ package final class TerminalView: NSView {
         return pid > 0 && pid <= UInt64(Int32.max) ? Int32(pid) : nil
     }
 
+    /// The process session of the terminal, which every program started in it shares and no other process can
+    /// join; `nil` once its shell is gone.
+    ///
+    /// The program in front is a process group, whose id stays after its leader exits and may then be another
+    /// process's pid: the session counts only while its leader is a child of Drakkar, as the terminal's own is.
+    package var processSession: Int32? {
+        guard !processExited, let pid = foregroundProcessID else { return nil }
+        return Self.session(inFront: pid)
+    }
+
+    /// Returns the session of the process group `pid` when the session's leader is a child of this process.
+    static func session(inFront pid: pid_t) -> Int32? {
+        let session = getsid(pid)
+        guard session > 0, parent(of: session) == getpid() else { return nil }
+        return session
+    }
+
+    private static func parent(of pid: pid_t) -> pid_t? {
+        var info = proc_bsdshortinfo()
+        let size = Int32(MemoryLayout<proc_bsdshortinfo>.size)
+        guard proc_pidinfo(pid, PROC_PIDT_SHORTBSDINFO, 0, &info, size) == size else { return nil }
+        return pid_t(bitPattern: info.pbsi_ppid)
+    }
+
     /// How long the program may take to end after SIGHUP before its process group gets SIGKILL.
     static let hangUpGrace = Duration.seconds(5)
 

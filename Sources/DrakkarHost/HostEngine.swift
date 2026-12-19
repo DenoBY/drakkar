@@ -309,7 +309,7 @@ package actor HostEngine {
             agents: agents,
             teardowns: TrashTeardownLedger(folder: storage.folder, log: platform.log),
             languageServerIndexes: indexes,
-            worktreesAdded: { await lists.readAgain($0) }
+            worktreesChanged: { await lists.readAgain($0) }
         )
         self.maker = maker
         let moves = MoveFolders(
@@ -380,10 +380,25 @@ package actor HostEngine {
             await gitAccess?.remoteEnvironment(in: nil) ?? ["GIT_TERMINAL_PROMPT": "0"]
         }
         background.run { await placeKeeper.sweepLeftDrafts() }
+        let projectPlaces = ProjectPlaces(
+            layout: { [lists, scopes] in await lists.layout(of: $0) ?? scopes.folderLayout(of: $0) },
+            worktrees: { [git] in (try? await git.worktrees(in: $0))?.map(\.path) ?? [] },
+            groups: { [groups] root in
+                let key = PathKey.normalized(root)
+                return await groups.load().filter { PathKey.normalized($0.root) == key }
+                    .flatMap { [$0.folder] + $0.members.map(\.worktree) }
+            }
+        )
         var services: [any CallService] = [
             GitService(git: git, languageServerIndexes: indexes),
-            FilesService(files: files, watcher: platform.watcher, watches: Watches(), sha256: platform.sha256),
-            SearchService(files: files),
+            FilesService(
+                files: files,
+                watcher: platform.watcher,
+                watches: Watches(),
+                sha256: platform.sha256,
+                places: projectPlaces
+            ),
+            SearchService(files: files, places: projectPlaces),
             TerminalService(terminals: platform.terminals, attachments: Attachments(), places: places),
             AgentService(
                 terminals: platform.terminals,
@@ -455,7 +470,8 @@ package actor HostEngine {
                     setup: languageServers,
                     processes: platform.processes,
                     runs: serverRuns,
-                    indexes: indexes
+                    indexes: indexes,
+                    places: projectPlaces
                 )
             )
         }
@@ -964,33 +980,10 @@ package actor HostEngine {
         _ = hookOrder.enqueue { await self.agentGone(agentID) }
     }
 
-    /// Fills the agent's copy `request` names within `deadline`.
+    /// Fills the agent's copy `request` names within `deadline` (``HookWaits/copy(_:within:fill:)``).
     private nonisolated func copy(_ request: HookRequest, within deadline: Duration) async -> HookAnswer {
-        guard let post = AgentCopyPost(json: request.body) else { return .badRequest }
-        return await Self.answer(within: deadline, else: .accepted) {
-            await self.fillAgentCopy(post) ? .empty : .notFound
-        }
-    }
-
-    /// The answer `work` gives, or `late` once `deadline` passed first: then `work` is cancelled, and the answer
-    /// goes without waiting for it to wind down, as a copy stopping mid-file may take a while.
-    static func answer(
-        within deadline: Duration,
-        else late: HookAnswer,
-        _ work: @escaping @Sendable () async -> HookAnswer
-    ) async -> HookAnswer {
-        let (answers, answer) = AsyncStream.makeStream(of: HookAnswer.self)
-        let worker = Task { answer.yield(await work()) }
-        let timer = Task {
-            guard (try? await Task.sleep(for: deadline)) != nil else { return }
-            answer.yield(late)
-        }
-        var first = answers.makeAsyncIterator()
-        let given = await first.next() ?? late
-        worker.cancel()
-        timer.cancel()
-        answer.finish()
-        return given
+        let status = await HookWaits.copy(request.body, within: deadline) { await self.fillAgentCopy($0) }
+        return HookAnswer(status: status.code, body: [])
     }
 
     /// Gives an agent's copy the synced and copied files of the workspace it was made from.

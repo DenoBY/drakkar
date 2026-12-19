@@ -76,7 +76,9 @@ extension AgentWorkspaceBroker {
         guard PathKey.normalized(info.workspace.path) == create.parent else {
             return create.children.map { _ in .failed(ChildWorkspaceFailure.parentGone.message) }
         }
-        let call = CreationCall(count: create.children.count)
+        let call = CreationCall(count: create.children.count) { [weak self] folder, reason in
+            self?.tellFailedLate(folder, reason, apply: create.id, agentID: agentID)
+        }
         // A shell's pane may call the tools too: its children start the default agent.
         let agent = info.agent.isAgent ? info.agent : .defaultAgent
         // Kept in the markers: the caller waits for its children once its turn is over.
@@ -87,8 +89,18 @@ extension AgentWorkspaceBroker {
             asker: info.tab,
             requester: AgentRequester(pane: agentID, session: info.pane.sessionID)
         )
-        await call.answer()
-        return call.states.map { reported($0, caller: info.project) }
+        return await call.report().map { reported($0, caller: info.project) }
+    }
+
+    /// Tells this Mac's host that the creation of the child at `folder`, reported added under `apply`, failed later.
+    ///
+    /// The same call again answers it with `reason`; one lost leaves that call saying the child was removed.
+    private func tellFailedLate(_ folder: URL, _ reason: String, apply: UUID, agentID: String) {
+        guard let app else { return }
+        let failed = WorkspaceToolApplied(id: apply, outcome: .childFailed(path: folder, reason: reason))
+        Task {
+            _ = await app.runInHost(DrakkarMCPTools.createWorkspaces, arguments: [:], agentID: agentID, applied: failed)
+        }
     }
 
     /// One child as the window reports it to the host.

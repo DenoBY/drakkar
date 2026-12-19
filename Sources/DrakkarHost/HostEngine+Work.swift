@@ -8,15 +8,6 @@ import Synchronization
     import Foundation
 #endif
 
-/// Reports of the workspaces an agent created for its end of turn, which wake it with them; they count as given only
-/// once the answer went out (``settle``).
-package struct WorkspaceReportsAnswer: Sendable {
-    /// The text that wakes the agent.
-    package var text: String
-    /// Called once: true when the answer was written to the agent's hook, false when it never was.
-    package var settle: @Sendable (_ sent: Bool) -> Void
-}
-
 /// What the engine keeps for the work of the workspaces its agents created, besides ``WorkspaceWork``.
 struct WorkspaceWorkWaits {
     /// The end of turn of an agent that waits for reports.
@@ -470,43 +461,13 @@ extension HostEngine {
     /// they are in, empty when there are none, or by the hook's own time limit; the answer carries their settling,
     /// for the listener once it wrote them or could not.
     nonisolated func reportsAnswer(to request: HookRequest) async -> HookAnswer {
-        guard let agentID = request.agentID else { return .empty }
-        let answer = await Self.reports(
-            of: { await self.waitForReports(ofAgent: agentID) },
-            within: .seconds(HookAddress.reportWaitSeconds)
-        )
+        let answer = await HookWaits.reports(of: request.agentID, within: .seconds(HookAddress.reportWaitSeconds)) {
+            await self.waitForReports(ofAgent: $0)
+        }
         guard let answer else { return .empty }
         var reply = HookAnswer(status: 200, body: Array(answer.text.utf8))
         reply.settle = answer.settle
         return reply
-    }
-
-    /// The answer of `wait` unless `limit` passes first; one that comes in as the time runs out or after is settled
-    /// as never sent, so its reports stay pending.
-    static func reports(
-        of wait: @escaping @Sendable () async -> WorkspaceReportsAnswer?,
-        within limit: Duration
-    ) async -> WorkspaceReportsAnswer? {
-        let given = Mutex<(answer: WorkspaceReportsAnswer?, isOver: Bool)>((nil, false))
-        let finished = await TimeLimit.run(within: limit) { () -> Bool in
-            let answer = await wait()
-            let isKept = given.withLock { given in
-                guard !given.isOver else { return false }
-                given.answer = answer
-                return true
-            }
-            if !isKept { answer?.settle(false) }
-            return true
-        }
-        let answer = given.withLock { given in
-            given.isOver = true
-            return given.answer
-        }
-        guard finished != nil else {
-            answer?.settle(false)
-            return nil
-        }
-        return answer
     }
 
     /// Opens the wait `id` of the agent `agentID` for reports, which `delivery` answers.

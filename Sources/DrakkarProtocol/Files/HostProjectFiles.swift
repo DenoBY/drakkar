@@ -10,10 +10,13 @@ import DrakkarModel
 /// host runs on its own disk.
 ///
 /// Errors come back as the host threw them: `ProjectFilesError` as is, a cancelled call as
-/// `CancellationError`; anything else is the call's `HostError`, such as `offline`.
+/// `CancellationError`; anything else is the call's `HostError`, such as `offline`. A call that reads, writes or
+/// watches goes only from the files of a project (``serving(project:)``): the host refuses it otherwise.
 package struct HostProjectFiles: ProjectFiles, FileReader {
     private let client: HostClient
     private let failed: CallFailure
+    /// The root of the project the calls serve, which every call that reads, writes or watches names.
+    private var project: String?
 
     /// Reaches the machine through `client`.
     ///
@@ -25,14 +28,31 @@ package struct HostProjectFiles: ProjectFiles, FileReader {
         self.failed = failed
     }
 
+    package func serving(project root: URL) -> HostProjectFiles {
+        var files = self
+        files.project = root.path(percentEncoded: false)
+        return files
+    }
+
+    /// The same files for the calls of the project at `root`, as ``serving(project:)``; these without one.
+    package func serving(_ root: URL?) -> HostProjectFiles {
+        root.map(serving(project:)) ?? self
+    }
+
     package func list(in root: URL, isRepository: Bool, excluded: ExcludedFolders) async throws -> FileListing {
-        try await perform(.list(root: root, isRepository: isRepository, excluded: excluded), as: FileListing.self)
+        try await perform(
+            .list(root: root, isRepository: isRepository, excluded: excluded, project: project),
+            as: FileListing.self
+        )
     }
 
     package func list(in root: URL, leavingOut folders: Set<String>, excluded: ExcludedFolders) async throws
         -> FileListing
     {
-        try await perform(.listLeavingOut(root: root, folders: folders, excluded: excluded), as: FileListing.self)
+        try await perform(
+            .listLeavingOut(root: root, folders: folders, excluded: excluded, project: project),
+            as: FileListing.self
+        )
     }
 
     package func entries(of folder: URL) async throws -> [FolderEntry] {
@@ -43,17 +63,17 @@ package struct HostProjectFiles: ProjectFiles, FileReader {
         -> [String]
     {
         try await perform(
-            .ignoredFiles(entries: entries, root: root, limit: limit, excluded: excluded),
+            .ignoredFiles(entries: entries, root: root, limit: limit, excluded: excluded, project: project),
             as: [String].self
         )
     }
 
     package func read(_ file: URL) async throws -> Data {
-        try await perform(.read(file: file), as: Data.self)
+        try await perform(.read(file: file, project: project), as: Data.self)
     }
 
     package func read(_ file: URL, limit: Int) async -> Data? {
-        let call = FilesCall.readPrefix(file: file, limit: limit)
+        let call = FilesCall.readPrefix(file: file, limit: limit, project: project)
         do {
             return try await perform(call, as: Data?.self)
         } catch is CancellationError {
@@ -77,21 +97,21 @@ package struct HostProjectFiles: ProjectFiles, FileReader {
     }
 
     package func size(of file: URL) async throws -> Int? {
-        try await perform(.size(file: file), as: Int?.self)
+        try await perform(.size(file: file, project: project), as: Int?.self)
     }
 
     /// Returns the bytes `folder` and everything under it take on the host's disk, links not followed; `nil` when
     /// nothing is there.
     package func folderSize(of folder: URL) async throws -> Int64? {
-        try await perform(.folderSize(folder: folder), as: Int64?.self)
+        try await perform(.folderSize(folder: folder, project: project), as: Int64?.self)
     }
 
     package func modificationDate(of file: URL) async throws -> Date? {
-        try await perform(.modificationDate(file: file), as: Date?.self)
+        try await perform(.modificationDate(file: file, project: project), as: Date?.self)
     }
 
     package func snapshot(_ file: URL, readingAtMost limit: Int) async throws -> DiskSnapshot {
-        try await perform(.snapshot(file: file, limit: limit), as: DiskSnapshot.self)
+        try await perform(.snapshot(file: file, limit: limit, project: project), as: DiskSnapshot.self)
     }
 
     /// Returns the whole of `file`, `nil` when there is none.
@@ -106,12 +126,12 @@ package struct HostProjectFiles: ProjectFiles, FileReader {
         -> WriteOutcome
     {
         let expectation = DiskExpectation(expected)
-        let client = client
+        let (client, project) = (client, project)
         do {
             // A change runs to its end on the host: its outcome is read to the end too, whatever the caller does.
             return try await toItsEnd {
                 let opened = try await client.open(uploading: Array(data)) { stream in
-                    let call = FilesCall.write(file: file, expected: expectation, upload: stream)
+                    let call = FilesCall.write(file: file, expected: expectation, upload: stream, project: project)
                     return (RPCMethod<FilesCall, StreamedAnswer>(call.method, changesState: call.changesState), call)
                 }
                 return try await StreamedAnswer.readOutcome(WriteOutcome.self, from: opened.stream)
@@ -126,12 +146,12 @@ package struct HostProjectFiles: ProjectFiles, FileReader {
     /// - Throws: `HostError.refused(.tooLarge)` past the limits of ``FileSendPath``; `ProjectFilesError` as the
     ///   host threw it, such as for a path out of `root`.
     package func sendList(_ path: String, in root: URL) async throws -> [SentFile] {
-        try await perform(.sendList(root: root, path: path), as: [SentFile].self)
+        try await perform(.sendList(root: root, path: path, project: project), as: [SentFile].self)
     }
 
     /// Returns what the machine holds at `paths` of `root`: the files among them, by path.
     package func sendFacts(_ paths: [String], in root: URL) async throws -> [SentFile] {
-        try await perform(.sendFacts(root: root, paths: paths), as: [SentFile].self)
+        try await perform(.sendFacts(root: root, paths: paths, project: project), as: [SentFile].self)
     }
 
     /// Writes a file Send to <machine> brings to `path` of `root` on the machine, its folders made, if the disk
@@ -147,7 +167,7 @@ package struct HostProjectFiles: ProjectFiles, FileReader {
         executable: Bool,
         ifHolding expected: DiskExpectation
     ) async throws -> WriteOutcome {
-        let client = client
+        let (client, project) = (client, project)
         do {
             // A change runs to its end on the host: its outcome is read to the end too, whatever the caller does.
             return try await toItsEnd {
@@ -157,7 +177,8 @@ package struct HostProjectFiles: ProjectFiles, FileReader {
                         path: path,
                         executable: executable,
                         expected: expected,
-                        upload: stream
+                        upload: stream,
+                        project: project
                     )
                     return (RPCMethod<FilesCall, StreamedAnswer>(call.method, changesState: call.changesState), call)
                 }
@@ -169,21 +190,27 @@ package struct HostProjectFiles: ProjectFiles, FileReader {
     }
 
     package func createFile(_ file: URL) async throws {
-        _ = try await perform(.createFile(file: file), as: Empty.self)
+        _ = try await perform(.createFile(file: file, project: project), as: Empty.self)
     }
 
     package func move(_ source: URL, to destination: URL) async throws {
-        _ = try await perform(.move(source: source, destination: destination), as: Empty.self)
+        _ = try await perform(.move(source: source, destination: destination, project: project), as: Empty.self)
     }
 
     package func trash(_ item: URL) async throws {
-        _ = try await perform(.trash(item: item), as: Empty.self)
+        _ = try await perform(.trash(item: item, project: project), as: Empty.self)
     }
 
     package func search(_ request: TextSearchRequest, in root: URL, isRepository: Bool, limit: Int) async throws
         -> [GrepLine]
     {
-        let call = TextSearchCall(request: request, root: root, isRepository: isRepository, limit: limit)
+        let call = TextSearchCall(
+            request: request,
+            root: root,
+            isRepository: isRepository,
+            limit: limit,
+            project: project
+        )
         do throws(HostError) {
             let opened = try await client.open(
                 RPCMethod<TextSearchCall, StreamedAnswer>(TextSearchCall.method, changesState: false),

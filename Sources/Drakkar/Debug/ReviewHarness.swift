@@ -129,9 +129,9 @@ final class ReviewHarness {
         let blocks = HostBlockRollbacker(client: thisMac.client)
         center = ReviewCenter(
             services: ReviewServices(
-                trash: { try await files.trash($0) },
-                readFile: { try await files.contents(of: $0) },
-                fileSize: { try await files.size(of: $0) },
+                trash: { try await files.serving($1).trash($0) },
+                readFile: { try await files.serving($1).contents(of: $0) },
+                fileSize: { try await files.serving($1).size(of: $0) },
                 rollBackBlocks: { try await blocks.rollBack($0) },
                 details: git
             )

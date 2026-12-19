@@ -136,11 +136,8 @@ actor HostStdioChannel: HostMCPChannel {
         case .some(.some(.stderr(let data))): errors.append(data)
         case .some(nil):
             ended = true
-            let words = "\(command) could not start."
-            throw ConnectionCallRefusal(
-                words,
-                failure: ConnectionFailure(.other("Didn't start"), detail: words, fix: ConnectionFailure.stdioServerFix)
-            )
+            let failure = ConnectionFailure.programDidNotStart(command)
+            throw ConnectionCallRefusal(failure.detail, failure: failure)
         case .some(.some(.exited(let code))):
             ended = true
             exitCode = code
@@ -158,42 +155,21 @@ actor HostStdioChannel: HostMCPChannel {
     private var stopped: ConnectionCallRefusal {
         let tail = errors.kept.lossyUTF8.trimming(.whitespacesAndNewlines)
         let lastLines = tail.split(separator: "\n").suffix(Self.stderrLines).joined(separator: "\n")
-        let words = lastLines.isEmpty ? "The server stopped before answering." : "The server stopped: \(lastLines)"
-        let fix = ConnectionFailure.stdioServerFix
-        let failure: ConnectionFailure
-        switch exitCode {
-        case Self.notFoundCode?:
-            failure = ConnectionFailure(.notFound(program: command), detail: "\(command) was not found.", fix: fix)
-        case let code?:
-            failure = ConnectionFailure(
-                .exited(code: code),
-                detail: "The server exited with code \(code) before it answered.",
-                fix: fix,
-                output: lastLines
-            )
-        case nil:
-            failure = ConnectionFailure(
-                .other("Stopped"),
-                detail: "The server stopped before it answered.",
-                fix: fix,
-                output: lastLines
-            )
-        }
+        let words = ConnectionFailure.serverStoppedWords(output: lastLines)
+        let failure =
+            exitCode == Self.notFoundCode
+            ? ConnectionFailure.programNotFound(command)
+            : ConnectionFailure.serverStopped(code: exitCode, output: lastLines)
         return ConnectionCallRefusal(words, failure: failure)
     }
 }
 
 /// The failures of a server's conversation, as the Mac's client tells them.
 enum HostMCPFailures {
-    /// A JSON-RPC error answer to `method`: a program that does not know `initialize` is no MCP server, a later refusal
-    /// is the server's own.
+    /// A JSON-RPC error answer to `method`.
     static func refused(_ method: String, _ error: RPCResponseError, fix: String) -> ConnectionCallRefusal {
-        let words = "The server refused \(method): \(error.message)"
-        let failure =
-            method == "initialize"
-            ? ConnectionFailure(.notMCP, detail: words, fix: fix)
-            : ConnectionFailure(.other(ConnectionFailure.firstWords(of: words)), detail: words, fix: fix)
-        return ConnectionCallRefusal(words, failure: failure)
+        let failure = ConnectionFailure.refused(method: method, message: error.message, fix: fix)
+        return ConnectionCallRefusal(failure.detail, failure: failure)
     }
 }
 
@@ -349,14 +325,7 @@ actor HostHTTPChannel: HostMCPChannel {
     }
 
     /// A 401 with no sign-in, or one the server no longer takes.
-    private static let needsSignIn = ConnectionCallRefusal(
-        "The server needs sign-in: ask the user to sign in in Settings › Connections.",
-        failure: ConnectionFailure(
-            .needsSignIn,
-            detail: "The server asks you to sign in.",
-            fix: "Sign in to it in Settings › Connections."
-        )
-    )
+    private static let needsSignIn = ConnectionCallRefusal(ConnectionFailure.needsSignInWords, failure: .needsSignIn)
 
     private func hidingTokens(_ refusal: ConnectionCallRefusal) -> ConnectionCallRefusal {
         guard !sentTokens.isEmpty else { return refusal }

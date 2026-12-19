@@ -745,8 +745,8 @@ struct ReviewHarness {
         let held = heldReads
         center = ReviewCenter(
             services: ReviewServices(
-                trash: { url in git.state.withLock { $0.trashed.append(url) } },
-                readFile: { url in
+                trash: { url, _ in git.state.withLock { $0.trashed.append(url) } },
+                readFile: { url, _ in
                     await held.pass(url.lastPathComponent)
                     return git.state.withLock { state in
                         state.fileReads.append(url.lastPathComponent)
@@ -754,7 +754,7 @@ struct ReviewHarness {
                         return state.fileBytes[url.lastPathComponent] ?? Data(state.fileText.utf8)
                     }
                 },
-                fileSize: { url in git.state.withLock { $0.fileSizes[url.lastPathComponent] } },
+                fileSize: { url, _ in git.state.withLock { $0.fileSizes[url.lastPathComponent] } },
                 rollBackBlocks: { request in
                     let (outcome, error) = git.state.withLock { state in
                         state.blockRollbacks.append(request)

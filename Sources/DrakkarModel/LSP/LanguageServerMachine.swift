@@ -7,7 +7,8 @@
 /// The machine a project's language servers run on, as their client sees it: this Mac's host or a server's, the
 /// same either way (`lsp.*`).
 ///
-/// Paths are the machine's own: the client names documents by them, and the server answers with them.
+/// Paths are the machine's own: the client names documents by them, and the server answers with them. Each call
+/// names the project it serves, and the machine refuses a path outside the project's places.
 package protocol LanguageServerMachine: Sendable {
     /// Where the machine keeps what its servers need, and which of `programs` it has.
     ///
@@ -23,9 +24,11 @@ package protocol LanguageServerMachine: Sendable {
     ///   - file: An absolute path, a file's or a folder's.
     ///   - repositoryRoot: The repository the file is in; the answer when no marker is found.
     ///   - markers: Names of the files that mark a project's root.
+    ///   - project: The root of the project whose places `file` and `repositoryRoot` lie in.
     /// - Returns: The absolute root.
-    /// - Throws: When the machine cannot be asked.
-    func projectRoot(of file: String, repositoryRoot: String, markers: [String]) async throws -> String
+    /// - Throws: When the machine cannot be asked, or a path is outside the project's places.
+    func projectRoot(of file: String, repositoryRoot: String, markers: [String], project: String) async throws
+        -> String
 
     /// Whether the server of `language` for the project at `root` can find references across its project, by what
     /// the machine's disk holds: sourcekit-lsp finds them only in the index a build writes.
@@ -33,9 +36,10 @@ package protocol LanguageServerMachine: Sendable {
     /// - Parameters:
     ///   - language: The registry language of the server.
     ///   - root: The absolute root of its project.
+    ///   - project: The root of the project whose places `root` lies in.
     /// - Returns: Whether the server's answers about references are worth believing.
-    /// - Throws: When the machine cannot be asked.
-    func hasProjectIndex(language: String, root: String) async throws -> Bool
+    /// - Throws: When the machine cannot be asked, or `root` is outside the project's places.
+    func hasProjectIndex(language: String, root: String, project: String) async throws -> Bool
 
     /// Starts a server, whose stdio the client then talks over.
     ///
@@ -70,6 +74,9 @@ package struct LanguageServerLaunch: Codable, Hashable, Sendable {
     package var arguments: [String]
     /// The folder it runs in: its project's root.
     package var directory: String
+    /// The root of the project the server serves, whose places `directory` lies in; `nil` from a client that does not
+    /// tell, which the machine refuses.
+    package var project: String?
     /// Variables on top of the environment the machine gives its programs.
     package var environment: [String: String]
     /// The registry language of the server, whose index the machine keeps under ``LanguageServerIndex``; `nil` from
@@ -80,12 +87,14 @@ package struct LanguageServerLaunch: Codable, Hashable, Sendable {
         executable: String,
         arguments: [String],
         directory: String,
+        project: String,
         environment: [String: String],
         language: String? = nil
     ) {
         self.executable = executable
         self.arguments = arguments
         self.directory = directory
+        self.project = project
         self.environment = environment
         self.language = language
     }

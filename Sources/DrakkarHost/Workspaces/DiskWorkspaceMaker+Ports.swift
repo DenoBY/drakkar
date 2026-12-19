@@ -9,7 +9,7 @@ import DrakkarModel
 extension DiskWorkspaceMaker {
     package func assignPorts(to worktrees: [URL], in project: URL, layout: WorktreeLayout) async -> [URL: PortBlock] {
         // In the gate: a creation alongside then counts the blocks written here, and the reverse.
-        await addGate.run {
+        let given = await addGate.run {
             var given: [URL: PortBlock] = [:]
             for worktree in worktrees {
                 let file: URL
@@ -34,6 +34,8 @@ extension DiskWorkspaceMaker {
             }
             return given
         }
+        if !given.isEmpty { await worktreesChanged(project) }
+        return given
     }
 
     /// Returns a run of `count` blocks of ports in a row, as one block, that no workspace holds and none of
