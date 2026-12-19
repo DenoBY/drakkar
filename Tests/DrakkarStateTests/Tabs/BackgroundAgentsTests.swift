@@ -3,7 +3,6 @@ import DrakkarModel
 import DrakkarServices
 import DrakkarTestSupport
 import Foundation
-import Synchronization
 import Testing
 
 @testable import DrakkarState
@@ -103,7 +102,7 @@ struct BackgroundAgentsTests {
 
     @Test("A wait the agent's wake ended does not end a later one early")
     func earlierWaitEndsNothing() async throws {
-        let wakes = HeldWakes()
+        let wakes = HeldWaits()
         var turns = AgentTurnTimings.harness()
         turns.afterWakeGrace = wakes.start
         let agent = try await agent(turns: turns)
@@ -521,22 +520,5 @@ private enum Real {
     static func toolDone(by id: String) -> String {
         #"{"hook_event_name":"PostToolUse",\#(common),"agent_id":"\#(id)","agent_type":"general-purpose","#
             + #""tool_name":"Bash","tool_input":{"command":"swift test"},"tool_response":{"stdout":"ok"}}"#
-    }
-}
-
-/// The waits for agents' wakes, which lapse only when the test lapses them.
-private nonisolated final class HeldWakes: Sendable {
-    private let lapses = Mutex<[@Sendable () -> Void]>([])
-
-    /// How many waits started.
-    var count: Int { lapses.withLock { $0.count } }
-
-    func start(_: Duration, lapse: @escaping @Sendable () -> Void) {
-        lapses.withLock { $0.append(lapse) }
-    }
-
-    /// Lapses the wait that started `index`-th, as if its grace passed.
-    func lapse(_ index: Int) {
-        lapses.withLock { $0[index] }()
     }
 }

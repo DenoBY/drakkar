@@ -118,8 +118,8 @@ package actor HostEngine {
     let backlogFiles: ProjectFileStore<BacklogFile>
     /// How long the engine waits, and how often it checks, for the agents' turns.
     let turnTimings: AgentTurnTimings
-    /// How long a Delete waits for the clients to retire the tabs of its folders (``HostEngine/retireWait``).
-    let retireWait: Duration
+    /// The wait of a Delete for the clients to retire the tabs of its folders, by default ``HostEngine/retireWait``.
+    let retireWait: RetireWait
     /// The machine the engine serves (``Role``).
     let role: Role
     /// The files each agent starts with when `agent.run` launches it, from the daemon once its hooks listen.
@@ -193,8 +193,8 @@ package actor HostEngine {
     ///     the registry the default agent's adapter reads.
     ///   - listInventory: Reads the projects' lists of workspaces in place of the disk, such as a client's fake
     ///     repository in a test, whose projects ``layOut(_:as:)`` gives; `nil` reads the disk.
-    ///   - deleteParts: What the engine's own Deletes remove with and check processes with, in place of its own, such
-    ///     as a test's spies over the same disk.
+    ///   - deleteParts: What the engine's own Deletes remove with, check processes with and time their wait for the
+    ///     clients with, in place of its own, such as a test's spies over the same disk.
     package init(
         role: Role = .userMac,
         identity: Identity,
@@ -235,7 +235,7 @@ package actor HostEngine {
         self.daemon = daemon
         self.configuration = configuration
         self.turnTimings = turnTimings
-        self.retireWait = retireWait
+        self.retireWait = RetireWait(duration: retireWait, after: deleteParts.afterRetireWait)
         automationParts = automations
         self.connections = connections
         assert(connectionReplica == nil || role == .server, "Only a server keeps a copy of the Mac's connections")

@@ -167,7 +167,8 @@ struct InProcessHost: HostUnderTest {
         turnTimings: AgentTurnTimings = AgentTurnTimings(),
         liveSessions: (@Sendable () -> AsyncStream<[AgentPresence]>)? = nil,
         flowPlugins: URL? = nil,
-        languageServers: LanguageServerSetup = Self.languageServers
+        languageServers: LanguageServerSetup = Self.languageServers,
+        deleteParts: DeleteParts = DeleteParts()
     ) {
         self.flowPlugins = flowPlugins
         engine = HostEngine(
@@ -192,7 +193,8 @@ struct InProcessHost: HostUnderTest {
             flowPlugins: flowPlugins.map { FlowPluginSetup(root: $0) },
             turnTimings: turnTimings,
             connectionUndoWindow: connectionUndoWindow,
-            liveSessions: liveSessions
+            liveSessions: liveSessions,
+            deleteParts: deleteParts
         )
     }
 

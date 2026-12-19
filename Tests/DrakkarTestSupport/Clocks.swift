@@ -53,3 +53,27 @@ package final class HandDateClock: Sendable {
         moment.withLock { $0 = date }
     }
 }
+
+/// Waits that lapse only when the test lapses them, such as the engine's for an agent's wake or for the clients'
+/// answer before a Delete's folders go.
+package final class HeldWaits: Sendable {
+    private let waits = Mutex<[(duration: Duration, lapse: @Sendable () -> Void)]>([])
+
+    package init() {}
+
+    /// How many waits started.
+    package var count: Int { waits.withLock { $0.count } }
+
+    /// How long each wait that started was to take, in the order they started.
+    package var durations: [Duration] { waits.withLock { $0.map(\.duration) } }
+
+    /// Starts a wait of `duration` that runs `lapse` once the test lapses it.
+    package func start(_ duration: Duration, lapse: @escaping @Sendable () -> Void) {
+        waits.withLock { $0.append((duration, lapse)) }
+    }
+
+    /// Lapses the wait that started `index`-th, as if its time passed.
+    package func lapse(_ index: Int) {
+        waits.withLock { $0[index].lapse }()
+    }
+}
