@@ -35,6 +35,10 @@ extension HostEngine {
         /// every machine for theirs; a server's calls its engine only for connections.
         var scratchHasAutomationTools: Bool { self != .server }
 
+        /// Whether Settings › Connections and the agents change the machine's connections: only the user's Mac's
+        /// own; a server keeps a copy that only the Mac's sync changes.
+        var editsConnections: Bool { self == .userMac }
+
         /// Whether the journal of notices goes to the data folder: not the scheduler's, whose notices no client reads.
         var keepsNotices: Bool { self != .scheduler }
 
@@ -139,6 +143,7 @@ extension HostEngine {
                 processes: platform.processes,
                 log: platform.log
             ),
+            connectionReplica: connections,
             automations: automations,
             ask: ask,
             daemon: daemon,

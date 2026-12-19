@@ -80,7 +80,7 @@ extension HostEngine {
             agents: deleter.agents,
             hasAutomations: automationParts != nil,
             hasConnections: connections != nil,
-            editsConnections: connections?.edits != nil,
+            editsConnections: role.editsConnections && connections != nil,
             scratchHasProjectTools: role.servesScratchBacklogAndFlows,
             scratchHasAutomationTools: role.scratchHasAutomationTools
         )

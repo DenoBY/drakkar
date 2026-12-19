@@ -117,8 +117,8 @@ extension HostEngine {
     /// What changes the machine's connections: none but the user's Mac's, as the Mac's sync would put a server's
     /// change back.
     private func edits() throws(AutomationToolRefusal) -> any ConnectionsBookEdits {
-        guard let edits = connections?.edits else { throw AutomationToolRefusal(ConnectionToolRules.onlyOnTheMac) }
-        return edits
+        guard let connectionEdits else { throw AutomationToolRefusal(ConnectionToolRules.onlyOnTheMac) }
+        return connectionEdits
     }
 
     /// The rules of the tools for an agent of `target` over the machine's connections as they are now.

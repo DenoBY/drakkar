@@ -130,6 +130,8 @@ package actor HostEngine {
     let automationParts: AutomationRunnerParts?
     /// The machine's connections, which its agents' connection tools reach; `nil` for a host without them.
     nonisolated let connections: (any ConnectionsBook)?
+    /// What changes the machine's connections: the user's Mac's book (``Role/editsConnections``), `nil` elsewhere.
+    nonisolated let connectionEdits: (any ConnectionsBookEdits)?
     /// The deleted connections whose Undo works (`HostEngine+ConnectionDeletes`).
     var connectionDeletes: EngineConnectionDeletes
     /// The values forms of Settings › Connections wrote before their save (`HostEngine+ConnectionBook`).
@@ -164,9 +166,11 @@ package actor HostEngine {
     ///     the user's own, as on a Mac.
     ///   - languageServers: Where the editors' language servers, which `lsp.*` runs, find their programs; `nil` for a
     ///     host that runs none, as in a test of something else.
-    ///   - connections: The machine's connections, which its agents' connection tools reach: the user's Mac's own, or
-    ///     the copy of them a server keeps (``ServerConnectionsBook``), which `connection.*` serves too; `nil` for a host
-    ///     without them, as in a test of something else.
+    ///   - connections: The machine's connections, which its agents' connection tools reach: the user's Mac's own,
+    ///     which `connectionBook.*` changes, or the copy of them a server keeps (``ServerConnectionsBook``); `nil` for a
+    ///     host without them, as in a test of something else.
+    ///   - connectionReplica: The copy of the Mac's connections a server keeps, which `connection.*` serves to the Mac's
+    ///     sync and whose sign-ins the `connectionSignIns` topic tells; only a server's.
     ///   - automations: The machine's automations, which `automation.*` and `inbox.*` serve and the topics
     ///     `automations`, `runs`, `inbox` and `automationRequests` follow; `nil` for a host without them, as in a test
     ///     of something else.
@@ -201,6 +205,7 @@ package actor HostEngine {
         gitAccess: GitAccess? = nil,
         languageServers: LanguageServerSetup? = nil,
         connections: (any ConnectionsBook)? = nil,
+        connectionReplica: ConnectionStore? = nil,
         automations: AutomationRunnerParts? = nil,
         ask: AskParts? = nil,
         daemon: (any HostDaemonControl)? = nil,
@@ -233,8 +238,11 @@ package actor HostEngine {
         self.retireWait = retireWait
         automationParts = automations
         self.connections = connections
+        assert(connectionReplica == nil || role == .server, "Only a server keeps a copy of the Mac's connections")
+        assert(!role.editsConnections || connections == nil || connections?.edits != nil, "The Mac's book changes")
+        connectionEdits = role.editsConnections ? connections?.edits : nil
         connectionDeletes = EngineConnectionDeletes(window: connectionUndoWindow)
-        let replica = (connections as? ServerConnectionsBook)?.store
+        let replica = role == .server ? connectionReplica : nil
         self.role = role
         self.adapters = adapters
         agents = HostAgents(adapters: adapters)
@@ -456,7 +464,13 @@ package actor HostEngine {
             services += AgentSetupCall.groups.map { AgentSetupGroup(group: $0, setups: setups) }
         }
         if let gitAccess { services.append(GitAccessService(access: gitAccess)) }
-        services += Self.connectionServices(of: connections, processes: platform.processes, engine: deleteSource)
+        services += Self.connectionServices(
+            for: role,
+            book: connections,
+            replica: replica,
+            processes: platform.processes,
+            engine: deleteSource
+        )
         if let automations {
             let trashed = TrashedFiles(places: automations.places, log: automations.log)
             services.append(

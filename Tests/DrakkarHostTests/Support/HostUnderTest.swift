@@ -186,6 +186,7 @@ struct InProcessHost: HostUnderTest {
                         log: platform.log
                     )
                 },
+            connectionReplica: connections,
             automations: automations,
             ask: ask,
             flowPlugins: flowPlugins.map { FlowPluginSetup(root: $0) },

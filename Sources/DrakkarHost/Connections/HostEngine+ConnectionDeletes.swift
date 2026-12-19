@@ -42,7 +42,7 @@ extension HostEngine {
     /// Puts back, at the start, the values of renames a crash stopped halfway, then erases the values no connection
     /// names: a delete's whose Undo outlived the last launch.
     nonisolated func removeLeftConnectionValues() {
-        guard let edits = connections?.edits else { return }
+        guard let edits = connectionEdits else { return }
         background.run {
             await edits.recoverMoves()
             await edits.removeLeftValues()
@@ -99,7 +99,7 @@ extension HostEngine {
         by author: AgentChangeAuthor?,
         origin: String?
     ) async throws(ConnectionsBookError) -> Date {
-        let edits = try connectionEdits()
+        let edits = try changingConnections()
         await edits.removeLeftValues()
         if let failure = await endConnectionDeletion(of: name) {
             throw ConnectionsBookError.deletedValuesStayed(name, failure)
@@ -126,7 +126,7 @@ extension HostEngine {
     ///   - origin: The connection of the client whose call puts it back.
     /// - Throws: ``ConnectionsBookError``; a name taken meanwhile ends the Undo, its values erased.
     func undoConnectionDelete(_ name: String, origin: String?) async throws(ConnectionsBookError) {
-        let edits = try connectionEdits()
+        let edits = try changingConnections()
         guard let pending = connectionDeletes.pending.removeValue(forKey: name) else {
             throw ConnectionsBookError("The Undo of \(name) is over.")
         }
@@ -193,10 +193,10 @@ extension HostEngine {
 
     /// What changes the machine's connections.
     ///
-    /// - Throws: ``ConnectionsBookError`` on a copy of the Mac's.
-    func connectionEdits() throws(ConnectionsBookError) -> any ConnectionsBookEdits {
-        guard let edits = connections?.edits else { throw ConnectionsBookError(ConnectionToolRules.onlyOnTheMac) }
-        return edits
+    /// - Throws: ``ConnectionsBookError`` on a machine other than the user's Mac (``Role/editsConnections``).
+    func changingConnections() throws(ConnectionsBookError) -> any ConnectionsBookEdits {
+        guard let connectionEdits else { throw ConnectionsBookError(ConnectionToolRules.onlyOnTheMac) }
+        return connectionEdits
     }
 
     private func undoWindowEnded(of name: String, id: UUID) async {
@@ -207,7 +207,7 @@ extension HostEngine {
     }
 
     private func eraseValues(of name: String) {
-        guard let edits = connections?.edits else { return }
+        guard let edits = connectionEdits else { return }
         connectionDeletes.erasures[name] = background.run { () -> ConnectionsBookError? in
             do throws(ConnectionsBookError) {
                 try await edits.eraseValues(of: name)

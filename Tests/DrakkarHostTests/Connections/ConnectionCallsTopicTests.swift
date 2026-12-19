@@ -18,6 +18,7 @@ struct ConnectionCallsTopicTests {
         let earlier = Date(timeIntervalSince1970: 1_763_560_000)
         await journal.note("old", failure: .keyChanged, caller: "an automation", at: earlier)
         let host = InProcessHost(
+            role: .server,
             connections: ConnectionStore(folder: nil, log: .silent),
             automations: AutomationMoveTests.Machine.parts(folder: folder, trash: try temp.folder("trash"))
         )

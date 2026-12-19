@@ -215,6 +215,7 @@ struct ToolServer {
                         log: platform.log
                     )
                 },
+            connectionReplica: machine.connections,
             automations: machine.automations
         )
     }

@@ -352,9 +352,10 @@ struct ConnectionBookCallTests {
         await fixture.client.disconnect()
     }
 
-    @Test("A copy of the Mac's connections serves no connectionBook")
+    @Test("A server's copy of the Mac's connections serves no connectionBook")
     func notOnACopy() async throws {
         let engine = HostEngine(
+            role: .server,
             identity: HostEngine.Identity(hostId: HostID(rawValue: "server"), build: "test"),
             platform: DarwinPlatform(processes: TestProcesses()),
             storage: .inMemory,

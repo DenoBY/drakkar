@@ -76,7 +76,7 @@ struct ConnectionSignInTests {
             request.url == Self.revocationEndpoint ? FakeCurl.Answer(status: 200) : FakeCurl.Answer(status: 500)
         }
         let store = ConnectionStore(folder: folder, log: .silent)
-        let host = InProcessHost(platform: InProcessHost.platform(processes: curl), connections: store)
+        let host = InProcessHost(role: .server, platform: InProcessHost.platform(processes: curl), connections: store)
         let client = try await Self.client(of: host)
         let connections = HostConnections(client: client)
         let other = SyncedConnection(
@@ -418,6 +418,7 @@ struct ConnectionSignInTests {
         await journal.note("atlassian", failure: nil, caller: "claude in shop", at: Self.now)
         let folder = temp.url.appending(path: ConnectionStore.folderName)
         let host = InProcessHost(
+            role: .server,
             connections: ConnectionStore(folder: folder, log: .silent),
             automations: AutomationMoveTests.Machine.parts(folder: machine, trash: try temp.folder("trash"))
         )

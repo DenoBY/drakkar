@@ -20,7 +20,7 @@ extension HostSuites.HostConformanceTests {
             let data = try LocalDisk().makeFolder(named: "drakkar-connection-tools")
             defer { try? FileManager.default.removeItem(at: data) }
             let folder = data.appending(path: ConnectionStore.folderName, directoryHint: .isDirectory)
-            let host = InProcessHost(connections: ConnectionStore(folder: folder, log: DrakkarLog.silent))
+            let host = InProcessHost(role: .server, connections: ConnectionStore(folder: folder, log: DrakkarLog.silent))
             try await withSynced(host, body)
         case .linuxStdio:
             try await kind.withFreshHost { host, _ in try await withSynced(host, body) }

@@ -20,9 +20,9 @@ struct ConnectionToolTests {
         let client: HostClient
         let book: MemoryConnectionsBook
 
-        init(_ book: MemoryConnectionsBook) async throws {
+        init(_ book: MemoryConnectionsBook, role: HostEngine.Role = .userMac) async throws {
             self.book = book
-            host = InProcessHost(book: book)
+            host = InProcessHost(role: role, book: book)
             client = HostClient(
                 identity: HostClient.Identity(
                     build: "test-build",
@@ -240,9 +240,9 @@ struct ConnectionToolTests {
         #expect(fixture.book.state.withLock { $0.removed } == ["OWN"])
     }
 
-    @Test("A copy of the Mac's connections changes nothing: save and delete say only the Mac does")
+    @Test("A server's copy of the Mac's connections changes nothing: save and delete say only the Mac does")
     func aCopyChangesNothing() async throws {
-        let fixture = try await Fixture(Self.book(changes: false))
+        let fixture = try await Fixture(Self.book(changes: false), role: .server)
         let saved = try await fixture.call(AutomationMCPTools.connectionSave, ["name": "NEW", "kind": "secret"])
         #expect(saved.isError && saved.text == ConnectionToolRules.onlyOnTheMac)
         let deleted = try await fixture.call(AutomationMCPTools.connectionDelete, ["name": "OWN"])

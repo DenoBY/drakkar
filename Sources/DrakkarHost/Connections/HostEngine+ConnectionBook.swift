@@ -41,17 +41,20 @@ struct EngineConnectionStagings {
 }
 
 extension HostEngine {
-    /// The services of the machine's connections: `connection.*` of a copy of the Mac's, `connectionBook.*` of a book
-    /// that changes them.
+    /// The services of the machine's connections: on a server `connection.*` of the copy of the Mac's, which the Mac's
+    /// sync changes; on the user's Mac `connectionBook.*` of its book, which Settings › Connections changes.
     static func connectionServices(
-        of book: (any ConnectionsBook)?,
+        for role: Role,
+        book: (any ConnectionsBook)?,
+        replica: ConnectionStore?,
         processes: any ProcessRunner,
         engine: WorkspaceDeleteSource
     ) -> [any CallService] {
-        if let replica = (book as? ServerConnectionsBook)?.store {
-            return [ConnectionService(store: replica, processes: processes)]
+        switch role {
+        case .server: replica.map { [ConnectionService(store: $0, processes: processes)] } ?? []
+        case .userMac: book == nil ? [] : [ConnectionBookService(engine: engine)]
+        case .scheduler: []
         }
-        return book?.edits == nil ? [] : [ConnectionBookService(engine: engine)]
     }
 }
 
@@ -68,7 +71,7 @@ extension HostEngine {
     func answerConnectionBook(_ call: ConnectionBookCall, origin: String) async throws(ConnectionsBookError)
         -> CallReply
     {
-        let edits = try connectionEdits()
+        let edits = try changingConnections()
         switch call {
         case .view:
             return .streamed(try await connectionBookView(edits))
@@ -255,7 +258,7 @@ extension HostEngine {
     }
 
     private func stagingOutlived(_ id: UUID) async {
-        guard let staged = connectionStagings.staged.removeValue(forKey: id), let edits = connections?.edits else {
+        guard let staged = connectionStagings.staged.removeValue(forKey: id), let edits = connectionEdits else {
             return
         }
         await takeBack(staged, edits: edits)

@@ -22,6 +22,7 @@ struct HostDaemonEndTests {
         try await store.put(server.connection)
         let platform = LinuxPlatform(logFile: nil, process: "test")
         let engine = HostEngine(
+            role: .server,
             identity: HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: "test-build"),
             platform: platform,
             storage: .inMemory,
@@ -32,7 +33,8 @@ struct HostDaemonEndTests {
                 machineFolder: nil,
                 processes: platform.processes,
                 log: DrakkarLog.silent
-            )
+            ),
+            connectionReplica: store
         )
         let (ends, end) = AsyncStream.makeStream(of: (status: Int32, serverGone: Bool).self)
         let daemon = HostDaemon(
