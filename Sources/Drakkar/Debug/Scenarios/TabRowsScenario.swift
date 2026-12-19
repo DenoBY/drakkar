@@ -478,7 +478,7 @@ enum TabRowsScenario {
             let main = project.main.path
             let tabs: [UUID?] = [nil] + project.tabs(for: project.main).map(\.id)
             return tabs.first { tab in
-                project.agentWorktrees(under: main, tab: tab).contains { $0.folderName == name }
+                project.agentCopies.agentWorktrees(under: main, tab: tab).contains { $0.folderName == name }
             }
         }
     }

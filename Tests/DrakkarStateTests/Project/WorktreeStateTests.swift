@@ -412,7 +412,7 @@ struct AgentCopyStateTests {
                 commits: commits,
                 agentFiles: agentFiles.map { count in .files((0..<count).map { "f\($0)" }) } ?? .unreadable
             )
-            return ProjectStore.whyStaying([StayingCopy(name: "agent-a19", reason: reason)], parentBranch: "main")
+            return AgentCopies.whyStaying([StayingCopy(name: "agent-a19", reason: reason)], parentBranch: "main")
         }
         #expect(why(0, 0, agentFiles: 2) == "agent-a19: 2 synced files not carried to main.")
         #expect(why(0, 0, agentFiles: 1) == "agent-a19: 1 synced file not carried to main.")

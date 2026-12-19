@@ -80,7 +80,7 @@ extension ProjectStore {
                 )
             }
         }
-        if let copy = groupCopy(of: copy) { return Self.projects(of: copy, among: projects) }
+        if let copy = agentCopies.groupCopy(of: copy) { return Self.projects(of: copy, among: projects) }
         guard let group = workspaceGroup(of: copy) else { return [] }
         let order = projects.map { PathKey.normalized($0.path) }
         let folder = PathKey.normalized(group.folder)

@@ -442,7 +442,13 @@ extension ReviewStore {
             workspace.syncsAgentFiles = true
             workspace.agentFilesElsewhere = false
         }
-        project.showCarry(carried.carry, of: workspace.path, name: workspace.name, base: carried.base, byUser: byUser)
+        project.agentCopies.showCarry(
+            carried.carry,
+            of: workspace.path,
+            name: workspace.name,
+            base: carried.base,
+            byUser: byUser
+        )
         return byUser ? carried.carry.carried.count : takeShownCarry(of: workspace)
     }
 
@@ -566,7 +572,7 @@ extension ReviewStore {
         guard let project, let app else { return .kept(nil) }
         let workspace = facts.workspace
         if let carried = done.carried {
-            project.showCarry(carried.carry, of: workspace.path, name: workspace.name, base: carried.base)
+            project.agentCopies.showCarry(carried.carry, of: workspace.path, name: workspace.name, base: carried.base)
         }
         switch done.outcome {
         case .kept(let refusal):

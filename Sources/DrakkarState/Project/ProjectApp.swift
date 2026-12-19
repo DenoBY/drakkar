@@ -7,7 +7,7 @@ import Foundation
 /// What a project takes from the app it is open in.
 typealias ProjectApp = ProjectPreferencesApp & ProjectGroupsApp & ProjectAgentsApp & ProjectSubagentsApp
     & ProjectNoticesApp & ProjectStoresApp & ProjectMachinesApp & ProjectDeletesApp
-    & ProjectWindowApp & ProjectViewApp & WorkspaceCreationApp & WorkspaceSetupsApp
+    & ProjectWindowApp & ProjectViewApp & WorkspaceCreationApp & WorkspaceSetupsApp & AgentCopiesApp
 
 /// The settings and saved preferences a project reads and changes.
 @MainActor
@@ -40,9 +40,6 @@ protocol ProjectGroupsApp: AnyObject {
     func workspaceGroups(of root: URL) -> [WorkspaceGroup]
     func keepGroup(_ group: WorkspaceGroup)
     func clearGroupID(of worktree: URL) async
-    func groupCopyParts(in folder: URL, of group: WorkspaceGroup) -> [(store: ProjectStore, copy: WorkspaceModel)]
-    func holdsTabs(inside folder: URL, of group: WorkspaceGroup) -> Bool
-    var removingGroupCopies: Set<String> { get set }
     func removeGroupCopyIfClean(containing copy: WorkspaceModel, in store: ProjectStore) async
 }
 
@@ -76,10 +73,7 @@ extension AppStore: ProjectAgentsApp {}
 @MainActor
 protocol ProjectSubagentsApp: AnyObject {
     var subagentActivity: SubagentActivity { get set }
-    var subagentRuns: Int { get }
-    var liveAgentSessions: Set<String> { get }
     func isAlive(_ runner: SubagentRunner) -> Bool
-    var busyProcessCheckInterval: Duration { get }
     func endSubagentSessions(of panes: [PaneModel])
 }
 

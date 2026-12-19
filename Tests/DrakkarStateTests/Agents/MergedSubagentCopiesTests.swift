@@ -294,7 +294,7 @@ extension SubagentCopiesTests {
 
         // Even with the marker's branch gone, the rename is older than the copy.
         try await disk.git("branch", "-D", "drakkar/agent-r6", in: repo)
-        fixture.project.scheduleSubagentCopyChecks(of: [model])
+        fixture.project.agentCopies.scheduleSubagentCopyChecks(of: [model])
         #expect(await settled(fixture))
         #expect(disk.exists(URL(filePath: path)))
         #expect(model.markerBranch == "drakkar/agent-r6")
@@ -336,7 +336,7 @@ extension SubagentCopiesTests {
         #expect(await settled(fixture))
         #expect(fixture.disk.exists(URL(filePath: path)))
         let model = try #require(copy(fixture, at: path))
-        #expect(fixture.project.copyState(of: model) == .working)
+        #expect(fixture.project.agentCopies.copyState(of: model) == .working)
 
         kill(stray, SIGKILL)
         #expect(await eventually { !fixture.disk.exists(URL(filePath: path)) })

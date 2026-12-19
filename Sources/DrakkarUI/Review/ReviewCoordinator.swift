@@ -34,7 +34,7 @@ package final class ReviewCoordinator {
     /// are read: one dialog for all.
     private static func beginGroupDelete(_ workspace: WorkspaceModel, store: ReviewStore, in window: NSWindow?) {
         Task { [weak window] in
-            let isCopy = store.project?.isGroupCopy(workspace) == true
+            let isCopy = store.project?.agentCopies.isGroupCopy(workspace) == true
             let facts =
                 isCopy
                 ? await store.freshGroupCopyDeleteFacts(of: workspace)
@@ -359,7 +359,7 @@ extension ReviewCoordinator: ReviewPerformer {
             push(workspace, store: store(for: project), in: Self.window(of: project))
         case .deleteWorkspace(let project, let workspace):
             let store = store(for: project)
-            if project.workspaceGroup(of: workspace) != nil || project.isGroupCopy(workspace) {
+            if project.workspaceGroup(of: workspace) != nil || project.agentCopies.isGroupCopy(workspace) {
                 Self.beginGroupDelete(workspace, store: store, in: Self.window(of: project))
                 return
             }

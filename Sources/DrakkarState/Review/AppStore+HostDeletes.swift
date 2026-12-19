@@ -228,7 +228,7 @@ extension AppStore {
         if own.copy {
             // A subagent's copy: its row is current while it stands for the copy; the record stays, so an Add goes on.
             kept =
-                project.isGroupCopy(own.workspace)
+                project.agentCopies.isGroupCopy(own.workspace)
                 ? project.removalHold(of: own.workspace, folders: retiring.folders, checking: .running)
                     .map { DeleteRefusal($0, of: name) }
                 : DeleteRefusal(reason: RemovalSnapshot.changedMeanwhile)
@@ -468,7 +468,7 @@ extension AppStore {
         let workspace = project.workspace(at: ended.workspace)
         // Carried before the folder went or the workspace stayed, as the window's own Delete carried with its notice.
         if let carried = ended.carried {
-            project.showCarry(carried.carry, of: ended.workspace, name: ended.name, base: carried.base)
+            project.agentCopies.showCarry(carried.carry, of: ended.workspace, name: ended.name, base: carried.base)
         }
         switch ended.outcome {
         case .kept(let refusal):

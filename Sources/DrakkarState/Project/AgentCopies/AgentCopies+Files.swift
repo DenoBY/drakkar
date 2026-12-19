@@ -11,14 +11,14 @@ package struct AgentFilesCarryNotice: Sendable, Hashable {
     /// The name of the checkout its files went to or came from.
     package var baseName: String
     package var carry: AgentFilesCarry
-    /// True when the user asked for it (``ProjectStore/carryAgentFiles(of:_:)``); false for one Drakkar
+    /// True when the user asked for it (``AgentCopies/carryAgentFiles(of:_:byUser:)``); false for one Drakkar
     /// made after a merge.
     package var byUser: Bool
     /// True for a workspace, false for an agent's copy, whose carries the window does not announce.
     package var isWorkspace = true
 }
 
-extension ProjectStore {
+extension AgentCopies {
     // MARK: - Agent files
 
     /// Checks soon whether the copies that `refreshed` touches were merged into their bases or took
@@ -30,33 +30,37 @@ extension ProjectStore {
     /// unmerged takes them with it.
     func scheduleAgentFileChecks(after refreshed: [WorkspaceModel]) {
         let candidates = refreshed.flatMap(agentFileCandidates(after:))
-        agentCopies.queueAgentFileChecks(candidates.map { PathKey.normalized($0.path) })
+        queueAgentFileChecks(candidates.map { PathKey.normalized($0.path) })
     }
 
     func syncAgentFiles(ofCopyAt key: String) async {
         // Re-check after await: an earlier check or a removal may have taken it.
-        guard let copy = copies.first(where: { PathKey.normalized($0.path) == key }) else { return }
+        guard let copy = model.copies.first(where: { PathKey.normalized($0.path) == key }) else { return }
         await syncAgentFiles(of: copy)
     }
 
     private func agentFileCandidates(after copy: WorkspaceModel) -> [WorkspaceModel] {
+        guard let delegate else { return [] }
         if copy.isMain {
-            return workspaces.filter { !mergeTarget(of: $0).isParent } + agentWorktrees(of: main)
+            return model.workspaces.filter { !delegate.mergeTarget(of: $0).isParent }
+                + model.agentWorktrees(of: model.main)
         }
-        let own = workspaces.contains { $0 === copy } || agentFilesBase(of: copy) != nil ? [copy] : []
-        return own + children(of: copy) + agentWorktrees(of: copy)
+        let own = model.workspaces.contains { $0 === copy } || agentFilesBase(of: copy) != nil ? [copy] : []
+        return own + model.children(of: copy) + model.agentWorktrees(of: copy)
     }
 
     /// Where the agent files of `copy` go back to: the folder and branch its Merge goes into for a
     /// workspace, its parent for an agent's copy; `nil` for the main checkout and external worktrees.
     package func agentFilesBase(of copy: WorkspaceModel) -> AgentFilesBase? {
-        guard copy.availability == .present else { return nil }
-        if workspaces.contains(where: { $0 === copy }) {
-            let gone = mergeParent(of: copy) == nil ? goneParent(of: copy) : nil
-            return mergeTarget(of: copy).agentFilesBase(replacing: gone)
+        guard copy.availability == .present, let delegate else { return nil }
+        if model.workspaces.contains(where: { $0 === copy }) {
+            let gone = delegate.mergeParent(of: copy) == nil ? goneParent(of: copy) : nil
+            return delegate.mergeTarget(of: copy).agentFilesBase(replacing: gone)
         }
-        guard let parent = agentWorktrees.first(where: { $0.value.contains { $0 === copy } })?.key else { return nil }
-        return AgentFilesBase(folder: parent, ref: countBase(of: parent))
+        guard let parent = model.agentWorktrees.first(where: { $0.value.contains { $0 === copy } })?.key else {
+            return nil
+        }
+        return AgentFilesBase(folder: parent, ref: delegate.countBase(of: parent))
     }
 
     /// The folder of the parent workspace `copy` was made from once that parent is gone for good, so its
@@ -65,7 +69,7 @@ extension ProjectStore {
     private func goneParent(of copy: WorkspaceModel) -> URL? {
         guard let parent = copy.markerParent else { return nil }
         let key = PathKey.normalized(parent)
-        let listed = workspaces.contains { workspace in
+        let listed = model.workspaces.contains { workspace in
             PathKey.normalized(workspace.path) == key
                 && (copy.markerParentID == nil || workspace.markerID == copy.markerParentID)
         }
@@ -92,9 +96,9 @@ extension ProjectStore {
         guard let base = agentFilesBase(of: copy) else { return nil }
         // Only the tip Drakkar saw merged, and only while the branch is still there: a stale mark must not
         // carry newer edits.
-        let check = await services.agentFiles.check(copy.path, base: base, mergedTip: copy.mergedTip)
+        let check = await model.services.agentFiles.check(copy.path, base: base, mergedTip: copy.mergedTip)
         // Re-check after await: the copy may have been removed meanwhile.
-        guard copies.contains(where: { $0 === copy }) else { return nil }
+        guard model.copies.contains(where: { $0 === copy }) else { return nil }
         switch check {
         case .notSynced:
             copy.syncsAgentFiles = false
@@ -116,7 +120,7 @@ extension ProjectStore {
             copy.agentFilesElsewhere = false
             if carry.direction == .fromBase { carry = await joinIntoCopy(carry, of: copy, base: base) }
             // Re-check after await: the copy may have been removed meanwhile.
-            guard copies.contains(where: { $0 === copy }) else { return nil }
+            guard model.copies.contains(where: { $0 === copy }) else { return nil }
             show(carry, of: copy, base: base, byUser: false)
         case .failed:
             break
@@ -139,7 +143,7 @@ extension ProjectStore {
         byUser: Bool = true
     ) async -> AgentFilesCarry? {
         await runAgentFiles(of: copy, byUser: byUser) { base throws(AgentFilesError) in
-            try await services.agentFiles.carry(direction, copy: copy.path, base: base)
+            try await model.services.agentFiles.carry(direction, copy: copy.path, base: base)
         }
     }
 
@@ -153,15 +157,15 @@ extension ProjectStore {
         guard !paths.isEmpty else { return copy.agentFileConflicts }
         guard let base = agentFilesBase(of: copy) else { return nil }
         do {
-            let carry = try await services.agentFiles.joinIntoCopy(paths, copy: copy.path, base: base)
+            let carry = try await model.services.agentFiles.joinIntoCopy(paths, copy: copy.path, base: base)
             let edits = await uncarriedAgentFiles(of: copy)
             // Re-check after await: the copy may have been removed meanwhile.
-            guard copies.contains(where: { $0 === copy }) else { return nil }
+            guard model.copies.contains(where: { $0 === copy }) else { return nil }
             copy.agentFileConflicts = carry.conflicts
             copy.update(agentFileEdits: edits)
             return carry.conflicts
         } catch {
-            notice = .failure(title: "Synced files of \(copy.name) not updated", detail: ErrorText.of(error))
+            delegate?.notice = .failure(title: "Synced files of \(copy.name) not updated", detail: ErrorText.of(error))
             return nil
         }
     }
@@ -182,7 +186,7 @@ extension ProjectStore {
     /// The copy's and its base's agent-file changes since they last agreed, and the files a side could
     /// not read, for Review.
     package func agentFilesSummary(of copy: WorkspaceModel) async -> AgentFilesReading {
-        await services.agentFiles.summary(of: copy.path)
+        await model.services.agentFiles.summary(of: copy.path)
     }
 
     /// The agent files `copy` changed since they last agreed with its base and did not carry there; none
@@ -192,7 +196,7 @@ extension ProjectStore {
     /// the copy is deleted. Only the copy and its snapshot are read: the base has no say in what the
     /// copy would lose.
     func uncarriedAgentFiles(of copy: WorkspaceModel) async -> AgentFileEdits {
-        await Self.uncarriedAgentFiles(at: copy.path, in: services.agentFiles)
+        await Self.uncarriedAgentFiles(at: copy.path, in: model.services.agentFiles)
     }
 
     /// The agent files the worktree at `folder` did not carry to its base, read without a model of it:
@@ -208,7 +212,7 @@ extension ProjectStore {
 
     /// The snapshot's, the copy's and the base's version of one agent file of `copy`.
     package func agentFileVersions(of path: String, in copy: WorkspaceModel) async -> AgentFileVersions? {
-        await services.agentFiles.versions(of: path, copy: copy.path)
+        await model.services.agentFiles.versions(of: path, copy: copy.path)
     }
 
     /// Brings the base's edits of one conflicted agent file into `copy`, the lines both changed between
@@ -219,16 +223,16 @@ extension ProjectStore {
     package func joinAgentFileIntoCopy(_ conflict: AgentFileConflict, in copy: WorkspaceModel) async {
         guard let base = agentFilesBase(of: copy) else { return }
         do {
-            let carry = try await services.agentFiles.resolve(
+            let carry = try await model.services.agentFiles.resolve(
                 conflict,
                 copy: copy.path,
                 base: base
             )
             // Re-check after await: the copy may have been removed meanwhile.
-            guard copies.contains(where: { $0 === copy }) else { return }
+            guard model.copies.contains(where: { $0 === copy }) else { return }
             copy.agentFileConflicts = carry.conflicts
         } catch {
-            notice = .failure(title: "\(conflict.path) not updated", detail: ErrorText.of(error))
+            delegate?.notice = .failure(title: "\(conflict.path) not updated", detail: ErrorText.of(error))
         }
     }
 
@@ -241,7 +245,7 @@ extension ProjectStore {
         var result = carry
         for conflict in carry.conflicts where conflict.direction == .fromBase && conflict.reason == .bothChanged {
             guard
-                let joined = try? await services.agentFiles.resolve(
+                let joined = try? await model.services.agentFiles.resolve(
                     conflict,
                     copy: copy.path,
                     base: base
@@ -265,8 +269,8 @@ extension ProjectStore {
     /// The name notices give the folder agent files go back to: the main checkout's, a workspace's own, else the
     /// folder's.
     private func baseName(ofFolder folder: URL) -> String {
-        guard let workspace = workspace(at: folder) else { return folder.lastPathComponent }
-        return workspace.isMain ? mainName : workspace.name
+        guard let delegate, let workspace = delegate.workspace(at: folder) else { return folder.lastPathComponent }
+        return workspace.isMain ? delegate.mainName : workspace.name
     }
 
     /// The agent files a Merge of `copy` would leave conflicted: the files both it and its base changed
@@ -302,14 +306,14 @@ extension ProjectStore {
             let carry = try await body(base)
             let edits = await uncarriedAgentFiles(of: copy)
             // Re-check after await: the copy may have been removed meanwhile.
-            guard copies.contains(where: { $0 === copy }) else { return nil }
+            guard model.copies.contains(where: { $0 === copy }) else { return nil }
             show(carry, of: copy, base: base, byUser: byUser)
             copy.update(agentFileEdits: edits)
             // Its edits may have been all that kept a subagent's copy.
             scheduleSubagentCopyChecks(of: [copy])
             return carry
         } catch {
-            notice = .failure(title: "Synced files of \(copy.name) not carried", detail: ErrorText.of(error))
+            delegate?.notice = .failure(title: "Synced files of \(copy.name) not carried", detail: ErrorText.of(error))
             return nil
         }
     }
@@ -324,10 +328,10 @@ extension ProjectStore {
     ///   - base: The folder its files went to, named as the window names it.
     ///   - byUser: True for a carry asked for, whose notice shows even when nothing went.
     func showCarry(_ carry: AgentFilesCarry, of folder: URL, name: String, base: URL, byUser: Bool = false) {
-        let copy = workspace(at: folder)
+        let copy = delegate?.workspace(at: folder)
         copy?.agentFileConflicts = carry.conflicts
         guard byUser || !carry.isEmpty else { return }
-        agentFilesCarry = AgentFilesCarryNotice(
+        delegate?.agentFilesCarry = AgentFilesCarryNotice(
             copy: copy?.path ?? folder,
             copyName: name,
             baseName: baseName(ofFolder: base),
@@ -339,13 +343,13 @@ extension ProjectStore {
     private func show(_ carry: AgentFilesCarry, of copy: WorkspaceModel, base: AgentFilesBase, byUser: Bool) {
         copy.agentFileConflicts = carry.conflicts
         guard byUser || !carry.isEmpty else { return }
-        agentFilesCarry = AgentFilesCarryNotice(
+        delegate?.agentFilesCarry = AgentFilesCarryNotice(
             copy: copy.path,
             copyName: copy.name,
             baseName: baseName(of: base),
             carry: carry,
             byUser: byUser,
-            isWorkspace: workspaces.contains { $0 === copy }
+            isWorkspace: model.workspaces.contains { $0 === copy }
         )
     }
 }

@@ -74,7 +74,7 @@ extension ProjectStore {
         }
         lists.workspaces = keepingOrder(lists.workspaces)
         publish(lists)
-        recheckCopiesHolding(goneFrom: before, listed: listed)
+        agentCopies.recheckCopiesHolding(goneFrom: before, listed: listed)
         placeUnplacedLayouts(listed: listed)
         forgetGoneNames(savedNames, keeping: Set(workspaces.map { PathKey.normalized($0.path) }))
     }
@@ -235,9 +235,9 @@ extension ProjectStore {
         workspaces.filter { $0.parentPath == nil }
     }
 
-    /// The child workspaces of `workspace`, in list order; empty for the main checkout and a copy without any.
+    /// See ``ProjectModel/children(of:)``.
     package func children(of workspace: WorkspaceModel) -> [WorkspaceModel] {
-        childWorkspaces[workspace.path] ?? []
+        model.children(of: workspace)
     }
 
     /// Every workspace in tree order, each child right under its parent, with its depth: 0 for a
@@ -397,12 +397,12 @@ extension ProjectStore {
             if let refs { shared = refs } else { shared = await agentCopies.readRefs() }
             let commits = await refreshWork(of: copy, refs: shared)
             readWork = true
-            if let commits { scheduleRemovalCheck(of: copy, at: commits) }
+            if let commits { agentCopies.scheduleRemovalCheck(of: copy, at: commits) }
         } else if externalWorktrees.contains(where: { $0 === copy }) {
             await updateCounts(of: copy, base: main.branch ?? "HEAD")
         }
         scheduleMergeChecks(after: [copy])
-        scheduleAgentFileChecks(after: [copy])
+        agentCopies.scheduleAgentFileChecks(after: [copy])
         return readWork
     }
 
@@ -501,13 +501,8 @@ extension ProjectStore {
     /// - Parameter workRead: Copies whose work the caller has just read, by identity: only what keeps
     ///   them busy is checked.
     package func refreshBusy(workRead: Set<ObjectIdentifier> = []) async {
-        await refreshBusy(of: watchedCopies, workRead: workRead)
+        await refreshBusy(of: model.watchedCopies, workRead: workRead)
         agentCopies.watchBusyProcesses()
-    }
-
-    /// The present agents' copies and external worktrees.
-    var watchedCopies: [WorkspaceModel] {
-        (agentWorktrees.values.flatMap(\.self) + externalWorktrees).filter { $0.availability == .present }
     }
 
     /// Checks what keeps `checked` busy and reads the work they hold, but for the copies in `workRead`.
@@ -540,7 +535,7 @@ extension ProjectStore {
             copy.update(busy: busy, uncommitted: work.uncommitted, uniqueCommits: work.uniqueCommits)
             if copy.copyState != nil { copy.update(agentWork: work) }
             // This read may have overtaken a refresh's, which then sent nothing to the removal check.
-            if let commits { scheduleRemovalCheck(of: copy, at: commits) }
+            if let commits { agentCopies.scheduleRemovalCheck(of: copy, at: commits) }
         }
     }
 
@@ -584,7 +579,7 @@ extension ProjectStore {
         if agentCopies.stoppedByQuit.contains(PathKey.normalized(copy.path)) { return true }
         guard let app else { return false }
         let activity = app.subagentActivity
-        let runner = subagentMarker(of: copy).flatMap { activity.runner(in: $0, at: copy.path) }
+        let runner = agentCopies.subagentMarker(of: copy).flatMap { activity.runner(in: $0, at: copy.path) }
         return (runner ?? activity.workflowRunner(at: copy.path)).map(app.isAlive) ?? false
     }
 
@@ -627,7 +622,7 @@ extension ProjectStore {
                 let hold = try await agentCopies.hold(of: head, in: parentTip)
                 ahead = hold.missing
                 changesInParent = hold.missing > 0 && hold.holdsAll
-                agentFileEdits = await uncarriedAgentFiles(of: copy)
+                agentFileEdits = await agentCopies.uncarriedAgentFiles(of: copy)
             }
         } catch {
             Self.log.error("Reading a copy's work failed", error: error)
@@ -836,5 +831,36 @@ extension ProjectStore {
         forgetWorkspaceState(at: path, stoppingServers: false)
         // Review may not be open yet: its notes kept from the last launch still name the path.
         (review ?? app?.reviews?.store(for: self))?.forget(copyAt: path)
+    }
+}
+
+extension ProjectStore {
+    /// How many copies a pass reads at once.
+    static let copyReadWidth = 4
+
+    /// Runs `read` for each of `copies`, ``copyReadWidth`` at once: each read waits mostly on git.
+    ///
+    /// - Returns: The copies `read` returned true for.
+    func forEachCopy(
+        _ copies: [WorkspaceModel],
+        _ read: @escaping @MainActor (WorkspaceModel) async -> Bool
+    ) async -> Set<ObjectIdentifier> {
+        await withTaskGroup(of: (ObjectIdentifier, Bool).self) { group in
+            var pending = copies.makeIterator()
+            func start(_ copy: WorkspaceModel) {
+                group.addTask { (ObjectIdentifier(copy), await read(copy)) }
+            }
+            for _ in 0..<Self.copyReadWidth {
+                guard let copy = pending.next() else { break }
+                start(copy)
+            }
+            var chosen: Set<ObjectIdentifier> = []
+            while let (copy, picked) = await group.next() {
+                if picked { chosen.insert(copy) }
+                guard !Task.isCancelled else { continue }
+                if let next = pending.next() { start(next) }
+            }
+            return chosen
+        }
     }
 }

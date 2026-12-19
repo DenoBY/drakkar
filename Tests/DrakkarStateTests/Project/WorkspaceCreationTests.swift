@@ -712,26 +712,26 @@ struct QuitCopiesTests {
         let (project, pane) = try #require(await subagentCopy(harness, id: "a6"))
         let copy = try #require(project.agentWorktrees(of: project.main).first)
         // Its session is live and Drakkar has not heard of the subagent yet: it may work there.
-        #expect(project.copyState(of: copy) == .working)
+        #expect(project.agentCopies.copyState(of: copy) == .working)
         let runs = harness.store.subagentRuns
         start(harness, "a6", in: pane)
         #expect(harness.store.subagentRuns > runs)
-        #expect(project.copyState(of: copy) == .working)
+        #expect(project.agentCopies.copyState(of: copy) == .working)
         harness.store.handle(
             ClaudeHookEvent(name: .subagentStop, sessionID: copySession, agentID: pane.agentID, subagentID: "a6")
         )
-        #expect(project.copyState(of: copy) != .working)
+        #expect(project.agentCopies.copyState(of: copy) != .working)
 
         let other = Harness()
         let (second, secondPane) = try #require(await subagentCopy(other, id: "a7"))
         let secondCopy = try #require(second.agentWorktrees(of: second.main).first)
         start(other, "a7", in: secondPane)
-        #expect(second.copyState(of: secondCopy) == .working)
+        #expect(second.agentCopies.copyState(of: secondCopy) == .working)
         // Esc sends no SubagentStop: the subagent may still work there, so the copy stays out of Clean up.
         other.store.handle(
             ClaudeHookEvent(name: .userPromptSubmit, sessionID: copySession, agentID: secondPane.agentID)
         )
-        #expect(second.copyState(of: secondCopy) == .working)
+        #expect(second.agentCopies.copyState(of: secondCopy) == .working)
     }
 
     @Test("A background subagent whose SubagentStart comes after its Agent call returned keeps its copy working")
@@ -752,7 +752,7 @@ struct QuitCopiesTests {
         start(harness, "a8", in: pane)
         // The main agent's turn ends; the subagent goes on in the background.
         harness.store.handle(ClaudeHookEvent(name: .stop, sessionID: copySession, agentID: pane.agentID))
-        #expect(project.copyState(of: copy) == .working)
+        #expect(project.agentCopies.copyState(of: copy) == .working)
     }
 
     @Test("Without the setting there is no question; without copies there is nothing to check")

@@ -145,7 +145,7 @@ extension WorkspacesSidebar {
         project: ProjectStore,
         into order: inout [Slot]
     ) {
-        let copies = project.agentWorktrees(under: parent.path, tab: tab?.id)
+        let copies = project.agentCopies.agentWorktrees(under: parent.path, tab: tab?.id)
         guard !copies.isEmpty else { return }
         let key = CopyGroupKey(parentPath: parent.path, tab: tab?.id)
         let tabIndent = tab == nil ? 0 : SidebarGridMetrics.levelStep
@@ -160,7 +160,7 @@ extension WorkspacesSidebar {
             count: copies.count,
             isOpen: isOpen,
             rollup: isOpen ? nil : Self.rollup(of: copies, in: project),
-            clean: project.cleanCopyCount(under: parent.path, tab: tab?.id)
+            clean: project.agentCopies.cleanCopyCount(under: parent.path, tab: tab?.id)
         )
         order.append(Slot(group, Metrics.subRowHeight, 0))
         guard isOpen else { return }
@@ -194,7 +194,9 @@ extension WorkspacesSidebar {
     /// every copy is gone.
     private static func rollup(of copies: [WorkspaceModel], in project: ProjectStore) -> CopyStateDisplay {
         let present = copies.filter { $0.availability == .present }
-        guard let state = AgentCopyState.rollup(present.compactMap(project.copyState(of:))) else { return .missing }
+        guard let state = AgentCopyState.rollup(present.compactMap(project.agentCopies.copyState(of:))) else {
+            return .missing
+        }
         return .state(state)
     }
 
@@ -278,8 +280,8 @@ extension WorkspacesSidebar {
     /// The menu of `⑂ N agent worktrees` of `project`: Delete clean copies (N)…, Show folder in Finder.
     private func showGroupMenu(for key: CopyGroupKey, of project: ProjectStore, at point: NSPoint) {
         guard let window else { return }
-        let copies = project.agentWorktrees(under: key.parentPath, tab: key.tab)
-        let clean = project.cleanCopyCount(under: key.parentPath, tab: key.tab)
+        let copies = project.agentCopies.agentWorktrees(under: key.parentPath, tab: key.tab)
+        let clean = project.agentCopies.cleanCopyCount(under: key.parentPath, tab: key.tab)
         var delete = MenuItem(
             clean.map { "Delete clean copies (\($0))…" } ?? "Delete clean copies…",
             hint: "The copies with no uncommitted changes whose commits are all in their parent; asks first"
@@ -316,7 +318,8 @@ extension WorkspacesSidebar {
         isAskingCleanup = true
         Task { @MainActor [weak self, weak project] in
             // Without an overlay host the dialog would not show, and nothing would clear the flag.
-            guard let project, let plan = await project.planCleanup(under: parentPath, tab: tab), !plan.going.isEmpty,
+            guard let project, let plan = await project.agentCopies.planCleanup(under: parentPath, tab: tab),
+                !plan.going.isEmpty,
                 let self, let window = self.window, OverlayHost.of(window) != nil
             else {
                 self?.isAskingCleanup = false
@@ -331,7 +334,7 @@ extension WorkspacesSidebar {
             let run: () -> Void = { [weak project] in
                 close()
                 guard let project else { return }
-                Task { await project.runCleanup(plan) }
+                Task { await project.agentCopies.runCleanup(plan) }
             }
             parts.cancel.onPress = close
             parts.confirm.onPress = run

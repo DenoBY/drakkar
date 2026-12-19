@@ -442,7 +442,7 @@ extension ReviewStore {
         mergedGroups[key] = facts.projects.map { "\($0.name) → \($0.into.branch)" }.joined(separator: ", ")
         groupConflicts[key] = nil
         if let carried = done.carried {
-            project.showCarry(
+            project.agentCopies.showCarry(
                 carried.carry,
                 of: workspace.path,
                 name: workspace.name,

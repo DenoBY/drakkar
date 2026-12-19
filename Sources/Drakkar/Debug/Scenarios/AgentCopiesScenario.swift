@@ -313,7 +313,7 @@ enum AgentCopiesScenario {
             try requireNotWorkspace(copy, project: project, s: s)
             let copies = project.agentWorktrees(of: project.main)
             let model = try s.found(copies.first { same($0.path, copy) }, "\(name) among main's agent worktrees")
-            let owner = project.ownerTab(of: model)
+            let owner = project.agentCopies.ownerTab(of: model)
             try s.check(
                 owner?.orderedPanes.contains { $0.agentID == pane.agentID } == true,
                 "the tab of the claude that asked for it",
@@ -478,7 +478,7 @@ enum AgentCopiesScenario {
             if !group.isAccessibilityExpanded() { try s.user.press(group) }
         } expect: {
             try s.ui.statusDot("working", in: window, inside: try s.ui.sidebarButton(strayName, in: window))
-            try s.check(!project.checksSubagentCopies, "the check of its stop done", got: "still checking")
+            try s.check(!project.agentCopies.checksRemovals, "the check of its stop done", got: "still checking")
             try s.check(s.disk.exists(copy), "the copy kept while the sleep runs in it", got: "removed")
         }
 

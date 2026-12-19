@@ -36,7 +36,7 @@ struct GroupCopiesTests {
         try fixture.disk.write("feature.txt", "done\n", in: copy.appending(path: "web"))
         await agent.refresh(fixture)
 
-        let rows = fixture.root.agentWorktrees(under: fixture.model.path, tab: nil)
+        let rows = fixture.root.agentCopies.agentWorktrees(under: fixture.model.path, tab: nil)
         let row = try #require(rows.first)
         #expect(rows.count == 1)
         #expect(PathKey.normalized(row.path) == PathKey.normalized(copy))
@@ -62,12 +62,12 @@ struct GroupCopiesTests {
         let copy = try await keptCopy(fixture, name: "c1")
         for store in root.members { await store.refreshBusy() }
 
-        #expect(root.cleanCopyCount(under: fixture.model.path) == 1)
-        let plan = try #require(await root.planCleanup(under: fixture.model.path))
+        #expect(root.agentCopies.cleanCopyCount(under: fixture.model.path) == 1)
+        let plan = try #require(await root.agentCopies.planCleanup(under: fixture.model.path))
         #expect(plan.going.map(\.copy.folderName) == ["agent-c1"])
         #expect(plan.going.first?.parts.count == 2)
         #expect(plan.staying.isEmpty)
-        await root.runCleanup(plan)
+        await root.agentCopies.runCleanup(plan)
 
         guard case .removedCopies(_, _, let undo) = root.notice else {
             Issue.record("expected a removed-copies notice, got \(String(describing: root.notice))")
@@ -86,8 +86,8 @@ struct GroupCopiesTests {
         let copy = try await keptCopy(fixture, name: "d1")
         try fixture.disk.write("feature.txt", "done\n", in: copy.appending(path: "web"))
         await agent.refresh(fixture)
-        let row = try #require(root.agentWorktrees(under: fixture.model.path, tab: nil).first)
-        #expect(root.isGroupCopy(row))
+        let row = try #require(root.agentCopies.agentWorktrees(under: fixture.model.path, tab: nil).first)
+        #expect(root.agentCopies.isGroupCopy(row))
         let review = fixture.disk.center.store(for: root)
 
         let facts = try #require(await review.freshGroupCopyDeleteFacts(of: row))
@@ -128,8 +128,8 @@ struct GroupCopiesTests {
         await agent.refresh(fixture)
         for store in root.members { await store.refreshBusy() }
 
-        #expect(root.cleanCopyCount(under: fixture.model.path) == 0)
-        let plan = try #require(await root.planCleanup(under: fixture.model.path))
+        #expect(root.agentCopies.cleanCopyCount(under: fixture.model.path) == 0)
+        let plan = try #require(await root.agentCopies.planCleanup(under: fixture.model.path))
         #expect(plan.going.isEmpty)
         #expect(plan.staying.map(\.name) == ["agent-c2"])
         #expect(fixture.disk.exists(copy.appending(path: "api/shared.txt")))

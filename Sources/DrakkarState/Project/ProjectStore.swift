@@ -87,7 +87,7 @@ package final class ProjectStore: Identifiable {
     /// The setups and full setups of the project's workspaces and their questions and strips.
     @ObservationIgnored package let setups: WorkspaceSetups
     /// The checks, watches and caches that follow the agents' copies.
-    @ObservationIgnored let agentCopies: AgentCopies
+    @ObservationIgnored package let agentCopies: AgentCopies
     /// The merges and removals of the project's workspaces under way, and the checks of agents' merged children.
     @ObservationIgnored let removals = WorkspaceRemovals()
     /// The files of the project's workspace settings as its machine last told them, and what they make.
@@ -138,8 +138,8 @@ package final class ProjectStore: Identifiable {
         self.owner = owner
         settings = WorkspaceSettingsState(root: project.root)
         setups = WorkspaceSetups(model: model, settings: settings, app: app)
-        agentCopies = AgentCopies(root: project.root)
         watch = ProjectWatch(root: project.root)
+        agentCopies = AgentCopies(model: model, watch: watch, removals: removals, app: app)
         creations = WorkspaceCreation(app: app)
         places = TabPlaces(root: project.root, home: home, watch: watch)
         viewState = ProjectViewState(home: home?.viewState, app: app)
@@ -211,6 +211,13 @@ package final class ProjectStore: Identifiable {
     /// See ``ProjectModel/tabs(for:)``.
     package func tabs(for workspace: WorkspaceModel) -> [TabModel] {
         model.tabs(for: workspace)
+    }
+
+    /// True when the sidebar lists the tabs of the copy at `path` in rows of their own: it has more
+    /// than one and its folder is there.
+    package func listsTabRows(at path: URL) -> Bool {
+        guard let workspace = workspace(at: path), workspace.availability == .present else { return false }
+        return tabs(for: workspace).count > 1
     }
 
     /// The working copy a tab runs in.
@@ -384,7 +391,7 @@ package final class ProjectStore: Identifiable {
         app?.sharedFiles.filesChanged(in: self)
         await tellMergeStashes()
         // Subagents of an earlier run are gone: their clean copies have nothing left to give.
-        let copies = subagentCopies().map(\.copy)
+        let copies = agentCopies.subagentCopies().map(\.copy)
         if let app {
             let launch = app.subagentActivity.launchedAt
             let earlier = copies.filter { copy in
@@ -393,7 +400,7 @@ package final class ProjectStore: Identifiable {
             }
             app.subagentActivity.noteEarlierCopies(earlier.map(\.path))
         }
-        scheduleSubagentCopyChecks(of: copies)
+        agentCopies.scheduleSubagentCopyChecks(of: copies)
     }
 
     /// Tells main's uncommitted changes a merge set aside in the stash and did not put back: Drakkar quit

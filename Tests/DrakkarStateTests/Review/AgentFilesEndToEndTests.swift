@@ -85,12 +85,12 @@ struct AgentFilesEndToEndTests {
         #expect(workspace.agentFileConflicts == [conflict])
         #expect(project.agentFilesCarry?.carry.conflicts == [conflict])
         #expect(read(Self.skill, in: repo) == "one\nmain's\nthree\nfour\n")
-        guard case .read(let summary) = await project.agentFilesSummary(of: workspace) else {
+        guard case .read(let summary) = await project.agentCopies.agentFilesSummary(of: workspace) else {
             Issue.record("the agent files were not read")
             return
         }
         #expect(summary.conflicts == [conflict])
-        let versions = try #require(await project.agentFileVersions(of: Self.skill, in: workspace))
+        let versions = try #require(await project.agentCopies.agentFileVersions(of: Self.skill, in: workspace))
         #expect(versions.base == Data("one\nmain's\nthree\nfour\n".utf8))
     }
 
@@ -100,7 +100,7 @@ struct AgentFilesEndToEndTests {
         let (disk, project, workspace) = (fixture.disk, fixture.project, fixture.workspace)
         let repo = disk.repo()
         try disk.write(Self.skill, "carried now\n", in: workspace.path)
-        await project.carryAgentFiles(of: workspace, .toBase)
+        await project.agentCopies.carryAgentFiles(of: workspace, .toBase)
         #expect(read(Self.skill, in: repo) == "carried now\n")
         #expect(project.agentFilesCarry?.carry.carried == [AgentFileChange(path: Self.skill, kind: .modified)])
         #expect(project.agentFilesCarry?.byUser == true)
@@ -358,7 +358,7 @@ struct AgentFilesEndToEndTests {
 
         try await spoilRecord(of: workspace, in: fixture)
         #expect(workspace.agentFilesElsewhere)
-        #expect(await project.carryAgentFiles(of: workspace, .toBase) == nil)
+        #expect(await project.agentCopies.carryAgentFiles(of: workspace, .toBase) == nil)
         #expect(
             project.notice
                 == .failure(
@@ -425,7 +425,7 @@ struct AgentFilesEndToEndTests {
 
         let gitdir = try await disk.git("rev-parse", "--absolute-git-dir", in: workspace.path)
         try FileManager.default.removeItem(at: URL(filePath: gitdir).appending(path: AgentFilesRecord.folderName))
-        #expect(await project.agentFilesSummary(of: workspace) == .notSynced)
+        #expect(await project.agentCopies.agentFilesSummary(of: workspace) == .notSynced)
         let gone = try await workspaceInfo(of: workspace, in: disk, project: project)
         #expect(gone["synced_files_unreadable"] == nil && gone["synced_files"] == nil)
     }
@@ -535,7 +535,7 @@ struct AgentFilesEndToEndTests {
         )
 
         try disk.write(Self.skill, "one\nboth\nthree\nfour\n", in: workspace.path)
-        await project.carryAgentFiles(of: workspace, .toBase)
+        await project.agentCopies.carryAgentFiles(of: workspace, .toBase)
         #expect(workspace.agentFileConflicts.isEmpty)
         #expect(read(Self.skill, in: repo) == "one\nboth\nthree\nfour\n")
     }

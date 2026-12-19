@@ -167,7 +167,7 @@ extension ProjectStore: ProjectWatchDelegate {
                 return
             }
             scheduleMergeChecks(after: [main])
-            scheduleAgentFileChecks(after: [main])
+            agentCopies.scheduleAgentFileChecks(after: [main])
         }
         let touched = copies.filter { targets.copies.contains(GitRefreshRouter.key(PathKey.normalized($0.path))) }
         await refreshCounts(of: touched)

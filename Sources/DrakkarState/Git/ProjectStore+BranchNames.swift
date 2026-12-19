@@ -86,7 +86,7 @@ extension ProjectStore {
     /// when it may.
     ///
     /// An agent working in the copy, or waiting for the user, would find its branch gone under it: one in a tab,
-    /// or a subagent in its own copy (``runsAgent(_:)``). Another copy
+    /// or a subagent in its own copy (``AgentCopies/runsAgent(_:)``). Another copy
     /// with the branch checked out would be left on a name that no longer exists. In a workspace of several
     /// repositories that holds for every project, and the refusal names the project. A member of a folder of
     /// several has no tabs: its agents run in the folder's, its main checkout's in the folder's main tabs.
@@ -99,7 +99,9 @@ extension ProjectStore {
             return .agent(workspace: place.name, needsYou: busy.contains { $0.displayStatus == .needsYou })
         }
         // A subagent's copy has no tabs of its own: its agent works there out of their sight.
-        if !workspace.isMain, runsAgent(workspace) { return .agent(workspace: workspace.name, needsYou: false) }
+        if !workspace.isMain, agentCopies.runsAgent(workspace) {
+            return .agent(workspace: workspace.name, needsYou: false)
+        }
         if !workspace.isMain, workspaceGroup(of: workspace) != nil {
             for member in groupMembers(of: workspace) {
                 let store = member.store

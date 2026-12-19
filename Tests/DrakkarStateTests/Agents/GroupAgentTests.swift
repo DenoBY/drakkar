@@ -167,7 +167,7 @@ struct GroupAgentTests {
                 + "/agent-g1"
         )
         await refresh(fixture)
-        let rows = root.agentWorktrees(under: fixture.model.path, tab: nil)
+        let rows = root.agentCopies.agentWorktrees(under: fixture.model.path, tab: nil)
         #expect(rows.map(\.name) == ["agent-g1"])
 
         let web = copy.appending(path: "web", directoryHint: .isDirectory)

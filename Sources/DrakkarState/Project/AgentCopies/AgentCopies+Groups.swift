@@ -2,7 +2,7 @@ import DrakkarModel
 import DrakkarServices
 import Foundation
 
-/// A subagent's copy that ``ProjectStore/cleanForRemoval(_:)`` found clean, with what its removal needs.
+/// A subagent's copy that ``AgentCopies/cleanForRemoval(_:)`` found clean, with what its removal needs.
 struct CleanCopy {
     let copy: WorkspaceModel
     let marker: DrakkarWorktreeMarker
@@ -21,10 +21,10 @@ extension AppStore {
     /// in, when nothing uses it and the copy of every project holds nothing its parent lacks: the projects'
     /// copies first, the root's own last, then a folder without git with its links.
     ///
-    /// Each project's copy is checked as one of a single repository is (``ProjectStore/cleanForRemoval(_:)``);
+    /// Each project's copy is checked as one of a single repository is (``AgentCopies/cleanForRemoval(_:)``);
     /// one with work keeps them all, as does a tab inside the folder or a project's copy no store lists yet.
     func removeGroupCopyIfClean(containing copy: WorkspaceModel, in store: ProjectStore) async {
-        guard let marker = store.subagentMarker(of: copy), let id = marker.groupID,
+        guard let marker = store.agentCopies.subagentMarker(of: copy), let id = marker.groupID,
             let group = workspaceGroups.first(where: { $0.id == id })
         else { return }
         let folder = WorkspaceGroup.copyFolder(
@@ -63,7 +63,7 @@ extension AppStore {
     ) async {
         var clean: [(store: ProjectStore, copy: CleanCopy)] = []
         for part in parts {
-            guard let ready = await part.store.cleanForRemoval(part.copy) else { return }
+            guard let ready = await part.store.agentCopies.cleanForRemoval(part.copy) else { return }
             clean.append((part.store, ready))
         }
         let depth = { (part: (store: ProjectStore, copy: CleanCopy)) in part.copy.copy.path.pathComponents.count }
@@ -71,10 +71,9 @@ extension AppStore {
         while let part = left.first {
             // Re-check after await, right before each removal and without one in between: a project's copy
             // checked first may have got a tab, a subagent or a process while the others were checked or went.
-            guard !holdsTabs(inside: folder, of: group), left.allSatisfy({ $0.store.isStillClean($0.copy) }) else {
-                return
-            }
-            guard await part.store.remove(part.copy) else { return }
+            guard !holdsTabs(inside: folder, of: group), left.allSatisfy({ $0.store.agentCopies.isStillClean($0.copy) })
+            else { return }
+            guard await part.store.agentCopies.remove(part.copy) else { return }
             left.removeFirst()
         }
         let key = PathKey.normalized(folder)
@@ -93,7 +92,7 @@ extension AppStore {
     ) -> [(store: ProjectStore, copy: WorkspaceModel)] {
         let key = PathKey.normalized(folder)
         return allStores.flatMap { store in
-            store.subagentCopies().compactMap { copy, marker in
+            store.agentCopies.subagentCopies().compactMap { copy, marker in
                 guard marker.groupID == group.id else { return nil }
                 let project = URL(filePath: marker.projectRoot, directoryHint: .isDirectory)
                 let holder = WorkspaceGroup.copyFolder(of: copy.path, project: project, root: group.root)
@@ -134,28 +133,32 @@ struct GroupCopy {
     let parts: [(store: ProjectStore, copy: WorkspaceModel)]
 }
 
-extension ProjectStore {
+extension AgentCopies {
     /// The subagents' copies of the workspace of several repositories at `folder` that only its projects'
     /// stores list, one row per copy at the copy's folder (``GroupCopyRow``).
     ///
     /// A root that is a repository lists its own copy of each, which is the copy's folder; a root without
     /// git has none, and gets a row of its own for each.
     func groupCopies(under folder: URL) -> [WorkspaceModel] {
-        guard let model = workspace(at: folder), let group = workspaceGroup(of: model) else { return [] }
-        var shown = Set((agentWorktrees[folder] ?? []).map { PathKey.normalized($0.path) })
+        guard let delegate, let workspace = delegate.workspace(at: folder),
+            let group = delegate.workspaceGroup(of: workspace)
+        else { return [] }
+        var shown = Set((model.agentWorktrees[folder] ?? []).map { PathKey.normalized($0.path) })
         var rows: [WorkspaceModel] = []
         for member in group.members {
             let project = PathKey.normalized(member.project)
-            guard let store = members.first(where: { PathKey.normalized($0.project.root) == project }) else { continue }
+            guard let store = delegate.members.first(where: { PathKey.normalized($0.project.root) == project }) else {
+                continue
+            }
             let worktree = PathKey.normalized(member.worktree)
             let copies = store.agentWorktrees.first { PathKey.normalized($0.key) == worktree }?.value ?? []
             for copy in copies {
                 let holder = WorkspaceGroup.copyFolder(of: copy.path, project: member.project, root: group.root)
                 guard shown.insert(PathKey.normalized(holder)).inserted else { continue }
-                rows.append(agentCopies.groupCopyRow(at: holder, like: copy, of: group, under: folder))
+                rows.append(groupCopyRow(at: holder, like: copy, of: group, under: folder))
             }
         }
-        agentCopies.keepGroupCopyRows(under: PathKey.normalized(folder), only: shown)
+        keepGroupCopyRows(under: PathKey.normalized(folder), only: shown)
         return rows
     }
 
@@ -168,8 +171,8 @@ extension ProjectStore {
     /// The subagent's copy of a workspace of several repositories that the row `copy` stands for: the row of
     /// a root without git, or the root's own copy; `nil` for any other copy and in a project's own store.
     func groupCopy(of copy: WorkspaceModel) -> GroupCopy? {
-        guard owner == nil, case .multiRepo = repository, let app else { return nil }
-        if let row = agentCopies.groupCopyRow(of: copy),
+        guard delegate?.isMember == false, case .multiRepo = model.repository, let app else { return nil }
+        if let row = groupCopyRow(of: copy),
             let group = app.workspaceGroups.first(where: { $0.id == row.group })
         {
             return GroupCopy(folder: copy.path, group: group, parts: app.groupCopyParts(in: copy.path, of: group))

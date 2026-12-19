@@ -26,7 +26,7 @@ extension ReviewStore {
         let key = PathKey.normalized(workspace.path)
         for copy in project.copies {
             let folder = PathKey.normalized(copy.path)
-            if PathKey.isWithin(folder, key) { await project.syncAgentFiles(of: copy) }
+            if PathKey.isWithin(folder, key) { await project.agentCopies.syncAgentFiles(of: copy) }
         }
         let answer: DeleteFactsAnswer
         do {
@@ -234,6 +234,6 @@ extension ReviewStore {
     /// own.
     private func showCarried(_ carried: CarriedAgentFiles?, of workspace: WorkspaceModel) {
         guard let carried else { return }
-        project?.showCarry(carried.carry, of: workspace.path, name: workspace.name, base: carried.base)
+        project?.agentCopies.showCarry(carried.carry, of: workspace.path, name: workspace.name, base: carried.base)
     }
 }

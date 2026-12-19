@@ -451,7 +451,7 @@ extension ProjectStore {
         let freed = agentWorktrees.values.joined().filter { copy in
             PathKey.normalized(copy.path) == key && tabs(for: copy).isEmpty
         }
-        scheduleSubagentCopyChecks(of: freed)
+        agentCopies.scheduleSubagentCopyChecks(of: freed)
         // Nothing busy is left to ask about, which is when Forget does not ask at all. After the
         // removal: Forget closes the copy's other tabs.
         if let forgetting, let copy = workspace(at: forgetting) { Task { await forgetMissing(copy) } }

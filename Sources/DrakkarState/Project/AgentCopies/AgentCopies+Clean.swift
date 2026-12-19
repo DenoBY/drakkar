@@ -77,12 +77,12 @@ private enum CleanupOutcome {
     case failed(String)
 }
 
-extension ProjectStore {
+extension AgentCopies {
     // MARK: - Clean up
 
     /// The copies of the row under `parentPath` that hold nothing their parent lacks and that nothing
-    /// uses, as the last check of the group saw them; `nil` before any was checked (``refreshBusy(workRead:)``,
-    /// which a refresh runs for copies it lists first).
+    /// uses, as the last check of the group saw them; `nil` before any was checked
+    /// (``ProjectStore/refreshBusy(workRead:)``, which a refresh runs for copies it lists first).
     ///
     /// Clean up reads them again before it asks and before each goes.
     ///
@@ -108,7 +108,7 @@ extension ProjectStore {
     private func looksClean(_ copy: WorkspaceModel) -> Bool {
         guard let group = groupCopy(of: copy) else { return looksOwnClean(copy) }
         guard let app, !group.parts.isEmpty, !app.holdsTabs(inside: group.folder, of: group.group) else { return false }
-        return group.parts.allSatisfy { $0.store.looksOwnClean($0.copy) }
+        return group.parts.allSatisfy { $0.store.agentCopies.looksOwnClean($0.copy) }
     }
 
     /// True when the last check found `copy` clean and unused: no uncommitted files or agent-file edits
@@ -119,7 +119,7 @@ extension ProjectStore {
     /// would keep it.
     private func looksOwnClean(_ copy: WorkspaceModel) -> Bool {
         guard copy.busyReasons != nil, copy.uncommittedCount == 0, copy.commitsAhead == 0 || copy.changesInParent,
-            !copy.isBusy, tabs(for: copy).isEmpty
+            !copy.isBusy, model.tabs(for: copy).isEmpty
         else { return false }
         let state = ownCopyState(of: copy)
         return state == .clean || state == .merged
@@ -141,8 +141,9 @@ extension ProjectStore {
     /// - Returns: The copies that go and those that stay, `nil` when the row has none.
     package func planCleanup(under parentPath: URL, tab: UUID? = nil) async -> CopyCleanupPlan? {
         guard !agentWorktrees(under: parentPath, tab: tab).isEmpty else { return nil }
-        let parentBranch = countBase(of: parentPath)
-        await refreshBusy()
+        guard let delegate else { return nil }
+        let parentBranch = delegate.countBase(of: parentPath)
+        await delegate.refreshBusy(workRead: [])
         var going: [CopyCleanupPlan.Going] = []
         var staying: [StayingCopy] = []
         // Re-read after await: the refresh may have listed or dropped copies.
@@ -163,7 +164,7 @@ extension ProjectStore {
         }
         if going.isEmpty {
             let detail = Self.whyStaying(staying, parentBranch: parentBranch)
-            notice = .done(title: "No clean agent worktrees", detail: detail)
+            delegate.notice = .done(title: "No clean agent worktrees", detail: detail)
         }
         return CopyCleanupPlan(parentPath: parentPath, parentBranch: parentBranch, going: going, staying: staying)
     }
@@ -193,10 +194,10 @@ extension ProjectStore {
     /// no tab runs in its folder, and the first project's copy that is not clean tells why it stays.
     private func cleanupVerdict(on row: WorkspaceModel, _ group: GroupCopy) async -> GroupCleanupVerdict {
         guard let app else { return .staying(.inUse) }
-        let onDisk = await services.worktrees.groupCopyProjects(in: group.folder).count
+        let onDisk = await model.services.worktrees.groupCopyProjects(in: group.folder).count
         var stores: [ProjectStore] = []
         for part in group.parts where !stores.contains(where: { $0 === part.store }) { stores.append(part.store) }
-        for store in stores where store !== self { await store.refreshBusy() }
+        for store in stores where store.agentCopies !== self { await store.refreshBusy() }
         // Re-read after await: a project's copy may have gone, or a tab opened in the folder.
         let parts = app.groupCopyParts(in: group.folder, of: group.group)
         // A project's copy no store lists yet is being made: the copy is its subagent's.
@@ -209,9 +210,9 @@ extension ProjectStore {
             guard let parentPath = store.agentWorktrees.first(where: { $0.value.contains { $0 === part.copy } })?.key
             else { return .staying(.inUse) }
             let parentBranch = store.countBase(of: parentPath)
-            let verdict = await store.verdict(on: part.copy, parentBranch: parentBranch)
+            let verdict = await store.agentCopies.verdict(on: part.copy, parentBranch: parentBranch)
             guard case .clean(let head) = verdict else {
-                return .staying(store.reason(for: verdict, of: part.copy) ?? .inUse)
+                return .staying(store.agentCopies.reason(for: verdict, of: part.copy) ?? .inUse)
             }
             let checked = CopyCleanupPlan.Going(copy: part.copy, head: head)
             going.append(
@@ -287,9 +288,9 @@ extension ProjectStore {
         let inside = watch.nested(in: copy.path)
         guard inside.isEmpty else { return .work(commits: 0) }
         do {
-            let status = try await services.git.status(in: copy.path)
+            let status = try await model.services.git.status(in: copy.path)
             guard status.changes.isEmpty, let head = status.head else { return .work(commits: 0) }
-            let hold = try await agentCopies.hold(of: head, in: parentBranch)
+            let hold = try await self.hold(of: head, in: parentBranch)
             // Re-check after await: a tab may have opened there meanwhile.
             if isInUse(copy) { return .inUse }
             return hold.holdsAll ? .clean(head: head) : .work(commits: hold.missing)
@@ -302,7 +303,7 @@ extension ProjectStore {
     /// True when something may still work in `copy`: what the last check found there, a Drakkar tab,
     /// or a subagent or workflow agent that works there (``runsAgent(_:)``), as its row says `working`.
     private func isInUse(_ copy: WorkspaceModel) -> Bool {
-        copy.isBusy || ownCopyState(of: copy) == .working || !tabs(for: copy).isEmpty
+        copy.isBusy || ownCopyState(of: copy) == .working || !model.tabs(for: copy).isEmpty
     }
 
     /// Moves the clean copies of `plan` to the trash under one batch, so one Undo brings them all back
@@ -313,16 +314,17 @@ extension ProjectStore {
     /// parent's goes with `-D`, and only while it is at the same tip and the parent's branch still
     /// holds it. A copy git or the trash refused is named in the notice with the reason.
     package func runCleanup(_ plan: CopyCleanupPlan) async {
-        guard let app, !plan.going.isEmpty, !agentCopies.isCleaning else { return }
-        agentCopies.isCleaning = true
-        defer { agentCopies.isCleaning = false }
+        guard let app, !plan.going.isEmpty, !isCleaning else { return }
+        isCleaning = true
+        defer { isCleaning = false }
         let batch = UUID()
         var removed = 0
         var changed: [String] = []
         var failed: [String] = []
         var others: [ProjectStore] = []
         for going in plan.going {
-            for part in going.parts where part.store !== self && !others.contains(where: { $0 === part.store }) {
+            for part in going.parts
+            where part.store.agentCopies !== self && !others.contains(where: { $0 === part.store }) {
                 others.append(part.store)
             }
             let outcome =
@@ -349,16 +351,16 @@ extension ProjectStore {
             store.watch.noteWorkspacesChanged()
             await store.refreshGit()
         }
-        await refreshGit()
+        await delegate?.refreshGit()
         var details = failed
         if !changed.isEmpty { details.append("Changed since, so they stay: " + changed.joined(separator: ", ") + ".") }
         let detail = details.isEmpty ? nil : details.joined(separator: " ")
         guard removed > 0 else {
-            notice = .failure(title: "No agent worktrees deleted", detail: detail ?? "")
+            delegate?.notice = .failure(title: "No agent worktrees deleted", detail: detail ?? "")
             return
         }
         let name = plural(removed, "clean agent worktree")
-        notice = .removedCopies(
+        delegate?.notice = .removedCopies(
             title: "Deleted \(name)",
             detail: detail,
             undo: DeleteUndo(batch: batch, name: name)
@@ -374,7 +376,7 @@ extension ProjectStore {
     private func trashGroupCopy(
         _ going: CopyCleanupPlan.Going,
         batch: UUID,
-        app: any ProjectGroupsApp & ProjectPreferencesApp & ProjectDeletesApp
+        app: any AgentCopiesApp
     ) async -> CleanupOutcome {
         guard let group = groupCopy(of: going.copy) else { return .changed }
         let key = PathKey.normalized(group.folder)
@@ -382,14 +384,14 @@ extension ProjectStore {
         guard app.removingGroupCopies.insert(key).inserted else { return .changed }
         defer { app.removingGroupCopies.remove(key) }
         for part in going.parts {
-            let verdict = await part.store.verdict(on: part.going.copy, parentBranch: part.parentBranch)
+            let verdict = await part.store.agentCopies.verdict(on: part.going.copy, parentBranch: part.parentBranch)
             guard case .clean(let head) = verdict, head == part.going.head else { return .changed }
         }
         let depth = { (part: GroupCopyPart) in part.going.copy.path.pathComponents.count }
         for part in going.parts.sorted(by: { depth($0) > depth($1) }) {
             // Re-check right before each: a tab may have opened in the folder meanwhile.
             guard !app.holdsTabs(inside: group.folder, of: group.group) else { return .changed }
-            let outcome = await part.store.trashIfStillClean(
+            let outcome = await part.store.agentCopies.trashIfStillClean(
                 part.going,
                 parentPath: part.parentPath,
                 parentBranch: part.parentBranch,
@@ -400,7 +402,7 @@ extension ProjectStore {
         }
         guard !going.parts.contains(where: { PathKey.normalized($0.going.copy.path) == key }) else { return .removed }
         do {
-            _ = try await services.worktrees.removeGroupCopyFolderIfOnlyLinks(group.folder)
+            _ = try await model.services.worktrees.removeGroupCopyFolderIfOnlyLinks(group.folder)
         } catch {
             Self.log.error("Removing a copy's folder failed", error: error)
         }
@@ -422,7 +424,7 @@ extension ProjectStore {
         parentPath: URL,
         parentBranch: String,
         batch: UUID,
-        app: any ProjectPreferencesApp & ProjectDeletesApp
+        app: any AgentCopiesApp
     ) async -> CleanupOutcome {
         let copy = going.copy
         let key = PathKey.normalized(copy.path)
@@ -436,13 +438,12 @@ extension ProjectStore {
         let changesOnly: Bool
         do {
             // Asked again: the parent's branch may have moved since the confirmation.
-            let hold = try await agentCopies.hold(of: going.head, in: parentBranch)
-            guard hold.holdsAll else { return .changed }
+            let hold = try await self.hold(of: going.head, in: parentBranch)
+            guard hold.holdsAll, let context = delegate?.removalContext(base: parentBranch) else { return .changed }
             changesOnly = hold != .inHistory
             // At a tip whose changes only are in the parent's branch, the snapshot counts it merged
             // there, as Delete does for a squashed tip.
-            snapshot = try await RemovalContext(project: self, base: parentBranch)
-                .snapshot(of: copy.path, mergedTip: changesOnly ? going.head : nil)
+            snapshot = try await context.snapshot(of: copy.path, mergedTip: changesOnly ? going.head : nil)
         } catch {
             Self.log.error("Reading a copy for Clean up failed", error: error)
             return .failed(ErrorText.of(error))
@@ -453,7 +454,7 @@ extension ProjectStore {
         guard snapshot.members.count == 1, let member = snapshot.targetMember, member.uncommitted.isEmpty,
             member.head == going.head, member.busy.allSatisfy(\.isDeadAgentLock),
             member.branch == nil ? member.uniqueCommits == 0 : member.mergedIntoBase,
-            agentWorktrees[parentPath]?.contains(where: { $0 === copy }) == true, !isInUse(copy)
+            model.agentWorktrees[parentPath]?.contains(where: { $0 === copy }) == true, !isInUse(copy)
         else { return .changed }
         // `branch -d` refuses a branch git does not see merged: `-D` at this tip, verified again at the
         // purge.
@@ -461,10 +462,11 @@ extension ProjectStore {
         guard case .success(.steps(let steps)) = snapshot.plan(RemovalChoice(deleteBranch: .ifMerged)) else {
             return .changed
         }
-        let result = await services.worktrees.remove(
+        let root = model.project.root
+        let result = await model.services.worktrees.remove(
             plan: steps,
-            in: project.root,
-            preferences: app.preferences(for: project.root),
+            in: root,
+            preferences: app.preferences(for: root),
             trash: TrashRequest(
                 root: watch.worktreeLayout?.root,
                 batch: batch,

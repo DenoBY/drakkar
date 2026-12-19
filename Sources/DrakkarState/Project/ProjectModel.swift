@@ -109,6 +109,16 @@ package final class ProjectModel {
         workspaces + agentWorktrees.values.flatMap(\.self) + externalWorktrees
     }
 
+    /// The child workspaces of `workspace`, in list order; empty for the main checkout and a copy without any.
+    package func children(of workspace: WorkspaceModel) -> [WorkspaceModel] {
+        childWorkspaces[workspace.path] ?? []
+    }
+
+    /// The present agents' copies and external worktrees.
+    var watchedCopies: [WorkspaceModel] {
+        (agentWorktrees.values.flatMap(\.self) + externalWorktrees).filter { $0.availability == .present }
+    }
+
     /// The agents' copies shown under `workspace`, in the order git lists them.
     package func agentWorktrees(of workspace: WorkspaceModel) -> [WorkspaceModel] {
         agentWorktrees[workspace.path] ?? []

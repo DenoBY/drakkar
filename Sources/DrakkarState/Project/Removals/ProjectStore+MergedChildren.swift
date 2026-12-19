@@ -267,7 +267,7 @@ extension AppStore {
         guard let project = projectOrMember(at: ended.project) else { return }
         // Carried before the folder went or the child stayed, as the window's own check carried with its notice.
         if let carried = ended.carried {
-            project.showCarry(carried.carry, of: ended.workspace, name: ended.name, base: carried.base)
+            project.agentCopies.showCarry(carried.carry, of: ended.workspace, name: ended.name, base: carried.base)
         }
         let key = PathKey.normalized(ended.workspace)
         // Kept before the ask, or by another client: nothing of it was retired here.

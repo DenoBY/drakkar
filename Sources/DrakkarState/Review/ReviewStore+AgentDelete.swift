@@ -134,7 +134,7 @@ extension ReviewStore {
         let stillRunning = done.stopped.filter(\.stillRunning).count
         if stillRunning > 0 { Self.log.error("\(stillRunning) processes left behind did not stop before Delete") }
         if let carried = done.carried {
-            project.showCarry(carried.carry, of: workspace.path, name: workspace.name, base: carried.base)
+            project.agentCopies.showCarry(carried.carry, of: workspace.path, name: workspace.name, base: carried.base)
         }
         switch done.outcome {
         case .kept(let refusal):
@@ -250,7 +250,7 @@ extension ReviewStore {
             return await takeLate(removal, of: late, group: group, folder: ended.workspace)
         }
         if let carried = ended.carried {
-            project.showCarry(carried.carry, of: workspace.path, name: workspace.name, base: carried.base)
+            project.agentCopies.showCarry(carried.carry, of: workspace.path, name: workspace.name, base: carried.base)
         }
         switch ended.outcome {
         case .kept(let refusal):
@@ -353,7 +353,7 @@ extension ReviewStore {
             name: workspace.name,
             toolName: project.toolName(of: workspace),
             mergedTip: workspace.mergedTip,
-            agentFilesBaseName: project.agentFilesBaseName(of: workspace),
+            agentFilesBaseName: project.agentCopies.agentFilesBaseName(of: workspace),
             preferences: context.preferences,
             branchChoice: app.settings.defaultBranchChoice,
             agentTokens: app.agentTokens.sorted(),
