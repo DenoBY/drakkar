@@ -267,7 +267,6 @@ extension ProjectStore {
             notice = .failure(title: "Not moved", detail: Self.fileMessage(of: error))
             return false
         }
-        setupCommand = app?.preferences(for: project.root).setupCommand
         if wasKeptLocal { updatePreferences { $0.drakkarFolderKeptLocal = true } }
         // Scripts git does not track stay on this Mac, out of git again; tracked ones stay in git.
         await keepDrakkarFolderOutOfGit()

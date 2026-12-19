@@ -425,7 +425,7 @@ struct ProjectStoreTests {
         }
         let reopened = await again.open()
         #expect(reopened.workspaces.first?.name == "reattach")
-        #expect(reopened.setupCommand == "uv sync")
+        #expect(reopened.workspaceSettings().setup == "uv sync")
         #expect(again.preferences.first?.workspaceNames.values.sorted() == ["reattach"])
     }
 
@@ -436,7 +436,7 @@ struct ProjectStoreTests {
         harness.worktrees.failList.withLock { $0 = true }
         let project = await harness.open()
         #expect(project.workspaces.isEmpty)
-        #expect(project.setupCommand == "uv sync")
+        #expect(project.workspaceSettings().setup == "uv sync")
         project.saveWorkspaceSettings(
             setup: "make setup",
             teardown: nil,

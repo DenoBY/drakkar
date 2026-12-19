@@ -405,7 +405,6 @@ extension ProjectStore {
             let lists = CopyListsEdit(copy: copy, sync: sync, removedPresets: removedPresets, shared: shared)
             Self.keep(lists, in: &entry, current: current, agents: services.agents)
         }
-        if typed.contains(.setup) { setupCommand = setup }
         workspaceConfigRevision += 1
         if (shared ?? current.shared) != current.shared { app?.sharedFiles.settingsChanged(of: self) }
         // A setup typed here is the project's setup as much as one from the file: strips offer it.
@@ -494,7 +493,6 @@ extension ProjectStore {
             entry.skippedCommands.removeAll { $0 == commands }
             if !entry.approvedCommands.contains(commands) { entry.approvedCommands.append(commands) }
         }
-        if keptInDrakkar { setupCommand = commands.setup }
         workspaceConfigRevision += 1
         await settleSetupQuestions()
         return true
@@ -687,7 +685,6 @@ extension ProjectStore {
             entry.skippedCommands.removeAll { $0 == commands }
             if !entry.approvedCommands.contains(commands) { entry.approvedCommands.append(commands) }
         }
-        setupCommand = commands.setup
         workspaceConfigRevision += 1
         if typed[.setup] != nil { promoteSharedDatabaseStrips() }
         await settleSetupQuestions()

@@ -88,8 +88,6 @@ package final class ProjectStore: Identifiable {
     package internal(set) var trackedChangeCount = 0
     /// The merge or rebase stopped halfway in the main checkout.
     package internal(set) var inProgress: GitOperation?
-    /// Setup script of the last workspace made with options, offered again next time.
-    package internal(set) var setupCommand: String?
     package var mode: WorkMode = .workspaces
     /// The session ``showSession(_:)`` asked for; the Sessions mode takes it once its list holds it.
     var sessionToShow: String?
@@ -276,7 +274,6 @@ package final class ProjectStore: Identifiable {
         setups = WorkspaceSetups(root: project.root)
         agentCopies = AgentCopies(root: project.root)
         let preferences = app?.preferences(for: project.root)
-        setupCommand = preferences?.setupCommand
         languageServersAllowed = preferences?.languageServersAllowed ?? false
         branchFavourites = BranchFavourites(
             starred: Set(preferences?.favouriteBranches ?? []),
@@ -291,7 +288,6 @@ package final class ProjectStore: Identifiable {
     /// read, any store after another client or machine changed it.
     func takeSavedPreferences() {
         guard let preferences = app?.preferences(for: project.root) else { return }
-        setupCommand = preferences.setupCommand
         languageServersAllowed = preferences.languageServersAllowed
         let favourites = BranchFavourites(
             starred: Set(preferences.favouriteBranches),

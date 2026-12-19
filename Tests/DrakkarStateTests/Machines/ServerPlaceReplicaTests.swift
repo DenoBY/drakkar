@@ -67,7 +67,7 @@ struct ServerPlaceReplicaTests {
         server.answers(harness, result)
         let place = try #require(project.placeStores.first)
         #expect(await eventually { harness.store.preferences(for: server.root).setupCommand == "make server" })
-        #expect(await eventually { place.setupCommand == "make server" })
+        #expect(await eventually { place.workspaceSettings().setup == "make server" })
         // This Mac's own entry is not the place's.
         #expect(harness.store.preferences(for: project.project.root).setupCommand == nil)
 

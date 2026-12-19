@@ -316,7 +316,6 @@ extension AppStore {
         }
         workspaceSettingsChanges.removeAll { $0.id == id }
         if let project = project(at: root) {
-            project.setupCommand = preferences(for: root).setupCommand
             let revision = project.workspaceConfigRevision
             await project.reloadWorkspaceSettings()
             // Settings read again only when the file changed; the preferences changed either way.
