@@ -295,6 +295,34 @@ struct AutomationMachinesTests {
         #expect(await HostAutomations(client: client).list().isEmpty)
         await client.disconnect()
     }
+
+    @Test("A server's read that started before a newer one ended does not put back what that one read")
+    func olderReadGivesWay() async throws {
+        let fixture = try AutomationsFixture()
+        _ = await fixture.harness.open()
+        let server = try Server(base: fixture.base)
+        let hold = HeldReply()
+        let client = try await server.client(through: hold)
+        let first = try await HostAutomations(client: client).create(automation("Disk watch"), prompt: "Look.")
+        // Without the following of its changes: only the test's reads go there.
+        fixture.automations.serverAutomations[server.id] = ServerAutomations(name: "dev-1", client: client)
+        await fixture.automations.reloadServer(server.id)
+        #expect(fixture.automations.entry(slug: AutomationsStore.rowKey(first.slug, on: server.id)) != nil)
+
+        hold.arm("automation.list")
+        let older = Task { await fixture.automations.reloadServer(server.id) }
+        await hold.arrived.wait()
+        let second = try await HostAutomations(client: client).create(automation("Night logs"), prompt: "Read.")
+        let secondKey = AutomationsStore.rowKey(second.slug, on: server.id)
+        await fixture.automations.reloadServer(server.id)
+        #expect(fixture.automations.entry(slug: secondKey) != nil)
+        hold.release()
+        await older.value
+
+        #expect(fixture.automations.entry(slug: secondKey) != nil)
+        #expect(fixture.app.machines.caches[server.id]?.automations?.count == 2)
+        await client.disconnect()
+    }
 }
 
 /// The steps a move told, in order.

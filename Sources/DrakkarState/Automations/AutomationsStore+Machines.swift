@@ -17,6 +17,10 @@ struct ServerAutomations {
     var running: [AutomationRun] = []
     /// True once its host answered a read this run.
     var isRead = false
+    /// The reads started.
+    var reads = 0
+    /// The last read that shows: an older one landing later gives way to it.
+    var shownRead = 0
     /// Follows its host's changes of the automations and the runs while it answers.
     var follow: [Task<Void, Never>] = []
 }
@@ -162,15 +166,18 @@ extension AutomationsStore {
     /// Reads a server's automations again.
     func reloadServer(_ host: HostID) async {
         guard let client = serverAutomations[host]?.client else { return }
+        serverAutomations[host]?.reads += 1
+        let current = serverAutomations[host]?.reads ?? 0
         let automations = HostAutomations(client: client)
         let read = await automations.list()
         let waiting = Self.waitingVersions(read)
         let found = waiting.isEmpty ? [:] : await automations.authors(of: waiting)
-        // Re-check after await: the server may have gone, or stopped answering, meanwhile.
-        guard var source = serverAutomations[host], source.client === client else { return }
+        // Re-check after await: the server may have gone, or stopped answering, or a later read shown meanwhile.
+        guard var source = serverAutomations[host], source.client === client, current > source.shownRead else { return }
         let isFirstRead = !source.isRead
         source.entries = read
         source.isRead = true
+        source.shownRead = current
         serverAutomations[host] = source
         mergeMachines()
         if serverAuthors[host] != found { serverAuthors[host] = found }
