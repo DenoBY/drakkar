@@ -63,9 +63,12 @@ struct FullSetupTests {
 
     @Test("An agent started despite a failed setup is told the project is not set up, before the full setup's lines")
     func failedSetupInInstructions() async throws {
-        let fixture = try await workspaceWithFullSetup()
+        let fixture = try await workspaceWithFullSetup(hostKeeps: true)
         let (project, workspace) = (fixture.project, fixture.workspace)
         let key = PathKey.normalized(workspace.path)
+        let agent = try #require(project.tab(for: workspace)?.agentPane).agentID
+        let main = try #require(project.addTab(in: project.main.path, kind: .shell, start: nil).orderedPanes.first)
+        let instructions = { (agent: String) in await fixture.harness.store.toolList(forAgent: agent).instructions }
         let line = "Setup of \(project.project.name) failed — it can't be run in this workspace."
         let results: [(WorkspaceCommandRun.Result, [String])] = [
             (.failed(status: 2), [line]),
@@ -78,9 +81,10 @@ struct FullSetupTests {
         for (result, lines) in results {
             let run = WorkspaceCommandRun(command: "make", started: Date(), duration: 1, result: result, output: "")
             project.services.workspaceRuns.record(run, as: .setup, in: key)
-            #expect(AgentWorkspaceBroker.failedSetupLines(of: workspace, in: project) == lines, "\(result)")
+            let told = try #require(await instructions(agent))
+            #expect(told.contains(line) == !lines.isEmpty, "\(result): \(told)")
         }
-        #expect(AgentWorkspaceBroker.failedSetupLines(of: project.main, in: project).isEmpty)
+        #expect(try #require(await instructions(main.agentID)).contains(line) == false)
 
         let failed = WorkspaceCommandRun(
             command: "make",
@@ -90,12 +94,9 @@ struct FullSetupTests {
             output: ""
         )
         project.services.workspaceRuns.record(failed, as: .setup, in: key)
-        let agent = try #require(project.tab(for: workspace)?.agentPane).agentID
-        let instructions = try #require(
-            await AgentWorkspaceBroker(app: fixture.harness.store).instructions(forAgent: agent)
-        )
-        let failedAt = try #require(instructions.range(of: line))
-        let fullAt = try #require(instructions.range(of: "This workspace is set up light"))
+        let told = try #require(await instructions(agent))
+        let failedAt = try #require(told.range(of: line))
+        let fullAt = try #require(told.range(of: "This workspace is set up light"), "\(told)")
         #expect(failedAt.lowerBound < fullAt.lowerBound)
     }
 
@@ -283,8 +284,10 @@ struct FullSetupTests {
     }
 
     /// A project whose own full setup is `make full`, with one workspace whose claude runs.
-    private func workspaceWithFullSetup() async throws -> Fixture {
-        let harness = Harness()
+    /// - Parameter hostKeeps: Keeps the preferences and the last runs on this Mac's host, which words the agents'
+    ///   instructions from them, as the app does.
+    private func workspaceWithFullSetup(hostKeeps: Bool = false) async throws -> Fixture {
+        let harness = Harness(hostPreferences: hostKeeps, hostRunLog: hostKeeps)
         let project = await harness.open()
         project.updatePreferences { $0.fullSetupCommand = "make full" }
         await project.newWorkspace(agent: .claude)

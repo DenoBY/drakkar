@@ -13,110 +13,12 @@ import Foundation
 /// and shows it as Review's own (``ReviewStore/mergeForAgent(_:deleteAfter:caller:ask:)``,
 /// ``ReviewStore/deleteForAgent(_:caller:ask:)``). No tool pushes, and none merges or deletes but those two, which the
 /// user asks for (SEC-5).
-@MainActor  // Spelled out: a nonisolated Sendable protocol would make the class nonisolated.
-final class AgentWorkspaceBroker: MCPToolHandler {
+@MainActor
+final class AgentWorkspaceBroker {
     weak var app: AppStore?
 
     init(app: AppStore) {
         self.app = app
-    }
-
-    /// What the agents' adapters tell about their files; none once the app is gone.
-    var agents: AgentRegistry {
-        app?.services.agents ?? AgentRegistry([])
-    }
-
-    func tools() async -> [MCPTool] {
-        DrakkarMCPTools.definitions(branchTypes: app?.settings.branchTypes ?? BranchName.defaultTypes, agents: agents)
-    }
-
-    func tools(forAgent agentID: String) async -> [MCPTool] {
-        info(forAgent: agentID) == nil ? [] : await tools()
-    }
-
-    func instructions(forAgent agentID: String) async -> String? {
-        guard let info = info(forAgent: agentID) else { return nil }
-        var facts = Self.instructions(of: info.workspace, in: info.project, agents: agents)
-        // The connections go by the project the user binds them to: a project of a group is its owner's.
-        let owner = (info.project.owner ?? info.project).project.root
-        facts.connections = app?.connections.catalog(ofProjectAt: owner.path(percentEncoded: false)) ?? []
-        return facts.text
-    }
-
-    /// What the instructions say of `workspace` of `project`.
-    static func instructions(
-        of workspace: WorkspaceModel,
-        in project: ProjectStore,
-        agents: AgentRegistry
-    ) -> WorkspaceToolInstructions {
-        var facts = WorkspaceToolInstructions(
-            project: project.project.name,
-            workspace: place(of: workspace, in: project),
-            folder: workspace.path,
-            presetExamples: agents.presetExamples,
-            ports: workspace.ports
-        )
-        if !workspace.isMain {
-            facts.group = project.workspaceGroup(of: workspace).map { groupProjects(of: $0, in: project) }
-            facts.parent = place(of: project.parentWorkspace(of: workspace) ?? project.main, in: project)
-            facts.failedSetups = failedSetupProjects(of: workspace, in: project)
-            if let full = project.allowedFullSetup {
-                let runs = project.services.workspaceRuns.lastRuns(in: PathKey.normalized(workspace.path))
-                facts.fullSetup = WorkspaceToolInstructions.FullSetup(
-                    summary: SkippedSetup(command: full).summary,
-                    lastRun: runs?.fullSetup
-                )
-            }
-        } else if rootProjects(of: project) != nil {
-            facts.mainProjects = project.repository.projects.map {
-                WorkspaceToolInstructions.Project(name: $0.name, path: $0.path)
-            }
-        }
-        return facts
-    }
-
-    /// How the instructions name `workspace`.
-    private static func place(of workspace: WorkspaceModel, in project: ProjectStore) -> WorkspaceToolInstructions.Place
-    {
-        WorkspaceToolInstructions.Place(
-            name: project.toolName(of: workspace),
-            isMain: workspace.isMain,
-            branch: workspace.branch
-        )
-    }
-
-    /// The instructions' line that sends an agent to the guide before it changes workspace settings.
-    static let guideLine = WorkspaceToolInstructions.guideLine
-
-    /// The instructions' line that sends an agent to the guide before it saves an automation; Scratch's have it too.
-    static let automationGuideLine = WorkspaceToolInstructions.automationGuideLine
-
-    /// The lines that tell an agent started despite a failed setup which project is not set up.
-    ///
-    /// One per project of a workspace of several repositories whose last setup failed there, by the run log; the
-    /// project itself in a workspace of one. Nothing in the main checkout.
-    static func failedSetupLines(of workspace: WorkspaceModel, in project: ProjectStore) -> [String] {
-        failedSetupProjects(of: workspace, in: project).map(WorkspaceToolInstructions.failedSetupLine(of:))
-    }
-
-    /// The projects whose last setup in `workspace` failed, by the run log: one per project of a workspace of several
-    /// repositories, the project itself in a workspace of one; none in the main checkout.
-    private static func failedSetupProjects(of workspace: WorkspaceModel, in project: ProjectStore) -> [String] {
-        guard !workspace.isMain else { return [] }
-        let runs = project.services.workspaceRuns
-        var places = [(name: project.project.name, path: workspace.path)]
-        if let group = project.workspaceGroup(of: workspace) {
-            places = project.repository.projects.compactMap { member in
-                guard !member.isRoot, let worktree = group.member(of: member.path)?.worktree else { return nil }
-                return (member.name, worktree)
-            }
-        }
-        return places.compactMap { place in
-            guard let run = runs.lastRuns(in: PathKey.normalized(place.path))?.setup, !run.succeeded,
-                run.result != .notApproved
-            else { return nil }
-            return place.name
-        }
     }
 
     func call(tool: String, arguments: [String: JSONValue], agentID: String) async -> MCPToolResult {

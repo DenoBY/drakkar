@@ -85,9 +85,13 @@ struct ConnectionFolderProjectTests {
         #expect(try await setup.listed(by: setup.mainAgent) == ["mine.box"])
         try await setup.store.bind(connection: "tracker", to: ConnectionBinding(projects: [setup.root]))
         #expect(Set(try await setup.listed(by: setup.mainAgent)) == ["mine.box", "tracker"])
-        // The catalog of its instructions says the same.
-        let catalog = setup.store.catalog(ofProjectAt: setup.root).map(\.name)
-        #expect(Set(catalog) == ["mine.box", "tracker"], "\(catalog)")
+        // Its instructions say the same, and Scratch's name every one, with no address.
+        let instructions = try #require(await setup.tools.instructions(forAgent: setup.mainAgent))
+        let lines = instructions.split(separator: "\n").filter { $0.hasPrefix("- ") }
+        #expect(Set(lines) == ["- mine.box (SSH)", "- tracker (SSH)"], "\(instructions)")
+        let scratch = try #require(await setup.tools.instructions(forAgent: setup.scratchAgent))
+        #expect(scratch.contains("Connections of Scratch.") && scratch.contains("\n- other.box (SSH)"), "\(scratch)")
+        #expect(!scratch.contains(" h,") && !scratch.contains("u@h"), "\(scratch)")
     }
 
     @Test("A project's agent changes only what is bound to its project alone; what it adds is bound to its project")

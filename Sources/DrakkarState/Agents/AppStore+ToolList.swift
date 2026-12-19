@@ -1,0 +1,36 @@
+import DrakkarModel
+import DrakkarProtocol
+import Foundation
+
+private nonisolated let toolListLog = DrakkarLog(.agents)
+
+// What Drakkar's MCP server on this Mac lists its agents and tells them where they run, as a server's `/mcp` does its
+// own: this Mac's host words both (`agent.toolList`); the window tells who asks and what only it knows.
+extension AppStore {
+    /// The tools and instructions of the agent of the pane `agentID`, from this Mac's host once it learned where every
+    /// pane is and has the preferences, the records of the workspaces of several repositories and the last runs.
+    ///
+    /// - Returns: The host's list; none for a pane the window does not know, or when the host did not answer.
+    func toolList(forAgent agentID: String) async -> AgentToolList {
+        let params: AgentToolListParams
+        switch toolCaller(ofAgent: agentID) {
+        case .project(let place):
+            await services.preferences?.flush()
+            await groupRecords.flush()
+            for store in [place.project] + place.project.members { await store.services.workspaceRuns.saved() }
+            let caller = AgentToolListCaller.pane(branchTypes: settings.branchTypes)
+            params = AgentToolListParams(agentID: agentID, agent: place.pane.kind, caller: caller)
+        case .scratch(let pane):
+            params = AgentToolListParams(agentID: agentID, agent: pane.kind, caller: .scratch(projects: toolProjects))
+        case nil:
+            return .none
+        }
+        placeAgents()
+        do {
+            return try await agentPlacements.toolList(params)
+        } catch {
+            toolListLog.error("This Mac's host did not list an agent's tools", error: error)
+            return .none
+        }
+    }
+}

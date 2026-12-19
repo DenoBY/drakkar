@@ -37,11 +37,6 @@ extension AppStore {
         ListedProjects.find(reference, among: toolProjects).map { knownProjects[$0] }
     }
 
-    /// The names of the projects on Drakkar's list, as a sentence for the agent of Scratch.
-    var listedProjectsLine: String {
-        ListedProjects.line(of: toolProjects)
-    }
-
     /// The projects on Drakkar's list as the tools name them, in its order.
     var toolProjects: [ListedProject] {
         knownProjects.map { ListedProject(name: $0.name, root: $0.root.path(percentEncoded: false)) }

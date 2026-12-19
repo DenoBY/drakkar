@@ -128,12 +128,12 @@ struct GroupAgentTests {
             context.contains("This is workspace login of ivroshe, a folder of several git repositories, at \(place).")
         )
         #expect(!context.contains("workspace ws-1"))
-        let broker = AgentWorkspaceBroker(app: fixture.disk.app)
-        let instructions = try #require(await broker.instructions(forAgent: fixture.agent))
+        let instructions = try #require(await fixture.disk.app.toolList(forAgent: fixture.agent).instructions)
         #expect(
             instructions.contains("in workspace login of project ivroshe on branch feature/login"),
             "\(instructions)"
         )
+        let broker = AgentWorkspaceBroker(app: fixture.disk.app)
         let info = await broker.call(tool: DrakkarMCPTools.workspaceInfo, arguments: [:], agentID: fixture.agent)
         let facts = try JSONSerialization.jsonObject(with: Data(info.text.utf8)) as? [String: Any]
         #expect(facts?["workspace"] as? String == "login")

@@ -6,7 +6,8 @@ import Foundation
 /// the backlog tools, the automation tools and the connection tools.
 ///
 /// What a caller may call goes by its pane (``AgentToolCaller``): the agent of Scratch neither sees nor can call the
-/// tools of workspaces and their settings, and a pane Drakkar does not know gets nothing but an error.
+/// tools of workspaces and their settings, and a pane Drakkar does not know gets nothing but an error. The list and the
+/// instructions are this Mac's host's (``AppStore/toolList(forAgent:)``), as a server's agents get them.
 @MainActor  // Spelled out: a nonisolated Sendable protocol would make the class nonisolated.
 final class DrakkarTools: MCPToolHandler {
     let workspaces: AgentWorkspaceBroker
@@ -17,7 +18,7 @@ final class DrakkarTools: MCPToolHandler {
 
     private weak var app: AppStore?
 
-    /// The tools the agent of Scratch has.
+    /// The tools the window has a broker of the agent of Scratch call: the others are no tools of Scratch.
     private static let scratchTools = FlowMCPTools.names.union(BacklogMCPTools.names).union(AutomationMCPTools.names)
 
     init(app: AppStore) {
@@ -30,38 +31,11 @@ final class DrakkarTools: MCPToolHandler {
     }
 
     func tools(forAgent agentID: String) async -> [MCPTool] {
-        switch app?.toolCaller(ofAgent: agentID) {
-        case .project:
-            await workspaces.tools() + FlowMCPTools.definitions()
-                + WorkspaceSettingsMCPTools.definitions(agents: workspaces.agents) + BacklogMCPTools.definitions()
-                + AutomationMCPTools.definitions()
-        case .scratch:
-            FlowMCPTools.definitions(inScratch: true) + BacklogMCPTools.definitions(inScratch: true)
-                + AutomationMCPTools.definitions(inScratch: true)
-        case nil:
-            []
-        }
+        await app?.toolList(forAgent: agentID).tools ?? []
     }
 
     func instructions(forAgent agentID: String) async -> String? {
-        guard case .scratch = app?.toolCaller(ofAgent: agentID) else {
-            return await workspaces.instructions(forAgent: agentID)
-        }
-        return Self.scratchInstructions(
-            projects: app?.listedProjectsLine ?? "",
-            connections: app?.connections.catalog(for: .scratch) ?? []
-        )
-    }
-
-    /// What the agent of Scratch should know about its place in Drakkar, with the connections it has: every one.
-    static func scratchInstructions(projects: String, connections: [ConnectionCatalog.Entry]) -> String {
-        let lines = [
-            "You are running inside Drakkar, in Scratch: away from any project, so there is no \"this project\" here "
-                + "and Drakkar has no workspaces for you. Drakkar's tools reach all the automations of this Mac, its "
-                + "connections, the flows and the backlog of any project. \(projects)",
-            AgentWorkspaceBroker.automationGuideLine,
-        ]
-        return (lines + ConnectionCatalog.lines(of: connections, of: .scratch)).joined(separator: "\n")
+        await app?.toolList(forAgent: agentID).instructions
     }
 
     func call(tool: String, arguments: [String: JSONValue], agentID: String) async -> MCPToolResult {
@@ -69,7 +43,7 @@ final class DrakkarTools: MCPToolHandler {
         case nil:
             return .error(DrakkarMCPTools.noPane(agentID))
         case .scratch where !Self.scratchTools.contains(tool):
-            return .error("\(tool) isn't for you, the agent in Scratch: Scratch is away from projects and workspaces.")
+            return .error(DrakkarMCPTools.scratchRefusal(tool))
         case .scratch, .project:
             break
         }

@@ -6,13 +6,6 @@ import Foundation
 /// The tools in a folder of several repositories: its projects, and the project `add_workspace_project` adds, which
 /// this Mac's host decides on.
 extension AgentWorkspaceBroker {
-    /// The names of the projects of `project` when it is a folder of several repositories, the root first
-    /// when it is one; `nil` for a single repository.
-    static func rootProjects(of project: ProjectStore) -> [String]? {
-        let projects = project.repository.projects
-        return projects.isEmpty ? nil : projects.map(\.name)
-    }
-
     /// Adds the project `add` names to the workspace it names, as Add project of the workspace's row does, with its
     /// notice, and has this Mac's host word how it went for the agent of the pane `agentID`.
     ///
@@ -59,21 +52,5 @@ extension AgentWorkspaceBroker {
                 )
             )
         }
-    }
-
-    /// The projects of a workspace of several repositories, as the instructions tell them: those it holds at their
-    /// worktrees, the others at their main checkouts.
-    static func groupProjects(of group: WorkspaceGroup, in project: ProjectStore) -> WorkspaceToolInstructions.Group {
-        WorkspaceToolInstructions.Group(
-            own: group.members.map { member in
-                WorkspaceToolInstructions.Project(
-                    name: member.project.standardizedFileURL.lastPathComponent,
-                    path: member.worktree
-                )
-            },
-            readOnly: project.projectsLeftOut(of: group).map { root in
-                WorkspaceToolInstructions.Project(name: root.standardizedFileURL.lastPathComponent, path: root)
-            }
-        )
     }
 }

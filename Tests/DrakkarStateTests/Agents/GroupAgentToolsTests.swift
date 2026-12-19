@@ -463,7 +463,7 @@ struct GroupAgentToolsTests {
         let apiPath = WorkspaceEnvironment.path(of: api.worktree)
         let webPath = WorkspaceEnvironment.path(of: web.worktree)
         let docs = WorkspaceEnvironment.path(of: fixture.disk.repo("ivroshe/docs"))
-        let instructions = try #require(await fixture.broker.instructions(forAgent: pane.agentID))
+        let instructions = try #require(await fixture.disk.app.toolList(forAgent: pane.agentID).instructions)
         #expect(
             instructions.contains(
                 "This workspace holds projects api in \(apiPath) and web in \(webPath), of a folder of several git "

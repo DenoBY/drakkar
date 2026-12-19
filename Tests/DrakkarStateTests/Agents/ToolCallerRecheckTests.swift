@@ -139,7 +139,8 @@ struct ToolCallerRecheckTests {
         let tab = project.addTab(in: gone, kind: .shell, start: nil)
         let agent = try #require(tab.orderedPanes.first?.agentID)
         let broker = AgentWorkspaceBroker(app: harness.store)
-        #expect(await broker.tools(forAgent: agent).isEmpty)
+        let instructions = await harness.store.toolList(forAgent: agent).instructions
+        #expect(instructions?.contains("in the main checkout") == false, "\(instructions ?? "none")")
         let result = await broker.call(tool: DrakkarMCPTools.listWorkspaces, arguments: [:], agentID: agent)
         #expect(result.isError)
         #expect(result.text.contains("which is no workspace \(project.project.name) lists any more"))

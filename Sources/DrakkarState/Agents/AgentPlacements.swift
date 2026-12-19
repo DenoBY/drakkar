@@ -143,6 +143,17 @@ final class AgentPlacements {
         return try await client.agentTool(params)
     }
 
+    /// Has the host list Drakkar's tools and instructions for the agent of a pane, after every placement made before:
+    /// a pane placed a moment ago is listed.
+    ///
+    /// - Returns: The host's list.
+    /// - Throws: What the host answered; `.cancelled` when the caller was cancelled before the call went out, or once
+    ///   the window's calls ended.
+    func toolList(_ params: AgentToolListParams) async throws(HostError) -> AgentToolList {
+        guard await reached(), !Task.isCancelled else { throw .cancelled }
+        return try await client.agentToolList(params)
+    }
+
     /// Waits until every call made before has gone to the host, such as the dialogs the user just closed, which a
     /// Delete the host runs next reads.
     ///
