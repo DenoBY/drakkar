@@ -125,7 +125,7 @@ struct WorkspaceReportsTests {
             agentID: creator.pane.agentID
         )
         #expect(!result.isError, "\(result.text)")
-        #expect(await eventually { creator.project.creatingWorkspaces.isEmpty })
+        #expect(await eventually { creator.project.creations.pending.isEmpty })
         let workspace = try #require(creator.project.workspaces.first { !earlier.contains($0.path) })
         let pane = try #require(creator.project.tabs(for: workspace).first?.agentPane)
         #expect(await eventually { pane.command != nil })
@@ -528,7 +528,7 @@ struct WorkspaceReportsTests {
         #expect(!result.isError, "\(result.text)")
         creator.send(.stop)
         let wait = await creator.waitForReports()
-        #expect(await eventually { creator.project.creatingWorkspaces.isEmpty })
+        #expect(await eventually { creator.project.creations.pending.isEmpty })
         let workspace = try #require(creator.project.workspaces.first { !earlier.contains($0.path) })
         let agent = try #require(creator.project.tabs(for: workspace).first?.agentPane)
         #expect(await eventually { agent.command != nil })
@@ -567,7 +567,7 @@ struct WorkspaceReportsTests {
 
         let result = await create.value
         #expect(!result.isError, "\(result.text)")
-        #expect(await eventually { creator.project.creatingWorkspaces.isEmpty })
+        #expect(await eventually { creator.project.creations.pending.isEmpty })
         let workspace = try #require(creator.project.workspaces.first { !earlier.contains($0.path) })
         let agent = try #require(creator.project.tabs(for: workspace).first?.agentPane)
         #expect(await eventually { agent.command != nil })
@@ -590,7 +590,7 @@ struct WorkspaceReportsTests {
             agentID: pane.agentID
         )
         #expect(!result.isError, "\(result.text)")
-        #expect(await eventually { creator.project.creatingWorkspaces.isEmpty })
+        #expect(await eventually { creator.project.creations.pending.isEmpty })
         let workspace = try #require(creator.project.workspaces.first { !earlier.contains($0.path) })
         let agent = try #require(creator.project.tabs(for: workspace).first?.agentPane)
         #expect(await eventually { agent.command != nil })
@@ -992,7 +992,7 @@ struct WorkspaceReportsTests {
             agentID: creator.pane.agentID
         )
         #expect(!result.isError, "\(result.text)")
-        #expect(await eventually { creator.project.creatingWorkspaces.isEmpty })
+        #expect(await eventually { creator.project.creations.pending.isEmpty })
         let workspace = try #require(creator.project.workspaces.first { !earlier.contains($0.path) })
         let tab = try #require(creator.project.tabs(for: workspace).first)
         let agent = try #require(tab.agentPane)

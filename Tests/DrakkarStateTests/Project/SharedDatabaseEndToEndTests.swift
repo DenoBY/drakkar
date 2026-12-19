@@ -17,7 +17,7 @@ struct SharedDatabaseEndToEndTests {
     private func newClaudeWorkspace(in project: ProjectStore, disk: DiskWorkspaces) async throws -> WorkspaceModel {
         let before = Set(project.workspaces.map(\.path))
         await project.newWorkspace(NewWorkspaceRequest(agent: .claude))
-        if let error = project.workspaceError {
+        if let error = project.creations.error {
             Issue.record("workspace not created: \(error.explanation) \(error.gitMessage ?? "")")
         }
         return try #require(project.workspaces.first { !before.contains($0.path) })

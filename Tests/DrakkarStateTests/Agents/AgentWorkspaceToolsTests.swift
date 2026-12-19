@@ -70,7 +70,7 @@ struct AgentWorkspaceToolsTests {
 
     /// Waits until the creations the tool answered for before their copy and setup ended are done.
     private func created(_ fixture: Fixture) async {
-        #expect(await eventually { fixture.project.creatingWorkspaces.isEmpty })
+        #expect(await eventually { fixture.project.creations.pending.isEmpty })
     }
 
     /// Commits in `child` and merges its branch into the parent with git, as the parent's agent does.

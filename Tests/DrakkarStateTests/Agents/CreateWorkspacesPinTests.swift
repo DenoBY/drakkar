@@ -32,7 +32,7 @@ struct CreateWorkspacesPinTests {
 
         /// Waits until no workspace is being created.
         func created() async {
-            #expect(await eventually { project.creatingWorkspaces.isEmpty })
+            #expect(await eventually { project.creations.pending.isEmpty })
             await project.refreshGit()
         }
 
@@ -223,7 +223,7 @@ struct CreateWorkspacesPinTests {
         let users = Task {
             await project.createWorkspace(NewWorkspaceRequest(branchType: "feature", branchName: "cart", agent: .shell))
         }
-        #expect(await eventually { project.reservedBranches.contains("feature/cart") })
+        #expect(await eventually { project.creations.reservedBranches.contains("feature/cart") })
 
         let result = await fixture.create([
             Self.task("login-redirect", type: "fix"), Self.task("cart"), Self.task("token-refresh", type: "fix"),
@@ -450,9 +450,9 @@ struct CreateWorkspacesPinTests {
         let tasks = [Self.task("form")]
         let first = await fixture.create(tasks)
         let made = try fixture.workspacePath(of: first, at: 0)
-        #expect(await eventually { fixture.project.creatingWorkspaces.first?.setupCommand != nil })
-        let creating = try #require(fixture.project.creatingWorkspaces.first)
-        fixture.project.stopSetup(ofCreating: creating.id)
+        #expect(await eventually { fixture.project.creations.pending.first?.setupCommand != nil })
+        let creating = try #require(fixture.project.creations.pending.first)
+        fixture.project.creations.stopSetup(of: creating.id)
         await fixture.created()
         pin(
             await fixture.create(tasks),

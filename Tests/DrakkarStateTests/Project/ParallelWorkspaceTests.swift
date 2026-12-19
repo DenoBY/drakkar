@@ -36,7 +36,7 @@ struct ParallelWorkspaceTests {
         #expect(Set(created.compactMap(\.branch)).count == 3)
         #expect(created[1].branch == "feature/search")
         #expect(project.workspaces.count == 3)
-        #expect(project.creatingWorkspaces.isEmpty)
+        #expect(project.creations.pending.isEmpty)
         #expect(try await disk.listedWorktrees(in: repo).count == 4)
         let marker = try await WorktreeMarkerStore(git: disk.client).read(in: created[0].path)
         #expect(marker?.task == "Fix the login redirect")
@@ -62,8 +62,8 @@ struct ParallelWorkspaceTests {
             return nil
         }
         #expect(refused == [.taken("login")])
-        #expect(project.reservedWorkspaceNames.isEmpty)
-        #expect(project.reservedBranches.isEmpty)
+        #expect(project.creations.reservedNames.isEmpty)
+        #expect(project.creations.reservedBranches.isEmpty)
     }
 
     @Test("While a branch is being made, Use … offers the next name")

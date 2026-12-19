@@ -501,7 +501,7 @@ struct SetupApprovalEndToEndTests {
         await root.newWorkspace(
             NewWorkspaceRequest(branchType: "feature", branchName: name, agent: .shell, projects: projects)
         )
-        #expect(root.workspaceError == nil)
+        #expect(root.creations.error == nil)
         return try #require(root.workspaces.first { $0.branch == "feature/\(name)" })
     }
 

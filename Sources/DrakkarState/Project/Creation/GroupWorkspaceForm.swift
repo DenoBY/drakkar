@@ -151,7 +151,7 @@ extension ProjectStore {
     package func suggestedGroupWorkspaceName(for request: NewWorkspaceRequest) async -> String {
         do {
             let options = try await groupOptions(for: request, chosen: chosenProjects(of: request))
-            return try await services.worktrees.nextFreeGroupName(in: options, excluding: reservedWorkspaceNames)
+            return try await services.worktrees.nextFreeGroupName(in: options, excluding: creations.reservedNames)
         } catch {
             Self.log.error("Next workspace name failed", error: error)
             return nameAboveListed

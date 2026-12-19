@@ -152,7 +152,7 @@ extension AppStore {
                 busy: Self.busy(workspace, in: project)
             )
         }
-        let creating = project.creatingWorkspaces.map { pending in
+        let creating = project.creations.pending.map { pending in
             WorkspaceRowsFacts.Creating(
                 name: ProjectStore.toolName(of: pending),
                 createdBy: pending.createdBy,
@@ -162,8 +162,8 @@ extension AppStore {
         return WorkspaceRowsFacts(
             rows: rows,
             creating: creating,
-            reservedNames: ([project] + project.members).flatMap(\.reservedChildNames).sorted(),
-            reservedBranches: project.reservedBranches.sorted()
+            reservedNames: ([project] + project.members).flatMap(\.creations.reservedChildNames).sorted(),
+            reservedBranches: project.creations.reservedBranches.sorted()
         )
     }
 

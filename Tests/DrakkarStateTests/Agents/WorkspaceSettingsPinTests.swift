@@ -295,7 +295,7 @@ struct WorkspaceSettingsPinTests {
         ]
         let result = await fixture.call(DrakkarMCPTools.createWorkspaces, ["tasks": [task]])
         #expect(!result.isError, "\(result.text)")
-        #expect(await eventually { fixture.project.creatingWorkspaces.isEmpty })
+        #expect(await eventually { fixture.project.creations.pending.isEmpty })
         for member in fixture.project.members { await member.refreshGit() }
         let model = try #require(fixture.project.workspaces.first { fixture.project.toolName(of: $0) == name })
         #expect(await eventually { !fixture.project.tabs(for: model).isEmpty })

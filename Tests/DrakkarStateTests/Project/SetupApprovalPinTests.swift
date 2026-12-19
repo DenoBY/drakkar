@@ -38,7 +38,7 @@ struct SetupApprovalPinTests {
             await meanwhile()
             hold.release()
             #expect(!result.isError, "\(result.text)")
-            #expect(await eventually { project.creatingWorkspaces.isEmpty })
+            #expect(await eventually { project.creations.pending.isEmpty })
             let line = result.text.split(separator: "\n", maxSplits: 1).first.map(String.init) ?? ""
             let entries = try JSONDecoder().decode(JSONValue.self, from: Data(line.utf8)).arrayValue
             let made = try #require(project.workspaces.first { new in !before.contains { $0 === new } })

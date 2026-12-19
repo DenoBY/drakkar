@@ -48,7 +48,7 @@ struct MergedGroupAgentFilesTests {
         let result = await AgentWorkspaceBroker(app: disk.app)
             .call(tool: DrakkarMCPTools.createWorkspaces, arguments: ["tasks": [task]], agentID: pane.agentID)
         #expect(!result.isError, "\(result.text)")
-        #expect(await eventually { root.creatingWorkspaces.isEmpty })
+        #expect(await eventually { root.creations.pending.isEmpty })
         for member in root.members { await member.refreshGit() }
         let model = try #require(root.workspaces.first { root.toolName(of: $0) == "form" })
         #expect(await eventually { !root.tabs(for: model).isEmpty })

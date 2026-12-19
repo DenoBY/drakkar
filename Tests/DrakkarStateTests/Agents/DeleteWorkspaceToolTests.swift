@@ -398,7 +398,7 @@ struct DeleteWorkspaceToolTests {
             agentID: fixture.ownAgent
         )
         #expect(!made.isError, "\(made.text)")
-        #expect(await eventually { fixture.project.creatingWorkspaces.isEmpty })
+        #expect(await eventually { fixture.project.creations.pending.isEmpty })
         let child = try #require(fixture.project.children(of: fixture.workspace).first)
         let childAgent = try #require(fixture.project.tabs(for: child).first?.agentPane)
         #expect(await eventually { childAgent.command != nil })

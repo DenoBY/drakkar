@@ -91,7 +91,7 @@ extension ProjectStore: WorkspaceSetupsDelegate {
     func forgetWorkspaceState(at path: URL, stoppingServers: Bool = true) {
         let key = PathKey.normalized(path)
         if case .workspace(let renamed) = renaming, PathKey.normalized(renamed) == key { renaming = nil }
-        agentTasks[key] = nil
+        creations.agentTasks[key] = nil
         setups.forget(key)
         services.workspaceRuns.forget(key)
         watch.portsAsked.remove(key)
@@ -202,7 +202,7 @@ extension ProjectStore: WorkspaceSetupsDelegate {
     func forgetAgentStart(at path: URL) {
         guard let workspace = workspace(at: path), agentStage(of: workspace) != .agentStarted else { return }
         let key = PathKey.normalized(path)
-        agentTasks[key] = nil
+        creations.agentTasks[key] = nil
         guard setups.waitsForApproval(path) else { return }
         setups.forgetQuestions(of: key)
     }
@@ -223,7 +223,7 @@ extension ProjectStore: WorkspaceSetupsDelegate {
             let key = PathKey.normalized(path)
             guard let workspace = workspaces.first(where: { PathKey.normalized($0.path) == key }) else { return }
             // A child workspace's tabs open in the background, this one too.
-            let tab = addTab(in: workspace.path, kind: .shell, start: nil, activating: agentTasks[key] == nil)
+            let tab = addTab(in: workspace.path, kind: .shell, start: nil, activating: creations.agentTasks[key] == nil)
             shellPaneID = tab.orderedPanes.first?.id
         }
         let failure = SetupFailure(
@@ -248,7 +248,7 @@ extension ProjectStore: WorkspaceSetupsDelegate {
     /// Starts the agent in the shell pane that waited for it, or in a new tab.
     func startAgent(at path: URL, agent: AgentKind, replacing shellPaneID: UUID?) {
         if agent.isAgent, let pane = shellPane(shellPaneID), let tab = tab(of: pane) {
-            let task = agentTasks.removeValue(forKey: PathKey.normalized(path))
+            let task = creations.agentTasks.removeValue(forKey: PathKey.normalized(path))
             // A task kept for an earlier workspace at this path is not this one's.
             if let task, task.workspace === workspace(of: tab) {
                 pane.kind = agent
@@ -324,7 +324,7 @@ extension ProjectStore: WorkspaceSetupsDelegate {
     /// True while `workspace`, listed already, still copies files or runs its first setup: a refresh lists
     /// a new worktree before its creation ends.
     func isBeingCreated(_ workspace: WorkspaceModel) -> Bool {
-        creatingWorkspaces.contains { $0.name == workspace.folderName }
+        creations.isBeingCreated(workspace)
     }
 
     /// Keeps what the teardowns of a removal ran in the run log, and notes that worktrees went.
@@ -521,13 +521,6 @@ extension ProjectStore: WorkspaceSetupsDelegate {
     func serverSetup(at path: URL) -> HostRunningSetup? {
         guard let host = services.server?.id else { return nil }
         return app?.serverSetup(at: path, on: host)
-    }
-
-    /// Stop setup in the menu of a "creating…" row: stops the setup of the workspace being created as
-    /// `id`, once its files are copied; it is then made with the Setup stopped strip.
-    package func stopSetup(ofCreating id: PendingWorkspace.ID) {
-        guard creatingWorkspaces.first(where: { $0.id == id })?.setupCommand != nil else { return }
-        creationTasks[id]?.cancel()
     }
 
     /// Closes the setup strip of a workspace.

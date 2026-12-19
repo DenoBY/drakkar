@@ -74,7 +74,7 @@ struct AddProjectPinTests {
             agentID: fixture.agent
         )
         #expect(!result.isError, "\(result.text)")
-        #expect(await eventually { fixture.root.creatingWorkspaces.isEmpty })
+        #expect(await eventually { fixture.root.creations.pending.isEmpty })
         for member in fixture.root.members { await member.refreshGit() }
         let model = try #require(fixture.root.workspaces.first { fixture.root.toolName(of: $0) == name })
         #expect(await eventually { !fixture.root.tabs(for: model).isEmpty })

@@ -220,14 +220,14 @@ struct DeleteWorkspacePinTests {
             notice: "Its setup or teardown is running. Try again once it ends."
         )
         project.setups.running[key] = nil
-        project.creatingWorkspaces.append(PendingWorkspace(name: fixture.workspace.folderName, agent: .claude))
+        project.creations.pending.append(PendingWorkspace(name: fixture.workspace.folderName, agent: .claude))
         refused(
             await fixture.deleteByName(),
             "\(fixture.workspace.name) is still being created.",
             fixture,
             notice: "It is still being created."
         )
-        project.creatingWorkspaces.removeAll()
+        project.creations.pending.removeAll()
     }
 
     @Test("Unsent review notes keep it")

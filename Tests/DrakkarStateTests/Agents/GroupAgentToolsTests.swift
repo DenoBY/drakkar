@@ -69,7 +69,7 @@ struct GroupAgentToolsTests {
         let entry = try #require(try json(result).arrayValue?.first)
         #expect(entry["workspace"] == .string(name))
         #expect(entry["branch"] == .string("feature/\(name)"))
-        #expect(await eventually { fixture.root.creatingWorkspaces.isEmpty })
+        #expect(await eventually { fixture.root.creations.pending.isEmpty })
         for member in fixture.root.members { await member.refreshGit() }
         let model = try #require(fixture.root.workspaces.first { fixture.root.toolName(of: $0) == name })
         // Listed before its projects' setups ran: its agent starts once they ended.
@@ -374,7 +374,7 @@ struct GroupAgentToolsTests {
         )
         #expect(!result.isError, "\(result.text)")
         #expect(try json(result).arrayValue?.first?["status"] == "waiting_for_setup_approval")
-        #expect(await eventually { fixture.root.creatingWorkspaces.isEmpty })
+        #expect(await eventually { fixture.root.creations.pending.isEmpty })
         let model = try #require(fixture.root.workspaces.first { fixture.root.toolName(of: $0) == "form" })
         let group = try #require(fixture.root.workspaceGroup(of: model))
         // Asked once the projects' settings files are read again.
@@ -403,7 +403,7 @@ struct GroupAgentToolsTests {
         #expect(lines.contains { $0.hasPrefix("Workspaces of api aren't set up:") })
         #expect(lines.contains { $0.hasSuffix("asks you to with save_workspace_settings and project api.") })
         #expect(!lines.contains { $0.hasPrefix("Workspaces of web") || $0.hasPrefix("Workspaces of ivroshe") })
-        #expect(await eventually { fixture.root.creatingWorkspaces.isEmpty })
+        #expect(await eventually { fixture.root.creations.pending.isEmpty })
     }
 
     @Test(
@@ -417,7 +417,7 @@ struct GroupAgentToolsTests {
             ["tasks": [Self.task("form", projects: ["api", "web"])]]
         )
         #expect(!created.isError, "\(created.text)")
-        #expect(await eventually { fixture.root.creatingWorkspaces.isEmpty })
+        #expect(await eventually { fixture.root.creations.pending.isEmpty })
         let titles = { app.workspaceNotices.map(\.title) }
         #expect(titles() == ["Workspaces of api aren’t set up", "Workspaces of web aren’t set up"])
         #expect(app.workspaceNotices.allSatisfy { $0.windowID == app.window(of: fixture.root)?.id })

@@ -440,7 +440,7 @@ extension GitBranchRenameTests {
                 projects: ["api", "web"].map { GroupProject(projectRoot: setup.disk.repo("ivroshe/\($0)")) }
             )
         )
-        #expect(setup.root.workspaceError == nil)
+        #expect(setup.root.creations.error == nil)
         for member in setup.root.members { await member.refreshGit() }
         await setup.log.reload()
         return try #require(setup.root.workspaces.first { $0.groupID != nil })

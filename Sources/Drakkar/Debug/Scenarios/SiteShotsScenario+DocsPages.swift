@@ -337,7 +337,7 @@ extension SiteShotsScenario {
             try await Task.sleep(for: .milliseconds(300))
             try s.user.press("n", .command, in: window)
         } expect: {
-            let made = site.project.creatingWorkspaces.count + site.project.workspaces.count - before.count
+            let made = site.project.creations.pending.count + site.project.workspaces.count - before.count
             try s.check(made >= 2, "two workspaces under way", got: "\(made)")
         }
         newWorkspaces = { Set(site.project.workspaces.map(\.path)).subtracting(before) }

@@ -1050,7 +1050,7 @@ struct LiveClaudeTests {
             agentID: fixture.agent
         )
         #expect(!created.isError, "\(created.text)")
-        #expect(await eventually { fixture.project.creatingWorkspaces.isEmpty })
+        #expect(await eventually { fixture.project.creations.pending.isEmpty })
         let child = try #require(fixture.project.children(of: fixture.parent).first)
         let childAgent = try #require(fixture.project.tabs(for: child).first?.agentPane)
         let creator = try #require(app.place(ofAgent: fixture.agent)?.pane)

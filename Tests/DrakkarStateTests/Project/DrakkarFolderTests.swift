@@ -273,7 +273,7 @@ struct DrakkarFolderTests {
                 projects: ["api", "web"].map { GroupProject(projectRoot: disk.repo("ivroshe/\($0)")) }
             )
         )
-        #expect(root.workspaceError == nil)
+        #expect(root.creations.error == nil)
         for member in root.members { await member.refreshGit() }
         return (disk, root)
     }

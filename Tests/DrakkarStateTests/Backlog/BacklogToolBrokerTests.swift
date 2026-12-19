@@ -203,7 +203,7 @@ struct BacklogToolBrokerTests {
             ["tasks": [["task": "Fix it", "name": "git-log-keeps", "type": "fix", "backlog_task": 1]]]
         )
         #expect(!result.isError, "\(result.text)")
-        #expect(await eventually { fixture.project.creatingWorkspaces.isEmpty })
+        #expect(await eventually { fixture.project.creations.pending.isEmpty })
         let child = try #require(fixture.project.workspaces.first { $0.branch == "fix/git-log-keeps" })
         let task = try #require(try fixture.backlog.task(1))
         #expect(task.status == .inProgress)

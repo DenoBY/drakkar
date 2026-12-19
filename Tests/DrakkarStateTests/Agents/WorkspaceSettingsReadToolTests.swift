@@ -439,10 +439,10 @@ struct WorkspaceSettingsReadToolTests {
         let key = PathKey.normalized(workspace.path)
 
         // A refresh lists the worktree before its creation ends.
-        fixture.project.creatingWorkspaces.append(PendingWorkspace(name: workspace.folderName, agent: .claude))
+        fixture.project.creations.pending.append(PendingWorkspace(name: workspace.folderName, agent: .claude))
         let creating = await fixture.run(workspace.name)
         #expect(creating.isError && creating.text.contains("still being created"), "\(creating.text)")
-        fixture.project.creatingWorkspaces.removeAll()
+        fixture.project.creations.pending.removeAll()
 
         fixture.project.removals.removingWorktrees.insert(key)
         let removing = await fixture.run(workspace.name)

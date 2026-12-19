@@ -136,7 +136,7 @@ extension InboxStore {
                 return followed
             }
             // No pane yet, which is no closed tab: the agent starts after the setup.
-            let waitsToStart = project.agentTasks[PathKey.normalized(workspace.path)] != nil
+            let waitsToStart = project.creations.agentTasks[PathKey.normalized(workspace.path)] != nil
             if waitsToStart || project.runningSetup(at: workspace.path) != nil { return taken }
         }
         return taken.status == .finished ? taken : nil

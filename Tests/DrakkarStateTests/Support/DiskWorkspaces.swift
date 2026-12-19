@@ -730,7 +730,7 @@ final class DiskWorkspaces {
     ) async throws -> WorkspaceModel {
         let before = Set(project.workspaces.map(\.path))
         await project.newWorkspace(NewWorkspaceRequest(branchType: type, branchName: name, base: base, agent: .shell))
-        if let error = project.workspaceError {
+        if let error = project.creations.error {
             Issue.record("workspace not created: \(error.explanation) \(error.gitMessage ?? "")")
         }
         await project.refreshGit()

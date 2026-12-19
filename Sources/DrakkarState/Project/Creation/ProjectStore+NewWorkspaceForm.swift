@@ -29,7 +29,7 @@ extension ProjectStore {
         let slug = BranchName.slug(from: name)
         guard !slug.isEmpty else { return nil }
         // Branches of creations still running are not in git yet.
-        var taken = reservedBranches
+        var taken = creations.reservedBranches
         for root in roots {
             let store = projectStore(at: root)
             taken.formUnion(store?.copies.compactMap(\.branch) ?? [])
@@ -40,12 +40,12 @@ extension ProjectStore {
                 return nil
             }
         }
-        var candidate = Self.nextName(after: slug)
+        var candidate = WorkspaceCreation.nextName(after: slug)
         for _ in 0..<Self.freeNameAttempts {
             if BranchNameProblem.check(BranchName.compose(type: type, name: candidate), existing: taken) == nil {
                 return candidate
             }
-            candidate = Self.nextName(after: candidate)
+            candidate = WorkspaceCreation.nextName(after: candidate)
         }
         return nil
     }

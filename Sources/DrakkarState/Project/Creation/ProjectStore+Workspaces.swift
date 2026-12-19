@@ -35,7 +35,7 @@ extension ProjectStore {
             return nil
         }
         if await asksWorkspaceSetup(before: request) { return nil }
-        workspaceError = nil
+        creations.error = nil
         let result = await createWorkspace(request)
         guard case .failure(let failure) = result else { return result }
         switch failure {
@@ -48,7 +48,7 @@ extension ProjectStore {
         case .unavailable(let message):
             notice = .failure(title: "Workspace not created", detail: message)
         case .refused(let error):
-            workspaceError = error
+            creations.error = error
         }
         return result
     }
@@ -56,7 +56,7 @@ extension ProjectStore {
     /// Creates a workspace of a folder of several repositories; nothing in a folder without any.
     private func newWorkspaceOfSeveral(_ request: NewWorkspaceRequest) async -> WorkspaceCreationResult? {
         guard case .multiRepo = repository else { return nil }
-        workspaceError = nil
+        creations.error = nil
         return await newGroupWorkspace(request)
     }
 
@@ -108,17 +108,13 @@ extension ProjectStore {
         onAdded: (@MainActor @Sendable (Workspace) -> Void)? = nil
     ) async -> WorkspaceCreationResult {
         if let refusal = creationRefusal(of: request) { return .failure(refusal) }
-        let branch = Self.branch(for: request)
+        let branch = WorkspaceCreation.branch(for: request)
         // Before the first await: a creation alongside that names the same branch is refused here.
-        if let branch, !reservedBranches.insert(branch).inserted { return .failure(.branchName(.taken(branch))) }
+        if let branch, !creations.reserve(branch: branch) { return .failure(.branchName(.taken(branch))) }
         let pending = self.pending(for: request)
-        creatingWorkspaces.append(pending)
+        creations.pending.append(pending)
         var reservedName: String?
-        defer {
-            creatingWorkspaces.removeAll { $0.id == pending.id }
-            if let branch { reservedBranches.remove(branch) }
-            if let reservedName { releaseWorkspaceName(reservedName) }
-        }
+        defer { creations.finish(pending.id, branch: branch, name: reservedName) }
         if let problem = await branchNameProblem(type: request.branchType, name: request.branchName) {
             return .failure(.branchName(problem))
         }
@@ -126,12 +122,14 @@ extension ProjectStore {
         let layout: WorktreeLayout
         do {
             layout = try await services.worktrees.layout(for: project.root, settings: app?.settings ?? Settings())
-            reservedName = try await reserveWorkspaceName(layout: layout)
+            reservedName = try await creations.reserveName { [self] held in
+                try await services.worktrees.nextFreeName(in: project.root, layout: layout, excluding: held)
+            }
         } catch {
             return .failure(.unavailable(ErrorText.of(error)))
         }
         guard let name = reservedName else { return .failure(.unavailable("No free workspace name.")) }
-        nameCreating(pending.id, name)
+        creations.nameRow(pending.id, as: name)
         let options = WorkspaceOptions(
             name: name,
             base: request.base ?? main.branch ?? "HEAD",
@@ -145,12 +143,12 @@ extension ProjectStore {
         )
         let preferences = app?.preferences(for: project.root) ?? ProjectPreferences(root: project.root)
         let reports = CreationReports(
-            progress: { [weak self] copied in
-                Task { @MainActor in self?.noteCopyProgress(copied, of: pending.id) }
+            progress: { [weak creations] copied in
+                Task { @MainActor in creations?.noteCopyProgress(copied, of: pending.id) }
             },
-            added: Self.hop(onAdded),
-            setupStarted: { [weak self] command in
-                Task { @MainActor in self?.noteSetupStarted(command, of: pending.id) }
+            added: WorkspaceCreation.hop(onAdded),
+            setupStarted: { [weak creations] command in
+                Task { @MainActor in creations?.noteSetupStarted(command, of: pending.id) }
             }
         )
         let worktrees = services.worktrees
@@ -158,8 +156,8 @@ extension ProjectStore {
         let creation = Task {
             try await worktrees.create(options, in: root, layout: layout, preferences: preferences, reports: reports)
         }
-        creationTasks[pending.id] = creation
-        defer { creationTasks[pending.id] = nil }
+        creations.tasks[pending.id] = creation
+        defer { creations.tasks[pending.id] = nil }
         let created: CreatedWorkspace
         do {
             created = try await withTaskCancellationHandler {
@@ -168,7 +166,8 @@ extension ProjectStore {
                 creation.cancel()
             }
         } catch {
-            return .failure(.refused(Self.creationError(error, name: name, agent: request.agent, request: request)))
+            let card = WorkspaceCreation.creationError(error, name: name, agent: request.agent, request: request)
+            return .failure(.refused(card))
         }
         return .success(adoptNew(created, request: request, pending: pending.id))
     }
@@ -177,22 +176,6 @@ extension ProjectStore {
     private func creationRefusal(of request: NewWorkspaceRequest) -> WorkspaceCreationFailure? {
         guard case .git(let hasCommits) = repository else { return .notARepository }
         return hasCommits ? nil : .needsFirstCommit
-    }
-
-    /// A callback the worktree service may call off the main actor that hands its value to `report`
-    /// on the main actor; `nil` for none.
-    nonisolated static func hop<Value: Sendable>(
-        _ report: (@MainActor @Sendable (Value) -> Void)?
-    ) -> (@Sendable (Value) -> Void)? {
-        guard let report else { return nil }
-        return { value in Task { @MainActor in report(value) } }
-    }
-
-    /// Gives the "creating…" row of `id` its folder name once it is known.
-    func nameCreating(_ id: PendingWorkspace.ID, _ name: String) {
-        if let index = creatingWorkspaces.firstIndex(where: { $0.id == id }) {
-            creatingWorkspaces[index].name = name
-        }
     }
 
     /// Puts a workspace just made in place of its "creating…" row and acts on how its setup ended.
@@ -205,10 +188,10 @@ extension ProjectStore {
         watch.noteWorkspacesChanged()
         // Nothing kept for an earlier workspace at this path belongs to this one.
         forgetEarlierWorkspace(at: created.workspace.path)
-        let model = adoptCreated(created.workspace, origin: Self.origin(of: request), ports: created.ports)
+        let model = adoptCreated(created.workspace, origin: WorkspaceCreation.origin(of: request), ports: created.ports)
         followRequesterSession(of: model)
         linkBacklogTask(of: request, to: model)
-        creatingWorkspaces.removeAll { $0.id == pending }
+        creations.pending.removeAll { $0.id == pending }
         reportProblems(of: created)
         if request.setupTrial {
             // A trial starts no agent and asks nothing: its run answers `try_workspace_setup`.
@@ -218,61 +201,11 @@ extension ProjectStore {
             watch.scheduleRefresh()
             return model
         }
-        holdTask(of: request, for: model)
+        creations.holdTask(of: request, for: model)
         finishSetup(created.setup, run: created.setupRun, in: created.workspace.path, agent: agent, agentRuns: false)
         noteSharedDatabase(in: created.workspace.path, agent: agent)
         watch.scheduleRefresh()
         return model
-    }
-
-    /// `ws-N` names promised to workspaces being created in any open project, before their folders exist.
-    var reservedWorkspaceNames: Set<String> {
-        get { app?.reservedWorkspaceNames ?? ownReservedNames }
-        set {
-            if let app { app.reservedWorkspaceNames = newValue } else { ownReservedNames = newValue }
-        }
-    }
-
-    /// How many reserved names were given back, in any open project.
-    var releasedWorkspaceNames: Int {
-        app?.releasedWorkspaceNames ?? ownReleasedNames
-    }
-
-    /// Gives back a name a creation held, once its worktree is made or it failed.
-    func releaseWorkspaceName(_ name: String) {
-        reservedWorkspaceNames.remove(name)
-        if let app { app.releasedWorkspaceNames += 1 } else { ownReleasedNames += 1 }
-    }
-
-    /// Holds `name`, read as free when ``releasedWorkspaceNames`` was `releases`; false when it is held, or
-    /// when a creation gave a name back since: that one may have made this very worktree after the read.
-    func reserveWorkspaceName(_ name: String, readAt releases: Int) -> Bool {
-        guard releasedWorkspaceNames == releases else { return false }
-        return reservedWorkspaceNames.insert(name).inserted
-    }
-
-    /// Picks the next free `ws-N` that no creation running alongside, in any project, holds, and holds it.
-    private func reserveWorkspaceName(layout: WorktreeLayout) async throws -> String? {
-        // A miss means another creation reserved a name or finished meanwhile; the bound guards a broken
-        // service.
-        for _ in 0..<Self.nameReservationAttempts {
-            let releases = releasedWorkspaceNames
-            let name = try await services.worktrees.nextFreeName(
-                in: project.root,
-                layout: layout,
-                excluding: reservedWorkspaceNames
-            )
-            if reserveWorkspaceName(name, readAt: releases) { return name }
-        }
-        return nil
-    }
-
-    private static let nameReservationAttempts = 100
-
-    /// The branch a request names, `nil` for the folder's own name.
-    static func branch(for request: NewWorkspaceRequest) -> String? {
-        guard let name = request.branchName, !name.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
-        return BranchName.compose(type: request.branchType, name: name)
     }
 
     /// Opens the agent's tab in a workspace that was just made.
@@ -283,7 +216,7 @@ extension ProjectStore {
         let key = PathKey.normalized(workspace)
         guard let created = workspaces.first(where: { PathKey.normalized($0.path) == key }) else { return }
         // A task kept for an earlier workspace at this path is not this one's.
-        if agent.isAgent, let task = agentTasks.removeValue(forKey: key), task.workspace === created {
+        if agent.isAgent, let task = creations.agentTasks.removeValue(forKey: key), task.workspace === created {
             let tab = addTab(in: created.path, kind: agent, start: task.start, activating: false)
             tab.rename(task.title)
             return
@@ -291,40 +224,20 @@ extension ProjectStore {
         addTab(in: created.path, kind: agent, start: agent.isAgent ? .new(sessionID: UUID()) : nil)
     }
 
-    /// Shows the "creating…" row of `id` running its setup: from now on Stop setup stops only that.
-    func noteSetupStarted(_ command: String, of id: PendingWorkspace.ID) {
-        guard let index = creatingWorkspaces.firstIndex(where: { $0.id == id }) else { return }
-        creatingWorkspaces[index].setupCommand = WorkspaceSetups.firstCommand(of: command)
-    }
-
-    /// Shows how far copying into the workspace being created as `id` has got.
-    func noteCopyProgress(_ copied: CopyProgress, of id: UUID) {
-        // Updates hop to the main actor one by one and may arrive late or out of order.
-        guard let index = creatingWorkspaces.firstIndex(where: { $0.id == id }),
-            copied.files >= (creatingWorkspaces[index].progress?.files ?? 0)
-        else { return }
-        creatingWorkspaces[index].progress = copied
-    }
-
     /// Tries again after a failed creation: a typed branch gets the suggested name, `ws-N` the next free one.
     package func retryWorkspaceWithSuggestedName() async {
-        guard let error = workspaceError else { return }
+        guard let error = creations.error else { return }
         var request = error.request
         if request.branchName != nil { request.branchName = error.suggestedName }
-        workspaceError = nil
+        creations.error = nil
         await newWorkspace(request)
     }
 
     /// Tries the failed creation again as it was asked, for a refusal the name did not cause.
     package func retryWorkspace() async {
-        guard let error = workspaceError else { return }
-        workspaceError = nil
+        guard let error = creations.error else { return }
+        creations.error = nil
         await newWorkspace(error.request)
-    }
-
-    /// Removes the error card of a workspace that was not created.
-    package func dismissWorkspaceError() {
-        workspaceError = nil
     }
 
     /// Closes the "needs a first commit" dialog without committing.
@@ -351,7 +264,7 @@ extension ProjectStore {
             return try await services.worktrees.nextFreeName(
                 in: project.root,
                 layout: layout,
-                excluding: reservedWorkspaceNames
+                excluding: creations.reservedNames
             )
         } catch {
             Self.log.error("Next workspace name failed", error: error)
@@ -361,7 +274,7 @@ extension ProjectStore {
 
     /// A `ws-N` above every listed and promised one: the placeholder when the machine gave none.
     var nameAboveListed: String {
-        let names = workspaces.map(\.folderName) + reservedWorkspaceNames
+        let names = workspaces.map(\.folderName) + creations.reservedNames
         return WorkspaceEnvironment.name(above: names.compactMap(WorkspaceEnvironment.number(of:)))
     }
 
@@ -401,33 +314,5 @@ extension ProjectStore {
             title: "\(created.workspace.name) created with problems",
             detail: "Not copied: " + created.failedCopies.map(\.path).joined(separator: ", ")
         )
-    }
-
-    /// Turns a creation failure into the card's text.
-    static func creationError(
-        _ error: any Error,
-        name: String,
-        agent: AgentKind,
-        request: NewWorkspaceRequest
-    ) -> WorkspaceCreationError {
-        let words = CreationFailureWords(error as? WorktreeError, message: ErrorText.of(error))
-        var card = WorkspaceCreationError(
-            name: name,
-            explanation: words.explanation,
-            gitMessage: words.gitMessage,
-            suggestedName: nextName(after: request.branchName ?? name),
-            agent: agent,
-            request: request
-        )
-        card.cause = words.refusesName ? .name : .other
-        return card
-    }
-
-    /// `ws-4` → `ws-5`; any other name gets `-2`.
-    static func nextName(after name: String) -> String {
-        if let dash = name.lastIndex(of: "-"), let number = Int(name[name.index(after: dash)...]) {
-            return "\(name[..<dash])-\(number + 1)"
-        }
-        return "\(name)-2"
     }
 }

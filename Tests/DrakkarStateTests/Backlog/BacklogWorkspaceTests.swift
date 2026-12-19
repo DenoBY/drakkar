@@ -191,7 +191,7 @@ struct BacklogWorkspaceTests {
                 projects: ["api", "web"].map { GroupProject(projectRoot: disk.repo("ivroshe/\($0)")) }
             )
         )
-        #expect(root.workspaceError == nil)
+        #expect(root.creations.error == nil)
         for member in root.members { await member.refreshGit() }
         let model = try #require(root.workspaces.first { $0.groupID != nil })
         return Group(disk: disk, root: root, model: model)
@@ -293,7 +293,7 @@ struct BacklogWorkspaceTests {
                 backlogTask: 1
             )
         )
-        #expect(root.workspaceError == nil)
+        #expect(root.creations.error == nil)
         let model = try #require(root.workspaces.first { $0.groupID != nil })
         #expect(backlog.task(1)?.status == .inProgress)
         #expect(backlog.task(1)?.link == root.backlogLink(of: model))

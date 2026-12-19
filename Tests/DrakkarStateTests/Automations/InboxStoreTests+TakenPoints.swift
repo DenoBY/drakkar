@@ -809,7 +809,7 @@ extension InboxStoreTests {
         taken.sessionID = nil
         project.close(tab, answer: .stop)
         fixture.inbox.setTaken(taken, point: 0, of: id)
-        project.agentTasks[PathKey.normalized(workspace.path)] = AgentTask(
+        project.creations.agentTasks[PathKey.normalized(workspace.path)] = AgentTask(
             prompt: "Fix the 500",
             title: "fix-the-500",
             workspace: workspace
@@ -817,7 +817,7 @@ extension InboxStoreTests {
         await fixture.inbox.followTakenPoints()
         #expect(fixture.inbox.item(id)?.planPoints.first?.taken == taken)
 
-        project.agentTasks[PathKey.normalized(workspace.path)] = nil
+        project.creations.agentTasks[PathKey.normalized(workspace.path)] = nil
         await fixture.inbox.followTakenPoints()
         #expect(fixture.inbox.item(id)?.planPoints.first?.taken == nil)
     }

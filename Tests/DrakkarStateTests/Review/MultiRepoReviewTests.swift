@@ -34,7 +34,7 @@ struct MultiRepoReviewTests {
                 projects: names.map { GroupProject(projectRoot: disk.repo("\(folder)/\($0)"), base: bases[$0]) }
             )
         )
-        #expect(root.workspaceError == nil)
+        #expect(root.creations.error == nil)
         for member in root.members { await member.refreshGit() }
         await root.refreshGit()
         return try #require(root.workspaces.first { $0.groupID != nil })

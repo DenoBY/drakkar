@@ -15,8 +15,8 @@ struct SetupStopTests {
         let project = await harness.open()
         harness.worktrees.setupRunsUntilStopped.withLock { $0 = ("npm run dev\nnpm test", "ready on :3000\n") }
         let creation = Task { await project.newWorkspace(agent: .claude) }
-        #expect(await eventually { project.creatingWorkspaces.first?.setupCommand == "npm run dev" })
-        project.stopSetup(ofCreating: try #require(project.creatingWorkspaces.first?.id))
+        #expect(await eventually { project.creations.pending.first?.setupCommand == "npm run dev" })
+        project.creations.stopSetup(of: try #require(project.creations.pending.first?.id))
         await creation.value
 
         let workspace = try #require(project.workspaces.first)
@@ -43,9 +43,9 @@ struct SetupStopTests {
         let project = await harness.open()
         harness.worktrees.duringCreate.withLock { hook in
             hook = {
-                let pending = project.creatingWorkspaces.first
+                let pending = project.creations.pending.first
                 #expect(pending != nil && pending?.setupCommand == nil)
-                if let pending { project.stopSetup(ofCreating: pending.id) }
+                if let pending { project.creations.stopSetup(of: pending.id) }
             }
         }
         harness.worktrees.createSetup.withLock { $0 = .finished(ProcessResult(status: 0)) }
@@ -94,8 +94,8 @@ struct SetupStopTests {
         let project = await harness.open()
         harness.worktrees.setupRunsUntilStopped.withLock { $0 = ("make up", "") }
         let creation = Task { await project.newWorkspace(agent: .claude) }
-        #expect(await eventually { project.creatingWorkspaces.first?.setupCommand != nil })
-        project.stopSetup(ofCreating: try #require(project.creatingWorkspaces.first?.id))
+        #expect(await eventually { project.creations.pending.first?.setupCommand != nil })
+        project.creations.stopSetup(of: try #require(project.creations.pending.first?.id))
         await creation.value
         let workspace = try #require(project.workspaces.first)
 
@@ -143,8 +143,8 @@ struct SetupStopTests {
         project.updatePreferences { $0.setupCommand = "npm run dev" }
         harness.worktrees.setupRunsUntilStopped.withLock { $0 = ("npm run dev", "ready on :3000\n") }
         let creation = Task { await project.newWorkspace(agent: .claude) }
-        #expect(await eventually { project.creatingWorkspaces.first?.setupCommand != nil })
-        project.stopSetup(ofCreating: try #require(project.creatingWorkspaces.first?.id))
+        #expect(await eventually { project.creations.pending.first?.setupCommand != nil })
+        project.creations.stopSetup(of: try #require(project.creations.pending.first?.id))
         await creation.value
         let workspace = try #require(project.workspaces.first)
         #expect(project.setupFix(at: workspace.path) == nil)

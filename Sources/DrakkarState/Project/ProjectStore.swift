@@ -86,12 +86,6 @@ package final class ProjectStore: Identifiable {
         return window.isInboxOpen && window.selectedProject?.shownStore === self
     }
     package internal(set) var renaming: RenameTarget?
-    /// Workspaces being created, in the order they were asked for; each has a "creating…" row.
-    package internal(set) var creatingWorkspaces: [PendingWorkspace] = []
-    /// The worktree service's part of each creation, by ``PendingWorkspace/id``; Stop setup cancels it
-    /// once its setup started.
-    @ObservationIgnored var creationTasks: [PendingWorkspace.ID: Task<CreatedWorkspace, any Error>] = [:]
-    package internal(set) var workspaceError: WorkspaceCreationError?
     package internal(set) var dialog: ProjectDialog?
     /// The latest outcome that has no place of its own, read as the result of the operation that set it;
     /// the notice center shows each new one (``ProjectStore/holdingNotices(_:)``).
@@ -125,6 +119,8 @@ package final class ProjectStore: Identifiable {
     @ObservationIgnored package let gitState: ProjectGitState
     /// The streams on the project's folders, the refreshes they schedule and what those last read.
     @ObservationIgnored let watch: ProjectWatch
+    /// The workspaces being made, what is promised to them and the card of one that failed.
+    @ObservationIgnored package let creations: WorkspaceCreation
 
     /// The app the project belongs to.
     @ObservationIgnored package internal(set) weak var app: AppStore?
@@ -153,12 +149,6 @@ package final class ProjectStore: Identifiable {
     @ObservationIgnored var focusCount = 0
     /// True once the project closed: it checks no more copies.
     @ObservationIgnored private(set) var isClosed = false
-    /// `ws-N` names promised to workspaces being created when the store has no app; with one,
-    /// ``AppStore/reservedWorkspaceNames`` holds them for every project (``reservedWorkspaceNames``).
-    @ObservationIgnored var ownReservedNames: Set<String> = []
-    @ObservationIgnored var ownReleasedNames = 0
-    /// Branches promised to workspaces being created, before git has made them.
-    @ObservationIgnored var reservedBranches: Set<String> = []
     /// Projects being added to a workspace of several repositories, by the workspace's id and the project.
     @ObservationIgnored var addingProjects: Set<String> = []
     /// Reads of members under way (``loadMembers(_:)``): the records of workspaces of several repositories
@@ -171,11 +161,6 @@ package final class ProjectStore: Identifiable {
     @ObservationIgnored var unsavedGroups: Set<UUID> = []
     /// How many inventories the records of workspaces of several repositories were made from so far.
     @ObservationIgnored var groupRecoveryReads = 0
-    /// Names chosen for agents' child workspaces whose creation has not reserved its branch yet, lowercased.
-    @ObservationIgnored var reservedChildNames: Set<String> = []
-    /// The first prompt of the agent each new child workspace starts, by normalized path; taken when
-    /// the agent starts, after the setup.
-    @ObservationIgnored var agentTasks: [String: AgentTask] = [:]
     /// Tabs of the main checkout closed this run, the last one last: what ⇧⌘T brings back.
     @ObservationIgnored var closedMainTabs: [ClosedTab] = []
     /// Tabs of agents that removals closed, by trash batch: what the batch's Undo, or its stop, opens again.
@@ -203,6 +188,7 @@ package final class ProjectStore: Identifiable {
         agentCopies = AgentCopies(root: project.root)
         settings = WorkspaceSettingsState(root: project.root)
         watch = ProjectWatch(root: project.root)
+        creations = WorkspaceCreation(app: app)
         let preferences = app?.preferences(for: project.root)
         languageServersAllowed = preferences?.languageServersAllowed ?? false
         gitState = ProjectGitState(
@@ -388,7 +374,7 @@ package final class ProjectStore: Identifiable {
     /// The second line of a workspace row while it is made, set up or brought to the full setup: `creating…`,
     /// `setting up · uv sync`, `full setup…`; `nil` otherwise.
     private func setupNote(for workspace: WorkspaceModel) -> String? {
-        if let creating = creatingWorkspaces.first(where: { $0.name == workspace.folderName }) { return creating.note }
+        if let creating = creations.pending.first(where: { $0.name == workspace.folderName }) { return creating.note }
         if let command = setups.running[PathKey.normalized(workspace.path)] {
             return command.isEmpty ? "setting up" : "setting up · \(command)"
         }

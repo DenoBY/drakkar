@@ -258,7 +258,7 @@ enum WorkspaceScenario {
         try await s.step("Look at the WORKSPACES section", within: .seconds(30)) {
         } expect: {
             // Made and started: its agent's tab opens in the background, the rows stop moving.
-            try s.check(project.creatingWorkspaces.isEmpty, "nothing being created", got: "still creating")
+            try s.check(project.creations.pending.isEmpty, "nothing being created", got: "still creating")
             let child = try s.found(
                 project.workspaces.first { $0.branch?.hasSuffix(agentMade) == true },
                 "the workspace \(agentMade)"

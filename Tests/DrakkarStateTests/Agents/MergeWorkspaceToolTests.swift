@@ -350,7 +350,7 @@ struct MergeWorkspaceToolTests {
             agentID: fixture.ownAgent
         )
         #expect(!made.isError, "\(made.text)")
-        #expect(await eventually { fixture.project.creatingWorkspaces.isEmpty })
+        #expect(await eventually { fixture.project.creations.pending.isEmpty })
         let child = try #require(fixture.project.workspaces.first { !earlier.contains($0.path) })
         let pane = try #require(fixture.project.tabs(for: child).first?.agentPane)
         #expect(await eventually { pane.command != nil })
@@ -1087,7 +1087,7 @@ struct MergeWorkspaceToolTests {
             agentID: fixture.ownAgent
         )
         #expect(!made.isError, "\(made.text)")
-        #expect(await eventually { fixture.project.creatingWorkspaces.isEmpty })
+        #expect(await eventually { fixture.project.creations.pending.isEmpty })
         let child = try #require(fixture.project.children(of: fixture.workspace).first)
         try fixture.disk.write("form.txt", "form\n", in: child.path)
         try await fixture.disk.commitAll("form", in: child.path)
@@ -1124,7 +1124,7 @@ struct MergeWorkspaceToolTests {
             agentID: fixture.ownAgent
         )
         #expect(!made.isError, "\(made.text)")
-        #expect(await eventually { fixture.project.creatingWorkspaces.isEmpty })
+        #expect(await eventually { fixture.project.creations.pending.isEmpty })
         let child = try #require(fixture.project.children(of: fixture.workspace).first)
         try fixture.disk.write("form.txt", "form\n", in: child.path)
         try await fixture.disk.commitAll("form", in: child.path)

@@ -67,7 +67,7 @@ struct WorkspaceCreationTests {
         // A taken branch stops the creation before git runs.
         await project.newWorkspace(NewWorkspaceRequest(branchType: "feature", branchName: "login"))
         #expect(harness.worktrees.createdOptions.withLock { $0.isEmpty })
-        #expect(project.creatingWorkspaces.isEmpty)
+        #expect(project.creations.pending.isEmpty)
         guard case .failure(_, let detail) = project.notice else {
             Issue.record("expected a notice")
             return
@@ -81,7 +81,7 @@ struct WorkspaceCreationTests {
         let project = await harness.open()
         harness.worktrees.failNext.withLock { $0 = true }
         await project.newWorkspace(NewWorkspaceRequest(branchName: "login"))
-        let error = try #require(project.workspaceError)
+        let error = try #require(project.creations.error)
         #expect(error.suggestedName == "login-2")
         await project.retryWorkspaceWithSuggestedName()
         #expect(harness.worktrees.createdOptions.withLock { $0.first?.branch } == "login-2")
@@ -95,11 +95,11 @@ struct WorkspaceCreationTests {
             $0 = .git(.commandFailed(command: "worktree add", status: 1, message: "post-checkout: refused"))
         }
         await project.newWorkspace(NewWorkspaceRequest(branchName: "login"))
-        let error = try #require(project.workspaceError)
+        let error = try #require(project.creations.error)
         #expect(error.cause == .other)
         #expect(error.explanation == "Git refused to create it. Nothing was created.")
         await project.retryWorkspace()
-        #expect(project.workspaceError == nil)
+        #expect(project.creations.error == nil)
         #expect(harness.worktrees.createdOptions.withLock { $0.first?.branch } == "login")
     }
 
@@ -107,7 +107,7 @@ struct WorkspaceCreationTests {
     func refusalCauses() {
         let request = NewWorkspaceRequest(branchName: "login")
         func cause(_ error: any Error) -> WorkspaceRefusalCause {
-            ProjectStore.creationError(error, name: "ws-1", agent: .claude, request: request).cause
+            WorkspaceCreation.creationError(error, name: "ws-1", agent: .claude, request: request).cause
         }
         func git(_ message: String) -> WorktreeError {
             .git(.commandFailed(command: "worktree add", status: 128, message: message))
@@ -129,7 +129,7 @@ struct WorkspaceCreationTests {
         let request = NewWorkspaceRequest(branchName: "login")
         func card(_ error: HostError) -> WorkspaceCreationError {
             let failure = GroupCreationError.host(error, root: root)
-            return ProjectStore.creationError(failure.error, name: "ws-1", agent: .claude, request: request)
+            return WorkspaceCreation.creationError(failure.error, name: "ws-1", agent: .claude, request: request)
         }
         #expect(card(.offline).explanation == "Not connected. Nothing was created.")
         #expect(card(.outcomeUnknown).explanation == "The result is unknown — check the sidebar before trying again.")
@@ -163,8 +163,8 @@ struct WorkspaceCreationTests {
         let seen = Mutex<(CopyProgress?, String)>((nil, ""))
         harness.worktrees.duringCreate.withLock { hook in
             hook = {
-                _ = await eventually { project.creatingWorkspaces.first?.progress?.files == 12 }
-                let pending = project.creatingWorkspaces.first
+                _ = await eventually { project.creations.pending.first?.progress?.files == 12 }
+                let pending = project.creations.pending.first
                 seen.withLock { $0 = (pending?.progress, pending?.note ?? "") }
             }
         }
@@ -172,7 +172,7 @@ struct WorkspaceCreationTests {
         #expect(seen.withLock { $0.0 } == CopyProgress(files: 12, bytes: 50_000))
         #expect(seen.withLock { $0.1 }.hasPrefix("creating… 12 files · "))
         #expect(PendingWorkspace(agent: .shell).note == "creating…")
-        #expect(project.creatingWorkspaces.isEmpty)
+        #expect(project.creations.pending.isEmpty)
     }
 
     // MARK: - Set up workspaces for …?
@@ -352,7 +352,7 @@ struct WorkspaceSettingsTests {
         #expect(pending.hash == hash)
         #expect(project.workspaces.map(\.folderName) == ["ws-1"])
         #expect(project.tab(for: project.workspaces[0]) == nil)
-        #expect(project.creatingWorkspaces.isEmpty)
+        #expect(project.creations.pending.isEmpty)
 
         await project.approveSetup(hash: hash)
         #expect(project.setups.approval == nil)

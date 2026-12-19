@@ -188,8 +188,8 @@ extension ProjectStore {
             return requests.map { _ in .failure(.parentGone) }
         }
         let chosen = nameChildren(&planned, takenBranches: branches) { _ in [project.root] }
-        reservedChildNames.formUnion(chosen)
-        defer { reservedChildNames.subtract(chosen) }
+        creations.reservedChildNames.formUnion(chosen)
+        defer { creations.reservedChildNames.subtract(chosen) }
         for (index, plan) in planned.enumerated() {
             if case .failure(let failure) = plan { observer?.finished(index, .failure(failure)) }
         }
@@ -280,12 +280,12 @@ extension ProjectStore {
         let projects = roots.map { root in
             let store = projectStore(at: root)
             let names = store.map { store in
-                store.workspaces.map { store.toolName(of: $0) } + store.creatingWorkspaces.map(Self.toolName(of:))
+                store.workspaces.map { store.toolName(of: $0) } + store.creations.pending.map(Self.toolName(of:))
             }
             return ChildNameHolders(
                 project: store?.project.name ?? root.lastPathComponent,
-                names: Set((names ?? []).map { $0.lowercased() }).union(store?.reservedChildNames ?? []),
-                branches: reservedBranches.union(takenBranches[root] ?? [])
+                names: Set((names ?? []).map { $0.lowercased() }).union(store?.creations.reservedChildNames ?? []),
+                branches: creations.reservedBranches.union(takenBranches[root] ?? [])
             ) { self.trashedHolder(of: $0, in: root) }
         }
         return ChildWorkspaceNaming.conflict(name, branch: branch, chosen: chosen, in: projects)
@@ -367,7 +367,7 @@ extension ProjectStore {
         ChildWorkspace(
             workspace: model,
             name: request.branchName ?? model.name,
-            branch: model.branch ?? Self.branch(for: request) ?? "",
+            branch: model.branch ?? WorkspaceCreation.branch(for: request) ?? "",
             stage: agentStage(of: model)
         )
     }
@@ -383,18 +383,7 @@ extension ProjectStore {
         }
     }
 
-    // MARK: - Task of a new workspace
-
-    /// Where a workspace made from `request` came from.
-    static func origin(of request: NewWorkspaceRequest) -> WorkspaceOrigin {
-        WorkspaceOrigin(
-            parent: request.parent,
-            parentBranch: request.parentBranch,
-            task: request.task,
-            createdBy: request.createdBy,
-            requester: request.requester
-        )
-    }
+    // MARK: - Rows being made
 
     /// The "creating…" row of a workspace made from `request`: under its parent as the list spells it, named as an
     /// agent asked.
@@ -412,7 +401,7 @@ extension ProjectStore {
     package func namedPending(under workspace: WorkspaceModel?) -> [PendingWorkspace] {
         let listed = Set(workspaces.map { PathKey.standard($0.path) })
         let key = workspace.map { PathKey.standard($0.path) }
-        return creatingWorkspaces.filter { pending in
+        return creations.pending.filter { pending in
             guard !pending.name.isEmpty else { return false }
             let parent = pending.parent.map(PathKey.standard)
             return key.map { parent == $0 } ?? parent.map { !listed.contains($0) } ?? true
@@ -423,16 +412,5 @@ extension ProjectStore {
     private func listedSpelling(of folder: URL) -> URL {
         let key = PathKey.normalized(folder)
         return workspaces.first { PathKey.normalized($0.path) == key }?.path ?? folder
-    }
-
-    /// Keeps the task of a workspace whose agent starts with it, for when the agent starts.
-    func holdTask(of request: NewWorkspaceRequest, for model: WorkspaceModel) {
-        guard request.startsWithTask, request.agent.isAgent, let task = request.task else { return }
-        // The name the creator chose, which a fresh workspace's row also shows once its branch is read.
-        agentTasks[PathKey.normalized(model.path)] = AgentTask(
-            prompt: task,
-            title: request.branchName ?? model.name,
-            workspace: model
-        )
     }
 }

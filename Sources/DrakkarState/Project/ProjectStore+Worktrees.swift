@@ -121,7 +121,7 @@ extension ProjectStore {
     /// its setup: its `ws-N` is still reserved.
     private func isBeingCreated(_ entry: ClassifiedWorktree) -> Bool {
         guard entry.kind == .workspace || entry.kind == .inRepositoryWorkspace else { return false }
-        return reservedWorkspaceNames.contains(entry.marker?.name ?? entry.worktree.path.lastPathComponent)
+        return creations.reservedNames.contains(entry.marker?.name ?? entry.worktree.path.lastPathComponent)
     }
 
     /// Returns the workspaces with the known ones in their old places and new ones after them, in git's order.

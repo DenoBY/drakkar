@@ -475,7 +475,7 @@ struct AutomationsTaskTests {
         #expect(fixture.inbox.delete(card.id, confirmed: true) == .deleted)
         #expect(fixture.inbox.endingTasks.isEmpty)
         let key = PathKey.normalized(workspace.path)
-        #expect(project.agentTasks[key] == nil)
+        #expect(project.creations.agentTasks[key] == nil)
 
         // Run again is the strip's: the setup, then the agent; the deleted task's prompt is not sent to it.
         await project.runFailedSetupAgain(in: workspace.path)

@@ -140,7 +140,7 @@ struct TrySetupPinTests {
         let batch = try #require(undo, sourceLocation: sourceLocation)
         #expect(batch.name == name, sourceLocation: sourceLocation)
         #expect(fixture.disk.app.trash.holds(batch.batch), sourceLocation: sourceLocation)
-        #expect(project.workspaces.isEmpty && project.creatingWorkspaces.isEmpty, sourceLocation: sourceLocation)
+        #expect(project.workspaces.isEmpty && project.creations.pending.isEmpty, sourceLocation: sourceLocation)
     }
 
     // MARK: - Refusals
@@ -168,7 +168,7 @@ struct TrySetupPinTests {
             "This agent runs in \(WorkspaceEnvironment.path(of: elsewhere)), which is not a workspace of repo (an "
                 + "agent's copy or another worktree): it cannot try a workspace's setup."
         )
-        #expect(fixture.project.workspaces.isEmpty && fixture.project.creatingWorkspaces.isEmpty)
+        #expect(fixture.project.workspaces.isEmpty && fixture.project.creations.pending.isEmpty)
     }
 
     @Test("The refusals of the commands: none, the agent's waiting for Allow, a script changed since the Allow")
@@ -201,7 +201,7 @@ struct TrySetupPinTests {
                 + "allowed them; they do not run until the user's Allow in Workspace settings or Run this setup?. "
                 + "Tell the user; Drakkar tries only commands the user allowed."
         )
-        #expect(project.workspaces.isEmpty && project.creatingWorkspaces.isEmpty)
+        #expect(project.workspaces.isEmpty && project.creations.pending.isEmpty)
     }
 
     @Test("The refusals in a folder: no project with a setup, an unknown one, one with none, one not read yet")
@@ -224,7 +224,7 @@ struct TrySetupPinTests {
         let web = try fixture.member("web")
         fixture.project.members.removeAll { $0 === web }
         refusal(await fixture.trial(), "Drakkar is still reading web; try again in a moment.")
-        #expect(fixture.project.workspaces.isEmpty && fixture.project.creatingWorkspaces.isEmpty)
+        #expect(fixture.project.workspaces.isEmpty && fixture.project.creations.pending.isEmpty)
     }
 
     @Test("The folder's own repository is no project a trial tries")
@@ -281,7 +281,7 @@ struct TrySetupPinTests {
                 + #""started":"…"}}],"workspace":"setup-trial-1"}"#
         )
         #expect(fixture.disk.app.workspaceGroups.isEmpty)
-        #expect(fixture.project.workspaces.isEmpty && fixture.project.creatingWorkspaces.isEmpty)
+        #expect(fixture.project.workspaces.isEmpty && fixture.project.creations.pending.isEmpty)
         let notice = try #require(fixture.project.review).notice
         guard case .deleted(let title, _, _, _, let undo)? = notice else {
             Issue.record("No Delete notice: \(String(describing: notice))")
@@ -314,13 +314,13 @@ struct TrySetupPinTests {
                 == "The trial still runs after 0 s: call try_workspace_setup again for its outcome; it starts no "
                 + "second trial."
         )
-        #expect(await eventually { fixture.project.creatingWorkspaces.count == 1 })
+        #expect(await eventually { fixture.project.creations.pending.count == 1 })
         #expect(
             await fixture.trial().text
                 == "The trial still runs after 0 s: call try_workspace_setup again for its outcome; it starts no "
                 + "second trial."
         )
-        #expect(fixture.project.creatingWorkspaces.count == 1)
+        #expect(fixture.project.creations.pending.count == 1)
 
         try Data().write(to: release)
         try await fixture.answerWithin(Self.outcomeLimit)

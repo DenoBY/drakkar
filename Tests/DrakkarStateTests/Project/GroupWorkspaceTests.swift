@@ -59,7 +59,7 @@ struct GroupWorkspaceTests {
     func createsGroup() async throws {
         let (disk, root) = try await plainRoot()
         await root.newWorkspace(request(disk, ["api", "web"], in: "ivroshe"))
-        #expect(root.workspaceError == nil)
+        #expect(root.creations.error == nil)
         let group = try #require(disk.app.workspaceGroups.first)
         #expect(group.name == "ws-1")
         #expect(group.branch == "feature/login")
@@ -107,7 +107,7 @@ struct GroupWorkspaceTests {
         let disk = try await DiskWorkspaces(repositories: names.map { "many/\($0)" })
         let first = await disk.open(disk.repo("many"))
         await first.newWorkspace(request(disk, ["p1", "p2"], in: "many"))
-        #expect(first.workspaceError == nil)
+        #expect(first.creations.error == nil)
         let group = try #require(disk.app.workspaceGroups.first)
         // The saved list lost: the next launch makes the record again from the markers.
         disk.app.forgetGroup(group.id)
@@ -150,13 +150,13 @@ struct GroupWorkspaceTests {
 
         await root.newWorkspace(request(disk, ["api", "web"], in: "ivroshe"))
 
-        let card = try #require(root.workspaceError)
+        let card = try #require(root.creations.error)
         #expect(card.cause == .other)
         #expect(card.gitMessage?.hasPrefix("web: ") == true)
         #expect(disk.app.workspaceGroups.isEmpty)
         try FileManager.default.removeItem(at: hook)
         await root.retryWorkspace()
-        #expect(root.workspaceError == nil)
+        #expect(root.creations.error == nil)
         #expect(disk.app.workspaceGroups.first?.branch == "feature/login")
     }
 
@@ -199,12 +199,12 @@ struct GroupWorkspaceTests {
         FileManager.default.createFile(atPath: go.path(percentEncoded: false), contents: nil)
         await creating.value
         await refreshing.value
-        #expect(root.workspaceError != nil)
+        #expect(root.creations.error != nil)
         #expect(disk.app.workspaceGroups.isEmpty)
 
         try FileManager.default.removeItem(at: hook)
         await root.retryWorkspace()
-        #expect(root.workspaceError == nil)
+        #expect(root.creations.error == nil)
         #expect(disk.app.workspaceGroups.count == 1)
         let group = try #require(root.workspaceGroup(of: try groupModel(in: root)))
         #expect(group.members.map(\.project.lastPathComponent) == ["api", "web"])
@@ -239,7 +239,7 @@ struct GroupWorkspaceTests {
             #"printf '%s|%s|%s|%s' "$DRAKKAR_PROJECTS" "$PORT" "$DRAKKAR_GROUP_PORT_BASE" "$DRAKKAR_PORT_COUNT" > env.txt"#
         for member in root.members { member.updatePreferences { $0.setupCommand = prints } }
         await root.newWorkspace(request(disk, ["web", "api"], in: "ivroshe"))
-        #expect(root.workspaceError == nil)
+        #expect(root.creations.error == nil)
         let model = try groupModel(in: root)
         let block = try #require(model.ports)
         #expect(block.count == 30)
@@ -600,7 +600,7 @@ struct GroupWorkspaceTests {
             ? try await repositoryRoot(fileWatcher: watcher) : try await plainRoot(fileWatcher: watcher)
         let name = rootIsRepository ? "shop" : "ivroshe"
         await root.newWorkspace(request(disk, ["api", "web"], in: name))
-        #expect(root.workspaceError == nil)
+        #expect(root.creations.error == nil)
         for member in root.members { await member.refreshGit() }
         await root.refreshGit()
         let model = try groupModel(in: root)
@@ -775,7 +775,7 @@ struct GroupWorkspaceTests {
             entry.syncPaths = ["notes"]
         }
         await root.newWorkspace(request(disk, ["api", "web"], in: "ivroshe"))
-        #expect(root.workspaceError == nil)
+        #expect(root.creations.error == nil)
         for member in root.members { await member.refreshGit() }
         return (disk, root)
     }
@@ -905,7 +905,7 @@ struct GroupWorkspaceTests {
             root.saveWorkspaceSettings(setup: "touch root-setup.txt", teardown: "touch gone.txt", copy: ["notes.txt"])
         )
         await root.newWorkspace(request(disk, ["web"], in: "shop"))
-        #expect(root.workspaceError == nil)
+        #expect(root.creations.error == nil)
         let group = try #require(disk.app.workspaceGroups.first)
         #expect(!disk.exists(group.folder.appending(path: "root-setup.txt")))
         // Not copied, nor linked: an untracked file of the root is its own work. What git ignores is linked.
@@ -930,7 +930,7 @@ struct GroupWorkspaceTests {
     func deletesWithUndo() async throws {
         let (disk, root) = try await repositoryRoot()
         await root.newWorkspace(request(disk, ["web"], in: "shop"))
-        #expect(root.workspaceError == nil)
+        #expect(root.creations.error == nil)
         let group = try #require(disk.app.workspaceGroups.first)
         #expect(group.members.map(\.project.lastPathComponent) == ["shop", "web"])
         #expect(try await disk.git("rev-parse", "--abbrev-ref", "HEAD", in: group.folder) == "feature/login")

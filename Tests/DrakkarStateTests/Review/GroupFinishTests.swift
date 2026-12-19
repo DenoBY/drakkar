@@ -48,7 +48,7 @@ struct GroupFinishTests {
                 projects: ["api", "web"].map { GroupProject(projectRoot: disk.repo("ivroshe/\($0)")) }
             )
         )
-        #expect(root.workspaceError == nil)
+        #expect(root.creations.error == nil)
         let model = try #require(root.workspaces.first { $0.groupID != nil })
         for (name, text) in change {
             let folder = model.path.appending(path: name)
@@ -534,7 +534,7 @@ struct GroupFinishTests {
                 parentBranch: "feature/login"
             )
         )
-        #expect(setup.root.workspaceError == nil)
+        #expect(setup.root.creations.error == nil)
         let child = try #require(setup.root.workspaces.first { $0.groupID != nil && $0 !== setup.model })
         let api = child.path.appending(path: "api")
         try disk.write("child.txt", "child\n", in: api)

@@ -50,7 +50,7 @@ struct MergedChildAgentFilesTests {
         let result = await AgentWorkspaceBroker(app: disk.app)
             .call(tool: DrakkarMCPTools.createWorkspaces, arguments: ["tasks": [task]], agentID: pane.agentID)
         #expect(!result.isError, "\(result.text)")
-        #expect(await eventually { project.creatingWorkspaces.isEmpty })
+        #expect(await eventually { project.creations.pending.isEmpty })
         let child = try #require(project.workspaces.first { $0.name == "form" })
         #expect(read(Self.skill, in: child.path) == Self.agreed)
         let record = await AgentFilesSync(git: disk.client).record(of: child.path)

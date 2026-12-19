@@ -152,12 +152,12 @@ struct RunSetupPinTests {
             await fixture.run(["workspace": .string(copy.folderName)]),
             "\(copy.folderName) is an agent's copy: agent copies get the copy list but never run setup."
         )
-        project.creatingWorkspaces.append(PendingWorkspace(name: "ws-7", agent: .claude, title: "draft"))
+        project.creations.pending.append(PendingWorkspace(name: "ws-7", agent: .claude, title: "draft"))
         refusal(
             await fixture.run(["workspace": "Draft"]),
             "Draft is still being created; its setup runs as part of that."
         )
-        project.creatingWorkspaces.removeAll()
+        project.creations.pending.removeAll()
         refusal(
             await fixture.run(["workspace": "cart"], agent: try fixture.agent(in: search.path)),
             "Only the agent in the main checkout runs the setup of other workspaces; from search you may run only "
@@ -181,12 +181,12 @@ struct RunSetupPinTests {
         Self.allow(project, setup: "echo ok", full: "echo full")
         let search = try await disk.newWorkspace(in: project, type: "feature", name: "search")
         let key = PathKey.normalized(search.path)
-        project.creatingWorkspaces.append(PendingWorkspace(name: search.folderName, agent: .claude))
+        project.creations.pending.append(PendingWorkspace(name: search.folderName, agent: .claude))
         project.removals.removingWorktrees.insert(key)
         project.setups.runningFull[key] = "echo full"
         project.setups.running[key] = "echo ok"
         defer {
-            project.creatingWorkspaces.removeAll()
+            project.creations.pending.removeAll()
             project.removals.removingWorktrees = []
             project.setups.runningFull = [:]
             project.setups.running = [:]
@@ -196,7 +196,7 @@ struct RunSetupPinTests {
             await fixture.run(["workspace": "search"]),
             "search is still being created; its setup runs as part of that."
         )
-        project.creatingWorkspaces.removeAll()
+        project.creations.pending.removeAll()
         refusal(await fixture.run(["workspace": "search"]), "search is being deleted, so its setup does not run.")
         project.removals.removingWorktrees = []
         refusal(
@@ -379,7 +379,7 @@ struct RunSetupPinTests {
             agentID: fixture.agent
         )
         #expect(!made.isError, "\(made.text)")
-        #expect(await eventually { fixture.project.creatingWorkspaces.isEmpty })
+        #expect(await eventually { fixture.project.creations.pending.isEmpty })
         for member in fixture.project.members { await member.refreshGit() }
         let model = try #require(fixture.project.workspaces.first { fixture.project.toolName(of: $0) == name })
         #expect(await eventually { !fixture.project.tabs(for: model).isEmpty })

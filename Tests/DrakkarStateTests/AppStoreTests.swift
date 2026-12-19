@@ -97,14 +97,14 @@ struct ProjectStoreTests {
         let project = await harness.open()
         harness.worktrees.failNext.withLock { $0 = true }
         await project.newWorkspace(agent: .claude)
-        let error = try #require(project.workspaceError)
+        let error = try #require(project.creations.error)
         #expect(error.name == "ws-1")
         #expect(error.suggestedName == "ws-2")
         #expect(error.explanation == "The branch is in use by another folder. Nothing was created.")
         #expect(error.cause == .name)
         #expect(project.workspaces.isEmpty)
         await project.retryWorkspaceWithSuggestedName()
-        #expect(project.workspaceError == nil)
+        #expect(project.creations.error == nil)
         // The folder is always the next free ws-N; nothing failed for real in the fake, so that is ws-1 again.
         #expect(project.workspaces.map(\.folderName) == ["ws-1"])
     }
@@ -647,7 +647,7 @@ struct WorkspaceRaceTests {
         await project.newWorkspace(NewWorkspaceRequest(branchName: "!!!"))
         #expect(project.workspaces.isEmpty)
         #expect(harness.worktrees.createdOptions.withLock { $0.isEmpty })
-        #expect(project.creatingWorkspaces.isEmpty)
+        #expect(project.creations.pending.isEmpty)
         guard case .failure = project.notice else {
             Issue.record("expected a notice")
             return
@@ -757,8 +757,8 @@ struct PaneTreeTests {
 
     @Test("The suggested name after a failed one counts up")
     func nextName() {
-        #expect(ProjectStore.nextName(after: "ws-4") == "ws-5")
-        #expect(ProjectStore.nextName(after: "ring-buffer") == "ring-buffer-2")
+        #expect(WorkspaceCreation.nextName(after: "ws-4") == "ws-5")
+        #expect(WorkspaceCreation.nextName(after: "ring-buffer") == "ring-buffer-2")
     }
 
     @Test("The card of a workspace of several repositories names what was typed, which its next name follows")

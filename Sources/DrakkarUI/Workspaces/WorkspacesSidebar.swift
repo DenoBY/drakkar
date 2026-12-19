@@ -316,7 +316,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         let listed = order[firstRow...].count { $0.view is WorkspaceRowView || $0.view is WorkspaceRenameRow }
         workspacesCount.stringValue = listed == 0 ? "" : "\(listed)"
         // A workspace whose ws-N is still being picked has no row yet.
-        noWorkspaces.isHidden = listed > 0 || project.creatingWorkspaces.contains { $0.name.isEmpty }
+        noWorkspaces.isHidden = listed > 0 || project.creations.pending.contains { $0.name.isEmpty }
         if !noWorkspaces.isHidden {
             order.insert(Slot(noWorkspaces, WorkspacesSidebarMetrics.labelHeight, 0), at: firstRow)
         }
@@ -336,9 +336,9 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         for pending in project.namedPending(under: nil) {
             order.append(pendingRow(pending, depth: 0))
         }
-        if errorCard?.0 != project.workspaceError {
+        if errorCard?.0 != project.creations.error {
             errorCard?.1.removeFromSuperview()
-            errorCard = project.workspaceError.map { ($0, makeErrorCard($0, project: project)) }
+            errorCard = project.creations.error.map { ($0, makeErrorCard($0, project: project)) }
         }
         if let card = errorCard?.1 {
             order.append(Slot(card, card.height(forWidth: bounds.width), WorkspacesSidebarMetrics.cardGap))
@@ -348,7 +348,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
     /// The workspaces being made that have a row: the name is not known until the next free ws-N
     /// comes back.
     private static func namedPending(of project: ProjectStore) -> [PendingWorkspace] {
-        project.creatingWorkspaces.filter { !$0.name.isEmpty }
+        project.creations.pending.filter { !$0.name.isEmpty }
     }
 
     /// The "creating…" row of a workspace being made: one an agent asked for has a grey ring.
@@ -594,7 +594,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
 
     private func makeCreatingRow(_ id: UUID) -> WorkspaceRowView {
         let row = WorkspaceRowView()
-        row.onStopSetup = { [weak self] in self?.project?.stopSetup(ofCreating: id) }
+        row.onStopSetup = { [weak self] in self?.project?.creations.stopSetup(of: id) }
         creatingRows[id] = row
         addSubview(row)
         return row
@@ -669,7 +669,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             case .deleteLeftBehind:
                 self.deleteLeftBehind(of: error, from: project)
             case .dismiss:
-                project.dismissWorkspaceError()
+                project.creations.dismissError()
             }
         }
         addSubview(card)
@@ -687,7 +687,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         Task { [weak self, weak project] in
             await project?.refreshGitWithMembers()
             // Re-check after await: the card may have been dismissed or the project closed meanwhile.
-            guard let self, let project, project.workspaceError?.leftBehind == worktrees else { return }
+            guard let self, let project, project.creations.error?.leftBehind == worktrees else { return }
             _ = self.openDelete(of: worktrees, from: project)
         }
     }
@@ -695,7 +695,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
     /// Opens Delete of the first of `worktrees` some project lists; false when none lists any.
     private func openDelete(of worktrees: [URL], from project: ProjectStore) -> Bool {
         guard let (owner, model) = project.listedWorkspace(at: worktrees) else { return false }
-        project.dismissWorkspaceError()
+        project.creations.dismissError()
         if (owner.owner ?? owner) !== project { project.app?.select(owner) }
         hooks.perform(.deleteWorkspace(owner, model))
         return true

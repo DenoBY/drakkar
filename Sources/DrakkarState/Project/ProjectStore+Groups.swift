@@ -274,7 +274,7 @@ extension ProjectStore {
         guard case .failure(let failure) = result else { return result }
         switch failure {
         case .refused(let card):
-            workspaceError = card
+            creations.error = card
         case .notARepository, .needsFirstCommit, .branchName, .unavailable:
             notice = .failure(title: "Workspace not created", detail: failure.message)
         }
@@ -306,17 +306,13 @@ extension ProjectStore {
         guard chosen.contains(where: { !$0.project.isRoot }) else {
             return .failure(.unavailable("Choose at least one project."))
         }
-        let branch = Self.branch(for: request)
+        let branch = WorkspaceCreation.branch(for: request)
         // Before the first await: a creation alongside that names the same branch is refused here.
-        if let branch, !reservedBranches.insert(branch).inserted { return .failure(.branchName(.taken(branch))) }
+        if let branch, !creations.reserve(branch: branch) { return .failure(.branchName(.taken(branch))) }
         let pending = self.pending(for: request)
-        creatingWorkspaces.append(pending)
+        creations.pending.append(pending)
         var reservedName: String?
-        defer {
-            creatingWorkspaces.removeAll { $0.id == pending.id }
-            if let branch { reservedBranches.remove(branch) }
-            if let reservedName { releaseWorkspaceName(reservedName) }
-        }
+        defer { creations.finish(pending.id, branch: branch, name: reservedName) }
         if let branch, let problem = await groupBranchProblem(branch, in: chosen.map(\.project.path)) {
             return .failure(.branchName(problem))
         }
@@ -330,20 +326,20 @@ extension ProjectStore {
         }
         guard let name = reservedName else { return .failure(.unavailable("No free workspace name.")) }
         options.name = name
-        nameCreating(pending.id, name)
+        creations.nameRow(pending.id, as: name)
         unsavedGroups.insert(options.id)
         do {
             let created = try await services.worktrees.createGroup(
                 options,
-                progress: { [weak self] copied in
-                    Task { @MainActor in self?.noteCopyProgress(copied, of: pending.id) }
+                progress: { [weak creations] copied in
+                    Task { @MainActor in creations?.noteCopyProgress(copied, of: pending.id) }
                 },
-                added: Self.hop(onAdded)
+                added: WorkspaceCreation.hop(onAdded)
             )
             let model = await adoptGroup(created, options: options, request: request, pending: pending.id)
             // Listed now: the projects' stores list a worktree only once its name is no longer held, and its
             // setup runs only in a listed one.
-            releaseWorkspaceName(name)
+            creations.releaseName(name)
             reservedName = nil
             await setUpNewGroup(model, request: request)
             return .success(model)
@@ -393,7 +389,7 @@ extension ProjectStore {
             )
         }
         return GroupWorkspaceOptions(
-            branch: Self.branch(for: request),
+            branch: WorkspaceCreation.branch(for: request),
             root: project.root,
             layout: try await services.worktrees.groupLayout(
                 for: project.root,
@@ -431,13 +427,9 @@ extension ProjectStore {
 
     /// Picks the next `ws-N` free in every project that no creation running alongside holds, and holds it.
     private func reserveGroupName(_ options: GroupWorkspaceOptions) async throws -> String? {
-        for _ in 0..<100 {
-            let releases = releasedWorkspaceNames
-            let name = try await services.worktrees.nextFreeGroupName(in: options, excluding: reservedWorkspaceNames)
-            // Re-check after await: a creation alongside may have reserved the same name meanwhile.
-            if reserveWorkspaceName(name, readAt: releases) { return name }
+        try await creations.reserveName { [self] held in
+            try await services.worktrees.nextFreeGroupName(in: options, excluding: held)
         }
-        return nil
     }
 
     /// Keeps the record and lists the workspace, its agent's task held until its setups ran, and shows what
@@ -480,16 +472,16 @@ extension ProjectStore {
         forgetEarlierWorkspace(at: folder)
         let model = adoptCreated(
             Workspace(name: created.name, path: folder, branch: created.branch, isMain: false),
-            origin: Self.origin(of: request),
+            origin: WorkspaceCreation.origin(of: request),
             ports: created.ports
         )
         model.groupID = group.id
         followRequesterSession(of: model)
         linkBacklogTask(of: request, to: model)
-        creatingWorkspaces.removeAll { $0.id == pending }
+        creations.pending.removeAll { $0.id == pending }
         reportProblems(of: created)
         // A trial starts no agent: its runs answer `try_workspace_setup`.
-        if !request.setupTrial { holdTask(of: request, for: model) }
+        if !request.setupTrial { creations.holdTask(of: request, for: model) }
         for member in members { member.watch.scheduleRefresh() }
         watch.scheduleRefresh()
         syncGroupModels(listed: nil, present: present)
@@ -518,7 +510,12 @@ extension ProjectStore {
         options: GroupWorkspaceOptions,
         request: NewWorkspaceRequest
     ) -> WorkspaceCreationError {
-        var card = Self.creationError(failure.error, name: options.name ?? "", agent: request.agent, request: request)
+        var card = WorkspaceCreation.creationError(
+            failure.error,
+            name: options.name ?? "",
+            agent: request.agent,
+            request: request
+        )
         let words = CreationFailureWords(failure, root: project.root, message: ErrorText.of(failure.error))
         card.explanation = words.explanation
         card.gitMessage = words.gitMessage

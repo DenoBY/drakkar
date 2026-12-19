@@ -59,7 +59,7 @@ enum SetupStopScenario {
         try await s.step("Press ⌘N (claude in a new workspace)", within: .seconds(30)) {
             try s.user.press("n", .command, in: window)
         } expect: {
-            let pending = try s.found(project.creatingWorkspaces.first, "the creating workspace")
+            let pending = try s.found(project.creations.pending.first, "the creating workspace")
             try s.check(pending.setupCommand == command, "its setup running", got: "\(pending.setupCommand ?? "files")")
             let row = try s.ui.workspaceRow(pending.name, in: window)
             try s.check(UIProbe.isOnScreen(row), "the \(pending.name) row laid out", got: "not yet")
@@ -71,7 +71,7 @@ enum SetupStopScenario {
                 got: stop.toolTip ?? "no tooltip"
             )
         }
-        let name = try s.found(project.creatingWorkspaces.first?.name, "the creating workspace")
+        let name = try s.found(project.creations.pending.first?.name, "the creating workspace")
         await s.shot("creating", of: window)
 
         try await s.step("Right-click the creating \(name) row") {

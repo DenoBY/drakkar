@@ -105,7 +105,7 @@ struct WorkspaceInfoPinTests {
             agent: try fixture.agent(in: parent)
         )
         #expect(!made.isError, "\(made.text)")
-        #expect(await eventually { fixture.project.creatingWorkspaces.isEmpty })
+        #expect(await eventually { fixture.project.creations.pending.isEmpty })
         let child = try #require(fixture.project.workspaces.first { $0.name == "form" })
         let path = Self.path(child.path)
         let root = Self.path(fixture.project.project.root)
@@ -259,7 +259,7 @@ struct WorkspaceInfoPinTests {
         ]
         let result = await fixture.call(DrakkarMCPTools.createWorkspaces, ["tasks": [task]])
         #expect(!result.isError, "\(result.text)")
-        #expect(await eventually { fixture.project.creatingWorkspaces.isEmpty })
+        #expect(await eventually { fixture.project.creations.pending.isEmpty })
         for member in fixture.project.members { await member.refreshGit() }
         let model = try #require(fixture.project.workspaces.first { fixture.project.toolName(of: $0) == name })
         #expect(await eventually { !fixture.project.tabs(for: model).isEmpty })

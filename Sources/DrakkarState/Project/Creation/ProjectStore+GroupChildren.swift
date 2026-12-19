@@ -74,8 +74,8 @@ extension ProjectStore {
             // The folder first: its workspaces are where the name goes.
             [project.root] + request.projects.map(\.projectRoot)
         }
-        reservedChildNames.formUnion(chosen)
-        defer { reservedChildNames.subtract(chosen) }
+        creations.reservedChildNames.formUnion(chosen)
+        defer { creations.reservedChildNames.subtract(chosen) }
         for (index, plan) in planned.enumerated() {
             if case .failure(let failure) = plan { observer?.finished(index, .failure(failure)) }
         }
@@ -183,7 +183,7 @@ extension ProjectStore {
         observer: ChildCreationObserver?
     ) async -> ChildWorkspaceResult {
         let name = request.branchName ?? ""
-        let branch = Self.branch(for: request) ?? ""
+        let branch = WorkspaceCreation.branch(for: request) ?? ""
         var onAdded: (@MainActor @Sendable (URL) -> Void)?
         if let observer {
             onAdded = { [self] folder in
