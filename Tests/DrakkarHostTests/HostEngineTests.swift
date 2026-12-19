@@ -42,7 +42,7 @@ struct HostEngineTests {
         let start = try #require(try await deliveries.next())
         let note = JSONValue.string(String(repeating: "n", count: 16 * 1024))
         for index in 0..<32 {
-            await host.engine.publish(.reviewNotes, key: "\(index)", .unknown(kind: "changed", payload: note))
+            await host.engine.publish(.unknown(.reviewNotes, kind: "changed", payload: note), key: "\(index)")
         }
         let second = client()
         try await second.connect(over: await host.connect())

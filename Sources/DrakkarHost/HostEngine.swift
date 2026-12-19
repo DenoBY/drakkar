@@ -777,7 +777,7 @@ package actor HostEngine {
     private func conclude(_ id: RequestID, _ outcome: CallOutcome, of call: HostCall, from key: ObjectIdentifier) {
         deliver(outcome, to: id, from: key)
         for notice in call.notices.posted {
-            publish(notice.topic, key: notice.key, .changed(kind: call.method, origin: notice.origin))
+            publish(.changed(notice.topic, kind: call.method, origin: notice.origin), key: notice.key)
         }
     }
 
@@ -1086,7 +1086,7 @@ package actor HostEngine {
             case .turn:
                 break
             }
-            publish(.agents, key: Self.key(of: notice), .agentNotice(notice, source: request.route.rawValue))
+            publish(.agentNotice(notice, source: request.route.rawValue), key: Self.key(of: notice))
             // After the event: a client's pane has taken it when its notice comes.
             if case .event(let event) = notice { notify(of: event, from: before) }
         }
@@ -1141,7 +1141,7 @@ package actor HostEngine {
         }
         scheduleCount()
         let key = news.event.workspace.path(percentEncoded: false)
-        publish(.workspaces, key: key, .workspaceListed(news.kind, news.event))
+        publish(.workspaceListed(news.kind, news.event), key: key)
     }
 
     /// The state of a topic for a client that missed its events: `null` for a topic without state of its own, which
@@ -1164,11 +1164,12 @@ package actor HostEngine {
         Set(clients.values.filter { $0.topics.contains(topic) }.map(\.origin))
     }
 
-    /// Adds an event to the journal and sends it to every client subscribed to its topic.
-    func publish(_ topic: EventTopic, key: String, _ body: HostEventBody) {
+    /// Adds an event to the journal and sends it to every client subscribed to its body's topic.
+    func publish(_ body: HostEventBody, key: String) {
+        let topic = body.topic
         // A project's preferences name the flow its plugin folder points at; their key is the project's root.
         if topic == .preferences { preferencesChanged(ofProject: key) }
-        guard let event = try? journal.append(topic: topic, key: key, body: body, at: Timestamp(Date())),
+        guard let event = try? journal.append(key: key, body: body, at: Timestamp(Date())),
             let json = try? RPCCoding.encode(RPCNotification(method: RPCNotificationMethod.event.name, params: event))
         else { return }
         for client in clients.values where client.topics.contains(topic) {

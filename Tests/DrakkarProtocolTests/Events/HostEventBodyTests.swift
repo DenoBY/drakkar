@@ -265,42 +265,42 @@ struct HostEventBodyTests {
         Sample(
             name: "groups",
             topic: .workspaces,
-            body: .changed(kind: "workspace.groups.change", origin: "conn-1"),
+            body: .changed(.workspaces, kind: "workspace.groups.change", origin: "conn-1"),
             json:
                 #"{"at":1700000000123,"hostId":"h1","key":"k","kind":"workspace.groups.change","payload":{"origin":"conn-1"},"runId":"11111111-1111-1111-1111-111111111111","seq":7,"topic":"workspaces"}"#
         ),
         Sample(
             name: "groupsByHost",
             topic: .workspaces,
-            body: .changed(kind: "workspace.groups.change", origin: nil),
+            body: .changed(.workspaces, kind: "workspace.groups.change", origin: nil),
             json:
                 #"{"at":1700000000123,"hostId":"h1","key":"k","kind":"workspace.groups.change","payload":null,"runId":"11111111-1111-1111-1111-111111111111","seq":7,"topic":"workspaces"}"#
         ),
         Sample(
             name: "backlog",
             topic: .backlog,
-            body: .changed(kind: "backlog.change", origin: "conn-1"),
+            body: .changed(.backlog, kind: "backlog.change", origin: "conn-1"),
             json:
                 #"{"at":1700000000123,"hostId":"h1","key":"k","kind":"backlog.change","payload":{"origin":"conn-1"},"runId":"11111111-1111-1111-1111-111111111111","seq":7,"topic":"backlog"}"#
         ),
         Sample(
             name: "backlogNote",
             topic: .backlog,
-            body: .changed(kind: "workspace", origin: nil),
+            body: .changed(.backlog, kind: "workspace", origin: nil),
             json:
                 #"{"at":1700000000123,"hostId":"h1","key":"k","kind":"workspace","payload":null,"runId":"11111111-1111-1111-1111-111111111111","seq":7,"topic":"backlog"}"#
         ),
         Sample(
             name: "git",
             topic: .git,
-            body: .changed(kind: "git.add", origin: nil),
+            body: .changed(.git, kind: "git.add", origin: nil),
             json:
                 #"{"at":1700000000123,"hostId":"h1","key":"k","kind":"git.add","payload":null,"runId":"11111111-1111-1111-1111-111111111111","seq":7,"topic":"git"}"#
         ),
         Sample(
             name: "inbox",
             topic: .inbox,
-            body: .folderChanged,
+            body: .folderChanged(on: .inbox),
             json:
                 #"{"at":1700000000123,"hostId":"h1","key":"k","kind":"changed","payload":null,"runId":"11111111-1111-1111-1111-111111111111","seq":7,"topic":"inbox"}"#
         ),
@@ -322,8 +322,8 @@ struct HostEventBodyTests {
         ),
     ]
 
-    static func event(_ topic: EventTopic, _ body: HostEventBody) throws -> HostEvent {
-        try HostEvent(hostId: HostID(rawValue: "h1"), seq: 7, topic: topic, key: "k", body: body, at: at, runId: first)
+    static func event(_ body: HostEventBody) throws -> HostEvent {
+        try HostEvent(hostId: HostID(rawValue: "h1"), seq: 7, key: "k", body: body, at: at, runId: first)
     }
 
     static func json(_ event: HostEvent) throws -> String {
@@ -343,7 +343,13 @@ struct HostEventBodyTests {
 
     @Test("A typed event goes on the wire as the untyped producer told it", arguments: samples)
     func encodesAsBefore(_ sample: Sample) throws {
-        #expect(try Self.json(Self.event(sample.topic, sample.body)) == sample.json)
+        #expect(try Self.json(Self.event(sample.body)) == sample.json)
+    }
+
+    @Test("A typed event is in its own topic, and reading it back keeps the topic", arguments: samples)
+    func keepsItsTopic(_ sample: Sample) throws {
+        #expect(sample.body.topic == sample.topic)
+        #expect(try Self.decoded(sample.json).body.topic == sample.topic)
     }
 
     @Test("What an earlier host told reads as the typed event", arguments: samples)
@@ -357,30 +363,44 @@ struct HostEventBodyTests {
             #"{"at":1700000000123,"hostId":"h1","key":"k","kind":"pinned","payload":{"by":[1,2.5,null,true]},"#
             + #""runId":"11111111-1111-1111-1111-111111111111","seq":7,"topic":"notices"}"#
         let event = try Self.decoded(json)
-        #expect(event.body == .unknown(kind: "pinned", payload: ["by": [1, 2.5, nil, true]]))
+        #expect(event.body == .unknown(.notices, kind: "pinned", payload: ["by": [1, 2.5, nil, true]]))
         #expect(try Self.json(event) == json)
-        #expect(try Self.json(Self.event(.notices, event.body)) == json)
+        #expect(try Self.json(Self.event(event.body)) == json)
     }
 
     @Test("A known kind whose payload does not read is kept as it came")
     func unreadablePayloadIsKept() throws {
         #expect(
             HostEventBody(topic: .agentStarts, kind: "started", payload: "pane-2")
-                == .unknown(kind: "started", payload: "pane-2")
+                == .unknown(.agentStarts, kind: "started", payload: "pane-2")
         )
         let dismissed = try JSONValue(encoding: NoticeChange.dismissed(ids: [], seq: 1))
         #expect(
             HostEventBody(topic: .notices, kind: "posted", payload: dismissed)
-                == .unknown(kind: "posted", payload: dismissed)
+                == .unknown(.notices, kind: "posted", payload: dismissed)
         )
-        #expect(HostEventBody(topic: .inbox, kind: "changed", payload: 3) == .unknown(kind: "changed", payload: 3))
+        #expect(
+            HostEventBody(topic: .inbox, kind: "changed", payload: 3) == .unknown(.inbox, kind: "changed", payload: 3)
+        )
     }
 
     @Test("A kind reads only on the topic that tells it")
     func kindReadsWithinItsTopic() {
         #expect(
-            HostEventBody(topic: .agentStarts, kind: "synced", payload: "v3") == .unknown(kind: "synced", payload: "v3")
+            HostEventBody(topic: .agentStarts, kind: "synced", payload: "v3")
+                == .unknown(.agentStarts, kind: "synced", payload: "v3")
         )
-        #expect(HostEventBody(topic: .places, kind: "git.add", payload: nil) == .unknown(kind: "git.add", payload: nil))
+    }
+
+    @Test("An event of a topic this build does not know is kept in its topic, and goes on unchanged")
+    func unknownTopicPassesThrough() throws {
+        let json =
+            #"{"at":1700000000123,"hostId":"h1","key":"k","kind":"git.add","payload":null,"#
+            + #""runId":"11111111-1111-1111-1111-111111111111","seq":7,"topic":"places"}"#
+        let event = try Self.decoded(json)
+        let places = EventTopic(rawValue: "places")
+        #expect(event.topic == places)
+        #expect(event.body == .unknown(places, kind: "git.add", payload: nil))
+        #expect(try Self.json(Self.event(event.body)) == json)
     }
 }

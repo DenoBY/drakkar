@@ -75,7 +75,6 @@ struct ConnectionCallNewsTests {
         let event = try HostEvent(
             hostId: hostId,
             seq: 5,
-            topic: .connections,
             key: "tracker",
             body: .connectionCall(good),
             at: Self.at,
@@ -85,9 +84,8 @@ struct ConnectionCallNewsTests {
         let other = try HostEvent(
             hostId: hostId,
             seq: 6,
-            topic: .connections,
             key: "tracker",
-            body: .unknown(kind: "connection.renamed", payload: try JSONValue(encoding: good)),
+            body: .unknown(.connections, kind: "connection.renamed", payload: try JSONValue(encoding: good)),
             at: Self.at,
             runId: UUID()
         )

@@ -101,11 +101,6 @@ package struct FlowsTopicSnapshot: Codable, Hashable, Sendable {
     }
 }
 
-extension EventTopic {
-    /// The host's copy of the Mac's flows and the changes its agents ask for (``FlowsTopicSnapshot``).
-    package static let flows = EventTopic(rawValue: "flows")
-}
-
 extension RPCMethod where Params == FlowsCopy, Result == Empty {
     /// Gives the host the Mac's flows in place of the copy it keeps: its checks, plugins and Always rules come from
     /// them, with or without the Mac.

@@ -386,7 +386,7 @@ extension HostEngine {
         }
         // Every other client reads it again: the one that asked takes it with its answer.
         if changed.withLock({ $0 }) {
-            publish(.backlog, key: project, .changed(kind: kind, origin: origin))
+            publish(.changed(.backlog, kind: kind, origin: origin), key: project)
         }
         return outcome.withLock { $0 } ?? .failure(.notLoaded)
     }

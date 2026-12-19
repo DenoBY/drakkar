@@ -138,7 +138,7 @@ final class StoreChanges<Call: Codable & Sendable, Answer: Codable & Sendable>: 
     /// The connection of the client whose change `event` tells, `nil` when it names none.
     private static func origin(of event: HostEvent) -> String? {
         switch event.body {
-        case .changed(_, let origin): origin
+        case .changed(_, _, let origin): origin
         case .workspaceListed(_, let told): told.origin
         default: nil
         }

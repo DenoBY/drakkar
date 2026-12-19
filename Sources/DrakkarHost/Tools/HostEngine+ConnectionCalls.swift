@@ -49,7 +49,7 @@ extension HostEngine {
     func tellConnectionCalls() {
         guard let records = connectionCalls?.records() else { return }
         for (name, record) in records.sorted(by: { $0.key < $1.key }) where toldConnectionCalls[name] != record {
-            publish(.connections, key: name, .connectionCall(ConnectionCallNews(connection: name, record: record)))
+            publish(.connectionCall(ConnectionCallNews(connection: name, record: record)), key: name)
         }
         toldConnectionCalls = records
     }
@@ -112,7 +112,7 @@ extension HostEngine {
         )
         if !quietly {
             for name in Set(states.keys).union(toldSignIns.keys).sorted() where states[name] != toldSignIns[name] {
-                publish(.connectionSignIns, key: name, .connectionSignIn(states[name] ?? .none(of: name)))
+                publish(.connectionSignIn(states[name] ?? .none(of: name)), key: name)
             }
         }
         toldSignIns = states

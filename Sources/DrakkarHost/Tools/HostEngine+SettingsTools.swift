@@ -432,9 +432,9 @@ extension HostEngine {
         if setup == nil { settingsRuns.stopped.remove(key) }
         if let setup {
             let running = HostRunningSetup(workspace: key, isFull: setup.isFull, command: setup.command)
-            publish(.agentStarts, key: key, .setupRunning(running))
+            publish(.setupRunning(running), key: key)
         } else {
-            publish(.agentStarts, key: key, .setupEnded)
+            publish(.setupEnded, key: key)
         }
     }
 
@@ -1004,7 +1004,7 @@ extension HostEngine {
         settingsRuns.saves[id] = ask
         var save = ask.save
         save.client = client
-        publish(.agentStarts, key: save.agentID, .settingsSave(save))
+        publish(.settingsSave(save), key: save.agentID)
         let limit = settingsRuns.clientLimit
         Task {
             try? await Task.sleep(for: limit)

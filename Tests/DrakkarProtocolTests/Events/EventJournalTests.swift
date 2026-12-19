@@ -6,15 +6,18 @@ import Testing
 struct EventJournalTests {
     static let host = HostID(rawValue: "h1")
 
-    static let unread = HostEventBody.unknown(kind: "x", payload: .null)
+    static let unread = HostEventBody.unknown(.agents, kind: "x", payload: .null)
 
     func journal(capacity: Int = 100, events count: Int, head: UInt64 = 0) throws -> EventJournal {
         var journal = EventJournal(hostId: Self.host, runId: UUID(), capacity: capacity, head: head)
         for index in 0..<count {
             try journal.append(
-                topic: index.isMultiple(of: 2) ? .agents : .inbox,
                 key: "k\(index)",
-                body: .unknown(kind: "changed", payload: .number(Double(index))),
+                body: .unknown(
+                    index.isMultiple(of: 2) ? .agents : .inbox,
+                    kind: "changed",
+                    payload: .number(Double(index))
+                ),
                 at: Timestamp(rawValue: Int64(index))
             )
         }
@@ -58,7 +61,7 @@ struct EventJournalTests {
         #expect(journal.replay(since: 40, topics: [.agents]) == .tail([]))
         #expect(journal.replay(since: 39, topics: [.agents]) == .snapshotNeeded)
         #expect(
-            try journal.append(topic: .agents, key: "k", body: Self.unread, at: Timestamp(rawValue: 0)).seq == 41
+            try journal.append(key: "k", body: Self.unread, at: Timestamp(rawValue: 0)).seq == 41
         )
     }
 
@@ -77,9 +80,8 @@ struct EventCursorTests {
         try HostEvent(
             hostId: host,
             seq: seq,
-            topic: .agents,
             key: "a",
-            body: .unknown(kind: "status", payload: .null),
+            body: .unknown(.agents, kind: "status", payload: .null),
             at: Timestamp(rawValue: 0),
             runId: run
         )
@@ -208,7 +210,6 @@ struct EventCursorTests {
         var seen: [UInt64] = []
         for index in 0..<20 {
             let event = try journal.append(
-                topic: .agents,
                 key: "a",
                 body: EventJournalTests.unread,
                 at: Timestamp(rawValue: 0)
