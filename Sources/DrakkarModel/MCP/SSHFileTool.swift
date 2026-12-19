@@ -232,8 +232,8 @@ package struct SSHLocalFolders: Sendable, Hashable {
     }
 
     /// The folder of an agent of Scratch as its window tells it, if the file tools may copy there: a whole path
-    /// without `.` or `..` steps that is neither the root nor holds the home folder, as it is written and with its
-    /// links resolved by `canonical`.
+    /// without `.` or `..` steps that is neither the root nor holds the home folder in it, as it is written and with
+    /// its links resolved by `canonical`; the home folder itself is taken.
     ///
     /// - Parameters:
     ///   - told: The folder the window told.
@@ -245,7 +245,9 @@ package struct SSHLocalFolders: Sendable, Hashable {
         guard folder.hasPrefix("/"), PathKey.lexical(folder) == folder else { return nil }
         let homes = [PathKey.plain(home)] + [canonical(home)].compactMap(\.self)
         let spellings = [folder] + [canonical(folder)].compactMap(\.self)
-        let isOwn = spellings.allSatisfy { path in path != "/" && !homes.contains { PathKey.isWithin($0, path) } }
+        let isOwn = spellings.allSatisfy { path in
+            path != "/" && !homes.contains { PathKey.isStrictlyInside($0, path) }
+        }
         return isOwn ? folder : nil
     }
 
