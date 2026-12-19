@@ -20,15 +20,9 @@ extension ProjectStore {
                     deletions: copy.deletions
                 )
             },
-            heldNotes: review?.heldNotes ?? cachedHeldNotes,
-            sessions: listedSessions
+            heldNotes: review?.heldNotes ?? places.cachedHeldNotes,
+            sessions: places.listedSessions
         )
-    }
-
-    /// Keeps what the Sessions list read of this place on its server, for while the server does not answer.
-    func noteListedSessions(_ sessions: [SessionSummary]) {
-        if listedSessions != sessions { listedSessions = sessions }
-        if !sessionsListed { sessionsListed = true }
     }
 
     /// Hands the Review notes held for the place's server to its cache.
@@ -41,7 +35,7 @@ extension ProjectStore {
     /// run left, before Review takes them.
     package func waitingNoteCount(in pane: PaneModel) -> Int {
         if let review { return review.waitingNoteCount(of: pane) }
-        let waiting = cachedHeldNotes?.waiting.filter { $0.pane == pane.id } ?? []
+        let waiting = places.cachedHeldNotes?.waiting.filter { $0.pane == pane.id } ?? []
         return waiting.reduce(0) { $0 + $1.notes.count }
     }
 
@@ -54,7 +48,7 @@ extension ProjectStore {
     /// waiting ones to their agents, its Review opened for them when the last run held them; the edits of Files
     /// that waited are saved; Ask's conversations the server could not give before are read.
     func placeAnswers() async {
-        if review == nil, cachedHeldNotes != nil { _ = app?.reviews?.store(for: self) }
+        if review == nil, places.cachedHeldNotes != nil { _ = app?.reviews?.store(for: self) }
         askStore?.placeAnswers()
         await review?.placeAnswers()
         await files?.placeAnswers()
@@ -77,6 +71,6 @@ extension ProjectStore {
             return model
         }
         repository = .git(hasCommits: true)
-        listedSessions = snapshot.sessions
+        places.listedSessions = snapshot.sessions
     }
 }

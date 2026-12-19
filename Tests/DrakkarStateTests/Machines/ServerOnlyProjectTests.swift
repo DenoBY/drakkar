@@ -34,7 +34,7 @@ struct ServerOnlyProjectTests {
 
         let store = try harness.store.openOnServer(server.root, on: result.hostId, project: id).get()
         #expect(store.isServerPlace)
-        #expect(store.home == nil)
+        #expect(store.places.home == nil)
         #expect(store.place == ProjectPlace(hostId: result.hostId, path: server.root))
         #expect(harness.store.windows.first?.selectedProject === store)
         // The tab is the server's place: no store of this Mac, no second store of its own place.
@@ -90,13 +90,13 @@ struct ServerOnlyProjectTests {
         relaunch.store.restoreServerTabs()
         let reopened = try #require(relaunch.store.project(at: server.root))
         #expect(reopened.isServerPlace)
-        #expect(!reopened.isPlaceLive)
+        #expect(!reopened.places.isLive)
         #expect(reopened.workspaces.map(\.folderName) == ["ring-buffer"])
         #expect(relaunch.store.windows.first?.selectedProject === reopened)
 
         // It answers: the tab reads the folder there.
         server.answers(relaunch, result)
-        #expect(await eventually { reopened.isPlaceLive })
+        #expect(await eventually { reopened.places.isLive })
         await server.client.disconnect()
     }
 

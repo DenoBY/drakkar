@@ -103,7 +103,7 @@ enum WorkspaceMoveScenario {
         let project = try s.ui.project(at: repo)
         try await s.step("Wait for the place on \(server.name) to be read", within: .seconds(30)) {
         } expect: {
-            let place = try s.found(project.placeStores.first, "the store of the place on \(server.name)")
+            let place = try s.found(project.places.stores.first, "the store of the place on \(server.name)")
             try s.check(place.workspaceLayout != nil, "its repository read", got: "not yet")
         }
         let workspace = try await newWorkspace(in: project, window: window, s: s)
@@ -114,7 +114,7 @@ enum WorkspaceMoveScenario {
                 place.saveWorkspaceSettings(setup: shown.setup, teardown: nil, copy: [".env"], shown: shown)
             }
         }
-        let place = try s.found(project.placeStores.first, "the store of the place on \(server.name)")
+        let place = try s.found(project.places.stores.first, "the store of the place on \(server.name)")
         let layout = try s.found(place.workspaceLayout, "where \(server.name) keeps sundial's workspaces")
         let workspaces = layout.workspacesFolder(project: place.project.root).path(percentEncoded: false)
         try await s.prepare("\(server.name) cannot lay a workspace out: its folder of workspaces is read-only") {
@@ -260,7 +260,7 @@ enum WorkspaceMoveScenario {
         try await s.step("Wait for \(name) on \(server.name) to come back", within: .seconds(60)) {
         } expect: {
             let project = try s.found(store.projects.first, "sundial open again")
-            let place = try s.found(project.placeStores.first, "the store of the place on \(server.name)")
+            let place = try s.found(project.places.stores.first, "the store of the place on \(server.name)")
             let workspace = try s.found(place.workspaces.first { $0.branch == name }, "\(name) on \(server.name)")
             try requireSplitTab(of: workspace.path, in: place, s: s)
             found = (place, workspace)

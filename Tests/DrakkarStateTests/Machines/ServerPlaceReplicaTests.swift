@@ -19,7 +19,7 @@ struct ServerPlaceReplicaTests {
         let project = await harness.open()
         let result = try await server.add(to: harness, project: project)
         server.answers(harness, result)
-        let place = try #require(project.placeStores.first)
+        let place = try #require(project.places.stores.first)
         #expect(await eventually { !place.workspaces.isEmpty })
         // The runner brings this Mac's replica and the place's there together, each under its own root.
         #expect(
@@ -65,7 +65,7 @@ struct ServerPlaceReplicaTests {
         await onServer.flush()
 
         server.answers(harness, result)
-        let place = try #require(project.placeStores.first)
+        let place = try #require(project.places.stores.first)
         #expect(await eventually { harness.store.preferences(for: server.root).setupCommand == "make server" })
         #expect(await eventually { place.settings.snapshot().setup == "make server" })
         // This Mac's own entry is not the place's.
@@ -119,7 +119,7 @@ struct ServerPlaceReplicaTests {
         #expect(await eventually { project.members.count == 2 })
         let result = try await server.add(to: harness, project: project)
         server.answers(harness, result)
-        let place = try #require(project.placeStores.first)
+        let place = try #require(project.places.stores.first)
         #expect(await eventually { place.members.count == 1 })
 
         // A repository of the folder is replicated with its settings only, under its root on each machine with it.
@@ -184,8 +184,8 @@ struct ServerPlaceReplicaTests {
         let project = await harness.open()
         let result = try await server.add(to: harness, project: project)
         server.answers(harness, result)
-        let place = try #require(project.placeStores.first)
-        #expect(await eventually { place.isPlaceLive })
+        let place = try #require(project.places.stores.first)
+        #expect(await eventually { place.places.isLive })
         await harness.store.readPlacePreferences(of: place)
 
         var entry = harness.store.preferences(for: server.root)
@@ -206,8 +206,8 @@ struct ServerPlaceReplicaTests {
         let project = await harness.open()
         let result = try await server.add(to: harness, project: project)
         server.answers(harness, result)
-        let place = try #require(project.placeStores.first)
-        #expect(await eventually { place.isPlaceLive })
+        let place = try #require(project.places.stores.first)
+        #expect(await eventually { place.places.isLive })
         await harness.store.readPlacePreferences(of: place)
         var entry = harness.store.preferences(for: server.root)
         entry.favouriteBranches = ["release"]

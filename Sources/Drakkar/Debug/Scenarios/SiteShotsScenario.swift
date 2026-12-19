@@ -729,7 +729,7 @@ enum SiteShotsScenario {
         var place: ProjectStore?
         try await s.step("Look at the place on \(server.name)", within: .seconds(30)) {
         } expect: {
-            let found = try s.found(project.placeStores.first, "the place on \(server.name)")
+            let found = try s.found(project.places.stores.first, "the place on \(server.name)")
             try s.check(found.main.branch == "main", "main read on \(server.name)", got: found.mainName)
             place = found
         }

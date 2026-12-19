@@ -22,27 +22,6 @@ package final class ProjectStore: Identifiable {
     package internal(set) var members: [ProjectStore] = []
     /// The folder of several this store is a hidden member of; `nil` for a project with a window.
     @ObservationIgnored package private(set) weak var owner: ProjectStore?
-    /// Stores of the project's places on servers whose host answered this run, in the order of its places; only
-    /// the store of a project's tab has them (``AppStore/syncPlaces(of:)``).
-    package internal(set) var placeStores: [ProjectStore] = []
-    /// The store of the project's tab, which shows this store of a server's place; `nil` for that store itself.
-    @ObservationIgnored package internal(set) weak var home: ProjectStore?
-    /// The store of a server's place the project's tab shows: the one of the row or tab last picked;
-    /// `nil` while the tab shows its own.
-    package internal(set) var shownPlace: ProjectStore?
-    /// True while this store of a server's place follows its machine: its host answers and it read the place since.
-    @ObservationIgnored var isPlaceLive = false
-    /// Review notes the last run held for this place's server, until its Review takes them; observed, as the panes
-    /// show the notes waiting in them from here until then.
-    package var cachedHeldNotes: HeldReviewNotes?
-    /// The sessions of this place on its server as the Sessions list last read them, or as the last run kept them:
-    /// what the list shows while the server does not answer; `nil` before either.
-    package internal(set) var listedSessions: [SessionSummary]?
-    /// True once the Sessions list read this place's sessions from its server, since the server last stopped answering:
-    /// until then, while it answers, the list says they load.
-    package internal(set) var sessionsListed = false
-    /// Follows the server's word on the place's list of workspaces, such as one its agent made.
-    @ObservationIgnored var placeListWatch: [Task<Void, Never>] = []
     /// The project's own checkout: YOUR BRANCH, or YOUR FOLDER without git.
     package let main: WorkspaceModel
     /// Workspaces of the project, in the workspace root and the old in-repository folder, in creation
@@ -77,9 +56,6 @@ package final class ProjectStore: Identifiable {
     /// The UNVERSIONED group of the Commit window, per copy; the window comes and goes, the fold stays
     /// while Drakkar runs.
     var commitUnversionedFolds = CopyFolds()
-    /// The panels of the project's tab when this is its store; a store of a server's place reads its tab's
-    /// (``panels``).
-    var ownPanels = TabPanels()
     /// True while the Inbox covers the side panel and the work area of this project; no mode, so the mode stays.
     package var isInboxOpen: Bool {
         guard let window = app?.window(of: self) else { return false }
@@ -121,6 +97,8 @@ package final class ProjectStore: Identifiable {
     @ObservationIgnored let watch: ProjectWatch
     /// The workspaces being made, what is promised to them and the card of one that failed.
     @ObservationIgnored package let creations: WorkspaceCreation
+    /// The project's places on servers in its tab, or how this store of a server's place follows its machine.
+    @ObservationIgnored package let places: TabPlaces
 
     /// The app the project belongs to.
     @ObservationIgnored package internal(set) weak var app: AppStore?
@@ -133,12 +111,6 @@ package final class ProjectStore: Identifiable {
     /// an external disk was not mounted: they are saved again as they were and open once the copy
     /// shows up.
     @ObservationIgnored var unplacedLayouts: [WorkspaceLayout] = []
-    /// The saved tabs of the project's places on servers whose store is not made yet: each comes back once its
-    /// server answers.
-    @ObservationIgnored var pendingPlaceLayouts: [PlaceLayout] = []
-    /// The server whose place the project's tab showed when Drakkar quit: shown again once its store is made, unless
-    /// the user picked another place first.
-    @ObservationIgnored var placeToShow: HostID?
     /// Over the client its server is reached through now, for a server's place (``take(_:)``).
     @ObservationIgnored private(set) var services: StoreServices
     /// What the agents' adapters tell about their files, copies and locks.
@@ -176,7 +148,13 @@ package final class ProjectStore: Identifiable {
 
     static let log = DrakkarLog(.workspaces)
 
-    init(project: Project, services: StoreServices, app: AppStore?, owner: ProjectStore? = nil) {
+    init(
+        project: Project,
+        services: StoreServices,
+        app: AppStore?,
+        owner: ProjectStore? = nil,
+        home: ProjectStore? = nil
+    ) {
         var services = services
         services.folderWatcher = services.folderWatcher.serving(project: project.root)
         self.project = project
@@ -189,6 +167,7 @@ package final class ProjectStore: Identifiable {
         settings = WorkspaceSettingsState(root: project.root)
         watch = ProjectWatch(root: project.root)
         creations = WorkspaceCreation(app: app)
+        places = TabPlaces(root: project.root, home: home, watch: watch)
         let preferences = app?.preferences(for: project.root)
         languageServersAllowed = preferences?.languageServersAllowed ?? false
         gitState = ProjectGitState(
@@ -430,7 +409,8 @@ package final class ProjectStore: Identifiable {
         let state: String? =
             switch repository {
             case .git(hasCommits: false): "no commits yet"
-            case .git where gitState.trackedChangeCount > 0, .multiRepo where gitState.trackedChangeCount > 0: "uncommitted"
+            case .git where gitState.trackedChangeCount > 0, .multiRepo where gitState.trackedChangeCount > 0:
+                "uncommitted"
             default: nil
             }
         if count == 1 { return state ?? "" }
@@ -573,8 +553,7 @@ package final class ProjectStore: Identifiable {
         // A closed project removes nothing by itself: no window would show the notice or its Undo.
         removals.stop()
         agentCopies.stop()
-        placeListWatch.forEach { $0.cancel() }
-        placeListWatch = []
+        places.stop()
     }
 
     /// Notes that ``AppStore`` began loading the project and placing its tabs.
@@ -607,10 +586,8 @@ package final class ProjectStore: Identifiable {
         askStore?.close()
         // Notes written while a place's server did not answer would go with its store: the tab's own too, for a
         // project that lives only on a server.
-        app?.keepHeldNotes(of: (isServerPlace && home == nil ? [self] : []) + placeStores)
-        for place in placeStores { place.close() }
-        placeStores = []
-        shownPlace = nil
+        app?.keepHeldNotes(of: (isServerPlace && places.home == nil ? [self] : []) + places.stores)
+        places.closeStores()
         app?.agentsStopped(tabs.flatMap(\.orderedPanes))
         stopWatching()
         // Closed while it loaded: the layout went back to Welcome and must not open here.

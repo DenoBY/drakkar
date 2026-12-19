@@ -24,7 +24,7 @@ struct PlaceRowMenuTests {
         let project = await harness.open()
         let result = try await server.add(to: harness, project: project)
         server.answers(harness, result)
-        let place = try #require(project.placeStores.first)
+        let place = try #require(project.places.stores.first)
         #expect(await eventually { place.workspaceLayout != nil })
         let macTab = project.newTab(.shell)
         _ = project.newTab(.shell)

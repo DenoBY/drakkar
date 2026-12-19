@@ -30,8 +30,8 @@ struct ServerVideoTests {
         let project = await harness.open()
         let result = try await server.add(to: harness, project: project)
         server.answers(harness, result)
-        let place = try #require(project.placeStores.first)
-        #expect(await eventually { !place.workspaces.isEmpty && place.isPlaceLive })
+        let place = try #require(project.places.stores.first)
+        #expect(await eventually { !place.workspaces.isEmpty && place.places.isLive })
         let files = FakeProjectFiles()
         let store = FilesStore(
             project: place,

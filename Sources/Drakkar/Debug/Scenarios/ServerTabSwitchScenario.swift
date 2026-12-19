@@ -89,7 +89,7 @@ enum ServerTabSwitchScenario {
             let shown = (window.windowController as? ProjectWindowController)?.project
             try s.check(shown === harbor, "harbor shown in the window", got: window.title)
         }
-        let place = try s.found(project.placeStores.first, "the place")
+        let place = try s.found(project.places.stores.first, "the place")
         let pane = try s.found(place.tabs.first?.orderedPanes.first, "the agent's pane on \(server.name)")
         try await s.step("Wait, harbor in front, for the agent to start on \(server.name)", within: .seconds(60)) {
         } expect: {

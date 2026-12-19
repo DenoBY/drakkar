@@ -90,7 +90,7 @@ struct BranchMenuProjectsTests {
         model.projects = [mac.store]
         app.windows = [model]
         // The project's tab shows the server's place: the branch button follows it.
-        mac.store.shownPlace = place
+        mac.store.places.shown = place
         let titleBar = TitleBarView(window: model, store: app, hooks: WindowHooks())
         let size = NSSize(width: 900, height: 600)
         let content = FlippedView(frame: NSRect(origin: .zero, size: size))

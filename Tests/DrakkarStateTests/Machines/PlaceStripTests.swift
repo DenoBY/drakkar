@@ -24,7 +24,7 @@ struct PlaceStripTests {
 
         project.activate(try #require(project.strip.tabs.first))
         #expect(project.activeTab === shell)
-        #expect(project.shownPlace == nil)
+        #expect(project.places.shown == nil)
     }
 
     @Test func theStripLinesUpTheTabsOfEveryPlaceAsTheSidebarListsTheirCopies() async throws {
@@ -33,7 +33,7 @@ struct PlaceStripTests {
         let project = await harness.open()
         let result = try await server.add(to: harness, project: project)
         server.answers(harness, result)
-        let place = try #require(project.placeStores.first)
+        let place = try #require(project.places.stores.first)
         #expect(await eventually { !place.workspaces.isEmpty })
         let fix = try #require(project.workspaces.first { $0.folderName == "fix-reattach" })
         let ring = try #require(place.workspaces.first { $0.folderName == "ring-buffer" })
@@ -59,7 +59,7 @@ struct PlaceStripTests {
         let project = await harness.open()
         let result = try await server.add(to: harness, project: project)
         server.answers(harness, result)
-        let place = try #require(project.placeStores.first)
+        let place = try #require(project.places.stores.first)
         let macTab = project.newTab(.shell)
         let placeTab = place.newTab(.shell)
         _ = place.newTab(.shell)
@@ -85,7 +85,7 @@ struct PlaceStripTests {
         let project = await harness.open()
         let result = try await server.add(to: harness, project: project)
         server.answers(harness, result)
-        let place = try #require(project.placeStores.first)
+        let place = try #require(project.places.stores.first)
         let macTab = project.newTab(.shell)
         let placeTab = place.newTab(.shell)
         // The Git log needs a repository read.
@@ -118,7 +118,7 @@ struct PlaceStripTests {
         let project = await harness.open()
         let result = try await server.add(to: harness, project: project)
         server.answers(harness, result)
-        let place = try #require(project.placeStores.first)
+        let place = try #require(project.places.stores.first)
         let services = FilesServices(files: FakeProjectFiles(), languageServers: { _ in NoLanguageServers() })
         let macFiles = FilesStore(project: project, services: services)
         let placeFiles = FilesStore(project: place, services: services)
@@ -136,7 +136,7 @@ struct PlaceStripTests {
         let project = await harness.open()
         let result = try await server.add(to: harness, project: project)
         server.answers(harness, result)
-        let place = try #require(project.placeStores.first)
+        let place = try #require(project.places.stores.first)
         let macFirst = project.newTab(.shell)
         let macSecond = project.newTab(.shell)
         let placeFirst = place.newTab(.shell)
@@ -160,7 +160,7 @@ struct PlaceStripTests {
         let project = await harness.open()
         let result = try await server.add(to: harness, project: project)
         server.answers(harness, result)
-        let place = try #require(project.placeStores.first)
+        let place = try #require(project.places.stores.first)
         let kept = place.newTab(.shell)
         _ = place.newTab(.shell)
         _ = project.newTab(.shell)
@@ -179,7 +179,7 @@ struct PlaceStripTests {
         let project = await harness.open()
         let result = try await server.add(to: harness, project: project)
         server.answers(harness, result)
-        let place = try #require(project.placeStores.first)
+        let place = try #require(project.places.stores.first)
         let tab = place.newTab(.shell)
         let pane = try #require(tab.orderedPanes.first)
         #expect(project.stripUnseenEvent == nil)
@@ -201,7 +201,7 @@ struct PlaceStripTests {
         #expect(project.layout().shownPlace == nil)
         let result = try await server.add(to: harness, project: project)
         server.answers(harness, result)
-        let place = try #require(project.placeStores.first)
+        let place = try #require(project.places.stores.first)
         project.showPlace(place)
         let saved = project.layout()
         #expect(saved.shownPlace == place.place.hostId.rawValue)
@@ -212,9 +212,9 @@ struct PlaceStripTests {
         #expect(project.shownStore === place)
         // A place the user picks since wins over the one waiting.
         project.showPlace(project)
-        project.placeToShow = place.place.hostId
+        project.places.toShow = place.place.hostId
         project.showPlace(project)
-        #expect(project.placeToShow == nil)
+        #expect(project.places.toShow == nil)
         await server.client.disconnect()
     }
 

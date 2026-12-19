@@ -29,25 +29,25 @@ enum RightPanel: Equatable {
 extension ProjectStore {
     /// The store of the project's tab: this one, or the one whose tab shows this server's place.
     package var tabStore: ProjectStore {
-        home ?? self
+        places.home ?? self
     }
 
     /// Every store of the project's tab: this Mac's first, then the servers' places in the order they came.
     package var placeGroup: [ProjectStore] {
         let tab = tabStore
-        return [tab] + tab.placeStores
+        return [tab] + tab.places.stores
     }
 
     /// The store the project's tab shows: Review, Files, the Git log and the branch button follow it.
     package var shownStore: ProjectStore {
-        shownPlace ?? self
+        places.shown ?? self
     }
 
     /// The panels the project's tab shows: one value for all its places, so picking another place's row or tab
     /// leaves them as they were.
     var panels: TabPanels {
-        get { tabStore.ownPanels }
-        set { tabStore.ownPanels = newValue }
+        get { tabStore.places.panels }
+        set { tabStore.places.panels = newValue }
     }
 
     /// The side panel hidden with ⌘B; a switch of mode shows it again.
@@ -137,14 +137,24 @@ extension ProjectStore {
     /// Shows `store`, one of the project's places, in the project's tab; the tab stays in its mode.
     package func showPlace(_ store: ProjectStore) {
         let tab = tabStore
-        guard store === tab || tab.placeStores.contains(where: { $0 === store }) else { return }
+        guard store === tab || tab.places.stores.contains(where: { $0 === store }) else { return }
         let wanted: ProjectStore? = store === tab ? nil : store
         // The user picked: the place shown when Drakkar quit no longer comes back.
-        tab.placeToShow = nil
-        guard tab.shownPlace !== wanted else { return }
+        tab.places.toShow = nil
+        guard tab.places.shown !== wanted else { return }
         store.mode = tab.shownStore.mode
-        tab.shownPlace = wanted
+        tab.places.shown = wanted
         // The tab in front of the place now shown is seen.
         app?.visibilityChanged()
+    }
+
+    /// Reads the place's workspaces again whenever its server tells that their list changed, and has the app answer the
+    /// server's Deletes (``AppStore/followServerDeletes(of:client:)``).
+    func followPlaceList() {
+        guard let (host, client) = services.server else { return }
+        app?.followServerDeletes(of: host, client: client)
+        app?.followAgentSettings(of: host, client: client)
+        app?.followServerStarts(of: host, client: client)
+        places.followList(through: client)
     }
 }

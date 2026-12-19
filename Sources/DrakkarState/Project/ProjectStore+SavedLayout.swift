@@ -31,47 +31,10 @@ extension ProjectStore {
             mode: mode.rawValue,
             review: reviewPosition,
             backlogCardWidth: backlogCardWidth,
-            places: placeLayouts(),
-            // A server's place on show, or the one still waiting to be shown again.
-            shownPlace: home == nil ? (shownPlace?.place.hostId ?? placeToShow)?.rawValue : nil,
+            places: places.savedLayouts(),
+            shownPlace: places.savedShown?.rawValue,
             commitDiffs: commitFiles.tabs.isEmpty ? nil : commitFiles.tabs,
             selectedCommitDiff: commitFiles.selected
-        )
-    }
-
-    /// The tabs of the project's places on servers: those of their stores, and those still waiting for theirs.
-    private func placeLayouts() -> [PlaceLayout]? {
-        guard home == nil else { return nil }
-        let open = placeStores.map { store in
-            let layout = store.layout()
-            return PlaceLayout(
-                hostId: store.place.hostId.rawValue,
-                root: store.project.root,
-                workspaces: layout.workspaces,
-                commitDiffs: layout.commitDiffs,
-                selectedCommitDiff: layout.selectedCommitDiff
-            )
-        }
-        let made = Set(open.map { PathKey.normalized($0.root) + "@" + $0.hostId })
-        let waiting = pendingPlaceLayouts.filter { !made.contains(PathKey.normalized($0.root) + "@" + $0.hostId) }
-        let layouts = (open + waiting).filter { !$0.workspaces.isEmpty || $0.commitDiffs?.isEmpty == false }
-        return layouts.isEmpty ? nil : layouts
-    }
-
-    /// Takes the saved tabs of the place on `host` at `root`, for its store to open once it reads the place.
-    func takePlaceLayout(on host: HostID, at root: URL) -> ProjectLayout? {
-        let key = PathKey.normalized(root)
-        guard
-            let index = pendingPlaceLayouts.firstIndex(where: {
-                $0.hostId == host.rawValue && PathKey.normalized($0.root) == key
-            })
-        else { return nil }
-        let saved = pendingPlaceLayouts.remove(at: index)
-        return ProjectLayout(
-            root: root,
-            workspaces: saved.workspaces,
-            commitDiffs: saved.commitDiffs,
-            selectedCommitDiff: saved.selectedCommitDiff
         )
     }
 
@@ -87,9 +50,7 @@ extension ProjectStore {
     ///     panes start once the server answers (``startWaitingPanes()``).
     func restore(_ layout: ProjectLayout, startingPanes: Bool = true) {
         layoutToRestore = nil
-        // Unless a server answered while the project loaded, and its place took its tabs already.
-        if home == nil, placeStores.isEmpty { pendingPlaceLayouts = layout.places ?? [] }
-        if home == nil, shownPlace == nil, let shown = layout.shownPlace { placeToShow = HostID(rawValue: shown) }
+        places.restore(layout)
         restoreTabs(layout, startingPanes: startingPanes)
         reviewPosition = layout.review
         backlogCardWidth = layout.backlogCardWidth

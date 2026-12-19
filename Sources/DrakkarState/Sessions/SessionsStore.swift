@@ -195,7 +195,7 @@ package final class SessionsStore {
             if let follow = follows[key], follow.scope == scope { continue }
             follows[key]?.cancel()
             // Until a server answers, its place lists what it last told.
-            if listedByPlace[key] == nil, store.isServerPlace, let known = store.listedSessions {
+            if listedByPlace[key] == nil, store.isServerPlace, let known = store.places.listedSessions {
                 listedByPlace[key] = known
             }
             follows[key] = follow(store, in: scope)
@@ -235,7 +235,7 @@ package final class SessionsStore {
         if store === project.tabStore { isLoaded = true }
         let sameScope = follows[key]?.listedScope == scope
         follows[key]?.listedScope = scope
-        if store.isServerPlace { store.noteListedSessions(list) }
+        if store.isServerPlace { store.places.noteListed(list) }
         guard list != listedByPlace[key] else { return }
         let before = listedByPlace[key] ?? []
         listedByPlace[key] = list
@@ -279,7 +279,7 @@ package final class SessionsStore {
     /// nothing goes to it.
     package func isOffline(_ id: String) -> Bool {
         let store = store(ofSession: id)
-        return store.isServerPlace && !store.isPlaceLive
+        return store.isServerPlace && !store.places.isLive
     }
 
     /// Shows the place of `store` in the project's tab, before something opens there.

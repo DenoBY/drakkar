@@ -57,8 +57,8 @@ struct OfflinePlaceTests {
         let project = await harness.open()
         let result = try await server.add(to: harness, project: project)
         server.answers(harness, result)
-        let place = try #require(project.placeStores.first)
-        #expect(await eventually { !place.workspaces.isEmpty && place.isPlaceLive })
+        let place = try #require(project.places.stores.first)
+        #expect(await eventually { !place.workspaces.isEmpty && place.places.isLive })
         return Opened(harness: harness, server: server, place: place, result: result)
     }
 
@@ -126,7 +126,7 @@ struct OfflinePlaceTests {
         #expect(opened.server.notes.texts(of: key) == ["Seen online"])
 
         opened.harness.store.machines.noteUnreached(opened.server.name)
-        #expect(!opened.place.isPlaceLive)
+        #expect(!opened.place.places.isLive)
         review.addNote(path: "a.py", line: 1, onRemovedLine: false, code: "one", text: "Written offline")
         // Nothing reaches the server: the note waits here, over what the server last kept.
         #expect(opened.server.notes.texts(of: key) == ["Seen online"])
@@ -196,7 +196,7 @@ struct OfflinePlaceTests {
         )
         opened.harness.store.machines.noteUnreached(opened.server.name)
         opened.harness.store.reviews = Self.center()
-        place.cachedHeldNotes = HeldReviewNotes(
+        place.places.cachedHeldNotes = HeldReviewNotes(
             base: [:],
             notes: [:],
             waiting: [WaitingReviewNotes(copy: key, pane: pane.id, notes: [note])]
@@ -231,7 +231,7 @@ struct OfflinePlaceTests {
             onRemovedLine: false
         )
         opened.harness.store.machines.noteUnreached(opened.server.name)
-        place.cachedHeldNotes = HeldReviewNotes(
+        place.places.cachedHeldNotes = HeldReviewNotes(
             base: [:],
             notes: [:],
             waiting: [WaitingReviewNotes(copy: key, pane: nil, notes: [note])]
@@ -255,7 +255,7 @@ struct OfflinePlaceTests {
         // Wait for the write of going offline, then write a note and close before the next one.
         #expect(await eventually { await opened.server.cache.saved[opened.result.hostId] != nil })
         review.addNote(path: "a.py", line: 1, onRemovedLine: false, code: "one", text: "Closed at once")
-        let project = try #require(place.home)
+        let project = try #require(place.places.home)
         opened.harness.store.closeProject(project)
         let kept = await eventually {
             await opened.server.cache.saved[opened.result.hostId]?.places.first?.heldNotes?.notes.values
@@ -280,8 +280,8 @@ struct OfflinePlaceTests {
         _ = try await opened.server.add(to: relaunch, project: reopened)
         relaunch.store.machines.caches[opened.result.hostId] = MachineCache(places: [snapshot])
         relaunch.store.syncPlaces(of: reopened)
-        let cached = try #require(reopened.placeStores.first)
-        #expect(!cached.isPlaceLive)
+        let cached = try #require(reopened.places.stores.first)
+        #expect(!cached.places.isLive)
         let review = Self.review(of: cached)
         await review.notesReady()
         #expect(review.notesByCopy[key]?.map(\.note.text) == ["From the last run"])

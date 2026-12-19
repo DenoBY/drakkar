@@ -98,7 +98,7 @@ package final class PlaceMarks {
     private func collectLoading() -> (sessions: Set<MarkedThing>, lists: [MachineFilterKey: Set<String>]) {
         guard let app else { return ([], [:]) }
         var sessions: Set<MarkedThing> = []
-        for store in app.placeStores where !store.sessionsListed {
+        for store in app.placeStores where !store.places.sessionsListed {
             guard let name = app.machines.serverName(of: store.place.hostId), app.machines.reached[name] != nil
             else { continue }
             sessions.insert(.branch(store.project.root.path))
@@ -145,7 +145,7 @@ package final class PlaceMarks {
     /// What the store of a server's place lists: its branch button and YOUR BRANCH row, its workspaces, its sessions.
     private static func things(of store: ProjectStore) -> [MarkedThing] {
         [.branch(store.project.root.path)] + store.workspaces.map { .workspace($0.path.path) }
-            + (store.listedSessions ?? []).map { .session($0.id) }
+            + (store.places.listedSessions ?? []).map { .session($0.id) }
     }
 
     private func apply(_ wanted: [MarkedThing: String]) {

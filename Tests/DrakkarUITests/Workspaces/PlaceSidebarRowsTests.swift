@@ -24,10 +24,10 @@ struct PlaceSidebarRowsTests {
         var server: ProjectStore { benches[1].store }
 
         init() throws {
-            benches = [try BenchProject(name: "sundial"), try BenchProject(name: "sundial-server")]
+            let macBench = try BenchProject(name: "sundial")
+            benches = [macBench, try BenchProject(name: "sundial-server", home: macBench.store)]
             let (mac, server) = (benches[0].store, benches[1].store)
-            server.home = mac
-            mac.placeStores = [server]
+            mac.places.stores = [server]
             macTabs = Self.dress(mac, tabs: ["mac-one", "mac-two"], workspace: "mac-ws")
             serverTabs = Self.dress(server, tabs: ["server-one", "server-two"], workspace: "server-ws")
             let copy = WorkspaceModel(

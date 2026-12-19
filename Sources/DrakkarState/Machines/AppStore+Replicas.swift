@@ -11,7 +11,7 @@ extension AppStore {
         var seen = Set<String>()
         var replicated: [ReplicatedProject] = []
         var folders: [(project: ProjectStore, places: [HostID: String])] = []
-        for project in projects where project.home == nil && project.owner == nil && !project.isClosed {
+        for project in projects where project.places.home == nil && project.owner == nil && !project.isClosed {
             let root = PathKey.normalized(project.project.root)
             guard seen.insert(root).inserted else { continue }
             var onServers: [HostID: String] = [:]
@@ -43,7 +43,7 @@ extension AppStore {
     ///
     /// Members lie on the folder's first level: their folder's name is the same in every place of it.
     private func memberStore(named name: String, of project: ProjectStore, on hostId: HostID) -> ProjectStore? {
-        let place = project.place.hostId == hostId ? project : project.placeStores.first { $0.place.hostId == hostId }
+        let place = project.place.hostId == hostId ? project : project.places.stores.first { $0.place.hostId == hostId }
         return place?.members.first { $0.project.root.lastPathComponent == name }
     }
 

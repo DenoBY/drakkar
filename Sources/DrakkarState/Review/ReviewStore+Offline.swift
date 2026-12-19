@@ -10,7 +10,7 @@ extension ReviewStore {
     /// True while the place Review shows is on a server that does not answer.
     var isPlaceOffline: Bool {
         guard let project else { return false }
-        return project.isServerPlace && !project.isPlaceLive
+        return project.isServerPlace && !project.places.isLive
     }
 
     /// The notes that wait on this Mac for the server, as the cache of the server keeps them; `nil` when none do.
@@ -116,7 +116,7 @@ extension ReviewStore {
     func placeAnswers() async {
         await notesReady()
         // Re-check after await: the server may have gone again.
-        guard let project, project.isPlaceLive, !project.isClosed else { return }
+        guard let project, project.places.isLive, !project.isClosed else { return }
         if let base = heldBase, let store = services?.notes {
             let copies = currentNotes()
             heldBase = nil
@@ -126,7 +126,7 @@ extension ReviewStore {
         heldNotesChanged()
         for (key, pane) in waitingNotes.map({ ($0.copy, $0.pane) }) {
             // Re-check after await: the server may have gone again, the project closed.
-            guard project.isPlaceLive, !project.isClosed else { return }
+            guard project.places.isLive, !project.isClosed else { return }
             await deliverWaiting(copy: key, pane: pane)
         }
         heldNotesChanged()
@@ -158,7 +158,7 @@ extension ReviewStore {
         }
         // Re-check after await: the server may have gone again, the project closed, Cancel or another Send changed
         // the notes; while the server is away they wait on.
-        guard let project, project.isPlaceLive, !project.isClosed, let index = current() else { return }
+        guard let project, project.places.isLive, !project.isClosed, let index = current() else { return }
         let waiting = waitingNotes.remove(at: index)
         let sent: Bool
         if let agent, attached, let markdown = ReviewMarkdown.render(waiting.notes) {

@@ -303,7 +303,7 @@ struct RetiredTabsTests {
         let harness = Harness(servers: server.parts)
         let project = await harness.open()
         server.answers(harness, try await server.add(to: harness, project: project))
-        let place = try #require(project.placeStores.first)
+        let place = try #require(project.places.stores.first)
         #expect(await eventually { !place.workspaces.isEmpty })
         let workspace = place.workspaces[0]
         let tab = place.addTab(in: workspace.path, kind: .defaultAgent, start: .new(sessionID: UUID()))

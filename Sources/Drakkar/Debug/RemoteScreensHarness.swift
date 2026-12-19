@@ -205,7 +205,7 @@ final class RemoteScreensHarness {
                 )
             }
         let waiting = WaitingReviewNotes(copy: PathKey.normalized(ring.path), pane: pane.id, notes: notes)
-        project.cachedHeldNotes = HeldReviewNotes(base: [:], notes: [:], waiting: [waiting])
+        project.places.cachedHeldNotes = HeldReviewNotes(base: [:], notes: [:], waiting: [waiting])
     }
 
     /// ring-buffer's agent the server did not start, for the remote-startfail states.

@@ -45,7 +45,7 @@ struct ServerStartsTests {
         let project = await harness.open()
         let result = try await server.add(to: harness, project: project)
         server.answers(harness, result)
-        let place = try #require(project.placeStores.first)
+        let place = try #require(project.places.stores.first)
         #expect(await eventually { !place.workspaces.isEmpty })
         let workspace = try #require(place.workspaces.first)
         let host = result.hostId
@@ -90,7 +90,7 @@ struct ServerStartsTests {
         let project = await harness.open()
         let result = try await server.add(to: harness, project: project)
         server.answers(harness, result)
-        let place = try #require(project.placeStores.first)
+        let place = try #require(project.places.stores.first)
         #expect(await eventually { !place.workspaces.isEmpty })
         let workspace = try #require(place.workspaces.first)
         let host = result.hostId
@@ -140,7 +140,7 @@ struct ServerStartsTests {
         let project = await harness.open()
         let result = try await server.add(to: harness, project: project)
         server.answers(harness, result)
-        let place = try #require(project.placeStores.first)
+        let place = try #require(project.places.stores.first)
         #expect(await eventually { !place.workspaces.isEmpty })
         let host = result.hostId
         harness.store.followServerStarts(of: host, client: server.client)

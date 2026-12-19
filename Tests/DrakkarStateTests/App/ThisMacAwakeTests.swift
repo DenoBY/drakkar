@@ -116,7 +116,7 @@ struct ThisMacAwakeTests {
         let project = await harness.open()
         let result = try await server.add(to: harness, project: project)
         server.answers(harness, result)
-        let place = try #require(project.placeStores.first)
+        let place = try #require(project.places.stores.first)
         #expect(await eventually { !place.workspaces.isEmpty })
         #expect(harness.store.serverAgentsAtWork.isEmpty)
         let working = try #require(place.newTab(.claude).agentPane)

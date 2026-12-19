@@ -17,7 +17,7 @@ struct PlaceWindowTests {
         let project = await harness.open()
         let result = try await server.add(to: harness, project: project)
         server.answers(harness, result)
-        let place = try #require(project.placeStores.first)
+        let place = try #require(project.places.stores.first)
         let window = try #require(harness.store.window(of: project))
         let other = WindowModel()
 
@@ -35,8 +35,8 @@ struct PlaceWindowTests {
         let project = await harness.open()
         let result = try await server.add(to: harness, project: project)
         server.answers(harness, result)
-        let place = try #require(project.placeStores.first)
-        #expect(await eventually { place.isPlaceLive })
+        let place = try #require(project.places.stores.first)
+        #expect(await eventually { place.places.isLive })
         await harness.store.readPlacePreferences(of: place)
 
         let shown = place.settings.snapshot()

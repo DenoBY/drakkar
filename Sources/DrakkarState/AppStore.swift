@@ -1797,7 +1797,7 @@ package final class AppStore {
                 }
                 let store = ProjectStore(project: Project(root: projectLayout.root), services: services, app: self)
                 store.layoutToRestore = projectLayout
-                store.pendingPlaceLayouts = projectLayout.places ?? []
+                store.places.pendingLayouts = projectLayout.places ?? []
                 window.projects.append(store)
                 await store.load()
                 if store.layoutToRestore != nil { store.restore(projectLayout) }

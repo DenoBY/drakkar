@@ -85,13 +85,13 @@ enum ServerReviewSendScenario {
         try await s.step("Click \(newAgent)", within: .seconds(60)) {
             try s.user.press(try s.ui.menuItem(newAgent, in: window))
         } expect: {
-            let place = try s.found(project.placeStores.first, "the place")
+            let place = try s.found(project.places.stores.first, "the place")
             let pane = try s.found(place.tabs.first?.orderedPanes.first, "the agent's pane on \(server.name)")
             let screen = try s.ui.screen(of: pane)
             try s.check(screen.contains(ServerScratchScenario.banner), "its banner", got: s.tail(screen))
             agent = pane
         }
-        let place = try s.found(project.placeStores.first, "the place")
+        let place = try s.found(project.places.stores.first, "the place")
         let pane = try s.found(agent, "the agent's pane")
         try await s.prepare("The agent tells it started and rests, as its hooks would") {
             store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: pane.sessionID ?? "", agentID: pane.agentID))

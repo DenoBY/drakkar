@@ -92,7 +92,7 @@ enum ServerReinstalledScenario {
         let project = try s.ui.project(at: repo)
         try await s.step("Look at the sidebar", within: .seconds(30)) {
         } expect: {
-            let place = try s.found(project.placeStores.first, "the store of the place on \(server.name)")
+            let place = try s.found(project.places.stores.first, "the store of the place on \(server.name)")
             try s.check(place.main.branch == "main", "main read on \(server.name)", got: place.main.branch ?? "none")
         }
 
@@ -161,7 +161,7 @@ enum ServerReinstalledScenario {
             try s.check(!s.ui.showsText("Loading from the server…", in: settings), "the setup loaded", got: "loading")
             let places = store.places(ofProjectAt: repo).map(\.hostId)
             try s.check(places == [store.machines.thisMac.id], "sundial only on this Mac", got: "\(places)")
-            try s.check(project.placeStores.isEmpty, "no place of sundial on \(server.name)", got: "one")
+            try s.check(project.places.stores.isEmpty, "no place of sundial on \(server.name)", got: "one")
             // A project that lives only there stays on Welcome with the old install, as the sheet said.
             let kept = store.knownProject(at: backendRoot)?.rootHost
             try s.check(kept == old, "backend kept on the old install", got: kept?.rawValue ?? "gone")

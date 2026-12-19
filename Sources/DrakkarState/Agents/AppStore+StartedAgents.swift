@@ -171,7 +171,7 @@ extension AppStore {
         var shown: [String: CreatedBatch] = [:]
         var waiting: [ProjectStore] = []
         for started in unshown.values.sorted(by: { $0.agentID < $1.agentID }) {
-            guard let store = place(of: host, at: started.workspace.project), store.isPlaceLive else { continue }
+            guard let store = place(of: host, at: started.workspace.project), store.places.isLive else { continue }
             switch show(started, in: store) {
             case .shown(let name):
                 startsFollowing[host]?.unshown[started.agentID] = nil

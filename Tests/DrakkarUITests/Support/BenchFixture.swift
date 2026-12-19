@@ -118,13 +118,15 @@ struct BenchProject {
     ///   - runner: Runs the project's processes.
     ///   - sessions: The agent's sessions; `nil` reads the transcripts in the sandbox's Claude folder.
     ///   - throughHost: Reaches git through this Mac's in-process host, as the app does, rather than directly.
+    ///   - home: The store of the project's tab, for the store of a server's place it shows.
     /// - Throws: An error of the file system when the folders cannot be made.
     init(
         name: String,
         existing: URL? = nil,
         runner: any ProcessRunner = SystemProcessRunner(),
         sessions: (any SessionStore)? = nil,
-        throughHost: Bool = false
+        throughHost: Bool = false,
+        home: ProjectStore? = nil
     ) throws {
         base = FileManager.default.temporaryDirectory
             .appending(path: "drakkar-bench-\(UUID().uuidString.prefix(8))", directoryHint: .isDirectory)
@@ -200,7 +202,7 @@ struct BenchProject {
             leftBehind: MachineProcesses(table: DarwinProcessTable()),
             createFolder: { try FolderMaker().make(at: $0) }
         )
-        store = ProjectStore(project: Project(root: root), services: services, app: nil)
+        store = ProjectStore(project: Project(root: root), services: services, app: nil, home: home)
     }
 
     func remove() {

@@ -6,7 +6,7 @@ extension ProjectStore {
     /// server's place this Mac's project's: this Mac's replica, which the servers' come together with.
     package var rootBacklog: BacklogStore? {
         let store = owner ?? self
-        let root = store.home ?? store
+        let root = store.places.home ?? store
         return root.app?.backlog(for: root)
     }
 
