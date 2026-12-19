@@ -23,9 +23,20 @@ enum AutomationsHarnessFixture {
         UUID(uuidString: text) ?? UUID()
     }
 
+    /// The connections of the harness's folder, which its window and this Mac's host share.
+    static func connections(of folder: AppSupportFolder) -> ConnectionServices {
+        ConnectionServices(
+            folder: folder,
+            keychain: NoKeychain(),
+            client: MCPClient(clientVersion: "0.1.0"),
+            processes: NoProcesses()
+        )
+    }
+
     /// The services of the harness, with a launchd that says the job is turned off in Login Items when asked.
     static func services(
         folder: AppSupportFolder,
+        connections: ConnectionServices,
         trash: URL,
         turnedOff: Bool
     ) -> AutomationServices {
@@ -36,12 +47,6 @@ enum AutomationsHarnessFixture {
             control: NoLaunchControl()
         )
         let processes = NoProcesses()
-        let connections = ConnectionServices(
-            folder: folder,
-            keychain: NoKeychain(),
-            client: MCPClient(clientVersion: "0.1.0"),
-            processes: processes
-        )
         let client = HarnessAutomations.client(
             folder: folder,
             connections: connections,

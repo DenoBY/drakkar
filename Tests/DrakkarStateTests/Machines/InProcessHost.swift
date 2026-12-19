@@ -31,6 +31,7 @@ extension LocalHost {
     ///   - automations: The automations whose files the engine serves, as the app's does; `nil` for none.
     ///   - ask: What answers questions about the code of the copies; `nil` for nothing.
     ///   - connections: The copy of the Mac's connections the engine keeps, as a server's does; `nil` for none.
+    ///   - connectionBook: The Mac's own connections, as the app's engine has them; `nil` for none.
     ///   - claudeSetup: Makes the Claude Code the engine sets up on the machine, as a server's `claude.*` does; `nil`
     ///     for none.
     ///   - sleepHold: Keeps the Mac awake while the engine's agents work; by default one that never touches the
@@ -53,6 +54,7 @@ extension LocalHost {
         automations: AutomationRunnerParts? = nil,
         ask: AskParts? = nil,
         connections: ConnectionStore? = nil,
+        connectionBook: (any ConnectionsBook)? = nil,
         claudeSetup: ((any HostPlatform) -> ClaudeSetup)? = nil,
         sleepHold: any SleepHold = FakeSleepHold()
     ) -> LocalHost {
@@ -83,14 +85,15 @@ extension LocalHost {
             platform: platform,
             storage: storage,
             adapters: HostAgentAdapters([agent]),
-            connections: connections.map {
-                ServerConnectionsBook(
-                    store: $0,
-                    machineFolder: automations?.folder,
-                    processes: platform.processes,
-                    log: platform.log
-                )
-            },
+            connections: connectionBook
+                ?? connections.map {
+                    ServerConnectionsBook(
+                        store: $0,
+                        machineFolder: automations?.folder,
+                        processes: platform.processes,
+                        log: platform.log
+                    )
+                },
             automations: automations,
             ask: ask,
             flowCommands: flowCommands,

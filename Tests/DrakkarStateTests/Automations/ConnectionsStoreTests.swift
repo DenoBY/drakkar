@@ -1,5 +1,6 @@
 import DrakkarCore
 import DrakkarModel
+import DrakkarProtocol
 import DrakkarServices
 import DrakkarTestSupport
 import Foundation
@@ -18,31 +19,6 @@ struct ConnectionsStoreTests {
         name: "tracker",
         kind: .mcpHTTP(MCPHTTPServer(url: "http://127.0.0.1:2/mcp"))
     )
-
-    @Test("The app's start removes what a quit during a delete's Undo left in Keychain, on the user's own folder only")
-    func leftValuesAtStart() async throws {
-        let fixture = try AutomationsFixture(ownsJob: true)
-        let config = ConnectionsConfig(folder: fixture.support, keychain: fixture.keychain)
-        _ = try await config.saveFromForm(Self.tracker, replacing: nil)
-        try await fixture.keychain.store("kept", for: "tracker/KEY")
-        try await fixture.keychain.store("left", for: "deleted/KEY")
-
-        await fixture.connections.start()
-        await fixture.connections.leftValues?.value
-
-        #expect(try await fixture.keychain.accounts() == ["tracker/KEY"])
-        fixture.connections.stop()
-
-        // Harnesses and tests share the service with the user's connections, and their files name none of them.
-        let other = try AutomationsFixture()
-        try await other.keychain.store("the user's", for: "deleted/KEY")
-        _ = try await ConnectionsConfig(folder: other.support, keychain: other.keychain)
-            .saveFromForm(Self.tracker, replacing: nil)
-        await other.connections.start()
-        #expect(other.connections.leftValues == nil)
-        #expect(try await other.keychain.accounts() == ["deleted/KEY"])
-        other.connections.stop()
-    }
 
     @Test("Undo of a delete keeps a change that waited for Allow waiting")
     func undoKeepsWaiting() async throws {
@@ -68,6 +44,7 @@ struct ConnectionsStoreTests {
     @Test("A connection of a kind this Drakkar doesn't know is shown skipped, kept by saves and its name refused")
     func skippedKind() async throws {
         let fixture = try AutomationsFixture()
+        await fixture.app.start(launchDirectory: nil)
         let store = fixture.connections
         try await store.save(Self.tracker, replacing: nil)
         let file = fixture.support.file(ConnectionsConfig.fileName)
@@ -189,36 +166,12 @@ struct ConnectionsStoreTests {
         try await store.setValue("deleted one's", for: "OLD", in: "tracker")
         try await store.delete("tracker")
         #expect(store.canUndoDelete("tracker"))
-        let lateErase = try #require(store.pendingErase(of: "tracker"))
 
         let typed = ConnectionsStore.Addition(Self.changed, values: ["KEY": "typed"])
         #expect(try await store.add([typed], while: { true }))
 
-        #expect(store.canUndoDelete("tracker") == false)
-        await lateErase.value
+        #expect(await eventually { !store.canUndoDelete("tracker") })
         #expect(try await fixture.keychain.accounts() == ["tracker/KEY"])
-        store.stop()
-    }
-
-    @Test("An agent's new connection under a deleted one's name gets none of its values and keeps those set later")
-    func nameProposedAgain() async throws {
-        let fixture = try AutomationsFixture()
-        await fixture.app.start(launchDirectory: nil)
-        let store = fixture.connections
-        try await store.save(Self.tracker, replacing: nil)
-        try await store.setValue("deleted one's", for: "KEY", in: "tracker")
-        try await store.delete("tracker")
-        let lateErase = try #require(store.pendingErase(of: "tracker"))
-
-        _ = try await store.propose(Self.changed, by: AgentChangeAuthor(agent: .claude, place: "shop", savedAt: Date()))
-
-        #expect(store.canUndoDelete("tracker") == false)
-        #expect(try await fixture.keychain.accounts().isEmpty)
-        await #expect(throws: AutomationActionError.self) { try await store.undoDelete("tracker") }
-        #expect(store.entry(named: "tracker")?.current == Self.changed)
-        try await store.setValue("new one's", for: "KEY", in: "tracker")
-        await lateErase.value
-        #expect(try await fixture.keychain.value(of: "tracker/KEY") == "new one's")
         store.stop()
     }
 
@@ -330,5 +283,84 @@ struct ConnectionsStoreTests {
         #expect(renamed.tools == ["issues.create", "other.read", "secret(issues)"])
         #expect(fixture.automations.entries.first?.allowRequest == nil)
         store.stop()
+    }
+
+    @Test("An agent's delete offers its Undo in a notice, and the Undo puts the connection back with its values")
+    func agentDeleteTold() async throws {
+        let fixture = try AutomationsFixture()
+        await fixture.app.start(launchDirectory: nil)
+        let store = fixture.connections
+        let root = fixture.harness.root.path(percentEncoded: false)
+        try await store.save(Self.tracker, replacing: nil)
+        try await store.bind(connection: "tracker", to: ConnectionBinding(projects: [root]), notifying: false)
+        try await store.setValue("kept", for: "KEY", in: "tracker")
+        let agent = try await otherClient(of: fixture)
+        _ = try await agent.call(
+            .agentPlace,
+            AgentPlacement(agentID: "main", workspace: AgentWorkspace(project: root, folder: root))
+        )
+
+        let answer = try await agent.agentTool(
+            AgentToolParams(
+                agentID: "main",
+                tool: AutomationMCPTools.connectionDelete,
+                arguments: ["name": "tracker"],
+                context: .pane(.connection(ConnectionToolFacts(users: [])))
+            )
+        )
+
+        #expect(!answer.isError, "\(answer.text)")
+        #expect(await eventually { deletions(fixture) == ["tracker"] })
+        #expect(store.entry(named: "tracker") == nil)
+        #expect(store.canUndoDelete("tracker"))
+        try await store.undoDelete("tracker")
+        #expect(store.entry(named: "tracker")?.allowed == Self.tracker)
+        #expect(try await fixture.keychain.value(of: "tracker/KEY") == "kept")
+        #expect(!store.canUndoDelete("tracker"))
+        await agent.disconnect()
+        store.stop()
+    }
+
+    @Test("The user's own delete is told once, not again as the engine tells it")
+    func ownDeleteToldOnce() async throws {
+        let fixture = try AutomationsFixture()
+        await fixture.app.start(launchDirectory: nil)
+        let store = fixture.connections
+        try await store.save(Self.tracker, replacing: nil)
+        try await store.delete("tracker")
+        #expect(deletions(fixture) == ["tracker"])
+
+        // Told after the delete: once the store took it, it took the engine's word on the delete too.
+        let other = try await otherClient(of: fixture)
+        let unused = Connection(name: "unused", kind: .mcpHTTP(MCPHTTPServer(url: "http://127.0.0.1:3/mcp")))
+        _ = try await HostConnectionBook(client: other).save(unused, replacing: nil)
+        #expect(await eventually { store.entry(named: "unused") != nil })
+        #expect(deletions(fixture) == ["tracker"])
+        await other.disconnect()
+        store.stop()
+    }
+
+    /// The connections whose delete a notice told, wherever it went.
+    private func deletions(_ fixture: AutomationsFixture) -> [String] {
+        let center = fixture.app.noticeCenter
+        let all =
+            center.history + center.stack(in: .settings)
+            + fixture.app.windows.flatMap { center.stack(in: .project($0.id)) }
+        return all.compactMap { notice in
+            if case .automation(.connectionDeleted(let name, _)) = notice.content { name } else { nil }
+        }
+    }
+
+    /// Another client of this Mac's host, as an agent's MCP server or a second window is.
+    private func otherClient(of fixture: AutomationsFixture) async throws -> HostClient {
+        let client = HostClient(
+            identity: HostClient.Identity(
+                build: fixture.harness.thisMac.build,
+                client: ClientInfo(kind: .mac, id: "other", name: "Other"),
+                requiresExactBuild: true
+            )
+        )
+        _ = try await client.connect(over: await fixture.harness.thisMac.connect())
+        return client
     }
 }

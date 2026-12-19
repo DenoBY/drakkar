@@ -93,18 +93,6 @@ final class AppScreensHarness {
             cacheDirectory: folder.file("lsp").path(percentEncoded: false)
         )
         let trash = FileFlowStore.trash(into: url.appending(path: "Trash", directoryHint: .isDirectory))
-        let (thisMac, thisMacHooks) = AppDelegate.makeThisMacEngine(
-            trash: { _ = try trash($0) },
-            storage: ThisMacHost.storage(in: folder),
-            claude: ClaudeFolders(root: homes.claude.root),
-            home: homes.home,
-            languageServers: AppDelegate.languageServerSetup(languageServers)
-        )
-        let thisMacServers = HostLanguageServers(client: thisMac.client)
-        let git = HostGitClient(client: thisMac.client)
-        let watcher = SystemFileWatcher(folders: FSEventsWatcher())
-        let locator: any AgentLocator =
-            state == "firstrun-missing" ? MissingClaude() : LoginShellClaudeLocator(runner: runner)
         let connections =
             state.hasPrefix("settings-connections")
             ? ConnectionsHarnessFixture(
@@ -115,14 +103,33 @@ final class AppScreensHarness {
             )
             : nil
         self.connections = connections
-        let automations =
-            state.hasPrefix("settings-automations")
-            ? AutomationsHarnessFixture.services(
+        var automations: AutomationServices?
+        // The window reads and changes the connections through this Mac's host, as the app's does.
+        var book: MacConnectionsBook? = connections?.book
+        if state.hasPrefix("settings-automations") {
+            let automationConnections = AutomationsHarnessFixture.connections(of: folder)
+            automations = AutomationsHarnessFixture.services(
                 folder: folder,
+                connections: automationConnections,
                 trash: url.appending(path: "Trash", directoryHint: .isDirectory),
                 turnedOff: state == "settings-automations-login-items"
-            ) : nil
+            )
+            book = MacConnectionsBook(services: automationConnections, folder: folder, removesLeftValues: false)
+        }
         self.automations = automations
+        let (thisMac, thisMacHooks) = AppDelegate.makeThisMacEngine(
+            trash: { _ = try trash($0) },
+            storage: ThisMacHost.storage(in: folder),
+            claude: ClaudeFolders(root: homes.claude.root),
+            home: homes.home,
+            languageServers: AppDelegate.languageServerSetup(languageServers),
+            connections: book
+        )
+        let thisMacServers = HostLanguageServers(client: thisMac.client)
+        let git = HostGitClient(client: thisMac.client)
+        let watcher = SystemFileWatcher(folders: FSEventsWatcher())
+        let locator: any AgentLocator =
+            state == "firstrun-missing" ? MissingClaude() : LoginShellClaudeLocator(runner: runner)
         store = AppStore(
             services: StoreServices(
                 git: MachineGit(git: git, workspaceSettings: HostWorkspaceSettings(client: thisMac.client)),

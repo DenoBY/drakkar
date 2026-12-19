@@ -634,7 +634,6 @@ enum ConnectionsSettingsScenario {
                 caller: "claude in shop",
                 at: Date(timeIntervalSinceNow: -300)
             )
-            await connections.refreshCalls()
         }
         var told: NoticeView?
         try await s.step("Look at the notice") {

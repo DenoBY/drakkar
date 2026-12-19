@@ -1,17 +1,19 @@
 import DrakkarCore
 import DrakkarModel
+import DrakkarProtocol
 import DrakkarServices
 import Foundation
 import Observation
 
-/// The connections as the app sees them, and the one place that changes them.
+/// The connections as the app sees them, read and changed through this Mac's engine.
 ///
-/// Reads ``ConnectionsConfig`` afresh on every change; values stay in Keychain and never reach this store's state.
-/// Without ``AutomationServices`` it stays empty and refuses every change.
+/// Reads them again as the engine tells a change, whoever made it; values only go to the engine and never reach this
+/// store's state, which knows of a secret only whether it is set. Without ``AutomationServices`` it stays empty and
+/// refuses every change.
 @Observable
 package final class ConnectionsStore {
     /// How long a deleted connection's values stay in Keychain, for its Undo.
-    package static let undoWindow = Notice.actionWindow
+    package static let undoWindow = RemovedConnection.undoWindow
 
     /// Every connection of the file or of what was last allowed, by name, with why the file can't be read.
     package private(set) var snapshot = ConnectionsSnapshot()
@@ -38,26 +40,23 @@ package final class ConnectionsStore {
     @ObservationIgnored private let services: AutomationServices?
     @ObservationIgnored private let adapters: AgentAdapterSet
     @ObservationIgnored private let environment: [String: String]
-    @ObservationIgnored private let watcher: any FileWatcher
-    @ObservationIgnored private var watching: Task<Void, Never>?
+    @ObservationIgnored private var following: Task<Void, Never>?
     @ObservationIgnored private var checks: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private var testRuns: [String: Task<Void, Never>] = [:]
     /// The MCP servers whose tools were listed since the app started, which ``listToolsOnce()`` leaves alone.
     @ObservationIgnored private var listed: Set<String> = []
     /// The start of the run of failed calls of each connection a notice told of: one notice until a call gets through.
     @ObservationIgnored private var toldCalls: [String: Date] = [:]
+    /// The last call of each connection, as this Mac's journal of calls holds it.
+    @ObservationIgnored private(set) var calls: [String: ConnectionCallRecord] = [:]
     /// True once the journal of calls was read: failures from before then are shown, not told.
-    @ObservationIgnored private var callsRead = false
+    @ObservationIgnored private(set) var callsRead = false
     @ObservationIgnored private var callReads = 0
-    /// When the store was made: a server's call that ended before it is shown, not told.
-    @ObservationIgnored private let madeAt = Date()
-    /// Connections deleted whose Undo still works, by name.
-    @ObservationIgnored private var deleted: [String: PendingDeletion] = [:]
-    /// Erasures of deleted connections' values under way, by name, with why one failed: a new connection of that name
-    /// waits for its end, so no value set for it goes with them.
-    @ObservationIgnored private var erasures: [String: Task<ConnectionSecretError?, Never>] = [:]
-    /// The one look for values a delete left in Keychain, which never holds up the start.
-    @ObservationIgnored private(set) var leftValues: Task<Void, Never>?
+    /// When the store was made, in the whole seconds of the journal of calls: a call that ended before it is shown,
+    /// not told.
+    @ObservationIgnored private let madeAt = Date(timeIntervalSince1970: Date().timeIntervalSince1970.rounded(.down))
+    /// When the Undo of each deleted connection whose Undo works ends, by name, as the engine told.
+    @ObservationIgnored private var deleting: [String: Date] = [:]
     /// What the servers got as of the last read; a read that changes it syncs them.
     @ObservationIgnored private var lastSynced: SyncedPart?
     @ObservationIgnored private var reads = 0
@@ -65,30 +64,32 @@ package final class ConnectionsStore {
     /// True once the files were read: until then no connection is known to be missing.
     private var isRead = false
 
-    private struct PendingDeletion {
-        var entry: ConnectionEntry
-        /// Where it stood in the list, which Undo puts it back in.
-        var place: ConnectionListPlace?
-        /// Its own binding, which Undo binds it to again.
-        var binding: ConnectionBinding
-        var forget: Task<Void, Never>
-    }
-
     private static let log = DrakkarLog(.automations)
 
     /// Creates the store; nothing is read until ``start()``.
-    init(
-        services: AutomationServices?,
-        adapters: AgentAdapterSet,
-        environment: [String: String],
-        watcher: any FileWatcher
-    ) {
+    init(services: AutomationServices?, adapters: AgentAdapterSet, environment: [String: String]) {
         self.services = services
         self.adapters = adapters
         self.environment = environment
-        self.watcher = watcher
         signIns = ConnectionSignInsStore(services: services)
         signIns.connections = self
+    }
+
+    /// The connections of this Mac's engine; `nil` without automations.
+    private var book: HostConnectionBook? {
+        guard services != nil, let client = app?.machines.thisMac.client else { return nil }
+        return HostConnectionBook(client: client)
+    }
+
+    /// Runs a call of the engine, its refusal in the words the page shows.
+    private func calling<Value>(_ call: () async throws(HostError) -> Value) async throws(AutomationActionError)
+        -> Value
+    {
+        do throws(HostError) {
+            return try await call()
+        } catch {
+            throw .refused(reason: ErrorText.of(error))
+        }
     }
 
     // MARK: - Reading
@@ -276,38 +277,30 @@ package final class ConnectionsStore {
 
     /// True when a value of `secret` is in Keychain.
     ///
-    /// - Throws: `AutomationActionError.refused`, with why Keychain can't tell.
+    /// - Throws: `AutomationActionError.refused` when Keychain can't tell.
     package func hasValue(_ secret: String, in connection: String) async throws(AutomationActionError) -> Bool {
-        guard let config = services?.connections else { return false }
-        do throws(ConnectionSecretError) {
-            return try await config.secrets.hasValue(secret, in: connection)
-        } catch {
-            throw .refused(reason: ErrorText.of(error))
+        guard let book else { return false }
+        let set = try await calling { () async throws(HostError) in try await book.secretsSet([connection: [secret]]) }
+        guard let hasValue = set[connection]?[secret] else {
+            throw .refused(reason: "Keychain can't tell whether \(secret) has a value.")
         }
+        return hasValue
     }
 
     // MARK: - Start and stop
 
-    /// Reads the files and starts following them; a server is only talked to when the user tests it (``test(_:)``)
-    /// or an automation's Tools lists what it offers.
+    /// Reads the connections and starts following the engine's word on their changes; a server is only talked to when
+    /// the user tests it (``test(_:)``) or an automation's Tools lists what it offers.
     func start() async {
-        guard let services, watching == nil else { return }
-        await services.connections.recoverMoves()
-        await refresh()
-        await refreshCalls()
-        // A test's or a harness's folder shares the service in Keychain with the user's connections, and names none.
-        if services.usesStandardFolder { leftValues = removeLeftValues(services.connections) }
-        // The data folder holds much else: only the file an agent or an editor changes and the journal of calls,
-        // which the runs of automations write too, count.
-        let suffix = "/\(ConnectionsConfig.fileName)"
-        let calls = "/\(ConnectionCallJournal.fileName)"
-        let events = watcher.changes(under: services.folder.url, latency: .seconds(1))
-        watching = Task { [weak self] in
-            for await batch in events {
-                if batch.contains(where: { $0.path.hasSuffix(suffix) }) { await self?.refresh() }
-                if batch.contains(where: { $0.path.hasSuffix(calls) }) { await self?.refreshCalls() }
+        guard services != nil, following == nil, let client = app?.machines.thisMac.client else { return }
+        let own = client.connectionID.uuidString
+        let deliveries = client.follow([.connectionBook], afterLag: .fromSnapshots)
+        following = Task { [weak self] in
+            for await delivery in deliveries {
+                await self?.take(delivery, own: own)
             }
         }
+        await refresh()
     }
 
     /// Asks the app to show Settings › Connections, as a notice's link does.
@@ -324,27 +317,10 @@ package final class ConnectionsStore {
         connectionToShow = nil
     }
 
-    /// Waits for the start's removal of values no connection names: a change that moves or keeps values outside the
-    /// files' names, such as a rename, a delete waiting for Undo or an add, would lose them to it.
-    private func waitForLeftValues() async {
-        await leftValues?.value
-    }
-
-    private func removeLeftValues(_ config: ConnectionsConfig) -> Task<Void, Never> {
-        Task {
-            do throws(ConnectionsConfigError) {
-                let count = try await config.removeLeftValuesOnce()
-                if count > 0 { Self.log.notice("Removed \(count) values of deleted connections") }
-            } catch {
-                Self.log.error("Values of deleted connections stayed", error: error)
-            }
-        }
-    }
-
-    /// Stops following the files, every listing and every test.
+    /// Stops following the engine, every listing and every test.
     func stop() {
-        watching?.cancel()
-        watching = nil
+        following?.cancel()
+        following = nil
         checks.values.forEach { $0.cancel() }
         checks = [:]
         testRuns.values.forEach { $0.cancel() }
@@ -352,22 +328,26 @@ package final class ConnectionsStore {
         signIns.stop()
     }
 
-    /// Reads the files again.
+    /// Reads the connections again.
     package func refresh() async {
-        guard let services else { return }
+        guard let book else { return }
         reads += 1
         let current = reads
-        let read = await services.connections.snapshot()
-        let log = services.agentChanges
-        let waiting = read.entries.filter { $0.change != nil }.compactMap(\.current)
-        let found = waiting.isEmpty ? [:] : await readingFiles { log.authors(ofConnections: waiting) }
+        let view: ConnectionBookView
+        do throws(HostError) {
+            view = try await book.view()
+        } catch {
+            Self.log.error("The connections were not read", error: error)
+            return
+        }
         // Only an older read gives way: whoever awaits this one acts on the snapshot right after, so it must hold
-        // what they just wrote even while a newer read, such as the watcher's, is still under way.
+        // what they just wrote even while a newer read, such as an event's, is still under way.
         guard current > applied else { return }
         applied = current
+        let read = view.snapshot
         let synced = SyncedPart(read)
         snapshot = read
-        if found != authors { authors = found }
+        if view.authors != authors { authors = view.authors }
         isRead = true
         if synced != lastSynced {
             lastSynced = synced
@@ -383,6 +363,40 @@ package final class ConnectionsStore {
         init(_ snapshot: ConnectionsSnapshot) {
             allowed = snapshot.entries.compactMap(\.allowed)
             bindings = snapshot.bindings
+        }
+    }
+
+    /// Takes what the engine tells of the connections: a change by another client or an agent is read again, its new
+    /// names followed first, and a delete offers its Undo in a notice; this store's own changes it already took.
+    private func take(_ delivery: EventDelivery, own: String) async {
+        switch delivery {
+        case .snapshot(_, let snapshots):
+            let state = snapshots.first { $0.topic == .connectionBook }
+                .flatMap { try? $0.payload.decode(ConnectionBookSnapshot.self) }
+            deleting = Dictionary((state?.deleting ?? []).map { ($0.name, $0.until.date) }) { first, _ in first }
+            await refresh()
+        case .event(let event):
+            switch event.body {
+            case .connectionsChanged(let change):
+                guard change.origin != own else { return }
+                guard !change.renames.isEmpty else { return await refresh() }
+                // The servers get the new names before the read that holds them syncs them, or their sign-ins go.
+                app?.connectionsSync?.renamesStarting()
+                app?.connectionsSync?.renamesEnded(change.renames)
+                await apply(change.renames)
+            case .connectionDeleted(let deletion):
+                deleting[event.key] = deletion.until.date
+                guard deletion.origin != own else { return }
+                let stopped = users(of: event.key).map(\.name)
+                forgetDeleted(event.key)
+                await refresh()
+                tellDeleted(event.key, stopped: stopped, until: deletion.until.date)
+            case .connectionDeleteEnded(let end):
+                deleting[event.key] = nil
+                if end.undone { await refresh() }
+            default:
+                break
+            }
         }
     }
 
@@ -556,11 +570,14 @@ package final class ConnectionsStore {
         if case .failed(let failure) = outcome, failure.cause == .needsSignIn {
             await signIns.readThisMac([name], tellsExpiry: false)
         }
-        guard case .passed = outcome, let services else { return }
-        let journal = services.callJournal
-        let caller = Self.testCaller
-        await journal.note(name, failure: nil, caller: caller)
-        await refreshCalls()
+        guard case .passed = outcome, let book else { return }
+        let call = ConnectionCallRecord(at: Date(), failure: nil, caller: Self.testCaller)
+        do throws(HostError) {
+            let kept = try await book.noteCalls([name: call], madeOn: nil)
+            await takeCalls(kept)
+        } catch {
+            Self.log.error("A test that got through was not noted", error: error)
+        }
     }
 
     /// Who a test is, in the journal of calls.
@@ -740,32 +757,50 @@ package final class ConnectionsStore {
 
     // MARK: - Calls
 
-    /// Reads again how the last call of each connection went: a failure the user was not told of yet gets its notice,
-    /// once until a call or a test gets through.
+    /// Takes how calls of connections went, as this Mac's engine tells them from its journal of calls: a failure the
+    /// user was not told of yet gets its notice, once until a call or a test gets through.
     ///
-    /// Failures from before the first read are shown in their cards, not told: the app may have been closed for days.
-    package func refreshCalls() async {
-        guard let services else { return }
+    /// Failures of the first whole journal are shown in their cards, not told: the app may have been closed for days.
+    ///
+    /// - Parameter batch: The calls; a whole one is the last call of every connection.
+    func takeCalls(_ batch: ConnectionCallBatch) async {
+        guard services != nil else { return }
+        var records = batch.isWhole ? [:] : calls
+        for news in batch.news {
+            records[news.connection] = news.record(after: records[news.connection])
+        }
+        await noteCalls(records, tells: callsRead)
+    }
+
+    /// Takes the calls a journal kept after noting them.
+    private func takeCalls(_ kept: [String: ConnectionCallRecord]) async {
+        var records = calls
+        for (name, record) in kept {
+            // As the engine tells it: a failure it tells next is the same run.
+            records[name] = ConnectionCallNews(connection: name, record: record).record(after: nil)
+        }
+        await noteCalls(records, tells: callsRead)
+    }
+
+    private func noteCalls(_ records: [String: ConnectionCallRecord], tells: Bool) async {
         callReads += 1
         let current = callReads
-        let journal = services.callJournal
-        let records = await readingFiles { journal.records() }
-        // Re-check after await: a newer read holds what was written since.
-        guard current == callReads else { return }
-        let failing = records.filter { $0.value.failure != nil && entry(named: $0.key) != nil }
-        let tells = callsRead
+        calls = records
         callsRead = true
+        let failing = records.filter { $0.value.failure != nil && entry(named: $0.key) != nil }
         // A call that met a server asking for a sign-in may have found this Mac's expired: it is told as that.
         let askedForSignIn = failing.filter { name, record in
             record.failure?.cause == .needsSignIn && failedCalls[name] != record
         }
         if !askedForSignIn.isEmpty {
             await signIns.readThisMac(askedForSignIn.keys.sorted(), tellsExpiry: tells)
+            // Re-check after await: a newer batch holds what was written since.
             guard current == callReads else { return }
         }
         for (name, record) in failing.sorted(by: { $0.key < $1.key }) where toldCalls[name] != record.failingSince {
             toldCalls[name] = record.failingSince
-            guard tells, let failure = record.failure else { continue }
+            // A call that ended before the app started, such as a server's told late, is shown, not told.
+            guard tells, record.at >= madeAt, let failure = record.failure else { continue }
             if failure.cause == .needsSignIn, signIns.isExpired(name) { continue }
             tell(name, failure)
         }
@@ -784,19 +819,16 @@ package final class ConnectionsStore {
     ///   - calls: The last call of each connection the host told of.
     ///   - server: The server's name.
     package func noteServerCalls(_ calls: [String: ConnectionCallRecord], on server: String) async {
-        guard let services else { return }
         let known = calls.filter { entry(named: $0.key) != nil }
-        guard !known.isEmpty else { return }
-        let journal = services.callJournal
-        var kept: [String: ConnectionCallRecord] = [:]
-        for (name, call) in known {
-            let caller = "\(call.caller ?? "a call") on \(server)"
-            kept[name] = await journal.merge(name, failure: call.failure, caller: caller, at: call.at)
+        guard !known.isEmpty, let book else { return }
+        let kept: [String: ConnectionCallRecord]
+        do throws(HostError) {
+            kept = try await book.noteCalls(known, madeOn: server)
+        } catch {
+            Self.log.error("A server's calls were not noted", error: error)
+            return
         }
-        for (name, record) in kept where record.failure != nil && record.at < madeAt {
-            toldCalls[name] = record.failingSince
-        }
-        await refreshCalls()
+        await takeCalls(kept)
     }
 
     private func tell(_ name: String, _ failure: ConnectionFailure) {
@@ -821,13 +853,8 @@ package final class ConnectionsStore {
         _ connection: Connection,
         replacing shown: Connection?
     ) async throws(AutomationActionError) -> ConnectionSaveResult {
-        guard let config = services?.connections else { throw .noSuchAutomation }
-        if shown == nil { try await endDeletion(of: connection.name) }
-        let result: ConnectionSaveResult
-        do throws(ConnectionsConfigError) {
-            result = try await config.saveFromForm(connection, replacing: shown)
-        } catch {
-            throw .refused(reason: ErrorText.of(error))
+        guard let book else { throw .noSuchAutomation }
+        let result = try await calling { () async throws(HostError) in try await book.save(connection, replacing: shown)
         }
         await refresh()
         return result
@@ -885,8 +912,6 @@ package final class ConnectionsStore {
     ) async throws(AutomationActionError) -> ConnectionEntry? {
         guard let services else { throw .noSuchAutomation }
         let before = entry(named: connection.name)?.current
-        // A deleted connection's values must never reach what an agent wrote under its name, even once allowed.
-        if before == nil { try await endDeletion(of: connection.name) }
         do throws(ConnectionsConfigError) {
             try await services.connections.propose(connection, asNew: asNew)
         } catch {
@@ -914,9 +939,9 @@ package final class ConnectionsStore {
     ///   - shown: What the yellow block showed; `nil` for a connection that left the file.
     /// - Throws: `AutomationActionError.refused` when the file changed since.
     package func allow(_ name: String, shown: Connection?) async throws(AutomationActionError) {
-        guard let config = services?.connections else { throw .noSuchAutomation }
-        do throws(ConnectionsConfigError) {
-            try await config.allow(name, shown: shown)
+        guard let book else { throw .noSuchAutomation }
+        do throws(HostError) {
+            try await book.allow(name, shown: shown)
         } catch {
             await refresh()
             throw .refused(reason: ErrorText.of(error))
@@ -932,23 +957,19 @@ package final class ConnectionsStore {
     /// - Throws: `AutomationActionError`.
     @discardableResult
     package func delete(_ name: String) async throws(AutomationActionError) -> [String] {
-        await waitForLeftValues()
-        guard let config = services?.connections, let entry = entry(named: name) else { throw .noSuchAutomation }
+        guard let book, entry(named: name) != nil else { throw .noSuchAutomation }
         let stopped = users(of: name).map(\.name)
-        let place = snapshot.layout.place(of: .connection(name))
-        do throws(ConnectionsConfigError) {
-            try await config.remove(name)
-        } catch {
-            throw .refused(reason: ErrorText.of(error))
-        }
-        deleted[name]?.forget.cancel()
-        deleted[name] = PendingDeletion(
-            entry: entry,
-            place: place,
-            binding: snapshot.bindings.own(name),
-            forget: forgetValues(of: name)
-        )
-        // A listing or a test under way would write the status of a name that is gone.
+        let until = try await calling { () async throws(HostError) in try await book.delete(name) }
+        deleting[name] = until
+        forgetDeleted(name)
+        await refresh()
+        tellDeleted(name, stopped: stopped, until: until)
+        return stopped
+    }
+
+    /// Forgets what goes by the name of a deleted connection: a listing or a test under way would write the status of
+    /// a name that is gone.
+    private func forgetDeleted(_ name: String) {
         checks[name]?.cancel()
         checks[name] = nil
         forgetTest(name)
@@ -956,77 +977,27 @@ package final class ConnectionsStore {
         tools[name] = nil
         hostQuestions[name] = nil
         listed.remove(name)
-        await services?.callJournal.forget(name)
+        calls[name] = nil
         failedCalls[name] = nil
         toldCalls[name] = nil
         signIns.forget(name)
-        await refresh()
-        let until = (app?.noticeCenter.now ?? .now) + Self.undoWindow
-        app?.noticeCenter.post(
+    }
+
+    /// Offers the Undo of a deleted connection in a notice, which comes where the user is: an agent deletes one with
+    /// Settings closed.
+    private func tellDeleted(_ name: String, stopped: [String], until: Date) {
+        guard let app else { return }
+        app.noticeCenter.post(
             .automation(.connectionDeleted(name: name, stopped: stopped)),
             category: nil,
-            // An agent deletes one with Settings closed: the notice with its Undo comes where the user is.
-            in: app?.isSettingsInFront == true ? .settings : app?.appNoticeWindow,
-            actionsLastUntil: until
+            in: app.isSettingsInFront ? .settings : app.appNoticeWindow,
+            actionsLastUntil: app.noticeCenter.now + .seconds(max(0, until.timeIntervalSinceNow))
         )
-        return stopped
-    }
-
-    private func forgetValues(of name: String) -> Task<Void, Never> {
-        Task { [weak self] in
-            try? await Task.sleep(for: Self.undoWindow)
-            guard !Task.isCancelled, let self else { return }
-            do throws(AutomationActionError) {
-                try await endDeletion(of: name)
-            } catch {
-                Self.log.error("A deleted connection's values stayed", error: error)
-            }
-        }
-    }
-
-    /// The task that erases a deleted connection's values when its Undo window ends; `nil` once nothing waits.
-    func pendingErase(of name: String) -> Task<Void, Never>? {
-        deleted[name]?.forget
-    }
-
-    /// Ends the pending deletion of `name` now: its Undo goes and the deleted connection's values are erased.
-    ///
-    /// A new connection of that name calls it before it is written, so it starts with none of those values, and no
-    /// value set for it later goes when the old Undo window ends. An erase under way already is waited for.
-    ///
-    /// - Throws: `AutomationActionError.refused` when Keychain kept the values; the name is not to be used then.
-    private func endDeletion(of name: String) async throws(AutomationActionError) {
-        if let failure = await erasingDeletion(of: name) {
-            throw .refused(reason: "The values of the deleted \(name) are still in Keychain: \(ErrorText.of(failure))")
-        }
-    }
-
-    /// ``endDeletion(of:)`` that gives Keychain's reason when the values stayed.
-    private func erasingDeletion(of name: String) async -> ConnectionSecretError? {
-        if let pending = deleted.removeValue(forKey: name) { erase(pending, of: name) }
-        guard let erasure = erasures[name] else { return nil }
-        let failure = await erasure.value
-        if erasures[name] == erasure { erasures[name] = nil }
-        return failure
-    }
-
-    /// Starts erasing the values of a deleted connection whose Undo is over.
-    private func erase(_ pending: PendingDeletion, of name: String) {
-        pending.forget.cancel()
-        guard let config = services?.connections else { return }
-        erasures[name] = Task { () -> ConnectionSecretError? in
-            do throws(ConnectionSecretError) {
-                try await config.secrets.removeAll(of: name)
-                return nil
-            } catch {
-                return error
-            }
-        }
     }
 
     /// True while the Undo of a deleted connection works.
     package func canUndoDelete(_ name: String) -> Bool {
-        deleted[name] != nil
+        deleting[name] != nil
     }
 
     /// Undo of ``delete(_:)``: what was allowed comes back allowed, what waited for Allow goes on waiting.
@@ -1034,17 +1005,12 @@ package final class ConnectionsStore {
     /// - Parameter name: The connection.
     /// - Throws: `AutomationActionError`; a name taken in the meantime changes nothing.
     package func undoDelete(_ name: String) async throws(AutomationActionError) {
-        guard let config = services?.connections, let pending = deleted[name] else { throw .noSuchAutomation }
-        pending.forget.cancel()
-        deleted[name] = nil
-        do throws(ConnectionsConfigError) {
-            try await config.restore(pending.entry, binding: pending.binding, at: pending.place)
+        guard let book, deleting[name] != nil else { throw .noSuchAutomation }
+        deleting[name] = nil
+        do throws(HostError) {
+            try await book.undoDelete(name)
         } catch {
-            // The Undo is spent: values left under the name would go to the next connection given it.
-            erase(pending, of: name)
-            if let failure = await erasingDeletion(of: name) {
-                Self.log.error("A deleted connection's values stayed", error: failure)
-            }
+            await refresh()
             throw .refused(reason: ErrorText.of(error))
         }
         await refresh()
@@ -1063,40 +1029,21 @@ package final class ConnectionsStore {
         to newName: String,
         whenRenamed: () -> Void = {}
     ) async throws(AutomationActionError) {
-        guard let services else { throw .noSuchAutomation }
-        await waitForLeftValues()
-        try await endDeletion(of: newName)
-        let before = snapshot
-        let rename = ConnectionRename(from: name, to: newName)
-        app?.connectionsSync?.renamesStarting()
-        do throws(ConnectionsConfigError) {
-            try await services.connections.rename(name, to: newName)
-        } catch {
-            app?.connectionsSync?.renamesEnded([])
-            throw .refused(reason: ErrorText.of(error))
-        }
-        app?.connectionsSync?.renamesEnded([rename])
-        await apply([rename], from: before, whenRenamed: whenRenamed)
+        _ = try await relocate(
+            whenRenamed: { _ in whenRenamed() },
+            { book async throws(HostError) in try await book.rename(name, to: newName) }
+        )
     }
 
     /// Makes what goes by a connection's name follow the new names a change gave.
     ///
     /// - Parameters:
     ///   - renames: The new names.
-    ///   - before: What was shown before the change.
     ///   - whenRenamed: Runs as the list first holds the new names, before the automations that use them follow.
-    private func apply(
-        _ renames: [ConnectionRename],
-        from before: ConnectionsSnapshot,
-        whenRenamed: () -> Void = {}
-    ) async {
-        guard let services else { return }
+    private func apply(_ renames: [ConnectionRename], whenRenamed: () -> Void = {}) async {
         for rename in renames {
             let name = rename.from
             let newName = rename.to
-            if let waiting = before.entry(named: name).flatMap({ $0.change == nil ? nil : $0.current }) {
-                await noteRename(of: waiting, to: newName, in: services.agentChanges)
-            }
             checks[name]?.cancel()
             checks[name] = nil
             listed.remove(name)
@@ -1109,25 +1056,14 @@ package final class ConnectionsStore {
             }
             if let offered = tools.removeValue(forKey: name) { tools[newName] = offered }
             hostQuestions[newName] = hostQuestions.removeValue(forKey: name)
+            calls[newName] = calls.removeValue(forKey: name)
             failedCalls[newName] = failedCalls.removeValue(forKey: name)
             toldCalls[newName] = toldCalls.removeValue(forKey: name)
         }
         signIns.renamed(renames)
-        let journal = services.callJournal
-        let moves = renames.map { (from: $0.from, to: $0.to) }
-        await journal.rename(moves)
         await refresh()
         whenRenamed()
         await followRenames(renames)
-    }
-
-    /// Keeps the agent named on a renamed connection's waiting change: the note goes by the connection's name.
-    private func noteRename(of connection: Connection, to newName: String, in log: AgentChangeLog) async {
-        do throws(AutomationStoreError) {
-            try await log.noteRename(of: connection, to: newName)
-        } catch {
-            Self.log.error("A renamed change lost who saved it", error: error)
-        }
     }
 
     /// Keeps the automations that use renamed connections working: their tools and secret go by the full names.
@@ -1170,8 +1106,8 @@ package final class ConnectionsStore {
         moving connection: String? = nil,
         whenRenamed: ([ConnectionRename]) -> Void = { _ in }
     ) async throws(AutomationActionError) -> [ConnectionRename] {
-        try await changeFolders(whenRenamed: whenRenamed) { config, freeing throws(ConnectionsConfigError) in
-            try await config.addFolder(name, moving: connection, freeing: freeing)
+        try await relocate(whenRenamed: whenRenamed) { book async throws(HostError) in
+            try await book.addFolder(name, moving: connection)
         }
     }
 
@@ -1189,8 +1125,8 @@ package final class ConnectionsStore {
         to newName: String,
         whenRenamed: ([ConnectionRename]) -> Void = { _ in }
     ) async throws(AutomationActionError) -> [ConnectionRename] {
-        try await changeFolders(whenRenamed: whenRenamed) { config, freeing throws(ConnectionsConfigError) in
-            try await config.renameFolder(name, to: newName, freeing: freeing)
+        try await relocate(whenRenamed: whenRenamed) { book async throws(HostError) in
+            try await book.renameFolder(name, to: newName)
         }
     }
 
@@ -1206,8 +1142,8 @@ package final class ConnectionsStore {
         _ name: String,
         whenRenamed: ([ConnectionRename]) -> Void = { _ in }
     ) async throws(AutomationActionError) -> [ConnectionRename] {
-        try await changeFolders(whenRenamed: whenRenamed) { config, freeing throws(ConnectionsConfigError) in
-            try await config.removeFolder(name, freeing: freeing)
+        try await relocate(whenRenamed: whenRenamed) { book async throws(HostError) in
+            try await book.deleteFolder(name)
         }
     }
 
@@ -1225,8 +1161,8 @@ package final class ConnectionsStore {
         to folder: String?,
         whenRenamed: ([ConnectionRename]) -> Void = { _ in }
     ) async throws(AutomationActionError) -> [ConnectionRename] {
-        try await changeFolders(whenRenamed: whenRenamed) { config, freeing throws(ConnectionsConfigError) in
-            try await config.file(connection, in: folder, freeing: freeing)
+        try await relocate(whenRenamed: whenRenamed) { book async throws(HostError) in
+            try await book.file(connection, in: folder)
         }
     }
 
@@ -1244,34 +1180,28 @@ package final class ConnectionsStore {
         to place: ConnectionListPlace,
         whenRenamed: ([ConnectionRename]) -> Void = { _ in }
     ) async throws(AutomationActionError) -> [ConnectionRename] {
-        try await changeFolders(whenRenamed: whenRenamed) { config, freeing throws(ConnectionsConfigError) in
-            try await config.move(item, to: place, freeing: freeing)
+        try await relocate(whenRenamed: whenRenamed) { book async throws(HostError) in
+            try await book.move(item, to: place)
         }
     }
 
-    private func changeFolders(
+    /// Runs a change that may give connections new names, the servers' syncs waiting for them, then makes what goes by
+    /// a connection's name follow.
+    private func relocate(
         whenRenamed: ([ConnectionRename]) -> Void,
-        _ change: (ConnectionsConfig, ConnectionsConfig.NameFreeing) async throws(ConnectionsConfigError)
-            -> [ConnectionRename]
+        _ change: (HostConnectionBook) async throws(HostError) -> [ConnectionRename]
     ) async throws(AutomationActionError) -> [ConnectionRename] {
-        guard let config = services?.connections else { throw .noSuchAutomation }
-        await waitForLeftValues()
-        let before = snapshot
+        guard let book else { throw .noSuchAutomation }
         let renames: [ConnectionRename]
-        let eraseDeletedValues: ConnectionsConfig.NameFreeing = { [weak self] names throws(ConnectionsConfigError) in
-            for name in names {
-                if let failure = await self?.erasingDeletion(of: name) { throw .secrets(failure) }
-            }
-        }
         app?.connectionsSync?.renamesStarting()
-        do throws(ConnectionsConfigError) {
-            renames = try await change(config, eraseDeletedValues)
+        do throws(HostError) {
+            renames = try await change(book)
         } catch {
             app?.connectionsSync?.renamesEnded([])
             throw .refused(reason: ErrorText.of(error))
         }
         app?.connectionsSync?.renamesEnded(renames)
-        await apply(renames, from: before) { whenRenamed(renames) }
+        await apply(renames) { whenRenamed(renames) }
         return renames
     }
 
@@ -1352,17 +1282,15 @@ package final class ConnectionsStore {
         to binding: ConnectionBinding,
         notifying: Bool
     ) async throws(AutomationActionError) -> [String] {
-        guard let config = services?.connections else { throw .noSuchAutomation }
+        guard let book else { throw .noSuchAutomation }
         let was = self.binding(of: target)
         let stopped = automations(stoppedBy: binding, of: target).map(\.name)
-        do throws(ConnectionsConfigError) {
+        let item: ConnectionListItem =
             switch target {
-            case .folder(let name): try await config.bind(folder: name, to: binding)
-            case .connection(let name): try await config.bind(connection: name, to: binding)
+            case .folder(let name): .folder(name)
+            case .connection(let name): .connection(name)
             }
-        } catch {
-            throw .refused(reason: ErrorText.of(error))
-        }
+        try await calling { () async throws(HostError) in try await book.bind(item, to: binding) }
         await refresh()
         // A binding changes nothing anybody has to undo, unless it stopped automations.
         guard notifying, !stopped.isEmpty else { return stopped }
@@ -1414,58 +1342,42 @@ package final class ConnectionsStore {
     /// - Returns: Whether they were added; `false` when the user gave up before the save.
     /// - Throws: `AutomationActionError`.
     package func add(_ additions: [Addition], while isWanted: () -> Bool) async throws(AutomationActionError) -> Bool {
-        guard let config = services?.connections else { throw .noSuchAutomation }
-        await waitForLeftValues()
+        guard let book else { throw .noSuchAutomation }
         guard isWanted() else { return false }
-        let names = additions.map(\.connection.name)
-        // Values are written before the settings: those of a connection that has the name would be overwritten.
-        let current = await config.snapshot()
-        if let taken = names.first(where: { current.entry(named: $0) != nil }) {
-            throw .refused(reason: ConnectionsConfigError.nameTaken(taken).description)
+        let staged = additions.map {
+            ConnectionAddition(connection: $0.connection, values: SecretValue.wrapping($0.values))
         }
-        for name in names { try await endDeletion(of: name) }
-        try await writeValues(of: additions, config: config)
-        guard isWanted() else {
-            await takeBackValues(of: names, config: config)
-            return false
-        }
-        for (index, addition) in additions.enumerated() {
-            do throws(AutomationActionError) {
-                try await save(addition.connection, replacing: nil)
-            } catch {
-                await takeBackValues(of: Array(names[index...]), config: config)
-                throw error
-            }
-        }
+        let staging = try await calling { () async throws(HostError) in try await book.stage(staged) }
+        guard try await commit(staging, while: isWanted) else { return false }
         if additions.contains(where: { !$0.values.isEmpty }) { app?.connectionsSync?.connectionsChanged() }
-        names.forEach(testSignInServer)
+        additions.map(\.connection.name).forEach(testSignInServer)
         return true
     }
 
-    /// Writes the values of `additions`; when Keychain refuses one, takes back those written.
-    private func writeValues(of additions: [Addition], config: ConnectionsConfig) async throws(AutomationActionError) {
-        do throws(ConnectionSecretError) {
-            for addition in additions {
-                for (secret, value) in addition.values.sorted(by: { $0.key < $1.key }) {
-                    try await config.secrets.set(value, for: secret, in: addition.connection.name)
-                }
+    /// Saves what `staging` wrote the values of, unless the user gave up meanwhile: then the engine takes them back.
+    ///
+    /// - Returns: Whether it was saved.
+    private func commit(_ staging: ConnectionStaging, while isWanted: () -> Bool) async throws(AutomationActionError)
+        -> Bool
+    {
+        guard let book else { throw .noSuchAutomation }
+        guard isWanted() else {
+            do throws(HostError) {
+                try await book.takeBack(staging)
+            } catch {
+                // The engine takes them back by itself once the staging outlives its time.
+                Self.log.error("A form's values were not taken back", error: error)
             }
+            return false
+        }
+        do throws(HostError) {
+            try await book.commit(staging)
         } catch {
-            await takeBackValues(of: additions.map(\.connection.name), config: config)
+            await refresh()
             throw .refused(reason: ErrorText.of(error))
         }
-    }
-
-    /// Removes every value of connections that were never added: nothing else has their names.
-    private func takeBackValues(of names: [String], config: ConnectionsConfig) async {
-        for name in names {
-            do throws(ConnectionSecretError) {
-                try await config.secrets.removeAll(of: name)
-            } catch {
-                // The next start removes values no connection names.
-                Self.log.error("Values of a connection not added stayed", error: error)
-            }
-        }
+        await refresh()
+        return true
     }
 
     /// Gives an SSH connection a new key, as one step: Keychain keeps it only with the settings that use it.
@@ -1488,57 +1400,16 @@ package final class ConnectionsStore {
         replacing shown: Connection?,
         while isWanted: () -> Bool
     ) async throws(AutomationActionError) -> Bool {
-        guard let config = services?.connections else { throw .noSuchAutomation }
+        guard let book else { throw .noSuchAutomation }
         guard isWanted() else { return false }
-        let name = connection.name
-        let values = Self.sshValues(key: key, passphrase: passphrase)
-        let before: [String: String]
-        do throws(KeychainError) {
-            before = try await config.secrets.values(of: Array(values.keys), in: name, asking: true)
-        } catch {
-            throw .refused(reason: ErrorText.of(error))
+        let values = SecretValue.wrapping(Self.sshValues(key: key, passphrase: passphrase))
+        let staging = try await calling { () async throws(HostError) in
+            try await book.stageKey(values, of: connection, replacing: shown)
         }
-        do throws(ConnectionSecretError) {
-            for (secret, value) in values.sorted(by: { $0.key < $1.key }) {
-                try await config.secrets.set(value, for: secret, in: name)
-            }
-        } catch {
-            await putBack(before, of: Array(values.keys), in: name, config: config)
-            throw .refused(reason: ErrorText.of(error))
-        }
-        guard isWanted() else {
-            await putBack(before, of: Array(values.keys), in: name, config: config)
-            return false
-        }
-        do throws(AutomationActionError) {
-            try await save(connection, replacing: shown)
-        } catch {
-            await putBack(before, of: Array(values.keys), in: name, config: config)
-            throw error
-        }
+        guard try await commit(staging, while: isWanted) else { return false }
         // What a test found was about the key before.
-        forgetTest(name)
+        forgetTest(connection.name)
         return true
-    }
-
-    /// Gives `secrets` of `connection` the values they had, removing those that had none.
-    private func putBack(
-        _ before: [String: String],
-        of secrets: [String],
-        in connection: String,
-        config: ConnectionsConfig
-    ) async {
-        do throws(ConnectionSecretError) {
-            for secret in secrets {
-                if let value = before[secret] {
-                    try await config.secrets.set(value, for: secret, in: connection)
-                } else {
-                    try await config.secrets.remove(secret, in: connection)
-                }
-            }
-        } catch {
-            Self.log.error("A key the user gave up on stayed", error: error)
-        }
     }
 
     /// Keeps a value the user typed, in Keychain.
@@ -1552,11 +1423,9 @@ package final class ConnectionsStore {
         async
         throws(AutomationActionError)
     {
-        guard let config = services?.connections else { throw .noSuchAutomation }
-        do throws(ConnectionSecretError) {
-            try await config.secrets.set(value, for: secret, in: connection)
-        } catch {
-            throw .refused(reason: ErrorText.of(error))
+        guard let book else { throw .noSuchAutomation }
+        try await calling { () async throws(HostError) in
+            try await book.setValues([secret: SecretValue(value)], in: connection)
         }
         app?.connectionsSync?.connectionsChanged()
     }
@@ -1572,15 +1441,10 @@ package final class ConnectionsStore {
         async
         throws(AutomationActionError)
     {
-        guard let config = services?.connections else { throw .noSuchAutomation }
-        do throws(ConnectionSecretError) {
-            if let key { try await config.secrets.set(key, for: SSHServer.keySecretName, in: connection) }
-            if !passphrase.isEmpty {
-                try await config.secrets.set(passphrase, for: SSHServer.passphraseSecretName, in: connection)
-            }
-        } catch {
-            throw .refused(reason: ErrorText.of(error))
-        }
+        guard let book else { throw .noSuchAutomation }
+        let values = SecretValue.wrapping(Self.sshValues(key: key, passphrase: passphrase))
+        guard !values.isEmpty else { return }
+        try await calling { () async throws(HostError) in try await book.setValues(values, in: connection) }
     }
 
     // MARK: - Import
@@ -1623,13 +1487,10 @@ package final class ConnectionsStore {
     /// - Parameter imported: A connection and its values from ``importOffer()``.
     /// - Throws: `AutomationActionError`.
     package func add(_ imported: ImportedConnection) async throws(AutomationActionError) {
-        guard let config = services?.connections else { throw .noSuchAutomation }
-        await waitForLeftValues()
-        try await endDeletion(of: imported.connection.name)
-        do throws(ConnectionsConfigError) {
-            try await config.add(imported)
-        } catch {
-            throw .refused(reason: ErrorText.of(error))
+        guard let book else { throw .noSuchAutomation }
+        let values = SecretValue.wrapping(imported.secrets.values)
+        try await calling { () async throws(HostError) in
+            try await book.importConnection(imported.connection, values: values)
         }
         await refresh()
         testSignInServer(imported.connection.name)

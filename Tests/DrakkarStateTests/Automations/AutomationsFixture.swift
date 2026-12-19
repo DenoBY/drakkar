@@ -343,13 +343,15 @@ struct AutomationsFixture {
         let project = root ?? base.appending(path: "project", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: project, withIntermediateDirectories: true)
         let support = AppSupportFolder(url: base.appending(path: "support", directoryHint: .isDirectory))
+        let connections = Self.connections(of: support, processes: processes, keychain: keychain)
         var services = try Self.services(
             base: base,
             support: support,
             ownsJob: ownsJob,
             processes: processes,
             control: control,
-            keychain: keychain
+            keychain: keychain,
+            connections: connections
         )
         if let signIns { services.signIns = signIns }
         services.openInBrowser = openInBrowser
@@ -371,7 +373,8 @@ struct AutomationsFixture {
             automations: services,
             turns: turns,
             connectionsSource: syncsConnections ? KeychainConnectionsSource(config: services.connections) : nil,
-            hostAutomations: hostAutomations
+            hostAutomations: hostAutomations,
+            connectionBook: MacConnectionsBook(services: connections, folder: support, removesLeftValues: ownsJob)
         )
     }
 
@@ -384,7 +387,8 @@ struct AutomationsFixture {
         ownsJob: Bool = false,
         processes: RecordingProcesses = RecordingProcesses(),
         control: FakeJobControl = FakeJobControl(),
-        keychain: MemoryKeychain = MemoryKeychain()
+        keychain: MemoryKeychain = MemoryKeychain(),
+        connections: ConnectionServices? = nil
     ) throws -> AutomationServices {
         let trash = base.appending(path: "Trash", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: trash, withIntermediateDirectories: true)
@@ -411,12 +415,7 @@ struct AutomationsFixture {
             folder: support,
             host: HostAutomations(client: host.client),
             inbox: HostInbox(client: host.client),
-            connections: ConnectionServices(
-                folder: support,
-                keychain: keychain,
-                client: MCPClient(timeout: .seconds(5)),
-                processes: processes
-            ),
+            connections: connections ?? Self.connections(of: support, processes: processes, keychain: keychain),
             background: AutomationBackgroundControl(
                 agent: agent,
                 ownsJob: ownsJob,
@@ -430,6 +429,20 @@ struct AutomationsFixture {
             toldChanges: AutomationChangeLog(folder: support),
             sessionFolder: AutomationSessionFolder(folder: support),
             home: base
+        )
+    }
+
+    /// The connections of `support`, which the window and this Mac's host share.
+    private static func connections(
+        of support: AppSupportFolder,
+        processes: RecordingProcesses,
+        keychain: MemoryKeychain
+    ) -> ConnectionServices {
+        ConnectionServices(
+            folder: support,
+            keychain: keychain,
+            client: MCPClient(timeout: .seconds(5)),
+            processes: processes
         )
     }
 

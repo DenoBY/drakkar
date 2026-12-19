@@ -51,11 +51,18 @@ struct ConnectionsStoreTestTests {
         return fixture
     }
 
-    /// Writes connections past the store, so that the store did nothing with them, and reads them.
+    /// Writes connections past the store, so that the store did nothing with them, starts the app and reads them.
     private func seed(_ connections: [Connection], in fixture: AutomationsFixture) async throws {
         let outside = ConnectionsConfig(folder: fixture.support, keychain: fixture.keychain)
         for connection in connections { _ = try await outside.saveFromForm(connection, replacing: nil) }
+        await fixture.app.start(launchDirectory: nil)
         await fixture.connections.refresh()
+    }
+
+    /// Seeds `connections` and waits until this Mac's host told the journal of calls as it stands.
+    private func seedReadingCalls(_ connections: [Connection], in fixture: AutomationsFixture) async throws {
+        try await seed(connections, in: fixture)
+        #expect(await eventually { fixture.connections.callsRead })
     }
 
     private func scans(_ fixture: AutomationsFixture) -> Int {
@@ -332,31 +339,27 @@ struct ConnectionsStoreTestTests {
     func failedCallToldOnce() async throws {
         let fixture = try fixture()
         let store = fixture.connections
-        try await seed([Self.host], in: fixture)
+        try await seedReadingCalls([Self.host], in: fixture)
         let journal = ConnectionCallJournal(folder: fixture.support)
         let timedOut = ConnectionFailure.timedOut(
             ConnectionFailure.SSHPlace(user: "deploy", host: "example.com", port: 2222, key: "~/.ssh/id_ed25519"),
             seconds: 15
         )
-        await store.refreshCalls()
 
         await journal.note("prod-logs", failure: timedOut, caller: "claude in shop")
-        await store.refreshCalls()
+        #expect(await eventually { store.failedCalls["prod-logs"]?.caller == "claude in shop" })
         #expect(store.failedCalls["prod-logs"]?.failure == timedOut)
-        #expect(store.failedCalls["prod-logs"]?.caller == "claude in shop")
         #expect(toldCalls(fixture) == ["prod-logs"])
 
         await journal.note("prod-logs", failure: timedOut, caller: "an automation")
-        await store.refreshCalls()
+        #expect(await eventually { store.failedCalls["prod-logs"]?.caller == "an automation" })
         #expect(toldCalls(fixture) == ["prod-logs"])
 
         await journal.note("prod-logs", failure: nil, caller: "claude in shop")
-        await store.refreshCalls()
-        #expect(store.failedCalls["prod-logs"] == nil)
+        #expect(await eventually { store.failedCalls["prod-logs"] == nil })
 
         await journal.note("prod-logs", failure: timedOut, caller: "claude in shop")
-        await store.refreshCalls()
-        #expect(toldCalls(fixture) == ["prod-logs", "prod-logs"])
+        #expect(await eventually { toldCalls(fixture) == ["prod-logs", "prod-logs"] })
         store.stop()
     }
 
@@ -364,9 +367,8 @@ struct ConnectionsStoreTestTests {
     func serverCallToldOnce() async throws {
         let fixture = try fixture()
         let store = fixture.connections
-        try await seed([Self.host], in: fixture)
+        try await seedReadingCalls([Self.host], in: fixture)
         let journal = ConnectionCallJournal(folder: fixture.support)
-        await store.refreshCalls()
         // The journal keeps whole seconds.
         let start = Date(timeIntervalSince1970: Date().timeIntervalSince1970.rounded(.up))
         func call(_ failure: ConnectionFailure?, after seconds: TimeInterval) -> [String: ConnectionCallRecord] {
@@ -386,7 +388,7 @@ struct ConnectionsStoreTestTests {
 
         // A call that gets through on this Mac ends it, and older news of the server does not bring it back.
         await journal.note("prod-logs", failure: nil, caller: "claude in shop", at: start + 3)
-        await store.refreshCalls()
+        #expect(await eventually { store.failedCalls["prod-logs"] == nil })
         await store.noteServerCalls(call(.keyChanged, after: 2), on: "HardBox")
         #expect(store.failedCalls["prod-logs"] == nil)
 
@@ -396,6 +398,10 @@ struct ConnectionsStoreTestTests {
         await store.noteServerCalls(call(nil, after: 5), on: "HardBox")
         #expect(store.failedCalls["prod-logs"] == nil)
         #expect(journal.records()["prod-logs"]?.caller == "claude in shop on HardBox")
+        // This Mac's host tells the same calls from its journal: none of them is told again.
+        await journal.note("prod-logs", failure: nil, caller: "claude in shop", at: start + 6)
+        #expect(await eventually { store.calls["prod-logs"]?.at == start + 6 })
+        #expect(toldCalls(fixture) == ["prod-logs", "prod-logs"])
         store.stop()
     }
 
@@ -403,8 +409,7 @@ struct ConnectionsStoreTestTests {
     func earlierServerFailureIsNotTold() async throws {
         let fixture = try fixture()
         let store = fixture.connections
-        try await seed([Self.host], in: fixture)
-        await store.refreshCalls()
+        try await seedReadingCalls([Self.host], in: fixture)
         let call = ConnectionCallRecord(at: Date() - 3600, failure: .keyChanged, caller: "an automation")
 
         await store.noteServerCalls(["prod-logs": call, "gone": call], on: "HardBox")
@@ -419,12 +424,11 @@ struct ConnectionsStoreTestTests {
     func earlierFailureIsNotTold() async throws {
         let fixture = try fixture()
         let store = fixture.connections
-        try await seed([Self.host], in: fixture)
         await ConnectionCallJournal(folder: fixture.support).note("prod-logs", failure: .keyChanged, caller: nil)
 
-        await store.refreshCalls()
+        try await seedReadingCalls([Self.host], in: fixture)
 
-        #expect(store.failedCalls["prod-logs"]?.failure == .keyChanged)
+        #expect(await eventually { store.failedCalls["prod-logs"]?.failure == .keyChanged })
         #expect(toldCalls(fixture).isEmpty)
         store.stop()
     }
@@ -433,21 +437,18 @@ struct ConnectionsStoreTestTests {
     func testEndsTheFailedCall() async throws {
         let fixture = try fixture()
         let store = fixture.connections
-        try await seed([Self.host], in: fixture)
+        try await seedReadingCalls([Self.host], in: fixture)
         try store.confirmHost([Self.key])
         let journal = ConnectionCallJournal(folder: fixture.support)
-        await store.refreshCalls()
         await journal.note("prod-logs", failure: .keyChanged, caller: nil)
-        await store.refreshCalls()
-        #expect(toldCalls(fixture).count == 1)
+        #expect(await eventually { toldCalls(fixture).count == 1 })
 
         store.test("prod-logs")
 
         #expect(await eventually { store.failedCalls["prod-logs"] == nil })
         #expect(journal.records()["prod-logs"]?.failure == nil)
         await journal.note("prod-logs", failure: .keyChanged, caller: nil)
-        await store.refreshCalls()
-        #expect(toldCalls(fixture).count == 2)
+        #expect(await eventually { toldCalls(fixture).count == 2 })
         store.stop()
     }
 
@@ -455,10 +456,10 @@ struct ConnectionsStoreTestTests {
     func deleteForgetsCalls() async throws {
         let fixture = try fixture()
         let store = fixture.connections
-        try await seed([Self.host], in: fixture)
+        try await seedReadingCalls([Self.host], in: fixture)
         let journal = ConnectionCallJournal(folder: fixture.support)
         await journal.note("prod-logs", failure: .keyChanged, caller: nil)
-        await store.refreshCalls()
+        #expect(await eventually { store.failedCalls["prod-logs"] != nil })
 
         _ = try await store.delete("prod-logs")
 

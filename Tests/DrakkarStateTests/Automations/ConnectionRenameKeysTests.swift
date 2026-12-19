@@ -165,13 +165,12 @@ struct ConnectionRenameKeysTests {
         let gate = Latch()
         fixture.keychain.holdQuietListings(at: gate)
         let store = fixture.connections
-        await store.start()
+        await fixture.app.start(launchDirectory: nil)
 
         let renaming = Task { try await store.rename(sample.name, to: sample.newName) }
         _ = await eventually(looks: 200) { store.entry(named: sample.newName) != nil }
         gate.open()
         try await renaming.value
-        await store.leftValues?.value
 
         try await expectKeys(of: sample, under: sample.newName, in: fixture)
         store.stop()

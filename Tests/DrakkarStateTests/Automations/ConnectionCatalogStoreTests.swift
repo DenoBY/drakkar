@@ -19,6 +19,7 @@ struct ConnectionCatalogStoreTests {
     @Test("A project's agent: only what is bound to its project; Scratch's: every one; by name and kind")
     func boundOnly() async throws {
         let fixture = try AutomationsFixture()
+        await fixture.app.start(launchDirectory: nil)
         let store = fixture.connections
         let tracker = Connection(name: "tracker", kind: .mcpHTTP(MCPHTTPServer(url: "https://tracker.example/mcp")))
         for connection in [ssh("prod"), ssh("landing"), tracker, Connection(name: "TOKEN", kind: .secret)] {
@@ -55,6 +56,7 @@ struct ConnectionCatalogStoreTests {
     @Test("Scratch's agent starts without a secret Keychain would ask for, and no dialog; a project's agent asks")
     func scratchReadsQuietly() async throws {
         let fixture = try AutomationsFixture()
+        await fixture.app.start(launchDirectory: nil)
         let store = fixture.connections
         for name in ["HELD", "FREE"] {
             try await store.save(try Connection.secret(name: name), replacing: nil)
@@ -75,6 +77,7 @@ struct ConnectionCatalogStoreTests {
     @Test("The environment the user marks is saved, shows in the catalog, and an agent's version keeps it")
     func environment() async throws {
         let fixture = try AutomationsFixture()
+        await fixture.app.start(launchDirectory: nil)
         let store = fixture.connections
         try await store.save(ssh("prod"), replacing: nil)
         try await store.bind(connection: "prod", to: ConnectionBinding(projects: [Self.shop]), notifying: false)

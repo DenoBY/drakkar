@@ -23,6 +23,8 @@ import Foundation
 final class ConnectionsHarnessFixture {
     /// The services the harness's store runs on.
     let services: AutomationServices
+    /// The connections this Mac's host of the harness reads and changes.
+    let book: MacConnectionsBook
     private let state: String
     private let config: ConnectionsConfig
     private let home: URL
@@ -63,6 +65,7 @@ final class ConnectionsHarnessFixture {
             processes: runner
         )
         config = connections.config
+        book = MacConnectionsBook(services: connections, folder: folder, removesLeftValues: false)
         let agent = AutomationLaunchAgent(
             bundleID: "dev.drakkar.harness",
             launchAgents: home.appending(path: "LaunchAgents", directoryHint: .isDirectory),

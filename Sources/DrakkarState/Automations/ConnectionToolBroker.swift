@@ -576,15 +576,13 @@ final class ConnectionToolBroker {
         case .failure(let refusal):
             return .error(ErrorText.of(refusal))
         case .success(let request):
-            let result = await gateway.call(
+            // The gateway notes how it went; this Mac's engine tells Settings › Connections from its journal.
+            return await gateway.call(
                 request.connection,
                 tool: request.tool,
                 arguments: request.arguments,
                 for: .agent(caller.agent, folder: caller.folder.path(percentEncoded: false))
             )
-            // The gateway noted how it went; Settings › Connections and the notice need not wait for the watcher.
-            await app?.connections.refreshCalls()
-            return result
         }
     }
 

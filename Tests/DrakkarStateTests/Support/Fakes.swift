@@ -1223,6 +1223,8 @@ struct Harness {
     ///   - ask: What answers questions about the code on this Mac's host; nothing by default.
     ///   - hostAutomations: The automations this Mac's host answers its agents' automation tools about, as the app's
     ///     does; none by default.
+    ///   - connectionBook: This Mac's connections, which its host reads and changes for the window and the agents, as
+    ///     the app's does; none by default.
     init(
         repository: FakeRepository = FakeRepository(),
         root: URL? = nil,
@@ -1251,7 +1253,8 @@ struct Harness {
         connectionsSource: (any ConnectionsSourceReading)? = nil,
         agentProxy: AgentProxyServices? = nil,
         ask: AskParts? = nil,
-        hostAutomations: AutomationRunnerParts? = nil
+        hostAutomations: AutomationRunnerParts? = nil,
+        connectionBook: (any ConnectionsBook)? = nil
     ) {
         var turns = turns
         let clock = clock
@@ -1278,6 +1281,7 @@ struct Harness {
             flowPlugins: flowPlugins,
             automations: hostAutomations,
             ask: ask,
+            connectionBook: connectionBook,
             sleepHold: sleepHold
         )
         thisMac =
