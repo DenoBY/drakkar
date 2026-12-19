@@ -32,9 +32,10 @@ package struct FileEvent: Codable, Sendable, Hashable {
         self.flags = flags
     }
 
-    /// Whether the event may have changed `file` under a watch of its folder: one of the file's name in a folder of
-    /// its folder's name, or a rescan. Names, not whole paths, as a watcher may spell the folder another way, such as
-    /// with `/private` on macOS.
+    /// Whether the event may have changed `file` under a watch of its folder.
+    ///
+    /// One of the file's name in a folder of its folder's name, or a rescan: names, not whole paths, as a watcher may
+    /// spell the folder another way, such as with `/private` on macOS.
     package func touches(_ file: URL) -> Bool {
         guard !flags.contains(.mustRescan) else { return true }
         let item = URL(filePath: path, directoryHint: .notDirectory)

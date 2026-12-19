@@ -151,7 +151,7 @@ extension HostEngine {
         do throws(ConnectionsBookError) {
             try checkStillPlaced(caller)
         } catch {
-            throw AutomationToolRefusal(error.sentence)
+            throw AutomationToolRefusal(ErrorText.of(error))
         }
     }
 
