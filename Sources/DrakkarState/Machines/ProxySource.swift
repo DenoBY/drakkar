@@ -83,6 +83,13 @@ package struct ProxyDraft: Hashable, Sendable {
     }
 }
 
+/// Who is told when the fields of a machine's proxy are saved.
+@MainActor
+package protocol ProxyEditorDelegate: AnyObject {
+    /// What was typed is saved, and changed the proxy.
+    func proxyEditorSaved(_ editor: ProxyEditor)
+}
+
 /// The Custom fields of one machine while the user types: kept apart until ↵ or leaving a field saves them all, so a
 /// check runs what is typed.
 @Observable
@@ -93,7 +100,7 @@ package final class ProxyEditor {
     /// What is typed and not saved yet; `nil` shows what is kept.
     private var draft: ProxyDraft?
     /// Told after what was typed is saved, when it changed anything.
-    @ObservationIgnored package var onCommit: (() -> Void)?
+    @ObservationIgnored package weak var delegate: (any ProxyEditorDelegate)?
 
     package init(machine: ProxyMachine, source: any AgentProxyEditing) {
         self.machine = machine
@@ -120,7 +127,7 @@ package final class ProxyEditor {
         case .thisMac: source.setMac(fields: draft.fields, password: draft.password)
         case .server(let name): source.setServer(name, fields: draft.fields, password: draft.password)
         }
-        onCommit?()
+        delegate?.proxyEditorSaved(self)
     }
 
     /// Esc: what is kept comes back.
@@ -171,8 +178,14 @@ package enum ProxyWords {
     package static let optional = "Optional"
     package static let bypassPlaceholder = "example.internal, 10.0.0.0/8"
     package static let keychain = "Kept in Keychain on this Mac."
-    /// The note under This Mac's mode the first time the page shows the imported proxy.
-    package static let imported = "Imported from `~/.claude/settings.json`"
+    /// The note under This Mac's mode the first time the page shows the proxy imported from the settings of the agent
+    /// whose proxy This Mac followed.
+    package static var imported: String {
+        guard let file = AgentKind.defaultAgent.definition?.profile.program?.settingsFile else {
+            return "Imported from the agent's settings"
+        }
+        return "Imported from `\(file)`"
+    }
 
     /// The title of This Mac's mode.
     package static func title(_ mode: MacProxyMode) -> String {
@@ -359,7 +372,7 @@ package enum ProxyWords {
 package final class ProxyPageState {
     /// The server picked, `nil` for This Mac.
     package var selected: String?
-    /// Whether This Mac's panel says its proxy came from `~/.claude/settings.json`: this opening of the page only, until
+    /// Whether This Mac's panel says its proxy came from the agent's settings file: this opening of the page only, until
     /// This Mac's proxy changes.
     package private(set) var showsImport = false
     /// This Mac's setting when the page opened with the imported proxy.

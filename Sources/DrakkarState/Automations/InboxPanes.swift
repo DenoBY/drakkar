@@ -137,7 +137,7 @@ package final class InboxPanes: InboxSessions {
     private func start(_ session: InboxContinuation) async -> InboxResumeBlock? {
         let automation = session.automation
         let id = session.itemID
-        // The id comes from a file an agent with a shell could change, and `--resume` takes it as an argument.
+        // The id comes from a file an agent with a shell could change, and the agent's resume takes it as an argument.
         guard UUID(uuidString: session.sessionID) != nil else {
             return InboxResumeBlock(reason: "This session can't be continued.")
         }

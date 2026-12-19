@@ -72,6 +72,8 @@ package final class ProjectStore: Identifiable {
     ///
     /// The Git log reads its labels again on it, as a push of a branch not checked out changes none of the counts.
     package internal(set) var refsRevision = 0
+    /// The branches ``branchRefs()`` read last and the ``refsRevision`` that read began at.
+    @ObservationIgnored var lastRefsRead: (revision: Int, refs: [BranchRef])?
     /// The main branch's upstream, which ``ahead`` and ``behind`` compare with; `nil` until the
     /// status is first read, so the tooltip does not call a tracking branch unpushed meanwhile.
     package internal(set) var upstream: UpstreamState?

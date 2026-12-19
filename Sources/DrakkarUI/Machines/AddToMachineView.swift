@@ -138,8 +138,10 @@ struct AddToMachineView: View {
         .contentShape(Rectangle())
         .clickablePointer(enabled: reason == nil)
         .onTapGesture { model.pick(way) }
+        // VoiceOver picks a way as a click does.
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(isOn ? [.isButton, .isSelected] : .isButton)
+        .accessibilityAction { model.pick(way) }
     }
 
     @ViewBuilder private var problem: some View {

@@ -308,6 +308,46 @@ struct UserInput {
         view.mouseDown(with: try mouseEvent(.leftMouseDown, at: point, in: window))
     }
 
+    /// Drags `view` from `point` of `window` to `end` and lets go, for a view that follows its press in a loop of its
+    /// own until the release, as a pane's header does: the moves wait in the app's event queue, `held` runs over `end`
+    /// with the button still down, inside that loop, and the release follows it.
+    ///
+    /// - Throws: ``ScenarioCheckFailure`` when the events can't be made.
+    func dragTracked(
+        _ view: NSView,
+        from point: NSPoint,
+        to end: NSPoint,
+        in window: NSWindow,
+        held: @escaping @MainActor () -> Void
+    ) throws(ScenarioCheckFailure) {
+        let middle = NSPoint(x: (point.x + end.x) / 2, y: (point.y + end.y) / 2)
+        NSApp.postEvent(try mouseEvent(.leftMouseDragged, at: middle, in: window), atStart: false)
+        NSApp.postEvent(try mouseEvent(.leftMouseDragged, at: end, in: window), atStart: false)
+        let number = window.windowNumber
+        // The loop waits for the next event in the event-tracking mode: a timer of that mode fires while it holds.
+        let letGo = Timer(timeInterval: 0.3, repeats: false) { _ in
+            MainActor.assumeIsolated {
+                held()
+                let release = NSEvent.mouseEvent(
+                    with: .leftMouseUp,
+                    location: end,
+                    modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: number,
+                    context: nil,
+                    eventNumber: 0,
+                    clickCount: 1,
+                    pressure: 1
+                )
+                if let release { NSApp.postEvent(release, atStart: false) }
+            }
+        }
+        RunLoop.main.add(letGo, forMode: .eventTracking)
+        view.mouseDown(with: try mouseEvent(.leftMouseDown, at: point, in: window))
+        // A press that never became a drag ends before the timer; its release must not come later.
+        letGo.invalidate()
+    }
+
     /// Clicks `point` of a text view in `window`, as the mouse does in a key window: the view under the point takes
     /// the keyboard, and its own tracking of the press reads the release from the app's event queue.
     ///

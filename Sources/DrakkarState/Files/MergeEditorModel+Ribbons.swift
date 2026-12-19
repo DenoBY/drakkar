@@ -28,6 +28,13 @@ extension MergeEditorModel.Change {
         }
     }
 
+    /// How the result's rows are filled: faint while a half-taken conflict waits, by the change's type while it
+    /// waits whole, `nil` once resolved.
+    package var resultRibbon: MergeEditorModel.Ribbon? {
+        if waitingSide != nil { return .pending }
+        return isResolved ? nil : .open
+    }
+
     /// Whether the result's changed words are marked: the change waits and no side is taken.
     package var marksResultWords: Bool { !isResolved && waitingSide == nil }
 }

@@ -217,7 +217,7 @@ enum SavedMachines {
         do {
             return try decoder.decode(MachineList.self, from: try Data(contentsOf: file))
         } catch {
-            throw ScenarioCheckFailure(expected: "machines.json that reads", actual: "\(error)")
+            throw ScenarioCheckFailure(expected: "machines.json that reads", actual: ErrorText.of(error))
         }
     }
 }

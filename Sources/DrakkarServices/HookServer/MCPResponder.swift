@@ -18,16 +18,12 @@ final class MCPToolSource: Sendable {
 /// Answers a POST to `/mcp`.
 struct MCPResponder: Sendable {
     let tools: MCPToolSource
-    let responder: MCPHTTPResponder
-
-    /// Creates the responder; `serverVersion` is Drakkar's version for `serverInfo`.
-    init(tools: MCPToolSource, serverVersion: String) {
-        self.tools = tools
-        responder = MCPHTTPResponder(serverVersion: serverVersion, toolsWithoutHandler: Self.toolsForAnyone)
-    }
+    /// Drakkar's version for `serverInfo`.
+    let serverVersion: String
 
     /// The whole HTTP response to `request` of `agent` in the pane `agentID`.
     func response(to request: HTTPRequest, of agent: AgentKind, agentID: String?) async -> Data {
+        let responder = MCPHTTPResponder(serverVersion: serverVersion, toolsWithoutHandler: Self.toolsForAnyone(agent))
         let answer = await responder.answer(
             to: request.body,
             agentID: agentID,
@@ -41,10 +37,10 @@ struct MCPResponder: Sendable {
         }
     }
 
-    /// What is listed before the store is ready or without a pane; a call then says to wait.
+    /// What is listed to `agent` before the store is ready or without a pane; a call then says to wait.
     ///
     /// The caller may be an agent with no workspace tools, so none are listed.
-    static var toolsForAnyone: [MCPTool] {
-        FlowMCPTools.definitions() + BacklogMCPTools.definitions() + AutomationMCPTools.definitions()
+    static func toolsForAnyone(_ agent: AgentKind) -> [MCPTool] {
+        FlowMCPTools.definitions(for: agent) + BacklogMCPTools.definitions() + AutomationMCPTools.definitions()
     }
 }

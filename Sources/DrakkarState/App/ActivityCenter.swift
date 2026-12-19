@@ -113,7 +113,7 @@ package struct Activity: Identifiable {
     /// `nil` for one that cannot be stopped.
     package var cancel: ActivityCancel?
     /// Opens the sheet that shows it, as a click on its row asks; `nil` for none.
-    package var reopen: (() -> Void)?
+    package let reopen: (() -> Void)?
     /// True while a window of its own shows it, such as Push: the corner leaves it out.
     package var isShownElsewhere: Bool
     /// False for one quitting loses nothing by, such as the update's download, which starts again by itself or by a

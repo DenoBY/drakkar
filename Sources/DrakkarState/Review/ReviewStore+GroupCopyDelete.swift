@@ -92,7 +92,7 @@ extension ReviewStore {
             app.removingGroupCopies.remove(key)
         }
         if let hold = project.removalHold(of: row, folders: facts.removedFolders, checking: .running) {
-            notice = .failure(title: "\(name) not deleted", detail: hold.sentence(of: name))
+            notice = .failure(title: "\(name) not deleted", detail: hold.notice)
             return
         }
         var request: GroupDeleteRequest
@@ -127,7 +127,7 @@ extension ReviewStore {
         switch done.outcome {
         case .kept(let refusal):
             if let retired { await app.restoreRetiredTabs(batch: retired.batch, in: retired.folders) }
-            let detail = done.approval.map { "It changed. \($0.change)" } ?? refusal.reason
+            let detail = done.approval.map { "It changed. \($0.change)" } ?? refusal.notice
             notice = .failure(title: "\(name) not deleted", detail: detail)
         case .removed(let removal):
             await showCopy(removal, of: row, folder: folder, retired: retired?.folders)

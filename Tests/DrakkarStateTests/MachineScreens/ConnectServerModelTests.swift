@@ -18,14 +18,20 @@ private final class RecordingConnector: ServerConnecting {
 struct ConnectServerModelTests {
     fileprivate let connector = RecordingConnector()
 
-    func model(hosts: [SSHHostChoice]? = nil) -> ConnectServerModel {
+    func model(
+        hosts: [SSHHostChoice]? = nil,
+        connected: @escaping (ConnectTarget) -> Void = { _ in },
+        closed: @escaping () -> Void = {}
+    ) -> ConnectServerModel {
         ConnectServerModel(
             hosts: hosts ?? [
                 SSHHostChoice(name: "dev-1", address: "deploy@10.0.4.12", isAdded: true),
                 SSHHostChoice(name: "dev-4", address: "deploy@dev-4.example.net"),
                 SSHHostChoice(name: "dev-5", address: "deno@10.0.4.15", jump: "jump"),
             ],
-            connector: connector
+            connector: connector,
+            connected: connected,
+            closed: closed
         )
     }
 
@@ -84,7 +90,13 @@ struct ConnectServerModelTests {
     }
 
     @Test func aNameTakenIsSuggestedWithANumberAndRefusedWhenTyped() {
-        let model = ConnectServerModel(hosts: [], connector: connector, machineNames: ["box", "Hetzner", "This Mac"])
+        let model = ConnectServerModel(
+            hosts: [],
+            connector: connector,
+            machineNames: ["box", "Hetzner", "This Mac"],
+            connected: { _ in },
+            closed: {}
+        )
         model.query = "root@box.example.org"
         #expect(model.suggestedName == "box-2")
         #expect(model.nameProblem == nil)
@@ -202,9 +214,8 @@ struct ConnectServerModelTests {
     }
 
     @Test func cancelStopsAConnectionUnderWayAndCloses() {
-        let model = model()
         var closed = 0
-        model.onClose = { closed += 1 }
+        let model = model(closed: { closed += 1 })
         model.cancel()
         #expect(connector.calls.isEmpty)
         model.confirm()
@@ -214,9 +225,8 @@ struct ConnectServerModelTests {
     }
 
     @Test func connectedHandsTheServerToTheSetup() {
-        let model = model()
         var handed: ConnectTarget?
-        model.onConnected = { handed = $0 }
+        let model = model(connected: { handed = $0 })
         model.confirm()
         model.reached(.check)
         model.connected()

@@ -201,13 +201,13 @@ extension WorkspaceDeleter {
         plans: [[RemovalStep]],
         choice: RemovalChoice,
         undo: Duration?,
-        retire: @Sendable (_ folders: [URL], _ batch: UUID) async -> String?
+        retire: @Sendable (_ folders: [URL], _ batch: UUID) async -> DeleteRefusal?
     ) async -> Result<(ran: GroupRan, batch: UUID), DeleteRefusal> {
         let group = delete.group
         let batch = UUID()
         // The agent runs in the folder and writes into every project: none may run while one goes.
         let folders = read.removals.flatMap(\.snapshot.members).map(\.path) + [group.folder]
-        if let kept = await retire(folders, batch) { return .failure(DeleteRefusal(reason: kept)) }
+        if let kept = await retire(folders, batch) { return .failure(kept) }
         var ran = GroupRan(parts: [], folder: .kept, kept: [])
         for (removal, steps) in zip(read.members, plans) {
             let result = await removeGroupPart(removal, steps: steps, choice: choice, of: delete, batch: batch, undo)

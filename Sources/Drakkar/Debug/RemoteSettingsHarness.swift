@@ -20,6 +20,8 @@ enum RemoteSettingsHarness {
     private static let morning = "morning-logs"
     private static let prices = "weekly-prices"
     private static let chats = "chat-requests"
+    /// The sample moves of the state shown, which its Where to run holds weakly.
+    private static var moves: SampleAutomationMoves?
 
     /// True for a state of this harness.
     static func covers(_ state: String) -> Bool {
@@ -63,22 +65,12 @@ enum RemoteSettingsHarness {
     }
 
     private static func automations(_ state: String, _ machines: MachinesModel) -> AutomationMachines {
-        let machinesOf = AutomationMachines(machines: machines)
+        let sample = SampleAutomationMoves(state: state)
+        moves = sample
+        let machinesOf = AutomationMachines(machines: machines, delegate: sample)
         machinesOf.places = [morning: "dev-1", chats: "home-server"]
         if state == "settings-automations-where-nosandbox" { machinesOf.noSandbox = ["dev-1"] }
         if state == "settings-automations-where-nosystemd" { machines.details["dev-1"]?.noSystemd = true }
-        machinesOf.makeMove = { _, name, target in
-            var facts = AutomationMoveFacts(automation: name, from: "This Mac", to: target)
-            facts.runs = 14
-            facts.size = "2.3 MB"
-            if target == "dev-2" { facts.cloneProject = "drakkar" }
-            if state == "settings-automations-where-nosync" { facts.blocker = .connectionsOff }
-            return MoveAutomationModel(facts: facts, mover: QuietAutomations())
-        }
-        // A run under way is known before the move: the box under Where to run says it, and no sheet opens.
-        if state == "settings-automations-where-running" {
-            machinesOf.refusal = { slug, name in .runsNow(slug, name: name) }
-        }
         let moves = [
             "settings-automations-where-move": "dev-1", "settings-automations-where-running": "dev-1",
             "settings-automations-where-moving": "dev-1", "settings-automations-where-moveerr": "dev-1",
@@ -118,6 +110,35 @@ enum RemoteSettingsHarness {
     /// The menu the state opens.
     static func menu(in state: String) -> String? {
         state == "settings-automations-where-menu" ? "automations.select.Where to run" : nil
+    }
+}
+
+/// The moves of the sample automations: Weekly prices measured for its sheet, refused while it runs in the state of
+/// a run under way.
+@MainActor
+private final class SampleAutomationMoves: AutomationMachinesDelegate {
+    private let state: String
+
+    init(state: String) {
+        self.state = state
+    }
+
+    func setKey(of connection: String, on machine: String) {}
+
+    func move(_ slug: String, named name: String, to machine: String, closed: @escaping () -> Void)
+        -> MoveAutomationModel?
+    {
+        var facts = AutomationMoveFacts(automation: name, from: "This Mac", to: machine)
+        facts.runs = 14
+        facts.size = "2.3 MB"
+        if machine == "dev-2" { facts.cloneProject = "drakkar" }
+        if state == "settings-automations-where-nosync" { facts.blocker = .connectionsOff }
+        return MoveAutomationModel(facts: facts, mover: QuietAutomations(), closed: closed)
+    }
+
+    /// A run under way is known before the move: the box under Where to run says it, and no sheet opens.
+    func refusal(of slug: String, named name: String) -> AutomationMoveProblem? {
+        state == "settings-automations-where-running" ? .runsNow(slug, name: name) : nil
     }
 }
 

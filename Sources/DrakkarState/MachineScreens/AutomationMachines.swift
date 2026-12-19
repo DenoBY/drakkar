@@ -1,6 +1,26 @@
 import Foundation
 import Observation
 
+/// What Where to run asks of the machines and of Settings.
+@MainActor
+package protocol AutomationMachinesDelegate: AnyObject {
+    /// Set key… of an automation held for want of a key: Key on <machine> of the connection in Settings › Connections.
+    func setKey(of connection: String, on machine: String)
+    /// Makes the move of an automation to another machine.
+    ///
+    /// - Parameters:
+    ///   - slug: The automation's row.
+    ///   - name: Its name.
+    ///   - machine: The machine it moves to.
+    ///   - closed: Runs once the move's sheet should go.
+    /// - Returns: The move's sheet; `nil` while it cannot be measured.
+    func move(_ slug: String, named name: String, to machine: String, closed: @escaping () -> Void)
+        -> MoveAutomationModel?
+    /// Why an automation, its slug and name, can't move now, known before a move: a run of it goes on, or its question
+    /// waits in the Inbox; `nil` when nothing stops it.
+    func refusal(of slug: String, named name: String) -> AutomationMoveProblem?
+}
+
 /// The machines automations run on: Where to run, the label in the tree, the move to another machine, the
 /// machine without a sandbox, the offline one whose automations are read-only.
 ///
@@ -18,20 +38,20 @@ package final class AutomationMachines {
     /// The SSH connection each automation on a server takes that has no key on that server, by its slug: it is held
     /// there until one is set.
     package var keyless: [String: String] = [:]
-    /// Set key… of an automation held for want of a key: Key on <machine> of the connection in Settings › Connections.
-    @ObservationIgnored package var setKey: (_ connection: String, _ machine: String) -> Void = { _, _ in }
     /// The move sheet open over Settings.
     package var sheet: MoveAutomationModel?
     /// Why the last move asked of an automation did not happen, under its Where to run.
     package var problem: AutomationMoveProblem?
-    /// Makes the move of an automation (its slug and name) to a machine; `nil` while it cannot be measured.
-    @ObservationIgnored package var makeMove: (String, String, String) -> MoveAutomationModel? = { _, _, _ in nil }
-    /// Why an automation (its slug and name) can't move now, known before a move: a run of it goes on, or its
-    /// question waits in the Inbox; `nil` when nothing stops it.
-    @ObservationIgnored package var refusal: (String, String) -> AutomationMoveProblem? = { _, _ in nil }
+    @ObservationIgnored private weak var delegate: (any AutomationMachinesDelegate)?
 
-    package init(machines: MachinesModel) {
+    package init(machines: MachinesModel, delegate: any AutomationMachinesDelegate) {
         self.machines = machines
+        self.delegate = delegate
+    }
+
+    /// Set key… of an automation held for want of a key on its machine.
+    package func setKey(of connection: String, on machine: String) {
+        delegate?.setKey(of: connection, on: machine)
     }
 
     /// Where to run shows only while there is a server.
@@ -106,12 +126,13 @@ package final class AutomationMachines {
     package func pick(_ name: String, for slug: String, named automation: String) {
         problem = nil
         guard name != machine(of: slug).name, machines.machine(named: name) != nil else { return }
-        if let refused = refusal(slug, automation) {
+        guard let delegate else { return }
+        if let refused = delegate.refusal(of: slug, named: automation) {
             problem = refused
             return
         }
-        guard let move = makeMove(slug, automation, name) else { return }
-        move.onClose = { [weak self] in self?.sheet = nil }
+        let move = delegate.move(slug, named: automation, to: name) { [weak self] in self?.sheet = nil }
+        guard let move else { return }
         sheet = move
     }
 

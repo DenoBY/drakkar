@@ -324,7 +324,7 @@ final class RemoteScreensHarness {
             ["progress", "lost", "clauderr"].contains(stage)
             ? VersionChange(from: "2.1.94", to: "2.1.96") : nil
         if stage == "nospace" { facts.blocker = .noSpace(free: "80 MB", needed: "1.2 GB") }
-        let model = MoveWorkspaceModel(facts: facts, mover: quiet)
+        let model = MoveWorkspaceModel(facts: facts, mover: quiet) {}
         held.append(model)
         guard !["check", "working", "noplace", "nospace", "many", "notpushed"].contains(stage) else { return model }
         model.press(.confirm)
@@ -370,7 +370,7 @@ final class RemoteScreensHarness {
             path: "~/projects/\(project)",
             folderWithoutGit: stage == "nogit" ? "~/Documents/notes" : nil,
             adder: quiet
-        )
+        ) {}
         held.append(model)
         switch stage {
         case "cloning":
@@ -525,18 +525,22 @@ final class RemoteScreensHarness {
     }
 
     private func showScratch(_ scratch: ScratchWindowController?, store: AppStore) {
-        let model = ScratchMachineModel(machines: marks.machines) { _ in }
+        let isTalking: () -> Bool =
+            switch state {
+            case "remote-scratch-ask": { true }
+            case "remote-scratch-nosign": { false }
+            default: { [weak store] in store?.scratch.isBusy ?? false }
+            }
+        let model = ScratchMachineModel(machines: marks.machines, isTalking: isTalking)
         model.sessions = ["remote-sample": "dev-1"]
         scratch?.machine = model
         held.append(model)
         store.scratch.show()
         switch state {
         case "remote-scratch-nosign":
-            model.isTalking = { false }
             model.pick("dev-1")
             model.failedToStart("Claude sign-in expired on dev-1.")
         case "remote-scratch-ask":
-            model.isTalking = { true }
             model.pick("dev-1")
         case "remote-scratch-reconnecting":
             model.follow("dev-1")

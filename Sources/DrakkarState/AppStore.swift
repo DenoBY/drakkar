@@ -1054,7 +1054,7 @@ package final class AppStore {
         pane.isQuietAfterRestore = false
     }
 
-    /// Takes the status and usage the host last knew of each agent in a pane, for the notices its journal no
+    /// Takes the status, hold and usage the host last knew of each agent in a pane, for the notices its journal no
     /// longer holds: an agent whose status changed meanwhile would otherwise stay as it was.
     ///
     /// A record of a session the pane no longer runs, or of a pane whose process ended, changes no status.
@@ -1065,9 +1065,12 @@ package final class AppStore {
             // A record of the pane's last session, or of an agent that exited since, is not this one's.
             guard pane.exit == nil, pane.sessionID == record.sessionID else { continue }
             if let usage = record.usage { noteUsage(usage, ofAgent: agentID) }
-            guard let status = record.status, pane.status != status else { continue }
+            guard let status = record.status else { continue }
+            let hold = record.hold ?? pane.turn.hold
+            guard pane.status != status || pane.turn.hold != hold else { continue }
             let before = pane.displayStatus
             pane.status = status
+            pane.changeTurn { $0.hold = hold }
             statusChanged(of: agent, from: before)
         }
     }

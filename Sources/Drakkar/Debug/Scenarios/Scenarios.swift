@@ -449,7 +449,8 @@ enum Scenarios {
             _ = try DemoFolders.clear()
             return 0
         } catch {
-            FileHandle.standardError.write(Data("Could not clear the demo folders in ~/Projects: \(error)\n".utf8))
+            let reason = ErrorText.of(error)
+            FileHandle.standardError.write(Data("Could not clear the demo folders in ~/Projects: \(reason)\n".utf8))
             return 1
         }
     }

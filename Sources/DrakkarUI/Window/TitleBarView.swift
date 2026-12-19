@@ -743,7 +743,7 @@ package final class TitleBarView: Surface {
         guard project.repository.isGit else { return }
         branchButton.isOn = true
         Task { [weak self] in
-            let refs = await BranchMenuRefresh.readRefs(of: [project])
+            await BranchMenuRefresh.readRefs(of: [project])
             guard let self else { return }
             // Re-check after await: the project may have closed or another one been selected meanwhile.
             guard self.window === nsWindow, self.model.selectedProject?.shownStore === project else {
@@ -751,22 +751,17 @@ package final class TitleBarView: Surface {
                 return
             }
             let hooks = self.hooks
-            let rows: BranchMenuRefresh.Rows = { refs in
-                let entries = BranchMenu.entries(for: project, refs: refs(project), hooks: hooks)
+            let rows: BranchMenuRefresh.Rows = {
+                let entries = BranchMenu.entries(for: project, refs: project.lastBranchRefs, hooks: hooks)
                 // A place on a machine that does not answer: its git runs there, so the menu tells why it does nothing.
                 guard let marks = hooks.machines else { return entries }
                 return marks.offlineEntries(entries, for: .branch(project.project.root.path))
             }
-            let menu = BranchMenu.menu(rows { refs[ObjectIdentifier($0)]?.refs ?? [] }, width: Metrics.branchMenuWidth)
+            let menu = BranchMenu.menu(rows(), width: Metrics.branchMenuWidth)
             self.showBranchMenu(
                 menu,
                 in: nsWindow,
-                following: BranchMenuRefresh(
-                    menu: menu,
-                    stores: { [project] },
-                    refs: refs,
-                    rows: rows
-                )
+                following: BranchMenuRefresh(menu: menu, stores: { [project] }, rows: rows)
             )
         }
     }
@@ -776,7 +771,7 @@ package final class TitleBarView: Surface {
     private func showProjectsMenu(of root: ProjectStore, in nsWindow: NSWindow) {
         branchButton.isOn = true
         Task { [weak self] in
-            let refs = await BranchMenuRefresh.readRefs(of: root.rootRepositories.map(\.store))
+            await BranchMenuRefresh.readRefs(of: root.rootRepositories.map(\.store))
             guard let self else { return }
             // Re-check after await: the project may have closed or another one been selected meanwhile.
             guard self.window === nsWindow, self.model.selectedProject?.shownStore === root else {
@@ -784,24 +779,19 @@ package final class TitleBarView: Surface {
                 return
             }
             let hooks = self.hooks
-            let rows: BranchMenuRefresh.Rows = { refs in
-                let projects = root.rootRepositories.map { ($0, refs($0.store)) }
+            let rows: BranchMenuRefresh.Rows = {
+                let projects = root.rootRepositories.map { ($0, $0.store.lastBranchRefs) }
                 return BranchMenu.rootEntries(for: root, projects: projects, hooks: hooks)
             }
             let menu = PopupMenu(
-                rows { refs[ObjectIdentifier($0)]?.refs ?? [] },
+                rows(),
                 width: Metrics.branchMenuWidth,
                 searchPlaceholder: "Search projects and actions"
             )
             self.showBranchMenu(
                 menu,
                 in: nsWindow,
-                following: BranchMenuRefresh(
-                    menu: menu,
-                    stores: { root.rootRepositories.map(\.store) },
-                    refs: refs,
-                    rows: rows
-                )
+                following: BranchMenuRefresh(menu: menu, stores: { root.rootRepositories.map(\.store) }, rows: rows)
             )
         }
     }

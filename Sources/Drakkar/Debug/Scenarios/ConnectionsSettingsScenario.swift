@@ -78,7 +78,8 @@ enum ConnectionsSettingsScenario {
             "Sources/DrakkarCore/Automations/Connection+Config.swift",
             "Sources/DrakkarCore/Automations/ConnectionViews.swift",
             "Sources/DrakkarCore/Automations/ConnectionName.swift",
-            "Sources/DrakkarState/Automations/AutomationNotice.swift"
+            "Sources/DrakkarState/Automations/AutomationNotice.swift",
+            "Sources/DrakkarUI/Components/SwiftUIKit.swift",
         ),
         summary:
             "Settings › Connections: nothing is tested until Test connection, in the card and in Add; the list has no "

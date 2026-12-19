@@ -43,7 +43,7 @@ package struct Settings: Sendable, Hashable, Codable {
     /// The folder and the permission mode of the Scratch agent.
     package var scratch = ScratchSettings()
 
-    /// This Mac's proxy for its agents; `nil` until the first start took the one of `~/.claude/settings.json`, once.
+    /// This Mac's proxy for its agents; `nil` until the first start took the one of the agent's settings file, once.
     package var agentProxy: MacProxySetting?
 
     /// Where new workspaces go: a path from `~` or `/` (see `WorktreeLocation`), or a folder of the

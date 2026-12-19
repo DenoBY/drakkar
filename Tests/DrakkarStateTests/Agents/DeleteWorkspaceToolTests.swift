@@ -94,11 +94,12 @@ struct DeleteWorkspaceToolTests {
         await delete(fixture, ["workspace": .string(fixture.name)])
     }
 
-    /// Expects the call refused for `reason`, with the same notice, and the workspace still there.
-    private func expectRefused(_ result: MCPToolResult, _ fixture: Fixture, _ reason: String) {
+    /// Expects the call refused for `reason`, with the notice `notice` — `reason` when not given — and the workspace
+    /// still there.
+    private func expectRefused(_ result: MCPToolResult, _ fixture: Fixture, _ reason: String, notice: String? = nil) {
         #expect(result.isError)
         #expect(result.text == "Not deleted: \(reason)")
-        #expect(fixture.review.notice == .failure(title: "\(fixture.name) not deleted", detail: reason))
+        #expect(fixture.review.notice == .failure(title: "\(fixture.name) not deleted", detail: notice ?? reason))
         #expect(fixture.disk.exists(fixture.workspace.path))
     }
 
@@ -271,8 +272,12 @@ struct DeleteWorkspaceToolTests {
     func uncommittedRefused() async throws {
         let fixture = try await fixture()
         try fixture.disk.write("draft.txt", "draft\n", in: fixture.workspace.path)
-        let files = WorkspaceHold.uncommittedFiles(["draft.txt"]).sentence(of: fixture.workspace.name)
-        expectRefused(await deleteByName(fixture), fixture, files)
+        expectRefused(
+            await deleteByName(fixture),
+            fixture,
+            "\(fixture.workspace.name) has uncommitted files: draft.txt.",
+            notice: "It has uncommitted files: draft.txt."
+        )
     }
 
     @Test("Commits not merged into the branch it merges into keep it: the user confirms losing them in Review")
@@ -290,11 +295,21 @@ struct DeleteWorkspaceToolTests {
         let fixture = try await fixture()
         let app = fixture.disk.app
         app.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: "ws", agentID: fixture.ownAgent))
-        expectRefused(await deleteByName(fixture), fixture, "\(fixture.workspace.name)'s agent is still working.")
+        expectRefused(
+            await deleteByName(fixture),
+            fixture,
+            "\(fixture.workspace.name)'s agent is still working.",
+            notice: "Its agent is still working."
+        )
         app.handle(
             ClaudeHookEvent(name: .permissionRequest, sessionID: "ws", agentID: fixture.ownAgent, toolName: "Bash")
         )
-        expectRefused(await deleteByName(fixture), fixture, "\(fixture.workspace.name)'s agent is still working.")
+        expectRefused(
+            await deleteByName(fixture),
+            fixture,
+            "\(fixture.workspace.name)'s agent is still working.",
+            notice: "Its agent is still working."
+        )
     }
 
     @Test("A setup or full setup running there keeps it")
@@ -305,14 +320,16 @@ struct DeleteWorkspaceToolTests {
         expectRefused(
             await deleteByName(fixture),
             fixture,
-            "\(fixture.workspace.name)'s setup or teardown is running. Try again once it ends."
+            "\(fixture.workspace.name)'s setup or teardown is running. Try again once it ends.",
+            notice: "Its setup or teardown is running. Try again once it ends."
         )
         fixture.project.runningFullSetups[key] = nil
         #expect(fixture.project.markSetupRunning(at: fixture.workspace.path))
         expectRefused(
             await deleteByName(fixture),
             fixture,
-            "\(fixture.workspace.name)'s setup or teardown is running. Try again once it ends."
+            "\(fixture.workspace.name)'s setup or teardown is running. Try again once it ends.",
+            notice: "Its setup or teardown is running. Try again once it ends."
         )
     }
 
@@ -580,7 +597,6 @@ struct DeleteWorkspaceToolTests {
             )
         )
         #expect(!fixture.project.tabs.contains { $0 === tab })
-        let reason = WorkspaceHold.targetChanged.sentence(of: fixture.workspace.name)
         await fixture.disk.app.take(
             DeleteEnded(
                 project: fixture.repo,
@@ -588,14 +604,17 @@ struct DeleteWorkspaceToolTests {
                 name: fixture.workspace.name,
                 caller: "elsewhere",
                 folders: [],
-                outcome: .kept(DeleteRefusal(reason: reason))
+                outcome: .kept(DeleteRefusal(.targetChanged, of: fixture.workspace.name))
             )
         )
         #expect(fixture.project.tabs(for: fixture.workspace).contains { $0.agentPane?.agentID == fixture.ownAgent })
         #expect(fixture.review.retiredForOthers.isEmpty)
         #expect(
             fixture.review.notice
-                == .failure(title: ReviewStore.keptTitle(fixture.workspace.name, merged: false), detail: reason)
+                == .failure(
+                    title: ReviewStore.keptTitle(fixture.workspace.name, merged: false),
+                    detail: "Its merge target changed meanwhile."
+                )
         )
     }
 
@@ -738,7 +757,12 @@ struct DeleteWorkspaceToolTests {
     func unsavedRefused() async throws {
         let fixture = try await fixture()
         let (files, document) = try await unsavedFile(in: fixture)
-        expectRefused(await deleteByName(fixture), fixture, "\(fixture.workspace.name) has 1 unsaved file.")
+        expectRefused(
+            await deleteByName(fixture),
+            fixture,
+            "\(fixture.workspace.name) has 1 unsaved file.",
+            notice: "It has 1 unsaved file."
+        )
         #expect(files.tabs.contains { $0 === document })
         #expect(document.isDirty)
     }
@@ -794,7 +818,7 @@ struct DeleteWorkspaceToolTests {
             review.notice
                 == .failure(
                     title: "\(fixture.workspace.name) not deleted",
-                    detail: "\(fixture.workspace.name) has 1 unsaved file."
+                    detail: "It has 1 unsaved file."
                 )
         )
         #expect(files.tabs.contains { $0 === document })

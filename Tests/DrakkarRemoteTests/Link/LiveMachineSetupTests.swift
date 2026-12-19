@@ -99,7 +99,12 @@ struct LiveMachineSetupTests {
             pickKeyFile: { nil },
             onKeyFile: { _, _ in }
         )
-        let card = ConnectServerModel(hosts: [SSHHostChoice(name: "live-setup", address: "")], connector: connector)
+        let card = ConnectServerModel(
+            hosts: [SSHHostChoice(name: "live-setup", address: "")],
+            connector: connector,
+            connected: { _ in },
+            closed: {}
+        )
         connector.model = card
         card.pick(card.hosts[0])
         let asked = await eventually(looks: 600, every: .milliseconds(100)) {

@@ -148,7 +148,7 @@ final class MergeEditorBody: FlippedView, DialogBody, NSTextViewDelegate {
 
     private func render() {
         canvas.show(model)
-        toolbar.show(model)
+        toolbar.show(model.toolbar)
         needsLayout = true
     }
 

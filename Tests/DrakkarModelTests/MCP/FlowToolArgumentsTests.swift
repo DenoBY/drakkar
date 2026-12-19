@@ -221,12 +221,12 @@ struct FlowToolArgumentsTests {
             return
         }
         #expect(name == FlowMCPTools.flowLineSave)
-        #expect(FlowMCPTools.definitions().map(\.name).count == FlowMCPTools.names.count)
-        let save = FlowMCPTools.definitions().first { $0.name == FlowMCPTools.flowLineSave }
+        #expect(FlowMCPTools.definitions(for: .defaultAgent).map(\.name).count == FlowMCPTools.names.count)
+        let save = FlowMCPTools.definitions(for: .defaultAgent).first { $0.name == FlowMCPTools.flowLineSave }
         #expect(save?.inputSchema["properties"]?["about"]?["type"]?.stringValue == "string")
         #expect(save?.description.contains("`about`") == true)
         #expect(
-            FlowMCPTools.definitions().allSatisfy {
+            FlowMCPTools.definitions(for: .defaultAgent).allSatisfy {
                 $0.name == FlowMCPTools.flowsList || $0.name == FlowMCPTools.flowGet
                     || $0.description.contains("explicitly asks")
             }

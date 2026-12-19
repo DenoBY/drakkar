@@ -10,7 +10,7 @@ import Observation
 ///
 /// A start that waits for a sign-in goes ahead once that server's sign-in is fine again.
 @MainActor
-package final class ScratchMachines {
+package final class ScratchMachines: ScratchMachineDelegate {
     package let model: ScratchMachineModel
     private weak var app: AppStore?
     private weak var machines: ServerMachines?
@@ -24,8 +24,8 @@ package final class ScratchMachines {
     package init(app: AppStore, machines: ServerMachines) {
         self.app = app
         self.machines = machines
-        model = ScratchMachineModel(machines: machines.model) { _ in }
-        model.perform = { [weak self] request in self?.perform(request) }
+        model = ScratchMachineModel(machines: machines.model) { [weak app] in app?.scratch.isBusy ?? false }
+        model.delegate = self
         machines.scratch = self
         follow()
     }
@@ -43,7 +43,7 @@ package final class ScratchMachines {
 
     // MARK: - From the window
 
-    private func perform(_ request: ScratchMachineRequest) {
+    package func perform(_ request: ScratchMachineRequest) {
         guard let app, let machines else { return }
         switch request {
         case .start(let name):

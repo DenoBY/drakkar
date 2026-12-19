@@ -36,14 +36,14 @@ extension ServerMachines {
                 connector: connector,
                 publicKey: kit.publicKeyPath,
                 machineNames: store.servers.map(\.name) + [model.thisMac.name]
-            )
-            connector.model = card
-            card.onConnected = { [weak self, weak connector] _ in
+            ) { [weak self, weak connector] _ in
                 guard let server = connector?.connected else { return }
                 self?.closeConnect()
                 self?.setUp(server)
+            } closed: { [weak self] in
+                self?.closeConnect()
             }
-            card.onClose = { [weak self] in self?.closeConnect() }
+            connector.model = card
             connecting = ConnectCard(connector: connector, card: card, shown: kit.show(.connectServer(card)))
         }
     }
@@ -137,13 +137,8 @@ extension ServerMachines {
 
     /// Shows the setup's card, or the card of `task`, at once, a spinner in it until its setup comes.
     private func showOpening(_ name: String, subtitle: String, task: SetupTask? = nil) -> SetupOpener {
-        let card = MachineSetupOpening(machine: name, subtitle: subtitle, task: task)
+        let card = MachineSetupOpening(machine: name, subtitle: subtitle, task: task, delegate: self)
         let opener = SetupOpener(name: name, card: card, shown: kit.show(.setup(card)))
-        opener.card.onClose = { [weak self, weak opener] in
-            guard let opener else { return }
-            self?.closeOpening(opener)
-        }
-        opener.card.onRetry = { [weak opener] in opener?.answered(true) }
         opening = opener
         return opener
     }
@@ -214,11 +209,8 @@ extension ServerMachines {
         let model = setter.makeModel()
         for (hosting, access) in hostingAccess[name] ?? [:] { model.accessChecked(hosting, access) }
         model.projectsThere = Set((projects[name] ?? []).map(\.name))
-        model.onClose = { [weak self] in self?.closeSetup() }
+        model.delegate = self
         model.offersCancel = store.server(named: name)?.setupFinished == false
-        model.onCancelSetup = { [weak self] in self?.cancelSetup() }
-        model.onOpenInTab = { [weak self] command in self?.windows?.openInTab(command) }
-        model.onPickAnother = { [weak self] in self?.windows?.showWelcome() }
         model.proxy = agentProxy.map { SetupProxy(source: $0, server: name, isNew: resumed == nil) }
         if let resumed {
             switch resumed {
@@ -387,5 +379,33 @@ extension ServerMachines: ServerSetterDelegate {
     package func setter(_ setter: ServerSetter, setIdentity identity: GitIdentity) {
         guard let name = currentName(of: setter.remote) else { return }
         noteIdentity(name, identity)
+    }
+}
+
+extension ServerMachines: MachineSetupOpeningDelegate, MachineSetupDelegate {
+    package func close(_ opening: MachineSetupOpening) {
+        guard let opener = self.opening, opener.card === opening else { return }
+        closeOpening(opener)
+    }
+
+    package func retry(_ opening: MachineSetupOpening) {
+        guard let opener = self.opening, opener.card === opening else { return }
+        opener.answered(true)
+    }
+
+    package func setupClosed(_ setup: MachineSetupModel) {
+        closeSetup()
+    }
+
+    package func setupCancelled(_ setup: MachineSetupModel) {
+        cancelSetup()
+    }
+
+    package func setup(_ setup: MachineSetupModel, opensInTab command: String) {
+        windows?.openInTab(command)
+    }
+
+    package func setupPicksAnotherProject(_ setup: MachineSetupModel) {
+        windows?.showWelcome()
     }
 }

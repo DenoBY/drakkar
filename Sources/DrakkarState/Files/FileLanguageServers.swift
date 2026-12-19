@@ -17,6 +17,19 @@ struct DocumentServer: Sendable {
     var findsProjectReferences: Bool
 }
 
+/// What the language servers need of the files whose tabs they serve.
+protocol FileLanguageServersDelegate: AnyObject {
+    /// The open file tabs.
+    var tabs: [EditorDocument] { get }
+    /// The copy and relative path of an absolute file URL inside the project.
+    func locate(_ url: URL) -> (copy: URL, path: String)?
+    /// Opens a file of a copy in an editor tab.
+    @discardableResult
+    func open(_ path: String, in copy: URL, at place: TextReveal.Place?, mode: FileOpenMode) -> EditorDocument
+    /// Tells the user an action on a file failed.
+    func fail(_ title: String, _ error: any Error)
+}
+
 // `@MainActor` on the class is spelled out, not left to the module default: Swift 6.3 with
 // `-enable-testing` in release loses that default when a test target reads the class and then
 // rejects the isolated deinit. Drop it once such a build passes without.
@@ -26,7 +39,11 @@ struct DocumentServer: Sendable {
 @Observable
 package final class FileLanguageServers {
     /// The files whose tabs the servers serve.
-    @ObservationIgnored weak var store: FilesStore?
+    @ObservationIgnored weak var delegate: (any FileLanguageServersDelegate)?
+    /// The project whose files they are; the servers do not keep it alive.
+    @ObservationIgnored private(set) weak var project: ProjectStore?
+    /// The project's root, where its pool of servers runs; each server runs in the copy of its file.
+    @ObservationIgnored let root: URL
     @ObservationIgnored private(set) var services: FilesServices
     @ObservationIgnored var languageServers: (any LanguageServerProvider)?
     @ObservationIgnored var languageEventsTask: Task<Void, Never>?
@@ -64,8 +81,10 @@ package final class FileLanguageServers {
     /// Crashes within three minutes after which a server is no longer started by itself.
     package static var crashLimit: Int { RestartPolicy.limit }
 
-    init(services: FilesServices) {
+    init(services: FilesServices, project: ProjectStore) {
         self.services = services
+        self.project = project
+        root = project.project.root
     }
 
     isolated deinit {
@@ -73,14 +92,11 @@ package final class FileLanguageServers {
         endServerStarts { _ in true }
     }
 
-    /// The open file tabs of the store.
-    var tabs: [EditorDocument] { store?.tabs ?? [] }
-
-    var project: ProjectStore? { store?.project }
+    /// The open file tabs.
+    var tabs: [EditorDocument] { delegate?.tabs ?? [] }
 
     var servers: any LanguageServerProvider {
         if let languageServers { return languageServers }
-        let root = project?.project.root ?? store?.copyPath ?? URL(filePath: "/")
         let provider = services.languageServers(root)
         languageServers = provider
         languageEventsTask = Task { [weak self] in

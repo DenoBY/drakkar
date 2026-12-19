@@ -185,15 +185,26 @@ extension RemovalResult {
 
 /// Why a Delete did not run, or kept the workspace.
 package struct DeleteRefusal: Error, Codable, Hashable, Sendable {
-    /// One sentence for the agent and the notice.
+    /// One sentence for the agent, naming the workspace.
     package var reason: String
     /// The synced agent files that keep it, when they do: the notice opens the first in Review.
     package var agentFiles: KeptAgentFiles?
+    /// What keeps the workspace, when a hold does.
+    package var hold: WorkspaceHold?
 
-    package init(reason: String, agentFiles: KeptAgentFiles? = nil) {
+    package init(reason: String, agentFiles: KeptAgentFiles? = nil, hold: WorkspaceHold? = nil) {
         self.reason = reason
         self.agentFiles = agentFiles
+        self.hold = hold
     }
+
+    /// The refusal `hold` gives about the workspace `name`.
+    package init(_ hold: WorkspaceHold, of name: String) {
+        self.init(reason: hold.sentence(of: name), hold: hold)
+    }
+
+    /// The sentence under a notice whose title names the workspace: the hold's without the name, else ``reason``.
+    package var notice: String { hold?.notice ?? reason }
 }
 
 /// The synced agent files not carried that keep a workspace from a Delete.

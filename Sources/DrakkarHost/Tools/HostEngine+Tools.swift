@@ -124,15 +124,15 @@ extension HostEngine {
         return places.workspace(of: agentID)
     }
 
-    /// The tools the agent of the pane `agentID` gets from the engine: none for a pane it does not know or one outside
-    /// every project.
-    func tools(forAgent agentID: String) -> [MCPTool] {
+    /// The tools the agent of the pane `agentID`, an agent of `agent`, gets from the engine: none for a pane it does not
+    /// know or one outside every project.
+    func tools(forAgent agentID: String, of agent: AgentKind) -> [MCPTool] {
         guard toolPlace(of: agentID) != nil else {
             return scratchAgents[agentID] != nil ? scratchToolDefinitions() : []
         }
         let branchTypes = flows.macSettings?.branchTypes ?? BranchName.defaultTypes
         return Self.workspaceToolDefinitions(agents: deleter.agents, branchTypes: branchTypes)
-            + FlowMCPTools.definitions()
+            + FlowMCPTools.definitions(for: agent)
             + BacklogMCPTools.definitions() + automationToolDefinitions()
             + WorkspaceSettingsMCPTools.definitions(agents: deleter.agents)
     }
@@ -168,7 +168,7 @@ private struct EngineMCPTools: MCPToolHandler {
     let agent: AgentKind
 
     func tools(forAgent agentID: String) async -> [MCPTool] {
-        await engine.tools(forAgent: agentID)
+        await engine.tools(forAgent: agentID, of: agent)
     }
 
     func instructions(forAgent agentID: String) async -> String? {

@@ -14,14 +14,11 @@ extension MacAutomationFiles {
     }
 }
 
-/// Which version of each automation the user was already told changed, for the app's stores, which reach
-/// `DrakkarLocalFiles` only through this module.
-package typealias AutomationChangeLog = DrakkarLocalFiles.AutomationChangeLog
-
-extension AutomationChangeLog {
-    /// Takes the files in `folder`, telling the automations' log of a file that does not read or write.
-    package init(folder: AppSupportFolder) {
-        self.init(folder: folder.url, log: DrakkarLog(.automations))
+extension AppSupportFolder {
+    /// Which version of each automation the user was already told changed, kept in this folder; the automations'
+    /// log hears of a file that does not read or write.
+    package var automationToldLog: any AutomationToldLog {
+        AutomationChangeLog(folder: url, log: DrakkarLog(.automations))
     }
 }
 

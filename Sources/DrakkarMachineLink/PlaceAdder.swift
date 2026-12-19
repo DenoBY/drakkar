@@ -41,7 +41,8 @@ package final class PlaceAdder: PlaceAdding {
         }
     }
 
-    /// What the sheet's other buttons open in the window, for the project and the server of the sheet.
+    /// What the sheet's other buttons open in the window, and what its closing lets go, for the project and the server
+    /// of the sheet.
     package struct Actions {
         /// Set up git access…: where the server's key for its hostings is.
         package let setUpGitAccess: () -> Void
@@ -49,15 +50,19 @@ package final class PlaceAdder: PlaceAdding {
         package let initializeGit: () -> Void
         /// Choose…: the picker of the server's folders, which fills the Folder field.
         package let chooseFolder: () -> Void
+        /// Cancel, or Close once the place is there: the sheet went.
+        package let closed: () -> Void
 
         package init(
             setUpGitAccess: @escaping () -> Void,
             initializeGit: @escaping () -> Void,
-            chooseFolder: @escaping () -> Void
+            chooseFolder: @escaping () -> Void,
+            closed: @escaping () -> Void
         ) {
             self.setUpGitAccess = setUpGitAccess
             self.initializeGit = initializeGit
             self.chooseFolder = chooseFolder
+            self.closed = closed
         }
     }
 
@@ -138,7 +143,8 @@ package final class PlaceAdder: PlaceAdding {
             origin: mac.repository?.origin.map(shown(origin:)),
             path: "~/projects/\(target.root.lastPathComponent)",
             folderWithoutGit: mac.repository == nil ? PathKey.tilde(target.root, home: .homeDirectory) : nil,
-            adder: adder
+            adder: adder,
+            closed: actions.closed
         )
         adder.model = model
         return (model, adder)

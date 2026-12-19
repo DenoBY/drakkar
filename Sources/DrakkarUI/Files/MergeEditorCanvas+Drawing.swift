@@ -31,7 +31,12 @@ extension MergeEditorCanvas {
             isHalf = change.waitingSide != nil
             let palette = MergePalette(change.type, isCurrent: isCurrent)
             fill = palette.fill
-            resultFill = isHalf ? Theme.Color.mergeConflictPendingFill : change.isResolved ? nil : fill
+            resultFill =
+                switch change.resultRibbon {
+                case .open: palette.fill
+                case .pending: Theme.Color.mergeConflictPendingFill
+                case .outline, nil: nil
+                }
             outline = (change.isMerged ? Theme.Color.mergeMarkerMerged : palette.tone).over(Theme.Color.surfaceTerminal)
             word = change.kind.isConflict ? .conflictWord : .changeWord
             resultInGutters = (change.fillsResult(inGutterOf: .left), change.fillsResult(inGutterOf: .right))

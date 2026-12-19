@@ -29,6 +29,44 @@ private final class Recorder: WorkspaceMoving, AutomationMoving, PlaceAdding, Re
     func home(of machine: String) -> String? { "/home/deploy" }
 }
 
+/// Counts how often a sheet took its card down.
+@MainActor
+private final class CardSpy: MachineCardShown {
+    var closes = 0
+
+    func close() { closes += 1 }
+}
+
+/// Moves of automations Where to run asks for, measured at once; with `runs`, refused while a run goes on.
+@MainActor
+private final class AutomationMoves: AutomationMachinesDelegate {
+    var runs = false
+
+    func setKey(of connection: String, on machine: String) {}
+
+    func move(_ slug: String, named name: String, to machine: String, closed: @escaping () -> Void)
+        -> MoveAutomationModel?
+    {
+        MoveAutomationModel(
+            facts: AutomationMoveFacts(automation: name, from: "This Mac", to: machine),
+            mover: Recorder(),
+            closed: closed
+        )
+    }
+
+    func refusal(of slug: String, named name: String) -> AutomationMoveProblem? {
+        runs ? .runsNow(slug, name: name) : nil
+    }
+}
+
+/// Records what the Scratch window's button asks.
+@MainActor
+private final class ScratchRequests: ScratchMachineDelegate {
+    var asked: [ScratchMachineRequest] = []
+
+    func perform(_ request: ScratchMachineRequest) { asked.append(request) }
+}
+
 @MainActor
 struct MachineSheetsTests {
     private func facts(_ change: (inout MoveFacts) -> Void = { _ in }) -> MoveFacts {
@@ -51,16 +89,16 @@ struct MachineSheetsTests {
     }
 
     @Test func moveShowsWhatMovesAndTheStepsItTakesItselfFirst() {
-        let plain = MoveWorkspaceModel(facts: facts(), mover: Recorder()).sheet
+        let plain = MoveWorkspaceModel(facts: facts(), mover: Recorder()) {}.sheet
         #expect(plain.lines.map(\.title) == ["Branch fix", "Uncommitted changes", "Agent tabs · reopen on dev-1"])
         #expect(plain.primary?.title == "Move to dev-1")
         #expect(plain.warnings == ["Copy files `.env` go as they are — with any secrets in them."])
         #expect(plain.check?.title == "Run setup on dev-1: `uv sync`")
-        let working = MoveWorkspaceModel(facts: facts { $0.agentWorking = true }, mover: Recorder()).sheet
+        let working = MoveWorkspaceModel(facts: facts { $0.agentWorking = true }, mover: Recorder()) {}.sheet
         #expect(working.lines.first?.title == "Stop the agent")
         #expect(working.primary?.title == "Stop and move")
         #expect(working.hints.first == KeyHint("↵", "stop and move"))
-        let noPlace = MoveWorkspaceModel(facts: facts { $0.needsPlace = true }, mover: Recorder()).sheet
+        let noPlace = MoveWorkspaceModel(facts: facts { $0.needsPlace = true }, mover: Recorder()) {}.sheet
         #expect(noPlace.lines.first?.title == "Clone drakkar to dev-1")
         #expect(noPlace.primary?.title == "Add drakkar and move")
         #expect(noPlace.link == "Other ways to add drakkar…")
@@ -71,7 +109,7 @@ struct MachineSheetsTests {
         let model = MoveWorkspaceModel(
             facts: facts { $0.blocker = .noSpace(free: "80 MB", needed: "1.2 GB") },
             mover: recorder
-        )
+        ) {}
         #expect(model.sheet.blocker?.text == "dev-1 has 80 MB free; the move needs about 1.2 GB.")
         #expect(model.sheet.primary?.isEnabled == false)
         model.press(.confirm)
@@ -85,7 +123,7 @@ struct MachineSheetsTests {
 
     @Test func aTargetNotSignedInBlocksTheMoveWithItsWayIn() {
         let recorder = Recorder()
-        let server = MoveWorkspaceModel(facts: facts { $0.blocker = .signedOut(.claude) }, mover: recorder)
+        let server = MoveWorkspaceModel(facts: facts { $0.blocker = .signedOut(.claude) }, mover: recorder) {}
         #expect(
             server.sheet.blocker
                 == MoveSheet.Blocker(
@@ -100,7 +138,7 @@ struct MachineSheetsTests {
                 $0.blocker = .signedOutHere(.claude)
             },
             mover: recorder
-        )
+        ) {}
         #expect(
             here.sheet.blocker
                 == MoveSheet.Blocker(
@@ -119,7 +157,7 @@ struct MachineSheetsTests {
         let model = MoveWorkspaceModel(
             facts: facts { $0.agentUpdate = VersionChange(from: "2.1.94", to: "2.1.96") },
             mover: recorder
-        )
+        ) {}
         model.press(.toggleCheck)
         #expect(!model.steps.contains(.setup))
         model.press(.toggleCheck)
@@ -134,13 +172,13 @@ struct MachineSheetsTests {
         #expect(model.sheet.steps[1].title == "Send to dev-1 — connection lost at 62%")
         #expect(model.sheet.note == "The move continues from 62% when dev-1 is back. Nothing changed on This Mac.")
         // From Switch on nothing is taken back, Esc included: the target may take the workspace any moment.
-        var closed = false
-        model.onClose = { closed = true }
+        let card = CardSpy()
+        model.card = card
         func expectNoCancel() {
             #expect(model.sheet.buttons.first?.isEnabled == false)
             #expect(model.sheet.footnote == nil)
             model.press(.cancel)
-            #expect(!closed)
+            #expect(card.closes == 0)
             #expect(!recorder.asked.contains("cancel"))
         }
         model.started(.switchOver)
@@ -151,7 +189,7 @@ struct MachineSheetsTests {
 
     @Test func aFailureShowsOnlyTheStepsItReachedAndWhatStays() {
         let recorder = Recorder()
-        let model = MoveWorkspaceModel(facts: facts(), mover: recorder)
+        let model = MoveWorkspaceModel(facts: facts(), mover: recorder) {}
         model.press(.confirm)
         model.finished(.send)
         model.finished(.importing)
@@ -167,7 +205,7 @@ struct MachineSheetsTests {
 
     @Test func aBranchSaysWhetherOriginHasIt() {
         func detail(_ change: (inout MoveFacts) -> Void) -> String? {
-            MoveWorkspaceModel(facts: facts(change), mover: Recorder()).sheet.lines.first?.detail
+            MoveWorkspaceModel(facts: facts(change), mover: Recorder()) {}.sheet.lines.first?.detail
         }
         #expect(detail { _ in } == "3 commits not in origin")
         #expect(detail { $0.commitsNotInOrigin = 0 } == "in origin")
@@ -176,7 +214,7 @@ struct MachineSheetsTests {
     }
 
     @Test func aSetupThatFailedAfterTheMoveShowsBesideTheMovedNote() {
-        let model = MoveWorkspaceModel(facts: facts(), mover: Recorder())
+        let model = MoveWorkspaceModel(facts: facts(), mover: Recorder()) {}
         model.press(.confirm)
         model.moved()
         #expect(model.sheet.note?.hasSuffix("Setup ran: uv sync.") == true)
@@ -192,7 +230,7 @@ struct MachineSheetsTests {
     }
 
     @Test func aSetupThatWaitsForTheAnswerOnTheTargetShowsOnlyTheSteps() {
-        let model = MoveWorkspaceModel(facts: facts(), mover: Recorder())
+        let model = MoveWorkspaceModel(facts: facts(), mover: Recorder()) {}
         model.press(.confirm)
         model.moved()
         model.setupWaits()
@@ -208,8 +246,12 @@ struct MachineSheetsTests {
 
     @Test func aMoveWhoseSourceKeptItsCopySaysWhatIsOnlyThere() {
         var closed = false
-        let model = MoveWorkspaceModel(facts: facts { $0.left = ["vendor/kitty"] }, mover: Recorder())
-        model.onClose = { closed = true }
+        let model = MoveWorkspaceModel(facts: facts { $0.left = ["vendor/kitty"] }, mover: Recorder()) {
+            closed = true
+        }
+        let card = CardSpy()
+        model.card = card
+        #expect(model.isShown)
         #expect(model.sheet.warnings.last?.contains("`vendor/kitty` stays on This Mac") == true)
         model.press(.confirm)
         model.movedButKept("Permission denied")
@@ -217,18 +259,19 @@ struct MachineSheetsTests {
         #expect(model.sheet.problem?.output == "Permission denied")
         #expect(model.sheet.steps.first { $0.title == "Clean up This Mac" }?.progress == .interrupted("kept"))
         model.press(.close)
-        #expect(closed)
+        #expect(closed && card.closes == 1)
+        #expect(!model.isShown)
     }
 
     @Test func anAutomationsMoveClonesItsProjectFirst() {
         var facts = AutomationMoveFacts(automation: "Nightly audit", from: "This Mac", to: "dev-1")
         facts.runs = 14
         let recorder = Recorder()
-        let model = MoveAutomationModel(facts: facts, mover: recorder)
+        let model = MoveAutomationModel(facts: facts, mover: recorder) {}
         #expect(model.sheet.primary?.title == "Move to dev-1")
         #expect(model.sheet.lines.map(\.title) == ["Nightly audit"])
         facts.cloneProject = "drakkar"
-        let clone = MoveAutomationModel(facts: facts, mover: recorder)
+        let clone = MoveAutomationModel(facts: facts, mover: recorder) {}
         #expect(clone.sheet.primary?.title == "Add drakkar and move")
         clone.press(.confirm)
         #expect(clone.steps == [.clone, .send, .importing, .deleteOnSource])
@@ -243,7 +286,7 @@ struct MachineSheetsTests {
         var facts = AutomationMoveFacts(automation: "Nightly audit", from: "This Mac", to: "dev-1")
         facts.blocker = .connectionsOff
         let recorder = Recorder()
-        let model = MoveAutomationModel(facts: facts, mover: recorder)
+        let model = MoveAutomationModel(facts: facts, mover: recorder) {}
         #expect(model.sheet.blocker?.text == "dev-1 doesn't get connections: sync is off.")
         #expect(model.sheet.blocker?.link == "Turn on sync")
         #expect(model.sheet.blocker?.note == "All connections go to dev-1.")
@@ -264,8 +307,10 @@ struct MachineSheetsTests {
         let dev1 = MachineSummary(name: "dev-1", address: "deploy@dev-1")
         var detail = MachineDetail()
         detail.noSystemd = true
+        let moves = AutomationMoves()
         let machines = AutomationMachines(
-            machines: MachinesModel(thisMac: thisMac, servers: [dev1], details: ["dev-1": detail])
+            machines: MachinesModel(thisMac: thisMac, servers: [dev1], details: ["dev-1": detail]),
+            delegate: moves
         )
         machines.places = ["morning": "dev-1"]
         #expect(
@@ -274,10 +319,10 @@ struct MachineSheetsTests {
                 + "Drakkar connects."
         )
         var facts = AutomationMoveFacts(automation: "Morning logs", from: "This Mac", to: "dev-1")
-        let usual = MoveAutomationModel(facts: facts, mover: Recorder()).sheet.intro
+        let usual = MoveAutomationModel(facts: facts, mover: Recorder()) {}.sheet.intro
         #expect(usual?.hasSuffix("On a server it runs while this Mac is off.") == true)
         facts.targetWithoutSystemd = true
-        let intro = MoveAutomationModel(facts: facts, mover: Recorder()).sheet.intro
+        let intro = MoveAutomationModel(facts: facts, mover: Recorder()) {}.sheet.intro
         #expect(intro?.hasSuffix("confirms. Runs only while drakkar-host is up: no systemd on dev-1.") == true)
     }
 
@@ -289,7 +334,7 @@ struct MachineSheetsTests {
             origin: "github.com:DenoBY/drakkar",
             path: "~/projects/drakkar",
             adder: recorder
-        )
+        ) {}
         #expect(model.actionTitle == "Clone")
         #expect(model.canConfirm)
         model.pick(.folder)
@@ -311,15 +356,16 @@ struct MachineSheetsTests {
 
     @Test func addToDoneClosesOnReturnAndAsksNothingMore() {
         let recorder = Recorder()
+        var closed = 0
         let model = AddToMachineModel(
             project: "drakkar",
             machine: "dev-4",
             origin: "github.com:DenoBY/drakkar",
             path: "~/projects/drakkar",
             adder: recorder
-        )
-        var closed = 0
-        model.onClose = { closed += 1 }
+        ) {
+            closed += 1
+        }
         model.added(path: "~/projects/drakkar", head: "main at a41c9e2")
         #expect(model.hints == [KeyHint("↵", "done")])
         model.confirm()
@@ -335,7 +381,7 @@ struct MachineSheetsTests {
             origin: "github.com:acme/primrose",
             path: "~/projects/Primrose",
             adder: Recorder()
-        )
+        ) {}
         model.pick(.folder)
         // Not a failure while the server is being connected: a muted line, and the button off.
         model.checkWaits()
@@ -373,7 +419,7 @@ struct MachineSheetsTests {
             path: "~/shop",
             severalRepositories: true,
             adder: Recorder()
-        )
+        ) {}
         #expect(model.way == .folder)
         #expect(model.reasonOff(.clone) != nil)
         model.pick(.clone)
@@ -385,7 +431,7 @@ struct MachineSheetsTests {
             path: "~/notes",
             folderWithoutGit: "~/Documents/notes",
             adder: Recorder()
-        )
+        ) {}
         #expect(noGit.subtitle == "~/Documents/notes · no git")
         #expect(!noGit.canConfirm)
     }
@@ -407,15 +453,15 @@ struct MachineSheetsTests {
                 "1 uncommitted change in its main checkout", "Branches only on dev-1, not in origin: `wip`",
             ]
         )
-        var closed = false
-        model.onClose = { closed = true }
+        let card = CardSpy()
+        model.card = card
         model.confirm()
         model.confirm()
         // One Remove at a time; the card closes once the machine says the place went.
         #expect(removed == 1)
-        #expect(!closed)
+        #expect(card.closes == 0)
         model.removed()
-        #expect(closed)
+        #expect(card.closes == 1)
     }
 
     @Test func removeFromWaitsForTheTabsAndLooksAgainAtAChangedFolder() {
@@ -535,15 +581,15 @@ struct MachineSheetsTests {
     @Test func openOfAFolderWaitsForTheServerAndAMatchOpensByItsBox() {
         let recorder = Recorder()
         let dev1 = MachineSummary(name: "dev-1", address: "deploy@dev-1")
-        var closed = 0
+        let card = CardSpy()
         let model = RemoteFolderModel(servers: [dev1], machine: "dev-1", path: "~/projects/", browser: recorder)
-        model.onClose = { closed += 1 }
+        model.card = card
         model.load()
         model.listed(.folders([RemoteFolder("meridian", isGit: true), RemoteFolder("other", isGit: true)]))
         model.selected = "meridian"
         model.open()
         // The card stays while the server is asked: Open is off meanwhile.
-        #expect(closed == 0)
+        #expect(card.closes == 0)
         #expect(!model.canOpen)
         // The folder shares its origin with a project: its box opens it, Open stays off.
         model.matched(OriginMatch(project: "meridian", origin: "github.com:acme/meridian"))
@@ -560,7 +606,7 @@ struct MachineSheetsTests {
         #expect(model.refusal == nil)
         model.open()
         model.opened()
-        #expect(closed == 1)
+        #expect(card.closes == 1)
         #expect(
             recorder.asked == [
                 "list ~/projects/ on dev-1", "open ~/projects/meridian on dev-1",
@@ -577,7 +623,7 @@ struct MachineSheetsTests {
         let recorder = Recorder()
         let dev1 = MachineSummary(name: "dev-1", address: "deploy@dev-1")
         var chosen: [String] = []
-        var closed = false
+        let card = CardSpy()
         let model = RemoteFolderModel(
             servers: [dev1],
             machine: "dev-1",
@@ -585,14 +631,14 @@ struct MachineSheetsTests {
             browser: recorder,
             choosesPlace: true
         ) { chosen.append($0) }
-        model.onClose = { closed = true }
+        model.card = card
         #expect(model.actionTitle == "Choose")
         model.load()
         model.listed(.folders([RemoteFolder("drakkar", isGit: true), RemoteFolder("archive")]))
         model.selected = "drakkar"
         model.open()
         #expect(chosen == ["~/projects/drakkar"])
-        #expect(closed)
+        #expect(card.closes == 1)
         // It chooses, it does not open: the servers are not asked to.
         #expect(recorder.asked == ["list ~/projects/ on dev-1"])
         let open = RemoteFolderModel(servers: [dev1], browser: recorder)
@@ -732,24 +778,24 @@ struct MachineSheetsTests {
         let thisMac = MachineSummary(name: "This Mac", address: "MacBook", kind: .thisMac)
         let dev1 = MachineSummary(name: "dev-1", address: "deploy@dev-1")
         let home = MachineSummary(name: "home", address: "me@home", health: .offline(since: "14:02"))
-        var asked: [ScratchMachineRequest] = []
-        let model = ScratchMachineModel(machines: MachinesModel(thisMac: thisMac, servers: [dev1, home])) {
-            asked.append($0)
-        }
+        let requests = ScratchRequests()
+        var talks = false
+        let model = ScratchMachineModel(machines: MachinesModel(thisMac: thisMac, servers: [dev1, home])) { talks }
+        model.delegate = requests
         #expect(model.showsButton)
         model.pick("home")
         #expect(model.current == "This Mac")
-        model.isTalking = { true }
+        talks = true
         model.pick("dev-1")
         #expect(model.asking == "dev-1")
-        #expect(asked.isEmpty)
+        #expect(requests.asked.isEmpty)
         model.confirm()
         #expect(model.current == "dev-1")
         model.failedToStart("Claude sign-in expired on dev-1.")
         model.signIn()
         model.useThisMac()
         #expect(model.startProblem == nil)
-        #expect(asked == [.start(on: "dev-1"), .signIn("dev-1"), .start(on: "This Mac")])
+        #expect(requests.asked == [.start(on: "dev-1"), .signIn("dev-1"), .start(on: "This Mac")])
         #expect(ScratchMachineModel.note(of: home) == "offline since 14:02")
         #expect(ScratchMachineModel.note(of: dev1) == nil)
         // The agent there while the server reconnects, is offline or updates; none while it answers.
@@ -764,14 +810,12 @@ struct MachineSheetsTests {
         let thisMac = MachineSummary(name: "This Mac", address: "MacBook", kind: .thisMac)
         let dev1 = MachineSummary(name: "dev-1", address: "deploy@dev-1")
         let home = MachineSummary(name: "home", address: "me@home", health: .offline(since: "14:02"))
-        let machines = AutomationMachines(machines: MachinesModel(thisMac: thisMac, servers: [dev1, home]))
+        let moves = AutomationMoves()
+        let machines = AutomationMachines(
+            machines: MachinesModel(thisMac: thisMac, servers: [dev1, home]),
+            delegate: moves
+        )
         machines.places = ["chats": "home"]
-        machines.makeMove = { _, name, target in
-            MoveAutomationModel(
-                facts: AutomationMoveFacts(automation: name, from: "This Mac", to: target),
-                mover: Recorder()
-            )
-        }
         #expect(machines.showsWhere)
         #expect(machines.label(of: "morning") == nil)
         #expect(machines.label(of: "chats") == home)
@@ -784,7 +828,7 @@ struct MachineSheetsTests {
         machines.sheet?.press(.cancel)
         #expect(machines.sheet == nil)
         // A run under way is known before the move: the box under the field says it, and no sheet opens.
-        machines.refusal = { slug, name in .runsNow(slug, name: name) }
+        moves.runs = true
         machines.pick("dev-1", for: "morning", named: "Morning logs")
         #expect(machines.sheet == nil)
         #expect(machines.problem(of: "morning")?.reason == "Morning logs runs now.")

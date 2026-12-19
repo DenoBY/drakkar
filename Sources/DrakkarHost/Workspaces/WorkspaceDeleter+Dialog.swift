@@ -106,7 +106,7 @@ extension WorkspaceDeleter {
         _ confirmed: DeleteConfirmation,
         agents: Agents,
         undo: Duration?,
-        retire: @Sendable (_ folders: [URL], _ batch: UUID) async -> String?
+        retire: @Sendable (_ folders: [URL], _ batch: UUID) async -> DeleteRefusal?
     ) async -> DeleteDone {
         let keep = { (reason: String) in DeleteDone(outcome: .kept(DeleteRefusal(reason: reason))) }
         // The facts the client sent agree with the key they were given under: what changed since is measured against
@@ -144,7 +144,7 @@ extension WorkspaceDeleter {
         agents: Agents,
         carried: inout CarriedAgentFiles?,
         undo: Duration?,
-        retire: @Sendable (_ folders: [URL], _ batch: UUID) async -> String?
+        retire: @Sendable (_ folders: [URL], _ batch: UUID) async -> DeleteRefusal?
     ) async -> DeleteDone {
         let choice = confirmed.choice
         let snapshot = fresh.snapshot

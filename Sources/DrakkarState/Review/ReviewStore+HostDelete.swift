@@ -45,7 +45,7 @@ extension ReviewStore {
             if !facts.unsavedFiles.isEmpty { facts.unsavedFailure = unsavedFailure }
             show(.delete(facts))
         case .refused(let refusal):
-            notice = .failure(title: "\(workspace.name) not deleted", detail: refusal.reason)
+            notice = .failure(title: "\(workspace.name) not deleted", detail: refusal.notice)
         }
     }
 
@@ -138,7 +138,7 @@ extension ReviewStore {
             if let retired { await app.restoreRetiredTabs(batch: retired.batch, in: retired.folders) }
             // The dialog closed meanwhile, or the workspace went: nothing of it is shown any more.
             guard refusal.reason != Self.dialogClosed, isCurrent(workspace) else { return }
-            notice = .failure(title: "\(workspace.name) not deleted", detail: refusal.reason)
+            notice = .failure(title: "\(workspace.name) not deleted", detail: refusal.notice)
         case .removed(let result, let batch):
             // The host asked no one before the folders went: a window that follows no news closes the dialog now.
             _ = closeDialog(ifStill: generation)

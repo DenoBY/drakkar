@@ -37,7 +37,9 @@ extension HostInstallIntegrationTests {
         )
         let card = ConnectServerModel(
             hosts: [SSHHostChoice(name: InstallServer.host, address: "drakkar@127.0.0.1")],
-            connector: connector
+            connector: connector,
+            connected: { _ in },
+            closed: {}
         )
         connector.model = card
         card.pick(card.hosts[0])

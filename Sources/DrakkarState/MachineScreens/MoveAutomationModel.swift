@@ -54,12 +54,19 @@ package final class MoveAutomationModel: MoveSheetModel {
     package private(set) var facts: AutomationMoveFacts
     package private(set) var stage = Stage.review
     package private(set) var progress: [AutomationMoveStep: InstallItem.Progress] = [:]
-    @ObservationIgnored package var onClose: () -> Void = {}
     @ObservationIgnored private let mover: any AutomationMoving
+    /// Runs once the sheet should go: Cancel, Close, the automation moved.
+    @ObservationIgnored private let closed: () -> Void
 
-    package init(facts: AutomationMoveFacts, mover: any AutomationMoving) {
+    package init(facts: AutomationMoveFacts, mover: any AutomationMoving, closed: @escaping () -> Void) {
         self.facts = facts
         self.mover = mover
+        self.closed = closed
+    }
+
+    /// Takes the sheet down.
+    package func onClose() {
+        closed()
     }
 
     /// The steps the move takes, the clone only when it is needed.

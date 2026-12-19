@@ -196,7 +196,7 @@ extension FileLanguageServers {
         else {
             if !quietly {
                 let name = (file.path as NSString).lastPathComponent
-                store?.fail("No definition found", ProjectFilesError.failed("No language server serves \(name)"))
+                delegate?.fail("No definition found", ProjectFilesError.failed("No language server serves \(name)"))
             }
             return nil
         }
@@ -208,7 +208,7 @@ extension FileLanguageServers {
             try await server.session.synchronize(path: file.serverPath, text: file.text)
             locations = try await server.session.definition(path: file.serverPath, at: position)
         } catch {
-            if !quietly { store?.fail("Go to definition failed", error) }
+            if !quietly { delegate?.fail("Go to definition failed", error) }
             return nil
         }
         guard reviewHold?.file.url == file.url else { return nil }

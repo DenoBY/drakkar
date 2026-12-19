@@ -268,6 +268,19 @@ package struct SetupProjectChoice: Identifiable, Hashable, Sendable {
     }
 }
 
+/// What the setup card asks of whoever shows it.
+@MainActor
+package protocol MachineSetupDelegate: AnyObject {
+    /// Close and Esc: the card goes; the machine stays in Settings › Machines.
+    func setupClosed(_ setup: MachineSetupModel)
+    /// Cancel setup: the server leaves the list as if never added, and what the setup put on it goes.
+    func setupCancelled(_ setup: MachineSetupModel)
+    /// Open in a tab of the setup-token: a shell tab on this Mac with `command` typed at its prompt.
+    func setup(_ setup: MachineSetupModel, opensInTab command: String)
+    /// Another project or folder…: the setup ended, and Welcome, whose projects' menus add them, comes forward.
+    func setupPicksAnotherProject(_ setup: MachineSetupModel)
+}
+
 /// What sets a server up for the setup card.
 ///
 /// It reports back through the events of ``MachineSetupModel``, such as ``MachineSetupModel/fixed(_:failure:)``.
@@ -375,10 +388,6 @@ package final class MachineSetupModel {
     package var pickedProject: String?
     /// The id of Another project or folder… among the choices of First project.
     package static let anotherProject = "\u{0}another"
-    /// Another project or folder…: the setup ends, and Welcome, whose projects' menus add them, comes forward.
-    @ObservationIgnored package var onPickAnother: (() -> Void)?
-    /// Open in a tab of the setup-token: a shell tab on this Mac with the command typed at its prompt.
-    @ObservationIgnored package var onOpenInTab: ((String) -> Void)?
     /// The project put on the server, for the summary.
     package private(set) var placedProject: (name: String, path: String)?
     /// The names of the projects the server had before the card opened: First project counts as done with one, and
@@ -387,10 +396,8 @@ package final class MachineSetupModel {
     /// Whether the server had a project before the card opened.
     package var hadProject: Bool { !projectsThere.isEmpty }
 
-    /// Closes the card; the machine stays in Settings › Machines.
-    @ObservationIgnored package var onClose: (() -> Void)?
-    /// Cancel setup: the server leaves the list as if never added, and what the setup put on it goes.
-    @ObservationIgnored package var onCancelSetup: (() -> Void)?
+    /// Whoever shows the card: Close, Cancel setup, Open in a tab, Another project or folder….
+    @ObservationIgnored package weak var delegate: (any MachineSetupDelegate)?
     /// Whether the footer offers Cancel setup: the server's setup is not finished.
     ///
     /// A server set up before opens the card to fix one step, and leaves the list only by Remove machine.
@@ -578,7 +585,7 @@ package final class MachineSetupModel {
         guard let pickedProject else { return }
         guard pickedProject != Self.anotherProject else {
             advance(to: .done)
-            onPickAnother?()
+            delegate?.setupPicksAnotherProject(self)
             return
         }
         setting.addProject(pickedProject)
@@ -786,12 +793,17 @@ package final class MachineSetupModel {
     /// Cancel setup: the card closes, and the server goes with what the setup put on it.
     package func cancelSetup() {
         guard hasCancelSetup else { return }
-        onCancelSetup?()
+        delegate?.setupCancelled(self)
     }
 
     /// Esc and Close: the card closes; an install still running finishes in the background.
     package func close() {
         setting?.close()
-        onClose?()
+        delegate?.setupClosed(self)
+    }
+
+    /// Open in a tab of the setup-token: a shell tab on this Mac with `command` typed at its prompt.
+    package func openInTab(_ command: String) {
+        delegate?.setup(self, opensInTab: command)
     }
 }

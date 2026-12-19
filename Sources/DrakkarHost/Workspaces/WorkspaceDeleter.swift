@@ -92,8 +92,8 @@ struct WorkspaceDeleter: Sendable {
         }
         let target = destination.target
         let caller = request.caller
-        if let reason = await keeps(request, to: destination, besides: caller, agents: agents, carried: &carried) {
-            return .failure(DeleteRefusal(reason: reason))
+        if let refusal = await keeps(request, to: destination, besides: caller, agents: agents, carried: &carried) {
+            return .failure(refusal)
         }
         let status: StatusSnapshot
         let commits: Int
@@ -147,7 +147,7 @@ struct WorkspaceDeleter: Sendable {
         _ request: WorkspaceDeleteRequest,
         agents: Agents,
         undo: Duration?,
-        retire: @Sendable (_ folders: [URL], _ batch: UUID) async -> String?
+        retire: @Sendable (_ folders: [URL], _ batch: UUID) async -> DeleteRefusal?
     ) async -> DeleteDone {
         var carried: CarriedAgentFiles?
         var done: DeleteDone
@@ -194,7 +194,7 @@ struct WorkspaceDeleter: Sendable {
     func run(
         _ deferred: DeferredDelete,
         agents: Agents,
-        retire: @Sendable (_ folders: [URL], _ batch: UUID) async -> String?
+        retire: @Sendable (_ folders: [URL], _ batch: UUID) async -> DeleteRefusal?
     ) async -> Ran {
         var carried: CarriedAgentFiles?
         var target: String?
@@ -215,7 +215,7 @@ struct WorkspaceDeleter: Sendable {
         agents: Agents,
         carried: inout CarriedAgentFiles?,
         target measuredAgainst: inout String?,
-        retire: @Sendable (_ folders: [URL], _ batch: UUID) async -> String?
+        retire: @Sendable (_ folders: [URL], _ batch: UUID) async -> DeleteRefusal?
     ) async -> DeleteEnded.Outcome {
         let request = deferred.request
         let told = request.told
@@ -230,8 +230,8 @@ struct WorkspaceDeleter: Sendable {
         let target = destination.target
         measuredAgainst = target.branch
         // The agent's turn is over: it counts like any other agent there, should it work again.
-        if let reason = await keeps(request, to: destination, besides: nil, agents: agents, carried: &carried) {
-            return keep(reason)
+        if let refusal = await keeps(request, to: destination, besides: nil, agents: agents, carried: &carried) {
+            return .kept(refusal)
         }
         let squash = deferred.squashed
         var mergedTip = squash ? deferred.tip : nil
@@ -298,7 +298,7 @@ struct WorkspaceDeleter: Sendable {
         stoppedFirst: Bool = false,
         agreedToStopAgents: Bool = false,
         undo: Duration? = nil,
-        retire: @Sendable (_ folders: [URL], _ batch: UUID) async -> String?
+        retire: @Sendable (_ folders: [URL], _ batch: UUID) async -> DeleteRefusal?
     ) async -> DeleteEnded.Outcome {
         let told = request.told
         let snapshot = checked.snapshot
@@ -307,10 +307,10 @@ struct WorkspaceDeleter: Sendable {
         // Unless a dialog agreed to stop an agent: read right before the tabs retire, as a prompt typed since the
         // checks would start a turn there.
         if !agreedToStopAgents, !(await agents.busy(keys, nil)).isEmpty {
-            return .kept(DeleteRefusal(reason: WorkspaceHold.agentWorking.sentence(of: told.name)))
+            return .kept(DeleteRefusal(.agentWorking, of: told.name))
         }
         let batch = UUID()
-        if let kept = await retire(folders, batch) { return .kept(DeleteRefusal(reason: kept)) }
+        if let kept = await retire(folders, batch) { return .kept(kept) }
         // Re-check after await: the parent may have gone or moved to another branch while the clients answered, and
         // the files carried and the branch verified go where the work goes now.
         let destination: Destination
@@ -320,7 +320,7 @@ struct WorkspaceDeleter: Sendable {
             return .kept(DeleteRefusal(reason: ErrorText.of(error)))
         }
         if destination != checked.destination {
-            return .kept(DeleteRefusal(reason: WorkspaceHold.targetChanged.sentence(of: told.name)))
+            return .kept(DeleteRefusal(.targetChanged, of: told.name))
         }
         // What a client keeps the workspace for was asked first: nothing is carried or stopped for a workspace that
         // stays. A merged workspace's agent files go to its base before the folder does.
@@ -378,26 +378,24 @@ struct WorkspaceDeleter: Sendable {
         besides: String?,
         agents: Agents,
         carried: inout CarriedAgentFiles?
-    ) async -> String? {
+    ) async -> DeleteRefusal? {
         let told = request.told
         let conflicts = await syncAgentFiles(of: request.workspace, to: destination, told: told, carried: &carried)
         if !conflicts.isEmpty {
             // SYNCED FILES in its Review shows the conflict and settles it.
-            return WorkspaceHold.syncedFileConflict(conflicts.map(\.path)).sentence(of: told.name)
+            return DeleteRefusal(.syncedFileConflict(conflicts.map(\.path)), of: told.name)
         }
-        if told.unsentNotes > 0 {
-            return WorkspaceHold.unsentNotes(told.unsentNotes).sentence(of: told.name)
-        }
+        if told.unsentNotes > 0 { return DeleteRefusal(.unsentNotes(told.unsentNotes), of: told.name) }
         if !(await agents.busy([PathKey.normalized(request.workspace)], besides)).isEmpty {
-            return WorkspaceHold.agentWorking.sentence(of: told.name)
+            return DeleteRefusal(.agentWorking, of: told.name)
         }
         do {
             let nested = try await nestedCopies(of: request)
             let status = try await git.status(in: request.workspace).excluding(nested: nested)
             let files = status.changes.map(\.path)
-            guard files.isEmpty else { return WorkspaceHold.uncommittedFiles(files.sorted()).sentence(of: told.name) }
+            guard files.isEmpty else { return DeleteRefusal(.uncommittedFiles(files.sorted()), of: told.name) }
         } catch {
-            return ErrorText.of(error)
+            return DeleteRefusal(reason: ErrorText.of(error))
         }
         return nil
     }
@@ -434,11 +432,11 @@ struct WorkspaceDeleter: Sendable {
         let unseen = Set(removed.uncommitted).subtracting(agreed)
         if !unseen.isEmpty {
             let files = unseen.sorted()
-            let reason =
+            return .failure(
                 confirmingOwnWork
-                ? RemovalSnapshot.newUncommitted(files)
-                : WorkspaceHold.uncommittedFiles(files).sentence(of: told.name)
-            return .failure(DeleteRefusal(reason: reason))
+                    ? DeleteRefusal(reason: RemovalSnapshot.newUncommitted(files))
+                    : DeleteRefusal(.uncommittedFiles(files), of: told.name)
+            )
         }
         do {
             snapshot.squashedAtTip = try await squashedAtTip(

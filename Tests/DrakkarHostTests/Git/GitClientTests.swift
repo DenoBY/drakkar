@@ -82,6 +82,35 @@ struct GitClientTests {
         #expect(committed == [DiffStat(path: "a.txt", additions: 1, deletions: 1)])
     }
 
+    @Test("A binary renamed unchanged or with only its mode changed is binary, though git prints no patch for it")
+    func binaryWithoutPatch() async throws {
+        let repo = try await TempRepository()
+        try repo.write("game-finished.png", "png\u{0}finished")
+        try repo.write("logo.png", "png\u{0}logo")
+        try repo.write("notes.txt", "notes\n")
+        try await repo.commitAll("init")
+        try await repo.git("switch", "--quiet", "-c", "feature")
+        try await repo.git("mv", "game-finished.png", "mini-app-finished.png")
+        try await repo.git("mv", "notes.txt", "readme.txt")
+        try FileManager.default.setAttributes(
+            [.posixPermissions: 0o755],
+            ofItemAtPath: repo.url.appending(path: "logo.png").path(percentEncoded: false)
+        )
+
+        for target in [DiffTarget.workingTree, .sinceMergeBase(base: "main")] {
+            let diffs = try await git.diff(target, paths: [], contextLines: 3, in: repo.url)
+            let byPath = Dictionary(uniqueKeysWithValues: diffs.map { ($0.change.path, $0) })
+            #expect(byPath["mini-app-finished.png"]?.change.oldPath == "game-finished.png")
+            #expect(byPath["mini-app-finished.png"]?.isBinary == true)
+            #expect(byPath["logo.png"]?.isBinary == true)
+            #expect(byPath["readme.txt"]?.change.kind == .renamed)
+            #expect(byPath["readme.txt"]?.unreadable == nil)
+        }
+        let commit = try await repo.commitAll("rename")
+        let ofCommit = try await git.diff(.commit(commit), paths: [], contextLines: 3, in: repo.url)
+        #expect(ofCommit.first { $0.change.path == "mini-app-finished.png" }?.isBinary == true)
+    }
+
     @Test("Changed files of a commit match its parsed diff: kinds, renames and counts")
     func changedFiles() async throws {
         let repo = try await TempRepository()

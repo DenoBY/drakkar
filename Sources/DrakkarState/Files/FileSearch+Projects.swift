@@ -7,10 +7,10 @@ extension FileSearch {
     /// and in the root's files outside them without one; in a workspace of several, in the root's files its
     /// folder links to too.
     func searchProjects(_ request: TextSearchRequest, in copy: URL, limit: Int) async throws -> [GrepLine] {
-        guard let store else { return [] }
+        guard let delegate else { return [] }
         // Ignored files are searched, so nothing but this keeps the hidden worktrees' folders out.
         var request = request
-        request.leftOut += store.hiddenPaths(of: copy).sorted()
+        request.leftOut += delegate.hiddenPaths(of: copy).sorted()
         let found = try await searchRepositories(request, in: copy, limit: limit)
         guard found.count < limit else { return found }
         // A file found in the folder itself is not read again through a link.
@@ -26,7 +26,7 @@ extension FileSearch {
     /// search reads excluded ones. Empty for any other copy.
     private func searchRootLinks(_ request: TextSearchRequest, in copy: URL, limit: Int) async throws -> [GrepLine] {
         let key = PathKey.normalized(copy)
-        guard limit > 0, let project = store?.project,
+        guard limit > 0, let project,
             let group = project.workspaceGroups.first(where: { PathKey.normalized($0.folder) == key })
         else { return [] }
         let isRepository = project.repository.isGit
@@ -48,7 +48,7 @@ extension FileSearch {
 
     /// Finds the lines that match in each repository of a copy and in the root's own files outside them.
     private func searchRepositories(_ request: TextSearchRequest, in copy: URL, limit: Int) async throws -> [GrepLine] {
-        let repositories = store?.repositories(of: copy) ?? []
+        let repositories = delegate?.repositories(of: copy) ?? []
         guard repositories.contains(where: { !$0.prefix.isEmpty }) else {
             return try await files.search(request, in: copy, isRepository: !repositories.isEmpty, limit: limit)
         }

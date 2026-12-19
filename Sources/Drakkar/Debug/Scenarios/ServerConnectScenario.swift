@@ -34,6 +34,11 @@ enum ServerConnectScenario {
             "Sources/DrakkarUI/Machines/MachineParts.swift",
             "Sources/DrakkarState/MachineScreens/MachineSetupModel.swift",
             "Sources/DrakkarUI/Machines/MachineSetupView.swift",
+            "Sources/DrakkarState/MachineScreens/MachineSetupOpening.swift",
+            "Sources/DrakkarUI/Machines/MachineSetupOpeningView.swift",
+            "Sources/DrakkarUI/Machines/MachineSetupTaskView.swift",
+            "Sources/DrakkarUI/Machines/SetupStepParts.swift",
+            "Sources/Drakkar/ThisMacFacts.swift",
             "Sources/DrakkarState/MachineScreens/SetupProxy.swift",
             "Sources/DrakkarUI/Machines/SetupProxyChoice.swift",
             "Sources/DrakkarUI/Machines/MachineSheets.swift",
@@ -52,8 +57,9 @@ enum ServerConnectScenario {
         summary:
             "Connect a server on a Docker server: host key, requirements, Install puts this build's drakkar-host there "
             + "and it comes online, Claude Code's install fails without curl and Esc leaves the setup not finished on "
-            + "Welcome and in Settings › Machines; after ⌘Q the next launch reaches it again by its saved hostId, and "
-            + "Cancel setup there removes it with its host",
+            + "Welcome and in Settings › Machines; after ⌘Q the next launch reaches it again by its saved hostId, This "
+            + "Mac's panel tells its system, CPU and this build, Set up git access… makes the server's key and shows it "
+            + "with Done, and Cancel setup there removes it with its host",
         launches: 2,
         needsServer: true
     ) { s in
@@ -217,7 +223,9 @@ enum ServerConnectScenario {
 
         let settings = try await openMachines(from: welcome, server: server, s: s)
         await s.shot("settings-machines", of: settings)
+        try await lookAtThisMac(back: server, in: settings, s: s)
         try await continueSetup(server, in: settings, s: s)
+        try await setUpGitAccess(server, in: settings, s: s)
 
         try await s.step("Look at the machine list and the server", within: .seconds(30)) {
         } expect: {
@@ -295,6 +303,66 @@ enum ServerConnectScenario {
         }
     }
 
+    /// This Mac's panel: always on, the system its host told and the CPU this build runs as, and this build; a click
+    /// on `server` shows its panel again.
+    private static func lookAtThisMac(back server: ScenarioServer, in settings: NSWindow, s: ScenarioContext)
+        async throws
+    {
+        #if arch(arm64)
+        let architecture = "arm64"
+        #else
+        let architecture = "x86_64"
+        #endif
+        try await s.step("Click This Mac", within: .seconds(30)) {
+            try s.user.press(try s.ui.accessibleButton("This Mac", in: settings))
+        } expect: {
+            let names = s.ui.accessibleElements(in: settings).map(\.name)
+            let headline = names.first { $0.hasPrefix("always on · ") }
+            try s.check(
+                headline?.hasSuffix(" · \(architecture)") == true && headline != "always on · \(architecture)",
+                "always on, the system This Mac's host told and the CPU \(architecture)",
+                got: headline ?? "none"
+            )
+            try s.check(s.ui.showsText(build, in: settings), "this build in the Drakkar row", got: "not there")
+        }
+        await s.shot("this-mac", of: settings)
+        try await s.step("Click \(server.name)") {
+            try s.user.press(try s.ui.accessibleButton(server.name, in: settings))
+        } expect: {
+            try s.check(
+                !s.ui.accessibleElements(in: settings).contains { $0.name.hasPrefix("always on · ") },
+                "This Mac's panel gone",
+                got: "still shown"
+            )
+            _ = try s.ui.accessibleButton("Set up git access…", in: settings)
+        }
+    }
+
+    /// Set up git access… of a server without a key: its card makes the key on the server and shows it; Done closes
+    /// it, and the panel has the key.
+    private static func setUpGitAccess(_ server: ScenarioServer, in settings: NSWindow, s: ScenarioContext)
+        async throws
+    {
+        try await s.step("Click Set up git access…", within: .seconds(60)) {
+            try s.user.press(try s.ui.accessibleButton("Set up git access…", in: settings))
+        } expect: {
+            try s.check(s.ui.showsText("Key for this server", in: settings), "the card's key", got: "not up")
+            let key = try await server.run("cat ~/.ssh/id_ed25519.pub 2>/dev/null || true")
+            try s.check(key.hasPrefix("ssh-ed25519 "), "a key made on \(server.name)", got: key.isEmpty ? "none" : key)
+            try s.check(s.ui.showsText(key, in: settings), "the key of \(server.name) in the card", got: "another")
+            _ = try s.ui.accessibleButton("Done", in: settings)
+            try s.ui.requireMachineCardFits(in: settings)
+        }
+        await s.shot("git-access", of: settings)
+        try await s.step("Click Done", within: .seconds(30)) {
+            try s.user.press(try s.ui.accessibleButton("Done", in: settings))
+        } expect: {
+            try s.check(s.ui.accessibleButtons("Done", in: settings).isEmpty, "the card closed", got: "still up")
+            try s.check(!s.ui.showsText("No key yet", in: settings), "Git access with the key", got: "No key yet")
+            _ = try s.ui.accessibleButton("Show key", in: settings)
+        }
+    }
+
     // MARK: - Shared
 
     /// The Welcome window a launch without projects opens on.
@@ -339,10 +407,13 @@ enum ServerConnectScenario {
         try await s.step("Press ⌘, (Settings…)") {
             try s.user.press(",", .command, in: welcome)
         } expect: {
-            shown = try s.found(
+            let found = try s.found(
                 NSApp.windows.first { $0.isVisible && $0.windowController is SettingsWindowController },
                 "the Settings window"
             )
+            // Its pages are SwiftUI's, laid out after the window shows.
+            _ = try s.ui.accessibleButton("Machines", in: found)
+            shown = found
         }
         let settings = try s.found(shown, "the Settings window")
         try await s.prepare("Settings has the keyboard") {

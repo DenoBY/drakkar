@@ -3,6 +3,14 @@ import Testing
 
 @testable import DrakkarState
 
+/// Records what the user asks of the machines.
+@MainActor
+final class RecordedMachineActions: MachineActing {
+    var performed: [MachineAction] = []
+
+    func perform(_ action: MachineAction) { performed.append(action) }
+}
+
 @MainActor
 struct MachinesModelTests {
     static let thisMac = MachineSummary(name: "This Mac", address: "MacBook Pro", kind: .thisMac)
@@ -11,13 +19,14 @@ struct MachinesModelTests {
     static let drakkar = URL(filePath: "/Users/me/Projects/drakkar/", directoryHint: .isDirectory)
     static let kitty = URL(filePath: "/Users/me/Projects/kitty/", directoryHint: .isDirectory)
 
-    func model(perform: @escaping (MachineAction) -> Void = { _ in }) -> MachinesModel {
-        MachinesModel(
+    func model(_ actions: RecordedMachineActions? = nil) -> MachinesModel {
+        let model = MachinesModel(
             thisMac: Self.thisMac,
             servers: [Self.dev1, Self.home],
-            places: [Self.drakkar: [MachinePlace(machine: Self.dev1, path: "~/projects/drakkar")]],
-            perform: perform
+            places: [Self.drakkar: [MachinePlace(machine: Self.dev1, path: "~/projects/drakkar")]]
         )
+        model.delegate = actions
+        return model
     }
 
     @Test func healthSetsTheLabelsToneAndWords() {
@@ -71,8 +80,8 @@ struct MachinesModelTests {
     }
 
     @Test func removeAsksForServersOnlyAndHandsOverWhatWasTicked() {
-        var performed: [MachineAction] = []
-        let model = model { performed.append($0) }
+        let actions = RecordedMachineActions()
+        let model = model(actions)
         model.askToRemove("This Mac")
         #expect(model.removing == nil)
         model.askToRemove("dev-1")
@@ -88,14 +97,15 @@ struct MachinesModelTests {
         #expect(model.removeChoice == RemoveMachineChoice())
         model.confirmRemove()
         #expect(model.removing == nil)
-        #expect(performed == [.remove("dev-1", RemoveMachineChoice())])
+        #expect(actions.performed == [.remove("dev-1", RemoveMachineChoice())])
         #expect(RemoveMachineChoice(stopHost: true, deleteHostFolder: true).deleteHostFolder)
     }
 
     @Test func useThisServerAsksOnlyOfAServerInstalledAgainAndFollowsItsName() {
-        var performed: [MachineAction] = []
+        let actions = RecordedMachineActions()
         let reinstalled = MachineSummary(name: "HardBox", address: "root@203.0.113.148", health: .failed(.reinstalled))
-        let model = MachinesModel(thisMac: Self.thisMac, servers: [Self.dev1, reinstalled]) { performed.append($0) }
+        let model = MachinesModel(thisMac: Self.thisMac, servers: [Self.dev1, reinstalled])
+        model.delegate = actions
         #expect(MachineHealth.failed(.reinstalled).tone == .error)
         #expect(!MachineHealth.failed(.reinstalled).isConnected)
         model.askToUseServer("dev-1")
@@ -104,11 +114,11 @@ struct MachinesModelTests {
         model.renamed("HardBox", to: "box")
         #expect(model.usingServer == "box")
         model.cancelUseServer()
-        #expect(model.usingServer == nil && performed.isEmpty)
+        #expect(model.usingServer == nil && actions.performed.isEmpty)
         model.usingServer = "box"
         model.confirmUseServer()
         #expect(model.usingServer == nil)
-        #expect(performed == [.useServer("box")])
+        #expect(actions.performed == [.useServer("box")])
         // Removed meanwhile, its sheet goes with it.
         model.usingServer = "box"
         model.removed("box")
@@ -116,8 +126,8 @@ struct MachinesModelTests {
     }
 
     @Test func removeTickedAheadKeepsItsTicksWhileTheHostStops() {
-        var performed: [MachineAction] = []
-        let model = model { performed.append($0) }
+        let actions = RecordedMachineActions()
+        let model = model(actions)
         let all = RemoveMachineChoice(stopHost: true, deleteHostFolder: true)
         model.askToRemove("dev-1", ticking: all)
         #expect(model.removeChoice == all)
@@ -126,14 +136,14 @@ struct MachinesModelTests {
         model.toggleStopHost()
         model.toggleDeleteHostFolder()
         #expect(model.removeChoice == all)
-        #expect(performed == [.remove("dev-1", all)])
+        #expect(actions.performed == [.remove("dev-1", all)])
         model.removed("dev-1")
         #expect(model.removeChoice == RemoveMachineChoice())
     }
 
     @Test func removeWithStopWaitsForTheHostAndKeepsTheServerWhenItDidNotStop() {
-        var performed: [MachineAction] = []
-        let model = model { performed.append($0) }
+        let actions = RecordedMachineActions()
+        let model = model(actions)
         let stop = RemoveMachineChoice(stopHost: true, deleteHostFolder: true)
         model.askToRemove("dev-1", ticking: stop)
         model.confirmRemove()
@@ -143,7 +153,7 @@ struct MachinesModelTests {
         model.cancelRemove()
         model.confirmRemove()
         #expect(model.removing == "dev-1")
-        #expect(performed == [.remove("dev-1", stop)])
+        #expect(actions.performed == [.remove("dev-1", stop)])
         model.stopFailed("dev-1", .stayedOffline(seconds: 20))
         #expect(model.removal == .stopFailed(.stayedOffline(seconds: 20)))
         // Retry stops again.
@@ -153,7 +163,7 @@ struct MachinesModelTests {
         model.removeWithoutStopping()
         #expect(model.removing == nil)
         #expect(model.removal == nil)
-        #expect(performed.last == .remove("dev-1", RemoveMachineChoice()))
+        #expect(actions.performed.last == .remove("dev-1", RemoveMachineChoice()))
     }
 
     @Test func aRemovedServerTakesItsSheetAndCancelChangesNothing() {

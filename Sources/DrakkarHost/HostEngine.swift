@@ -1123,7 +1123,8 @@ package actor HostEngine {
             placed.workspace = record.agentID.flatMap(places.workspace(of:))
             // The turn the engine follows knows what the last event does not: a wake that lapsed, a deadline.
             if let turn = record.agentID.flatMap({ turns[$0]?.turn }), turn.sessionID == record.sessionID {
-                placed.status = turn.status.holding(workspaces: turn.hold.wakesForReports ? turn.hold.workspaces : 0)
+                placed.status = turn.status
+                placed.hold = turn.hold
             }
             return placed
         }

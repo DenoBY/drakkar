@@ -50,7 +50,7 @@ struct AutomationMoveBlockersTests {
         }
         var facts = AutomationMoveFacts(automation: "Nightly audit", from: "This Mac", to: "dev-1")
         facts.blocker = SettingsAutomationMachines.blocker(of: machines.machine(named: "dev-1")?.health)
-        let model = MoveAutomationModel(facts: facts, mover: Mover())
+        let model = MoveAutomationModel(facts: facts, mover: Mover()) {}
         let follower = AutomationMoveBlockers(model: model, blocker: blocker) { counts.lifted += 1 }
         return Sheet(model: model, follower: follower, counts: counts)
     }

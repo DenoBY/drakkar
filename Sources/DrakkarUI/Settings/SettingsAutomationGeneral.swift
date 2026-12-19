@@ -216,7 +216,7 @@ struct AutomationGeneralFields: View {
                 }
             } else if let held = machines.keyProblem(of: slug) {
                 AutomationMachineStrip(dot: .error, text: held.sentence, link: "Set key…") {
-                    machines.setKey(held.connection, machine.name)
+                    machines.setKey(of: held.connection, on: machine.name)
                 }
             }
         }

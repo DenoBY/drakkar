@@ -204,7 +204,7 @@ struct SetupSignInWays: View {
         case .token:
             HStack(alignment: .firstTextBaseline, spacing: DesignTokens.Space.s8) {
                 SetupNote("Run `claude setup-token` on this Mac, sign in, copy the token.")
-                SettingsLink(title: "Open in a tab", font: fonts.small) { model.onOpenInTab?("claude setup-token") }
+                SettingsLink(title: "Open in a tab", font: fonts.small) { model.openInTab("claude setup-token") }
                     .fixedSize()
             }
             secretField(label: "Token", prompt: "sk-ant-oat01-…", secure: true)

@@ -108,7 +108,7 @@ extension ProjectStore {
         case .main, .elsewhere:
             openAgentTab(session.agent, in: main.path, directory: folder(or: main.path), start: start)
         case .removedWorkspace:
-            // Its folder is gone: the main checkout takes the conversation on, `--resume` finds it from there.
+            // Its folder is gone: the main checkout takes the conversation on, the agent resumes it from there.
             guard reopen == .continuing else { return }
             openAgentTab(session.agent, in: main.path, directory: main.path, start: start)
         }

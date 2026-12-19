@@ -295,7 +295,7 @@ package final class ServerMachines {
         notices?.delegate = self
         agentProxy?.serverDelegate = self
         connectionsSync?.outcomeDelegate = self
-        model.perform = { [weak self] action in self?.perform(action) }
+        model.delegate = self
         zoneChanges = NotificationCenter.default.addObserver(
             forName: .NSSystemTimeZoneDidChange,
             object: nil,
@@ -1140,7 +1140,7 @@ package final class ServerMachines {
 
     // MARK: - What the user asks
 
-    func perform(_ action: MachineAction) {
+    package func perform(_ action: MachineAction) {
         switch action {
         case .connectServer:
             connectServer()
@@ -1220,7 +1220,7 @@ struct UnreachableServer: ServerLink {
 
 extension RemoteHostClient: ServerLink {}
 
-extension ServerMachines: HostNoticeRelayDelegate, ServerProxyDelegate, ConnectionsSyncOutcomeDelegate {
+extension ServerMachines: HostNoticeRelayDelegate, ServerProxyDelegate, ConnectionsSyncOutcomeDelegate, MachineActing {
     package func connectionsSyncChanged() {
         refresh()
     }

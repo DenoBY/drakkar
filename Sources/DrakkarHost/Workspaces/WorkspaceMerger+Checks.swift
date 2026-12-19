@@ -177,7 +177,7 @@ extension WorkspaceMerger {
         private func workspaceRebasesSafely() async throws -> MergeStop? {
             let key = PathKey.normalized(request.workspace)
             if !(await agents.busy([key], besides)).isEmpty {
-                return MergeStop(reason: WorkspaceHold.agentWorkingBeforeRebase.sentence(of: name))
+                return MergeStop(DeleteRefusal(.agentWorkingBeforeRebase, of: name))
             }
             let status = try await git.status(in: request.workspace).excluding(nested: read.nested)
             // Untracked files stay where they are: git stops the rebase rather than overwrite one.

@@ -81,7 +81,6 @@ package final class ScratchWindowController: NSWindowController, NSWindowDelegat
     /// keeps Scratch on this Mac without a button.
     package var machine: ScratchMachineModel? {
         didSet {
-            machine?.isTalking = { [weak self] in self?.store.scratch.isBusy ?? false }
             loop = ObservationLoop { [weak self] in self?.render() }
         }
     }

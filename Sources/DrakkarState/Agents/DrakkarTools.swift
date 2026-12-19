@@ -33,12 +33,12 @@ final class DrakkarTools: MCPToolHandler {
 
     func tools(forAgent agentID: String) async -> [MCPTool] {
         switch app?.toolCaller(ofAgent: agentID) {
-        case .project:
-            await workspaces.tools() + FlowMCPTools.definitions()
+        case .project(let place):
+            await workspaces.tools() + FlowMCPTools.definitions(for: place.pane.kind)
                 + WorkspaceSettingsMCPTools.definitions(agents: workspaces.agents) + BacklogMCPTools.definitions()
                 + AutomationMCPTools.definitions()
-        case .scratch:
-            FlowMCPTools.definitions(inScratch: true) + BacklogMCPTools.definitions(inScratch: true)
+        case .scratch(let pane):
+            FlowMCPTools.definitions(for: pane.kind, inScratch: true) + BacklogMCPTools.definitions(inScratch: true)
                 + AutomationMCPTools.definitions(inScratch: true)
         case nil:
             []

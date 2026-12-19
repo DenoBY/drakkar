@@ -4,16 +4,65 @@ import DrakkarServices
 import Foundation
 import Observation
 
+/// What the tree's listings need of the files whose tree they are.
+protocol TreeListingsDelegate: AnyObject {
+    /// The copies the tree can show: the project's checkout, then its workspaces.
+    var copies: [WorkspaceModel] { get }
+    var tabs: [EditorDocument] { get }
+    var excludedFolders: ExcludedFolders { get }
+    /// Open file's Include excluded box.
+    var quickOpenIncludesExcluded: Bool { get }
+    func tree(of copy: URL) -> FileTree?
+    /// The folders of a copy Project shows.
+    func shownFolders(in copy: URL) -> Set<String>
+    func repositories(of copy: URL) -> [CopyRepository]
+    /// Files changed on disk under the project, as the watch reported them.
+    func diskChanged(_ events: [FileEvent])
+    /// Reads an open tab's file again when it changed on disk.
+    func checkDisk(_ document: EditorDocument) async
+    /// Opens the folders read that hold one folder only, with it.
+    func openChains(_ folders: Set<String>, in copy: URL) async
+    /// Reads the change bases of a copy's tabs again.
+    func refreshChangeBases(in copy: URL) async
+    /// Reads the change bases of the workspaces' tabs again after the main checkout's commit moved.
+    func refreshWorkspaceChangeBases() async
+    /// Git's status of a copy arrived: a merge or rebase may have stopped or ended there.
+    func conflictStateChanged(in copy: URL)
+}
+
 // `@MainActor` is spelled out for the isolated deinit, as on `FileLanguageServers`.
 /// What the Files tree knows of each copy of a project, and the watch on the disk that keeps it current: git's lists
 /// and status, the folders read from disk and the files inside ignored folders.
 @MainActor
 @Observable
 package final class TreeListings {
-    package typealias Listing = FilesStore.Listing
+    /// What the tree knows about one copy.
+    package struct Listing: Sendable, Hashable {
+        /// Files git lists, tracked and new; Open file, Changes and Expand all work from them.
+        package var files: [String] = []
+        /// Ignored entries; a folder ends with `/`.
+        package var ignored: [String] = []
+        package var marks: [String: GitMark] = [:]
+        /// The lines each deleted file had, by path, for its `−N` in Changes.
+        package var deletions: [String: Int] = [:]
+        /// The commit checked out, from git's status; `nil` before the first commit or the first status.
+        package var head: String?
+        /// The commit checked out in each project of a folder of several, by the project's prefix (`web/`).
+        package var projectHeads: [String: String] = [:]
+        /// The merge or rebase stopped in the copy with files git could not merge; `nil` otherwise.
+        package var operation: GitOperation?
+        /// Folders read from disk for Project, by path without the trailing `/`; `""` is the root.
+        package var contents: [String: FolderRead] = [:]
+        /// False until git's listing arrived.
+        package var isLoaded = false
+        /// False until ``files`` and ``ignored`` arrived: a listing that failed leaves them empty.
+        package var isListed = false
+    }
 
     /// The files whose tree the listings are.
-    @ObservationIgnored weak var store: FilesStore?
+    @ObservationIgnored weak var delegate: (any TreeListingsDelegate)?
+    /// The project whose copies are listed; the listings do not keep it alive.
+    @ObservationIgnored private(set) weak var project: ProjectStore?
     /// What the tree knows of each copy, by its root.
     package internal(set) var listings: [URL: Listing] = [:]
     /// Folders per copy whose first read is slow enough for the tree to say Loading….
@@ -50,8 +99,11 @@ package final class TreeListings {
     /// Files inside ignored folders Open file reads at most: `node_modules` can hold far more.
     static let ignoredFileLimit = 20_000
 
-    init(services: StoreServices, files: any ProjectFiles) {
-        self.services = services
+    nonisolated static let log = DrakkarLog(.editor)
+
+    init(project: ProjectStore, files: any ProjectFiles) {
+        self.project = project
+        services = project.services
         self.files = files
     }
 
@@ -63,7 +115,7 @@ package final class TreeListings {
 
     /// The folders the project leaves out of its copies.
     var excludedFolders: ExcludedFolders {
-        store?.excludedFolders ?? .standard
+        delegate?.excludedFolders ?? .standard
     }
 
     // MARK: - Watching the disk
@@ -98,9 +150,9 @@ package final class TreeListings {
     /// copies change: workspaces live in `~/.drakkar/worktrees` by default, which the project folder's
     /// stream does not see.
     private func followCopies(generation: Int) {
-        guard isWatching, generation == watchGeneration, let store, let project = store.project else { return }
+        guard isWatching, generation == watchGeneration, let delegate, let project else { return }
         let roots = withObservationTracking {
-            [project.project.root] + store.copies.filter { $0.availability == .present }.map(\.path)
+            [project.project.root] + delegate.copies.filter { $0.availability == .present }.map(\.path)
         } onChange: { [weak self] in
             Task { @MainActor in self?.followCopies(generation: generation) }
         }
@@ -131,18 +183,18 @@ package final class TreeListings {
     }
 
     private func handle(_ events: [FileEvent]) {
-        guard let store else { return }
-        store.languages.projectFilesChanged(events)
-        let documents = store.tabs.map { (id: $0.id, path: $0.url.path(percentEncoded: false)) }
+        guard let delegate else { return }
+        delegate.diskChanged(events)
+        let documents = delegate.tabs.map { (id: $0.id, path: $0.url.path(percentEncoded: false)) }
         let copies = Array(listings.keys)
-        let onThisMac = !store.isServerPlace
+        let onThisMac = !(project?.isServerPlace ?? false)
         // Resolving symlinks touches the disk: it runs off the main actor, once per batch.
         Task { [weak self] in
             let affected = await Self.affected(by: events, documents: documents, copies: copies, onThisMac: onThisMac)
-            guard let self, let store = self.store else { return }
+            guard let self, let delegate = self.delegate else { return }
             // Re-check after await: tabs may have closed; only the ones still open are read.
-            for document in store.tabs where affected.documents.contains(document.id) {
-                Task { await store.checkDisk(document) }
+            for document in delegate.tabs where affected.documents.contains(document.id) {
+                Task { await delegate.checkDisk(document) }
             }
             for (copy, change) in affected.copies {
                 self.scheduleRefresh(copy, change, names: affected.names.contains(copy))
@@ -253,8 +305,8 @@ package final class TreeListings {
     ///   - names: False when the files on disk were only rewritten: git's lists of them stay, and only
     ///     its status is read again.
     func refresh(_ copy: URL, change: FolderChange = .all, names: Bool = true) async {
-        guard let store else { return }
-        let shown = store.shownFolders(in: copy)
+        guard let delegate else { return }
+        let shown = delegate.shownFolders(in: copy)
         let folders: Set<String> =
             switch change {
             case .all: shown
@@ -262,7 +314,7 @@ package final class TreeListings {
             }
         // The disk shows first; git's colours follow.
         let reading = Task { await readFolders(folders, in: copy) }
-        let repositories = store.repositories(of: copy)
+        let repositories = delegate.repositories(of: copy)
         let lists = names || listings[copy]?.isLoaded != true
         let renames = renamedIn[copy]
         async let listed = list(copy, repositories: repositories, again: lists)
@@ -275,15 +327,15 @@ package final class TreeListings {
             let mainMoved = take(files, status: status, in: copy)
             // A change after this listing started stays to be listed by the next refresh.
             if files != nil, renamedIn[copy] == renames { renamedIn[copy] = nil }
-            if mainMoved { await store.refreshWorkspaceChangeBases() }
+            if mainMoved { await delegate.refreshWorkspaceChangeBases() }
         } catch {
             // A newer refresh cancelled this one; it is no failure.
             guard !Task.isCancelled else { return }
-            FilesStore.log.error("Listing a copy failed", error: error, context: copy.lastPathComponent)
+            Self.log.error("Listing a copy failed", error: error, context: copy.lastPathComponent)
             if listings[copy]?.isLoaded != true { listings[copy, default: Listing()].isLoaded = true }
         }
         await reading.value
-        await store.refreshChangeBases(in: copy)
+        await delegate.refreshChangeBases(in: copy)
     }
 
     /// Puts git's lists and status of a copy into its listing; a `nil` keeps what the listing had.
@@ -308,9 +360,9 @@ package final class TreeListings {
         }
         listing.isLoaded = true
         if listings[copy] != listing { listings[copy] = listing }
-        if status != nil { store?.conflictStateChanged(in: copy) }
+        if status != nil { delegate?.conflictStateChanged(in: copy) }
         if listing.isListed, ignoredChanged || ignoredFilesTasks[copy] == nil { loadIgnoredFiles(in: copy) }
-        return copy == store?.project?.main.path && listing.head != headBefore
+        return copy == project?.main.path && listing.head != headBefore
     }
 
     /// Git's lists of a copy's files; `nil` without `again`, when the lists the tree has stand.
@@ -362,7 +414,7 @@ package final class TreeListings {
             )
         } catch {
             if !Task.isCancelled {
-                FilesStore.log.error("Status of a copy failed", error: error, context: copy.lastPathComponent)
+                Self.log.error("Status of a copy failed", error: error, context: copy.lastPathComponent)
             }
             return nil
         }
@@ -374,7 +426,7 @@ package final class TreeListings {
         do {
             return try await services.git.operationInProgress(in: copy, status: status)
         } catch {
-            FilesStore.log.error("Stop in a copy unreadable", error: error, context: copy.lastPathComponent)
+            Self.log.error("Stop in a copy unreadable", error: error, context: copy.lastPathComponent)
             return nil
         }
     }
@@ -400,7 +452,7 @@ package final class TreeListings {
             let stats = try await git.numstat(.workingTree, paths: deleted, in: folder)
             return Dictionary(stats.compactMap { stat in stat.deletions.map { (stat.path, $0) } }) { first, _ in first }
         } catch {
-            if !Task.isCancelled { FilesStore.log.error("Lines of deleted files unreadable", error: error) }
+            if !Task.isCancelled { Self.log.error("Lines of deleted files unreadable", error: error) }
             return [:]
         }
     }
@@ -473,7 +525,7 @@ package final class TreeListings {
             }
         } catch {
             if !Task.isCancelled {
-                FilesStore.log.error("Status of a project failed", error: error)
+                Self.log.error("Status of a project failed", error: error)
             }
             return nil
         }
@@ -501,8 +553,10 @@ package final class TreeListings {
     /// ``ignoredFileLimit``; a newer call for the same copy replaces a read still running, one for another
     /// copy leaves it be.
     func loadIgnoredFiles(in copy: URL) {
-        guard let store, let listing = listings[copy], listing.isLoaded, let tree = store.tree(of: copy) else { return }
-        let includingExcluded = store.quickOpenIncludesExcluded
+        guard let delegate, let listing = listings[copy], listing.isLoaded, let tree = delegate.tree(of: copy) else {
+            return
+        }
+        let includingExcluded = delegate.quickOpenIncludesExcluded
         let excluded = includingExcluded ? nil : excludedFolders
         // The walk counts excluded folders from the copy's root only: a project's own (`web/vendor/`) is left out here.
         let entries = listing.ignored.filter { entry in

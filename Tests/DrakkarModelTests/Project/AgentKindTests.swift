@@ -45,3 +45,12 @@ func syncedFilesOwner() {
     #expect(registry.fileSet(syncing: [".env"])?.agent == "claude")
     #expect(AgentRegistry([]).fileSet(syncing: [".claude"]) == nil)
 }
+
+@Test("Synced files keep to what each agent never carries, whichever agent their record names")
+func syncedFilesRules() throws {
+    let registry = AgentDefinitions.known.registry
+    let set = try #require(registry.fileSet(syncing: [".env"]))
+    #expect(set.neverCarried == registry.fileSets.flatMap(\.neverCarried))
+    #expect(!set.with(roots: [".claude"]).carries(".claude/worktrees/a/file"))
+    #expect(set.with(roots: [".claude"]).carries(".claude/skills/build/SKILL.md"))
+}

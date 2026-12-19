@@ -89,9 +89,14 @@ final class ScriptedAsker: AgentAskRunning {
 struct AskStoreTests {
     private let asker = ScriptedAsker()
 
-    private func harness(workspaces: [String] = [], killWait: Duration = .seconds(2)) -> Harness {
+    private func harness(
+        workspaces: [String] = [],
+        killWait: Duration = .seconds(2),
+        transport: (@Sendable (any HostTransport) -> any HostTransport)? = nil
+    ) -> Harness {
         let harness = Harness(
             repository: FakeRepository(workspaces: workspaces),
+            transport: transport,
             ask: AskParts(agents: [.claude: asker], environment: { [:] }, stopGrace: .zero, killWait: killWait)
         )
         asker.registry.withLock { $0 = harness.sessions }
@@ -441,7 +446,8 @@ struct AskStoreTests {
 
     @Test("A change made just before quit is kept on the host once the quit returns")
     func quitWaitsForKeeping() async throws {
-        let harness = harness()
+        let cut = CallCut()
+        let harness = harness(transport: cut.wrap)
         let project = await harness.open()
         let store = project.ask
         await store.restored()
@@ -450,8 +456,17 @@ struct AskStoreTests {
         #expect(await answered(store, conversation.sessionID))
         await store.kept()
 
+        cut.hold("ask.save")
         store.finish(conversation.sessionID)
-        await harness.store.shutdown()
+        let ended = Latch()
+        let quit = Task {
+            await harness.store.shutdown()
+            ended.open()
+        }
+        #expect(await eventually { cut.stalledSends > 0 })
+        #expect(!ended.isOpen)
+        cut.heal()
+        await quit.value
 
         // The app's own client of this Mac's host is gone with the quit.
         let client = HostClient(

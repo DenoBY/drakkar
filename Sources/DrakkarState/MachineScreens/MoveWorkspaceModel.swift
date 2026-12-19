@@ -147,16 +147,31 @@ package final class MoveWorkspaceModel: MoveSheetModel {
     package private(set) var progress: [MoveStep: InstallItem.Progress] = [:]
     /// The connection dropped at a share of Send: it goes on from there when the target is back.
     package private(set) var lostAt: Int?
-    /// Runs once the sheet should go: Cancel, Close.
-    @ObservationIgnored package var onClose: () -> Void = {}
-    /// True while the sheet is up over a window: a move that ends with it closed tells its end in a notice.
-    @ObservationIgnored package var isShown = false
+    /// The card that shows the sheet, which closing takes down.
+    @ObservationIgnored package weak var card: (any MachineCardShown)?
     @ObservationIgnored private let mover: any WorkspaceMoving
+    @ObservationIgnored private let closed: () -> Void
 
-    package init(facts: MoveFacts, mover: any WorkspaceMoving) {
+    /// - Parameters:
+    ///   - facts: What the machines told of the move.
+    ///   - mover: What runs the move.
+    ///   - closed: Runs once the sheet went: Cancel, Close.
+    package init(facts: MoveFacts, mover: any WorkspaceMoving, closed: @escaping () -> Void) {
         self.facts = facts
         self.mover = mover
+        self.closed = closed
         runSetup = facts.setup != nil
+    }
+
+    /// True while the sheet is up over a window: a move that ends with it closed tells its end in a notice.
+    package var isShown: Bool { card != nil }
+
+    /// Takes the sheet down: Cancel, Close, or a move with nothing more to say.
+    package func onClose() {
+        let shown = card
+        card = nil
+        shown?.close()
+        closed()
     }
 
     /// The facts measured again: the room freed on the target lifts the blocker by itself.

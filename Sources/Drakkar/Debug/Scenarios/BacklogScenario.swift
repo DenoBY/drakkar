@@ -47,6 +47,7 @@ enum BacklogScenario {
             "Sources/DrakkarState/Agents/AgentWorkspaceBroker+Create.swift",
             "Sources/DrakkarState/Agents/ProjectStore+MergedChildren.swift",
             "Sources/Drakkar/Debug/Scenarios/BacklogScenario+Selection.swift",
+            "Sources/DrakkarUI/Components/EmptyStateView.swift",
         ).adding(Scenarios.newWorkspace, Scenarios.deleteWorkspace),
         summary:
             "Backlog ⌘3: empty, ⇧⌘B adds #1 bug with ⌘↵ add · Esc cancel, ↵ in the title moves to the description; "

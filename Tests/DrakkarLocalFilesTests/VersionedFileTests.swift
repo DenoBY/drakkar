@@ -37,6 +37,16 @@ struct VersionedFileTests {
         }
     }
 
+    /// Version 1 gives no step though version 2 follows: a fault of the versions.
+    private enum StopsEarly: Int, DataFileVersions {
+        case v1 = 1
+        case v2 = 2
+        static let kind = DataFileKind.userData
+        func upgraded(_ file: JSONValue) -> JSONValue? {
+            nil
+        }
+    }
+
     private enum Two: Int, DataFileVersions {
         case v2 = 2
         static let kind = DataFileKind.userData
@@ -290,6 +300,24 @@ struct VersionedFileTests {
 
         try file.write(read)
         #expect(try String(contentsOf: temp.url.appending(path: "journal.v3.json"), encoding: .utf8) == original)
+    }
+
+    @Test("An older file whose versions give no step to today's is broken, in words for people")
+    func upgradeStopped() throws {
+        let temp = try TempFolder()
+        _ = try temp.write(#"{"version": 1, "head": 7, "path": "/Users/dev/a.json", "at": 1000}"#, to: "journal.json")
+        guard case .broken(let error) = Self.file(in: temp, StopsEarly.self).read() else {
+            Issue.record("expected the file broken")
+            return
+        }
+        #expect(ErrorText.of(error) == "This Drakkar's upgrade of the file stopped at version 1.")
+        #expect(
+            ErrorText.of(DataFileUpgradeError.noVersion(3)) == "This Drakkar does not know version 3 of the file."
+        )
+        #expect(
+            ErrorText.of(DataFileUpgradeError.stepPastLast(4))
+                == "This Drakkar's upgrade of the file went past version 4, the last it knows."
+        )
     }
 
     @Test("The user's file older than the oldest version read is moved aside, not over another")

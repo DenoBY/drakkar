@@ -424,10 +424,22 @@ package struct DeleteRetiredParams: Codable, Hashable, Sendable {
     package var id: UUID
     /// Why the workspace stays, by what only the client knows; `nil` once its tabs retired.
     package var kept: String?
+    /// What keeps it, when a hold does.
+    package var hold: WorkspaceHold?
 
-    package init(id: UUID, kept: String?) {
+    package init(id: UUID, kept: String?, hold: WorkspaceHold? = nil) {
         self.id = id
         self.kept = kept
+        self.hold = hold
+    }
+
+    package init(id: UUID, refusal: DeleteRefusal?) {
+        self.init(id: id, kept: refusal?.reason, hold: refusal?.hold)
+    }
+
+    /// Why the workspace stays; `nil` once its tabs retired.
+    package var refusal: DeleteRefusal? {
+        kept.map { DeleteRefusal(reason: $0, hold: hold) }
     }
 }
 

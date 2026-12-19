@@ -58,7 +58,7 @@ struct PlaceDeletesTests {
                 name: workspace.name,
                 caller: "",
                 folders: [],
-                outcome: .kept(DeleteRefusal(reason: WorkspaceHold.setupRunning.sentence(of: workspace.name))),
+                outcome: .kept(DeleteRefusal(.setupRunning, of: workspace.name)),
                 delete: delete
             )
         }
@@ -77,7 +77,7 @@ struct PlaceDeletesTests {
             review.notice
                 == .failure(
                     title: ReviewStore.keptTitle(workspace.name, merged: false),
-                    detail: WorkspaceHold.setupRunning.sentence(of: workspace.name)
+                    detail: WorkspaceHold.setupRunning.notice
                 )
         )
         await server.client.disconnect()

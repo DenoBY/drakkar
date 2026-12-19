@@ -275,7 +275,8 @@ extension ReviewStore {
         groupConflicts[Self.key(facts.workspace)] = nil
         let delete = UUID()
         guard let group = facts.group ?? project.workspaceGroup(of: facts.workspace) else {
-            return GroupMergeAsk(done: GroupMergeDone(refusal: "\(facts.workspace.name) is gone."), delete: delete)
+            let done = GroupMergeDone(refusal: WorkspaceHold.gone.sentence(of: facts.workspace.name), hold: .gone)
+            return GroupMergeAsk(done: done, delete: delete)
         }
         return await ask(facts, group: group, deleteAfter: deleteAfter, delete: delete, dialog: generation)
     }
@@ -717,7 +718,7 @@ extension ReviewStore {
     ) async -> MCPToolResult {
         let name = project?.toolName(of: workspace) ?? workspace.name
         guard let project, let app = project.app, let group = project.workspaceGroup(of: workspace) else {
-            let result = GroupMergeResult(workspace: name, refusal: AgentDelete.gone(name))
+            let result = GroupMergeResult(workspace: name, refusal: WorkspaceHold.gone.sentence(of: name))
             return MCPToolResult(text: result.answer(undo: TrashKeeper.undoWindow), isError: true)
         }
         // This Mac's host reads the projects and checks them all again before git.
@@ -766,7 +767,8 @@ extension ReviewStore {
             if deleteAfter { forget(delete) }
             return answer.result
         }
-        if change.hold == .beingFinished, done.projects.isEmpty, done.refusal == change.hold?.reason(of: name) {
+        // The engine refused it for what the window holds it for, not for what it checks first.
+        if change.hold == .beingFinished, done.hold == .beingFinished, done.projects.isEmpty {
             notice = Self.busyNotice(workspace, "not merged")
         }
         let asked = GroupMergeAsk(done: done, delete: delete)
@@ -792,7 +794,7 @@ extension ReviewStore {
             return change
         }
         guard let app = project?.app else {
-            change.hold = .kept(AgentDelete.gone(workspace.name))
+            change.hold = .held(.gone)
             return change
         }
         let undo = HostWorkspaceDeletes.seconds(of: app.trash.undo)

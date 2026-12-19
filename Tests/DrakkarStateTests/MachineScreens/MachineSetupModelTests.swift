@@ -30,9 +30,23 @@ private final class RecordingSetting: MachineSetting {
     func close() { calls.append("close") }
 }
 
+/// Records what the setup card asks of whoever shows it.
+@MainActor
+private final class RecordingCard: MachineSetupOpeningDelegate, MachineSetupDelegate {
+    var asked: [String] = []
+
+    func close(_ opening: MachineSetupOpening) { asked.append("close") }
+    func retry(_ opening: MachineSetupOpening) { asked.append("retry") }
+    func setupClosed(_ setup: MachineSetupModel) { asked.append("setup closed") }
+    func setupCancelled(_ setup: MachineSetupModel) { asked.append("setup cancelled") }
+    func setup(_ setup: MachineSetupModel, opensInTab command: String) { asked.append("tab \(command)") }
+    func setupPicksAnotherProject(_ setup: MachineSetupModel) { asked.append("another project") }
+}
+
 @MainActor
 struct MachineSetupModelTests {
     fileprivate let setting = RecordingSetting()
+    fileprivate let card = RecordingCard()
 
     func model(blocking: Bool = false) -> MachineSetupModel {
         let model = MachineSetupModel(
@@ -58,29 +72,26 @@ struct MachineSetupModelTests {
     }
 
     @Test func theCardLoadsThenShowsTheSetupAndAFailureTriesAgain() {
-        let opening = MachineSetupOpening(machine: "dev-4", subtitle: "deploy@dev-4")
-        var asked: [String] = []
-        opening.onRetry = { asked.append("retry") }
-        opening.onClose = { asked.append("close") }
+        let opening = MachineSetupOpening(machine: "dev-4", subtitle: "deploy@dev-4", delegate: card)
         #expect(opening.model == nil && opening.failure == nil)
         #expect(opening.hints.map(\.action) == ["close"])
         // Try again only after a failure.
         opening.retry()
-        #expect(asked.isEmpty)
+        #expect(card.asked.isEmpty)
         opening.failed("ssh: connect to host dev-4 port 22: Connection refused")
         #expect(opening.failure == "ssh: connect to host dev-4 port 22: Connection refused")
         #expect(opening.hints.map(\.action) == ["try again", "close"])
         opening.retry()
-        #expect(opening.failure == nil && asked == ["retry"])
+        #expect(opening.failure == nil && card.asked == ["retry"])
         opening.close()
-        #expect(asked == ["retry", "close"])
+        #expect(card.asked == ["retry", "close"])
         // Once the setup came, Esc and Close are the setup's own.
         let model = model()
         opening.loaded(model)
         #expect(opening.model === model)
-        model.onClose = { asked.append("setup closed") }
+        model.delegate = card
         opening.close()
-        #expect(asked == ["retry", "close", "setup closed"])
+        #expect(card.asked == ["retry", "close", "setup closed"])
     }
 
     @Test func resumedAtGitAccessTheEarlierStepsArePassedAndContinueGoesOn() {
@@ -252,11 +263,10 @@ struct MachineSetupModelTests {
         #expect(SetupStep.listed.filter(model.isPassed) == [.requirements, .install, .signIn, .project])
         model.accessChecked("github.com", .keyAccepted)
         #expect(SetupStep.listed.filter(model.isPassed) == [.requirements, .install, .signIn, .git, .project])
-        var closed = 0
-        model.onClose = { closed += 1 }
+        model.delegate = card
         model.confirm()
         #expect(setting.calls.last == "close")
-        #expect(closed == 1)
+        #expect(card.asked == ["setup closed"])
     }
 
     @Test func skippingTheProjectEndsTheSetup() {
@@ -286,33 +296,31 @@ struct MachineSetupModelTests {
 
     @Test func anotherProjectEndsTheSetupAndShowsWelcome() {
         let model = model()
-        var shown = 0
-        model.onPickAnother = { shown += 1 }
+        model.delegate = card
         model.signedIn = ClaudeSignedIn(account: "me", method: .account)
         for _ in 0..<4 { model.confirm() }
         model.pickedProject = MachineSetupModel.anotherProject
         #expect(model.actionTitle == "Continue")
         model.confirm()
         #expect(model.step == .done)
-        #expect(shown == 1)
+        #expect(card.asked == ["another project"])
         #expect(!setting.calls.contains { $0.hasPrefix("add") })
     }
 
     @Test func cancelSetupShowsOnEveryStepButDoneOfASetupNotFinished() {
         let model = model()
-        var cancelled = 0
-        model.onCancelSetup = { cancelled += 1 }
+        model.delegate = card
         // A server set up before: the card fixes one step, Remove machine takes the server away.
         #expect(!model.hasCancelSetup)
         model.cancelSetup()
-        #expect(cancelled == 0)
+        #expect(card.asked.isEmpty)
         model.offersCancel = true
         for step in SetupStep.listed where step != .done {
             model.resume(at: step)
             #expect(model.hasCancelSetup, "\(step)")
         }
         model.cancelSetup()
-        #expect(cancelled == 1)
+        #expect(card.asked == ["setup cancelled"])
         model.resume(at: .done)
         #expect(!model.hasCancelSetup)
         #expect(setting.calls.isEmpty)
@@ -383,14 +391,13 @@ struct MachineSetupModelTests {
 
     @Test func aCardOfOneTaskHasNoStepsAndDoneOnlyCloses() {
         let model = model()
-        var closed = 0
-        model.onClose = { closed += 1 }
+        model.delegate = card
         model.openCard(.gitAccess)
         #expect(model.task == .gitAccess)
         #expect(SetupStep.listed.allSatisfy { !model.canOpen($0) })
         #expect(KeyHint.line(model.taskHints) == "Esc close")
         model.finish()
-        #expect(closed == 1 && setting.calls == ["close"])
+        #expect(card.asked == ["setup closed"] && setting.calls == ["close"])
         #expect(SetupTask.gitAccess.title(on: "dev-1") == "Git access")
         #expect(SetupTask.gitAccess.subtitle(on: "dev-1") == "dev-1")
         #expect(SetupTask.addProject.title(on: "dev-1") == "Add a project to dev-1")

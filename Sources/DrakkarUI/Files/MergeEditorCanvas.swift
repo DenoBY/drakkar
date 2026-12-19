@@ -419,26 +419,26 @@ final class MergeEditorCanvas: FlippedView {
     private func gutterRow(for index: Int, leftTop: CGFloat, rightTop: CGFloat) -> GutterRow {
         let change = model.changes[index]
         func buttons(_ side: MergeEditorModel.Side) -> [PathButton] {
-            var result: [PathButton] = []
-            if change.canTake(side) {
-                let appends = change.takeAppends(side)
-                let icon =
-                    switch side {
-                    case .left: appends ? MergeIcon.appendLeft : MergeIcon.takeLeft
-                    case .right: appends ? MergeIcon.appendRight : MergeIcon.takeRight
-                    }
-                let take = PathButton.mergeRow(icon)
-                take.toolTip = appends ? "Append to Result" : "Accept into Result"
-                take.onPress = { [weak self] in self?.onTake?(side, index) }
-                result.append(take)
+            change.gutterActions(of: side).map { action in
+                let button: PathButton
+                switch action {
+                case .take, .append:
+                    let appends = action == .append
+                    let icon =
+                        switch side {
+                        case .left: appends ? MergeIcon.appendLeft : MergeIcon.takeLeft
+                        case .right: appends ? MergeIcon.appendRight : MergeIcon.takeRight
+                        }
+                    button = PathButton.mergeRow(icon)
+                    button.toolTip = appends ? "Append to Result" : "Accept into Result"
+                    button.onPress = { [weak self] in self?.onTake?(side, index) }
+                case .ignore:
+                    button = PathButton.mergeRow(MergeIcon.ignore)
+                    button.toolTip = "Ignore"
+                    button.onPress = { [weak self] in self?.onIgnore?(side, index) }
+                }
+                return button
             }
-            if change.canIgnore(side) {
-                let ignore = PathButton.mergeRow(MergeIcon.ignore)
-                ignore.toolTip = "Ignore"
-                ignore.onPress = { [weak self] in self?.onIgnore?(side, index) }
-                result.append(ignore)
-            }
-            return side == .left ? result.reversed() : result
         }
         let row = GutterRow(leftTop: leftTop, rightTop: rightTop, left: buttons(.left), right: buttons(.right))
         row.left.forEach { controls[.left]?.addSubview($0) }

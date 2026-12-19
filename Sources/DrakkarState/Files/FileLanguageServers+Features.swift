@@ -124,7 +124,7 @@ extension FileLanguageServers {
         else {
             if !quietly {
                 let error = ProjectFilesError.failed("No language server serves \(document.name)")
-                store?.fail("No definition found", error)
+                delegate?.fail("No definition found", error)
             }
             return nil
         }
@@ -135,7 +135,7 @@ extension FileLanguageServers {
             try await server.session.synchronize(path: path, text: document.buffer)
             locations = try await server.session.definition(path: path, at: position)
         } catch {
-            if !quietly { store?.fail("Go to definition failed", error) }
+            if !quietly { delegate?.fail("Go to definition failed", error) }
             return nil
         }
         // Re-check after await: the tab may be gone.
@@ -155,7 +155,7 @@ extension FileLanguageServers {
             }
             return nil
         }
-        guard let place = store?.locate(url) else {
+        guard let place = delegate?.locate(url) else {
             project?.notice = .done(title: "Defined outside the project", detail: url.path(percentEncoded: false))
             return nil
         }
@@ -164,9 +164,9 @@ extension FileLanguageServers {
 
     /// Opens a definition in a tab, with the caret on it.
     package func openDefinition(_ target: DefinitionTarget) {
-        guard let store else { return }
+        guard let delegate else { return }
         // The target's text is needed to convert the server's position; it is opened first.
-        let opened = store.open(target.path, in: target.copy)
+        let opened = delegate.open(target.path, in: target.copy, at: nil, mode: .tab)
         Task { [weak self] in
             await self?.reveal(target.start, in: opened, encoding: target.encoding)
         }

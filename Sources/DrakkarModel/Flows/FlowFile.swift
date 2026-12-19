@@ -73,8 +73,8 @@
 ///   `same-as-main`), `access` (`read-only`, `can-edit`; default `read-only`); the instructions.
 /// - `role-done` — `role` (the role's file name, required), `time-limit`; the command.
 /// - `message-command` — `time-limit`; the command.
-/// - `tool-check` — `timing` (`before`, `after`, `after-failure`), `tools` (such as `Edit, Write`
-///   or `Bash: git commit*`, empty for all), `action` (`command`, `reminder`), all required;
+/// - `tool-check` — `timing` (`before`, `after`, `after-failure`), `tools` (the agent's tool names,
+///   `Tool: pattern` for a command, empty for all), `action` (`command`, `reminder`), all required;
 ///   `time-limit`; `block`; the command or the reminder.
 /// - `finish-check` — `condition` (`always`, `files-changed`; default `always`), `action`
 ///   (`command`, `reminder`, `hand-to`; required), `role` (only with `hand-to`, required there),

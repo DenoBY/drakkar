@@ -128,7 +128,7 @@ package final class TerminalApp {
         do {
             try configuration.ghosttyConfig.write(to: file, atomically: true, encoding: .utf8)
         } catch {
-            throw .configWriteFailed(error.localizedDescription)
+            throw .configWriteFailed(ErrorText.of(error))
         }
         defer { try? FileManager.default.removeItem(at: file) }
 

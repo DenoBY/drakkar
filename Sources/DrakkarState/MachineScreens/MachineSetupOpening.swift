@@ -1,6 +1,15 @@
 import DrakkarCore
 import Observation
 
+/// What the setup card asks before its setup came.
+@MainActor
+package protocol MachineSetupOpeningDelegate: AnyObject {
+    /// Close or Esc of `opening`.
+    func close(_ opening: MachineSetupOpening)
+    /// Try again of the failure `opening` shows.
+    func retry(_ opening: MachineSetupOpening)
+}
+
 /// The setup card from the click that opens it: a spinner while what it opens on comes from the server, then the
 /// setup; why it did not come, with Try again, when it failed.
 @Observable
@@ -21,16 +30,20 @@ package final class MachineSetupOpening {
     /// The one thing the card changes, as a link of the server's page opened it; `nil` for the setup with its steps.
     package let task: SetupTask?
     package private(set) var phase: Phase
-    /// Close or Esc before the setup came.
-    @ObservationIgnored package var onClose: (() -> Void)?
-    /// Try again of a failure.
-    @ObservationIgnored package var onRetry: (() -> Void)?
+    /// Close, Esc and Try again before the setup came.
+    @ObservationIgnored private weak var delegate: (any MachineSetupOpeningDelegate)?
 
     /// A card waiting for its setup, or for what the card of `task` shows.
-    package init(machine: String, subtitle: String, task: SetupTask? = nil) {
+    package init(
+        machine: String,
+        subtitle: String,
+        task: SetupTask? = nil,
+        delegate: any MachineSetupOpeningDelegate
+    ) {
         self.machine = machine
         self.subtitle = subtitle
         self.task = task
+        self.delegate = delegate
         phase = .loading
     }
 
@@ -65,7 +78,7 @@ package final class MachineSetupOpening {
     package func retry() {
         guard failure != nil else { return }
         phase = .loading
-        onRetry?()
+        delegate?.retry(self)
     }
 
     /// Esc and Close: the setup's own close once it came.
@@ -73,7 +86,7 @@ package final class MachineSetupOpening {
         if let model {
             model.close()
         } else {
-            onClose?()
+            delegate?.close(self)
         }
     }
 

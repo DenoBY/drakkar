@@ -36,7 +36,8 @@ package final class RemoveFromMachineModel {
     package private(set) var changed = false
     /// A Remove under way, until the machine answers.
     package private(set) var isRemoving = false
-    @ObservationIgnored package var onClose: () -> Void = {}
+    /// The card that shows it, which closing takes down.
+    @ObservationIgnored package weak var card: (any MachineCardShown)?
     /// Removes the place; the connection tells the model how it went and posts the notice with Undo.
     @ObservationIgnored private let remove: (RemoveFromMachineModel) -> Void
 
@@ -48,6 +49,11 @@ package final class RemoveFromMachineModel {
         self.facts = facts
         self.tabsOpen = tabsOpen
         self.remove = remove
+    }
+
+    /// Takes the card down: Cancel, or the place gone.
+    package func onClose() {
+        card?.close()
     }
 
     /// Why Remove is off: workspaces still there, or tabs open on the place.
