@@ -11,6 +11,8 @@ final class ConnectionsDialogs {
         var dialog: ConnectionsDialog
         var view: DialogView
         var focus: NSView
+        /// The delegate of the dialog's lone field, which the field holds weakly.
+        var fieldDelegate: ConnectionFieldDelegate?
     }
 
     /// The card of a form.
@@ -221,15 +223,13 @@ final class ConnectionsDialogs {
             }
         }
         box.field.delegate = delegate
-        // The field's delegate is weak; the box keeps it for as long as the dialog is up.
-        objc_setAssociatedObject(box, &ConnectionFieldDelegate.key, delegate, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
         box.showsFocus = true
         cancel.onPress = dismiss
         action.onPress = confirm
         view.onCancel = dismiss
         view.onDefault = confirm
         let focus = box.field
-        shown = Shown(dialog: dialog, view: view, focus: focus)
+        shown = Shown(dialog: dialog, view: view, focus: focus, fieldDelegate: delegate)
         view.show(in: window, focus: focus)
     }
 
@@ -440,15 +440,13 @@ final class ConnectionsDialogs {
             onCancel: dismiss
         )
         row.box.field.delegate = delegate
-        // The field's delegate is weak; the row keeps it for as long as the dialog is up.
-        objc_setAssociatedObject(row, &ConnectionFieldDelegate.key, delegate, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
         row.box.showsFocus = true
         cancel.onPress = dismiss
         action.onPress = confirm
         view.onCancel = dismiss
         view.onDefault = confirm
         let focus = row.box.field
-        shown = Shown(dialog: dialog, view: view, focus: focus)
+        shown = Shown(dialog: dialog, view: view, focus: focus, fieldDelegate: delegate)
         view.show(in: window, focus: focus)
     }
 
@@ -688,8 +686,6 @@ final class ConnectionsDialogs {
 
 /// The delegate of a lone field in a dialog: what it does as it changes, on Return and on Esc.
 private final class ConnectionFieldDelegate: NSObject, NSTextFieldDelegate {
-    // Safe: only its address is used, as an associated object's key; its value is never read or written.
-    nonisolated(unsafe) static var key: UInt8 = 0
     private let onChange: () -> Void
     private let onReturn: () -> Void
     private let onCancel: () -> Void
