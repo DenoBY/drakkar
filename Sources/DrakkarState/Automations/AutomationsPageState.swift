@@ -1,6 +1,5 @@
 import DrakkarCore
 import DrakkarModel
-import DrakkarState
 import Foundation
 import Observation
 
@@ -27,7 +26,7 @@ package enum AutomationSelection: Hashable, Sendable {
 package enum AutomationSection: String, CaseIterable, Sendable {
     case general, tools, runs
 
-    var title: String {
+    package var title: String {
         switch self {
         case .general: "General"
         case .tools: "Tools"
@@ -82,15 +81,20 @@ package enum AutomationRowTarget: Hashable, Sendable {
 }
 
 /// What the right side of Settings › Automations shows, to tell after an `await` whether another row was picked.
-struct AutomationShown: Equatable {
-    var selection: AutomationSelection?
-    var openFile: String?
+package struct AutomationShown: Equatable {
+    package var selection: AutomationSelection?
+    package var openFile: String?
+
+    package init(selection: AutomationSelection?, openFile: String?) {
+        self.selection = selection
+        self.openFile = openFile
+    }
 }
 
 /// A row of the tree of Settings › Automations, by what the tree draws and the keys walk: group heads and `+ Add` are
 /// not among them.
-struct AutomationTreeRow: Hashable {
-    enum Item: Hashable {
+package struct AutomationTreeRow: Hashable {
+    package enum Item: Hashable {
         case automation
         case skill(String)
         /// A file or folder of the skill named, `nil` for the automation's own.
@@ -100,14 +104,14 @@ struct AutomationTreeRow: Hashable {
     }
 
     /// The automation's folder.
-    var slug: String
-    var item: Item
+    package var slug: String
+    package var item: Item
     /// How many rows it lies under.
-    var nesting = 0
+    package var nesting = 0
     /// Whether it shows the rows under it; a file has none to show.
-    var isExpanded = false
+    package var isExpanded = false
 
-    var id: String {
+    package var id: String {
         switch item {
         case .automation: "automation/\(slug)"
         case .skill(let name): "skill/\(slug)/\(name)"
@@ -117,18 +121,18 @@ struct AutomationTreeRow: Hashable {
     }
 
     /// The ``id`` of a file's or folder's row, by its path in the automation's folder.
-    static func fileID(_ slug: String, _ path: String) -> String {
+    package static func fileID(_ slug: String, _ path: String) -> String {
         "file/\(slug)/\(path)"
     }
 
     /// True for the field of a new file's name, which is not a row for the keys to stand on.
-    var isNewName: Bool {
+    package var isNewName: Bool {
         if case .newName = item { return true }
         return false
     }
 
     /// The row as the keys of the tree see it: all but a file expands and collapses.
-    var keyNode: TreeNode {
+    package var keyNode: TreeNode {
         let canExpand: Bool
         if case .file(let row, _) = item { canExpand = row.node.isFolder } else { canExpand = true }
         return TreeNode(depth: nesting, isFolder: canExpand, isExpanded: isExpanded)
@@ -156,7 +160,7 @@ package final class AutomationsPageState {
     /// nothing to show.
     ///
     /// Picking any other row ends it.
-    var folderCursor: String?
+    package var folderCursor: String?
     /// True once: the shown name takes the focus, as Rename and `+ Add` ask.
     package var focusesName = false
     /// The run open in Runs, `nil` for the list.
@@ -183,7 +187,7 @@ package final class AutomationsPageState {
     /// When a version of a file the editor held text over turned up on disk, by ``textKey(_:_:)``.
     @ObservationIgnored private var changedOnDisk: [String: Date] = [:]
 
-    var shown: AutomationShown { AutomationShown(selection: selection, openFile: openFile) }
+    package var shown: AutomationShown { AutomationShown(selection: selection, openFile: openFile) }
 
     /// True while a file is shown instead of the settings of what is selected.
     package var isFileRowLit: Bool { openFile != nil }
@@ -236,7 +240,7 @@ package final class AutomationsPageState {
     /// A row's menu opens: what shows stays, a section, a run or a file of any automation.
     ///
     /// Only a click moves it, and the items that show their row do so themselves.
-    func menuOpens() {
+    package func menuOpens() {
         folderCursor = nil
     }
 
@@ -252,7 +256,7 @@ package final class AutomationsPageState {
     ///   - slug: The automation's folder.
     /// - Returns: False when nothing opened: no such file there, or a name being typed.
     @discardableResult
-    func openLinkedFile(_ path: String, fromSkill skill: String?, in slug: String) -> Bool {
+    package func openLinkedFile(_ path: String, fromSkill skill: String?, in slug: String) -> Bool {
         guard naming == nil, let rows = files[slug] else { return false }
         if let skill {
             guard AutomationsPage.skillFiles(skill, in: rows).contains(where: { $0.path == path }) else { return false }
@@ -321,7 +325,7 @@ package final class AutomationsPageState {
     ///   - folder: The folder by its path in the skill or the automation; empty for the root.
     ///   - skill: The skill it lies in, `nil` for the automation's own.
     ///   - slug: The automation's folder.
-    func showRows(downTo folder: String, skill: String?, in slug: String) {
+    package func showRows(downTo folder: String, skill: String?, in slug: String) {
         expanded.insert(slug)
         if let skill { expanded.insert(Self.skillKey(slug, skill)) }
         let way = folder.isEmpty ? [] : [folder] + FolderTreeNode.folders(above: folder)
@@ -331,14 +335,14 @@ package final class AutomationsPageState {
     }
 
     /// The rows that show of `tree`, a tree of the automation's own files or of the files of `skill`.
-    func shownRows(of tree: [FolderTreeNode], skill: String?, in slug: String) -> [FolderTreeRow] {
+    package func shownRows(of tree: [FolderTreeNode], skill: String?, in slug: String) -> [FolderTreeRow] {
         FolderTreeNode.rows(of: tree) { isCollapsed(folder: AutomationsPage.pathInFolder($0, skill: skill), in: slug) }
     }
 
     // MARK: - The rows
 
     /// The rows of the automation `slug` that show, top to bottom: the one list the tree draws and its keys walk.
-    func treeRows(of slug: String) -> [AutomationTreeRow] {
+    package func treeRows(of slug: String) -> [AutomationTreeRow] {
         let own = AutomationTreeRow(slug: slug, item: .automation, isExpanded: expanded.contains(slug))
         guard own.isExpanded else { return [own] }
         let all = files[slug] ?? []
@@ -385,7 +389,7 @@ package final class AutomationsPageState {
     }
 
     /// Goes to `row` as a click does, except that a folder only takes the light: a click there collapses it.
-    func move(to row: AutomationTreeRow) {
+    package func move(to row: AutomationTreeRow) {
         switch row.item {
         case .automation:
             select(slug: row.slug)
@@ -409,7 +413,7 @@ package final class AutomationsPageState {
     /// - Parameters:
     ///   - key: The key pressed.
     ///   - rows: The rows the tree draws, top to bottom.
-    func press(_ key: TreeKey, among rows: [AutomationTreeRow]) {
+    package func press(_ key: TreeKey, among rows: [AutomationTreeRow]) {
         let current = currentRow(among: rows)
         let shown = rows.filter { !$0.isNewName }
         let index = shown.firstIndex { $0.id == current }
@@ -424,7 +428,7 @@ package final class AutomationsPageState {
     }
 
     /// Expands or collapses `row`.
-    func toggle(_ row: AutomationTreeRow) {
+    package func toggle(_ row: AutomationTreeRow) {
         switch row.item {
         case .automation:
             toggle(row.slug)
@@ -440,7 +444,7 @@ package final class AutomationsPageState {
     // MARK: - What is lit
 
     /// Whether `row` is lit.
-    func isLit(_ row: AutomationTreeRow) -> Bool {
+    package func isLit(_ row: AutomationTreeRow) -> Bool {
         switch row.item {
         case .automation:
             return isAutomationLit(row.slug)
@@ -460,34 +464,34 @@ package final class AutomationsPageState {
     ///
     /// - Parameter rows: The rows shown.
     /// - Returns: Its ``AutomationTreeRow/id``, `nil` with no row selected.
-    func currentRow(among rows: [AutomationTreeRow]) -> String? {
+    package func currentRow(among rows: [AutomationTreeRow]) -> String? {
         if let lit = rows.first(where: isLit) { return lit.id }
         guard let slug = selection?.slug else { return nil }
         return rows.first { $0.slug == slug && $0.item == .automation }?.id
     }
 
     /// The file the tree lights, by its path in the automation's folder; `nil` while no file of `slug` is open.
-    func litFile(in slug: String) -> String? {
+    package func litFile(in slug: String) -> String? {
         guard let openFile, let selection, selection.slug == slug else { return nil }
         return AutomationsPage.pathInFolder(openFile, skill: selection.skill)
     }
 
     /// Whether the folder at `path` stands in for the file `lit`: collapsed, with that file in it.
-    func isFolderLit(_ path: String, in slug: String, lit: String?) -> Bool {
+    package func isFolderLit(_ path: String, in slug: String, lit: String?) -> Bool {
         if let folderCursor { return folderCursor == AutomationTreeRow.fileID(slug, path) }
         guard let lit, PathKey.isStrictlyInside(lit, path) else { return false }
         return isCollapsed(folder: path, in: slug)
     }
 
     /// Whether an automation's row is lit: its settings show, or a file of it is open while it is collapsed.
-    func isAutomationLit(_ slug: String) -> Bool {
+    package func isAutomationLit(_ slug: String) -> Bool {
         guard folderCursor == nil else { return false }
         guard isFileRowLit else { return selection == .automation(slug: slug) }
         return selection?.slug == slug && !expanded.contains(slug)
     }
 
     /// Whether a skill's row is lit: its settings show, or a file of it is open while it is collapsed.
-    func isSkillLit(_ name: String, in slug: String) -> Bool {
+    package func isSkillLit(_ name: String, in slug: String) -> Bool {
         guard folderCursor == nil, selection == .skill(slug: slug, name: name) else { return false }
         return !isFileRowLit || !expanded.contains(Self.skillKey(slug, name))
     }
@@ -498,7 +502,7 @@ package final class AutomationsPageState {
     /// A collapsed row lit in the file's place deletes nothing: a folder has no Delete, an automation none under ⌫, and
     /// a skill would take all its files for the one shown; `Delete` in its menu does it. So does a folder the arrows
     /// stand on.
-    var rowToDelete: AutomationRowTarget? {
+    package var rowToDelete: AutomationRowTarget? {
         guard let selection, folderCursor == nil else { return nil }
         guard let openFile else {
             // Under a collapsed automation the skill's row is out of sight: ⌫ would take what no row shows.
@@ -510,7 +514,7 @@ package final class AutomationsPageState {
 
     /// Returns the row ⌫ deletes while the menu at the pointer is open over `target`: an open menu is about its own
     /// row, which a right click on the selected row may leave unlit.
-    func rowToDelete(underMenuOf target: AutomationRowTarget?) -> AutomationRowTarget? {
+    package func rowToDelete(underMenuOf target: AutomationRowTarget?) -> AutomationRowTarget? {
         target == rowToDelete ? rowToDelete : nil
     }
 
@@ -529,7 +533,7 @@ package final class AutomationsPageState {
     }
 
     /// Sets the tree's width, kept within what Flows allows.
-    func resizeTree(to width: Double) {
+    package func resizeTree(to width: Double) {
         treeWidth = min(max(width, FlowsPageState.treeWidths.lowerBound), FlowsPageState.treeWidths.upperBound)
     }
 

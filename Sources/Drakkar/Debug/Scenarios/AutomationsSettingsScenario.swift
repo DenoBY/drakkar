@@ -49,7 +49,7 @@ enum AutomationsSettingsScenario {
             "Sources/DrakkarModel/MCP/AutomationMCPTools.swift",
             "Sources/DrakkarState/Automations/AutomationsPage.swift",
             "Sources/DrakkarUI/Settings/AutomationsPage.swift",
-            "Sources/DrakkarUI/Settings/AutomationsPageState.swift",
+            "Sources/DrakkarState/Automations/AutomationsPageState.swift",
             "Sources/DrakkarUI/Settings/SettingsAutomationsPage.swift",
             "Sources/DrakkarUI/Settings/SettingsAutomationsActions.swift",
             "Sources/DrakkarUI/Settings/SettingsAutomationTree.swift",
