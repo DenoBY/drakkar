@@ -56,7 +56,7 @@ enum MultiRepoScenario {
             "Sources/DrakkarUI/Review/ConflictDialog.swift",
             "Sources/DrakkarUI/Review/GroupFinishDialogs.swift",
             "Sources/DrakkarUI/Review/ReviewCoordinator.swift",
-            "Sources/DrakkarState/Review/ReviewStore+GroupMerge.swift",
+            "Sources/DrakkarState/Review/Groups/ReviewGroupFinish+Merge.swift",
             "Sources/DrakkarHost/HostEngine+GroupMerge.swift",
             "Sources/DrakkarHost/Workspaces/WorkspaceMerger+Group.swift",
             "Sources/DrakkarProtocol/Workspaces/GroupMerge.swift",
