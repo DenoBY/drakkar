@@ -514,7 +514,7 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
 
     /// The agent of the machine the workspace leaves: a server's host's, or this Mac's agents'.
     private var sourceAgent: (any MoveAgent)? {
-        guard route.sourceIsServer else { return places?.app?.thisMacMoveAgent(movedAgent) }
+        guard route.sourceIsServer else { return places?.app?.serverPlaces.thisMacMoveAgent(movedAgent) }
         return HostAgentSetupClient(client: route.sourceClient, kind: movedAgent)
     }
 
@@ -522,7 +522,7 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
     private var targetAgent: (any MoveAgent)? {
         route.targetIsServer
             ? HostAgentSetupClient(client: route.targetClient, kind: movedAgent)
-            : places?.app?.thisMacMoveAgent(movedAgent)
+            : places?.app?.serverPlaces.thisMacMoveAgent(movedAgent)
     }
 
     private func report(_ progress: MoveProgress) {

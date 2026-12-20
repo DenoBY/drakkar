@@ -48,7 +48,7 @@ package final class PlaceSheets {
         self.app = app
         self.frontNoticeWindow = frontNoticeWindow
         // A move this window runs is in the journals of both machines until it ends: the cleanup leaves it alone.
-        app.moveCleanup.exclusions = self
+        app.serverPlaces.moveCleanup.exclusions = self
     }
 
     /// Takes the setup's last step, Add <project>…, and the places' actions of Settings › Machines from `machines`,

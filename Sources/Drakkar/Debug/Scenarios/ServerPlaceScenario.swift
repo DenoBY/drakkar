@@ -522,7 +522,7 @@ enum ServerPlaceScenario {
             try ScenarioCheckFailure.requireEqual(left, "0", "nothing of the host running there")
             let logs = NSApp.windows.filter { $0.isVisible && $0.windowController is HostLogWindowController }
             try s.check(logs.isEmpty, "the log's window closed", got: "\(logs.count) open")
-            try s.check(s.app.store.hostLogs.pane(of: server.name) == nil, "no log's pane", got: "still there")
+            try s.check(s.app.store.serverPlaces.hostLogs.pane(of: server.name) == nil, "no log's pane", got: "still there")
         }
         try await s.step("Look back at the card while drakkar-host stopped") {
         } expect: {
@@ -584,7 +584,7 @@ enum ServerPlaceScenario {
                 "the log's window"
             )
             try ScenarioCheckFailure.requireEqual(window.title, HostLogPanes.title(of: server.name), "its title")
-            let pane = try s.found(store.hostLogs.pane(of: server.name), "the log's pane")
+            let pane = try s.found(store.serverPlaces.hostLogs.pane(of: server.name), "the log's pane")
             try s.check(pane.serverSession != nil, "a session on \(server.name)", got: "none yet")
             // The tab of the closed project ended its log --follow: one follows the log now.
             let tail = try await server.run("ps -o args | grep -cE '^ *[^ ]*/drakkar-host log --follow' || true")

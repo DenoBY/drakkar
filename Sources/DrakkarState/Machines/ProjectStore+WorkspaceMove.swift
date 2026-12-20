@@ -101,7 +101,7 @@ extension ProjectStore {
 
     /// The client of the host the store's checkout is on.
     package var placeClient: HostClient? {
-        services.server?.client ?? app?.machines.thisMac.client
+        services.server?.client ?? app?.machinesApp.machines.thisMac.client
     }
 
     /// True while an agent of `workspace` works: a move stops it first.

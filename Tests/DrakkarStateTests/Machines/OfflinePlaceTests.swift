@@ -283,7 +283,7 @@ struct OfflinePlaceTests {
         let reopened = await relaunch.open()
         _ = try await opened.server.add(to: relaunch, project: reopened)
         relaunch.store.machines.caches[opened.result.hostId] = MachineCache(places: [snapshot])
-        relaunch.store.syncPlaces(of: reopened)
+        relaunch.store.serverPlaces.syncPlaces(of: reopened)
         let cached = try #require(reopened.places.stores.first)
         #expect(!cached.places.isLive)
         let review = Self.review(of: cached, in: relaunch.store)

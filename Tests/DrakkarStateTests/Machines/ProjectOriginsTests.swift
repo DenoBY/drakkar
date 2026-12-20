@@ -43,7 +43,7 @@ struct ProjectOriginsTests {
             Project(root: folder("/Users/me/Projects/billing"), lastOpened: now.addingTimeInterval(-600)),
         ]
 
-        let offered = await store.projectsWithOrigins()
+        let offered = await store.serverPlaces.projectsWithOrigins()
         #expect(offered.map(\.project.name) == ["drakkar", "shop", "notes", "billing"])
         #expect(
             offered.map(\.origin) == [
@@ -82,7 +82,7 @@ struct ProjectOriginsTests {
         await store.open(harness.root)
         store.knownProjects.all += [Project(root: disk.appending(path: "gb2b", directoryHint: .isDirectory))]
 
-        let offered = await store.projectsWithOrigins()
+        let offered = await store.serverPlaces.projectsWithOrigins()
         #expect(offered.map(\.project.name) == ["shop", "gb2b"])
         #expect(offered.map(\.origin) == [nil, nil])
         #expect(

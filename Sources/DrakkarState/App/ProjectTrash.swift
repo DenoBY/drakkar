@@ -130,7 +130,6 @@ protocol ProjectTrashDelegate: AnyObject {
     func project(at root: URL) -> ProjectStore?
     func closeProject(_ project: ProjectStore)
     func busyPlaces(in project: ProjectStore) -> [BusyPlace]
-    func serverServices(for place: ProjectPlace) -> ServerStoreParts?
 }
 
 /// The projects moved to the Trash or deleted on their server: their records wait for the end of Undo, then their
@@ -763,7 +762,12 @@ extension ProjectTrash {
     private func machineParts(of root: URL, on machine: HostID?) -> (StoreServices, HostClient)? {
         guard let machine else { return (services, machines.thisMac.client) }
         guard let name = machines.serverName(of: machine), let link = machines.link(of: name),
-            let parts = delegate?.serverServices(for: ProjectPlace(hostId: machine, path: root)), parts.isReached
+            let parts = ServerStoreParts(
+                for: ProjectPlace(hostId: machine, path: root),
+                machines: machines,
+                services: services
+            ),
+            parts.isReached
         else { return nil }
         return (parts.services, link.client)
     }

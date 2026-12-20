@@ -9,7 +9,7 @@ extension ProjectStore {
     ///
     /// - Parameter present: ``ProjectModel/presentWorkspaces`` before the read.
     func tellWorkspacesLost(present: Set<ObjectIdentifier>) {
-        guard isServerPlace, let app, let machine = app.machines.serverName(of: place.hostId) else { return }
+        guard isServerPlace, let app, let machine = app.machinesApp.machines.serverName(of: place.hostId) else { return }
         for workspace in workspaces
         where workspace.availability == .missing && present.contains(ObjectIdentifier(workspace)) {
             let key = PathKey.normalized(workspace.path)

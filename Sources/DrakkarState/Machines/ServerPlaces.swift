@@ -4,55 +4,134 @@ import DrakkarProtocol
 import DrakkarServices
 import Foundation
 
-/// The stores of the projects' places on servers: one per place whose machine answered this run, made over that
-/// machine's host and shown in the tab of the project's store; a project that lives only on a server has its tab's
-/// own store there.
-extension AppStore {
-    /// The stores of the servers' places of the open projects, the tab's own of a project that lives only on a server
-    /// first.
-    package var placeStores: [ProjectStore] {
-        projects.flatMap { project in (project.isServerPlace ? [project] : []) + project.places.stores }
+/// What the servers' places need from the app: its windows and open projects, the stores it makes, the following of
+/// the servers' agents, a save once the tabs changed and the window of its notices.
+@MainActor
+protocol ServerPlacesDelegate: AnyObject {
+    var windows: [WindowModel] { get }
+    var projects: [ProjectStore] { get }
+    var placeStores: [ProjectStore] { get }
+    var restoring: Bool { get }
+    var appNoticeWindow: NoticeWindow? { get }
+    func project(at root: URL) -> ProjectStore?
+    func window(of project: ProjectStore) -> WindowModel?
+    func select(_ project: ProjectStore, keepsInbox: Bool)
+    func makeWindow(frame: WindowGeometry?) -> WindowModel
+    func remember(_ project: Project)
+    func scheduleSave()
+    /// Makes the store of `project` open in this app, over `services`; `home` is the project whose tab shows it.
+    func makeStore(of project: Project, services: StoreServices, home: ProjectStore?) -> ProjectStore
+    func followServerAgents(of host: HostID, client: HostClient)
+    func placeServerAgents()
+    func moveServerPanesToCurrentClients()
+}
+
+/// The servers' part of the app: the stores of the projects' places there and of the projects that live only there,
+/// what this Mac keeps of them, and what follows the servers as they answer.
+///
+/// A place's store is made once its machine answered this run, over that machine's host, and shows in the tab of the
+/// project's store; a project that lives only on a server has its tab's own store there.
+package final class ServerPlaces {
+    /// The writes of servers' caches waiting a moment for the Review notes held for them to stop changing.
+    private var cacheWrites: [HostID: Task<Void, Never>] = [:]
+    /// The tabs of projects that live only on a server, waiting at launch for what is known of their servers.
+    var serverTabsToRestore: [ServerTabToRestore] = []
+    /// True once the servers and what this Mac kept of them are read: the tabs of projects that live only on a server
+    /// can open.
+    var serverCachesRead = false
+    /// The hosts' logs of servers no open project has a place on, in windows of their own.
+    package let hostLogs = HostLogPanes()
+    /// The shells of Open terminal on <server> of a move, for a server no open project has a place on.
+    package let hostShells = HostLogPanes(program: .shell)
+    /// Brings the calls of connections on the servers into this Mac's journal of calls.
+    let serverCalls = ServerConnectionCallFeeds()
+    /// Brings the open projects' backlogs and shared settings on this Mac and on their servers together.
+    package let replicas: ReplicaRunner
+    /// Ends the moves of workspaces left in the machines' journals.
+    package let moveCleanup: MoveCleanupRunner
+    let services: StoreServices
+    package let machines: MachineStore
+    let knownProjects: KnownProjects
+    let preferences: Preferences
+    /// Keeps a folder whose project is being erased from opening.
+    let projectTrash: ProjectTrash
+    let appSettings: AppSettings
+    let noticeCenter: NoticeCenter
+    let hostNotices: HostNoticeRelay
+    let inbox: InboxStore
+    let automations: AutomationsStore
+    let connections: ConnectionsStore
+    let connectionsSync: ConnectionsSyncRunner?
+    let agentProxy: AgentProxyStore?
+    package let sharedFiles: SharedFilesRunner
+    /// The app, which knows the windows and makes the stores.
+    weak var delegate: (any ServerPlacesDelegate)?
+
+    init(
+        services: StoreServices,
+        machines: MachineStore,
+        knownProjects: KnownProjects,
+        preferences: Preferences,
+        projectTrash: ProjectTrash,
+        appSettings: AppSettings,
+        noticeCenter: NoticeCenter,
+        hostNotices: HostNoticeRelay,
+        inbox: InboxStore,
+        automations: AutomationsStore,
+        connections: ConnectionsStore,
+        connectionsSync: ConnectionsSyncRunner?,
+        agentProxy: AgentProxyStore?,
+        sharedFiles: SharedFilesRunner
+    ) {
+        self.services = services
+        self.machines = machines
+        self.knownProjects = knownProjects
+        self.preferences = preferences
+        self.projectTrash = projectTrash
+        self.appSettings = appSettings
+        self.noticeCenter = noticeCenter
+        self.hostNotices = hostNotices
+        self.inbox = inbox
+        self.automations = automations
+        self.connections = connections
+        self.connectionsSync = connectionsSync
+        self.agentProxy = agentProxy
+        self.sharedFiles = sharedFiles
+        replicas = ReplicaRunner(machines: machines)
+        moveCleanup = MoveCleanupRunner(machines: machines)
+        replicas.delegate = self
+        moveCleanup.delegate = self
     }
 
-    /// The store of a server's place whose checkout is at the normalized `root`, with its server; `nil` for a root
-    /// of this Mac's.
-    func serverPlace(at root: String) -> (id: HostID, store: ProjectStore)? {
-        // This Mac's projects come first: a server's place goes by its own spelling, which a folder here may share.
-        guard !allStores.contains(where: { PathKey.normalized($0.project.root) == root }) else { return nil }
-        for place in placeStores {
-            for store in [place] + place.members where PathKey.normalized(store.project.root) == root {
-                if let (id, _) = store.services.server { return (id, store) }
-            }
-        }
-        return nil
-    }
+    var projects: [ProjectStore] { delegate?.projects ?? [] }
+    var placeStores: [ProjectStore] { delegate?.placeStores ?? [] }
+}
 
+extension ServerPlaces {
     /// Opens and follows the servers' places of the open projects as their machines answer and stop answering.
-    func followPlaces() {
+    func followPlaces() -> Task<Void, Never> {
         machines.delegate = self
         let cache = services.machineCache
-        tasks.append(
-            Task { [weak self] in
-                guard let self else { return }
-                await machines.serversLoaded()
-                let servers = machines.servers.compactMap { $0.hostId.map(HostID.init(rawValue:)) }
-                for id in servers {
-                    guard let kept = await cache?.load(id) else { continue }
-                    // Re-check after await: what was kept meanwhile is newer than the file.
-                    machines.caches[id] = machines.caches[id].map { kept.overlaid(with: $0) } ?? kept
-                }
-                // The projects that live only on a server come back in their windows, from what their server tells
-                // or this Mac kept of it, once the windows are restored too.
-                serverCachesRead = true
-                restoreServerTabs()
-                syncAllPlaces()
-                // The servers' notices are read from the place their caches keep.
-                hostNotices.serversLoaded()
-                syncInboxMachines()
-                syncAutomationMachines()
-                moveCleanup.reachChanged()
+        return Task { [weak self] in
+            guard let self else { return }
+            await machines.serversLoaded()
+            let servers = machines.servers.compactMap { $0.hostId.map(HostID.init(rawValue:)) }
+            for id in servers {
+                guard let kept = await cache?.load(id) else { continue }
+                // Re-check after await: what was kept meanwhile is newer than the file.
+                machines.caches[id] = machines.caches[id].map { kept.overlaid(with: $0) } ?? kept
             }
-        )
+            // The projects that live only on a server come back in their windows, from what their server tells
+            // or this Mac kept of it, once the windows are restored too.
+            serverCachesRead = true
+            restoreServerTabs()
+            syncAllPlaces()
+            // The servers' notices are read from the place their caches keep.
+            hostNotices.serversLoaded()
+            syncInboxMachines()
+            syncAutomationMachines()
+            moveCleanup.reachChanged()
+        }
     }
 
     /// Follows the Inbox of each server whose host answers, and shows what was kept of the others'.
@@ -68,6 +147,22 @@ extension AppStore {
         inbox.syncServers(reached: reached, cached: cached)
     }
 
+    /// Follows the automations of each server whose host answers, and shows what was kept of the others'.
+    func syncAutomationMachines() {
+        var reached: [HostID: (name: String, client: HostClient)] = [:]
+        for (name, reach) in machines.reached {
+            if let link = machines.link(of: name) { reached[reach.hostId] = (name, link.client) }
+        }
+        var known: [HostID: String] = [:]
+        var cached: [HostID: [AutomationEntry]] = [:]
+        for server in machines.servers {
+            guard let id = server.hostId.map(HostID.init(rawValue:)) else { continue }
+            known[id] = server.name
+            if let entries = machines.caches[id]?.automations { cached[id] = entries }
+        }
+        automations.syncServers(reached: reached, known: known, cached: cached)
+    }
+
     /// Brings the place stores of every open project in line with their places and machines.
     func syncAllPlaces() {
         for project in projects { syncPlaces(of: project) }
@@ -78,7 +173,8 @@ extension AppStore {
     ///
     /// A place whose machine stops answering keeps its store, which shows what it last read.
     func syncPlaces(of project: ProjectStore) {
-        guard project.places.home == nil, project.owner == nil, !project.isClosed, window(of: project) != nil else {
+        guard project.places.home == nil, project.owner == nil, !project.isClosed, delegate?.window(of: project) != nil
+        else {
             return
         }
         // The place of the tab's own store is not another place: a project that lives only on a server follows its
@@ -125,7 +221,7 @@ extension AppStore {
     /// again. The store keeps its tabs, panes and panels, and reads its place again through the new client.
     private func takeCurrentClient(_ store: ProjectStore) {
         guard let (id, client) = store.services.server, let current = machines.currentClient(of: id), current !== client,
-            let server = serverServices(for: store.place)
+            let server = ServerStoreParts(for: store.place, machines: machines, services: services)
         else { return }
         // The notes the old client did not bring to the server wait on this Mac, and go through the new one with
         // those written while the server did not answer.
@@ -135,7 +231,7 @@ extension AppStore {
         store.places.isLive = false
         store.stopWatching()
         // The host learns through the new client where the agents of its panes work.
-        placeServerAgents()
+        delegate?.placeServerAgents()
     }
 
     /// Shows the place the tab of `project` showed when Drakkar quit, once its store is made and the project restored.
@@ -153,12 +249,13 @@ extension AppStore {
         of project: ProjectStore,
         reached: (name: String, reach: ServerReach)?
     ) -> ProjectStore? {
-        guard let server = serverServices(for: place) else { return nil }
+        guard let server = ServerStoreParts(for: place, machines: machines, services: services), let delegate else {
+            return nil
+        }
         let cached = server.cached
-        let store = ProjectStore(
-            project: Project(root: place.path, name: project.project.name, projectId: project.project.projectId),
+        let store = delegate.makeStore(
+            of: Project(root: place.path, name: project.project.name, projectId: project.project.projectId),
             services: server.services,
-            app: self,
             home: project
         )
         store.tabState.layoutToRestore = project.places.takeLayout(on: place.hostId, at: place.path)
@@ -186,7 +283,7 @@ extension AppStore {
             return
         }
         // Its agents' hooks drive its panes from now on; the following asks again across the server's absences.
-        if let (id, client) = store.services.server { followServerAgents(of: id, client: client) }
+        if let (id, client) = store.services.server { delegate?.followServerAgents(of: id, client: client) }
         Task { [weak self, weak store] in
             // Re-check after await: the machine may have gone again, or the project closed.
             guard let store, store.places.isLive, !store.isClosed else { return }
@@ -208,7 +305,7 @@ extension AppStore {
     }
 }
 
-extension AppStore {
+extension ServerPlaces {
     /// Keeps what the open places on the server `id` list now, beside what was kept of its places not open.
     ///
     /// - Parameters:
@@ -276,10 +373,10 @@ extension AppStore {
     }
 }
 
-extension AppStore: MachineStoreDelegate {
+extension ServerPlaces: MachineStoreDelegate {
     func reachChanged() {
         syncAllPlaces()
-        moveServerPanesToCurrentClients()
+        delegate?.moveServerPanesToCurrentClients()
         connectionsSync?.reachChanged()
         serverCalls.sync()
         replicas.refresh()
@@ -313,3 +410,5 @@ extension AppStore: MachineStoreDelegate {
         knownProjects.forgetPlaces(on: old)
     }
 }
+
+extension ServerPlaces: ProjectMachinesApp {}

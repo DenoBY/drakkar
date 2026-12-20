@@ -55,7 +55,7 @@ enum ServerConnectionCallScenario {
     private static func call(on server: ScenarioServer, s: ScenarioContext) async throws {
         let store = s.app.store
         try await s.prepare("Claude Code on \(server.name) as on this Mac, that reads its env and calls Drakkar") {
-            let version = try s.found(try await store.thisMacMoveAgent(.claude)?.version(), "this Mac's claude version")
+            let version = try s.found(try await store.serverPlaces.thisMacMoveAgent(.claude)?.version(), "this Mac's claude version")
             _ = try await server.run(plantedClaude(version.description))
             let encoded = Data(trackerScript.utf8).base64EncodedString()
             _ = try await server.run("echo '\(encoded)' | base64 -d > \(script) && chmod 755 \(script)")

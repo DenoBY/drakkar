@@ -32,7 +32,7 @@ struct ServerOnlyProjectTests {
         let result = try await connect(server, to: harness)
         let id = ProjectID()
 
-        let store = try harness.store.openOnServer(server.root, on: result.hostId, project: id).get()
+        let store = try harness.store.serverPlaces.openOnServer(server.root, on: result.hostId, project: id).get()
         #expect(store.isServerPlace)
         #expect(store.places.home == nil)
         #expect(store.place == ProjectPlace(hostId: result.hostId, path: server.root))
@@ -51,9 +51,9 @@ struct ServerOnlyProjectTests {
         #expect(harness.store.knownProjects.serverOnlyHost(ofProjectAt: server.root) == result.hostId)
 
         // Opening it again shows the same tab; another server's folder of the same path is another project's.
-        #expect(try harness.store.openOnServer(server.root, on: result.hostId, project: ProjectID()).get() === store)
+        #expect(try harness.store.serverPlaces.openOnServer(server.root, on: result.hostId, project: ProjectID()).get() === store)
         let other = HostID(rawValue: UUID().uuidString.lowercased())
-        guard case .failure(let refusal) = harness.store.openOnServer(server.root, on: other, project: ProjectID())
+        guard case .failure(let refusal) = harness.store.serverPlaces.openOnServer(server.root, on: other, project: ProjectID())
         else {
             Issue.record("another server's folder of the same path opened")
             return
@@ -67,7 +67,7 @@ struct ServerOnlyProjectTests {
         let harness = Harness(servers: server.parts)
         await harness.store.start(launchDirectory: nil)
         let result = try await connect(server, to: harness)
-        let store = try harness.store.openOnServer(server.root, on: result.hostId, project: ProjectID()).get()
+        let store = try harness.store.serverPlaces.openOnServer(server.root, on: result.hostId, project: ProjectID()).get()
         #expect(await eventually { !store.workspaces.isEmpty })
         let layout = store.layout()
         harness.store.machines.noteUnreached(server.name)
@@ -83,11 +83,11 @@ struct ServerOnlyProjectTests {
         relaunch.store.machines.add(saved, link: PlaceStoresTests.Link(client: server.client))
         relaunch.store.machines.caches[result.hostId] = kept
         relaunch.store.knownProjects.all = [known]
-        relaunch.store.serverTabsToRestore = [
+        relaunch.store.serverPlaces.serverTabsToRestore = [
             ServerTabToRestore(window: nil, windowIndex: 0, frame: nil, index: 0, layout: layout, wasSelected: true)
         ]
-        relaunch.store.serverCachesRead = true
-        relaunch.store.restoreServerTabs()
+        relaunch.store.serverPlaces.serverCachesRead = true
+        relaunch.store.serverPlaces.restoreServerTabs()
         let reopened = try #require(relaunch.store.project(at: server.root))
         #expect(reopened.isServerPlace)
         #expect(!reopened.places.isLive)

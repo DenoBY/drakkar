@@ -135,7 +135,7 @@ extension ProjectStore {
         if !wanted.elementsEqual(members, by: ===) {
             members = wanted
             // A member that came on a machine the folder is on catches up with its settings there.
-            app?.refreshReplicas()
+            app?.machinesApp.refreshReplicas()
         }
         return added
     }

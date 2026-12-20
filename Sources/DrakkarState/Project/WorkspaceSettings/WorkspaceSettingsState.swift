@@ -32,7 +32,7 @@ protocol WorkspaceSettingsStateDelegate: AnyObject {
 
 extension ProjectStore: WorkspaceSettingsStateDelegate {
     func sharedCopyListChanged() {
-        app?.sharedFiles.settingsChanged(of: self)
+        app?.machinesApp.sharedFiles.settingsChanged(of: self)
     }
 
     func promoteSharedDatabaseStrips() {

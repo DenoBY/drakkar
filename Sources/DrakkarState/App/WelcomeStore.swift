@@ -171,7 +171,7 @@ package final class WelcomeStore {
     package func open(_ folder: URL) async {
         // A project that lives only on a server opens there, as its server last told it while it does not answer.
         if app.knownProjects.serverOnlyHost(ofProjectAt: folder) != nil {
-            if case .failure(let refusal) = app.openListedOnServer(folder) { tell(Self.words(of: refusal, folder)) }
+            if case .failure(let refusal) = app.serverPlaces.openListedOnServer(folder) { tell(Self.words(of: refusal, folder)) }
             return
         }
         guard await app.folderExists(folder) else {
@@ -192,7 +192,7 @@ package final class WelcomeStore {
     package func projectForSettings(_ folder: URL) async -> ProjectStore? {
         if let open = app.project(at: folder) { return open }
         if app.knownProjects.serverOnlyHost(ofProjectAt: folder) != nil {
-            switch app.openListedOnServer(folder) {
+            switch app.serverPlaces.openListedOnServer(folder) {
             case .success(let store): return store
             case .failure(let refusal):
                 tell(Self.words(of: refusal, folder))

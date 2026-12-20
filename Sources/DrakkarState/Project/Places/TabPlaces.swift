@@ -12,7 +12,8 @@ protocol TabPlacesApp: AnyObject {
     var deletesApp: any ProjectDeletesApp { get }
     func followAgentSettings(of host: HostID, client: HostClient)
     func followServerStarts(of host: HostID, client: HostClient)
-    func keepCacheSoon(of id: HostID)
+    /// Keeps what the place's server lists.
+    var machinesApp: any ProjectMachinesApp { get }
 }
 
 extension AppStore: TabPlacesApp {}
@@ -34,7 +35,7 @@ extension ProjectStore: TabPlacesDelegate {}
 @Observable
 package final class TabPlaces {
     /// Stores of the project's places on servers whose host answered this run, in the order of its places; only
-    /// the store of a project's tab has them (``AppStore/syncPlaces(of:)``).
+    /// the store of a project's tab has them (``ServerPlaces/syncPlaces(of:)``).
     package internal(set) var stores: [ProjectStore] = []
     /// The store of the project's tab, which shows this store of a server's place; `nil` for that store itself.
     @ObservationIgnored package private(set) weak var home: ProjectStore?

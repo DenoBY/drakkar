@@ -134,7 +134,7 @@ package final class HostNoticeRelay {
         var cache = app.machines.caches[host] ?? MachineCache()
         cache.notices = NoticePlace(journal: position.journal, seq: position.seq)
         app.machines.caches[host] = cache
-        app.keepCacheSoon(of: host)
+        app.serverPlaces.keepCacheSoon(of: host)
     }
 
     // MARK: - From the hosts

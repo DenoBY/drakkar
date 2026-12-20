@@ -255,7 +255,7 @@ struct PlaceStoresTests {
         let reopened = await relaunch.open()
         _ = try await server.add(to: relaunch, project: reopened)
         relaunch.store.machines.caches[result.hostId] = kept
-        relaunch.store.syncPlaces(of: reopened)
+        relaunch.store.serverPlaces.syncPlaces(of: reopened)
         let cached = try #require(reopened.places.stores.first)
         #expect(cached.workspaces.map(\.folderName) == ["ring-buffer", "api-auth"])
         #expect(!cached.places.isLive)
@@ -507,7 +507,7 @@ struct PlaceStoresTests {
         let harness = Harness(servers: server.parts)
         let project = await harness.open()
         let result = try await server.add(to: harness, project: project)
-        let logs = harness.store.hostLogs
+        let logs = harness.store.serverPlaces.hostLogs
         // Not answering: no log to follow.
         #expect(logs.open(on: server.name) == nil)
         server.answers(harness, result)
@@ -536,7 +536,7 @@ struct PlaceStoresTests {
         let harness = Harness(servers: server.parts)
         let project = await harness.open()
         let result = try await server.add(to: harness, project: project)
-        let shells = harness.store.hostShells
+        let shells = harness.store.serverPlaces.hostShells
         #expect(shells.open(on: server.name) == nil)
         server.answers(harness, result)
 
@@ -547,7 +547,7 @@ struct PlaceStoresTests {
         #expect(shells.title(on: server.name) == "shell · dev-1")
         #expect(shells.shownFolder == "~")
         // The log's panes are apart: Logs of the same server opens its own.
-        #expect(harness.store.hostLogs.pane(of: server.name) == nil)
+        #expect(harness.store.serverPlaces.hostLogs.pane(of: server.name) == nil)
 
         shells.close(server.name)
         #expect(await eventually { server.terminals.closed.withLock { $0 } == [TerminalSessionID(rawValue: "s-1")] })
@@ -605,7 +605,7 @@ struct PlaceStoresTests {
         reopened.places.pendingLayouts = [saved]
         _ = try await server.add(to: relaunch, project: reopened)
         relaunch.store.machines.caches[result.hostId] = kept
-        relaunch.store.syncPlaces(of: reopened)
+        relaunch.store.serverPlaces.syncPlaces(of: reopened)
         let cached = try #require(reopened.places.stores.first)
         #expect(!cached.places.isLive)
         let waiting = try #require(cached.tabs.first?.orderedPanes.first)

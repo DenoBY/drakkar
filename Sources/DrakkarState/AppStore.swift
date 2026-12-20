@@ -138,24 +138,17 @@ package final class AppStore {
     package let inbox: InboxStore
     /// The sessions of `Continue in terminal`.
     package let inboxPanes: InboxPanes
-    /// The hosts' logs of servers no open project has a place on, in windows of their own.
-    package let hostLogs = HostLogPanes()
-    /// The shells of Open terminal on <server> of a move, for a server no open project has a place on.
-    package let hostShells = HostLogPanes(program: .shell)
     /// The machines and the clients of their hosts.
     package let machines: MachineStore
     /// Brings the servers' copies of the connections to what this Mac allowed; `nil` without a source of them.
     package let connectionsSync: ConnectionsSyncRunner?
     /// The proxy each machine's agents start with, Settings › Proxy; `nil` without its services.
     package let agentProxy: AgentProxyStore?
-    /// Brings the calls of connections on the servers into this Mac's journal of calls.
-    let serverCalls = ServerConnectionCallFeeds()
-    /// Brings the open projects' backlogs and shared settings on this Mac and on their servers together.
-    package let replicas: ReplicaRunner
     /// Keeps the files every machine of a project shares the same on each.
     package let sharedFiles = SharedFilesRunner()
-    /// Ends the moves of workspaces left in the machines' journals.
-    package let moveCleanup: MoveCleanupRunner
+    /// The stores of the projects' places on servers and of the projects that live only there, and what follows the
+    /// servers.
+    package let serverPlaces: ServerPlaces
     /// Tells this Mac's host where the agent of each pane works.
     let agentPlacements: AgentPlacements
     /// Tells each server's host where the agents of its places' panes work, by host.
@@ -171,15 +164,8 @@ package final class AppStore {
     /// The setups each server's host runs itself, by host and the normalized path of their workspace: their rows read
     /// as setting up, with Stop setup.
     package internal(set) var serverRunningSetups: [HostID: [String: HostRunningSetup]] = [:]
-    /// The writes of servers' caches waiting a moment for the Review notes held for them to stop changing.
-    @ObservationIgnored var cacheWrites: [HostID: Task<Void, Never>] = [:]
     /// See ``AppSettings/commandKeys``.
     package var commandKeys: CommandKeys { appSettings.commandKeys }
-    /// The tabs of projects that live only on a server, waiting at launch for what is known of their servers.
-    @ObservationIgnored var serverTabsToRestore: [ServerTabToRestore] = []
-    /// True once the servers and what this Mac kept of them are read: the tabs of projects that live only on a server
-    /// can open.
-    @ObservationIgnored var serverCachesRead = false
     /// The panes whose sessions ended with their server lately, by host, gathered into one notice
     /// (``sessionEndedWithMachine(_:of:at:)``).
     @ObservationIgnored var endedSessions: [HostID: EndedSessions] = [:]
@@ -359,24 +345,36 @@ package final class AppStore {
             workspaceTrash: workspaceTrash,
             workspaceGroups: workspaceGroups
         )
-        replicas = ReplicaRunner(machines: machines)
-        moveCleanup = MoveCleanupRunner(machines: machines)
+        serverPlaces = ServerPlaces(
+            services: services,
+            machines: machines,
+            knownProjects: knownProjects,
+            preferences: preferences,
+            projectTrash: projectTrash,
+            appSettings: appSettings,
+            noticeCenter: noticeCenter,
+            hostNotices: hostNotices,
+            inbox: inbox,
+            automations: automations,
+            connections: connections,
+            connectionsSync: connectionsSync,
+            agentProxy: agentProxy,
+            sharedFiles: sharedFiles
+        )
         inbox.sessions = inboxPanes
         flows.app = self
         scratch.app = self
         automations.app = self
         connections.app = self
         connectionsSync?.delegate = knownProjects
-        replicas.delegate = self
         sharedFiles.app = self
         inbox.app = self
         inboxPanes.app = self
-        hostLogs.app = self
-        hostShells.app = self
+        serverPlaces.hostLogs.app = self
+        serverPlaces.hostShells.app = self
         hostNotices.app = self
         agentProxy?.delegate = hookListening
-        serverCalls.app = self
-        moveCleanup.delegate = self
+        serverPlaces.serverCalls.app = self
         workspaceTrash.trash.delegate = self
         workspaceTrash.delegate = self
         projectTrash.delegate = self
@@ -390,6 +388,7 @@ package final class AppStore {
         workspaceGroups.delegate = self
         knownProjects.delegate = self
         hookListening.delegate = self
+        serverPlaces.delegate = self
         connectNoticeCenter()
     }
 
@@ -419,6 +418,25 @@ package final class AppStore {
         window(of: store.owner ?? store) != nil
     }
 
+    /// The stores of the servers' places of the open projects, the tab's own of a project that lives only on a server
+    /// first.
+    package var placeStores: [ProjectStore] {
+        projects.flatMap { project in (project.isServerPlace ? [project] : []) + project.places.stores }
+    }
+
+    /// The store of a server's place whose checkout is at the normalized `root`, with its server; `nil` for a root
+    /// of this Mac's.
+    func serverPlace(at root: String) -> (id: HostID, store: ProjectStore)? {
+        // This Mac's projects come first: a server's place goes by its own spelling, which a folder here may share.
+        guard !allStores.contains(where: { PathKey.normalized($0.project.root) == root }) else { return nil }
+        for place in placeStores {
+            for store in [place] + place.members where PathKey.normalized(store.project.root) == root {
+                if let (id, _) = store.services.server { return (id, store) }
+            }
+        }
+        return nil
+    }
+
     // MARK: - Start
 
     /// Connects to this Mac's host, loads settings, starts the hook server, restores the saved windows.
@@ -429,7 +447,7 @@ package final class AppStore {
     ///   - settingsLoaded: Runs as soon as ``settings`` holds the saved ones, before any window is
     ///     restored, e.g. so restored terminals start with them.
     package func start(launchDirectory: URL?, settingsLoaded: () -> Void = {}) async {
-        followPlaces()
+        tasks.append(serverPlaces.followPlaces())
         machines.start()
         await appSettings.load()
         settingsLoaded()
@@ -456,8 +474,8 @@ package final class AppStore {
         // The projects open, and read their lists, once the host's word on them is followed.
         for await _ in listenForWorkspaceLists() {}
         await restore()
-        syncAllPlaces()
-        replicas.start()
+        serverPlaces.syncAllPlaces()
+        serverPlaces.replicas.start()
         if windows.isEmpty, let launchDirectory, launchDirectory.path(percentEncoded: false) != "/" {
             await openFirstRepository(at: launchDirectory)
         }
@@ -483,7 +501,7 @@ package final class AppStore {
         await connections.start()
         // After the connections took their folders into their names: the servers get the names that stay.
         connectionsSync?.start()
-        serverCalls.start()
+        serverPlaces.serverCalls.start()
         await automations.startProgram()
         await inbox.start()
     }
@@ -503,8 +521,8 @@ package final class AppStore {
         connections.stop()
         connectionsSync?.stop()
         agentProxy?.stop()
-        serverCalls.stop()
-        replicas.stop()
+        serverPlaces.serverCalls.stop()
+        serverPlaces.replicas.stop()
         inbox.stop()
         inboxPanes.endAll()
     }
@@ -578,7 +596,7 @@ package final class AppStore {
         if let layout, store.tabState.layoutToRestore != nil { store.restore(layout) }
         store.tabState.finishOpening()
         if focus { visibilityChanged() }
-        syncPlaces(of: store)
+        serverPlaces.syncPlaces(of: store)
         scheduleSave()
         // Its tabs are known now, and a point whose agent's tab is not among them can be taken again.
         inbox.noteAgentStatusChanged()
@@ -1341,11 +1359,11 @@ package final class AppStore {
         for (windowIndex, windowLayout) in state.windows.enumerated() {
             let window = makeWindow(frame: windowLayout.frame.map(WindowGeometry.init))
             for projectLayout in windowLayout.projects {
-                // A project that lives only on a server opens once its server is known (``restoreServerTabs()``).
+                // A project that lives only on a server opens once its server is known (``ServerPlaces/restoreServerTabs()``).
                 if knownProjects.serverOnlyHost(ofProjectAt: projectLayout.root) != nil {
                     // Its tabs wait on Welcome until then: a save meanwhile keeps them.
                     knownProjects.keepLayouts([projectLayout])
-                    serverTabsToRestore.append(
+                    serverPlaces.serverTabsToRestore.append(
                         ServerTabToRestore(
                             window: window,
                             windowIndex: windowIndex,
@@ -1375,7 +1393,7 @@ package final class AppStore {
         }
         // The servers' caches may be read already: the tabs waiting for them open now.
         restoring = false
-        restoreServerTabs()
+        serverPlaces.restoreServerTabs()
     }
 }
 
@@ -1452,7 +1470,17 @@ extension AppStore: TrashKeeperDelegate {
     }
 }
 
-extension AppStore: MoveCleanupDelegate, ReplicaRunnerDelegate, AppPanelsDelegate, KnownProjectsDelegate {}
+extension AppStore: AppPanelsDelegate, ServerPlacesDelegate {
+    func makeStore(of project: Project, services: StoreServices, home: ProjectStore?) -> ProjectStore {
+        ProjectStore(project: project, services: services, app: self, home: home)
+    }
+}
+
+extension AppStore: KnownProjectsDelegate {
+    func syncPlaces(of project: ProjectStore) {
+        serverPlaces.syncPlaces(of: project)
+    }
+}
 
 extension AppStore: BacklogsDelegate, AppSettingsDelegate, PreferencesDelegate, AppWorkspaceGroupsDelegate {}
 

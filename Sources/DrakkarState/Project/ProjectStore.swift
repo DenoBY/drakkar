@@ -500,7 +500,7 @@ package final class ProjectStore: Identifiable {
         // After the tabs: activating one switches to Workspaces.
         viewState.show(layout.mode.flatMap(WorkMode.init(rawValue:)) ?? .workspaces)
         // In that mode: the place takes the mode of the one on show.
-        app?.showWaitingPlace(of: self)
+        app?.machinesApp.showWaitingPlace(of: self)
     }
 
     // MARK: - Lifecycle
@@ -511,7 +511,7 @@ package final class ProjectStore: Identifiable {
         await refreshRepository()
         await watch.start()
         // What changed on any machine while Drakkar was away goes now.
-        app?.sharedFiles.filesChanged(in: self)
+        app?.machinesApp.sharedFiles.filesChanged(in: self)
         await tellMergeStashes()
         // Subagents of an earlier run are gone: their clean copies have nothing left to give.
         let copies = agentCopies.subagentCopies().map(\.copy)
@@ -564,7 +564,7 @@ package final class ProjectStore: Identifiable {
         askStore?.close()
         // Notes written while a place's server did not answer would go with its store: the tab's own too, for a
         // project that lives only on a server.
-        app?.keepHeldNotes(of: (isServerPlace && places.home == nil ? [self] : []) + places.stores)
+        app?.machinesApp.keepHeldNotes(of: (isServerPlace && places.home == nil ? [self] : []) + places.stores)
         places.closeStores()
         app?.agentsStopped(tabs.flatMap(\.orderedPanes))
         stopWatching()

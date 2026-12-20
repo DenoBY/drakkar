@@ -23,7 +23,7 @@ struct ServerPlaceReplicaTests {
         #expect(await eventually { !place.workspaces.isEmpty })
         // The runner brings this Mac's replica and the place's there together, each under its own root.
         #expect(
-            harness.store.replicatedProjects() == [
+            harness.store.serverPlaces.replicatedProjects() == [
                 ReplicatedProject(
                     root: PathKey.normalized(project.project.root),
                     places: [result.hostId: server.root.path(percentEncoded: false)]
@@ -130,7 +130,7 @@ struct ServerPlaceReplicaTests {
         let macWeb = macRoot.appending(path: "web", directoryHint: .isDirectory)
         let serverPath = serverRoot.path(percentEncoded: false)
         #expect(
-            harness.store.replicatedProjects() == [
+            harness.store.serverPlaces.replicatedProjects() == [
                 ReplicatedProject(root: PathKey.normalized(macRoot), places: [result.hostId: serverPath]),
                 ReplicatedProject(
                     root: PathKey.normalized(macApi),
@@ -227,7 +227,9 @@ struct ServerPlaceReplicaTests {
         try await client.connect(over: await server.host.connect())
         let saved = try #require(harness.store.machines.server(named: server.name))
         harness.store.machines.add(saved, link: PlaceStoresTests.Link(client: client))
-        let parts = try #require(harness.store.serverServices(for: place.place))
+        let parts = try #require(
+            ServerStoreParts(for: place.place, machines: harness.store.machines, services: harness.store.services)
+        )
         let again = ProjectStore(project: place.project, services: parts.services, app: harness.store)
         await harness.store.preferences.readPlacePreferences(of: again)
 

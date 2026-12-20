@@ -671,7 +671,7 @@ extension FilesStore {
     /// Why `document` did not open: the server of its place does not answer, or what its read said.
     func cannotOpen(_ document: EditorDocument, _ error: any Error) -> String {
         if case HostError.offline = error, let project, project.isServerPlace,
-            let machine = project.app?.machines.serverName(of: project.place.hostId)
+            let machine = project.app?.machinesApp.machines.serverName(of: project.place.hostId)
         {
             document.waitsForMachine = true
             return "Can't open: \(machine) is offline"

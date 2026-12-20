@@ -124,7 +124,7 @@ extension WelcomeStore {
     @discardableResult
     package func openRecent(_ root: URL, in window: WindowModel) async -> Bool {
         if app.knownProjects.serverOnlyHost(ofProjectAt: root) != nil {
-            switch app.openListedOnServer(root, in: window) {
+            switch app.serverPlaces.openListedOnServer(root, in: window) {
             case .success: return true
             case .failure(let refusal):
                 app.noticeCenter.post(

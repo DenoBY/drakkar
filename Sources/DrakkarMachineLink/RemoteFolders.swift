@@ -178,7 +178,7 @@ final class RemoteFolders: RemoteFolderBrowsing {
                     Self.log.error("A server did not keep an opened folder as a place", error: error)
                 }
             }
-            switch app.openOnServer(folder, on: host, project: id) {
+            switch app.serverPlaces.openOnServer(folder, on: host, project: id) {
             case .success: model.opened()
             case .failure(let refusal): model.refused(Self.words(of: refusal, folder: path))
             }
@@ -255,7 +255,7 @@ final class RemoteFolders: RemoteFolderBrowsing {
     private static func show(_ root: URL, on hostId: HostID, in app: AppStore) async {
         let tab: ProjectStore
         if app.knownProjects.serverOnlyHost(ofProjectAt: root) != nil {
-            guard case .success(let store) = app.openListedOnServer(root) else { return }
+            guard case .success(let store) = app.serverPlaces.openListedOnServer(root) else { return }
             tab = store
         } else {
             guard let store = await app.open(root) else { return }

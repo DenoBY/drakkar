@@ -68,7 +68,7 @@ package final class WindowCoordinator: WindowPerformer {
             open.comeForward()
             return true
         }
-        guard let pane = store.hostLogs.open(on: server) else { return false }
+        guard let pane = store.serverPlaces.hostLogs.open(on: server) else { return false }
         let controller = HostLogWindowController(server: server, pane: pane, store: store, pool: pool)
         controller.onClose = { [weak self, weak controller] in self?.hostLogWindows.removeAll { $0 === controller } }
         hostLogWindows.append(controller)
@@ -86,13 +86,13 @@ package final class WindowCoordinator: WindowPerformer {
             open.comeForward()
             return true
         }
-        guard let pane = store.hostShells.open(on: server) else { return false }
+        guard let pane = store.serverPlaces.hostShells.open(on: server) else { return false }
         let controller = HostLogWindowController(
             server: server,
             pane: pane,
             store: store,
             pool: pool,
-            panes: store.hostShells
+            panes: store.serverPlaces.hostShells
         )
         controller.onClose = { [weak self, weak controller] in self?.hostShellWindows.removeAll { $0 === controller } }
         hostShellWindows.append(controller)

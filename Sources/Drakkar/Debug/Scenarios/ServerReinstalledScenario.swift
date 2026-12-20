@@ -82,7 +82,7 @@ enum ServerReinstalledScenario {
             let client = try s.found(store.machines.link(of: server.name)?.client, "the client of \(server.name)")
             let id = ProjectID(firstOpenedAt: backendRoot)
             _ = try await HostPlaces(client: client).open(id, at: backend)
-            guard case .success(let opened) = store.openOnServer(backendRoot, on: old, project: id) else {
+            guard case .success(let opened) = store.serverPlaces.openOnServer(backendRoot, on: old, project: id) else {
                 throw ScenarioCheckFailure(expected: "backend open on \(server.name)", actual: "refused")
             }
             store.closeProject(opened)

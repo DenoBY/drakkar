@@ -4,7 +4,7 @@ import Foundation
 
 /// What ``ReplicaRunner`` brings together: the open projects' backlogs and shared settings, this Mac's under each
 /// project's root here, a server's under its place's root there.
-extension AppStore {
+extension ServerPlaces: ReplicaRunnerDelegate {
     /// The open projects with their places on the servers, each once, then the repositories of their folders of
     /// several with only the shared settings: a member's backlog is its folder's.
     package func replicatedProjects() -> [ReplicatedProject] {
@@ -46,6 +46,11 @@ extension AppStore {
     private func memberStore(named name: String, of project: ProjectStore, on hostId: HostID) -> ProjectStore? {
         let place = project.place.hostId == hostId ? project : project.places.stores.first { $0.place.hostId == hostId }
         return place?.members.first { $0.project.root.lastPathComponent == name }
+    }
+
+    /// See ``ProjectMachinesApp/refreshReplicas()``.
+    func refreshReplicas() {
+        replicas.refresh()
     }
 
     /// Sends what the window changed of `data` to this Mac's host and returns once it is there.

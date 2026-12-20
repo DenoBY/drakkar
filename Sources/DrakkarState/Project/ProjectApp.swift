@@ -12,7 +12,7 @@ typealias ProjectApp = ProjectStoreApp & ProjectWindowApp & ProjectViewApp & Wor
 
 /// What a project's store itself calls on the app it is open in.
 typealias ProjectStoreApp = ProjectPreferencesApp & ProjectAgentsApp & ProjectSubagentsApp
-    & ProjectNoticesApp & ProjectStoresApp & ProjectMachinesApp
+    & ProjectNoticesApp & ProjectStoresApp
 
 /// The settings and saved preferences a project reads and changes.
 @MainActor
@@ -161,8 +161,9 @@ protocol ProjectStoresApp: AnyObject {
     var projects: [ProjectStore] { get }
     func project(at root: URL) -> ProjectStore?
     func isOpen(_ store: ProjectStore) -> Bool
-    func showWaitingPlace(of project: ProjectStore)
     func visibilityChanged()
+    /// The places of the projects on servers and the machines they are on.
+    var machinesApp: any ProjectMachinesApp { get }
     /// The backlogs of the projects.
     var backlogsApp: any ProjectBacklogsApp { get }
     /// The workspaces of several repositories and the copies their agents made.
@@ -175,6 +176,7 @@ protocol ProjectStoresApp: AnyObject {
 }
 
 extension AppStore: ProjectStoresApp {
+    var machinesApp: any ProjectMachinesApp { serverPlaces }
     var backlogsApp: any ProjectBacklogsApp { backlogs }
 
     func memberStore(at folder: URL, of owner: ProjectStore) -> ProjectStore {
@@ -188,20 +190,17 @@ protocol ProjectBacklogsApp: AnyObject {
     func backlog(for store: ProjectStore) -> BacklogStore?
 }
 
-/// The machines a project's places are on and what their files share.
+/// The machines a project's places are on, the stores of those places, what this Mac keeps of them and what their
+/// files share.
 @MainActor
 protocol ProjectMachinesApp: AnyObject {
     var machines: MachineStore { get }
+    func showWaitingPlace(of project: ProjectStore)
     func keepHeldNotes(of places: [ProjectStore])
+    func keepCacheSoon(of id: HostID)
     /// Looks at the open projects and their places again, so one that came on a machine catches up there.
     func refreshReplicas()
     var sharedFiles: SharedFilesRunner { get }
-}
-
-extension AppStore: ProjectMachinesApp {
-    func refreshReplicas() {
-        replicas.refresh()
-    }
 }
 
 /// The host a project's Merges and Deletes are asked of, the stores they touch and the edits they would lose.

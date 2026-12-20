@@ -31,7 +31,7 @@ package final class HostLogWindowController: NSWindowController, NSWindowDelegat
 
     /// Makes the window of the log of a server over its pane in the store's logs.
     package init(server: String, pane: PaneModel, store: AppStore, pool: TerminalPool, panes: HostLogPanes? = nil) {
-        let panes = panes ?? store.hostLogs
+        let panes = panes ?? store.serverPlaces.hostLogs
         self.pane = pane
         openedOn = server
         self.store = store
