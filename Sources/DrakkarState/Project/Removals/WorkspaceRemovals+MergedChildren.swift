@@ -177,6 +177,10 @@ extension WorkspaceRemovals {
         for (key, ahead) in answer.ahead where ahead > 0 {
             copy(key)?.noteCommitsAhead()
         }
+        if group == nil {
+            let key = PathKey.normalized(child.path)
+            child.notCarried = answer.merged.first { PathKey.normalized($0.worktree) == key }?.notCarried
+        }
         for merged in answer.merged {
             guard let worktree = copy(PathKey.normalized(merged.worktree)), worktree.mergedTip != merged.tip else {
                 continue

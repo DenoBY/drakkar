@@ -42,6 +42,7 @@ enum WorkspaceSettingsScenario {
             "Sources/DrakkarModel/Text/",
             "Sources/DrakkarUI/WorkspaceSettings/",
             "Sources/DrakkarUI/Settings/SettingsAllowBox.swift",
+            "Sources/DrakkarUI/Components/SwiftUIKit.swift",
             "Sources/DrakkarUI/Components/PopupMenu.swift",
             "Sources/DrakkarState/Project/WorkspaceSettings/WorkspaceSettingsState+Commands.swift",
             "Sources/DrakkarState/Project/WorkspaceSettings/WorkspaceSettingsState.swift",
@@ -68,6 +69,7 @@ enum WorkspaceSettingsScenario {
             "Sources/DrakkarServices/Worktree/WorkspaceFileTools.swift",
             "Sources/Drakkar/Debug/Scenarios/WorkspaceSettingsScenario+Synced.swift",
             "Sources/Drakkar/Debug/Scenarios/WorkspaceSettingsScenario+Removed.swift",
+            "Sources/Drakkar/Debug/Scenarios/WorkspaceSettingsScenario+TookOver.swift",
             "Sources/DrakkarModel/Worktrees/WorkspaceConfig.swift",
             "Sources/Drakkar/Debug/Scenarios/AgentFilesScenario.swift",
             "Sources/Drakkar/Debug/Scenarios/OpenPanelProbe.swift",
@@ -93,7 +95,8 @@ enum WorkspaceSettingsScenario {
             + "with .env.example tracked says 1 file visible to git, Ignore on this Mac puts /seed.sql and only "
             + "/.env.testing in .git/info/exclude; claude's next setup edited in Setup without Done shows the edit "
             + "with Your edit: "
-            + "Allow saves it in the box, and Allow saves the edit; in a project of its own a teardown claude removed "
+            + "Allow saves it in the box, and Allow saves the edit; workspace.json pulled in while Setup has an edit "
+            + "shows the yellow warning with Reload, Done off and no Ask, Reload shows the file with Close; in a project of its own a teardown claude removed "
             + "stays in its field and runs when the trash is emptied, and after Allow does not; claude changing the "
             + "setup and removing the teardown in the committed file shows in git status with the teardown still "
             + "in the file, until Allow"
@@ -205,6 +208,7 @@ enum WorkspaceSettingsScenario {
         try await visibleToGitCopyRows(project: project, repo: repo, window: window, s: s)
         try await allowChangedScripts(project: project, repo: repo, window: window, s: s)
         try await allowEditedSetup(project: project, workspace: workspace, window: window, s: s)
+        try await fileTakesOver(project: project, repo: repo, window: window, s: s)
         try await removedCommands(s: s)
         try await questionFollowsAllow(s: s)
     }
@@ -798,9 +802,9 @@ enum WorkspaceSettingsScenario {
         )
     }
 
-    /// The sheet's Ask ✻ claude button, which reads “Ask, …”: the right rail's Ask button reads “Ask” alone.
+    /// The sheet's Ask ✻ claude button (``isAskClaude(_:)``).
     static func askClaude(in window: NSWindow, s: ScenarioContext) throws(ScenarioCheckFailure) -> AccessibleElement {
-        guard let ask = s.ui.accessibleButtons("Ask", in: window).first(where: { $0.name != "Ask" }) else {
+        guard let ask = s.ui.accessibleElements(in: window).first(where: isAskClaude) else {
             throw ScenarioCheckFailure(expected: "an “Ask ✻ claude” button", actual: s.ui.buttonSummary(in: window))
         }
         return ask

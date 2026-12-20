@@ -106,6 +106,8 @@ package actor ConnectionsConfig {
     private var leftValuesRemoval: Task<Result<Int, ConnectionsConfigError>, Never>?
     /// The recovery of the moves a crash stopped, which ``recoverMovesOnce()`` runs.
     private var movesRecovery: Task<Void, Never>?
+    /// The connections of an unknown kind the log told of, each told once a launch.
+    private var toldUnknownKinds: Set<String> = []
 
     /// Takes the files in `folder`.
     ///
@@ -153,21 +155,8 @@ package actor ConnectionsConfig {
             fileChanged: fileChanged(),
             folders: layout.folders,
             order: layout.order,
-            bindings: allowedBindings(),
-            skipped: skippedConnections()
+            bindings: allowedBindings()
         )
-    }
-
-    /// The connections of a kind this Drakkar does not know in either file, each name once.
-    private func skippedConnections() -> [SkippedConnection] {
-        var names = Set<String>()
-        var skipped: [SkippedConnection] = []
-        for entry in foreignConnections(in: liveFile, besides: []) + foreignConnections(in: allowedFile, besides: []) {
-            let name = entry["name"]?.stringValue
-            if let name, !names.insert(name).inserted { continue }
-            skipped.append(SkippedConnection(name: name, kind: entry["kind"]?.stringValue ?? ""))
-        }
-        return skipped.sorted { ($0.name ?? "") < ($1.name ?? "") }
     }
 
     private func fileChanged() -> Date? {
@@ -969,11 +958,7 @@ package actor ConnectionsConfig {
     ) throws(ConnectionsConfigError) {
         let names = Set(live.map(\.name))
         let others = (live + allowed.filter { !names.contains($0.name) }).filter { $0.name != connection.name }
-        // A skipped connection would go with the file's next write under a new one of its name.
-        let skipped = skippedConnections().compactMap(\.name)
-        if live.named(connection.name) != nil || allowed.named(connection.name) != nil
-            || skipped.contains(connection.name)
-        {
+        if live.named(connection.name) != nil || allowed.named(connection.name) != nil {
             throw .nameTaken(connection.name)
         }
         let folders = layout(live: live, allowed: allowed).folders.map(\.name)
@@ -1063,11 +1048,12 @@ package actor ConnectionsConfig {
         if let clash = ConnectionName.clash(in: stored.connections) {
             throw .invalidData(path: path, reason: clash.description)
         }
-        if !stored.foreign.isEmpty {
-            Self.log.info(
-                "Connections of a kind this Drakkar does not know are left out",
-                detail: "\(stored.foreign.count)"
-            )
+        let named = stored.unknownKinds.map { entry in
+            "\(file.lastPathComponent): \(entry["name"]?.stringValue ?? "?") of kind \(entry["kind"]?.stringValue ?? "?")"
+        }
+        let untold = named.filter { toldUnknownKinds.insert($0).inserted }
+        if !untold.isEmpty {
+            Self.log.notice("Connections of an unknown kind are left out", detail: untold.joined(separator: ", "))
         }
         return stored.connections
     }
@@ -1096,13 +1082,12 @@ package actor ConnectionsConfig {
         let kept = file == liveFile ? layout ?? currentLayout() : nil
         // The copy keeps the bindings the user set unless this change sets them.
         let bound = file == allowedFile ? bindings ?? allowedBindings() : nil
-        var stored = StoredConnections(
+        let stored = StoredConnections(
             connections: connections,
             folders: kept?.folders ?? [],
             order: kept?.order,
             bindings: bound
         )
-        stored.foreign = foreignConnections(in: file, besides: connections)
         do throws(VersionedFileError) {
             try storedFile(file).write(stored)
         } catch {
@@ -1121,14 +1106,6 @@ package actor ConnectionsConfig {
     /// A list of renames in `file`, version 1, which it does not state; owner only, as the connections' files.
     static func renamesFile(_ file: URL) -> VersionedFile<[ConnectionRename]> {
         VersionedFile(url: file, versions: MovingVersions.self, stamp: .implied, mode: 0o600)
-    }
-
-    /// The connections of a kind this Drakkar does not know that `file` holds, but those `connections` take the name
-    /// of.
-    private func foreignConnections(in file: URL, besides connections: [Connection]) -> [JSONValue] {
-        guard let stored = storedFile(file).read().content else { return [] }
-        let names = Set(connections.map(\.name))
-        return stored.foreign.filter { entry in entry["name"]?.stringValue.map { !names.contains($0) } ?? true }
     }
 
     private static func problem(with error: PersistenceError) -> ConnectionConfigError {
@@ -1198,12 +1175,12 @@ extension ConnectionsConfig {
 
 /// Both files' format; only `connections.json` has `order` and `folders`, and only the copy has `bound_to`.
 ///
-/// A connection of a kind this Drakkar does not know, such as one a newer Drakkar added, is not read and is written back
-/// as it was.
+/// A connection of a kind this Drakkar does not know, as a typo after an edit by hand makes, is left out: the log says
+/// so, and the next write drops it.
 struct StoredConnections: Codable, Sendable {
     var connections: [Connection]
-    /// The connections of a kind this Drakkar does not know, as the file has them.
-    var foreign: [JSONValue] = []
+    /// The connections of a kind this Drakkar does not know, as the file has them: read, never written.
+    var unknownKinds: [JSONValue] = []
     var folders: [ConnectionFolder]
     /// The top level of the list, `nil` in the copy and in a file from before the order was kept.
     var order: [ConnectionListItem]?
@@ -1231,7 +1208,7 @@ struct StoredConnections: Codable, Sendable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         let entries = try container.decode([StoredConnection].self, forKey: .connections)
         connections = entries.compactMap(\.connection)
-        foreign = entries.compactMap(\.foreign)
+        unknownKinds = entries.compactMap(\.unknownKind)
         // Folders and order only sort the page: a broken block is dropped rather than stop the connections working.
         folders = (try? container.decodeIfPresent([ConnectionFolder].self, forKey: .folders)) ?? []
         order = try? container.decodeIfPresent([ConnectionListItem].self, forKey: .order)
@@ -1243,7 +1220,7 @@ struct StoredConnections: Codable, Sendable {
 
     func encode(to encoder: any Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encode(try connections.map { try JSONValue(encoding: $0) } + foreign, forKey: .connections)
+        try container.encode(try connections.map { try JSONValue(encoding: $0) }, forKey: .connections)
         if !folders.isEmpty { try container.encode(folders, forKey: .folders) }
         try container.encodeIfPresent(order, forKey: .order)
         try container.encodeIfPresent(bindings, forKey: .bindings)
@@ -1288,7 +1265,7 @@ private enum StoredConnection: Decodable {
         if case .known(let connection) = self { connection } else { nil }
     }
 
-    var foreign: JSONValue? {
+    var unknownKind: JSONValue? {
         if case .unknownKind(let entry) = self { entry } else { nil }
     }
 

@@ -40,8 +40,8 @@ struct SettingsStoreTests {
         #expect(await FileSettingsStore(file: file).load() == expected)
     }
 
-    @Test("A save keeps the keys and values of a newer version this one does not know")
-    func newerVersionFile() async throws {
+    @Test("A save writes the settings this version reads and drops the keys and values it does not know")
+    func unknownKeysDropped() async throws {
         let folder = try TempFolder()
         let file = try folder.write(
             #"{"dockBadge": false, "cursor": "triangle", "codexPath": "/opt/codex", "panes": {"dim": true}}"#,
@@ -52,25 +52,11 @@ struct SettingsStoreTests {
         changed.copyOnSelect = true
         try await store.save(changed)
         let written = try JSONDecoder().decode(JSONValue.self, from: Data(contentsOf: file))
-        #expect(written["cursor"] == "triangle")
-        #expect(written["codexPath"] == "/opt/codex")
-        #expect(written["panes"] == ["dim": true])
+        #expect(written["cursor"] == (try JSONValue(encoding: Settings().cursor)))
+        #expect(written["codexPath"] == nil)
+        #expect(written["panes"] == nil)
         #expect(written["copyOnSelect"] == true)
         #expect(written["dockBadge"] == false)
-    }
-
-    @Test("A setting changed here replaces the value of a newer version this one could not read")
-    func newerVersionValueChangedHere() async throws {
-        let folder = try TempFolder()
-        let file = try folder.write(#"{"cursor": "triangle"}"#, to: "settings.json")
-        let store = FileSettingsStore(file: file)
-        var changed = await store.load()
-        changed.cursor = .underline
-        try await store.save(changed)
-        #expect(await FileSettingsStore(file: file).load().cursor == .underline)
-        changed.cursor = Settings().cursor
-        try await store.save(changed)
-        #expect(await FileSettingsStore(file: file).load().cursor == Settings().cursor)
     }
 
     @Test("A file that is not JSON gives the defaults and is moved aside before a save replaces it")

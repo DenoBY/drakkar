@@ -29,8 +29,6 @@ package actor FileSettingsStore: SettingsStore {
 
     private let url: URL
     private var current: Settings?
-    /// The file as this run read it, whose settings of newer versions a save keeps.
-    private var fileAsRead = SettingsFile()
     /// The file on disk is one this run must not replace: it could not be read, or moved aside.
     private var keepsFile = false
     private var listeners: [UUID: AsyncStream<Settings>.Continuation] = [:]
@@ -40,7 +38,8 @@ package actor FileSettingsStore: SettingsStore {
         url = file
     }
 
-    /// Version 1, which the file does not state: a key it does not know is a newer Drakkar's setting.
+    /// Version 1, which the file does not state: a new setting is a new key, and a key this version does not know is
+    /// not written back.
     nonisolated var file: VersionedFile<JSONValue> {
         VersionedFile(url: url, versions: Versions.self, stamp: .implied)
     }
@@ -66,9 +65,9 @@ package actor FileSettingsStore: SettingsStore {
         if let current {
             return current
         }
-        fileAsRead = readFile()
-        current = fileAsRead.settings
-        return fileAsRead.settings
+        let settings = readFile()
+        current = settings
+        return settings
     }
 
     package func save(_ settings: Settings) throws(PersistenceError) {
@@ -81,7 +80,7 @@ package actor FileSettingsStore: SettingsStore {
         let path = file.url.path(percentEncoded: false)
         let content: JSONValue
         do {
-            content = try fileAsRead.content(for: settings)
+            content = try JSONValue(encoding: settings)
         } catch {
             throw .writeFailed(path: path, reason: ErrorText.of(error))
         }
@@ -110,29 +109,29 @@ package actor FileSettingsStore: SettingsStore {
     /// The saved settings file; defaults when it is missing or unreadable.
     ///
     /// A file that is not settings JSON moves to `settings.broken.json`, so the next save does not
-    /// erase what may still be fixed by hand; one that cannot be read, or moved, stays, and so does a
-    /// newer Drakkar's, and this run saves nothing over it.
-    private func readFile() -> SettingsFile {
+    /// erase what may still be fixed by hand; one that cannot be read, or moved, stays, and so does one of a version
+    /// this Drakkar does not read, and this run saves nothing over it.
+    private func readFile() -> Settings {
         let path = file.url.path(percentEncoded: false)
         let found = file.read()
         let failure: any Error
         switch found {
         case .missing:
-            return SettingsFile()
+            return Settings()
         case .content(let json, _):
             do {
-                return try SettingsFile(json: json)
+                return try json.decode(Settings.self)
             } catch {
                 failure = error
             }
         case .newer(let version), .older(let version):
             keepsFile = true
             Self.log.error("Settings of another version, using defaults", detail: "\(path): \(version)")
-            return SettingsFile()
+            return Settings()
         case .unreadable(let reason):
             keepsFile = FileManager.default.fileExists(atPath: path)
             Self.log.error("Unreadable settings, using defaults", detail: "\(path): \(reason)")
-            return SettingsFile()
+            return Settings()
         case .broken(let error):
             failure = error
         }
@@ -143,6 +142,6 @@ package actor FileSettingsStore: SettingsStore {
             error: failure,
             context: "\(path) moved to \(broken?.path(percentEncoded: false) ?? "nowhere")"
         )
-        return SettingsFile()
+        return Settings()
     }
 }

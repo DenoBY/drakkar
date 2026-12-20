@@ -4,7 +4,7 @@ import DrakkarModel
 import DrakkarState
 
 /// Sizes of the update window: 520 wide, the progress bar 4 tall over its line 6 below, the box's note 22 in.
-private enum UpdateWindowMetrics {
+enum UpdateWindowMetrics {
     static let width = Scale.length(520)
     static let barHeight: CGFloat = 4
     static let barGap = DesignTokens.Space.s6
@@ -183,6 +183,24 @@ final class UpdateWindow {
                 cancel: { [updates] in updates.later() },
                 confirm: { [updates] in updates.retry() }
             )
+        case .installFailed(let offer, let problem):
+            let box = ConnectionProblemBox()
+            box.show(
+                message: problem.sentence,
+                fix: "\(problem.retry) Drakkar \(updates.currentVersion) keeps working meanwhile."
+            )
+            return dialog(
+                "Could not install Drakkar \(offer.version)",
+                accessory: installed,
+                parts: [box],
+                hint: [.confirm("retry"), .close],
+                buttons: [
+                    button("Close", .plain) { [updates] in updates.hideWindow() },
+                    button("Retry", .primary) { [updates] in updates.retry() },
+                ],
+                cancel: { [updates] in updates.hideWindow() },
+                confirm: { [updates] in updates.retry() }
+            )
         }
     }
 
@@ -307,7 +325,7 @@ final class UpdateWindow {
 }
 
 /// `● Drakkar 0.1.3 is the newest version.`: a green dot before a line of the body.
-private final class DotLine: FlippedView, DialogBody {
+final class DotLine: FlippedView, DialogBody {
     private let dot = StatusDotView(.done, diameter: Metrics.dotLarge)
     private let label: TextLabel
 
@@ -339,7 +357,7 @@ private final class DotLine: FlippedView, DialogBody {
 }
 
 /// The system's small spinner before a line, while the check runs.
-private final class SpinnerLine: FlippedView {
+final class SpinnerLine: FlippedView {
     private let spinner = NSProgressIndicator()
     private let label: TextLabel
 
@@ -374,7 +392,7 @@ private final class SpinnerLine: FlippedView {
 }
 
 /// The download's bar over `76.2 MB of 141.4 MB`.
-private final class ProgressBody: FlippedView {
+final class ProgressBody: FlippedView {
     private let bar = ActivityBar(track: Theme.Color.surfacePressed, fill: Theme.Color.accent)
     private let size = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
 

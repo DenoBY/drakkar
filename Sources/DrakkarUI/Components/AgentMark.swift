@@ -235,4 +235,27 @@ extension Text {
         return Text(Image(nsImage: image)).baselineOffset(attachment.bounds.minY)
             .accessibilityLabel(kind.name.capitalized)
     }
+
+    /// `text` with each drawn agent mark in it, such as claude's `✻`, as its image sitting on the capitals of `font`:
+    /// in the agent's colour when `accentsMarks`, else in `color` as the words around it.
+    static func agentMarked(_ text: String, font: NSFont, color: Color, accentsMarks: Bool) -> Text {
+        var result = Text(verbatim: "")
+        var rest = Substring(text)
+        while let (kind, range) = AgentMark.drawn.compactMap({ kind in rest.range(of: kind.mark).map { (kind, $0) } })
+            .min(by: { $0.1.lowerBound < $1.1.lowerBound })
+        {
+            let markColor = accentsMarks ? kind.markColor.nsColor : NSColor(color)
+            let before = Text(verbatim: String(rest[..<range.lowerBound]))
+            if let attachment = AgentMark.attachment(of: kind, font: font, color: markColor),
+                let image = attachment.image
+            {
+                let mark = Text(Image(nsImage: image)).baselineOffset(attachment.bounds.minY)
+                result = Text("\(result)\(before)\(mark)")
+            } else {
+                result = Text("\(result)\(before)\(Text(verbatim: kind.mark))")
+            }
+            rest = rest[range.upperBound...]
+        }
+        return Text("\(result)\(Text(verbatim: String(rest)))")
+    }
 }

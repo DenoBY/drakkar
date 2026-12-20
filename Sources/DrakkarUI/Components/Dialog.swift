@@ -475,6 +475,12 @@ package final class DialogView: Surface {
         frameIn(host, chosen: chosenSize)
     }
 
+    /// The card's size with all of its body, for a window of its own.
+    package var naturalSize: NSSize {
+        let body = body.height(forWidth: dialogWidth - DialogMetrics.border * 2)
+        return NSSize(width: dialogWidth, height: Metrics.dialogTitleHeight + footerHeight + body)
+    }
+
     /// The card's frame centred in `host`: its default size, or `chosen` where that is bigger.
     private func frameIn(_ host: OverlayHost, chosen: NSSize?) -> NSRect {
         let limit = NSSize(

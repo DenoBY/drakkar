@@ -12,8 +12,9 @@ import Foundation
 ///
 /// While their parent is on a detached HEAD, form's `merge_workspace` is refused and main stays as it was.
 /// cart, merged into the parent with a skill edit that conflicts with the parent's, stays listed and
-/// merged once its agent stops. The parent deleted and gone for good, Merge into main… in Review takes form
-/// and then cart, the conflict with the gone parent dropped, into main, each with its skill edit.
+/// merged once its agent stops, its row saying why: `merged · 1 file not carried`. The parent deleted and
+/// gone for good, Merge into main… in Review takes form and then cart, the conflict with the gone parent
+/// dropped, into main, each with its skill edit.
 enum MergedChildScenario {
     static let skill = ".claude/skills/build/SKILL.md"
     // cart, form and main each change their own line of the skill, the parent cart's.
@@ -58,7 +59,8 @@ enum MergedChildScenario {
         summary:
             "claude in a workspace makes the children form and cart with create_workspaces; with the parent on a "
             + "detached HEAD form's merge_workspace is refused, main untouched; cart merged into the parent with a "
-            + "skill edit that conflicts with the parent's stays listed and merged after its claude stops; the "
+            + "skill edit that conflicts with the parent's stays listed and merged after its claude stops, its row "
+            + "saying merged · 1 file not carried; the "
             + "parent deleted and purged, Merge into main… takes form, then cart despite its conflict with the gone "
             + "parent, into main with their skill edits"
     ) { s in
@@ -177,7 +179,8 @@ enum MergedChildScenario {
     }
 
     /// The parent and cart change the same line of the skill; the parent's claude merges cart's branch
-    /// and cart's claude stops: cart stays listed and merged, its skill edit kept as a conflict.
+    /// and cart's claude stops: cart stays listed and merged, its skill edit kept as a conflict, which its
+    /// row names with the number of files and its tooltip with where they were not carried.
     private static func keptWithConflict(_ child: Child, in place: Place, s: ScenarioContext) async throws {
         let (window, project, parent) = (place.window, place.project, place.parent)
         let (workspace, agent) = (child.workspace, child.agent)
@@ -190,10 +193,16 @@ enum MergedChildScenario {
             _ = try await s.disk.git(["merge", "--no-ff", "-q", "-m", "Merge \(name)", branch], in: parent.path)
             await project.refreshGit()
         }
-        try await s.step("Look at \(name)'s row", within: .seconds(30)) {
+        try await s.step("Look at \(name)'s row and the notice of its synced files", within: .seconds(30)) {
         } expect: {
             try s.check(workspace.isMerged, "\(name) marked merged", got: "not merged")
             _ = try s.ui.workspaceRow(name, in: window)
+            try s.check(
+                s.ui.labels("Synced files updated: 0", in: window).isEmpty,
+                "no “Synced files updated: 0”",
+                got: "it"
+            )
+            _ = try s.ui.label("Synced files not carried: 1", in: window)
         }
 
         try await s.prepare("\(name)'s claude ends its turn (Stop)") {
@@ -206,9 +215,15 @@ enum MergedChildScenario {
             let kept = project.workspaces.contains { $0 === workspace } && s.disk.exists(workspace.path)
             if !kept { keptSince = nil }
             try s.check(kept, "\(name) still listed, its folder there", got: "removed")
-            _ = try s.ui.workspaceRow(name, in: window)
+            let row = try s.ui.workspaceRow(name, in: window)
             try s.check(workspace.isMerged, "\(name) marked merged", got: "not merged")
             try s.check(!agent.displayStatus.isBusy, "\(name)'s claude stopped", got: "\(agent.displayStatus)")
+            _ = try s.ui.label("merged · 1 file not carried", in: window, inside: row)
+            try ScenarioCheckFailure.requireEqual(
+                row.toolTip,
+                "1 synced file not carried to \(parent.name)",
+                "\(name)'s row tooltip"
+            )
             try ScenarioCheckFailure.requireEqual(
                 workspace.agentFileConflicts.map(\.path),
                 [skill],

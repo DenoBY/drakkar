@@ -114,5 +114,24 @@ struct AgentFileDiffTests {
             byUser: false
         )
         #expect(AgentFileWording.carried(notice) == "fix-reattach → main · CLAUDE.md, SKILL.md")
+        #expect(AgentFileWording.carryTitle(notice) == "Synced files updated: 2")
+    }
+
+    @Test("A carry that wrote nothing is titled by what it did not carry, not «updated: 0»")
+    func nothingCarried() {
+        let conflict = AgentFileConflict(
+            path: ".claude/skills/review/SKILL.md",
+            direction: .toBase,
+            reason: .bothChanged
+        )
+        let notice = AgentFilesCarryNotice(
+            copy: URL(filePath: "/tmp/ws-1"),
+            copyName: "cart",
+            baseName: "ws-1",
+            carry: AgentFilesCarry(direction: .toBase, conflicts: [conflict]),
+            byUser: false
+        )
+        #expect(AgentFileWording.carryTitle(notice) == "Synced files not carried: 1")
+        #expect(AgentFileWording.carried(notice) == "cart → ws-1")
     }
 }

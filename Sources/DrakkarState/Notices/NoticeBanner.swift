@@ -37,7 +37,7 @@ extension NoticeContent {
         case .project(let notice): Self.words(of: notice)
         case .review(let notice): Self.words(of: notice)
         case .agentFilesCarry(let carry):
-            ("Synced files updated: \(carry.carry.carried.count)", AgentFileWording.carried(carry))
+            (AgentFileWording.carryTitle(carry), AgentFileWording.carried(carry))
         case .welcome(let message): (message, nil)
         case .update(let update): (update.title, update.detail)
         case .gitAction(let report): (report.title, report.detail)

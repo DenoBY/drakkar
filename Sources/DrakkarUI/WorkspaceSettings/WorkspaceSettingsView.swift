@@ -308,36 +308,17 @@ struct WorkspaceSettingsView: View {
 
     // MARK: - Source
 
-    /// The yellow line at the top of the card when the repository's file changed while it was being
-    /// edited and took over from the edits, like the editor's conflict bar.
+    /// The warning at the top of the card when the repository's file changed while it was being edited and took
+    /// over from the edits, Reload at its right.
     private var overriddenLine: some View {
-        HStack(spacing: DesignTokens.Space.s10) {
-            let path = Text(WorkspaceConfig.relativePath).font(fonts.mono)
-            Text("\(path) changed while you edited; it sets these fields now.")
-                .font(fonts.small)
-                .foregroundStyle(Theme.Color.textPrimary.color)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
-            Button(action: reload) {
-                Text("Reload")
-                    .font(fonts.small)
-                    .foregroundStyle(Theme.Color.textPrimary.color)
-                    .padding(.horizontal, DesignTokens.Space.s10)
-                    .frame(height: DesignTokens.Size.controlSm)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
-                            .strokeBorder(Theme.Color.borderControl.color)
-                    )
-                    .contentShape(Rectangle())
-            }
-            .settingsButtonStyle()
-        }
-        .padding(.horizontal, DesignTokens.Space.s16)
-        .padding(.vertical, DesignTokens.Space.s8)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.Color.promptFill.color)
-        .overlay(alignment: .top) { Theme.Color.promptBorder.color.frame(height: 1) }
-        .overlay(alignment: .bottom) { Theme.Color.promptBorder.color.frame(height: 1) }
+        var path = AttributedString(WorkspaceConfig.relativePath)
+        path.font = fonts.mono
+        path.foregroundColor = Theme.Color.textPrimary.color
+        var text = path
+        text.append(AttributedString(" changed while you edited; it sets these fields now."))
+        return KitWarning(text: text, actionTitle: "Reload", action: reload)
+            .padding(.top, WorkspaceSettingsMetrics.warningTop)
+            .padding(.horizontal, DesignTokens.Space.s16)
     }
 
     /// `Stored in [Only me | Project]` and what that means.
@@ -484,21 +465,7 @@ struct WorkspaceSettingsView: View {
         HStack(spacing: DesignTokens.Space.s8) {
             if !form.isOverridden { askAgentButton }
             Spacer(minLength: 0)
-            if !form.isFromRepository {
-                Button(action: cancel) {
-                    Text("Cancel")
-                        .font(fonts.field)
-                        .foregroundStyle(Theme.Color.textBody.color)
-                        .padding(.horizontal, WorkspaceSettingsMetrics.buttonPadding)
-                        .frame(height: WorkspaceSettingsMetrics.buttonHeight)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
-                                .strokeBorder(Theme.Color.borderControl.color)
-                        )
-                        .contentShape(Rectangle())
-                }
-                .settingsButtonStyle()
-            }
+            if !form.isFromRepository { KitButton(title: "Cancel", style: .plain, action: cancel) }
             if form.isOverridden { blockedDone } else { doneButton }
         }
         .padding(WorkspaceSettingsMetrics.footerPadding)
@@ -510,43 +477,20 @@ struct WorkspaceSettingsView: View {
             .keyboardShortcut(.defaultAction)
     }
 
-    /// Done while the repository's file sets the fields: grey and disabled, the file comes first.
+    /// Done while the repository's file sets the fields: off, the file comes first.
     private var blockedDone: some View {
-        Button(action: done) {
-            Text("Done")
-                .font(fonts.field)
-                .foregroundStyle(Theme.Color.textMuted.color)
-                .padding(.horizontal, DesignTokens.Space.s12)
-                .frame(height: WorkspaceSettingsMetrics.buttonHeight)
-                .background(
-                    RoundedRectangle(cornerRadius: DesignTokens.Radius.sm).fill(Theme.Color.fillDisabled.color)
-                )
-                .contentShape(Rectangle())
-        }
-        .settingsButtonStyle(enabled: false)
-        .disabled(true)
-        .help("The file sets these fields now: Reload to see them")
+        KitButton(title: "Done", style: .primary, isEnabled: false, action: done)
+            .help("The file sets these fields now: Reload to see them")
     }
 
     private var askAgentButton: some View {
         let agent = AgentKind.defaultAgent
-        return Button(action: askAgent) {
-            HStack(spacing: DesignTokens.Space.s6) {
-                Text("Ask")
-                Text.agentMark(agent, font: fonts.nsFont(DesignTokens.Text.row))
-                Text(selection.askTarget.map { "\(agent.name) to set up \($0)" } ?? "\(agent.name) to set up")
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-            }
-            .font(fonts.field)
-            .foregroundStyle(Theme.Color.textBody.color)
-            .padding(.horizontal, WorkspaceSettingsMetrics.buttonPadding)
-            .frame(height: WorkspaceSettingsMetrics.buttonHeight)
-            .overlay(
-                RoundedRectangle(cornerRadius: DesignTokens.Radius.sm).strokeBorder(Theme.Color.borderControl.color)
-            )
-            .contentShape(Rectangle())
-        }
-        .settingsButtonStyle()
+        let target = selection.askTarget.map { " \($0)" } ?? ""
+        return KitButton(
+            title: "Ask \(agent.mark) \(agent.name) to set up\(target)",
+            accentsAgentMark: true,
+            truncates: true,
+            action: askAgent
+        )
     }
 }

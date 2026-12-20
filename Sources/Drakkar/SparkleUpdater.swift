@@ -37,6 +37,9 @@ final class SparkleUpdater: NSObject, AppUpdater {
     private var retryQuit: (() -> Void)?
     /// A check the user asked for while Sparkle was busy with a background one: it runs once Sparkle is free.
     private var pendingCheck = false
+    /// The update whose installation the user started, until its update cycle ends: a failure then is the
+    /// installation's.
+    private var installing: UpdateOffer?
 
     private static let log = DrakkarLog(.system)
 
@@ -94,7 +97,9 @@ final class SparkleUpdater: NSObject, AppUpdater {
         guard let reply else { return }
         self.reply = nil
         switch choice {
-        case .install: reply(.install)
+        case .install:
+            if let found, found.downloaded { installing = found.offer }
+            reply(.install)
         case .later: reply(.dismiss)
         case .skip: reply(.skip)
         }
@@ -108,13 +113,15 @@ final class SparkleUpdater: NSObject, AppUpdater {
     }
 
     func restart() {
-        if let installNow = hold.takeInstallation() {
+        if let held = hold.offer, let installNow = hold.takeInstallation() {
             background = nil
+            installing = held
             installNow()
             return
         }
         restartWhenReady = true
         if let reply {
+            installing = found?.offer
             self.reply = nil
             reply(.install)
         } else if let retryQuit {
@@ -205,6 +212,13 @@ extension SparkleUpdater: SPUUserDriver {
         restartWhenReady = false
         cancellation = nil
         downloading = false
+        if installing != nil {
+            installing = nil
+            Self.log.error("Update installation failed", error: error)
+            tell(.installFailed(Self.installProblem(error as NSError)), "installation failed")
+            acknowledgement()
+            return
+        }
         Self.log.error("Update failed", error: error)
         tell(.failed(UpdateFailure(stage, reason: Self.reason(error as NSError, stage: stage))), "error")
         acknowledgement()
@@ -228,6 +242,7 @@ extension SparkleUpdater: SPUUserDriver {
     func showDownloadDidStartExtractingUpdate() {
         downloading = false
         cancellation = nil
+        installing = found?.offer
     }
 
     func showExtractionReceivedProgress(_ progress: Double) {}
@@ -297,12 +312,24 @@ extension SparkleUpdater: SPUUpdaterDelegate {
     }
 
     func updater(_ updater: SPUUpdater, didAbortWithError error: any Error) {
+        let code = (error as NSError).code
         if let held = hold.cycleEnded() {
             Self.log.error("Held update installation failed", error: error, context: held.version)
+            if installing != nil {
+                installing = nil
+                forget()
+                tell(.installFailed(Self.installProblem(error as NSError)), "held installation failed: \(held.version)")
+                return
+            }
             dropHold(held)
             return
         }
-        let code = (error as NSError).code
+        // Sparkle shows no error when the user turned down macOS's question for permission to install.
+        if code == SUError.installationCanceledError.rawValue, installing != nil {
+            installing = nil
+            tell(.installFailed(Self.installProblem(error as NSError)), "installation not permitted")
+            return
+        }
         guard code != SUError.noUpdateError.rawValue, code != SUError.installationCanceledError.rawValue else { return }
         // The driver told the failures of what it showed; a background check fails quietly, and tries again tomorrow.
         guard let offer = background, !showing else {
@@ -319,6 +346,7 @@ extension SparkleUpdater: SPUUpdaterDelegate {
 
     func updater(_ updater: SPUUpdater, didFinishUpdateCycleFor updateCheck: SPUUpdateCheck, error: (any Error)?) {
         Self.log.debug("Sparkle: update cycle \(updateCheck.rawValue) finished")
+        installing = nil
         if let held = hold.cycleEnded() {
             Self.log.notice("Held update installation ended", detail: held.version)
             dropHold(held)
@@ -328,10 +356,14 @@ extension SparkleUpdater: SPUUpdaterDelegate {
 
     /// Forgets the held update quietly, as its cycle ended without installing: the next check asks Sparkle again.
     private func dropHold(_ held: UpdateOffer) {
+        forget()
+        tell(.readyWithdrawn(held), "held update dropped: \(held.version)")
+    }
+
+    private func forget() {
         background = nil
         restartWhenReady = false
         retryQuit = nil
-        tell(.readyWithdrawn(held), "held update dropped: \(held.version)")
     }
 }
 
@@ -375,5 +407,27 @@ extension SparkleUpdater {
         if unsigned.contains(error.code) { return "its signature did not match, so Drakkar did not keep it." }
         if error.code == SUError.downloadError.rawValue { return "drakkar.run did not send it." }
         return ErrorText.of(error)
+    }
+
+    /// Why an installation stopped: macOS's permission, a damaged download, or the updater's words.
+    static func installProblem(_ error: NSError, app: URL = Bundle.main.bundleURL) -> InstallProblem {
+        let chain = Array(sequence(first: error) { $0.userInfo[NSUnderlyingErrorKey] as? NSError })
+        let folder = app.deletingLastPathComponent().path(percentEncoded: false)
+        let sparkle = Set(chain.filter { $0.domain == SUSparkleErrorDomain }.map(\.code))
+        let refused = chain.contains {
+            ($0.domain == NSCocoaErrorDomain && $0.code == NSFileWriteNoPermissionError)
+                || ($0.domain == NSPOSIXErrorDomain && [Int(EACCES), Int(EPERM)].contains($0.code))
+        }
+        // Sparkle asks macOS for permission to start its installer when Drakkar's folder is not writable; a refusal
+        // other than Cancel comes as a plain installation error.
+        let unwritable =
+            error.code == SUError.installationError.rawValue
+            && !FileManager.default.isWritableFile(atPath: folder)
+        let permission = [SUError.installationCanceledError, .installationWriteNoPermissionError]
+            .map { Int($0.rawValue) }
+        if refused || unwritable || !sparkle.isDisjoint(with: permission) { return .noPermission(folder: folder) }
+        let damaged = [SUError.unarchivingError, .signatureError, .validationError].map { Int($0.rawValue) }
+        if !sparkle.isDisjoint(with: damaged) { return .damaged }
+        return .other(ErrorText.of(error))
     }
 }

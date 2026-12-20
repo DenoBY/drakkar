@@ -11,7 +11,8 @@ import Foundation
 /// A background download ready while two claudes work tells its notice, What's new shows the notes over it, Restart now
 /// asks over the busy agents first; Check for Updates… opens the window on the update in hand. Then the manual path in the same window: checking, a check that
 /// failed and Retry, up to date, the update found with its notes and the automatic updates box, the download, hidden
-/// to the corner of the status bar and opened again from its list, a download that failed and Retry, ready with the busy agents listed. With automatic updates off a find is told with
+/// to the corner of the status bar and opened again from its list, a download that failed and Retry, ready with the busy agents listed,
+/// an installation that stopped (no permission, a damaged download) and Retry. With automatic updates off a find is told with
 /// Install…, and a background download that failed with Retry. A held installation that ended without installing leaves
 /// Ready quietly, and Check for Updates… asks again.
 ///
@@ -38,7 +39,7 @@ enum UpdatesScenario {
         ),
         summary: "Updates: a background download's notice with What's new and Restart now over busy agents; the "
             + "update window checking, failing, up to date, the update found, downloading, hidden to the status "
-            + "bar's corner and back from its list, failing and ready; "
+            + "bar's corner and back from its list, failing and ready, an installation that stopped; "
             + "Install… with automatic updates off; a failed background download's Retry",
         playsUpdates: true
     ) { s in
@@ -321,12 +322,88 @@ enum UpdatesScenario {
             )
         }
 
+        try await installFailed(updater, window: window, s: s)
+
         try await s.step("Click Later") {
             let dialog = try s.ui.requireDialog("Drakkar 0.1.3 is ready", in: window)
             try s.user.press(try s.ui.button("Later", in: window, inside: dialog))
         } expect: {
             try s.check(s.ui.dialog("Drakkar 0.1.3 is ready", in: window) == nil, "the window closed", got: "open")
             try s.check(updater.choices.last == .later, "Later told to the updater", got: "\(updater.choices)")
+        }
+    }
+
+    // MARK: - An installation that stopped
+
+    private static func installFailed(_ updater: PlayedUpdater, window: NSWindow, s: ScenarioContext) async throws {
+        let ready = "Drakkar 0.1.3 is ready"
+        let failed = "Could not install Drakkar 0.1.3"
+        let keepsWorking = "Drakkar \(PlayedUpdater.installed) keeps working meanwhile."
+        let denied = InstallProblem.noPermission(folder: "/Applications")
+        try await s.step("Click Restart to update; macOS does not let Drakkar replace itself") {
+            let dialog = try s.ui.requireDialog(ready, in: window)
+            try s.user.press(try s.ui.button("Restart to update", in: window, inside: dialog))
+            updater.play(.installFailed(denied))
+        } expect: {
+            let dialog = try s.ui.requireDialog(failed, in: window)
+            _ = try s.ui.label("you have \(PlayedUpdater.installed)", in: window, inside: dialog)
+            _ = try s.ui.label(denied.sentence, in: window, inside: dialog)
+            _ = try s.ui.label("\(denied.retry) \(keepsWorking)", in: window, inside: dialog)
+            for button in ["Close", "Retry"] { _ = try s.ui.button(button, in: window, inside: dialog) }
+            try s.check(updater.restarts == 1, "the restart asked of the updater", got: "\(updater.restarts)")
+        }
+        await s.shot("window-install-failed", of: window)
+
+        let checks = updater.checks
+        try await s.step("Click Retry; it downloads again") {
+            let dialog = try s.ui.requireDialog(failed, in: window)
+            try s.user.press(try s.ui.button("Retry", in: window, inside: dialog))
+            updater.play(
+                .found(offer, downloaded: false, userAsked: true),
+                .downloadStarted(expected: offer.size),
+                .downloaded(bytes: offer.size ?? 0),
+                .ready(offer)
+            )
+        } expect: {
+            _ = try s.ui.requireDialog(ready, in: window)
+            try s.check(updater.checks == checks + 1, "a check that downloads again", got: "\(updater.checks)")
+        }
+
+        try await s.step("Click Restart to update; the downloaded update is damaged") {
+            let dialog = try s.ui.requireDialog(ready, in: window)
+            try s.user.press(try s.ui.button("Restart to update", in: window, inside: dialog))
+            updater.play(.installFailed(.damaged))
+        } expect: {
+            let dialog = try s.ui.requireDialog(failed, in: window)
+            _ = try s.ui.label(InstallProblem.damaged.sentence, in: window, inside: dialog)
+            _ = try s.ui.label("\(InstallProblem.damaged.retry) \(keepsWorking)", in: window, inside: dialog)
+        }
+        await s.shot("window-install-damaged", of: window)
+
+        try await s.step("Press Esc") {
+            s.user.pressInFocus("\u{1b}", [], in: window)
+        } expect: {
+            try s.check(s.ui.dialog(failed, in: window) == nil, "the window closed", got: "open")
+        }
+
+        try await s.step("Choose Drakkar › Check for Updates…: the window opens on why it stopped") {
+            try s.user.choose("Drakkar", "Check for Updates…", in: window)
+        } expect: {
+            _ = try s.ui.requireDialog(failed, in: window)
+            try s.check(updater.checks == checks + 1, "no check", got: "\(updater.checks - checks - 1) more")
+        }
+
+        try await s.step("Click Retry; it downloads again") {
+            let dialog = try s.ui.requireDialog(failed, in: window)
+            try s.user.press(try s.ui.button("Retry", in: window, inside: dialog))
+            updater.play(
+                .found(offer, downloaded: false, userAsked: true),
+                .downloadStarted(expected: offer.size),
+                .downloaded(bytes: offer.size ?? 0),
+                .ready(offer)
+            )
+        } expect: {
+            _ = try s.ui.requireDialog(ready, in: window)
         }
     }
 

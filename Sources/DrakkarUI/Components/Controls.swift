@@ -380,12 +380,15 @@ package final class SegmentedControl: Surface {
         case medium
         /// 26 points tall with a 1-point inset, for panels and Settings (`All | Changes`): `border-divider`, radius 6.
         case small
+        /// 18-point segments in a 1-point inset track, for a choice inside a list's row (`copy | sync` of Workspace
+        /// settings): `border-divider`, radius 6, segments 4, no fill of its own, the unchosen labels `text-muted`.
+        case row
 
         /// Space between the track's border and the segments.
         package var inset: CGFloat {
             switch self {
             case .large, .medium: DesignTokens.Space.s2
-            case .small: ControlMetrics.smallSegmentsInset
+            case .small, .row: ControlMetrics.smallSegmentsInset
             }
         }
 
@@ -394,7 +397,7 @@ package final class SegmentedControl: Surface {
 
         package var gap: CGFloat {
             switch self {
-            case .large, .medium: DesignTokens.Space.s2
+            case .large, .medium, .row: DesignTokens.Space.s2
             case .small: ControlMetrics.smallSegmentsInset
             }
         }
@@ -404,6 +407,7 @@ package final class SegmentedControl: Surface {
             case .large: DesignTokens.Size.field
             case .medium: DesignTokens.Size.s24 + edge * 2
             case .small: ControlMetrics.smallSegmentsHeight
+            case .row: DesignTokens.Size.s18 + edge * 2
             }
         }
 
@@ -415,17 +419,24 @@ package final class SegmentedControl: Surface {
         }
 
         package var radius: CGFloat {
-            self == .small ? DesignTokens.Radius.sm : DesignTokens.Radius.md
+            self == .small || self == .row ? DesignTokens.Radius.sm : DesignTokens.Radius.md
         }
 
-        /// The track's corner less its inset, so a segment's corner runs beside the track's.
-        package var segmentRadius: CGFloat { radius - inset }
+        /// The track's corner less its inset, so a segment's corner runs beside the track's; a row's segments are
+        /// as round as a tab's ×.
+        package var segmentRadius: CGFloat { self == .row ? DesignTokens.Radius.xs : radius - inset }
+
+        /// The track's fill: none for a row, which stands on the row's own.
+        package var track: RGBA? { self == .row ? nil : Theme.Color.surfaceTerminal }
+
+        /// The colour of the labels not chosen.
+        package var unchosenText: RGBA { self == .row ? Theme.Color.textMuted : Theme.Color.textBody }
 
         package var segmentPadding: CGFloat {
             switch self {
             case .large: DesignTokens.Space.s12
             case .medium: DesignTokens.Space.s10
-            case .small: ControlMetrics.smallSegmentPadding
+            case .small, .row: ControlMetrics.smallSegmentPadding
             }
         }
 
@@ -433,14 +444,18 @@ package final class SegmentedControl: Surface {
         fileprivate var pull: CGFloat { self == .medium ? 0 : ControlMetrics.segmentPull }
         fileprivate var trim: CGFloat { self == .medium ? 0 : ControlMetrics.segmentTrim }
 
-        /// The font of the labels.
-        package var font: NSFont {
+        /// The text style of the labels.
+        package var textStyle: TextStyle {
             switch self {
-            case .large: Typography.row
-            case .medium: DesignTokens.Text.small.nsFont
-            case .small: DesignTokens.Text.hint.nsFont
+            case .large: DesignTokens.Text.row
+            case .medium: DesignTokens.Text.small
+            case .small: DesignTokens.Text.hint
+            case .row: DesignTokens.Text.caption
             }
         }
+
+        /// The font of the labels.
+        package var font: NSFont { textStyle.nsFont }
 
         fileprivate func titleLabel(_ text: String, font: NSFont? = nil, color: RGBA = Theme.Color.textBody)
             -> TextLabel
@@ -476,7 +491,7 @@ package final class SegmentedControl: Surface {
         choice = selectedIndex
         self.size = size
         hints = segments.map(\.hint)
-        super.init(background: Theme.Color.surfaceTerminal, border: size.border, cornerRadius: size.radius)
+        super.init(background: size.track, border: size.border, cornerRadius: size.radius)
         for (index, segment) in segments.enumerated() {
             let button = SegmentButton(segment: segment, size: size)
             button.toolTip = segment.hint
@@ -629,7 +644,7 @@ package final class SegmentedControl: Surface {
                 count?.color = Theme.Color.textDisabled
                 return
             }
-            title.color = titleColor ?? (isSelected ? Theme.Color.textPrimary : Theme.Color.textBody)
+            title.color = titleColor ?? (isSelected ? Theme.Color.textPrimary : size.unchosenText)
             glyph?.color = glyphColor
             key?.color = isSelected ? Theme.Color.textBody : Theme.Color.textMuted
             // text-muted on the pressed surface of the chosen one would not read.

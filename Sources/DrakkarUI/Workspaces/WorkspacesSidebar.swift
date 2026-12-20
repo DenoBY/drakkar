@@ -481,7 +481,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
                 ? Theme.Color.statusWaiting : (isCurrent ? Theme.Color.textBody : Theme.Color.textMuted),
             isCurrent: isCurrent,
             diff: workspace.isMerged ? (0, 0) : (workspace.additions, workspace.deletions),
-            hint: nil
+            hint: project.rowTip(for: workspace)
         )
         content.context = project.contextMeter(for: workspace)
         // A workspace of several repositories: its projects after the note, every project's lines.
@@ -506,9 +506,11 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             let projects = failure.projects.joined(separator: ", ")
             content.note = projects.isEmpty ? "setup failed" : "setup failed · \(projects)"
             content.noteColor = Theme.Color.statusError
+            content.hint = nil
         // The user's own stop, not an error; running again it reads "setting up · …".
         case .stopped(let stop) where !stop.isRunning:
             content.note = "setup stopped"
+            content.hint = nil
         // Its agent's "needs you" comes first; running again it reads "full setup…".
         case .fullSetupFailed(let failure) where !failure.isRunning && status != .needsYou:
             content.noteColor = Theme.Color.statusError

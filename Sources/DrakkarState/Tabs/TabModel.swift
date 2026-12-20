@@ -352,6 +352,9 @@ package final class WorkspaceModel: Identifiable {
     package internal(set) var agentFilesElsewhere = false
     /// Agent files a carry could not write because both sides changed them, as the last check found.
     package internal(set) var agentFileConflicts: [AgentFileConflict] = []
+    /// The synced-file edits not carried that kept an agent's merged child from going by itself, as the host's last
+    /// check of it told; `nil` when none did.
+    package internal(set) var notCarried: LostAgentFiles?
     /// The merge or rebase stopped halfway in the workspace, as its last count read it; `nil` when none is,
     /// and for any copy other than a workspace.
     ///

@@ -2,10 +2,12 @@ import AppKit
 import DrakkarCore
 import SwiftUI
 
-/// The button of Settings and the machine screens: ``ChromeButton`` drawn in SwiftUI, on its metrics.
+/// The button of Settings, Workspace settings and the machine screens: ``ChromeButton`` drawn in SwiftUI, on its
+/// metrics.
 ///
 /// 30 tall with 6-point corners; primary on the accent, danger on red, secondary and destructive in a control border,
-/// plain as text. A button that opens a menu ends in a chevron and fills while its menu is open.
+/// plain as text; a row as `+ Add file or folder`, as tall as the row it stands in. A button that opens a menu ends in
+/// a chevron and fills while its menu is open. An agent's mark in the title is drawn, as in `Ask ✻ claude`.
 struct KitButton: View {
     enum Style {
         /// Accent fill, dark semibold text: the one main action.
@@ -18,6 +20,8 @@ struct KitButton: View {
         case destructive
         /// Red fill, dark semibold text: an action that deletes.
         case danger
+        /// Left-aligned across its width with an icon, accent text: `+ Add file or folder` at the end of a list.
+        case row
     }
 
     var title: String
@@ -31,6 +35,13 @@ struct KitButton: View {
     var isEnabled = true
     /// Fills the button in the search-match colour: Settings search found it.
     var highlighted = false
+    /// Draws an agent's mark in the title in the agent's colour while enabled, as in `Ask ✻ claude`; for a button
+    /// without a fill, where the colour shows.
+    var accentsAgentMark = false
+    /// Cuts the title in the middle when the button is short of room: a title that names a project.
+    var truncates = false
+    /// What VoiceOver reads in place of the title.
+    var spokenLabel: String?
     var action: () -> Void
 
     var body: some View {
@@ -38,21 +49,31 @@ struct KitButton: View {
             .buttonStyle(KitButtonFace(button: self))
             .clickablePointer(enabled: isEnabled)
             .disabled(!isEnabled)
-            .accessibilityLabel(title)
+            .accessibilityLabel(spokenLabel ?? AgentMark.spoken(title))
     }
 
     fileprivate var isFilled: Bool { style == .primary || style == .danger }
 
     fileprivate var padding: CGFloat {
-        style == .primary ? ButtonMetrics.primaryPadding : DesignTokens.Space.s12
+        switch style {
+        case .primary: ButtonMetrics.primaryPadding
+        case .row: DesignTokens.Space.s10
+        default: DesignTokens.Space.s12
+        }
     }
 
-    fileprivate var foreground: RGBA {
+    fileprivate var textStyle: TextStyle {
+        if style == .row { return DesignTokens.Text.body }
+        return isFilled && isEnabled ? DesignTokens.Text.button : DesignTokens.Text.row
+    }
+
+    fileprivate func foreground(hovering: Bool) -> RGBA {
         guard isEnabled else { return isFilled ? Theme.Color.textMuted : Theme.Color.textDisabled }
         switch style {
         case .primary, .danger: return Theme.Color.onAccent
         case .secondary, .plain: return Theme.Color.textBody
         case .destructive: return Theme.Color.statusError
+        case .row: return hovering ? Theme.Color.accentTextHover : Theme.Color.accentText
         }
     }
 
@@ -62,6 +83,7 @@ struct KitButton: View {
         case .primary: return Theme.Color.accent
         case .danger: return Theme.Color.statusError
         case .plain: return pressing ? Theme.Color.surfaceSelected : nil
+        case .row: return nil
         case .secondary, .destructive:
             if isOpen || (isEnabled && (hovering || pressing)) { return Theme.Color.surfaceSelected }
             return highlighted ? Theme.Color.searchMatch : nil
@@ -88,19 +110,14 @@ private struct KitButtonLabel: View {
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
-        let foreground = button.foreground.color
-        HStack(spacing: DesignTokens.Space.s6) {
+        let foreground = button.foreground(hovering: hovering).color
+        let isRow = button.style == .row
+        HStack(spacing: isRow ? DesignTokens.Space.s10 : DesignTokens.Space.s6) {
             if let icon = button.icon {
                 SettingsIcon(data: icon.pathData)
                     .icon(size: ButtonMetrics.labelIcon, color: foreground, lineWidth: icon.strokeWidth)
             }
-            Text(button.title)
-                .font(
-                    fonts.font(button.isFilled && button.isEnabled ? DesignTokens.Text.button : DesignTokens.Text.row)
-                )
-                .foregroundStyle(foreground)
-                .lineLimit(1)
-                .fixedSize()
+            title(foreground)
             if button.opensMenu {
                 SettingsIcon(data: Icon.chevronDown.pathData)
                     .icon(
@@ -111,11 +128,32 @@ private struct KitButtonLabel: View {
             }
         }
         .padding(.horizontal, button.padding)
-        .frame(height: Metrics.dialogButtonHeight)
+        // A row fills the width and height its list gives it.
+        .frame(maxWidth: isRow ? .infinity : nil, maxHeight: isRow ? .infinity : nil, alignment: .leading)
+        .frame(height: isRow ? nil : Metrics.dialogButtonHeight)
         .background(shape.fill(button.fill(hovering: hovering, pressing: pressing)?.color ?? .clear))
         .overlay(shape.strokeBorder(button.hasBorder ? Theme.Color.borderControl.color : .clear))
         .contentShape(shape)
         .onHover { hovering = $0 }
+    }
+
+    @ViewBuilder
+    private func title(_ color: Color) -> some View {
+        let enabled = button.isEnabled && !button.isFilled
+        let text = Text.agentMarked(
+            button.title,
+            font: fonts.nsFont(button.textStyle),
+            color: color,
+            accentsMarks: button.accentsAgentMark && enabled
+        )
+        .font(fonts.font(button.textStyle))
+        .foregroundStyle(color)
+        .lineLimit(1)
+        if button.truncates {
+            text.truncationMode(.middle)
+        } else {
+            text.fixedSize()
+        }
     }
 }
 
@@ -271,6 +309,80 @@ struct StatusDot: View {
     private func stopPulse() {
         withAnimation(nil) { faded = false }
     }
+}
+
+/// The × of a tab drawn in SwiftUI (``ChromeButton/Style/tabClose``).
+///
+/// A 20-point square with a 12-point icon, muted; bright on `surface-pressed` with 4-point corners under the pointer.
+/// Its tooltip names what it removes.
+struct KitCloseButton: View {
+    static let side: CGFloat = StripMetrics.closeButton
+
+    /// The tooltip and what VoiceOver reads.
+    var name: String
+    var action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            SettingsIcon(data: Icon.close.pathData)
+                .icon(
+                    size: StripMetrics.closeIcon,
+                    color: (hovering ? Theme.Color.textPrimary : Theme.Color.textMuted).color,
+                    lineWidth: Icon.close.strokeWidth
+                )
+                .frame(width: Self.side, height: Self.side)
+                .background(
+                    RoundedRectangle(cornerRadius: DesignTokens.Radius.xs)
+                        .fill(hovering ? Theme.Color.surfacePressed.color : Color.clear)
+                )
+                .contentShape(Rectangle())
+        }
+        .settingsButtonStyle()
+        .onHover { hovering = $0 }
+        .help(name)
+        .accessibilityLabel(name)
+    }
+}
+
+/// The yellow warning bar, as the Inbox's: a `prompt-border` border on `prompt-fill`, 6-point corners, a 14-point
+/// icon in `status-waiting`, the words in body text, the link that settles it at the right.
+struct KitWarning: View {
+    var text: AttributedString
+    var icon: Icon = .warning
+    /// The link's words, `nil` for none.
+    var actionTitle: String?
+    var action: () -> Void = {}
+    @Environment(\.settingsFonts) private var fonts
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
+        HStack(alignment: .firstTextBaseline, spacing: DesignTokens.Space.s8) {
+            SettingsIcon(data: icon.pathData)
+                .icon(size: KitWarningMetrics.icon, color: Theme.Color.statusWaiting.color, lineWidth: icon.strokeWidth)
+                .alignmentGuide(.firstTextBaseline) { $0[.bottom] - KitWarningMetrics.iconDrop }
+            Text(text)
+                .font(fonts.body)
+                .foregroundStyle(Theme.Color.textBody.color)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if let actionTitle {
+                SettingsLink(title: actionTitle, font: fonts.body, hovers: true, action: action)
+                    .fixedSize()
+            }
+        }
+        .padding(.vertical, DesignTokens.Space.s8)
+        .padding(.horizontal, DesignTokens.Space.s12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(shape.fill(Theme.Color.promptFill.color))
+        .overlay(shape.strokeBorder(Theme.Color.promptBorder.color))
+    }
+}
+
+/// The icon of a ``KitWarning``, and how far under the text's baseline its bottom sits: centred on the first line.
+private enum KitWarningMetrics {
+    static let icon: CGFloat = 14
+    static let iconDrop: CGFloat = 2
 }
 
 /// A short reason with what to do in the red box: `status-error` border on `status-error-fill`, 6-point corners, the
@@ -534,25 +646,29 @@ struct SettingsSegment: Identifiable {
     var dot: RGBA?
 }
 
-/// The segmented control of Settings: ``SegmentedControl`` in its small size, drawn in SwiftUI, with labels as large as
-/// the Settings fields'.
+/// The segmented control of Settings and Workspace settings: ``SegmentedControl`` drawn in SwiftUI.
 ///
-/// 26 tall: the chosen segment `surface-pressed` in a `surface-terminal` track with a `border-divider` border.
+/// Small, 26 tall, by default: the chosen segment `surface-pressed` in a `surface-terminal` track with a
+/// `border-divider` border, labels as large as the Settings fields'. A row's (`copy | sync`) is the control's own
+/// size 18 with its labels. A choice that can't be picked is grey and still says on hover why.
 struct KitSegmented: View {
     var options: [SettingsSegment]
     var selected: String
+    var size: SegmentedControl.Size = .small
     var pick: (String) -> Void
     @Environment(\.settingsFonts) private var fonts
 
-    private static let size = SegmentedControl.Size.small
+    /// Settings' small segments take the fields' labels and padding; every other size keeps its own.
+    private var label: TextStyle { size == .small ? KitSegmentedMetrics.label : size.textStyle }
+    private var padding: CGFloat { size == .small ? KitSegmentedMetrics.padding : size.segmentPadding }
 
     var body: some View {
-        let size = Self.size
+        let size = size
         HStack(spacing: size.gap) {
             ForEach(options) { option in
                 let isOn = option.id == selected
                 Button {
-                    pick(option.id)
+                    if option.isEnabled { pick(option.id) }
                 } label: {
                     HStack(spacing: DesignTokens.Space.s6) {
                         if let mark = option.mark {
@@ -562,7 +678,7 @@ struct KitSegmented: View {
                         Text(option.label)
                             .foregroundStyle(
                                 (option.isEnabled
-                                    ? (isOn ? Theme.Color.textPrimary : Theme.Color.textBody)
+                                    ? (isOn ? Theme.Color.textPrimary : size.unchosenText)
                                     : Theme.Color.textDisabled)
                                     .color
                             )
@@ -579,8 +695,8 @@ struct KitSegmented: View {
                             )
                         }
                     }
-                    .font(fonts.font(KitSegmentedMetrics.label))
-                    .padding(.horizontal, KitSegmentedMetrics.padding)
+                    .font(fonts.font(label))
+                    .padding(.horizontal, padding)
                     .frame(height: size.segmentHeight)
                     .background(
                         RoundedRectangle(cornerRadius: size.segmentRadius)
@@ -588,14 +704,14 @@ struct KitSegmented: View {
                     )
                     .contentShape(Rectangle())
                 }
+                // Not `.disabled`: a grey choice still says on hover why it is.
                 .settingsButtonStyle(enabled: option.isEnabled)
-                .disabled(!option.isEnabled)
                 .help(option.hint ?? "")
                 .accessibilityAddTraits(isOn ? .isSelected : [])
             }
         }
         .padding(size.edge)
-        .background(RoundedRectangle(cornerRadius: size.radius).fill(Theme.Color.surfaceTerminal.color))
+        .background(RoundedRectangle(cornerRadius: size.radius).fill(size.track?.color ?? .clear))
         .overlay(RoundedRectangle(cornerRadius: size.radius).strokeBorder(size.border.color))
     }
 }

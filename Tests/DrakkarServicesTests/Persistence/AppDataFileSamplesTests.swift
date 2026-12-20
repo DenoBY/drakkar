@@ -42,6 +42,7 @@ struct AppDataFileSamplesTests {
         },
         .of("state.json") { FileAppStateStore.file(at: $0.appending(path: "state.json")) },
         .of("settings.json") { FileSettingsStore(file: $0.appending(path: FileSettingsStore.fileName)).file },
+        .of("last-drakkar.json") { LastDrakkar(folder: AppSupportFolder(url: $0)).file },
     ]
 
     private static let flowSamples: [DataFileSamples] = [

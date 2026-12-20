@@ -45,12 +45,12 @@ struct ConnectionsConfigTests {
         #expect(try await fixture.config.allowedConnection(named: "logs") == connection)
     }
 
-    @Test func aConnectionOfAKindOfANewerDrakkarIsLeftOutAndWrittenBackAsItWas() async throws {
+    @Test func aConnectionOfAnUnknownKindIsLeftOutAndTheNextWriteDropsIt() async throws {
         let fixture = try Fixture()
         let known = String(bytes: try JSONEncoder().encode(stdio("logs")), encoding: .utf8) ?? ""
-        let foreign: JSONValue = ["name": "calendar", "kind": "oauth", "provider": "google"]
-        let foreignText = String(bytes: try JSONEncoder().encode(foreign), encoding: .utf8) ?? ""
-        try "{\"version\":2,\"connections\":[\(known),\(foreignText)]}"
+        let unknown: JSONValue = ["name": "calendar", "kind": "oauht", "provider": "google"]
+        let unknownText = String(bytes: try JSONEncoder().encode(unknown), encoding: .utf8) ?? ""
+        try "{\"version\":2,\"connections\":[\(known),\(unknownText)]}"
             .write(to: fixture.liveFile, atomically: true, encoding: .utf8)
 
         #expect(await fixture.config.snapshot().entry(named: "logs") != nil)
@@ -59,8 +59,7 @@ struct ConnectionsConfigTests {
 
         let written = try JSONDecoder().decode(JSONValue.self, from: Data(contentsOf: fixture.liveFile))
         let names = written["connections"]?.arrayValue?.compactMap { $0["name"]?.stringValue }
-        #expect(Set(names ?? []) == ["logs", "tickets", "calendar"])
-        #expect(written["connections"]?.arrayValue?.contains(foreign) == true)
+        #expect(Set(names ?? []) == ["logs", "tickets"])
     }
 
     @Test func aFormCannotTakeANameInUse() async throws {
