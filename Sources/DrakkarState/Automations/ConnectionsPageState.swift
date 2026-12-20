@@ -58,6 +58,52 @@ package struct ConnectionAddDraft: Sendable, Hashable {
     }
 }
 
+/// What Add connection or Change key holds when its action runs; values go nowhere but Keychain.
+package struct ConnectionFormInput {
+    package var mode: ConnectionAddMode
+    package var servers: [Connection]
+    /// The values typed for the servers' `${NAME}`.
+    package var secretValues: [String: String]
+    package var name: String
+    package var host: String
+    package var port: Int
+    package var user: String
+    package var key: ConnectionKeyChoice?
+    package var keyText: String
+    package var passphrase: String
+    package var value: String
+    /// The environment of the new connection's server, `nil` for none.
+    package var environment: ServerEnvironment?
+
+    package init(
+        mode: ConnectionAddMode,
+        servers: [Connection] = [],
+        secretValues: [String: String] = [:],
+        name: String = "",
+        host: String = "",
+        port: Int = 22,
+        user: String = "",
+        key: ConnectionKeyChoice? = nil,
+        keyText: String = "",
+        passphrase: String = "",
+        value: String = "",
+        environment: ServerEnvironment? = nil
+    ) {
+        self.mode = mode
+        self.servers = servers
+        self.secretValues = secretValues
+        self.name = name
+        self.host = host
+        self.port = port
+        self.user = user
+        self.key = key
+        self.keyText = keyText
+        self.passphrase = passphrase
+        self.value = value
+        self.environment = environment
+    }
+}
+
 /// The dialog of Settings › Connections that is up or about to be.
 package enum ConnectionsDialog: Sendable, Hashable {
     case add(ConnectionAddDraft)
