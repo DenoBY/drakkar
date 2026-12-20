@@ -24,7 +24,7 @@ enum ServerOfflineScenario {
         block: .machines,
         covers: ScenarioPaths(
             "Sources/DrakkarState/Review/ReviewStore+Offline.swift",
-            "Sources/DrakkarState/Project/Places/ProjectStore+MachineCache.swift",
+            "Sources/DrakkarState/Project/Places/TabPlaces+MachineCache.swift",
             "Sources/DrakkarServices/Persistence/MachineCacheStore.swift",
             "Sources/DrakkarUI/Machines/OfflineStrip.swift",
             "Sources/DrakkarUI/Machines/MachineBannerView.swift",

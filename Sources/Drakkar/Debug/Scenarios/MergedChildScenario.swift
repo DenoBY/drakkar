@@ -29,8 +29,8 @@ enum MergedChildScenario {
     static let scenario = Scenario(
         block: .mcp,
         covers: ScenarioPaths(
-            "Sources/DrakkarState/Project/Removals/ProjectStore+MergedChildren.swift",
-            "Sources/DrakkarState/Project/Removals/ProjectStore+RemovalHold.swift",
+            "Sources/DrakkarState/Project/Removals/WorkspaceRemovals+MergedChildren.swift",
+            "Sources/DrakkarState/Project/Removals/WorkspaceRemovals+Hold.swift",
             "Sources/DrakkarState/Project/Removals/WorkspaceRemovals.swift",
             "Sources/DrakkarState/Project/AgentCopies/AgentCopies+Files.swift",
             "Sources/DrakkarState/Agents/AgentWorkspaceBroker+Create.swift",
@@ -45,7 +45,7 @@ enum MergedChildScenario {
             "Sources/DrakkarProtocol/Workspaces/WorkspaceMerge.swift",
             "Sources/DrakkarModel/Worktrees/WorkspaceMerge.swift",
             "Sources/DrakkarState/Review/MergeTarget.swift",
-            "Sources/DrakkarState/Project/Removals/ProjectStore+Merged.swift",
+            "Sources/DrakkarState/Project/Removals/WorkspaceRemovals+Merged.swift",
             "Sources/DrakkarState/Project/Creation/WorkspaceCreation+Children.swift",
             "Sources/DrakkarHost/Workspaces/AgentFilesSync.swift",
             "Sources/DrakkarHost/Workspaces/AgentFileTree.swift",
