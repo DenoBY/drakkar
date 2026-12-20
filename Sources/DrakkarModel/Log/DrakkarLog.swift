@@ -39,6 +39,12 @@ package struct DrakkarLog: Sendable {
         backend.write(LogRecord(level: .debug, category: category, message: message(), detail: detail()))
     }
 
+    /// Writes what a hot path did that `error` cut short; the message is made only when debug lines are on.
+    package func debug(_ message: @autoclosure () -> String, error: any Error, context: String? = nil) {
+        guard current.accepts(.debug, in: category) else { return }
+        write(.debug, message(), error: error, context: context)
+    }
+
     /// Writes a step of a lifecycle.
     package func info(_ message: String, detail: String? = nil) {
         write(.info, message, detail: detail)

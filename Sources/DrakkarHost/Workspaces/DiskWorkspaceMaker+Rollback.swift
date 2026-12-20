@@ -55,7 +55,7 @@ extension DiskWorkspaceMaker {
         do {
             try await changeMarker(of: worktree, .group(nil))
         } catch {
-            platform.log.error("Clearing the group of a kept worktree failed", detail: String(describing: error))
+            platform.log.error("Clearing the group of a kept worktree failed", error: error)
         }
     }
 

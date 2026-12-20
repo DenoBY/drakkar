@@ -256,7 +256,7 @@ custom_rules:
     severity: error
   error_in_log_detail:
     included: "Sources/.*\\.swift"
-    regex: "[lL]og\\??\\.(debug|info|notice|error|fault)\\([^\\n]*detail: *(\"[^\"\\n]*\\\\\\((String\\(describing: )?(error|failure)(\\.(description|sentence))?\\)|(error|failure)\\.(description|sentence)\\b)"
+    regex: "[lL]og\\??\\.(debug|info|notice|error|fault)\\([^\\n]*detail: *(\"[^\"\\n]*\\\\\\((String\\(describing: )?(error|failure)(\\.(description|sentence))?\\)|(error|failure)\\.(description|sentence)\\b|String\\(describing: *(error|failure)\\))"
     message: "ERR-2: an error goes in the log with error(_:error:context:), which records its type and case too"
     severity: error
   error_text_direct:

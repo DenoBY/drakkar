@@ -270,7 +270,7 @@ package struct AgentFilesSync: AgentFilesSyncing {
                 if record != before { try Self.writeRecord(record, in: store) }
                 if reported == nil, !carry.carried.isEmpty || record.conflicts != before.conflicts { reported = carry }
             } catch {
-                log.error("Carrying unread agent files failed", detail: String(describing: error))
+                log.error("Carrying unread agent files failed", error: error)
                 record = before
             }
         }
@@ -332,7 +332,7 @@ package struct AgentFilesSync: AgentFilesSyncing {
             if record != before { try Self.writeRecord(record, in: store) }
             outcome = carry.map(AgentFilesCheck.carried) ?? .unchanged(record.conflicts)
         } catch {
-            log.error("Syncing agent files failed", detail: String(describing: error))
+            log.error("Syncing agent files failed", error: error)
             memory.seen.withLock { $0[key] = (seen, .failed) }
             return .failed
         }

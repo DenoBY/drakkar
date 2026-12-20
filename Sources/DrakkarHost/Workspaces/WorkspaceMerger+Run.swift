@@ -210,7 +210,7 @@ extension WorkspaceMerger {
         } catch {
             // The merge went in: the window marks it merged at the tip it knows, or not at all.
             if params.way == .rebase { tip = nil }
-            deleter.log.error("Reading the merged tip failed", detail: String(describing: error))
+            deleter.log.error("Reading the merged tip failed", error: error)
         }
         var went = MergeWent(tip: tip, commit: commit)
         if case .keptInStash(let stash) = uncommitted { went.stash = stash }
@@ -352,7 +352,7 @@ extension WorkspaceMerger {
             }
             return files
         } catch {
-            deleter.log.error("Counting conflicts failed", detail: String(describing: error))
+            deleter.log.error("Counting conflicts failed", error: error)
             return uncounted
         }
     }

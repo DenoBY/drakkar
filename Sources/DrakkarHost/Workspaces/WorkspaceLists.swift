@@ -201,7 +201,7 @@ actor WorkspaceLists {
         do {
             _ = try await turns.run { try await self.read(key, origin: nil) }
         } catch {
-            log.error("Reading a project's workspaces again failed", detail: String(describing: error))
+            log.error("Reading a project's workspaces again failed", error: error)
         }
     }
 

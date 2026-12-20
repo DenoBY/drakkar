@@ -373,7 +373,7 @@ extension WorkspaceMover {
             journal.noted = true
             try folders.write(journal)
         } catch {
-            platform.log.error("The note of a move was not kept for its sessions", detail: String(describing: error))
+            platform.log.error("The note of a move was not kept for its sessions", error: error)
         }
     }
 

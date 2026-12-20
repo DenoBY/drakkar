@@ -138,7 +138,7 @@ extension SessionIndexFile {
             log.error("Session index not read, reading transcripts anew", detail: reason)
             return SessionIndexContents()
         case .broken(let error):
-            log.error("Broken session index, reading transcripts anew", detail: String(describing: error))
+            log.error("Broken session index, reading transcripts anew", error: error)
             _ = stored.setAside()
             return SessionIndexContents()
         }

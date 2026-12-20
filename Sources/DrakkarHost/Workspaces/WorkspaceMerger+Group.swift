@@ -559,7 +559,7 @@ extension WorkspaceMerger {
             if case .keptInStash(let commit) = restored { return commit }
             return nil
         } catch {
-            deleter.log.error("Restoring a target's changes failed", detail: String(describing: error))
+            deleter.log.error("Restoring a target's changes failed", error: error)
             return stash
         }
     }

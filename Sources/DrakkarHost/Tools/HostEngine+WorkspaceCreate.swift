@@ -773,7 +773,7 @@ extension HostEngine {
             }
             session = opened
         } catch {
-            platform.log.error("The agent of a new workspace did not start", detail: String(describing: error))
+            platform.log.error("The agent of a new workspace did not start", error: error)
             places.forget(agentID)
             queueWork(ToldWork(change: .setup(workspace: folder, .failed(output: "Its agent did not start."))) {})
             return

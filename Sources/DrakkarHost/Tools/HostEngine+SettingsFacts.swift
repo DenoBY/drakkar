@@ -129,7 +129,7 @@ extension HostEngine {
         do {
             return try await maker.copier.ignored(paths.sorted(), in: root)
         } catch {
-            platform.log.error("Cannot tell which paths git ignores", detail: String(describing: error))
+            platform.log.error("Cannot tell which paths git ignores", error: error)
             return []
         }
     }
@@ -144,7 +144,7 @@ extension HostEngine {
             guard !copied.isEmpty else { return [:] }
             return try await maker.copier.visibleUntracked(lines, among: copied, in: root)
         } catch {
-            platform.log.error("Cannot tell what git sees of the copy list", detail: String(describing: error))
+            platform.log.error("Cannot tell what git sees of the copy list", error: error)
             return nil
         }
     }

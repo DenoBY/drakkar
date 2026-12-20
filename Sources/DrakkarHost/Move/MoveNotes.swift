@@ -74,7 +74,7 @@ struct MoveNotes: Sendable {
         do {
             try FileManager.default.removeItem(at: file.url)
         } catch {
-            log.error("The note of a move stays after its agent read it", detail: String(describing: error))
+            log.error("The note of a move stays after its agent read it", error: error)
         }
         return found.content?.text
     }
