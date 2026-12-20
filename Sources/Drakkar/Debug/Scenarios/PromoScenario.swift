@@ -206,7 +206,7 @@ enum PromoScenario {
         )
         try await visitReview(site, s: s)
         try await s.prepare("The user hid the Git log's branches some time ago: the log has the width") {
-            s.app.store.hideGitTree(true)
+            s.app.store.panels.hideGitTree(true)
         }
         try await s.prepare("The user clicks pagination in the sidebar") {
             project.showPlace(project)
@@ -426,7 +426,7 @@ enum PromoScenario {
             panel.setFrame(NSRect(origin: origin, size: frame), display: true)
             // Kept as where the user left it: shown again, it opens there, not on whichever screen is in front.
             let kept = ScratchWindowSavedFrame(x: origin.x, y: origin.y, width: frame.width, height: frame.height)
-            s.app.store.moveScratchWindow(to: kept)
+            s.app.store.panels.moveScratchWindow(to: kept)
         }
         let pane = try s.found(scratch.pane, "the Scratch agent")
         try await s.step("Wait for claude's prompt in Scratch", within: .seconds(30)) {

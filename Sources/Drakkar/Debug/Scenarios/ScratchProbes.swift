@@ -193,7 +193,7 @@ struct ScratchRun {
     /// Fails unless the Scratch window is at `frame` and that is the frame it keeps for the next launch.
     func requireFrame(_ frame: NSRect) throws {
         try ScenarioCheckFailure.requireEqual(scratchWindow.frame, frame, "the window's frame")
-        let kept = try s.found(s.app.store.scratchWindowFrame, "the frame kept for the next launch")
+        let kept = try s.found(s.app.store.panels.scratchWindowFrame, "the frame kept for the next launch")
         try ScenarioCheckFailure.requireEqual(
             NSRect(x: kept.x, y: kept.y, width: kept.width, height: kept.height),
             frame,

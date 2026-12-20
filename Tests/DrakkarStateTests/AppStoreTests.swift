@@ -549,18 +549,18 @@ struct ProjectStoreTests {
     func panelSizes() async throws {
         let harness = Harness()
         await harness.store.start(launchDirectory: nil)
-        harness.store.resizeSidebar(to: 360)
-        harness.store.resizeGitLog(to: 200)
+        harness.store.panels.resizeSidebar(to: 360)
+        harness.store.panels.resizeGitLog(to: 200)
         let state = harness.store.snapshot()
         #expect(state.panels == PanelSizes(sidebarWidth: 360, gitLogHeight: 200))
 
         let again = Harness()
         again.appState.saved.withLock { $0 = state }
         await again.store.start(launchDirectory: nil)
-        #expect(again.store.sidebarWidth == 360)
-        #expect(again.store.gitLogHeight == 200)
+        #expect(again.store.panels.sidebarWidth == 360)
+        #expect(again.store.panels.gitLogHeight == 200)
 
-        again.store.resizeSidebar(to: nil)
+        again.store.panels.resizeSidebar(to: nil)
         #expect(again.store.snapshot().panels == PanelSizes(gitLogHeight: 200))
     }
 
@@ -568,18 +568,18 @@ struct ProjectStoreTests {
     func gitTreeHidden() async throws {
         let harness = Harness()
         await harness.store.start(launchDirectory: nil)
-        #expect(!harness.store.gitTreeHidden)
-        harness.store.resizeGitTree(to: 240)
-        harness.store.hideGitTree(true)
+        #expect(!harness.store.panels.gitTreeHidden)
+        harness.store.panels.resizeGitTree(to: 240)
+        harness.store.panels.hideGitTree(true)
         let state = harness.store.snapshot()
         #expect(state.panels == PanelSizes(gitTreeWidth: 240, gitTreeHidden: true))
 
         let again = Harness()
         again.appState.saved.withLock { $0 = state }
         await again.store.start(launchDirectory: nil)
-        #expect(again.store.gitTreeHidden)
+        #expect(again.store.panels.gitTreeHidden)
 
-        again.store.hideGitTree(false)
+        again.store.panels.hideGitTree(false)
         #expect(again.store.snapshot().panels == PanelSizes(gitTreeWidth: 240))
     }
 
@@ -587,16 +587,16 @@ struct ProjectStoreTests {
     func sessionPromptsWidth() async throws {
         let harness = Harness()
         await harness.store.start(launchDirectory: nil)
-        harness.store.resizeSessionPrompts(to: 420)
+        harness.store.panels.resizeSessionPrompts(to: 420)
         let state = harness.store.snapshot()
         #expect(state.panels == PanelSizes(sessionPromptsWidth: 420))
 
         let again = Harness()
         again.appState.saved.withLock { $0 = state }
         await again.store.start(launchDirectory: nil)
-        #expect(again.store.sessionPromptsWidth == 420)
+        #expect(again.store.panels.sessionPromptsWidth == 420)
 
-        again.store.resizeSessionPrompts(to: nil)
+        again.store.panels.resizeSessionPrompts(to: nil)
         #expect(again.store.snapshot().panels == PanelSizes())
     }
 
@@ -604,16 +604,16 @@ struct ProjectStoreTests {
     func commitFilesShare() async throws {
         let harness = Harness()
         await harness.store.start(launchDirectory: nil)
-        harness.store.resizeGitCommitFiles(to: 0.6)
+        harness.store.panels.resizeGitCommitFiles(to: 0.6)
         let state = harness.store.snapshot()
         #expect(state.panels == PanelSizes(gitCommitFilesShare: 0.6))
 
         let again = Harness()
         again.appState.saved.withLock { $0 = state }
         await again.store.start(launchDirectory: nil)
-        #expect(again.store.gitCommitFilesShare == 0.6)
+        #expect(again.store.panels.gitCommitFilesShare == 0.6)
 
-        again.store.resizeGitCommitFiles(to: nil)
+        again.store.panels.resizeGitCommitFiles(to: nil)
         #expect(again.store.snapshot().panels == PanelSizes())
     }
 
@@ -622,17 +622,17 @@ struct ProjectStoreTests {
         let harness = Harness()
         await harness.store.start(launchDirectory: nil)
         let commit = DialogSize(width: 1240, height: 760)
-        harness.store.resizeDialog("commit", to: commit)
-        harness.store.resizeDialog("push", to: DialogSize(width: 900, height: 500))
+        harness.store.panels.resizeDialog("commit", to: commit)
+        harness.store.panels.resizeDialog("push", to: DialogSize(width: 900, height: 500))
         let state = harness.store.snapshot()
         #expect(state.panels.dialogs.count == 2)
 
         let again = Harness()
         again.appState.saved.withLock { $0 = state }
         await again.store.start(launchDirectory: nil)
-        #expect(again.store.dialogSizes["commit"] == commit)
+        #expect(again.store.panels.dialogSizes["commit"] == commit)
 
-        again.store.resizeDialog("push", to: nil)
+        again.store.panels.resizeDialog("push", to: nil)
         #expect(again.store.snapshot().panels.dialogs == ["commit": commit])
     }
 }

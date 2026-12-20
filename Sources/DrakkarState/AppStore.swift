@@ -124,35 +124,8 @@ package final class AppStore {
     package var keyWindowID: UUID? {
         didSet { visibilityChanged() }
     }
-    /// Width the user dragged the sidebar to, the same in every window; `nil` for the default.
-    package internal(set) var sidebarWidth: Double?
-    /// Width the user dragged the Files panel to, `nil` for the default.
-    package internal(set) var filesPanelWidth: Double?
-    /// Width the user dragged the Ask panel to, `nil` for the default.
-    package internal(set) var askPanelWidth: Double?
-    /// Height the user dragged the Git log to, the same in every window; `nil` for the default.
-    package internal(set) var gitLogHeight: Double?
-    /// Width the user dragged the Git log's branches column to, the same in every window; `nil` for the default.
-    package internal(set) var gitTreeWidth: Double?
-    /// True while the user keeps the Git log's branches column hidden, the same in every window; showing it again
-    /// brings back ``gitTreeWidth``.
-    package internal(set) var gitTreeHidden = false
-    /// Width the user dragged the Git log's details column to, the same in every window; `nil` for the default.
-    package internal(set) var gitDetailsWidth: Double?
-    /// Share of the Git log's details height the user dragged the commit's files to, the same in every window;
-    /// `nil` for the default.
-    package internal(set) var gitCommitFilesShare: Double?
-    /// Width the user dragged the Push dialog's commits column to, the same in every project; `nil` for the
-    /// default, which grows with the dialog.
-    package internal(set) var pushCommitsWidth: Double?
-    /// Width the user dragged the Session screen's PROMPTS column to, the same in every window; `nil` for the
-    /// default.
-    package internal(set) var sessionPromptsWidth: Double?
-    /// Sizes the user dragged resizable dialogs to, by dialog, the same in every project; a dialog not
-    /// listed opens at its default size.
-    package internal(set) var dialogSizes: [String: DialogSize] = [:]
-    /// Where the user left the Scratch window; `nil` for its default frame.
-    package internal(set) var scratchWindowFrame: ScratchWindowSavedFrame?
+    /// The sizes the user dragged the panels and dialogs to.
+    package let panels = AppPanels()
     /// Workspaces of folders of several repositories, open or not.
     package internal(set) var workspaceGroups: [WorkspaceGroup] = []
     /// Roots, normalized, of the projects whose language servers the user answered with Not now.
@@ -419,6 +392,7 @@ package final class AppStore {
         serverCalls.app = self
         moveCleanup.delegate = self
         trash.delegate = self
+        panels.delegate = self
         connectNoticeCenter()
     }
 
@@ -747,113 +721,6 @@ package final class AppStore {
     package func windowMoved(_ window: WindowModel, to frame: WindowGeometry) {
         guard window.frame != frame else { return }
         window.frame = frame
-        scheduleSave()
-    }
-
-    /// Keeps the sidebar width the user dragged to, for every window and the next launch.
-    ///
-    /// - Parameter width: Width in points, already within limits; `nil` goes back to the default.
-    package func resizeSidebar(to width: Double?) {
-        guard sidebarWidth != width else { return }
-        sidebarWidth = width
-        scheduleSave()
-    }
-
-    /// Keeps the Files panel width the user dragged to, for every window and the next launch.
-    ///
-    /// - Parameter width: Width in points, already within limits; `nil` goes back to the default.
-    package func resizeFilesPanel(to width: Double?) {
-        guard filesPanelWidth != width else { return }
-        filesPanelWidth = width
-        scheduleSave()
-    }
-
-    /// Keeps the Ask panel width the user dragged to, for every window and the next launch.
-    ///
-    /// - Parameter width: Width in points, already within limits; `nil` goes back to the default.
-    package func resizeAskPanel(to width: Double?) {
-        guard askPanelWidth != width else { return }
-        askPanelWidth = width
-        scheduleSave()
-    }
-
-    /// Keeps the Git log height the user dragged to, for every window and the next launch.
-    ///
-    /// - Parameter height: Height in points, already within limits; `nil` goes back to the default.
-    package func resizeGitLog(to height: Double?) {
-        guard gitLogHeight != height else { return }
-        gitLogHeight = height
-        scheduleSave()
-    }
-
-    /// Keeps where the user left the Scratch window and how large they made it, for the next time it shows and
-    /// the next launch.
-    ///
-    /// - Parameter frame: The window's frame on the screens; `nil` goes back to the default frame.
-    package func moveScratchWindow(to frame: ScratchWindowSavedFrame?) {
-        guard scratchWindowFrame != frame else { return }
-        scratchWindowFrame = frame
-        scheduleSave()
-    }
-
-    /// Keeps the width of the Git log's branches column, for every window and the next launch.
-    package func resizeGitTree(to width: Double?) {
-        guard gitTreeWidth != width else { return }
-        gitTreeWidth = width
-        scheduleSave()
-    }
-
-    /// Hides or shows the Git log's branches column, for every window and the next launch; its width stays for
-    /// when it shows again.
-    package func hideGitTree(_ hidden: Bool) {
-        guard gitTreeHidden != hidden else { return }
-        gitTreeHidden = hidden
-        scheduleSave()
-    }
-
-    /// Keeps the width of the Git log's commit details column, for every window and the next launch.
-    package func resizeGitDetails(to width: Double?) {
-        guard gitDetailsWidth != width else { return }
-        gitDetailsWidth = width
-        scheduleSave()
-    }
-
-    /// Keeps the share of the Git log's details height the commit's files take, for every window and the next
-    /// launch.
-    ///
-    /// - Parameter share: From 0 to 1, already within limits; `nil` goes back to the default.
-    package func resizeGitCommitFiles(to share: Double?) {
-        guard gitCommitFilesShare != share else { return }
-        gitCommitFilesShare = share
-        scheduleSave()
-    }
-
-    /// Keeps the width of the Push dialog's commits column, for every project and the next launch.
-    ///
-    /// - Parameter width: Width in points, already within limits; `nil` goes back to the default.
-    package func resizePushCommits(to width: Double?) {
-        guard pushCommitsWidth != width else { return }
-        pushCommitsWidth = width
-        scheduleSave()
-    }
-
-    /// Keeps the width of the Session screen's PROMPTS column, for every window and the next launch.
-    ///
-    /// - Parameter width: Width in points, already within limits; `nil` goes back to the default.
-    package func resizeSessionPrompts(to width: Double?) {
-        guard sessionPromptsWidth != width else { return }
-        sessionPromptsWidth = width
-        scheduleSave()
-    }
-
-    /// Keeps the size a resizable dialog was dragged to, for every project and the next launch.
-    ///
-    /// - Parameters:
-    ///   - dialog: The dialog's key, the same each time it opens, such as `commit`.
-    ///   - size: Size in points, already within limits; `nil` goes back to the default.
-    package func resizeDialog(_ dialog: String, to size: DialogSize?) {
-        guard dialogSizes[dialog] != size else { return }
-        dialogSizes[dialog] = size
         scheduleSave()
     }
 
@@ -1535,20 +1402,7 @@ package final class AppStore {
             closedProjects: savedLayouts.values.sorted {
                 $0.root.path(percentEncoded: false) < $1.root.path(percentEncoded: false)
             },
-            panels: PanelSizes(
-                sidebarWidth: sidebarWidth,
-                filesPanelWidth: filesPanelWidth,
-                askPanelWidth: askPanelWidth,
-                gitLogHeight: gitLogHeight,
-                gitTreeWidth: gitTreeWidth,
-                gitTreeHidden: gitTreeHidden,
-                gitDetailsWidth: gitDetailsWidth,
-                gitCommitFilesShare: gitCommitFilesShare,
-                pushCommitsWidth: pushCommitsWidth,
-                sessionPromptsWidth: sessionPromptsWidth,
-                dialogs: dialogSizes,
-                scratchWindow: scratchWindowFrame
-            ),
+            panels: panels.saved,
             scratch: scratch.saved,
             trashedProjects: trashedProjects
         )
@@ -1749,18 +1603,7 @@ package final class AppStore {
         knownProjects = state.projects
         trashedProjects = state.trashedProjects
         groups = state.groups
-        sidebarWidth = state.panels.sidebarWidth
-        filesPanelWidth = state.panels.filesPanelWidth
-        askPanelWidth = state.panels.askPanelWidth
-        gitLogHeight = state.panels.gitLogHeight
-        gitTreeWidth = state.panels.gitTreeWidth
-        gitTreeHidden = state.panels.gitTreeHidden
-        gitDetailsWidth = state.panels.gitDetailsWidth
-        gitCommitFilesShare = state.panels.gitCommitFilesShare
-        pushCommitsWidth = state.panels.pushCommitsWidth
-        sessionPromptsWidth = state.panels.sessionPromptsWidth
-        dialogSizes = state.panels.dialogs
-        scratchWindowFrame = state.panels.scratchWindow
+        panels.restore(state.panels)
         workspaceGroups = await groupRecords.load() ?? []
         scratch.restore(state.scratch)
         // Tabs of a project removed from Welcome wait for Open folder only while its folder is
@@ -1899,4 +1742,4 @@ extension AppStore: TrashKeeperDelegate {
     }
 }
 
-extension AppStore: MoveCleanupDelegate, ReplicaRunnerDelegate, ConnectionsSyncDelegate {}
+extension AppStore: MoveCleanupDelegate, ReplicaRunnerDelegate, ConnectionsSyncDelegate, AppPanelsDelegate {}

@@ -114,11 +114,11 @@ struct SavedLayoutTests {
         let harness = Harness()
         await harness.store.start(launchDirectory: nil)
         harness.appState.holdsNextSave.withLock { $0 = true }
-        harness.store.resizeSidebar(to: 200)
+        harness.store.panels.resizeSidebar(to: 200)
         #expect(await eventually { harness.appState.isHoldingSave })
         let slowWrite = harness.store.stateWrite
 
-        harness.store.resizeSidebar(to: 300)
+        harness.store.panels.resizeSidebar(to: 300)
         let quitting = Task { await harness.store.shutdown() }
         // The quit's write is made while the slow one still waits.
         #expect(await eventually { harness.store.stateWrite != slowWrite })

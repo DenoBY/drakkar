@@ -3,7 +3,38 @@ import DrakkarModel
 import Foundation
 
 /// What the window of a project, its views and its Review, Files and Git read from the app through the project.
-package typealias ProjectWindowApp = ProjectScreensApp & ProjectActivitiesApp & ProjectPanelsApp & ProjectTeardownsApp
+@MainActor
+package protocol ProjectWindowApp: ProjectScreensApp, ProjectActivitiesApp, ProjectTeardownsApp {
+    /// The sizes of the panels, the same in every project window.
+    var panelsApp: any ProjectPanelsApp { get }
+}
+
+extension AppStore: ProjectWindowApp {
+    package var panelsApp: any ProjectPanelsApp { panels }
+}
+
+extension ProjectWindowApp {
+    /// See ``ProjectPanelsApp/gitTreeWidth``.
+    package var gitTreeWidth: Double? { panelsApp.gitTreeWidth }
+    /// See ``ProjectPanelsApp/gitTreeHidden``.
+    package var gitTreeHidden: Bool { panelsApp.gitTreeHidden }
+    /// See ``ProjectPanelsApp/gitDetailsWidth``.
+    package var gitDetailsWidth: Double? { panelsApp.gitDetailsWidth }
+    /// See ``ProjectPanelsApp/gitCommitFilesShare``.
+    package var gitCommitFilesShare: Double? { panelsApp.gitCommitFilesShare }
+
+    /// See ``ProjectPanelsApp/resizeGitTree(to:)``.
+    package func resizeGitTree(to width: Double?) { panelsApp.resizeGitTree(to: width) }
+
+    /// See ``ProjectPanelsApp/hideGitTree(_:)``.
+    package func hideGitTree(_ hidden: Bool) { panelsApp.hideGitTree(hidden) }
+
+    /// See ``ProjectPanelsApp/resizeGitDetails(to:)``.
+    package func resizeGitDetails(to width: Double?) { panelsApp.resizeGitDetails(to: width) }
+
+    /// See ``ProjectPanelsApp/resizeGitCommitFiles(to:)``.
+    package func resizeGitCommitFiles(to share: Double?) { panelsApp.resizeGitCommitFiles(to: share) }
+}
 
 /// The settings the project's window follows, the app's screens it opens and the shared lines it shows.
 @MainActor
@@ -52,8 +83,6 @@ package protocol ProjectPanelsApp: AnyObject {
     var sessionPromptsWidth: Double? { get }
     func resizeSessionPrompts(to width: Double?)
 }
-
-extension AppStore: ProjectPanelsApp {}
 
 /// The deleted workspaces whose teardown failed at the purge, which the project's workspace settings list.
 @MainActor

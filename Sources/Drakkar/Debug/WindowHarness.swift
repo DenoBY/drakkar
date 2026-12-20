@@ -116,7 +116,9 @@ final class WindowHarness {
         // The "+" menu with servers lists the projects that live only on them.
         if state == "remote-picker" { services.appState = DemoAppState(projects: RemoteScreensHarness.serverProjects) }
         store = AppStore(services: services, thisMac: thisMac, commandShortcut: Keymap.keys(ofNamed:in:))
-        if let width = environment["DRAKKAR_HARNESS_SIDEBAR"].flatMap(Double.init) { store.resizeSidebar(to: width) }
+        if let width = environment["DRAKKAR_HARNESS_SIDEBAR"].flatMap(Double.init) {
+            store.panels.resizeSidebar(to: width)
+        }
         welcome = WelcomeStore(app: store, finder: DemoFinder(root: root), home: root)
         pool = TerminalPool(app: terminalApp, store: store, files: LocalMacFiles())
         let hooks = WindowHooks()
@@ -789,8 +791,8 @@ final class WindowHarness {
             project.viewState.toggleGitLog()
             showGitLogState(state, project: project)
         case "resized", "resized-files":
-            store.resizeSidebar(to: 360)
-            store.resizeGitLog(to: 480)
+            store.panels.resizeSidebar(to: 360)
+            store.panels.resizeGitLog(to: 480)
             project.viewState.toggleGitLog()
             if state == "resized-files" { project.viewState.isFilesPanelShown = true }
         default:

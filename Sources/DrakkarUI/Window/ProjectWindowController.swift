@@ -81,7 +81,7 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         root.titleBar = titleBar
         root.addSubview(titleBar)
         window.contentView = root
-        OverlayHost.of(window)?.dialogSizes = store
+        OverlayHost.of(window)?.dialogSizes = store.panels
         if let frame = model.frame {
             window.setFrame(NSRect(x: frame.x, y: frame.y, width: frame.width, height: frame.height), display: false)
         } else {

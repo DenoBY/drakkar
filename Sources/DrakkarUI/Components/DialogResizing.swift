@@ -28,7 +28,7 @@ package protocol DialogSizeMemory: AnyObject {
     func resizeDialog(_ dialog: String, to size: DialogSize?)
 }
 
-extension AppStore: DialogSizeMemory {}
+extension AppPanels: DialogSizeMemory {}
 
 /// The arithmetic of a resizable dialog's size.
 package enum DialogSizing {

@@ -28,6 +28,7 @@ enum PushManyScenario {
         block: .git,
         covers: ScenarioPaths(
             "Sources/DrakkarUI/Git/PushDialogs.swift",
+            "Sources/DrakkarState/App/AppPanels.swift",
             "Sources/DrakkarUI/Git/UpdateDialog.swift",
             "Sources/DrakkarUI/Git/GitFeature.swift",
             "Sources/DrakkarState/Git/GitActions.swift",
@@ -138,7 +139,7 @@ enum PushManyScenario {
             let dialog = try s.ui.requireDialog("Push", in: window)
             let width = try commitsColumn(in: dialog, s: s).frame.width
             try ScenarioCheckFailure.requireEqual(width, draggedWidth, "the width of the commits")
-            let kept = s.app.store.pushCommitsWidth
+            let kept = s.app.store.panels.pushCommitsWidth
             try ScenarioCheckFailure.requireEqual(kept, Double(draggedWidth), "the width of the commits kept")
         }
 
@@ -164,7 +165,7 @@ enum PushManyScenario {
             let dialog = try s.ui.requireDialog("Push", in: window)
             let width = try commitsColumn(in: dialog, s: s).frame.width
             try ScenarioCheckFailure.requireEqual(width, defaultWidth, "the width of the commits")
-            try s.check(s.app.store.pushCommitsWidth == nil, "no width of the commits kept", got: "one kept")
+            try s.check(s.app.store.panels.pushCommitsWidth == nil, "no width of the commits kept", got: "one kept")
             try requireCommitsKeyboard(in: window, s: s)
         }
 

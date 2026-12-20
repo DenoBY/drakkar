@@ -333,7 +333,7 @@ enum SiteShotsScenario {
         Shot(id: "git-log", seconds: 11) { site, s in
             try await showTab(of: .health, site, s: s)
             try await s.prepare("The Git log shows its branches, as it does at first") {
-                s.app.store.hideGitTree(false)
+                s.app.store.panels.hideGitTree(false)
             }
             // As Review's shot leaves it: the question would come in the film once a file shows.
             try await s.prepare("The user answered Not now to the language servers' question") {
