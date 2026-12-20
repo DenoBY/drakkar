@@ -1,8 +1,6 @@
-import AppKit
-import DrakkarState
 import Testing
 
-@testable import DrakkarUI
+@testable import DrakkarState
 
 @Suite("Git log branch tree: picking several branches")
 struct BranchTreeSelectionTests {
@@ -12,14 +10,6 @@ struct BranchTreeSelectionTests {
 
     private var shown: [BranchKey] {
         ["a", "b", "c", "d", "e"].map { key($0) }
-    }
-
-    @Test("Selected rows next to each other round the block's outer corners; apart, each is a block of its own")
-    func corners() {
-        let corners = BranchTree.selectionCorners([true, true, true, false, true, false])
-        #expect(corners == [.top, [], .bottom, .all, .all, .all])
-        #expect(BranchTree.selectionCorners([true, true]) == [.top, .bottom])
-        #expect(BranchTree.selectionCorners([]).isEmpty)
     }
 
     @Test("⇧-click picks the shown branches from the anchor, up or down, and keeps the anchor")
