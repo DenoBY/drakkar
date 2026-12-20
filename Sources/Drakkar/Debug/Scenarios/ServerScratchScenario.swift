@@ -15,7 +15,7 @@ enum ServerScratchScenario {
         block: .machines,
         covers: ScenarioPaths(
             "Sources/DrakkarMachineLink/ScratchMachines.swift",
-            "Sources/DrakkarState/Agents/AppStore+ScratchServerAgent.swift",
+            "Sources/DrakkarState/Agents/ServerAgents+Scratch.swift",
             "Sources/DrakkarState/Scratch/ScratchStore.swift",
             "Sources/DrakkarState/MachineScreens/ScratchMachineModel.swift",
             "Sources/DrakkarUI/Scratch/ScratchWindowController.swift",
