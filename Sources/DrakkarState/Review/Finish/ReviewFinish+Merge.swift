@@ -428,9 +428,9 @@ extension ReviewFinish {
 
     /// The synced files a merge carried, counted into its notice rather than shown on their own.
     ///
-    /// The host carries them right after the merge; a check of the window's, which runs after each refresh, may carry
-    /// them first once it sees the branch in its target, and the host then carries nothing: the checks under way end
-    /// before the count, and the carry one of them made counts the same.
+    /// The host carries them right after the merge; the window's checks after a refresh leave the workspace to it
+    /// while the merge runs (``AgentCopies/syncAgentFiles(ofCopyAt:)``). A check under way before ends before the
+    /// count, and a carry it made counts the same.
     ///
     /// - Parameters:
     ///   - carried: What the host carried; `nil` when it carried nothing.

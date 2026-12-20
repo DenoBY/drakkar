@@ -33,7 +33,11 @@ extension AgentCopies {
         queueAgentFileChecks(candidates.map { PathKey.normalized($0.path) })
     }
 
+    /// Checks the copy at `key` as ``syncAgentFiles(of:)`` does, unless a Merge or removal has it
+    /// (``WorkspaceRemovals/finishingByUser``): that one carries its files itself and counts the carry, which
+    /// a check carrying first would leave it nothing of.
     func syncAgentFiles(ofCopyAt key: String) async {
+        guard !removals.finishingByUser.contains(key) else { return }
         // Re-check after await: an earlier check or a removal may have taken it.
         guard let copy = model.copies.first(where: { PathKey.normalized($0.path) == key }) else { return }
         await syncAgentFiles(of: copy)

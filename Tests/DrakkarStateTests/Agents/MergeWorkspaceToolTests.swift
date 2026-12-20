@@ -34,15 +34,24 @@ struct MergeWorkspaceToolTests {
         var review: ReviewStore { disk.center.store(for: project) }
     }
 
-    /// A repository opened with one workspace that has a commit of its own; `agentFiles` keeps
-    /// `.claude/` out of git with a skill on disk first.
+    /// A repository opened with one workspace that has a commit of its own.
+    ///
+    /// `agentFiles` keeps `.claude/` out of git with a skill on disk first. A `runner` runs the git of this Mac's
+    /// host, which then tells the app of no change on disk: only the test refreshes it.
     private func fixture(
         agentFiles: Bool = false,
         commit: Bool = true,
-        turns: AgentTurnTimings = AgentTurnTimings()
+        turns: AgentTurnTimings = AgentTurnTimings(),
+        runner: SteppingInRunner? = nil
     ) async throws -> Fixture {
         // This Mac's host keeps the preferences, as the app's does: it knows the names the window gives.
-        let disk = try await DiskWorkspaces(turns: turns, hostPreferences: true)
+        let disk = try await DiskWorkspaces(
+            serviceRunner: runner,
+            gitThroughHost: runner != nil,
+            turns: turns,
+            hostWatchesFolders: runner == nil,
+            hostPreferences: true
+        )
         let repo = disk.repo()
         if agentFiles {
             try disk.write(".gitignore", ".claude/\n", in: repo)
@@ -886,6 +895,37 @@ struct MergeWorkspaceToolTests {
         #expect(!result.isError, "\(result.text)")
         #expect(result.text.contains("Carried 1 synced file into main."))
         #expect(read(Self.skill, in: fixture.repo) == quoted)
+    }
+
+    @Test("A refresh while the merge runs leaves its synced files to the merge, which counts them in the answer")
+    func refreshDuringMergeLeavesTheCarry() async throws {
+        let runner = SteppingInRunner(environment: DiskWorkspaces.environment)
+        let fixture = try await fixture(agentFiles: true, commit: false, runner: runner)
+        let (disk, project, repo) = (fixture.disk, fixture.project, fixture.repo)
+        let path = fixture.workspace.path
+        try disk.write(Self.skill, "one\nworkspace's\nthree\nfour\n", in: path)
+        try disk.write("work.txt", "work\n", in: path)
+        try await disk.commitAll("work", in: path)
+        await refresh(project)
+        // Right after git merged, before the host carries: the window refreshes, as when it sees main change.
+        runner.stepIn(
+            before: { request, arguments in
+                arguments.starts(with: ["merge", "--no-ff"]) && SteppingInRunner.runs(request, in: repo)
+            },
+            step: { _ in
+                runner.stepIn(
+                    before: { request, _ in SteppingInRunner.runs(request, in: repo) },
+                    step: { _ in
+                        await project.refreshGit()
+                        await project.agentCopies.agentFileCheckTask?.value
+                    }
+                )
+            }
+        )
+        let result = await merge(fixture, ["workspace": .string(fixture.name)])
+        #expect(!result.isError, "\(result.text)")
+        #expect(result.text.contains("Carried 1 synced file into main."), "\(result.text)")
+        #expect(read(Self.skill, in: repo) == "one\nworkspace's\nthree\nfour\n")
     }
 
     @Test("Merged outside Drakkar with an agent file not carried: the call marks it, and once settled only carries")
