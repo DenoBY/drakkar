@@ -30,6 +30,8 @@ final class ConflictsDialog {
     /// The file whose result Apply handed to the store, not opened again while the store writes it.
     private var applying: String?
     private var loop: ObservationLoop?
+    /// Abort, Skip commit and the resolutions: the question first when they lose work.
+    private let askFirst = AskFirst()
 
     init(_ facts: ConflictsFacts, store: ReviewStore) {
         self.facts = facts
@@ -46,6 +48,7 @@ final class ConflictsDialog {
         )
         view.hintBesideLeadingButtons = true
         for button in [abort, skip] { button.textColor = Theme.Color.textPrimary }
+        askFirst.delegate = self
         wire(store)
         loop = ObservationLoop { [weak self] in self?.follow() }
         // Merge… left open shows once the dialog is in its window.
@@ -376,17 +379,10 @@ final class ConflictsDialog {
     private func resolve(_ resolve: ConflictsResolve) {
         guard let store, !selected.isEmpty else { return }
         let paths = selected
-        Task { [weak self] in
-            guard let choice = await store.conflicts.conflictsChoice(resolve, paths: paths) else { return }
-            guard let question = choice.question else {
-                await store.conflicts.resolveConflicts(choice)
-                return
-            }
-            guard let window = self?.view.window else { return }
-            ConflictChoiceQuestion.ask(question, in: window) {
-                Task { await store.conflicts.resolveConflicts(choice) }
-            }
-        }
+        askFirst.resolve(
+            choice: { await store.conflicts.conflictsChoice(resolve, paths: paths) },
+            resolve: { await store.conflicts.resolveConflicts($0) }
+        )
     }
 
     private func openEditor() {
@@ -398,31 +394,19 @@ final class ConflictsDialog {
     /// Abort merge or rebase: the question first when resolutions or replayed commits are lost.
     private func abortStop() {
         guard let store else { return }
-        Task { [weak self] in
-            guard let question = await store.conflicts.conflictsAbortQuestion() else {
-                await store.conflicts.abortConflicts()
-                return
-            }
-            guard let window = self?.view.window else { return }
-            OperationAbortQuestion.ask(question.operation, changes: question.changes, in: window) {
-                Task { await store.conflicts.abortConflicts() }
-            }
-        }
+        askFirst.abort(
+            question: { await store.conflicts.conflictsAbortQuestion() },
+            abort: { await store.conflicts.abortConflicts() }
+        )
     }
 
     /// Skip commit: the question first when files of the commit were resolved.
     private func skipCommit() {
         guard let store else { return }
-        Task { [weak self] in
-            guard let question = await store.conflicts.conflictsSkipQuestion() else {
-                await store.conflicts.skipConflictsCommit()
-                return
-            }
-            guard let window = self?.view.window else { return }
-            OperationSkipQuestion.ask(question.operation, changes: question.changes, in: window) {
-                Task { await store.conflicts.skipConflictsCommit() }
-            }
-        }
+        askFirst.skip(
+            question: { await store.conflicts.conflictsSkipQuestion() },
+            skip: { await store.conflicts.skipConflictsCommit() }
+        )
     }
 
     // MARK: - Merge…
@@ -517,5 +501,12 @@ private final class ConflictsBody: FlippedView, DialogBody {
         let top = barHeight(bounds.width)
         bar?.frame = NSRect(x: 0, y: 0, width: bounds.width, height: top)
         stack.frame = NSRect(x: 0, y: top, width: bounds.width, height: max(0, bounds.height - top))
+    }
+}
+
+extension ConflictsDialog: AskFirstDelegate {
+    func askFirst(_ askFirst: AskFirst, ask question: StopQuestion, confirm: @escaping @MainActor () -> Void) {
+        guard let window = view.window else { return }
+        question.ask(in: window, onConfirm: confirm)
     }
 }

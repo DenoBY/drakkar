@@ -45,6 +45,7 @@ enum ConflictChoicesScenario {
             "Sources/DrakkarUI/Review/ReviewMetrics.swift",
             "Sources/DrakkarUI/Components/Dialog.swift",
             "Sources/DrakkarState/Git/ConflictPick.swift",
+            "Sources/DrakkarState/Git/AskFirst.swift",
             "Sources/DrakkarState/Git/OperationText.swift",
             "Sources/DrakkarState/Git/OperationText+Choice.swift",
             "Sources/DrakkarState/Git/CommitStore.swift",

@@ -235,3 +235,17 @@ enum OperationAbortQuestion {
         dialog.show(in: window)
     }
 }
+
+extension StopQuestion {
+    /// Shows the question over `window`; `onConfirm` runs when the user confirms it.
+    func ask(in window: NSWindow, onConfirm: @escaping () -> Void) {
+        switch self {
+        case .abort(let operation, let changes):
+            OperationAbortQuestion.ask(operation, changes: changes, in: window, onAbort: onConfirm)
+        case .skip(let operation, let changes):
+            OperationSkipQuestion.ask(operation, changes: changes, in: window, onSkip: onConfirm)
+        case .choice(let question):
+            ConflictChoiceQuestion.ask(question, in: window, onConfirm: onConfirm)
+        }
+    }
+}

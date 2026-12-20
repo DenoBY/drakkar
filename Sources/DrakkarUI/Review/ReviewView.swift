@@ -38,6 +38,8 @@ final class ReviewView: FlippedView, DiffViewDelegate {
     private let footer = ReviewFooter()
     /// Over the files while a merge or rebase of the target stopped halfway in the workspace: Abort, Resolve….
     private let operationBar = OperationBar(.resolve)
+    /// Abort of `operationBar`: the question first when it loses something.
+    private let askFirst = AskFirst()
     /// Over the diff of an agent file that was not carried.
     private let agentConflictBar = AgentFileConflictBar()
     /// Over the diff while the project has not said whether its language servers may start: Start, Not now.
@@ -91,6 +93,7 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         layer?.backgroundColor = Theme.Color.surfaceTerminal.nsColor.cgColor
         diffView.delegate = self
         diffView.definitions = self
+        askFirst.delegate = self
         diffView.mode = openMode.openingMode
         pictures.mode = diffView.mode
         pictures.keymap = { [weak self] in self?.keymap ?? [:] }
@@ -201,38 +204,22 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         }
         operationBar.onAbort = { [weak self] in
             guard let self else { return }
+            let store = store
             if let stopped = store.stoppedInTargetProject {
-                abortTargetProject(stopped.operation)
+                askFirst.abort(
+                    shown: stopped.operation,
+                    question: { await store.targetProjectAbortQuestion() },
+                    abort: { await store.abortTargetProject(operation: $0) }
+                )
                 return
             }
             guard let target = store.target, let shown = target.stoppedOperation else { return }
-            let store = store
             // Abort undoes only the stop the user saw: the bar's, or the one the question names.
-            Task { [weak self] in
-                guard let question = await store.conflicts.stoppedAbortQuestion(of: target) else {
-                    await store.conflicts.abortStopped(target, operation: shown)
-                    return
-                }
-                guard let window = self?.window else { return }
-                OperationAbortQuestion.ask(question.operation, changes: question.changes, in: window) {
-                    Task { await store.conflicts.abortStopped(target, operation: question.operation) }
-                }
-            }
-        }
-    }
-
-    /// Abort of the bar over a workspace of several repositories: asks first when it loses something.
-    private func abortTargetProject(_ shown: GitOperation) {
-        let store = store
-        Task { [weak self] in
-            guard let question = await store.targetProjectAbortQuestion() else {
-                await store.abortTargetProject(operation: shown)
-                return
-            }
-            guard let window = self?.window else { return }
-            OperationAbortQuestion.ask(question.operation, changes: question.changes, in: window) {
-                Task { await store.abortTargetProject(operation: question.operation) }
-            }
+            askFirst.abort(
+                shown: shown,
+                question: { await store.conflicts.stoppedAbortQuestion(of: target) },
+                abort: { await store.conflicts.abortStopped(target, operation: $0) }
+            )
         }
     }
 
@@ -1184,6 +1171,13 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         default:
             return diffView.performCommandKey(event)
         }
+    }
+}
+
+extension ReviewView: AskFirstDelegate {
+    func askFirst(_ askFirst: AskFirst, ask question: StopQuestion, confirm: @escaping @MainActor () -> Void) {
+        guard let window else { return }
+        question.ask(in: window, onConfirm: confirm)
     }
 }
 
