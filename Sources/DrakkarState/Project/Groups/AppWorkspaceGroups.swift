@@ -81,11 +81,6 @@ package final class AppWorkspaceGroups {
         return all.filter { PathKey.normalized($0.root) == key }
     }
 
-    /// Returns the workspace of several repositories whose folder is `path` or holds it, `nil` for none.
-    package func workspaceGroup(containing path: URL) -> WorkspaceGroup? {
-        all.first { $0.contains(path) }
-    }
-
     /// Keeps a workspace of several repositories, or takes its new state, for this and later launches: this Mac's
     /// host keeps the record.
     func keepGroup(_ group: WorkspaceGroup) {
