@@ -28,7 +28,7 @@ struct ExcludedFolderMarksTests {
         let (store, project) = await makeStore(["docker/mysql/data.ibd", "app/a.php"])
         store.toggleExcludedShown()
         project.markExcluded("docker/", showsExcluded: true)
-        #expect(harness.store.excludedFolderMarks(of: project.project.root).excluded == ["/docker"])
+        #expect(harness.store.preferences.excludedFolderMarks(of: project.project.root).excluded == ["/docker"])
         #expect(project.excludedFolders.isExcluded("docker/mysql/data.ibd"))
         let docker = store.rows.first { $0.id == "docker/" }
         #expect(docker?.excludesItself == true)
@@ -36,7 +36,7 @@ struct ExcludedFolderMarksTests {
         #expect(store.rows.first { $0.id == "app/" }?.isExcluded == false)
         // Marking it again changes nothing.
         project.markExcluded("docker/", showsExcluded: true)
-        #expect(harness.store.excludedFolderMarks(of: project.project.root).excluded == ["/docker"])
+        #expect(harness.store.preferences.excludedFolderMarks(of: project.project.root).excluded == ["/docker"])
     }
 
     @Test("Cancel exclusion takes the project's mark off, and cancels a built-in for this project only")
@@ -45,17 +45,17 @@ struct ExcludedFolderMarksTests {
         let root = project.project.root
         project.markExcluded("storage/app/", showsExcluded: true)
         project.cancelExclusion("storage/app/", roots: [])
-        #expect(harness.store.excludedFolderMarks(of: root).isEmpty)
+        #expect(harness.store.preferences.excludedFolderMarks(of: root).isEmpty)
         #expect(project.excludedFolders.isExcluded("vendor/"))
         project.cancelExclusion("vendor/", roots: [])
-        #expect(harness.store.excludedFolderMarks(of: root).included == ["/vendor"])
+        #expect(harness.store.preferences.excludedFolderMarks(of: root).included == ["/vendor"])
         #expect(!project.excludedFolders.isExcluded("vendor/autoload.php"))
         #expect(store.rows.first { $0.id == "vendor/" }?.isExcluded == false)
         // Every other project still leaves vendor out.
-        #expect(harness.store.excludedFolders(of: URL(filePath: "/elsewhere")).isExcluded("vendor/"))
+        #expect(harness.store.preferences.excludedFolders(of: URL(filePath: "/elsewhere")).isExcluded("vendor/"))
         // Marking it again lifts the cancel rather than adding a line.
         project.markExcluded("vendor/", showsExcluded: true)
-        #expect(harness.store.excludedFolderMarks(of: root).isEmpty)
+        #expect(harness.store.preferences.excludedFolderMarks(of: root).isEmpty)
     }
 
     @Test("Settings › Files lists the projects' marks; removing one posts Undo, which puts it back")
@@ -64,22 +64,22 @@ struct ExcludedFolderMarksTests {
         let root = project.project.root
         project.markExcluded("docker/", showsExcluded: true)
         project.cancelExclusion("vendor/", roots: [])
-        let listed = harness.store.excludedFolderProjects
+        let listed = harness.store.preferences.excludedFolderProjects
         #expect(listed.map(\.marks) == [ExcludedFolderMarks(excluded: ["/docker"], included: ["/vendor"])])
-        harness.store.removeExcludedFolderMark("/docker", of: root)
-        #expect(harness.store.excludedFolderMarks(of: root) == ExcludedFolderMarks(included: ["/vendor"]))
+        harness.store.preferences.removeExcludedFolderMark("/docker", of: root)
+        #expect(harness.store.preferences.excludedFolderMarks(of: root) == ExcludedFolderMarks(included: ["/vendor"]))
         let notice = harness.store.noticeCenter.stack(in: .settings).last
         guard case .excludedFolders(let undo) = notice?.content else {
             Issue.record("no notice with Undo in the Settings window")
             return
         }
         #expect(undo.title.hasPrefix("Removed /docker from "))
-        harness.store.undoExcludedFolders(undo)
-        #expect(harness.store.excludedFolderMarks(of: root).excluded == ["/docker"])
+        harness.store.preferences.undoExcludedFolders(undo)
+        #expect(harness.store.preferences.excludedFolderMarks(of: root).excluded == ["/docker"])
         // An Undo of marks changed since does nothing.
-        harness.store.removeExcludedFolderMark("/vendor", of: root)
-        harness.store.undoExcludedFolders(undo)
-        #expect(harness.store.excludedFolderMarks(of: root) == ExcludedFolderMarks(excluded: ["/docker"]))
+        harness.store.preferences.removeExcludedFolderMark("/vendor", of: root)
+        harness.store.preferences.undoExcludedFolders(undo)
+        #expect(harness.store.preferences.excludedFolderMarks(of: root) == ExcludedFolderMarks(excluded: ["/docker"]))
     }
 
     @Test("Settings' removed built-ins and added folders change every project; Open file follows them")

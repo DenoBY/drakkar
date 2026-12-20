@@ -182,7 +182,7 @@ extension WorkspaceSettingsState {
     /// - Returns: False when the line no longer waits: the user or Undo took it away meanwhile.
     @discardableResult
     package func allowSharedLine(_ row: CopyRow) -> Bool {
-        guard let entry = app?.preferences(for: root),
+        guard let entry = app?.preferencesApp.preferences(for: root),
             snapshot().pendingShared.rows.contains(row)
         else { return false }
         let kept = entry.sharedCopyList ?? SharedCopyList()
@@ -204,7 +204,7 @@ extension WorkspaceSettingsState {
 
     /// × of a line an agent asked every machine to keep the same: it no longer waits, and nothing is shared.
     package func dismissSharedLine(_ row: CopyRow) {
-        guard app?.preferences(for: root).pendingSharedList?.rows.contains(row) == true else { return }
+        guard app?.preferencesApp.preferences(for: root).pendingSharedList?.rows.contains(row) == true else { return }
         updatePreferences { $0.pendingSharedList = Self.proposals($0.pendingSharedList, without: row) }
         revision += 1
     }
@@ -333,7 +333,7 @@ extension WorkspaceSettingsState {
 
     /// Done in Workspace settings with nothing edited: the question about setting up workspaces is answered.
     package func markWorkspaceSetupAnswered() {
-        guard app?.preferences(for: root).workspaceSetupAnswered == false else { return }
+        guard app?.preferencesApp.preferences(for: root).workspaceSetupAnswered == false else { return }
         updatePreferences { $0.workspaceSetupAnswered = true }
     }
 

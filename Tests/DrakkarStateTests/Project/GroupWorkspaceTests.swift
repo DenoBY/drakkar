@@ -420,7 +420,7 @@ struct GroupWorkspaceTests {
 
         #expect(await api.settings.allowWorkspaceCommands(shown: shown, edited: [.setup: "true # mine"]))
         await root.setups.approveGroupSetup(try #require(root.setups.groupApproval))
-        #expect(!disk.app.preferences(for: disk.repo("ivroshe/api")).approvedCommands.contains(shown))
+        #expect(!disk.app.preferences.preferences(for: disk.repo("ivroshe/api")).approvedCommands.contains(shown))
     }
 
     @Test("The folder's question asks of each project's settings files as they are now, not as last read")
@@ -473,9 +473,9 @@ struct GroupWorkspaceTests {
         #expect(root.setups.groupApproval?.projects.map(\.name) == ["api"])
         await root.setups.skipGroupSetup(question)
         #expect(root.setups.groupApproval?.projects.map(\.name) == ["api"])
-        #expect(root.app?.preferences(for: api.project.root).skippedCommands.contains(commands) == false)
+        #expect(root.app?.preferencesApp.preferences(for: api.project.root).skippedCommands.contains(commands) == false)
         await root.setups.skipGroupSetup(try #require(root.setups.groupApproval))
-        #expect(root.app?.preferences(for: api.project.root).skippedCommands.contains(commands) == true)
+        #expect(root.app?.preferencesApp.preferences(for: api.project.root).skippedCommands.contains(commands) == true)
         #expect(root.setups.groupApprovals.isEmpty)
         #expect(root.setups.group(at: folder) == nil)
     }

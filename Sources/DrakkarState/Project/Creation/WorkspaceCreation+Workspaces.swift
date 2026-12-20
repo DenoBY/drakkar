@@ -143,7 +143,7 @@ extension WorkspaceCreation {
             paneID: request.requester.pane,
             sessionID: request.requester.session
         )
-        let preferences = app?.preferences(for: root) ?? ProjectPreferences(root: root)
+        let preferences = app?.preferencesApp.preferences(for: root) ?? ProjectPreferences(root: root)
         let reports = CreationReports(
             progress: { [weak self] copied in
                 Task { @MainActor in self?.noteCopyProgress(copied, of: pending.id) }
@@ -277,7 +277,7 @@ extension WorkspaceCreation {
 
     /// The branch type of the project's last new workspace, `nil` before the first or when it had none.
     package var lastBranchType: String? {
-        app?.preferences(for: model.project.root).lastBranchType
+        app?.preferencesApp.preferences(for: model.project.root).lastBranchType
     }
 
     /// Changes what is kept about the project, starting from the saved entry.
@@ -286,9 +286,9 @@ extension WorkspaceCreation {
     /// the entry is never rebuilt from it.
     func updatePreferences(_ change: (inout ProjectPreferences) -> Void) {
         guard let app else { return }
-        var entry = app.preferences(for: model.project.root)
+        var entry = app.preferencesApp.preferences(for: model.project.root)
         change(&entry)
-        app.remember(entry)
+        app.preferencesApp.remember(entry)
     }
 
     /// True when a workspace already uses `name` as its folder or its display name.

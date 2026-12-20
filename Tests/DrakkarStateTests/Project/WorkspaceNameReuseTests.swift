@@ -29,7 +29,7 @@ struct WorkspaceNameReuseTests {
     }
 
     private func savedName(of path: URL, in disk: DiskWorkspaces, root: URL) -> String? {
-        disk.app.preferences(for: root).workspaceNames[PathKey.normalized(path)]
+        disk.app.preferences.preferences(for: root).workspaceNames[PathKey.normalized(path)]
     }
 
     @discardableResult

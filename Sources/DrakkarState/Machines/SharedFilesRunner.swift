@@ -445,7 +445,7 @@ package final class SharedFilesRunner {
     /// Forgets the baselines, statuses and choices of lines no longer shared.
     private func forgetLines(of tab: ProjectStore, keeping kept: Set<String>) {
         let key = Self.key(of: tab)
-        let held = app?.preferences(for: tab.project.root).sharedFilesBaselines?.keys.map(\.self) ?? []
+        let held = app?.preferences.preferences(for: tab.project.root).sharedFilesBaselines?.keys.map(\.self) ?? []
         let gone = Set(held).subtracting(kept)
         if !gone.isEmpty {
             tab.updatePreferences { entry in
@@ -464,7 +464,7 @@ package final class SharedFilesRunner {
     }
 
     private func baselines(of line: String, in tab: ProjectStore) -> [String: SharedFilesBaseline] {
-        app?.preferences(for: tab.project.root).sharedFilesBaselines?[line] ?? [:]
+        app?.preferences.preferences(for: tab.project.root).sharedFilesBaselines?[line] ?? [:]
     }
 
     // MARK: - Files

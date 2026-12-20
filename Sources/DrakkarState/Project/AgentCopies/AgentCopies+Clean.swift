@@ -466,7 +466,7 @@ extension AgentCopies {
         let result = await model.services.worktrees.remove(
             plan: steps,
             in: root,
-            preferences: app.preferences(for: root),
+            preferences: app.preferencesApp.preferences(for: root),
             trash: TrashRequest(
                 root: watch.worktreeLayout?.root,
                 batch: batch,

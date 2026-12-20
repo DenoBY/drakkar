@@ -63,6 +63,8 @@ package final class WindowModel: Identifiable {
 package final class AppStore {
     /// The settings in force, their saves and the background fetch they time.
     package let appSettings: AppSettings
+    /// What is kept about each project, this Mac's and its places' on servers.
+    package let preferences: Preferences
     /// See ``AppSettings/settings``.
     package var settings: Settings { appSettings.settings }
     package internal(set) var windows: [WindowModel] = [] {
@@ -103,8 +105,6 @@ package final class AppStore {
     package internal(set) var trashEntryWork: [URL: TrashEntryWork] = [:]
     /// Agents' saves of workspace settings Undo can still revert, oldest first.
     @ObservationIgnored var workspaceSettingsChanges: [AgentWorkspaceSettingsChange] = []
-    /// Roots of the projects, normalized, whose "aren't set up" notice was shown since Drakkar started.
-    @ObservationIgnored var notSetUpNoticed: Set<String> = []
     /// Tab identifier → the pane that raised its latest notification, focused on a click.
     @ObservationIgnored private var notifiedPanes: [String: UUID] = [:]
     /// True while a host's notice from before the window followed it is taken: it rings no dot.
@@ -127,10 +127,6 @@ package final class AppStore {
     package let panels = AppPanels()
     /// Workspaces of folders of several repositories, open or not.
     package internal(set) var workspaceGroups: [WorkspaceGroup] = []
-    /// Roots, normalized, of the projects whose language servers the user answered with Not now.
-    ///
-    /// Not saved: the question comes back after a relaunch, and closing the project does not bring it back.
-    package internal(set) var postponedLanguageServers: Set<String> = []
     /// Every notification: the windows' stacks, the history behind the bell, the missed count.
     package let noticeCenter: NoticeCenter
     /// The long work under way in the background, which the corner of every status bar shows.
@@ -222,19 +218,6 @@ package final class AppStore {
     let groupRecords: HostWorkspaceGroups
 
     @ObservationIgnored let services: StoreServices
-    @ObservationIgnored private(set) var preferences: [ProjectPreferences] = [] {
-        didSet { preferencesRevision &+= 1 }
-    }
-    /// What each server keeps about the projects' places there, by its host id, as last read from it: the settings
-    /// the project's machines share and the server's own (``preferences(for:)``).
-    @ObservationIgnored var placePreferences: [HostID: [ProjectPreferences]] = [:] {
-        didSet { preferencesRevision &+= 1 }
-    }
-    /// Counts the changes of the projects' preferences: read before ``preferences(for:)`` by what must follow them,
-    /// such as the folders a project leaves out, which the preferences themselves do not let observe.
-    package private(set) var preferencesRevision = 0
-    /// The one way to each server's preferences of its places, by host (``ServerPreferences``).
-    @ObservationIgnored var serverPreferences: [HostID: ServerPreferences] = [:]
     /// The launchers of new agents; Restart listening replaces them with ones for the new port.
     @ObservationIgnored var launcher: Task<AgentLaunchers?, Never>?
     /// The tokens of this launch's hook endpoints, Restart listening's new ones too.
@@ -376,6 +359,12 @@ package final class AppStore {
             flows: flows,
             agentProxy: agentProxy
         )
+        preferences = Preferences(
+            storage: services.preferences,
+            machines: machines,
+            noticeCenter: noticeCenter,
+            appSettings: appSettings
+        )
         replicas = ReplicaRunner(machines: machines)
         moveCleanup = MoveCleanupRunner(machines: machines)
         inbox.sessions = inboxPanes
@@ -399,6 +388,7 @@ package final class AppStore {
         setupActivities.delegate = self
         backlogs.delegate = self
         appSettings.delegate = self
+        preferences.delegate = self
         connectNoticeCenter()
     }
 
@@ -1289,55 +1279,6 @@ package final class AppStore {
         )
     }
 
-    /// What was saved about the project at `root`; empty for a project seen for the first time.
-    ///
-    /// A server's place reads what its server keeps: the settings the project's machines share, which come there by
-    /// its replica, and the server's own, such as its setup; empty until the server first answers this run.
-    func preferences(for root: URL) -> ProjectPreferences {
-        let key = PathKey.normalized(root)
-        let entries = serverPlace(at: key).map { placePreferences[$0.id] ?? [] } ?? preferences
-        return entries.first { PathKey.normalized($0.root) == key } ?? ProjectPreferences(root: root)
-    }
-
-    /// Roots of the projects whose preferences name the flow `slug`.
-    func projectRoots(namingFlow slug: String) -> [URL] {
-        preferences.filter { $0.flow == slug }.map(\.root)
-    }
-
-    /// The flows the projects' checkouts name: this Mac's, then those on servers whose preferences the app read.
-    func flowChoices() -> [FlowChoice] {
-        let here = preferences.compactMap { entry in
-            entry.flow.map { FlowChoice(root: entry.root, host: nil, flow: $0) }
-        }
-        let there = placePreferences.flatMap { host, entries in
-            entries.compactMap { entry in entry.flow.map { FlowChoice(root: entry.root, host: host, flow: $0) } }
-        }
-        return here + there
-    }
-
-    /// The flow slugs Settings and project preferences name, whether or not a flow has them.
-    func namedFlowSlugs() -> Set<String> {
-        Set(preferences.compactMap(\.flow)).union([settings.defaultFlow])
-    }
-
-    /// Replaces what is kept about a project, for this and later launches; a server's place keeps it on its server.
-    func remember(_ entry: ProjectPreferences) {
-        let key = PathKey.normalized(entry.root)
-        if let place = serverPlace(at: key) {
-            rememberOnServer(entry, of: place)
-            dropNotSetUpNotice(of: entry)
-            return
-        }
-        let previous = preferences.last { PathKey.normalized($0.root) == key } ?? ProjectPreferences(root: entry.root)
-        preferences.removeAll { PathKey.normalized($0.root) == key }
-        if !entry.isEmpty { preferences.append(entry) }
-        var kept = entry
-        // The host finds the entry by the root it is kept under.
-        kept.root = previous.root
-        services.preferences?.keep(kept, previous: previous)
-        dropNotSetUpNotice(of: entry)
-    }
-
     /// Reads the workspaces of several repositories again after another client changed them.
     func reloadGroups() async {
         while true {
@@ -1349,28 +1290,6 @@ package final class AppStore {
                 return Self.log.error("Reading the workspace groups again failed; they stay as they are")
             }
             workspaceGroups = read
-            return
-        }
-    }
-
-    /// Reads the projects' preferences again after another client changed them on the host.
-    ///
-    /// A change made here while they are read wins: they are read again after it. A read that fails leaves
-    /// them as they are.
-    private func reloadPreferences() async {
-        guard let storage = services.preferences else { return }
-        while true {
-            let before = preferences
-            let read = await storage.load()
-            // Re-check after await: a change made meanwhile went out after the read began.
-            guard preferences == before else { continue }
-            guard let read else {
-                return Self.log.error("Reading the projects' preferences again failed; they stay as they are")
-            }
-            guard read != before else { return }
-            preferences = read
-            // Another machine's shared settings, such as starred branches, show without a relaunch.
-            for store in allStores { store.takeSavedPreferences() }
             return
         }
     }
@@ -1421,13 +1340,7 @@ package final class AppStore {
                 for await _ in groupChanges { await self?.reloadGroups() }
             }
         )
-        if let changes = services.preferences?.changes() {
-            tasks.append(
-                Task { [weak self] in
-                    for await _ in changes { await self?.reloadPreferences() }
-                }
-            )
-        }
+        if let following = preferences.listen() { tasks.append(following) }
         if let changes = services.backlog?.changes() {
             tasks.append(
                 Task { [weak self] in
@@ -1475,7 +1388,7 @@ package final class AppStore {
             Self.log.error("Reading the app state failed", error: error)
             state = nil
         }
-        preferences = await services.preferences?.load() ?? []
+        await preferences.load()
         guard let state else {
             scratch.restore(nil)
             return
@@ -1614,7 +1527,7 @@ extension AppStore: TrashKeeperDelegate {
         var seen: Set<ObjectIdentifier> = []
         for store in allStores + placeStores where seen.insert(ObjectIdentifier(store)).inserted {
             store.worktrees.forgetGoneNames(
-                preferences(for: store.project.root).workspaceNames,
+                preferences.preferences(for: store.project.root).workspaceNames,
                 keeping: Set(store.workspaces.map { PathKey.normalized($0.path) }),
                 purged: purged
             )
@@ -1624,7 +1537,7 @@ extension AppStore: TrashKeeperDelegate {
 
 extension AppStore: MoveCleanupDelegate, ReplicaRunnerDelegate, ConnectionsSyncDelegate, AppPanelsDelegate {}
 
-extension AppStore: BacklogsDelegate, AppSettingsDelegate {}
+extension AppStore: BacklogsDelegate, AppSettingsDelegate, PreferencesDelegate {}
 
 extension AppStore: SetupActivitiesDelegate {
     var storesAndPlaces: [ProjectStore] { allStores + placeStores }

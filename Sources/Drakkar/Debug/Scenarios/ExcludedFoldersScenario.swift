@@ -72,7 +72,7 @@ enum ExcludedFoldersScenario {
             try s.check(row.excludesItself, "\(marked)/ drawn excluded", got: "an ordinary folder")
             try s.check(!row.showsIgnored, "its name in git's colour only", got: "the ignored colour")
             try ScenarioCheckFailure.requireEqual(
-                s.app.store.excludedFolderMarks(of: repo).excluded,
+                s.app.store.preferences.excludedFolderMarks(of: repo).excluded,
                 ["/\(marked)"],
                 "the project's marks"
             )
@@ -90,7 +90,7 @@ enum ExcludedFoldersScenario {
         } expect: {
             _ = try s.ui.treeRow("vendor/ · ignored", in: window)
             try ScenarioCheckFailure.requireEqual(
-                s.app.store.excludedFolderMarks(of: repo).included,
+                s.app.store.preferences.excludedFolderMarks(of: repo).included,
                 ["/vendor"],
                 "the built-in lines the project cancelled"
             )

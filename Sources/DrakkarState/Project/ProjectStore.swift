@@ -180,7 +180,7 @@ package final class ProjectStore: Identifiable {
             viewState: viewState,
             app: app
         )
-        let preferences = app?.preferences(for: project.root)
+        let preferences = app?.preferencesApp.preferences(for: project.root)
         languageServersAllowed = preferences?.languageServersAllowed ?? false
         gitState = ProjectGitState(
             model: model,
@@ -214,7 +214,7 @@ package final class ProjectStore: Identifiable {
     /// Takes what was saved about the project again, as its start does: a server's place once its server's word is
     /// read, any store after another client or machine changed it.
     func takeSavedPreferences() {
-        guard let preferences = app?.preferences(for: project.root) else { return }
+        guard let preferences = app?.preferencesApp.preferences(for: project.root) else { return }
         languageServersAllowed = preferences.languageServersAllowed
         let favourites = BranchFavourites(
             starred: Set(preferences.favouriteBranches),
@@ -229,9 +229,9 @@ package final class ProjectStore: Identifiable {
     /// the entry is never rebuilt from it.
     func updatePreferences(_ change: (inout ProjectPreferences) -> Void) {
         guard let app else { return }
-        var entry = app.preferences(for: project.root)
+        var entry = app.preferencesApp.preferences(for: project.root)
         change(&entry)
-        app.remember(entry)
+        app.preferencesApp.remember(entry)
     }
 
     // `@MainActor` on the class is spelled out, not left to the module default: Swift 6.3 with

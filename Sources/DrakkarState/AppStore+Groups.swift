@@ -61,7 +61,7 @@ extension AppStore {
         // The location holds `<root key>/<name>`.
         let location = group.folder.deletingLastPathComponent().deletingLastPathComponent()
         let leaving = workspaceGroupProjects(of: group.root) + [location]
-        let preferences = preferences(for: group.root)
+        let preferences = self.preferences.preferences(for: group.root)
         // Before the links, as at creation: what the folder takes as its own must not land in a link.
         if group.member(of: group.root) == nil {
             _ = await services.worktrees.provideRootFiles(

@@ -13,7 +13,8 @@ protocol WorkspaceRemovalsApp: AnyObject {
     var inbox: InboxStore { get }
     /// The copies of every project store (``AppStore/allStores``).
     var allModels: [ProjectModel] { get }
-    func preferences(for root: URL) -> ProjectPreferences
+    /// What is kept about each project.
+    var preferencesApp: any SavedPreferencesApp { get }
     func undoDelete(_ batch: UUID) async -> [RestoreFailure]?
     func unsavedCount(at keys: Set<String>, agreed: Set<UUID>) -> Int
 }

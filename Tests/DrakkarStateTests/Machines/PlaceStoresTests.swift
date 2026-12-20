@@ -309,10 +309,10 @@ struct PlaceStoresTests {
         let pane = try #require(tab.orderedPanes.first)
         #expect(await eventually { pane.serverSession != nil })
         #expect(await eventually { place.places.listFollowing?.client === server.client })
-        await harness.store.readPlacePreferences(of: place)
-        var entry = harness.store.preferences(for: server.root)
+        await harness.store.preferences.readPlacePreferences(of: place)
+        var entry = harness.store.preferences.preferences(for: server.root)
         entry.favouriteBranches = ["release"]
-        harness.store.remember(entry)
+        harness.store.preferences.remember(entry)
 
         // The server is removed, its link stopped for good, and added again with a link of its own.
         await harness.store.machines.remove(server.name)

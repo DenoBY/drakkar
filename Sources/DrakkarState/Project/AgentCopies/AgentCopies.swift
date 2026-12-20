@@ -16,7 +16,8 @@ protocol AgentCopiesApp: AnyObject {
     func groupCopyParts(in folder: URL, of group: WorkspaceGroup) -> [(store: any GroupCopyLister, copy: WorkspaceModel)]
     func holdsTabs(inside folder: URL, of group: WorkspaceGroup) -> Bool
     var removingGroupCopies: Set<String> { get set }
-    func preferences(for root: URL) -> ProjectPreferences
+    /// What is kept about each project.
+    var preferencesApp: any SavedPreferencesApp { get }
     var trash: TrashKeeper { get }
 }
 

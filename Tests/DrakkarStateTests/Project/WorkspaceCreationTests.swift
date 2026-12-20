@@ -212,7 +212,7 @@ struct WorkspaceCreationTests {
         #expect(project.dialog == nil)
         #expect(created(harness) == 1)
         #expect(harness.worktrees.createdOptions.withLock { $0.first?.branch } == "feature/login")
-        #expect(harness.store.preferences(for: project.project.root).workspaceSetupAnswered)
+        #expect(harness.store.preferences.preferences(for: project.project.root).workspaceSetupAnswered)
         #expect(project.settings.isSetUp)
         await project.creations.newWorkspace(agent: .shell)
         #expect(project.dialog == nil)
@@ -233,7 +233,7 @@ struct WorkspaceCreationTests {
             }
             #expect(project.dialog == nil)
             #expect(created(harness) == 0)
-            #expect(!harness.store.preferences(for: project.project.root).workspaceSetupAnswered)
+            #expect(!harness.store.preferences.preferences(for: project.project.root).workspaceSetupAnswered)
         }
         // An answer with no question open does nothing.
         await project.creations.answerWorkspaceSetup(.nothing)
@@ -319,7 +319,7 @@ struct WorkspaceSettingsTests {
         settings = project.settings.snapshot()
         #expect(settings.setup == nil)
         #expect(settings.copy == AgentDefinitions.known.registry.defaultCopy)
-        let saved = harness.store.preferences(for: project.project.root)
+        let saved = harness.store.preferences.preferences(for: project.project.root)
         #expect(saved.copyPaths == nil)
     }
 
@@ -360,7 +360,7 @@ struct WorkspaceSettingsTests {
 
         await project.setups.approveSetup(hash: hash)
         #expect(project.setups.approval == nil)
-        #expect(harness.store.preferences(for: project.project.root).approvedCommands == [commands])
+        #expect(harness.store.preferences.preferences(for: project.project.root).approvedCommands == [commands])
         #expect(harness.worktrees.setupRuns.withLock { $0 } == [pending.workspace])
         #expect(project.tabState.tab(for: project.workspaces[0]) != nil)
         #expect(project.settings.snapshot().isApproved)
@@ -437,11 +437,11 @@ struct WorkspaceSettingsTests {
         #expect(project.setups.approval == nil)
         #expect(harness.worktrees.setupRuns.withLock { $0.isEmpty })
         #expect(project.tabState.tab(for: project.workspaces[0]) != nil)
-        #expect(harness.store.preferences(for: project.project.root).approvedCommands.isEmpty)
+        #expect(harness.store.preferences.preferences(for: project.project.root).approvedCommands.isEmpty)
         let settings = project.settings.snapshot()
         #expect(settings.isSkipped)
         #expect(!settings.isApproved)
-        #expect(harness.store.preferences(for: project.project.root).skippedCommands == [commands])
+        #expect(harness.store.preferences.preferences(for: project.project.root).skippedCommands == [commands])
         let workspace = project.workspaces[0]
         guard case .skipped(let skipped) = project.setups.status(at: workspace.path) else {
             Issue.record("expected a skipped setup")
@@ -473,7 +473,7 @@ struct WorkspaceSettingsTests {
         await project.creations.newWorkspace(agent: .claude)
         #expect(project.setups.approval == nil)
         #expect(harness.worktrees.setupRuns.withLock { $0.isEmpty })
-        #expect(harness.store.preferences(for: project.project.root).approvedCommands.isEmpty)
+        #expect(harness.store.preferences.preferences(for: project.project.root).approvedCommands.isEmpty)
         let second = try #require(project.workspaces.first { $0 !== first })
         #expect(project.tabState.tab(for: second)?.agentPane != nil)
         guard case .skipped(let skipped) = project.setups.status(at: second.path) else {

@@ -20,17 +20,37 @@ protocol ProjectPreferencesApp: AnyObject {
     var settings: Settings { get }
     /// The saves of the settings.
     var settingsApp: any ProjectSettingsApp { get }
+    /// What is kept about each project.
+    var preferencesApp: any SavedPreferencesApp { get }
+    /// See ``SavedPreferencesApp/preferences(for:)``: Review reads it here.
     func preferences(for root: URL) -> ProjectPreferences
-    func remember(_ entry: ProjectPreferences)
     func scheduleSave()
-    var postponedLanguageServers: Set<String> { get set }
-    func excludedFolders(of root: URL) -> ExcludedFolders
-    func excludedFolderMarks(of root: URL) -> ExcludedFolderMarks
-    func setExcludedFolderMarks(_ marks: ExcludedFolderMarks, of root: URL)
 }
 
 extension AppStore: ProjectPreferencesApp {
     var settingsApp: any ProjectSettingsApp { appSettings }
+    var preferencesApp: any SavedPreferencesApp { preferences }
+
+    /// See ``Preferences/preferences(for:)``.
+    func preferences(for root: URL) -> ProjectPreferences {
+        preferences.preferences(for: root)
+    }
+
+    /// See ``Preferences/flushPreferences(of:)``.
+    func flushPreferences(of store: ProjectStore) async {
+        await preferences.flushPreferences(of: store)
+    }
+}
+
+/// What is kept about each project, which the project and its parts read and change.
+@MainActor
+protocol SavedPreferencesApp: AnyObject {
+    func preferences(for root: URL) -> ProjectPreferences
+    func remember(_ entry: ProjectPreferences)
+    var postponedLanguageServers: Set<String> { get set }
+    func excludedFolders(of root: URL) -> ExcludedFolders
+    func excludedFolderMarks(of root: URL) -> ExcludedFolderMarks
+    func setExcludedFolderMarks(_ marks: ExcludedFolderMarks, of root: URL)
 }
 
 /// The saves of the settings a project changes.

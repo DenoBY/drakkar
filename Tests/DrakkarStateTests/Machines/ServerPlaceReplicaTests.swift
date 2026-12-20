@@ -66,15 +66,17 @@ struct ServerPlaceReplicaTests {
 
         server.answers(harness, result)
         let place = try #require(project.places.stores.first)
-        #expect(await eventually { harness.store.preferences(for: server.root).setupCommand == "make server" })
+        #expect(
+            await eventually { harness.store.preferences.preferences(for: server.root).setupCommand == "make server" }
+        )
         #expect(await eventually { place.settings.snapshot().setup == "make server" })
         // This Mac's own entry is not the place's.
-        #expect(harness.store.preferences(for: project.project.root).setupCommand == nil)
+        #expect(harness.store.preferences.preferences(for: project.project.root).setupCommand == nil)
 
         // The place's change goes to its server.
-        var entry = harness.store.preferences(for: server.root)
+        var entry = harness.store.preferences.preferences(for: server.root)
         entry.favouriteBranches = ["main"]
-        harness.store.remember(entry)
+        harness.store.preferences.remember(entry)
         #expect(await eventually { await onServer.load()?.first?.favouriteBranches == ["main"] })
         #expect(await onServer.load()?.first?.setupCommand == "make server")
         let serverRoot = PathKey.normalized(server.root)
@@ -95,7 +97,7 @@ struct ServerPlaceReplicaTests {
         changed.lastBranchType = "fix"
         otherPreferences.keep(changed, previous: before)
         await otherPreferences.flush()
-        #expect(await eventually { harness.store.preferences(for: server.root).lastBranchType == "fix" })
+        #expect(await eventually { harness.store.preferences.preferences(for: server.root).lastBranchType == "fix" })
         await other.disconnect()
         await server.client.disconnect()
     }
@@ -142,11 +144,11 @@ struct ServerPlaceReplicaTests {
         // The member's files on every machine edited on this Mac reach its member on the server; its setup and its own
         // list stay here.
         let shared = SharedCopyList(copy: [".env", ".env.testing"])
-        var api = harness.store.preferences(for: macApi)
+        var api = harness.store.preferences.preferences(for: macApi)
         api.sharedCopyList = shared
         api.copyPaths = [".env.mac"]
         api.setupCommand = "make api"
-        harness.store.remember(api)
+        harness.store.preferences.remember(api)
         let onServer = HostProjectPreferences(client: server.client, delay: .zero)
         let serverApiKey = PathKey.normalized(serverApi)
         #expect(
@@ -155,12 +157,12 @@ struct ServerPlaceReplicaTests {
                 return entry?.sharedCopyList == shared
             }
         )
-        #expect(harness.store.preferences(for: serverApi).setupCommand == nil)
+        #expect(harness.store.preferences.preferences(for: serverApi).setupCommand == nil)
 
         // The folder's goes as before.
-        var folder = harness.store.preferences(for: macRoot)
+        var folder = harness.store.preferences.preferences(for: macRoot)
         folder.sharedCopyList = SharedCopyList(copy: [".env.local"])
-        harness.store.remember(folder)
+        harness.store.preferences.remember(folder)
         let serverKey = PathKey.normalized(serverRoot)
         #expect(
             await eventually {
@@ -186,12 +188,12 @@ struct ServerPlaceReplicaTests {
         server.answers(harness, result)
         let place = try #require(project.places.stores.first)
         #expect(await eventually { place.places.isLive })
-        await harness.store.readPlacePreferences(of: place)
+        await harness.store.preferences.readPlacePreferences(of: place)
 
-        var entry = harness.store.preferences(for: server.root)
+        var entry = harness.store.preferences.preferences(for: server.root)
         entry.favouriteBranches = ["release"]
-        harness.store.remember(entry)
-        await harness.store.flushServerPreferences()
+        harness.store.preferences.remember(entry)
+        await harness.store.preferences.flushServerPreferences()
         let onServer = HostProjectPreferences(client: server.client, delay: .zero)
         #expect(await onServer.load()?.first?.favouriteBranches == ["release"])
         await server.client.disconnect()
@@ -208,10 +210,10 @@ struct ServerPlaceReplicaTests {
         server.answers(harness, result)
         let place = try #require(project.places.stores.first)
         #expect(await eventually { place.places.isLive })
-        await harness.store.readPlacePreferences(of: place)
-        var entry = harness.store.preferences(for: server.root)
+        await harness.store.preferences.readPlacePreferences(of: place)
+        var entry = harness.store.preferences.preferences(for: server.root)
         entry.favouriteBranches = ["release"]
-        harness.store.remember(entry)
+        harness.store.preferences.remember(entry)
 
         // The server comes back with a link of its own, as when it was removed and added again: a store of its place
         // made now goes through the new client.
@@ -227,9 +229,9 @@ struct ServerPlaceReplicaTests {
         harness.store.machines.add(saved, link: PlaceStoresTests.Link(client: client))
         let parts = try #require(harness.store.serverServices(for: place.place))
         let again = ProjectStore(project: place.project, services: parts.services, app: harness.store)
-        await harness.store.readPlacePreferences(of: again)
+        await harness.store.preferences.readPlacePreferences(of: again)
 
-        #expect(harness.store.preferences(for: server.root).favouriteBranches == ["release"])
+        #expect(harness.store.preferences.preferences(for: server.root).favouriteBranches == ["release"])
         let onServer = HostProjectPreferences(client: client, delay: .zero)
         #expect(await onServer.load()?.first?.favouriteBranches == ["release"])
         await client.disconnect()

@@ -17,7 +17,7 @@ struct WorkspaceSettingsToolTests {
 
         var app: AppStore { harness.store }
         var root: URL { project.project.root }
-        var preferences: ProjectPreferences { app.preferences(for: root) }
+        var preferences: ProjectPreferences { app.preferences.preferences(for: root) }
 
         func save(_ arguments: [String: JSONValue], agent: String? = nil) async -> MCPToolResult {
             await tools.call(
@@ -1024,8 +1024,8 @@ struct WorkspaceSettingsToolTests {
         )
         #expect(!saved.isError, "\(saved.text)")
         #expect(api.settings.snapshot().setup == "npm ci")
-        #expect(disk.app.preferences(for: api.project.root).pendingCommands?.waiting == [.setup])
-        #expect(disk.app.preferences(for: root.project.root).pendingCommands == nil)
+        #expect(disk.app.preferences.preferences(for: api.project.root).pendingCommands?.waiting == [.setup])
+        #expect(disk.app.preferences.preferences(for: root.project.root).pendingCommands == nil)
         #expect(api.settings.revision == revision + 1)
         let notice = try #require(disk.app.workspaceNotices.first)
         #expect(notice.windowID == disk.app.window(of: root)?.id)
@@ -1089,7 +1089,7 @@ struct WorkspaceSettingsToolTests {
         let nested = await save(["copy": [".idea/", "config/local.yml"]])
         #expect(nested.isError)
         #expect(nested.text.hasPrefix("Nothing was saved: config/local.yml: \(PlainRootCopies.nestedReason)."))
-        #expect(disk.app.preferences(for: root.project.root).copyPaths == nil)
+        #expect(disk.app.preferences.preferences(for: root.project.root).copyPaths == nil)
 
         let firstLevel = await save(["copy": [".idea/", ["path": "notes", "mode": "sync"]]])
         #expect(!firstLevel.isError, "\(firstLevel.text)")

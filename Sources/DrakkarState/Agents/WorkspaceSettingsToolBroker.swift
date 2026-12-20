@@ -287,7 +287,7 @@ final class WorkspaceSettingsToolBroker {
         for caller: Caller
     ) -> Saved {
         let widened = waiting.widened
-        let before = app.preferences(for: caller.root)
+        let before = app.preferences.preferences(for: caller.root)
         var after = before
         after.workspaceSetupAnswered = true
         after.pendingSharedList = Self.asking(
@@ -379,7 +379,7 @@ final class WorkspaceSettingsToolBroker {
         let waiting = waiting.rows
         let config = file.config
         let bytes = file.bytes
-        let known = app.preferences(for: caller.root).pendingCommands
+        let known = app.preferences.preferences(for: caller.root).pendingCommands
         // A command the file already has, newline aside, stays as written: its approval still holds.
         let changes = PendingWorkspaceCommands.Command.allCases.reduce(
             into: [PendingWorkspaceCommands.Command: WorkspaceConfigChange<String>]()
@@ -438,7 +438,7 @@ final class WorkspaceSettingsToolBroker {
             setup != .unchanged || teardown != .unchanged || fullSetup != .unchanged || copy != .unchanged
             || sync != .unchanged || presets != .unchanged
         guard rewritesFile || !newRemovals.isEmpty || !restored.isEmpty || !asked.isEmpty else {
-            let marks = app.preferences(for: caller.root).pendingLines
+            let marks = app.preferences.preferences(for: caller.root).pendingLines
             return Saved(undo: nil, note: Self.unchanged, waiting: waiting.filter { marks.contains($0.path) })
         }
         // Rewriting would change the file's format even with nothing to change in it.
@@ -458,7 +458,7 @@ final class WorkspaceSettingsToolBroker {
                 )
             ) ?? Data() : bytes
         // Read after the await: the preferences may have changed meanwhile.
-        let kept = app.preferences(for: caller.root)
+        let kept = app.preferences.preferences(for: caller.root)
         let shared = Self.asking(asked, besides: kept.pendingSharedList, shared: kept.sharedCopyList)
         let pendingBefore = kept.pendingCommands
         var pendingWritten = pendingBefore

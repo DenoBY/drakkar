@@ -159,7 +159,8 @@ extension WorkspaceGroups {
                     settings: app?.settings ?? Settings()
                 ),
                 base: mainBranch(of: project.path),
-                preferences: app?.preferences(for: project.path) ?? ProjectPreferences(root: project.path)
+                preferences: app?.preferencesApp.preferences(for: project.path)
+                    ?? ProjectPreferences(root: project.path)
             )
         } catch {
             return .failure(.unavailable(ErrorText.of(error)))

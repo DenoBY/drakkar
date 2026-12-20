@@ -14,6 +14,19 @@ extension AppStore {
         projects.flatMap { project in (project.isServerPlace ? [project] : []) + project.places.stores }
     }
 
+    /// The store of a server's place whose checkout is at the normalized `root`, with its server; `nil` for a root
+    /// of this Mac's.
+    func serverPlace(at root: String) -> (id: HostID, store: ProjectStore)? {
+        // This Mac's projects come first: a server's place goes by its own spelling, which a folder here may share.
+        guard !allStores.contains(where: { PathKey.normalized($0.project.root) == root }) else { return nil }
+        for place in placeStores {
+            for store in [place] + place.members where PathKey.normalized(store.project.root) == root {
+                if let (id, _) = store.services.server { return (id, store) }
+            }
+        }
+        return nil
+    }
+
     /// Opens and follows the servers' places of the open projects as their machines answer and stop answering.
     func followPlaces() {
         machines.delegate = self
@@ -177,7 +190,7 @@ extension AppStore {
         Task { [weak self, weak store] in
             // Re-check after await: the machine may have gone again, or the project closed.
             guard let store, store.places.isLive, !store.isClosed else { return }
-            await self?.readPlacePreferences(of: store)
+            await self?.preferences.readPlacePreferences(of: store)
             guard store.places.isLive, !store.isClosed else { return }
             store.takeSavedPreferences()
             await store.load()

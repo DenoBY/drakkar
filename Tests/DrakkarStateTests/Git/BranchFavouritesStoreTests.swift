@@ -20,7 +20,7 @@ struct BranchFavouritesStoreTests {
         project.gitState.toggleFavourite(Self.local("feature/x"))
         project.gitState.toggleFavourite(Self.local("main"))
         #expect(refs.filter(project.gitState.isFavourite).map(\.name) == ["feature/x"])
-        let saved = harness.store.preferences(for: project.project.root)
+        let saved = harness.store.preferences.preferences(for: project.project.root)
         #expect(saved.favouriteBranches == ["refs/heads/feature/x"])
         #expect(saved.unstarredBranches == ["refs/heads/main"])
 
@@ -46,7 +46,7 @@ struct BranchFavouritesStoreTests {
         harness.git.repository.withLock { $0.branches = ["main"] }
         _ = await project.gitState.branchRefs()
         #expect(project.gitState.branchFavourites.starred.isEmpty)
-        #expect(harness.store.preferences(for: project.project.root).favouriteBranches.isEmpty)
+        #expect(harness.store.preferences.preferences(for: project.project.root).favouriteBranches.isEmpty)
         harness.git.repository.withLock { $0.branches = ["main", "old"] }
         #expect(!project.gitState.isFavourite(Self.local("old")))
     }

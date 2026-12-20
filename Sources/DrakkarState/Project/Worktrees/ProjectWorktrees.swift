@@ -11,8 +11,8 @@ protocol ProjectWorktreesApp: AnyObject {
     var settings: Settings { get }
     var inbox: InboxStore { get }
     var trash: TrashKeeper { get }
-    func preferences(for root: URL) -> ProjectPreferences
-    func remember(_ entry: ProjectPreferences)
+    /// What is kept about each project.
+    var preferencesApp: any SavedPreferencesApp { get }
 }
 
 extension AppStore: ProjectWorktreesApp {}
@@ -119,9 +119,9 @@ package final class ProjectWorktrees {
     /// the entry is never rebuilt from it.
     func updatePreferences(_ change: (inout ProjectPreferences) -> Void) {
         guard let app else { return }
-        var entry = app.preferences(for: model.project.root)
+        var entry = app.preferencesApp.preferences(for: model.project.root)
         change(&entry)
-        app.remember(entry)
+        app.preferencesApp.remember(entry)
     }
 }
 
@@ -163,7 +163,7 @@ extension ProjectWorktrees {
             model.copies.map { (PathKey.normalized($0.path), $0) },
             uniquingKeysWith: { first, _ in first }
         )
-        let savedNames = app?.preferences(for: model.project.root).workspaceNames ?? [:]
+        let savedNames = app?.preferencesApp.preferences(for: model.project.root).workspaceNames ?? [:]
         var lists = CopyLists()
         // Workspaces first: agents' copies are placed under them.
         for entry in entries.filter({ $0.kind == .workspace || $0.kind == .inRepositoryWorkspace }) {

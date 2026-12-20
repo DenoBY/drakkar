@@ -139,9 +139,9 @@ struct WorkspaceSettingsMachinesTests {
         #expect(card.form.setup == "make mac")
         #expect(card.shownForms.count == 2)
         #expect(card.save())
-        #expect(fixture.app.preferences(for: fixture.mac.project.root).setupCommand == "make mac")
-        #expect(fixture.app.preferences(for: fixture.dev.project.root).setupCommand == "make dev")
-        #expect(fixture.app.preferences(for: fixture.home.project.root).setupCommand == nil)
+        #expect(fixture.app.preferences.preferences(for: fixture.mac.project.root).setupCommand == "make mac")
+        #expect(fixture.app.preferences.preferences(for: fixture.dev.project.root).setupCommand == "make dev")
+        #expect(fixture.app.preferences.preferences(for: fixture.home.project.root).setupCommand == nil)
         card.stopCounting()
         #expect([fixture.mac, fixture.dev, fixture.home].allSatisfy { $0.settings.openCount == 0 })
     }
@@ -155,8 +155,8 @@ struct WorkspaceSettingsMachinesTests {
         card.select(1)
         card.form.setup = "make dev"
         card.select(0)
-        #expect(fixture.app.preferences(for: fixture.mac.project.root).setupCommand == nil)
-        #expect(fixture.app.preferences(for: fixture.dev.project.root).setupCommand == nil)
+        #expect(fixture.app.preferences.preferences(for: fixture.mac.project.root).setupCommand == nil)
+        #expect(fixture.app.preferences.preferences(for: fixture.dev.project.root).setupCommand == nil)
     }
 
     @Test("The files on every machine are one list: an edit on the one left shows on the one picked; its own do not")
@@ -212,7 +212,7 @@ struct WorkspaceSettingsMachinesTests {
         card.form.addCopy([dev], shared: true)
         #expect(card.save())
         let saved = { (project: ProjectStore) in
-            fixture.app.preferences(for: project.project.root).sharedCopyList?.copy ?? []
+            fixture.app.preferences.preferences(for: project.project.root).sharedCopyList?.copy ?? []
         }
         #expect(saved(fixture.dev) == ["/.env.local", "/.secrets"])
         #expect(saved(fixture.mac) == saved(fixture.dev))
@@ -232,8 +232,8 @@ struct WorkspaceSettingsMachinesTests {
         card.select(0)
         #expect(card.form.sharedRows.isEmpty)
         #expect(card.save())
-        #expect(fixture.app.preferences(for: fixture.mac.project.root).sharedCopyList == nil)
-        #expect(fixture.app.preferences(for: fixture.dev.project.root).sharedCopyList == nil)
+        #expect(fixture.app.preferences.preferences(for: fixture.mac.project.root).sharedCopyList == nil)
+        #expect(fixture.app.preferences.preferences(for: fixture.dev.project.root).sharedCopyList == nil)
     }
 
     @Test("A right click on a line of a machine's own files offers Send to each other machine that answers, then all")
@@ -288,7 +288,7 @@ struct WorkspaceSettingsMachinesTests {
         #expect(notice.origin == "Workspace settings")
         #expect(notice.show?.machine == "dev-1" && notice.show?.item.path == ".env.testing")
         // Sent at once: nothing waits for Done.
-        #expect(fixture.app.preferences(for: fixture.dev.project.root).copyPaths == nil)
+        #expect(fixture.app.preferences.preferences(for: fixture.dev.project.root).copyPaths == nil)
     }
 
     @Test("Send of a pattern sends the files it finds")

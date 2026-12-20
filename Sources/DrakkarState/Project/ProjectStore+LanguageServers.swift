@@ -19,14 +19,14 @@ extension ProjectStore {
     /// Whether the project's language servers may run.
     package var languageServerTrust: LanguageServerTrust {
         if languageServersAllowed { return .allowed }
-        let postponed = app?.postponedLanguageServers.contains(PathKey.normalized(project.root)) ?? false
+        let postponed = app?.preferencesApp.postponedLanguageServers.contains(PathKey.normalized(project.root)) ?? false
         return postponed ? .postponed : .undecided
     }
 
     /// Lets the project's language servers run, now and after a relaunch, in every copy of it
     /// (Start, or a click on `· off`); the tabs waiting for a server start one.
     package func allowLanguageServers() {
-        app?.postponedLanguageServers.remove(PathKey.normalized(project.root))
+        app?.preferencesApp.postponedLanguageServers.remove(PathKey.normalized(project.root))
         guard !languageServersAllowed else { return }
         languageServersAllowed = true
         updatePreferences { $0.languageServersAllowed = true }
@@ -37,13 +37,13 @@ extension ProjectStore {
     /// Drakkar starts again.
     package func postponeLanguageServers() {
         guard !languageServersAllowed else { return }
-        app?.postponedLanguageServers.insert(PathKey.normalized(project.root))
+        app?.preferencesApp.postponedLanguageServers.insert(PathKey.normalized(project.root))
     }
 
     /// Takes the permission back (Workspace settings › Revoke): the running servers stop, their
     /// tabs say `· off` and Files asks again.
     package func revokeLanguageServers() async {
-        app?.postponedLanguageServers.remove(PathKey.normalized(project.root))
+        app?.preferencesApp.postponedLanguageServers.remove(PathKey.normalized(project.root))
         guard languageServersAllowed else { return }
         languageServersAllowed = false
         updatePreferences { $0.languageServersAllowed = false }

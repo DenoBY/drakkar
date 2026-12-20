@@ -306,9 +306,9 @@ struct AutomationsTaskTests {
         #expect(project.workspaces.isEmpty)
 
         let commands = try #require(project.settings.snapshot().approvable)
-        var preferences = fixture.app.preferences(for: project.project.root)
+        var preferences = fixture.app.preferences.preferences(for: project.project.root)
         preferences.approvedCommands.append(commands)
-        fixture.app.remember(preferences)
+        fixture.app.preferences.remember(preferences)
         #expect(await fixture.inbox.runAgain(item.id) == .sent)
         #expect(await eventually { !project.workspaces.isEmpty })
         #expect(await eventually { startedTasks(fixture).first?.path != nil })
@@ -423,9 +423,9 @@ struct AutomationsTaskTests {
         let fixture = try AutomationsFixture(root: try folderWithSetup())
         let project = await fixture.harness.open()
         let commands = try #require(project.settings.snapshot().approvable)
-        var preferences = fixture.app.preferences(for: project.project.root)
+        var preferences = fixture.app.preferences.preferences(for: project.project.root)
         preferences.approvedCommands.append(commands)
-        fixture.app.remember(preferences)
+        fixture.app.preferences.remember(preferences)
         var changed = commands
         changed.setup = "make up && make seed"
         fixture.harness.worktrees.createSetup.withLock {
@@ -459,9 +459,9 @@ struct AutomationsTaskTests {
         let fixture = try AutomationsFixture(root: try folderWithSetup())
         let project = await fixture.harness.open()
         let commands = try #require(project.settings.snapshot().approvable)
-        var preferences = fixture.app.preferences(for: project.project.root)
+        var preferences = fixture.app.preferences.preferences(for: project.project.root)
         preferences.approvedCommands.append(commands)
-        fixture.app.remember(preferences)
+        fixture.app.preferences.remember(preferences)
         fixture.harness.worktrees.createSetup.withLock { $0 = .couldNotStart(reason: "make: not found") }
         let (_, run) = try await fixture.taskAutomation(limit: 1)
         try await fixture.askInTurn(["One"], run: run.id)

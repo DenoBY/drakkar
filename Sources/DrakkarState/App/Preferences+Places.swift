@@ -14,20 +14,7 @@ struct ServerPreferences {
 
 /// What a server keeps about the projects' places there: read from it when it answers, followed while it does, and
 /// changed there, so its agents and its replicas go by the same.
-extension AppStore {
-    /// The store of a server's place whose checkout is at the normalized `root`, with its server; `nil` for a root
-    /// of this Mac's.
-    func serverPlace(at root: String) -> (id: HostID, store: ProjectStore)? {
-        // This Mac's projects come first: a server's place goes by its own spelling, which a folder here may share.
-        guard !allStores.contains(where: { PathKey.normalized($0.project.root) == root }) else { return nil }
-        for place in placeStores {
-            for store in [place] + place.members where PathKey.normalized(store.project.root) == root {
-                if let (id, _) = store.services.server { return (id, store) }
-            }
-        }
-        return nil
-    }
-
+extension Preferences {
     /// Keeps `entry` of a server's place on its server.
     func rememberOnServer(_ entry: ProjectPreferences, of place: (id: HostID, store: ProjectStore)) {
         let key = PathKey.normalized(entry.root)
@@ -58,7 +45,7 @@ extension AppStore {
     /// Sends what waits to go to the preferences of the machine of `store` and returns once it is there.
     func flushPreferences(of store: ProjectStore) async {
         if store.services.server == nil {
-            await services.preferences?.flush()
+            await storage?.flush()
         } else {
             await preferencesStorage(of: store)?.flush()
         }
@@ -80,7 +67,7 @@ extension AppStore {
     private func preferencesStorage(of place: ProjectStore) -> (any ProjectPreferencesStorage)? {
         guard let (id, client) = place.services.server else { return nil }
         // A place made before its server's link was replaced keeps an old client: it goes through the kept storage.
-        if let kept = serverPreferences[id], kept.client === client || currentClient(of: id) !== client {
+        if let kept = serverPreferences[id], kept.client === client || delegate?.currentClient(of: id) !== client {
             return kept.storage
         }
         guard let storage = place.services.preferences else { return nil }
@@ -105,7 +92,7 @@ extension AppStore {
                     .error("Reading a server's preferences failed; they stay as they are")
             }
             placePreferences[id] = read
-            for place in placeStores where place.services.server?.id == id {
+            for place in delegate?.placeStores ?? [] where place.services.server?.id == id {
                 for store in [place] + place.members { store.takeSavedPreferences() }
             }
             return

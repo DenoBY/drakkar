@@ -158,7 +158,7 @@ extension WorkspaceRemovals {
                 toolName: delegate.toolName(of: row),
                 mergedTip: nil,
                 agentFilesBaseName: nil,
-                preferences: app.preferences(for: model.project.root),
+                preferences: app.preferencesApp.preferences(for: model.project.root),
                 branchChoice: app.settings.defaultBranchChoice
             ),
             group: delete,

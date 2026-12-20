@@ -234,7 +234,9 @@ package final class NoticePresenter {
     /// A project's excluded folders changed by the user, with Undo.
     private func excludedFoldersFace(_ change: ExcludedFolderUndo, of notice: Notice, inHistory: Bool) -> NoticeFace {
         var face = NoticeFace(mark: .dot(.done), title: change.title, text: nil)
-        let undo = action("Undo", .undo, of: notice, undone: true) { [store] in store.undoExcludedFolders(change) }
+        let undo = action("Undo", .undo, of: notice, undone: true) { [store] in
+            store.preferences.undoExcludedFolders(change)
+        }
         face.links = links([undo], of: notice, inHistory)
         return face
     }

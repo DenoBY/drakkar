@@ -191,9 +191,9 @@ extension ProjectTabs {
         guard !trimmed.isEmpty, !workspace.isMain else { return }
         workspace.rename(trimmed == workspace.folderName ? nil : trimmed)
         guard let app else { return }
-        var entry = app.preferences(for: model.project.root)
+        var entry = app.preferencesApp.preferences(for: model.project.root)
         entry.workspaceNames[PathKey.normalized(workspace.path)] = workspace.displayName
-        app.remember(entry)
+        app.preferencesApp.remember(entry)
     }
 
     /// Remembers where the user dragged a tab's dividers, so the splits keep their sizes after a restart.

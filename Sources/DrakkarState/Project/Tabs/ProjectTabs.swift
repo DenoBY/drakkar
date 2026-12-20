@@ -17,8 +17,8 @@ protocol ProjectTabsApp: AnyObject {
     func agentsStopped(_ panes: [PaneModel])
     func forgetNotifications(of tab: TabModel)
     func tellTurn(_ fact: AgentTurnFact, of pane: PaneModel)
-    func preferences(for root: URL) -> ProjectPreferences
-    func remember(_ entry: ProjectPreferences)
+    /// What is kept about each project.
+    var preferencesApp: any SavedPreferencesApp { get }
 }
 
 extension AppStore: ProjectTabsApp {}

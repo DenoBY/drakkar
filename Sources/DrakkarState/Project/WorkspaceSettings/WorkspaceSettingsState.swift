@@ -6,8 +6,8 @@ import Observation
 /// What the workspace settings of a project take from the app: the project's saved preferences.
 @MainActor
 protocol WorkspaceSettingsApp: AnyObject {
-    func preferences(for root: URL) -> ProjectPreferences
-    func remember(_ entry: ProjectPreferences)
+    /// What is kept about each project.
+    var preferencesApp: any SavedPreferencesApp { get }
 }
 
 extension AppStore: WorkspaceSettingsApp {}
@@ -91,15 +91,15 @@ package final class WorkspaceSettingsState {
 
     /// The project's saved preferences; the defaults for a store without an app.
     var preferences: ProjectPreferences {
-        app?.preferences(for: root) ?? ProjectPreferences(root: root)
+        app?.preferencesApp.preferences(for: root) ?? ProjectPreferences(root: root)
     }
 
     /// Changes what is kept about the project, starting from the saved entry.
     func updatePreferences(_ change: (inout ProjectPreferences) -> Void) {
         guard let app else { return }
-        var entry = app.preferences(for: root)
+        var entry = app.preferencesApp.preferences(for: root)
         change(&entry)
-        app.remember(entry)
+        app.preferencesApp.remember(entry)
     }
 
     /// See ``ProjectStore/isPlainRoot``.

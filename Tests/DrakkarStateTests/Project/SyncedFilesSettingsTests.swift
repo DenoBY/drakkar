@@ -42,7 +42,7 @@ struct SyncedFilesSettingsTests {
                 shown: shown
             )
         )
-        let saved = project.app?.preferences(for: project.project.root)
+        let saved = project.app?.preferencesApp.preferences(for: project.project.root)
         #expect(saved?.copyPaths == [".env"] && saved?.syncPaths == ["CLAUDE.local.md"])
         #expect(project.settings.snapshot().copyList.syncedRoots == ["CLAUDE.local.md", "CLAUDE.md", ".claude"])
     }
@@ -126,7 +126,7 @@ struct SyncedFilesSettingsTests {
             entry.removedPresets = []
         }
         #expect(await project.settings.moveWorkspaceSettingsToThisMac())
-        let moved = project.app?.preferences(for: root)
+        let moved = project.app?.preferencesApp.preferences(for: root)
         #expect(moved?.copyPaths == [".env"] && moved?.syncPaths == ["notes"] && moved?.removedPresets == ["CLAUDE.md"])
     }
 
@@ -150,7 +150,7 @@ struct SyncedFilesSettingsTests {
         let revision = project.settings.revision
         #expect(await project.settings.ignoreOnThisMac(".env"))
         #expect(project.settings.revision == revision + 1)
-        #expect(project.app?.preferences(for: root).pendingLines == ["notes", "docs", "gone"])
+        #expect(project.app?.preferencesApp.preferences(for: root).pendingLines == ["notes", "docs", "gone"])
         #expect(await project.settings.syncAwaitingAllow() == ["notes", "docs"])
 
         var draft = WorkspaceSettingsDraft(project.settings.snapshot())
@@ -165,7 +165,7 @@ struct SyncedFilesSettingsTests {
                 shown: draft.snapshot
             )
         )
-        #expect(project.app?.preferences(for: root).pendingLines.isEmpty == true)
+        #expect(project.app?.preferencesApp.preferences(for: root).pendingLines.isEmpty == true)
         #expect(await project.settings.syncAwaitingAllow().isEmpty)
     }
 
@@ -200,7 +200,7 @@ struct SyncedFilesSettingsTests {
         let revision = project.settings.revision
         #expect(await project.settings.allowWaitingSettings(commands: commands, sync: paths))
         #expect(project.settings.revision > revision)
-        let saved = try #require(project.app?.preferences(for: root))
+        let saved = try #require(project.app?.preferencesApp.preferences(for: root))
         #expect(saved.pendingCommands == nil && saved.setupCommand == "npm ci")
         #expect(saved.pendingLines == ["notes"])
         #expect(await project.settings.syncAwaitingAllow() == ["notes"])
@@ -232,7 +232,7 @@ struct SyncedFilesSettingsTests {
         #expect(await project.settings.ignoreOnThisMac(copyLine: ".env*", paths: facts.visiblePaths(copyLine: ".env*")))
         #expect(project.settings.revision == revision + 1)
         #expect(try excludedEnvLines(in: root) == ["/.env.testing"])
-        #expect(project.app?.preferences(for: root).pendingLines == [".env.testing"])
+        #expect(project.app?.preferencesApp.preferences(for: root).pendingLines == [".env.testing"])
         #expect(await project.settings.copyAwaitingAllow().isEmpty)
         #expect(await project.settings.copyListFacts(for: shown.copy, copied: shown.copy).copyVisibleToGit.isEmpty)
     }
@@ -283,7 +283,7 @@ struct SyncedFilesSettingsTests {
         #expect(try excludedEnvLines(in: root) == ["/.env.testing"])
         let exclude = try String(contentsOf: root.appending(path: ".git/info/exclude"), encoding: .utf8)
         #expect(!exclude.contains("/notes"))
-        #expect(project.app?.preferences(for: root).pendingLines.isEmpty == true)
+        #expect(project.app?.preferencesApp.preferences(for: root).pendingLines.isEmpty == true)
     }
 
     @Test("Done keeps a mark only on a line still there in its mode: switched or removed, the line is the user's")
@@ -312,7 +312,7 @@ struct SyncedFilesSettingsTests {
                 shown: draft.snapshot
             )
         )
-        #expect(project.app?.preferences(for: root).pendingLines == ["docs", ".env*"])
+        #expect(project.app?.preferencesApp.preferences(for: root).pendingLines == ["docs", ".env*"])
         let saved = project.settings.snapshot()
         #expect(saved.pendingSync == ["docs"] && saved.pendingCopy == [".env*"])
     }

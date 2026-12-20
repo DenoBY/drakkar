@@ -107,7 +107,7 @@ struct ServerStartsTests {
         let tabs = place.tabs.count
         place.setups.skipSetup(hash: try #require(place.setups.approval).hash)
         // Skip is remembered in the preferences the server goes by; no agent starts here.
-        #expect(harness.store.preferences(for: place.project.root).skippedCommands == [commands])
+        #expect(harness.store.preferences.preferences(for: place.project.root).skippedCommands == [commands])
         #expect(place.tabs.count == tabs)
         // A wait the server settled leaves the place's questions.
         harness.store.takeStarts(try Self.event(.setupWaiting(wait), key: wait.workspace, on: host), from: host)
@@ -178,10 +178,10 @@ struct ServerStartsTests {
         let save = AgentSettingsSave(id: UUID(), agentID: pane.agentID, arguments: ["setup": "npm ci"], client: own)
         harness.store.takeStarts(try Self.event(.settingsSave(save), key: pane.agentID, on: host), from: host)
         #expect(
-            await eventually { harness.store.preferences(for: place.project.root).pendingCommands != nil },
-            "\(harness.store.preferences(for: place.project.root))"
+            await eventually { harness.store.preferences.preferences(for: place.project.root).pendingCommands != nil },
+            "\(harness.store.preferences.preferences(for: place.project.root))"
         )
-        #expect(harness.store.preferences(for: project.project.root).pendingCommands == nil)
+        #expect(harness.store.preferences.preferences(for: project.project.root).pendingCommands == nil)
         // The same save told again, as after a reconnect, is taken once.
         harness.store.takeStarts(try Self.event(.settingsSave(save), key: pane.agentID, on: host), from: host)
         #expect(harness.store.startsFollowing[host]?.saves == [foreign.id, save.id])

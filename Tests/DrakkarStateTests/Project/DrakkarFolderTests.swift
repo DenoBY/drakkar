@@ -220,7 +220,7 @@ struct DrakkarFolderTests {
                 == "Saved on this Mac. The copy list applies now; the commands wait for the user's Allow. "
                 + ".drakkar/workspace/ is kept out of git and copied into workspaces and agent copies by Drakkar."
         )
-        #expect(fixture.app.preferences(for: fixture.root).copyPaths == [".env*"])
+        #expect(fixture.app.preferences.preferences(for: fixture.root).copyPaths == [".env*"])
         #expect(fixture.exclude == Self.opened + "/.drakkar/workspace/\n")
     }
 

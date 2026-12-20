@@ -12,7 +12,9 @@ extension AppStore {
             ServiceGroup.Entry("the purges of removed places", waits: machineStop) { await self.purgeRemovedPlaces() },
             ServiceGroup.Entry("this Mac's preferences", waits: .toEnd) { await self.services.preferences?.flush() },
             // Before the servers' clients stop: a change of a server's place waits a moment to go there.
-            ServiceGroup.Entry("the servers' preferences", waits: .toEnd) { await self.flushServerPreferences() },
+            ServiceGroup.Entry("the servers' preferences", waits: .toEnd) {
+                await self.preferences.flushServerPreferences()
+            },
             ServiceGroup.Entry("the review notes", waits: .toEnd) { await self.reviews?.saveNotes() },
             ServiceGroup.Entry("the servers' review notes", waits: .toEnd) { await self.flushServerNotes() },
             // After the servers' notes: what a server did not take of them waits in its cache.

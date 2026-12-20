@@ -8,7 +8,8 @@ import Observation
 @MainActor
 protocol WorkspaceGroupsApp: AnyObject {
     var settings: Settings { get }
-    func preferences(for root: URL) -> ProjectPreferences
+    /// What is kept about each project.
+    var preferencesApp: any SavedPreferencesApp { get }
     var workspaceGroups: [WorkspaceGroup] { get }
     func workspaceGroups(of root: URL) -> [WorkspaceGroup]
     func keepGroup(_ group: WorkspaceGroup)

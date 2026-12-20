@@ -32,18 +32,18 @@ extension WorkspaceSettingsTests {
         let revision = project.settings.revision
         #expect(project.settings.saveWorkspaceSettings(setup: "npm ci", teardown: nil, copy: [".env"]))
         #expect(project.settings.revision == revision + 1)
-        var saved = harness.store.preferences(for: root)
+        var saved = harness.store.preferences.preferences(for: root)
         #expect(saved.pendingCommands?.setup == "npm ci\n")
         #expect(saved.setupCommand == "make")
         #expect(saved.copyPaths == [".env"])
         #expect(saved.workspaceSetupAnswered)
         // The agent's text with its newline is still the text shown.
         #expect(project.settings.saveWorkspaceSettings(setup: "npm ci\n", teardown: "  ", copy: [".env", "vendor/"]))
-        #expect(harness.store.preferences(for: root).pendingCommands != nil)
+        #expect(harness.store.preferences.preferences(for: root).pendingCommands != nil)
         #expect(project.settings.snapshot().pending != nil)
 
         #expect(project.settings.saveWorkspaceSettings(setup: "npm install", teardown: nil, copy: [".env"]))
-        saved = harness.store.preferences(for: root)
+        saved = harness.store.preferences.preferences(for: root)
         #expect(saved.pendingCommands == nil)
         #expect(saved.setupCommand == "npm install")
         #expect(!saved.commandsCheckScripts)
@@ -67,7 +67,7 @@ extension WorkspaceSettingsTests {
         project.updatePreferences { $0.pendingCommands = swapped }
 
         #expect(project.settings.saveWorkspaceSettings(setup: "make a", teardown: nil, copy: [".env"], shown: shown))
-        var saved = harness.store.preferences(for: root)
+        var saved = harness.store.preferences.preferences(for: root)
         #expect(saved.pendingCommands == swapped)
         #expect(saved.setupCommand == "make mine")
         #expect(saved.copyPaths == [".env"])
@@ -76,7 +76,7 @@ extension WorkspaceSettingsTests {
 
         // Text that differs from what the card showed is the user's; the teardown swapped in since still waits.
         #expect(project.settings.saveWorkspaceSettings(setup: "make c", teardown: nil, copy: [".env"], shown: shown))
-        saved = harness.store.preferences(for: root)
+        saved = harness.store.preferences.preferences(for: root)
         #expect(saved.pendingCommands == swapped?.without([.setup]))
         #expect(saved.setupCommand == "make c")
         #expect(saved.teardownCommand == nil)
@@ -99,7 +99,7 @@ extension WorkspaceSettingsTests {
         }
 
         #expect(project.settings.saveWorkspaceSettings(setup: "make up", teardown: "make my down", copy: [".env"]))
-        let saved = harness.store.preferences(for: root)
+        let saved = harness.store.preferences.preferences(for: root)
         #expect(
             saved.pendingCommands
                 == PendingWorkspaceCommands(by: .agent(.claude), setup: "make up", teardown: nil, waiting: [.setup])
@@ -112,7 +112,7 @@ extension WorkspaceSettingsTests {
 
         // Allow approves the pair as shown; both are then the project's.
         #expect(await project.settings.allowWorkspaceCommands(shown: try #require(settings.pending).commands))
-        let allowed = harness.store.preferences(for: root)
+        let allowed = harness.store.preferences.preferences(for: root)
         #expect(allowed.pendingCommands == nil && allowed.commandsCheckScripts)
         #expect(allowed.setupCommand == "make up" && allowed.teardownCommand == "make my down")
     }
@@ -126,10 +126,10 @@ extension WorkspaceSettingsTests {
         project.updatePreferences { $0.pendingCommands = pending }
 
         #expect(project.settings.saveWorkspaceSettings(setup: "make up", teardown: "make down", copy: [".env"]))
-        #expect(harness.store.preferences(for: root).pendingCommands == pending)
+        #expect(harness.store.preferences.preferences(for: root).pendingCommands == pending)
 
         #expect(project.settings.saveWorkspaceSettings(setup: "make a", teardown: "make b", copy: [".env"]))
-        let saved = harness.store.preferences(for: root)
+        let saved = harness.store.preferences.preferences(for: root)
         #expect(saved.pendingCommands == nil && !saved.commandsCheckScripts)
         #expect(saved.setupCommand == "make a" && saved.teardownCommand == "make b")
         let settings = project.settings.snapshot()
@@ -162,7 +162,7 @@ extension WorkspaceSettingsTests {
                 copy: [".env"]
             )
         )
-        var saved = harness.store.preferences(for: root)
+        var saved = harness.store.preferences.preferences(for: root)
         #expect(saved.commandsCheckScripts)
         var settings = project.settings.snapshot()
         #expect(settings.approvable?.teardown == "make down" && settings.isApproved)
@@ -185,7 +185,7 @@ extension WorkspaceSettingsTests {
         #expect(settings.approvable?.teardown == "make bye" && !settings.isApproved)
 
         #expect(project.settings.saveWorkspaceSettings(setup: "make up", teardown: "make my down", copy: [".env"]))
-        saved = harness.store.preferences(for: root)
+        saved = harness.store.preferences.preferences(for: root)
         #expect(!saved.commandsCheckScripts)
         settings = project.settings.snapshot()
         #expect(settings.approvable == nil && settings.isApproved)
@@ -234,7 +234,7 @@ extension WorkspaceSettingsTests {
         )
         let settings = project.settings.snapshot()
         #expect(settings.approvable?.teardown == "make b" && !settings.isApproved)
-        #expect(harness.store.preferences(for: root).approvedCommands.count == 1)
+        #expect(harness.store.preferences.preferences(for: root).approvedCommands.count == 1)
     }
 
     @Test("Commands allowed on this Mac and not approved again name no file in a linked member's problem or Delete")
@@ -260,7 +260,7 @@ extension WorkspaceSettingsTests {
         let harness = Harness(root: try projectFolder())
         let project = await harness.open()
         project.settings.markWorkspaceSetupAnswered()
-        let saved = harness.store.preferences(for: project.project.root)
+        let saved = harness.store.preferences.preferences(for: project.project.root)
         #expect(saved.workspaceSetupAnswered)
         #expect(saved.setupCommand == nil)
         #expect(saved.copyPaths == nil)
@@ -294,14 +294,14 @@ extension WorkspaceSettingsTests {
             )
         }
         #expect(!(await project.settings.allowWorkspaceCommands(shown: shownBeforeText)))
-        var saved = harness.store.preferences(for: root)
+        var saved = harness.store.preferences.preferences(for: root)
         #expect(saved.approvedCommands.isEmpty)
         #expect(saved.setupCommand == "make mine")
         #expect(saved.pendingCommands != nil)
 
         let shown = try #require(project.settings.snapshot().pending).commands
         #expect(await project.settings.allowWorkspaceCommands(shown: shown))
-        saved = harness.store.preferences(for: root)
+        saved = harness.store.preferences.preferences(for: root)
         #expect(saved.setupCommand == "sh .drakkar/workspace/other.sh")
         #expect(saved.teardownCommand == "make down")
         #expect(saved.commandsCheckScripts)
@@ -353,7 +353,7 @@ extension WorkspaceSettingsTests {
         #expect(await project.settings.allowChangedScripts(shown: shown))
         let settings = project.settings.snapshot()
         #expect(settings.runsWithoutAsking && settings.changedScripts.isEmpty)
-        #expect(harness.store.preferences(for: root).approvedCommands.last == shown)
+        #expect(harness.store.preferences.preferences(for: root).approvedCommands.last == shown)
         #expect(!(await project.settings.allowChangedScripts(shown: shown)))
     }
 
@@ -395,7 +395,7 @@ extension WorkspaceSettingsTests {
         #expect(await project.settings.saveWorkspaceFile())
         let file = try WorkspaceConfig.decode(try Data(contentsOf: root.appending(path: WorkspaceConfig.relativePath)))
         #expect(file.setup == "make up")
-        let saved = harness.store.preferences(for: root)
+        let saved = harness.store.preferences.preferences(for: root)
         #expect(saved.approvedCommands.isEmpty)
         #expect(saved.pendingCommands?.by == .agent(.claude))
         let settings = project.settings.snapshot()
@@ -406,8 +406,8 @@ extension WorkspaceSettingsTests {
         // Allow in Project approves the file's text and leaves the file holding the commands.
         let shown = try #require(settings.pending).commands
         #expect(await project.settings.allowWorkspaceCommands(shown: shown))
-        #expect(harness.store.preferences(for: root).pendingCommands == nil)
-        #expect(harness.store.preferences(for: root).setupCommand == "make mine")
+        #expect(harness.store.preferences.preferences(for: root).pendingCommands == nil)
+        #expect(harness.store.preferences.preferences(for: root).setupCommand == "make mine")
         #expect(project.settings.snapshot().isApproved)
     }
 
@@ -441,7 +441,7 @@ extension WorkspaceSettingsTests {
         #expect(await project.settings.moveWorkspaceSettingsToThisMac())
         #expect(!FileManager.default.fileExists(atPath: root.appending(path: WorkspaceConfig.relativePath).path))
         #expect(project.settings.revision > revision)
-        let saved = harness.store.preferences(for: root)
+        let saved = harness.store.preferences.preferences(for: root)
         #expect(
             saved.pendingCommands
                 == PendingWorkspaceCommands(by: .projectFile, setup: "make up", teardown: nil, waiting: [.setup])
@@ -465,7 +465,7 @@ extension WorkspaceSettingsTests {
         project.updatePreferences { $0.setupCommand = "make mine" }
 
         #expect(await project.settings.moveWorkspaceSettingsToThisMac())
-        let saved = harness.store.preferences(for: root)
+        let saved = harness.store.preferences.preferences(for: root)
         #expect(saved.setupCommand == "make mine" && saved.teardownCommand == nil && !saved.commandsCheckScripts)
         #expect(
             saved.pendingCommands
@@ -486,7 +486,7 @@ extension WorkspaceSettingsTests {
         project.updatePreferences { $0.approvedCommands = [approved] }
 
         #expect(await project.settings.moveWorkspaceSettingsToThisMac())
-        let saved = harness.store.preferences(for: root)
+        let saved = harness.store.preferences.preferences(for: root)
         #expect(saved.setupCommand == "sh .drakkar/workspace/setup.sh")
         #expect(saved.teardownCommand == "make down")
         #expect(saved.commandsCheckScripts)
@@ -508,13 +508,13 @@ extension WorkspaceSettingsTests {
         let harness = Harness(root: root)
         let project = await harness.open()
         project.updatePreferences { $0.setupCommand = "make mine" }
-        let before = harness.store.preferences(for: root)
+        let before = harness.store.preferences.preferences(for: root)
         let folder = root.appending(path: ".drakkar/workspace").path(percentEncoded: false)
         try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: folder)
         defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder) }
 
         #expect(!(await project.settings.moveWorkspaceSettingsToThisMac()))
-        #expect(harness.store.preferences(for: root) == before)
+        #expect(harness.store.preferences.preferences(for: root) == before)
         #expect(project.settings.snapshot().source == .repoFile)
         guard case .failure(let title, _) = project.notice else {
             Issue.record("expected a notice")
@@ -554,14 +554,14 @@ extension WorkspaceSettingsTests {
                 shown: draft.snapshot
             )
         )
-        var saved = harness.store.preferences(for: root)
+        var saved = harness.store.preferences.preferences(for: root)
         #expect(saved.pendingCommands?.waiting == [.fullSetup] && saved.fullSetupCommand == nil)
         #expect(saved.teardownCommand == "make down")
 
         let pending = try #require(project.settings.snapshot().pending)
         #expect(pending.commands.fullSetup == "make full" && pending.commands.teardown == "make down")
         #expect(await project.settings.allowWorkspaceCommands(shown: pending.commands))
-        saved = harness.store.preferences(for: root)
+        saved = harness.store.preferences.preferences(for: root)
         #expect(saved.fullSetupCommand == "make full" && saved.pendingCommands == nil && saved.commandsCheckScripts)
         #expect(saved.approvedCommands.contains(pending.commands))
 
@@ -578,7 +578,7 @@ extension WorkspaceSettingsTests {
                 shown: draft.snapshot
             )
         )
-        saved = harness.store.preferences(for: root)
+        saved = harness.store.preferences.preferences(for: root)
         #expect(saved.fullSetupCommand == "make fuller" && saved.commandsCheckScripts)
         #expect(project.settings.snapshot().isApproved)
 
@@ -592,7 +592,7 @@ extension WorkspaceSettingsTests {
             list: draft.list,
             shown: draft.snapshot
         )
-        #expect(harness.store.preferences(for: root).fullSetupCommand == nil)
+        #expect(harness.store.preferences.preferences(for: root).fullSetupCommand == nil)
     }
 
     @Test("Save as… writes the full setup to the file and Move brings it back allowed as it was")
@@ -611,7 +611,7 @@ extension WorkspaceSettingsTests {
         #expect(settings.source == .repoFile && settings.fullSetup == "make full" && settings.isApproved)
 
         #expect(await project.settings.moveWorkspaceSettingsToThisMac())
-        let saved = harness.store.preferences(for: root)
+        let saved = harness.store.preferences.preferences(for: root)
         #expect(saved.setupCommand == "make up" && saved.fullSetupCommand == "make full")
         #expect(saved.pendingCommands == nil && saved.commandsCheckScripts)
         settings = project.settings.snapshot()
@@ -625,7 +625,7 @@ extension WorkspaceSettingsTests {
         let root = project.project.root
         #expect(project.settings.snapshot().fullSetup == "make full")
         #expect(await project.settings.moveWorkspaceSettingsToThisMac())
-        let saved = harness.store.preferences(for: root)
+        let saved = harness.store.preferences.preferences(for: root)
         #expect(
             saved.pendingCommands
                 == PendingWorkspaceCommands(
@@ -666,7 +666,7 @@ extension WorkspaceSettingsTests {
             )
         )
         #expect(project.settings.revision == revision + 1)
-        let saved = harness.store.preferences(for: root)
+        let saved = harness.store.preferences.preferences(for: root)
         #expect(saved.setupCommand == "make up --build")
         #expect(saved.fullSetupCommand == "make full")
         #expect(saved.teardownCommand == "make mine-down")
@@ -697,13 +697,13 @@ extension WorkspaceSettingsTests {
             $0.pendingCommands = .waiting(.teardown, as: "make other", by: .agent(.claude), besides: $0.pendingCommands)
         }
         #expect(!(await project.settings.allowWorkspaceCommands(shown: shown, edited: [.setup: "make mine"])))
-        #expect(harness.store.preferences(for: root).setupCommand == nil)
+        #expect(harness.store.preferences.preferences(for: root).setupCommand == nil)
 
         let fresh = try #require(project.settings.snapshot().pending).commands
         #expect(
             await project.settings.allowWorkspaceCommands(shown: fresh, edited: [.setup: "make mine", .teardown: "  "])
         )
-        let saved = harness.store.preferences(for: root)
+        let saved = harness.store.preferences.preferences(for: root)
         #expect(saved.setupCommand == "make mine" && saved.teardownCommand == nil)
         #expect(saved.pendingCommands == nil && saved.approvedCommands.isEmpty && !saved.commandsCheckScripts)
         let settings = project.settings.snapshot()
@@ -730,7 +730,7 @@ extension WorkspaceSettingsTests {
                 sync: []
             )
         )
-        let saved = harness.store.preferences(for: root)
+        let saved = harness.store.preferences.preferences(for: root)
         #expect(saved.setupCommand == "make up" && saved.teardownCommand == "make mine-down")
         #expect(saved.pendingCommands == nil && project.settings.snapshot().isApproved)
     }
@@ -794,7 +794,7 @@ extension WorkspaceSettingsTests {
         #expect(question.commands != asked && question.commands.teardown == "make mine")
         #expect(question.waiting.map(\.workspace) == [workspace])
         #expect(harness.worktrees.setupRuns.withLock { $0 }.isEmpty)
-        let saved = harness.store.preferences(for: project.project.root)
+        let saved = harness.store.preferences.preferences(for: project.project.root)
         #expect(saved.approvedCommands == [allowed])
         #expect(project.tabs(for: project.workspaces[0]).isEmpty)
 
@@ -826,7 +826,7 @@ extension WorkspaceSettingsTests {
         )
         #expect(project.setups.approval == nil)
         #expect(harness.worktrees.setupRuns.withLock { $0 } == [workspace])
-        #expect(harness.store.preferences(for: project.project.root).approvedCommands.isEmpty)
+        #expect(harness.store.preferences.preferences(for: project.project.root).approvedCommands.isEmpty)
     }
 
     @Test("Allow that edits one command approves the new set and runs it; the set the question showed stays unapproved")
@@ -846,7 +846,7 @@ extension WorkspaceSettingsTests {
         #expect(await project.settings.allowWorkspaceCommands(shown: shown, edited: [.teardown: "make mine-down"]))
         #expect(project.setups.approval == nil)
         #expect(harness.worktrees.setupRuns.withLock { $0 } == [workspace])
-        let approved = harness.store.preferences(for: project.project.root).approvedCommands
+        let approved = harness.store.preferences.preferences(for: project.project.root).approvedCommands
         #expect(approved == [try #require(project.settings.snapshot().approvable)])
         #expect(!approved.contains(asked))
     }
@@ -977,7 +977,7 @@ extension WorkspaceSettingsTests {
         let root = try projectFolder(scripts: ["setup.sh": "echo one\n"])
         let harness = Harness(root: root)
         let project = try await allowedProjectWithChangedScript(harness, root: root)
-        let approvedBefore = harness.store.preferences(for: root).approvedCommands
+        let approvedBefore = harness.store.preferences.preferences(for: root).approvedCommands
         project.updatePreferences { entry in
             entry.pendingCommands = .waiting(.fullSetup, as: "true", by: .agent(.claude), besides: nil)
         }
@@ -985,7 +985,7 @@ extension WorkspaceSettingsTests {
         let shown = try #require(project.settings.snapshot().pending).commands
         #expect(await project.settings.allowWorkspaceCommands(shown: shown))
 
-        let saved = harness.store.preferences(for: root)
+        let saved = harness.store.preferences.preferences(for: root)
         #expect(saved.fullSetupCommand == "true" && saved.pendingCommands == nil && saved.commandsCheckScripts)
         #expect(saved.approvedCommands == approvedBefore)
         let after = project.settings.snapshot()
@@ -997,7 +997,7 @@ extension WorkspaceSettingsTests {
         let root = try projectFolder(scripts: ["setup.sh": "echo one\n"])
         let harness = Harness(root: root)
         let project = try await allowedProjectWithChangedScript(harness, root: root)
-        let approvedBefore = harness.store.preferences(for: root).approvedCommands
+        let approvedBefore = harness.store.preferences.preferences(for: root).approvedCommands
         project.updatePreferences { entry in
             entry.pendingCommands = PendingWorkspaceCommands(
                 by: .agent(.claude),
@@ -1011,7 +1011,7 @@ extension WorkspaceSettingsTests {
         let shown = try #require(project.settings.snapshot().pending).commands
         #expect(await project.settings.allowWorkspaceCommands(shown: shown, edited: [.teardown: "make my-down"]))
 
-        let saved = harness.store.preferences(for: root)
+        let saved = harness.store.preferences.preferences(for: root)
         #expect(saved.fullSetupCommand == "make agent-full" && saved.commandsCheckScripts)
         #expect(saved.approvedCommands == approvedBefore)
         #expect(!project.settings.snapshot().runsWithoutAsking)
@@ -1031,7 +1031,7 @@ extension WorkspaceSettingsTests {
         #expect(project.settings.saveWorkspaceSettings(setup: "make mine", teardown: nil, copy: [".env"], shown: shown))
         #expect(project.setups.approval == nil)
         #expect(await eventually { harness.worktrees.setupRuns.withLock { $0 } == [workspace] })
-        #expect(!harness.store.preferences(for: root).approvedCommands.contains(asked))
+        #expect(!harness.store.preferences.preferences(for: root).approvedCommands.contains(asked))
     }
 
     @Test("Run on a question whose text was replaced does not approve it: an agent saving it again still waits")
@@ -1051,7 +1051,7 @@ extension WorkspaceSettingsTests {
         let question = try #require(project.setups.approval)
         await project.setups.approveSetup(hash: question.hash)
         #expect(harness.worktrees.setupRuns.withLock { $0 } == [workspace])
-        #expect(!harness.store.preferences(for: root).approvedCommands.contains(asked))
+        #expect(!harness.store.preferences.preferences(for: root).approvedCommands.contains(asked))
     }
 
     @Test("Run on a question that showed the same text with older scripts approves what it showed")
@@ -1067,7 +1067,7 @@ extension WorkspaceSettingsTests {
         try write(".drakkar/workspace/setup.sh", "echo two\n", in: root)
 
         await project.setups.approveSetup(hash: try #require(project.setups.approval).hash)
-        #expect(harness.store.preferences(for: root).approvedCommands == [asked])
+        #expect(harness.store.preferences.preferences(for: root).approvedCommands == [asked])
         #expect(project.setups.approval?.changedFiles == [".drakkar/workspace/setup.sh"])
         #expect(harness.worktrees.setupRuns.withLock { $0 }.isEmpty)
     }

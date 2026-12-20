@@ -12,8 +12,8 @@ protocol WorkspaceCreationApp: AnyObject {
     var reservedWorkspaceNames: Set<String> { get set }
     var releasedWorkspaceNames: Int { get set }
     var settings: Settings { get }
-    func preferences(for root: URL) -> ProjectPreferences
-    func remember(_ entry: ProjectPreferences)
+    /// What is kept about each project.
+    var preferencesApp: any SavedPreferencesApp { get }
     func keepGroup(_ group: WorkspaceGroup)
     var trash: TrashKeeper { get }
 }

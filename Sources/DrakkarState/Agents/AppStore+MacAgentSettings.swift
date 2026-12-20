@@ -70,7 +70,7 @@ extension AppStore {
         return MacAgentSettings(
             canCreateWorkspaces: settings.agentsCanCreateWorkspaces,
             branchTypes: settings.branchTypes,
-            projects: roots.map { preferences(for: $0) }
+            projects: roots.map { preferences.preferences(for: $0) }
         )
     }
 

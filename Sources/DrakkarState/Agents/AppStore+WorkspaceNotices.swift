@@ -173,23 +173,6 @@ extension AppStore {
         noticeCenter.post(.workspace(notice), category: .projectChanged, from: source, in: .project(notice.windowID))
     }
 
-    /// Takes away the "aren’t set up" notice of the project `entry` is about once `entry` sets it up:
-    /// Done in Workspace settings, Nothing to set up, or an agent's save on this Mac.
-    func dropNotSetUpNotice(of entry: ProjectPreferences) {
-        let key = PathKey.normalized(entry.root)
-        let isNotice = { (notice: WorkspaceNotice) in
-            guard case .notSetUp = notice.kind else { return false }
-            return PathKey.normalized(notice.project) == key
-        }
-        let shown = noticeCenter.stacks.values.joined().filter { notice in
-            if case .workspace(let workspace) = notice.content { isNotice(workspace) } else { false }
-        }
-        guard !shown.isEmpty, let project = projectOrMember(at: entry.root),
-            ProjectWorkspaceSettings.isSetUp(project.settings.files, preferences: entry)
-        else { return }
-        for notice in shown { noticeCenter.dismiss(notice.id, reason: .replaced) }
-    }
-
     /// Shows "Workspaces of … aren’t set up" after `agent` made workspaces in `project` never set up.
     ///
     /// Once per project while Drakkar runs: answered, closed or faded, it does not come back until a
@@ -211,7 +194,7 @@ extension AppStore {
     ) {
         let place = shown ?? project
         guard case .project(let window)? = projectNoticeWindow(of: place),
-            notSetUpNoticed.insert(PathKey.normalized(project.project.root)).inserted
+            preferences.notSetUpNoticed.insert(PathKey.normalized(project.project.root)).inserted
         else { return }
         var source = place.noticeSource
         source.agent = agent
@@ -263,7 +246,7 @@ extension AppStore {
         let root = change.project
         switch change.undo {
         case .preferences(let previous, let written):
-            var entry = preferences(for: root)
+            var entry = preferences.preferences(for: root)
             // The user's Ignore on this Mac takes a mark off meanwhile, and Allow or × a line asked to be shared: not a
             // change Undo refuses over.
             var now = WorkspaceSettingsFields(entry)
@@ -283,7 +266,7 @@ extension AppStore {
             previous.apply(to: &entry)
             entry.pendingLines = marks
             entry.pendingSharedList = shared
-            remember(entry)
+            preferences.remember(entry)
         case .file(
             let previous,
             let written,
@@ -299,7 +282,7 @@ extension AppStore {
                 try await services.workspaceSettings.write(.restore(previous, expecting: written), in: root)
             }
             // Read after the await: the user may have allowed the commands or the paths meanwhile, which stays.
-            let kept = preferences(for: root)
+            let kept = preferences.preferences(for: root)
             var entry = kept
             if entry.pendingCommands == pendingWritten { entry.pendingCommands = pendingBefore }
             entry.pendingSharedList = Self.asksUndone(
@@ -312,7 +295,7 @@ extension AppStore {
                 before: marksBefore,
                 written: marksWritten
             )
-            if entry != kept { remember(entry) }
+            if entry != kept { preferences.remember(entry) }
         }
         workspaceSettingsChanges.removeAll { $0.id == id }
         if let project = project(at: root) {

@@ -6,7 +6,7 @@ extension FlowsStore {
     /// Roots of the projects that name `slug` as their own flow; the default flow's other projects
     /// are not among them.
     package func projectRoots(following slug: String) -> [URL] {
-        (app?.projectRoots(namingFlow: slug) ?? []).filter { assignedFlow(forProject: $0) == slug }
+        (app?.preferences.projectRoots(namingFlow: slug) ?? []).filter { assignedFlow(forProject: $0) == slug }
     }
 
     /// Names of the projects that name `slug` as their own flow.
@@ -75,7 +75,7 @@ extension FlowsStore {
         guard let app else { return [] }
         let base = defaultFlow?.slug
         var owners: [String: Set<String>] = [:]
-        for choice in app.flowChoices() where choice.flow != base {
+        for choice in app.preferences.flowChoices() where choice.flow != base {
             owners[choice.flow, default: []].insert(projectKey(choice.root, on: choice.host))
         }
         return Set(owners.filter { $0.value.count > 1 }.keys)

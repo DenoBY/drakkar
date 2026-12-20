@@ -551,7 +551,7 @@ extension AppStore {
         scheduleSave()
         guard record.stays == nil else { return }
         if record.machine == nil {
-            remember(ProjectPreferences(root: root))
+            preferences.remember(ProjectPreferences(root: root))
         } else if let storage = services.preferences {
             Task {
                 guard
@@ -683,7 +683,7 @@ extension AppStore {
     private func loadPreferences(of root: URL, on machine: HostID?, services: StoreServices) async
         -> ProjectPreferences
     {
-        guard machine != nil else { return preferences(for: root) }
+        guard machine != nil else { return preferences.preferences(for: root) }
         let key = PathKey.normalized(root)
         return await services.preferences?.load()?.first { PathKey.normalized($0.root) == key }
             ?? ProjectPreferences(root: root)

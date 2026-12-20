@@ -37,7 +37,7 @@ struct PlaceWindowTests {
         server.answers(harness, result)
         let place = try #require(project.places.stores.first)
         #expect(await eventually { place.places.isLive })
-        await harness.store.readPlacePreferences(of: place)
+        await harness.store.preferences.readPlacePreferences(of: place)
 
         let shown = place.settings.snapshot()
         #expect(
@@ -46,7 +46,7 @@ struct PlaceWindowTests {
 
         #expect(place.settings.snapshot().setup == "make server")
         #expect(project.settings.snapshot().setup == nil)
-        await harness.store.flushServerPreferences()
+        await harness.store.preferences.flushServerPreferences()
         let onServer = HostProjectPreferences(client: server.client, delay: .zero)
         #expect(await onServer.load()?.first?.setupCommand == "make server")
         await server.client.disconnect()

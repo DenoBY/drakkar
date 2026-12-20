@@ -84,7 +84,7 @@ extension WorkspaceSettingsState {
     /// Where "Move settings to the project?" starts: Kept local when the user last chose it, or keeps
     /// `.drakkar/workspace/` out of git with a line of their own; Committed otherwise.
     package func movingFolderSharing() async -> WorkspaceFileSharing {
-        if app?.preferences(for: root).drakkarFolderKeptLocal == true { return .keptLocal }
+        if app?.preferencesApp.preferences(for: root).drakkarFolderKeptLocal == true { return .keptLocal }
         guard let exclude = await excludeFile() else { return .committed }
         let excluded = try? await services.workspaceSettings.excludedDrakkarFolder(excludeFile: exclude)
         return excluded?.byOwnLine == true ? .keptLocal : .committed

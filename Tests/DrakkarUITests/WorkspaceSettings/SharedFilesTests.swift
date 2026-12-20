@@ -110,7 +110,7 @@ struct SharedFilesTests {
         #expect(fixture.read("docs/a.md", on: fixture.mac) == "two\n")
         #expect(fixture.runner.status(of: "docs", in: fixture.mac) == SharedLineStatus())
         // Each machine's baseline is what both hold now.
-        let baselines = fixture.app.preferences(for: fixture.mac.project.root).sharedFilesBaselines?["docs"]
+        let baselines = fixture.app.preferences.preferences(for: fixture.mac.project.root).sharedFilesBaselines?["docs"]
         #expect(Set(baselines?.keys.map(\.self) ?? []) == ["mac", "box"])
         #expect(baselines?["mac"]?.version == baselines?["box"]?.version)
         #expect(fixture.trashed.isEmpty)

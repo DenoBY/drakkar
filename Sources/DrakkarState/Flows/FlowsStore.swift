@@ -107,7 +107,7 @@ package final class FlowsStore {
     /// The slug may name no flow (one deleted by hand): ``flow(forProject:)`` falls back to the default.
     package func assignedFlow(forProject root: URL) -> String? {
         _ = mappingRevision
-        return app?.preferences(for: root).flow
+        return app?.preferences.preferences(for: root).flow
     }
 
     /// The flow the agent follows in the project at `root`.
@@ -143,10 +143,10 @@ package final class FlowsStore {
     /// Makes the project at `root` follow `slug`, or the default flow for `nil`.
     package func setFlow(_ slug: String?, forProject root: URL) {
         guard let app else { return }
-        var preferences = app.preferences(for: root)
+        var preferences = app.preferences.preferences(for: root)
         guard preferences.flow != slug else { return }
         preferences.flow = slug
-        app.remember(preferences)
+        app.preferences.remember(preferences)
         mappingRevision += 1
         scheduleSync()
     }
@@ -367,7 +367,7 @@ package final class FlowsStore {
     /// - Throws: `FlowStoreError`.
     package func deleteFlow(_ flow: String) async throws(FlowStoreError) {
         try await files(flow).deleteFlow(flow)
-        for root in app?.projectRoots(namingFlow: flow) ?? [] {
+        for root in app?.preferences.projectRoots(namingFlow: flow) ?? [] {
             setFlow(nil, forProject: root)
         }
         await reload()
@@ -381,7 +381,7 @@ package final class FlowsStore {
     /// Slugs Settings and projects name: a new flow never takes one, so what a project follows
     /// after its flow was deleted by hand does not silently become a flow an agent just made.
     private var namedSlugs: Set<String> {
-        app?.namedFlowSlugs() ?? []
+        app?.preferences.namedFlowSlugs() ?? []
     }
 
     /// The flow store, or `noSuchFlow` without one: then there are no flows to change.

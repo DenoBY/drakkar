@@ -23,7 +23,7 @@ struct SharedAskTests {
         var mac: ProjectStore { benches[0].store }
         var box: ProjectStore { benches[1].store }
         var runner: SharedFilesRunner { app.sharedFiles }
-        var preferences: ProjectPreferences { app.preferences(for: mac.project.root) }
+        var preferences: ProjectPreferences { app.preferences.preferences(for: mac.project.root) }
 
         var machines: [WorkspaceSettingsMachine] {
             [

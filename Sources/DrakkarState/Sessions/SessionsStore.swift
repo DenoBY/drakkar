@@ -74,7 +74,7 @@ package final class SessionsStore {
     package init(project: ProjectStore, loadingDelay: Duration = .milliseconds(300)) {
         self.project = project
         self.loadingDelay = loadingDelay
-        if let saved = project.app?.preferences(for: project.project.root) {
+        if let saved = project.app?.preferencesApp.preferences(for: project.project.root) {
             favourites = Set(saved.favouriteSessions)
             filter.favouritesOnly = saved.favouritesOnly
         }

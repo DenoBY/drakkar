@@ -150,7 +150,7 @@ struct FullSetupTests {
         project.setups.skipSetup(hash: try #require(project.setups.approval).hash)
         #expect(project.setups.approvals.isEmpty)
         #expect(project.setups.status(at: path) == nil)
-        #expect(harness.store.preferences(for: project.project.root).skippedCommands.isEmpty)
+        #expect(harness.store.preferences.preferences(for: project.project.root).skippedCommands.isEmpty)
         #expect(harness.worktrees.fullSetupRuns.withLock { $0 }.isEmpty)
 
         harness.worktrees.fullSetupResult.withLock { $0 = .finished(ProcessResult(status: 0)) }
@@ -159,7 +159,8 @@ struct FullSetupTests {
         await project.setups.approveSetup(hash: question.hash)
         #expect(harness.worktrees.fullSetupRuns.withLock { $0 } == [path])
         #expect(harness.worktrees.setupRuns.withLock { $0 }.isEmpty)
-        #expect(harness.store.preferences(for: project.project.root).approvedCommands.contains(question.commands))
+        let approved = harness.store.preferences.preferences(for: project.project.root).approvedCommands
+        #expect(approved.contains(question.commands))
     }
 
     @Test("Run on Run this setup? starts no full setup in a workspace whose removal began while it asked")
