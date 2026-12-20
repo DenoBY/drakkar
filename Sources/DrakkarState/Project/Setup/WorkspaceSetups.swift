@@ -10,8 +10,8 @@ import Observation
 protocol WorkspaceSetupsApp: AnyObject {
     /// What is kept about each project.
     var preferencesApp: any SavedPreferencesApp { get }
-    func serverSetup(at folder: URL, on host: HostID) -> HostRunningSetup?
-    func stopServerSetup(at folder: URL, on host: HostID) async
+    /// The setups a server runs itself.
+    var serverAgentsApp: any ProjectServerAgentsApp { get }
 }
 
 extension AppStore: WorkspaceSetupsApp {}

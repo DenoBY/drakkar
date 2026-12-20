@@ -28,8 +28,8 @@ struct FollowedStartsHost {
 // A server's agent's `create_workspaces` runs on the server with no Mac: its host starts each child's agent itself
 // (`HostEngine+WorkspaceCreate`). The window shows them as it shows its own agents' children; a setup the user has not
 // approved asks "Run this setup?" on the place's tab, and the server starts the agent once the answer reaches it with
-// the Mac's settings (``AppStore/followAgentSettings(of:client:)``).
-extension AppStore {
+// the Mac's settings (``ServerAgents/followAgentSettings(of:client:)``).
+extension ServerAgents {
     /// Follows the agents the server `host` starts itself and the setups that wait before it does, through `client`,
     /// once per client; a place opened since shows those it holds.
     func followServerStarts(of host: HostID, client: HostClient) {
@@ -109,16 +109,7 @@ extension AppStore {
             startsFollowing[host]?.saves.insert(save.id).inserted == true
         else { return }
         Task { [weak self] in
-            var answer: AgentToolAnswer?
-            if let self, self.place(ofAgent: save.agentID)?.project.services.server?.id == host {
-                let broker = WorkspaceSettingsToolBroker(app: self, workspaces: AgentWorkspaceBroker(app: self))
-                let result = await broker.call(
-                    tool: WorkspaceSettingsMCPTools.saveWorkspaceSettings,
-                    arguments: save.arguments,
-                    agentID: save.agentID
-                )
-                answer = AgentToolAnswer(text: result.text, isError: result.isError)
-            }
+            let answer = await self?.delegate?.saveWorkspaceSettings(save, of: host)
             // A server gone meanwhile asks no more: its agent learns that nothing was saved.
             _ = try? await client.call(.agentSettingsSaved, AgentSettingsSaved(id: save.id, answer: answer))
         }
@@ -188,7 +179,7 @@ extension AppStore {
                 batch.store.tabs.first { $0.panes[id] != nil }
             }
             let parent = asker.map(batch.store.workspace(of:)) ?? batch.store.main
-            notifyCreated(batch.names, parent: parent, in: batch.store, asker: asker)
+            delegate?.notifyCreated(batch.names, parent: parent, in: batch.store, asker: asker)
         }
         for store in waiting { showWhenListed(host, in: store) }
     }
@@ -219,7 +210,7 @@ extension AppStore {
     /// Shows `started` as a background tab of its workspace in `store`, attached to the session the server runs it in.
     private func show(_ started: HostStartedAgent, in store: ProjectStore) -> ShowStart {
         guard let id = UUID(uuidString: started.agentID) else { return .alreadyShown }
-        let shown = (allStores + placeStores).contains { store in store.tabs.contains { $0.panes[id] != nil } }
+        let shown = ((delegate?.allStores ?? []) + placeStores).contains { store in store.tabs.contains { $0.panes[id] != nil } }
         if shown { return .alreadyShown }
         let key = PathKey.normalized(URL(filePath: started.workspace.folder, directoryHint: .isDirectory))
         guard let workspace = store.workspaces.first(where: { PathKey.normalized($0.path) == key }) else {
@@ -236,7 +227,7 @@ extension AppStore {
         workspace.lastAgent = started.agent
         workspace.markStopped(nil)
         reattachServerAgent(in: pane, to: started.session, or: .resume(sessionID: started.sessionID), of: store)
-        scheduleSave()
+        delegate?.scheduleSave()
         return .shown(name)
     }
 

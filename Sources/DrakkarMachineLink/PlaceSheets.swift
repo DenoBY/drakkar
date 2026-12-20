@@ -61,7 +61,7 @@ package final class PlaceSheets {
     /// The setup put the agent on the server named `server`: its panes that did not start for want of it start again.
     func agentInstalled(on server: String) {
         guard let app, let hostId = app.machines.server(named: server)?.hostId else { return }
-        app.startAgentsThatLackedTheirProgram(on: HostID(rawValue: hostId))
+        app.serverAgents.startAgentsThatLackedTheirProgram(on: HostID(rawValue: hostId))
     }
 
     /// Logs of Settings › Machines: a tab `Drakkar log · <server>` on the server named `server` that follows the

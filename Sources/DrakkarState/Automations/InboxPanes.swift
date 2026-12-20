@@ -202,7 +202,7 @@ package final class InboxPanes: InboxSessions {
         servers[pane.id] = InboxServerPane(pane: pane, host: server, client: client)
         panes[id] = pane
         showingTerminal.insert(id)
-        app.launchInboxServerAgent(in: pane, item: id, session: session.sessionID, on: server, client: client)
+        app.serverAgents.launchInboxServerAgent(in: pane, item: id, session: session.sessionID, on: server, client: client)
     }
 
     private func writeFiles(
@@ -259,7 +259,7 @@ package final class InboxPanes: InboxSessions {
         places[pane.id] = nil
         folder?.remove(ofItem: id)
         // Its server forgets it, and with it the files of its session there.
-        if servers.removeValue(forKey: pane.id) != nil { app?.placeServerAgents() }
+        if servers.removeValue(forKey: pane.id) != nil { app?.serverAgents.placeServerAgents() }
     }
 
     /// Starts the session of an item over, after the program its agent needs was found or the terminal refused.

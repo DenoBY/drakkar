@@ -8,7 +8,7 @@ private nonisolated let inboxServerLog = DrakkarLog(.agents)
 /// `Continue in terminal` of a server's Inbox item: the server's host checks the item and starts its run's session
 /// there with what the run had (`agent.run`, ``AgentRunProfile/automationSession(item:)``), and the pane's surface
 /// attaches to it; the server's `agents` topic drives the pane's status.
-extension AppStore {
+extension ServerAgents {
     /// Starts the session of the Inbox item `item` on the server `host` in `pane`.
     ///
     /// - Parameters:
@@ -21,7 +21,7 @@ extension AppStore {
         pane.turn.launch(withPrompt: false)
         pane.hasTranscript = true
         pane.sessionID = session
-        agentStarts(in: pane)
+        delegate?.agentStarts(in: pane)
         let attempt = UUID()
         pane.agentStartAttempt = attempt
         followServerAgents(of: host, client: client)
@@ -37,7 +37,7 @@ extension AppStore {
         let client = server.client
         let start = AgentStart.resume(sessionID: session)
         guard let terminals = services.serverTerminals else {
-            cannotLaunchAgent(in: pane, start: start)
+            delegate?.cannotLaunchAgent(in: pane, start: start)
             return
         }
         let size = TerminalSize(grid: pane.terminalGrid)
@@ -58,19 +58,19 @@ extension AppStore {
             opened = id
         } catch {
             inboxServerLog.error("The server did not start an Inbox session", error: error)
-            if runningAgent(pane.agentID) != nil, pane.agentStartAttempt == attempt {
-                cannotLaunchAgent(in: pane, start: start)
+            if delegate?.runningAgent(pane.agentID) != nil, pane.agentStartAttempt == attempt {
+                delegate?.cannotLaunchAgent(in: pane, start: start)
             }
             return
         }
         // Re-check after await: the pane may have closed, or its agent started again, meanwhile.
-        guard runningAgent(pane.agentID) != nil, pane.agentStartAttempt == attempt,
+        guard delegate?.runningAgent(pane.agentID) != nil, pane.agentStartAttempt == attempt,
             let command = await terminals.attach(pane: pane.id, to: opened, on: client, size: size)
         else {
             PanePrograms.close(opened, on: client)
             return
         }
-        guard runningAgent(pane.agentID) != nil, pane.agentStartAttempt == attempt else {
+        guard delegate?.runningAgent(pane.agentID) != nil, pane.agentStartAttempt == attempt else {
             await terminals.release(pane: pane.id)
             PanePrograms.close(opened, on: client)
             return

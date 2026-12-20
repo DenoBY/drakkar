@@ -14,7 +14,7 @@ extension PanePrograms {
     ///   - environment: What the pane's workspace adds to the shell's variables.
     ///   - program: What the session runs in place of the login shell, `nil` for the shell.
     func openServerShell(in pane: PaneModel, environment: [String: String], program: [String]? = nil) {
-        app?.endServerSessions(of: [pane])
+        app?.serverAgentsApp.endServerSessions(of: [pane])
         pane.command = nil
         guard let (_, client) = services.server, let terminals = services.serverTerminals else { return }
         let generation = pane.generation
@@ -126,21 +126,5 @@ extension PaneModel {
         serverSession?.client = client
         let id = id
         Task { await terminals?.move(pane: id, to: client) }
-    }
-}
-
-extension AppStore {
-    /// Ends the sessions on servers `panes` showed: they closed or run another process.
-    func endServerSessions(of panes: [PaneModel]) {
-        let terminals = services.serverTerminals
-        for pane in panes {
-            guard let session = pane.serverSession else { continue }
-            pane.serverSession = nil
-            let id = pane.id
-            Task {
-                await terminals?.release(pane: id)
-                PanePrograms.close(session.id, on: session.client)
-            }
-        }
     }
 }

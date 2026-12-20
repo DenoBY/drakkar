@@ -4,8 +4,8 @@ import DrakkarProtocol
 import DrakkarServices
 import Foundation
 
-/// What the servers' places need from the app: its windows and open projects, the stores it makes, the following of
-/// the servers' agents, a save once the tabs changed and the window of its notices.
+/// What the servers' places need from the app: its windows and open projects, the stores it makes, a save once the
+/// tabs changed and the window of its notices.
 @MainActor
 protocol ServerPlacesDelegate: AnyObject {
     var windows: [WindowModel] { get }
@@ -21,6 +21,11 @@ protocol ServerPlacesDelegate: AnyObject {
     func scheduleSave()
     /// Makes the store of `project` open in this app, over `services`; `home` is the project whose tab shows it.
     func makeStore(of project: Project, services: StoreServices, home: ProjectStore?) -> ProjectStore
+}
+
+/// What the servers' places need from the agents of their panes: following them through a server's current client.
+@MainActor
+protocol ServerPlacesAgentsDelegate: AnyObject {
     func followServerAgents(of host: HostID, client: HostClient)
     func placeServerAgents()
     func moveServerPanesToCurrentClients()
@@ -66,6 +71,8 @@ package final class ServerPlaces {
     package let sharedFiles: SharedFilesRunner
     /// The app, which knows the windows and makes the stores.
     weak var delegate: (any ServerPlacesDelegate)?
+    /// The agents of the places' panes, which follow a server's client.
+    weak var agentsDelegate: (any ServerPlacesAgentsDelegate)?
 
     init(
         services: StoreServices,
@@ -231,7 +238,7 @@ extension ServerPlaces {
         store.places.isLive = false
         store.stopWatching()
         // The host learns through the new client where the agents of its panes work.
-        delegate?.placeServerAgents()
+        agentsDelegate?.placeServerAgents()
     }
 
     /// Shows the place the tab of `project` showed when Drakkar quit, once its store is made and the project restored.
@@ -283,7 +290,7 @@ extension ServerPlaces {
             return
         }
         // Its agents' hooks drive its panes from now on; the following asks again across the server's absences.
-        if let (id, client) = store.services.server { delegate?.followServerAgents(of: id, client: client) }
+        if let (id, client) = store.services.server { agentsDelegate?.followServerAgents(of: id, client: client) }
         Task { [weak self, weak store] in
             // Re-check after await: the machine may have gone again, or the project closed.
             guard let store, store.places.isLive, !store.isClosed else { return }
@@ -376,7 +383,7 @@ extension ServerPlaces {
 extension ServerPlaces: MachineStoreDelegate {
     func reachChanged() {
         syncAllPlaces()
-        delegate?.moveServerPanesToCurrentClients()
+        agentsDelegate?.moveServerPanesToCurrentClients()
         connectionsSync?.reachChanged()
         serverCalls.sync()
         replicas.refresh()

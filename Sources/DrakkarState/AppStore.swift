@@ -151,19 +151,9 @@ package final class AppStore {
     package let serverPlaces: ServerPlaces
     /// Tells this Mac's host where the agent of each pane works.
     let agentPlacements: AgentPlacements
-    /// Tells each server's host where the agents of its places' panes work, by host.
-    @ObservationIgnored var serverPlacements: [HostID: (client: HostClient, placements: AgentPlacements)] = [:]
-    /// Follows what each server's host tells of its agents, by host, with the client it follows through.
-    @ObservationIgnored var serverAgentFollowing: [HostID: (client: HostClient, task: Task<Void, Never>)] = [:]
-    /// Tells each server's host the Mac's settings its agents go by, by host.
-    @ObservationIgnored var settingsFollowing: [HostID: FollowedSettingsHost] = [:]
-    /// True once a change of the settings servers' agents go by is told to every followed server.
-    @ObservationIgnored var observesAgentSettings = false
-    /// Follows the agents each server's host starts itself and the setups that wait before it does, by host.
-    @ObservationIgnored var startsFollowing: [HostID: FollowedStartsHost] = [:]
-    /// The setups each server's host runs itself, by host and the normalized path of their workspace: their rows read
-    /// as setting up, with Stop setup.
-    package internal(set) var serverRunningSetups: [HostID: [String: HostRunningSetup]] = [:]
+    /// The agents of servers' places, the Scratch's and the Inbox's on servers, and what the servers' hosts start
+    /// themselves.
+    package let serverAgents: ServerAgents
     /// See ``AppSettings/commandKeys``.
     package var commandKeys: CommandKeys { appSettings.commandKeys }
     /// The panes whose sessions ended with their server lately, by host, gathered into one notice
@@ -361,6 +351,16 @@ package final class AppStore {
             agentProxy: agentProxy,
             sharedFiles: sharedFiles
         )
+        serverAgents = ServerAgents(
+            services: services,
+            machines: machines,
+            appSettings: appSettings,
+            preferences: preferences,
+            scratch: scratch,
+            inboxPanes: inboxPanes,
+            agentPlacements: agentPlacements,
+            serverPlaces: serverPlaces
+        )
         inbox.sessions = inboxPanes
         flows.app = self
         scratch.app = self
@@ -389,6 +389,8 @@ package final class AppStore {
         knownProjects.delegate = self
         hookListening.delegate = self
         serverPlaces.delegate = self
+        serverPlaces.agentsDelegate = serverAgents
+        serverAgents.delegate = self
         connectNoticeCenter()
     }
 
@@ -859,7 +861,7 @@ package final class AppStore {
     /// Remembers the processes of agents whose panes closed: until they are gone, their registry
     /// entries do not count as the session running elsewhere.
     func agentsStopped(_ panes: [PaneModel]) {
-        endServerSessions(of: panes)
+        serverAgents.endServerSessions(of: panes)
         for pane in panes where pane.kind.isAgent && pane.exit == nil {
             if let pid = pane.processID, let session = pane.sessionID { stoppedAgents[pid] = session }
         }

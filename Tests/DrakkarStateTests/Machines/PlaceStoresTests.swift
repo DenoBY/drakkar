@@ -335,7 +335,7 @@ struct PlaceStoresTests {
         server.answers(harness, result)
 
         // The server learns through the new client where the agents of the place's panes work, as the place moves.
-        #expect(harness.store.serverPlacements[result.hostId]?.client === client)
+        #expect(harness.store.serverAgents.serverPlacements[result.hostId]?.client === client)
         #expect(
             await eventually {
                 log.sent.contains { call in
@@ -445,7 +445,7 @@ struct PlaceStoresTests {
         #expect(states.last?.agentID == agent.agentID)
 
         // Quitting ends the shell there; the agent goes on.
-        await harness.store.endServerShells()
+        await harness.store.serverAgents.endServerShells()
         #expect(server.terminals.closed.withLock { $0 } == [TerminalSessionID(rawValue: "s-1")])
 
         // The next launch opens the place's tabs once the server answers: the agent's pane shows its session again,

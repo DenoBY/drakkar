@@ -10,8 +10,8 @@ import Observation
 protocol TabPlacesApp: AnyObject {
     /// Answers the server's Deletes.
     var deletesApp: any ProjectDeletesApp { get }
-    func followAgentSettings(of host: HostID, client: HostClient)
-    func followServerStarts(of host: HostID, client: HostClient)
+    /// Tells the server's host the Mac's settings and takes the agents it starts.
+    var serverAgentsApp: any ProjectServerAgentsApp { get }
     /// Keeps what the place's server lists.
     var machinesApp: any ProjectMachinesApp { get }
 }
@@ -85,8 +85,8 @@ package final class TabPlaces {
     func followList() {
         guard let (host, client) = model.services.server else { return }
         app?.deletesApp.followServerDeletes(of: host, client: client)
-        app?.followAgentSettings(of: host, client: client)
-        app?.followServerStarts(of: host, client: client)
+        app?.serverAgentsApp.followAgentSettings(of: host, client: client)
+        app?.serverAgentsApp.followServerStarts(of: host, client: client)
         let changes = HostWorkspaceLists(client: client).changes()
         let key = PathKey.normalized(root)
         listFollowing?.task.cancel()

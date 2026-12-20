@@ -8,12 +8,12 @@ private nonisolated let scratchServerLog = DrakkarLog(.agents)
 /// The Scratch agent on a server: the server's host launches it with its own Claude Code and the clean profile of
 /// Scratch (`agent.run`, ``AgentRunProfile/clean(permissionMode:)``) in its Scratch folder, the pane's surface attaches
 /// to it, and the server's `agents` topic drives the pane's status.
-extension AppStore {
+extension ServerAgents {
     /// Starts `start` of the Scratch agent in `pane` on the server `host` through `client`.
     func launchScratchServerAgent(in pane: PaneModel, start: AgentStart, on host: HostID, client: HostClient) {
         if case .request = start { pane.turn.launch(withPrompt: true) } else { pane.turn.launch(withPrompt: false) }
         if case .resume = start { pane.hasTranscript = true }
-        agentStarts(in: pane)
+        delegate?.agentStarts(in: pane)
         // Known before the await below, as the start's own session.
         pane.sessionID = start.session.runningSession
         let attempt = UUID()
@@ -32,7 +32,7 @@ extension AppStore {
         attempt: UUID
     ) async {
         guard let terminals = services.serverTerminals else {
-            cannotLaunchAgent(in: pane, start: start)
+            delegate?.cannotLaunchAgent(in: pane, start: start)
             return
         }
         let size = TerminalSize(grid: pane.terminalGrid)
@@ -45,7 +45,7 @@ extension AppStore {
             environment: [:],
             size: size,
             placement: placement,
-            profile: .clean(permissionMode: settings.scratch.permissionMode)
+            profile: .clean(permissionMode: appSettings.settings.scratch.permissionMode)
         )
         pane.unlaunchedStart = nil
         pane.agentMissing = nil
@@ -55,20 +55,20 @@ extension AppStore {
             opened = id
         } catch {
             scratchServerLog.error("The server did not start the Scratch agent", error: error)
-            if runningAgent(pane.agentID) != nil, pane.agentStartAttempt == attempt {
-                cannotLaunchAgent(in: pane, start: start)
+            if delegate?.runningAgent(pane.agentID) != nil, pane.agentStartAttempt == attempt {
+                delegate?.cannotLaunchAgent(in: pane, start: start)
                 scratch.serverRefused(pane, ErrorText.of(error))
             }
             return
         }
         // Re-check after await: the pane may have closed, or its agent started again, meanwhile.
-        guard runningAgent(pane.agentID) != nil, pane.agentStartAttempt == attempt,
+        guard delegate?.runningAgent(pane.agentID) != nil, pane.agentStartAttempt == attempt,
             let command = await terminals.attach(pane: pane.id, to: opened, on: client, size: size)
         else {
             PanePrograms.close(opened, on: client)
             return
         }
-        guard runningAgent(pane.agentID) != nil, pane.agentStartAttempt == attempt else {
+        guard delegate?.runningAgent(pane.agentID) != nil, pane.agentStartAttempt == attempt else {
             await terminals.release(pane: pane.id)
             PanePrograms.close(opened, on: client)
             return

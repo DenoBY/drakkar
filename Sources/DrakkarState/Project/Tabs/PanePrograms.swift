@@ -18,7 +18,8 @@ protocol PaneProgramsApp: AnyObject {
     func agentExited(_ pane: PaneModel, code: Int32)
     func tellTurn(_ fact: AgentTurnFact, of pane: PaneModel)
     func endSubagentSessions(of panes: [PaneModel])
-    func endServerSessions(of panes: [PaneModel])
+    /// Ends the sessions of panes on servers.
+    var serverAgentsApp: any ProjectServerAgentsApp { get }
 }
 
 extension AppStore: PaneProgramsApp {
@@ -58,11 +59,11 @@ extension ProjectStore: PaneProgramsDelegate {
     }
 
     func launchServerAgent(in pane: PaneModel, start: AgentStart?) {
-        app?.launchServerAgent(in: pane, start: start, of: self)
+        app?.serverAgentsApp.launchServerAgent(in: pane, start: start, of: self)
     }
 
     func reattachServerAgent(in pane: PaneModel, to session: TerminalSessionID, or start: AgentStart?) {
-        app?.reattachServerAgent(in: pane, to: session, or: start, of: self)
+        app?.serverAgentsApp.reattachServerAgent(in: pane, to: session, or: start, of: self)
     }
 
     func tellStatusChanged(of pane: PaneModel, in tab: TabModel, from before: AgentStatus) {

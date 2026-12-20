@@ -265,13 +265,13 @@ extension AppStore {
         }
         let outside = panesOutsideTabs.map { AgentPlacement(agentID: $0.agentID, workspace: nil) }
         agentPlacements.update(inProjects + outside)
-        placeServerAgents()
+        serverAgents.placeServerAgents()
     }
 
     /// Tells this Mac's host a fact about the turn of the agent in `pane` that only the window knows, such as that its
     /// tab closed with its folder; the pane's own turn has it already, or needs it no more.
     func tellTurn(_ fact: AgentTurnFact, of pane: PaneModel) {
-        placements(of: pane).tell(fact, of: pane.agentID)
+        serverAgents.placements(of: pane).tell(fact, of: pane.agentID)
     }
 
     /// The process of the agent in `pane` ended with `code`: its turn takes the exit, and the host is told.

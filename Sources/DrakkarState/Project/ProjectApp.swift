@@ -98,13 +98,8 @@ extension AppStore {
 /// Starting the agents of a project's panes and following what they do.
 @MainActor
 protocol ProjectAgentsApp: AnyObject {
-    func launchServerAgent(in pane: PaneModel, start: AgentStart?, of store: ProjectStore)
-    func reattachServerAgent(
-        in pane: PaneModel,
-        to session: TerminalSessionID,
-        or start: AgentStart?,
-        of store: ProjectStore
-    )
+    /// The agents of the places on servers.
+    var serverAgentsApp: any ProjectServerAgentsApp { get }
     func agentsStopped(_ panes: [PaneModel])
     func statusChanged(of pane: PaneModel, in tab: TabModel, of project: ProjectStore, from before: AgentStatus)
     func commandFinished(in pane: PaneModel, of project: ProjectStore, exitCode: Int?, duration: Duration)
@@ -114,9 +109,30 @@ protocol ProjectAgentsApp: AnyObject {
 }
 
 extension AppStore: ProjectAgentsApp {
+    var serverAgentsApp: any ProjectServerAgentsApp { serverAgents }
+
     /// See ``HookListening/agentTokens``: Review reads it here.
     var agentTokens: Set<String> { hookListening.agentTokens }
 }
+
+/// The agents and setups the servers' hosts run in the places of a project.
+@MainActor
+protocol ProjectServerAgentsApp: AnyObject {
+    func launchServerAgent(in pane: PaneModel, start: AgentStart?, of store: ProjectStore)
+    func reattachServerAgent(
+        in pane: PaneModel,
+        to session: TerminalSessionID,
+        or start: AgentStart?,
+        of store: ProjectStore
+    )
+    func endServerSessions(of panes: [PaneModel])
+    func followAgentSettings(of host: HostID, client: HostClient)
+    func followServerStarts(of host: HostID, client: HostClient)
+    func serverSetup(at folder: URL, on host: HostID) -> HostRunningSetup?
+    func stopServerSetup(at folder: URL, on host: HostID) async
+}
+
+extension ServerAgents: ProjectServerAgentsApp {}
 
 /// The subagents the app's agents run, which keep the copies they work in.
 @MainActor

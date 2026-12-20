@@ -11,7 +11,7 @@ private nonisolated let hostLogLog = DrakkarLog(.machines)
 /// second set of them is the shells of Open terminal on <server> of a move, in the server's home.
 ///
 /// As for Scratch, project statuses, flows and Drakkar's tools never see these panes; closing the window or the
-/// tab ends their sessions, and so does quitting (``AppStore/endServerShells()``).
+/// tab ends their sessions, and so does quitting (``ServerAgents/endServerShells()``).
 @MainActor
 @Observable
 package final class HostLogPanes {
@@ -173,6 +173,6 @@ package final class HostLogPanes {
     /// Closes the pane of `server`: its session there ends.
     package func close(_ server: String) {
         guard let pane = panes.removeValue(forKey: server) else { return }
-        app?.endServerSessions(of: [pane])
+        app?.serverAgents.endServerSessions(of: [pane])
     }
 }

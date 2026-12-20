@@ -42,7 +42,7 @@ struct FollowedSettingsHost {
 // (`agent.settings`): whether agents may create workspaces, the branch types, and the preferences of the server's places
 // the window shows, with their setups and the commands the user approved or skipped. The window tells each server each
 // time it connects and each time those change, so an answer to "Run this setup?" reaches the server's waiting agents.
-extension AppStore {
+extension ServerAgents {
     /// Tells the server `host` the Mac's settings through `client` now and each time it connects again, once per client.
     func followAgentSettings(of host: HostID, client: HostClient) {
         observeAgentSettings()
@@ -68,8 +68,8 @@ extension AppStore {
             [place.project.root] + place.repository.projects.filter { !$0.isRoot }.map(\.path)
         }
         return MacAgentSettings(
-            canCreateWorkspaces: settings.agentsCanCreateWorkspaces,
-            branchTypes: settings.branchTypes,
+            canCreateWorkspaces: appSettings.settings.agentsCanCreateWorkspaces,
+            branchTypes: appSettings.settings.branchTypes,
             projects: roots.map { preferences.preferences(for: $0) }
         )
     }
@@ -107,8 +107,8 @@ extension AppStore {
 
     private func watchAgentSettings() {
         withObservationTracking {
-            _ = settings.agentsCanCreateWorkspaces
-            _ = settings.branchTypes
+            _ = appSettings.settings.agentsCanCreateWorkspaces
+            _ = appSettings.settings.branchTypes
             _ = preferences
             // A place found to hold several repositories tells its projects' preferences too.
             for place in placeStores { _ = place.repository }
