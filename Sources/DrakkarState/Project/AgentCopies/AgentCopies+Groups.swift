@@ -147,11 +147,11 @@ extension AgentCopies {
         var rows: [WorkspaceModel] = []
         for member in group.members {
             let project = PathKey.normalized(member.project)
-            guard let store = groups.members.first(where: { PathKey.normalized($0.project.root) == project }) else {
+            guard let store = groups.members.first(where: { PathKey.normalized($0.model.project.root) == project }) else {
                 continue
             }
             let worktree = PathKey.normalized(member.worktree)
-            let copies = store.agentWorktrees.first { PathKey.normalized($0.key) == worktree }?.value ?? []
+            let copies = store.model.agentWorktrees.first { PathKey.normalized($0.key) == worktree }?.value ?? []
             for copy in copies {
                 let holder = WorkspaceGroup.copyFolder(of: copy.path, project: member.project, root: group.root)
                 guard shown.insert(PathKey.normalized(holder)).inserted else { continue }

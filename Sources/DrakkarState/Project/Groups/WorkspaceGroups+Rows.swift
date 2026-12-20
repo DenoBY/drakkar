@@ -80,8 +80,8 @@ extension WorkspaceGroups {
         for member in group.members {
             let key = PathKey.normalized(member.project)
             if key != rootKey { names.append(member.project.standardizedFileURL.lastPathComponent) }
-            let store = members.first { PathKey.normalized($0.project.root) == key }
-            let rows = key == rootKey ? model.workspaces : store?.workspaces
+            let store = members.first { PathKey.normalized($0.model.project.root) == key }
+            let rows = key == rootKey ? model.workspaces : store?.model.workspaces
             let worktree = PathKey.normalized(member.worktree)
             guard let row = rows?.first(where: { PathKey.normalized($0.path) == worktree }) else {
                 continue
@@ -104,12 +104,12 @@ extension WorkspaceGroups {
     /// worktree would start from; empty for a workspace of one repository.
     package func addableProjects(to workspace: WorkspaceModel) -> [AddableProject] {
         guard let group = workspaceGroup(of: workspace) else { return [] }
-        let byFolder = Dictionary(members.map { (PathKey.normalized($0.project.root), $0) }) { first, _ in first }
+        let byFolder = Dictionary(members.map { (PathKey.normalized($0.model.project.root), $0) }) { first, _ in first }
         return model.repository.projects.compactMap { project in
             guard !project.isRoot, group.member(of: project.path) == nil,
                 let store = byFolder[PathKey.normalized(project.path)]
             else { return nil }
-            return AddableProject(name: project.name, path: project.path, base: store.main.branch ?? "HEAD")
+            return AddableProject(name: project.name, path: project.path, base: store.model.main.branch ?? "HEAD")
         }
     }
 

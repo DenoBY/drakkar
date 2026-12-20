@@ -199,7 +199,7 @@ extension WorkspaceGroups {
             model.services.workspaceRuns.record(run, as: .setup, in: PathKey.normalized(created.workspace.path))
         }
         let key = PathKey.normalized(project.path)
-        let member = members.first { PathKey.normalized($0.project.root) == key }
+        let member = members.first { PathKey.normalized($0.model.project.root) == key }
         // Re-check after await: the workspace may have gone meanwhile.
         guard var group = workspaceGroups.first(where: { $0.id == id }),
             model.workspaces.contains(where: { $0 === workspace }), workspaceGroup(of: workspace)?.id == id

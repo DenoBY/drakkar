@@ -17,9 +17,9 @@ extension WorkspaceGroups {
             for member in members { member.takeEvents([]) }
             return events
         }
-        let folders = members.map { (member: $0, spellings: WorktreeEventFilter.spellings(of: $0.project.root)) }
+        let folders = members.map { (member: $0, spellings: WorktreeEventFilter.spellings(of: $0.model.project.root)) }
         var own: [FileEvent] = []
-        var routed: [(member: ProjectStore, events: [FileEvent])] = []
+        var routed: [(member: any ProjectMember, events: [FileEvent])] = []
         for event in events {
             if let folder = folders.first(where: { $0.spellings.contains { PathKey.isWithin(event.path, $0) } }) {
                 if let index = routed.firstIndex(where: { $0.member === folder.member }) {
@@ -55,8 +55,8 @@ extension WorkspaceGroups {
         let worktrees = groupWorktrees()
         guard !worktrees.isEmpty else { return events }
         var own: [FileEvent] = []
-        var routed: [(store: ProjectStore, events: [FileEvent])] = []
-        func route(_ events: [FileEvent], to store: ProjectStore) {
+        var routed: [(store: any ProjectMember, events: [FileEvent])] = []
+        func route(_ events: [FileEvent], to store: any ProjectMember) {
             if let index = routed.firstIndex(where: { $0.store === store }) {
                 routed[index].events += events
             } else {
@@ -84,11 +84,11 @@ extension WorkspaceGroups {
 
     /// Every project's worktree of the workspaces of this folder that a member reads, with that member and
     /// the spellings of its path.
-    private func groupWorktrees() -> [(store: ProjectStore, spellings: [String])] {
+    private func groupWorktrees() -> [(store: any ProjectMember, spellings: [String])] {
         workspaceGroups.flatMap { group in
             group.members.compactMap { member in
                 let key = PathKey.normalized(member.project)
-                guard let store = members.first(where: { PathKey.normalized($0.project.root) == key }) else {
+                guard let store = members.first(where: { PathKey.normalized($0.model.project.root) == key }) else {
                     return nil
                 }
                 return (store, WorktreeEventFilter.spellings(of: member.worktree))

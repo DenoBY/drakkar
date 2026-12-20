@@ -17,11 +17,26 @@ protocol WorkspaceGroupsApp: AnyObject {
 
 extension AppStore: WorkspaceGroupsApp {}
 
+/// A hidden store of a repository of a folder of several, as the folder's workspaces reach it.
+@MainActor
+protocol ProjectMember: AnyObject {
+    /// The member's copies, tabs and services.
+    var model: ProjectModel { get }
+    /// The watch on the member's folder.
+    var watch: ProjectWatch { get }
+    /// The member's workspace settings: the setup its worktree of a workspace runs.
+    var settings: WorkspaceSettingsState { get }
+    /// Refreshes what a batch of events inside the member's folder can change.
+    func takeEvents(_ events: [FileEvent])
+}
+
+extension ProjectStore: ProjectMember {}
+
 /// What the workspaces of a folder of several repositories need from the project.
 @MainActor
 protocol WorkspaceGroupsDelegate: AnyObject {
     /// The hidden stores of the repositories of the folder.
-    var members: [ProjectStore] { get }
+    var projectMembers: [any ProjectMember] { get }
     var notice: ProjectNotice? { get set }
     func recordWorkspaceEvent(_ event: BacklogEvent)
     /// Puts a row per workspace in a root without git, which no worktree list names.
@@ -31,6 +46,8 @@ protocol WorkspaceGroupsDelegate: AnyObject {
 }
 
 extension ProjectStore: WorkspaceGroupsDelegate {
+    var projectMembers: [any ProjectMember] { members }
+
     func listGroups(_ groups: [WorkspaceGroup], present: [String: Bool]) {
         worktrees.listGroups(groups, present: present)
     }
@@ -85,7 +102,7 @@ package final class WorkspaceGroups {
     }
 
     /// The hidden stores of the repositories of the folder, in the order of ``RepositoryState/projects``.
-    var members: [ProjectStore] { delegate?.members ?? [] }
+    var members: [any ProjectMember] { delegate?.projectMembers ?? [] }
 
     // MARK: - Models
 
@@ -142,7 +159,7 @@ package final class WorkspaceGroups {
     func mainBranch(of root: URL) -> String {
         if PathKey.normalized(root) == PathKey.normalized(model.project.root) { return model.main.branch ?? "HEAD" }
         let key = PathKey.normalized(root)
-        return members.first { PathKey.normalized($0.project.root) == key }?.main.branch ?? "HEAD"
+        return members.first { PathKey.normalized($0.model.project.root) == key }?.model.main.branch ?? "HEAD"
     }
 
     // MARK: - Creations
