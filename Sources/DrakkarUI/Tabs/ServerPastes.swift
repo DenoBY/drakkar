@@ -35,7 +35,7 @@ final class ServerPastes {
         let place = place(of: pane)
         let activity = store.activities.begin(
             ServerPaste.uploadingTitle(subject),
-            on: place.map(store.activityMachine(of:)) ?? .thisMac,
+            on: place.map(store.setupActivities.activityMachine(of:)) ?? .thisMac,
             place: place?.project.name,
             by: .user,
             afterQuit: .startsOver

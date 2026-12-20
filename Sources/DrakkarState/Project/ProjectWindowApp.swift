@@ -4,12 +4,15 @@ import Foundation
 
 /// What the window of a project, its views and its Review, Files and Git read from the app through the project.
 @MainActor
-package protocol ProjectWindowApp: ProjectScreensApp, ProjectActivitiesApp, ProjectTeardownsApp {
+package protocol ProjectWindowApp: ProjectScreensApp, ProjectTeardownsApp {
+    /// The corner of the status bar.
+    var activitiesApp: any ProjectActivitiesApp { get }
     /// The sizes of the panels, the same in every project window.
     var panelsApp: any ProjectPanelsApp { get }
 }
 
 extension AppStore: ProjectWindowApp {
+    package var activitiesApp: any ProjectActivitiesApp { setupActivities }
     package var panelsApp: any ProjectPanelsApp { panels }
 }
 
@@ -56,8 +59,6 @@ package protocol ProjectActivitiesApp: AnyObject {
     var activities: ActivityCenter { get }
     func activityMachine(of store: ProjectStore) -> ActivityMachine
 }
-
-extension AppStore: ProjectActivitiesApp {}
 
 /// The sizes of the panels of the project windows, the same in every project.
 @MainActor

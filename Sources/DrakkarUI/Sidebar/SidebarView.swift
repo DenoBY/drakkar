@@ -149,7 +149,7 @@ package final class StatusBarView: Surface {
     /// Creates the bar for `project`.
     package init(project: ProjectStore) {
         self.project = project
-        tasks = project.windowApp.map { ActivityCorner(center: $0.activities) }
+        tasks = project.windowApp.map { ActivityCorner(center: $0.activitiesApp.activities) }
         super.init(background: Theme.Color.surfaceTitlebar)
         dividers = [.top]
         [location, branch, usageLabel, gridLabel, shellLabel, commitFileLabel, fileLabel].forEach(addSubview)

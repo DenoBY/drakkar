@@ -2,7 +2,28 @@ import DrakkarModel
 import Foundation
 import Observation
 
-extension AppStore {
+/// What the setups' activities need from the app: the stores whose setups run.
+@MainActor
+protocol SetupActivitiesDelegate: AnyObject {
+    /// The open projects' stores, the hidden members of folders of several and the places on servers.
+    var storesAndPlaces: [ProjectStore] { get }
+}
+
+/// The corner's activities of the setups under way in the open projects, and the machine an activity of a project is
+/// on.
+package final class SetupActivities {
+    /// The activity of each setup under way, by its store, workspace and kind (``follow()``).
+    private var handles: [String: ActivityHandle] = [:]
+    package let activities: ActivityCenter
+    private let machines: MachineStore
+    /// The app, which lists the stores.
+    weak var delegate: (any SetupActivitiesDelegate)?
+
+    init(activities: ActivityCenter, machines: MachineStore) {
+        self.activities = activities
+        self.machines = machines
+    }
+
     /// The machine of the copy of `store`, as the corner's list groups an activity of it.
     package func activityMachine(of store: ProjectStore) -> ActivityMachine {
         guard let host = store.services.server?.id else { return .thisMac }
@@ -12,22 +33,22 @@ extension AppStore {
     /// Keeps a background activity for each setup and full setup under way in the open projects, this Mac's and those
     /// a server runs itself; again whenever they change, so one ends however its setup did, a project closed among
     /// the ways.
-    func followSetupActivities() {
+    func follow() {
         let running = withObservationTracking {
             runningSetupActivities()
         } onChange: { [weak self] in
-            Task { @MainActor in self?.followSetupActivities() }
+            Task { @MainActor in self?.follow() }
         }
-        for (key, handle) in setupActivities where running[key] == nil {
+        for (key, handle) in handles where running[key] == nil {
             handle.end()
-            setupActivities[key] = nil
+            handles[key] = nil
         }
         for (key, setup) in running {
-            if let handle = setupActivities[key] {
+            if let handle = handles[key] {
                 handle.update { $0.detail = setup.command }
                 continue
             }
-            setupActivities[key] = begin(setup)
+            handles[key] = begin(setup)
         }
     }
 
@@ -53,7 +74,7 @@ extension AppStore {
     private func runningSetupActivities() -> [String: RunningSetupActivity] {
         var seen = Set<ObjectIdentifier>()
         var running: [String: RunningSetupActivity] = [:]
-        for store in allStores + placeStores where seen.insert(ObjectIdentifier(store)).inserted {
+        for store in delegate?.storesAndPlaces ?? [] where seen.insert(ObjectIdentifier(store)).inserted {
             for workspace in store.workspaces {
                 let key = PathKey.normalized(workspace.path)
                 let setup = { (isFull: Bool, command: String, onServer: Bool) in
@@ -107,3 +128,5 @@ extension AppStore {
         )
     }
 }
+
+extension SetupActivities: ProjectActivitiesApp {}

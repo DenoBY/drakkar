@@ -472,7 +472,7 @@ private final class BacklogStatusBar: SessionsBarView {
 
     init(controller: BacklogController) {
         self.controller = controller
-        super.init(activities: controller.project?.windowApp?.activities)
+        super.init(activities: controller.project?.windowApp?.activitiesApp.activities)
         rendering = VisibleRendering(self) { [weak self] in self?.render() }
     }
 

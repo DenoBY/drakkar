@@ -136,8 +136,8 @@ package final class AppStore {
     package let noticeCenter = NoticeCenter()
     /// The long work under way in the background, which the corner of every status bar shows.
     package let activities: ActivityCenter
-    /// The activity of each setup under way, by its store, workspace and kind (``followSetupActivities()``).
-    @ObservationIgnored var setupActivities: [String: ActivityHandle] = [:]
+    /// The corner's activities of the setups under way, and the machine of a project's activity.
+    package let setupActivities: SetupActivities
     /// The notices of every machine's host: its agents' in the window, what a server did while this Mac was away.
     package let hostNotices = HostNoticeRelay()
     /// The flows, which project follows which, and the plugins built from them.
@@ -329,6 +329,7 @@ package final class AppStore {
         self.machines = machines
         let activities = ActivityCenter()
         self.activities = activities
+        setupActivities = SetupActivities(activities: activities, machines: machines)
         agentPlacements = AgentPlacements(client: machines.thisMac.client)
         let groupLog = DrakkarLog(.storage)
         groupRecords = HostWorkspaceGroups(client: machines.thisMac.client) { method, error in
@@ -393,6 +394,7 @@ package final class AppStore {
         moveCleanup.delegate = self
         trash.delegate = self
         panels.delegate = self
+        setupActivities.delegate = self
         connectNoticeCenter()
     }
 
@@ -474,7 +476,7 @@ package final class AppStore {
         flows.scheduleSync()
         restartFetch()
         tellWorkspaceWork()
-        followSetupActivities()
+        setupActivities.follow()
         trash.startSweeping { [weak self] in
             self?.allStores.map { ($0.project.root, $0.watch.worktreeLayout?.root) } ?? []
         }
@@ -1743,3 +1745,7 @@ extension AppStore: TrashKeeperDelegate {
 }
 
 extension AppStore: MoveCleanupDelegate, ReplicaRunnerDelegate, ConnectionsSyncDelegate, AppPanelsDelegate {}
+
+extension AppStore: SetupActivitiesDelegate {
+    var storesAndPlaces: [ProjectStore] { allStores + placeStores }
+}
