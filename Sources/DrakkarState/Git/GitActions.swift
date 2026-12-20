@@ -310,7 +310,7 @@ package final class GitActions {
         detail: String,
         isShownElsewhere: Bool = false
     ) -> ActivityHandle? {
-        guard let project, let app = project.app else { return nil }
+        guard let project, let app = project.windowApp else { return nil }
         return app.activities.begin(
             title,
             on: app.activityMachine(of: project),

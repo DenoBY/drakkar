@@ -4,12 +4,15 @@ import DrakkarProtocol
 import DrakkarServices
 import Foundation
 
-/// What a project takes from the app it is open in.
-typealias ProjectApp = ProjectPreferencesApp & ProjectGroupsApp & ProjectAgentsApp & ProjectSubagentsApp
+/// What a project takes from the app it is open in: what its store calls itself, and what it hands its window and
+/// its parts, each only its own.
+typealias ProjectApp = ProjectStoreApp & ProjectWindowApp & ProjectViewApp & WorkspaceCreationApp & WorkspaceSetupsApp
+    & AgentCopiesApp & WorkspaceSettingsApp & WorkspaceGroupsApp & ProjectTabsApp & PaneProgramsApp
+    & ProjectWorktreesApp & WorkspaceRemovalsApp & TabPlacesApp
+
+/// What a project's store itself calls on the app it is open in.
+typealias ProjectStoreApp = ProjectPreferencesApp & ProjectGroupsApp & ProjectAgentsApp & ProjectSubagentsApp
     & ProjectNoticesApp & ProjectStoresApp & ProjectMachinesApp & ProjectDeletesApp
-    & ProjectWindowApp & ProjectViewApp & WorkspaceCreationApp & WorkspaceSetupsApp & AgentCopiesApp
-    & WorkspaceSettingsApp & WorkspaceGroupsApp & ProjectTabsApp & PaneProgramsApp & ProjectWorktreesApp
-    & WorkspaceRemovalsApp & TabPlacesApp
 
 /// The settings and saved preferences a project reads and changes.
 @MainActor
@@ -101,11 +104,18 @@ protocol ProjectStoresApp: AnyObject {
     func machineStores(of project: ProjectStore) -> (all: [ProjectStore], tabbed: [ProjectStore])
     func isOpen(_ store: ProjectStore) -> Bool
     func showWaitingPlace(of project: ProjectStore)
+    func visibilityChanged()
     func backlog(for store: ProjectStore) -> BacklogStore?
     var reviews: ReviewCenter? { get }
+    /// Makes the hidden store of the repository at `folder` of `owner`, a folder of several, open in this app.
+    func memberStore(at folder: URL, of owner: ProjectStore) -> ProjectStore
 }
 
-extension AppStore: ProjectStoresApp {}
+extension AppStore: ProjectStoresApp {
+    func memberStore(at folder: URL, of owner: ProjectStore) -> ProjectStore {
+        ProjectStore(project: Project(root: folder), services: owner.services, app: self, owner: owner)
+    }
+}
 
 /// The machines a project's places are on and what their files share.
 @MainActor
@@ -115,8 +125,6 @@ protocol ProjectMachinesApp: AnyObject {
     /// Looks at the open projects and their places again, so one that came on a machine catches up there.
     func refreshReplicas()
     var sharedFiles: SharedFilesRunner { get }
-    func serverSetup(at folder: URL, on host: HostID) -> HostRunningSetup?
-    func stopServerSetup(at folder: URL, on host: HostID) async
 }
 
 extension AppStore: ProjectMachinesApp {

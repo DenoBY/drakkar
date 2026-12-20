@@ -123,7 +123,9 @@ extension ProjectStore {
         var added: [ProjectStore] = []
         let wanted = folders.map { folder in
             if let member = existing[PathKey.normalized(folder)] { return member }
-            let member = ProjectStore(project: Project(root: folder), services: services, app: app, owner: self)
+            let member =
+                app?.memberStore(at: folder, of: self)
+                ?? ProjectStore(project: Project(root: folder), services: services, app: nil, owner: self)
             added.append(member)
             return member
         }

@@ -112,10 +112,10 @@ package final class ProjectStore: Identifiable {
     /// How the window shows the project: its mode and panels, the name being renamed, the saved positions.
     @ObservationIgnored package let viewState: ProjectViewState
 
-    /// The app the project is open in.
-    @ObservationIgnored weak let app: (any ProjectApp)?
+    /// The app the project is open in, as the store itself calls it.
+    @ObservationIgnored weak let app: (any ProjectStoreApp)?
     /// The app as the project's window and views read it.
-    package var windowApp: (any ProjectWindowApp)? { app }
+    @ObservationIgnored package weak let windowApp: (any ProjectWindowApp)?
     /// See ``ProjectModel/services``.
     var services: StoreServices { model.services }
     /// What the agents' adapters tell about their files, copies and locks.
@@ -140,6 +140,7 @@ package final class ProjectStore: Identifiable {
     ) {
         model = ProjectModel(project: project, services: services)
         self.app = app
+        windowApp = app
         self.owner = owner
         watch = ProjectWatch(root: project.root)
         groups = WorkspaceGroups(model: model, watch: watch, owner: owner?.groups, app: app)
