@@ -65,7 +65,9 @@ extension WorkspaceRemovals {
         for folder in folders {
             let key = PathKey.normalized(folder)
             if stores.contains(where: { $0.removals.removingWorktrees.contains(key) }) { return .beingDeleted }
-            let creating = { (store: any RemovalHolder) in store.workspace(at: folder).map(store.creations.isBeingCreated) }
+            let creating = { (store: any RemovalHolder) in
+                store.workspace(at: folder).map(store.creations.isBeingCreated)
+            }
             if stores.contains(where: { creating($0) == true }) { return .beingCreated }
             if stores.contains(where: { $0.setups.runsCommand(at: folder) }) { return .setupRunning }
         }
