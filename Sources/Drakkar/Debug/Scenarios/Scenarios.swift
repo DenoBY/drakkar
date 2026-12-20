@@ -252,7 +252,7 @@ enum Scenarios {
     /// The panes and splits of a tab.
     static let tabs = [
         "Sources/DrakkarState/Tabs/",
-        "Sources/DrakkarState/Project/Tabs/ProjectStore+Tabs.swift",
+        "Sources/DrakkarState/Project/Tabs/ProjectTabs+Open.swift",
         "Sources/DrakkarState/Project/Tabs/ProjectTabs.swift",
         "Sources/DrakkarUI/Tabs/PaneView.swift",
         "Sources/DrakkarUI/Tabs/ExitStrip.swift",
@@ -266,7 +266,7 @@ enum Scenarios {
         "Sources/DrakkarState/Project/Creation/WorkspaceCreation+Workspaces.swift",
         "Sources/DrakkarState/Project/Creation/WorkspaceCreation.swift",
         "Sources/DrakkarState/Project/Creation/WorkspaceCreation+SetupQuestion.swift",
-        "Sources/DrakkarState/Project/Tabs/ProjectStore+NewAgents.swift",
+        "Sources/DrakkarState/Project/Tabs/ProjectTabs+NewAgents.swift",
         "Sources/DrakkarState/Project/Setup/WorkspaceSetups+Run.swift",
         "Sources/DrakkarState/Project/Setup/WorkspaceSetups.swift",
         "Sources/DrakkarState/Project/Creation/BranchNameProblem.swift",
@@ -292,7 +292,7 @@ enum Scenarios {
         "Sources/DrakkarState/Review/ReviewStore.swift",
         "Sources/DrakkarState/Review/ReviewStore+Delete.swift",
         "Sources/DrakkarState/Review/ReviewTypes.swift",
-        "Sources/DrakkarState/Project/Tabs/ProjectStore+RetiredTabs.swift",
+        "Sources/DrakkarState/Project/Tabs/ProjectTabs+Retired.swift",
         "Sources/DrakkarState/App/TrashKeeper.swift",
         "Sources/DrakkarProtocol/Workspaces/HostWorkspaceMaker+Removal.swift",
         "Sources/DrakkarModel/Worktrees/WorkspaceRemoval.swift",
