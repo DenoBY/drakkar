@@ -8,6 +8,7 @@ final class GitLogPanel: FlippedView {
     private let store: GitLogStore
     private weak var feature: GitFeature?
     private let tree = BranchTree()
+    private let branches: GitLogBranchTree
     private let treeScroll = ChromeScrollView()
     private let bar: GitLogFilterBar
     private let table = GitLogTable()
@@ -30,8 +31,6 @@ final class GitLogPanel: FlippedView {
     /// Tracked files by folder, folders sorted, for the list they were grouped from: the Paths
     /// popover filters them on every key, and grouping thousands of files each time held it up.
     private var pathIndex: (files: [String], folders: [(dir: String, files: [String])])?
-    /// Branch tree groups the user opened (true) or closed (false); the others keep their default.
-    private var folds: [String: Bool] = [:]
     /// The branches picked in the tree, for its right-click menu.
     private var selection = BranchTreeSelection()
     /// The Branch filter the selection last followed: a filter set anywhere picks its branch in the tree.
@@ -67,6 +66,7 @@ final class GitLogPanel: FlippedView {
         self.project = project
         self.feature = feature
         bar = GitLogFilterBar(store: store)
+        branches = GitLogBranchTree(store: store)
         commitLink.textFont = Typography.row
         empty = EmptyStateView(
             title: "No commits yet",
@@ -116,8 +116,8 @@ final class GitLogPanel: FlippedView {
         tree.onMenu = { [weak self] row, point in self?.showMenu(of: row, at: point) }
         tree.onToggleGroup = { [weak self] group in
             guard let self else { return }
-            self.folds[group] = !self.isOpen(group)
-            self.render()
+            branches.toggle(group: group)
+            render()
         }
         table.onSelect = { [weak self] commit in self?.store.select(commit) }
         table.onOpen = { [weak self] commit in self?.openInReview(commit) }
@@ -302,7 +302,7 @@ final class GitLogPanel: FlippedView {
         let filters = store.filters
         let isMultiRepo = store.isMultiRepo
         updateSelection()
-        tree.show(rows: isMultiRepo ? projectTreeRows() : treeRows(), selection: selection)
+        tree.show(rows: branches.rows(), selection: selection)
         let paths = filters.paths
         let values: [GitLogChip: String?] = [
             .project: Self.projectsName(filters.projects),
@@ -364,202 +364,10 @@ final class GitLogPanel: FlippedView {
 
     // MARK: - Branch tree
 
-    private func isOpen(_ group: String) -> Bool {
-        folds[group] ?? store.opensByDefault(group)
-    }
-
-    /// The branch tree of a folder of several repositories: each project with its branch, opening to its
-    /// local branches and Remote.
-    private func projectTreeRows() -> [BranchTree.Row] {
-        var rows = [BranchTree.Row.head("HEAD of each project")]
-        for logProject in store.projects {
-            let name = logProject.name
-            let key = GitLogStore.projectGroup + name
-            var row = BranchTree.Row(title: name, depth: 0, icon: .folder, ref: nil, group: key, isOpen: isOpen(key))
-            row.detail = logProject.refs.first { $0.kind == .local && $0.isCurrent }?.name
-            row.isProject = true
-            rows.append(row)
-            guard isOpen(key) else { continue }
-            let owner = store.store(of: name)
-            let locals = logProject.refs.filter { $0.kind == .local }
-            let parts = owner?.gitState.favouritesFirst(locals) ?? (favourites: [], others: locals)
-            rows += parts.favourites.map { branchRow($0, title: $0.name, depth: 1, project: name, owner: owner) }
-            rows += folderRows(parts.others, depth: 1, groups: key + "/Local", project: name, owner: owner)
-            let remotes = logProject.refs.filter { $0.kind == .remote }
-            guard !remotes.isEmpty else { continue }
-            let remoteKey = key + "/Remote"
-            rows.append(
-                BranchTree.Row(
-                    title: "Remote",
-                    depth: 1,
-                    icon: nil,
-                    ref: nil,
-                    group: remoteKey,
-                    isOpen: isOpen(remoteKey)
-                )
-            )
-            guard isOpen(remoteKey) else { continue }
-            let byRemote = Dictionary(grouping: remotes) {
-                GitText.remoteBranch($0.name, remotes: logProject.remotes).remote
-            }
-            for remote in byRemote.keys.sorted() {
-                let folderKey = "\(remoteKey)/\(remote)"
-                rows.append(
-                    BranchTree.Row(
-                        title: remote,
-                        depth: 2,
-                        icon: .folder,
-                        ref: nil,
-                        group: folderKey,
-                        isOpen: isOpen(folderKey)
-                    )
-                )
-                guard isOpen(folderKey) else { continue }
-                for ref in byRemote[remote] ?? [] {
-                    let title = GitText.remoteBranch(ref.name, remotes: logProject.remotes).branch
-                    rows.append(branchRow(ref, title: title, depth: 3, project: name, owner: owner))
-                }
-            }
-        }
-        return rows
-    }
-
-    private func treeRows() -> [BranchTree.Row] {
-        let refs = store.refs
-        var rows = [BranchTree.Row.head("HEAD (current branch)")]
-        let locals = refs.filter { $0.kind == .local }
-        // Favourites lead Local and Remote under their full name, out of their folder, as in the branch menu.
-        if !locals.isEmpty {
-            rows.append(
-                BranchTree.Row(
-                    title: "Local",
-                    depth: 0,
-                    icon: nil,
-                    ref: nil,
-                    group: "Local",
-                    isOpen: isOpen("Local")
-                )
-            )
-            if isOpen("Local") {
-                let parts = project?.gitState.favouritesFirst(locals) ?? (favourites: [], others: locals)
-                rows += parts.favourites.map { branchRow($0, title: $0.name, depth: 1) }
-                rows += folderRows(parts.others, depth: 1)
-            }
-        }
-        let remotes = refs.filter { $0.kind == .remote }
-        if !remotes.isEmpty {
-            rows.append(
-                BranchTree.Row(
-                    title: "Remote",
-                    depth: 0,
-                    icon: nil,
-                    ref: nil,
-                    group: "Remote",
-                    isOpen: isOpen("Remote")
-                )
-            )
-            if isOpen("Remote") {
-                let parts = project?.gitState.favouritesFirst(remotes) ?? (favourites: [], others: remotes)
-                rows += parts.favourites.map { branchRow($0, title: $0.name, depth: 1) }
-                let known = store.remotes
-                let byRemote = Dictionary(grouping: parts.others) {
-                    GitText.remoteBranch($0.name, remotes: known).remote
-                }
-                for remote in byRemote.keys.sorted() {
-                    let key = "Remote/\(remote)"
-                    rows.append(
-                        BranchTree.Row(
-                            title: remote,
-                            depth: 1,
-                            icon: .folder,
-                            ref: nil,
-                            group: key,
-                            isOpen: isOpen(key)
-                        )
-                    )
-                    if !isOpen(key) { continue }
-                    for ref in byRemote[remote] ?? [] {
-                        rows.append(
-                            branchRow(ref, title: GitText.remoteBranch(ref.name, remotes: known).branch, depth: 2)
-                        )
-                    }
-                }
-            }
-        }
-        return rows
-    }
-
-    /// Local branches grouped by the folder before their first slash: `feature/x` under `feature`.
-    ///
-    /// - Parameters:
-    ///   - branches: The branches, in the order shown.
-    ///   - depth: The depth of the folders and of the branches outside one.
-    ///   - groups: The start of the folders' keys: `Local`, or `Project/web/Local` for a project's.
-    ///   - name: The project of a folder of several the branches are of.
-    ///   - owner: The store that keeps the project's favourites.
-    /// - Returns: The rows, the branches of open folders under them.
-    private func folderRows(
-        _ branches: [BranchRef],
-        depth: Int,
-        groups: String = "Local",
-        project name: String? = nil,
-        owner: ProjectStore? = nil
-    ) -> [BranchTree.Row] {
-        var rows: [BranchTree.Row] = []
-        var folders: [String: [BranchRef]] = [:]
-        var order: [(name: String, leaf: BranchRef?)] = []
-        for branch in branches {
-            if let slash = branch.name.firstIndex(of: "/") {
-                let folder = String(branch.name[..<slash])
-                if folders[folder] == nil { order.append((folder, nil)) }
-                folders[folder, default: []].append(branch)
-            } else {
-                order.append((branch.name, branch))
-            }
-        }
-        for item in order {
-            if let leaf = item.leaf {
-                rows.append(branchRow(leaf, title: leaf.name, depth: depth, project: name, owner: owner))
-                continue
-            }
-            let key = "\(groups)/\(item.name)"
-            rows.append(
-                BranchTree.Row(
-                    title: item.name,
-                    depth: depth,
-                    icon: .folder,
-                    ref: nil,
-                    group: key,
-                    isOpen: isOpen(key)
-                )
-            )
-            if !isOpen(key) { continue }
-            for branch in folders[item.name] ?? [] {
-                let title = String(branch.name.dropFirst(item.name.count + 1))
-                rows.append(branchRow(branch, title: title, depth: depth + 1, project: name, owner: owner))
-            }
-        }
-        return rows
-    }
-
-    private func branchRow(
-        _ branch: BranchRef,
-        title: String,
-        depth: Int,
-        project name: String? = nil,
-        owner: ProjectStore? = nil
-    ) -> BranchTree.Row {
-        var row = BranchTree.Row(title: title, depth: depth, icon: .branch, ref: branch.name)
-        row.branch = branch
-        row.project = name
-        row.isFavourite = (owner ?? project)?.gitState.isFavourite(branch) ?? false
-        return row
-    }
-
     /// A click on a branch row: picks one branch, ⇧ picks a range, ⌘ adds or removes one; HEAD is picked alone.
     ///
     /// ⇧ picks the range from the last branch clicked. Every click leaves the log as it is: a double-click filters.
-    private func click(_ row: BranchTree.Row, modifiers: NSEvent.ModifierFlags) {
+    private func click(_ row: BranchTreeRow, modifiers: NSEvent.ModifierFlags) {
         if row.isHead {
             selection.pickHead()
             render()
@@ -580,7 +388,7 @@ final class GitLogPanel: FlippedView {
     ///
     /// The selection stays on the row, even when the filter holds the branch for every project. HEAD's row adds
     /// `HEAD` of every project: the filter follows a checkout.
-    private func doubleClick(_ row: BranchTree.Row) {
+    private func doubleClick(_ row: BranchTreeRow) {
         guard let ref = row.ref else { return }
         if row.isHead {
             selection.pickHead()
@@ -599,7 +407,7 @@ final class GitLogPanel: FlippedView {
     ///
     /// One branch: the branch's menu of its project's store, as the branch menu's `›` shows it, but for Show
     /// in Git log; several: Delete N branches alone. Delete goes through this panel's store either way.
-    private func showMenu(of row: BranchTree.Row, at point: NSPoint) {
+    private func showMenu(of row: BranchTreeRow, at point: NSPoint) {
         guard let key = row.key, let branch = row.branch, let window, let feature else { return }
         if !selection.keys.contains(key) {
             selection.pick(key)

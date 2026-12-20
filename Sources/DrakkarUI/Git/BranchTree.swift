@@ -5,53 +5,17 @@ import DrakkarState
 
 /// The branches column: Local and Remote, folders, branches; a click picks a branch, a double-click filters the log.
 package final class BranchTree: FlippedView {
-    struct Row: Equatable {
-        var title: String
-        var depth: Int
-        var icon: GitIcon?
-        /// The ref a double-click filters by.
-        var ref: String?
-        /// The project of a folder of several repositories the ref is of.
-        var project: String?
-        /// Text at the right end, muted: a project's current branch.
-        var detail: String?
-        /// A project of a folder of several: its name stands out.
-        var isProject = false
-        /// Local, Remote or a folder in them: a click folds it.
-        ///
-        /// Folders are keyed `Local/feature`, `Remote/origin`.
-        var group: String?
-        var isOpen = true
-        /// The branch of a branch row, which the right click can make a favourite.
-        var branch: BranchRef?
-        var isFavourite = false
-        /// The HEAD row on top: picked and filtered by as a branch, without a branch's menu.
-        var isHead = false
-
-        /// The HEAD row on top, which filters by `HEAD`.
-        static func head(_ title: String) -> Row {
-            var row = Row(title: title, depth: 0, icon: nil, ref: LogBranch.head)
-            row.isHead = true
-            return row
-        }
-
-        /// The branch of a branch row as the selection keeps it; `nil` for HEAD, groups, folders and projects.
-        var key: BranchKey? {
-            branch.map { BranchKey(project: project, ref: $0.fullName) }
-        }
-    }
-
     /// A click on a branch row or the HEAD row, with the ⇧ and ⌘ it was made with.
-    var onClickBranch: ((Row, NSEvent.ModifierFlags) -> Void)?
+    var onClickBranch: ((BranchTreeRow, NSEvent.ModifierFlags) -> Void)?
     /// The second click of a double-click on a branch row or the HEAD row, made without ⇧ and ⌘; the first came as
     /// a click.
-    var onDoubleClickBranch: ((Row) -> Void)?
+    var onDoubleClickBranch: ((BranchTreeRow) -> Void)?
     var onToggleGroup: ((String) -> Void)?
     /// A right click on a branch row, at its point in the window.
-    var onMenu: ((Row, NSPoint) -> Void)?
+    var onMenu: ((BranchTreeRow, NSPoint) -> Void)?
     private var views: [TreeRowView] = []
     private var width: CGFloat = 0
-    private var shown: (rows: [Row], selection: BranchTreeSelection)?
+    private var shown: (rows: [BranchTreeRow], selection: BranchTreeSelection)?
 
     /// The branches of the rows shown, top to bottom: what a ⇧-click's range runs over.
     var shownBranches: [BranchKey] {
@@ -78,7 +42,7 @@ package final class BranchTree: FlippedView {
         }
     }
 
-    func show(rows: [Row], selection: BranchTreeSelection) {
+    func show(rows: [BranchTreeRow], selection: BranchTreeSelection) {
         // The panel renders on every key typed in its search; the branches rarely change.
         if let shown, shown.rows == rows, shown.selection == selection { return }
         shown = (rows, selection)
@@ -133,7 +97,7 @@ private final class TreeRowView: ClickableSurface {
     var onDoubleClick: (() -> Void)?
     /// A right click, or a ⌃-click, at its point in the window.
     var onMenu: ((NSPoint) -> Void)?
-    private let row: BranchTree.Row
+    private let row: BranchTreeRow
     private let chevron: IconView?
     private let icon: GitIconView?
     private let title: TextLabel
@@ -147,7 +111,7 @@ private final class TreeRowView: ClickableSurface {
     }
     private var hoverArea: NSTrackingArea?
 
-    init(row: BranchTree.Row, isSelected: Bool, corners: CACornerMask) {
+    init(row: BranchTreeRow, isSelected: Bool, corners: CACornerMask) {
         self.isSelected = isSelected
         self.row = row
         chevron =
@@ -158,7 +122,7 @@ private final class TreeRowView: ClickableSurface {
                 size: LogPanelMetrics.treeChevron,
                 color: Theme.Color.textMuted
             )
-        icon = row.icon.map { GitIconView($0, color: Theme.Color.textMuted) }
+        icon = row.icon.map { GitIconView($0 == .folder ? .folder : .branch, color: Theme.Color.textMuted) }
         let color =
             isSelected || row.isProject || row.isHead
             ? Theme.Color.textPrimary : Theme.Color.textBody
@@ -199,7 +163,7 @@ private final class TreeRowView: ClickableSurface {
         case (false, true):
             icon.icon = .currentBranch
         case (false, false):
-            icon.icon = row.icon ?? .branch
+            icon.icon = .branch
             icon.color = Theme.Color.statusRemote
         }
     }
