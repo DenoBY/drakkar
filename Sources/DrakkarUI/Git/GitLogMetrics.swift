@@ -35,6 +35,4 @@ enum LogPanelMetrics {
     static let filesHeader: CGFloat = DesignTokens.Size.s24
     static let filesHeaderBottom: CGFloat = DesignTokens.Space.s4
     static let filesBottom: CGFloat = DesignTokens.Space.s6
-    /// Paths rows shown at once; typing finds the others.
-    static let pathRowsLimit = 400
 }

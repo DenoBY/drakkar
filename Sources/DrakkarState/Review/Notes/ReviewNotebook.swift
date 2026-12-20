@@ -48,7 +48,7 @@ package final class ReviewNotebook {
     @ObservationIgnored var forgottenBeforeRestore: Set<String> = []
     /// Notes or drafts changed while the kept ones were read, to be kept once they are in.
     @ObservationIgnored var notesChangedBeforeRestore = false
-    /// The notes and drafts as the host keeps them, as far as this store knows: the next change goes from them.
+    /// The notes and drafts as the host keeps them, as far as the notebook knows: the next change goes from them.
     @ObservationIgnored var keptNotes: [String: CopyReviewNotes] = [:]
     /// What the server of the place last kept while the notes wait on this Mac for it to answer; `nil` while they go
     /// to it as they change.

@@ -145,7 +145,8 @@ extension ReviewStore {
             branches = await baseChoices()
         }
         let slice = prefix.flatMap(slice(of:))
-        // Re-check after await.
+        // Re-check after await: the review may have moved to another copy or out of "vs"; a project's row picks
+        // its base from either side.
         guard self.target === target, prefix != nil || comparison == .sinceBase,
             let current = prefix == nil ? compareBase : slice?.compareBase
         else { return nil }

@@ -519,6 +519,7 @@ final class ReviewView: FlippedView {
         resizeNotes()
     }
 
+    /// The file the diff shows, as Ask about file takes it; `nil` without one or for a commit's.
     var askFile: (code: AskCode, copy: URL)? {
         guard let target = store.target, let file = shownSelection?.file, shownSelection?.commit == nil,
             file.kind != .deleted
@@ -819,7 +820,6 @@ extension ReviewView: DiffViewDelegate {
         project.shownStore.askInPanel(about: code, in: target.path)
     }
 
-    /// The file the diff shows, as Ask about file takes it; `nil` without one or for a commit's.
     func diffView(_ diffView: DiffView, didChangeModeTo mode: DiffMode) {
         header.modes.selectedIndex = Self.modes.firstIndex(of: mode) ?? 1
         pictures.mode = mode
