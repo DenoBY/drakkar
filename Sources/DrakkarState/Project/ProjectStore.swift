@@ -351,23 +351,39 @@ package final class ProjectStore: Identifiable {
         noteNamingAgent(for: workspace).text
     }
 
-    /// The second line of the workspace's row in the sidebar: a stopped merge or rebase before the agent's word.
+    /// The second line of the workspace's row in the sidebar: a stopped merge or rebase before the agent's word, and
+    /// why a merged workspace whose agents rest stays: `merged · 2 files not carried`.
     ///
     /// Review's header and agents keep ``note(for:)``, the agent's word.
     package func rowNote(for workspace: WorkspaceModel) -> String {
+        rowLine(for: workspace).text
+    }
+
+    /// The tooltip of the workspace's row in the sidebar: `2 synced files not carried to ws-1`.
+    ///
+    /// It comes with ``rowNote(for:)``'s `merged · 2 files not carried`; `nil` otherwise.
+    package func rowTip(for workspace: WorkspaceModel) -> String? {
+        rowLine(for: workspace).tip
+    }
+
+    private func rowLine(for workspace: WorkspaceModel) -> WorkspaceNote {
         guard setupNote(for: workspace) == nil, let stopped = workspace.stoppedOperation else {
-            return note(for: workspace)
+            return noteNamingAgent(for: workspace, inRow: true)
         }
-        return Self.operationNote(stopped)
+        return WorkspaceNote(agent: nil, text: Self.operationNote(stopped))
     }
 
     /// The second line of a workspace row with the agent its words are about, for a line that names it:
     /// `claude in backend · working`.
     package func noteNamingAgent(for workspace: WorkspaceModel) -> WorkspaceNote {
+        noteNamingAgent(for: workspace, inRow: false)
+    }
+
+    private func noteNamingAgent(for workspace: WorkspaceModel, inRow: Bool) -> WorkspaceNote {
         let plain = { (text: String) in WorkspaceNote(agent: nil, text: text) }
         if let note = setupNote(for: workspace) { return plain(note) }
         let own = tabs(for: workspace)
-        if own.count > 1 { return plain(note(forTabs: own, of: workspace)) }
+        if own.count > 1 { return note(forTabs: own, of: workspace, inRow: inRow) }
         let noTab = plain(workspace.isMerged ? "No tab open · merged" : "No tab open · click to open")
         guard let tab = own.first else {
             guard let stopped = workspace.stoppedAgent else { return noTab }
@@ -378,8 +394,25 @@ package final class ProjectStore: Identifiable {
         if pane.kind == .shell { return plain(workspace.isMerged ? "shell · merged" : "shell") }
         guard workspace.isMerged else { return WorkspaceNote(agent: pane.kind, text: pane.statusWord) }
         // A finished agent's word gives way to "merged"; a busy one keeps it.
-        let text = pane.displayStatus.isBusy ? "\(pane.statusWord) · merged" : "merged"
-        return WorkspaceNote(agent: pane.kind, text: text)
+        guard !pane.displayStatus.isBusy else {
+            return WorkspaceNote(agent: pane.kind, text: "\(pane.statusWord) · merged")
+        }
+        let kept = inRow ? keptForFiles(workspace) : nil
+        return WorkspaceNote(agent: pane.kind, text: kept?.text ?? "merged", tip: kept?.tip)
+    }
+
+    /// `merged · 2 files not carried` and its tooltip `2 synced files not carried to ws-1`: the synced files a carry
+    /// into where a merged workspace merges left open, which keep it listed; `nil` when there are none.
+    private func keptForFiles(_ workspace: WorkspaceModel) -> WorkspaceNote? {
+        guard workspace.isMerged, !workspace.agentFilesElsewhere else { return nil }
+        let count = workspace.agentFileConflicts.count { $0.direction == .toBase }
+        guard count > 0 else { return nil }
+        let base = agentCopies.agentFilesBaseName(of: workspace) ?? mergeTarget(of: workspace).name
+        return WorkspaceNote(
+            agent: nil,
+            text: "merged · " + plural(count, "file", "files") + " not carried",
+            tip: plural(count, "synced file", "synced files") + " not carried to \(base)"
+        )
     }
 
     /// The second line of a workspace row while a merge or rebase stopped halfway in it waits for the user:
@@ -423,20 +456,23 @@ package final class ProjectStore: Identifiable {
         return setsUp && tabs(for: workspace).isEmpty
     }
 
-    /// The second line of a workspace row with several tabs: `needs you · 2 tabs`.
-    private func note(forTabs own: [TabModel], of workspace: WorkspaceModel) -> String {
+    /// The second line of a workspace row with several tabs: `needs you · 2 tabs`; in the sidebar, a merged one kept
+    /// for its synced files says why in place of the count, which its tab rows show: `merged · 2 files not carried`.
+    private func note(forTabs own: [TabModel], of workspace: WorkspaceModel, inRow: Bool) -> WorkspaceNote {
         let agents = own.compactMap(\.statusPane)
+        let status = AgentStatus.rollup(agents.map(\.displayStatus))
         var parts: [String] = []
-        if !agents.isEmpty {
-            let status = AgentStatus.rollup(agents.map(\.displayStatus))
+        // A finished agent's word gives way to "merged", as on a row of one tab.
+        if !agents.isEmpty, !workspace.isMerged || status.isBusy {
             let starting = status == .working && agents.contains { $0.isStarting && $0.agentMissing == nil }
             // The red word is the one of the agent that set it, such as "not started" for a refused terminal.
             let failed = status.isFailure ? agents.first { $0.displayStatus.isFailure } : nil
             parts.append(starting ? "starting" : failed?.statusWord ?? status.word)
         }
+        if workspace.isMerged, !status.isBusy, inRow, let kept = keptForFiles(workspace) { return kept }
         if workspace.isMerged { parts.append("merged") }
         parts.append("\(own.count) tabs")
-        return parts.joined(separator: " · ")
+        return WorkspaceNote(agent: nil, text: parts.joined(separator: " · "))
     }
 
     /// See ``ProjectModel/status(of:)``.
@@ -597,9 +633,12 @@ package struct WorkspaceNote: Equatable, Sendable {
     package var agent: AgentKind?
     /// `working`, `merged`, `shell`, `needs you · 2 tabs`.
     package var text: String
+    /// The row's tooltip, such as `2 synced files not carried to ws-1`; `nil` for none.
+    package var tip: String?
 
-    package init(agent: AgentKind?, text: String) {
+    package init(agent: AgentKind?, text: String, tip: String? = nil) {
         self.agent = agent
         self.text = text
+        self.tip = tip
     }
 }

@@ -185,6 +185,63 @@ struct ProjectStoreTests {
         #expect(project.note(for: shell) == "shell · merged")
     }
 
+    @Test("A merged workspace's row says the synced files not carried keep it; Review's note and a busy agent do not")
+    func mergedRowSaysFilesNotCarried() async throws {
+        let harness = Harness()
+        let project = await harness.open()
+        await project.creations.newWorkspace(agent: .claude)
+        let workspace = try #require(project.workspaces.first)
+        let pane = try #require(project.tabState.tab(for: workspace)?.agentPane)
+        harness.store.handle(ClaudeHookEvent(name: .stop, sessionID: pane.hookSession, agentID: pane.agentID))
+        workspace.markMerged(tip: "abc")
+        let conflict = { (path: String, direction: AgentFilesDirection) in
+            AgentFileConflict(path: path, direction: direction, reason: .bothChanged)
+        }
+        workspace.agentFileConflicts = [conflict("CLAUDE.md", .toBase), conflict(".claude/a.md", .fromBase)]
+        #expect(project.rowNote(for: workspace) == "merged · 1 file not carried")
+        #expect(project.rowTip(for: workspace) == "1 synced file not carried to main")
+        #expect(project.note(for: workspace) == "merged")
+
+        workspace.agentFileConflicts = [conflict("CLAUDE.md", .toBase), conflict(".claude/a.md", .toBase)]
+        #expect(project.rowNote(for: workspace) == "merged · 2 files not carried")
+        #expect(project.rowTip(for: workspace) == "2 synced files not carried to main")
+
+        harness.store.handle(
+            ClaudeHookEvent(name: .userPromptSubmit, sessionID: pane.hookSession, agentID: pane.agentID)
+        )
+        #expect(project.rowNote(for: workspace) == "working · merged")
+        #expect(project.rowTip(for: workspace) == nil)
+    }
+
+    @Test("A merged row of several tabs: a finished agent's word gives way to merged, the count to the reason")
+    func mergedRowOfSeveralTabs() async throws {
+        let harness = Harness()
+        let project = await harness.open()
+        await project.creations.newWorkspace(agent: .claude)
+        let workspace = try #require(project.workspaces.first)
+        let pane = try #require(project.tabState.tab(for: workspace)?.agentPane)
+        project.tabState.addTab(in: workspace.path, kind: .shell, start: nil)
+        harness.store.handle(ClaudeHookEvent(name: .stop, sessionID: pane.hookSession, agentID: pane.agentID))
+        #expect(project.note(for: workspace) == "done · 2 tabs")
+        workspace.markMerged(tip: "abc")
+        #expect(project.note(for: workspace) == "merged · 2 tabs")
+        #expect(project.rowNote(for: workspace) == "merged · 2 tabs")
+        #expect(project.rowTip(for: workspace) == nil)
+
+        workspace.agentFileConflicts = ["CLAUDE.md", ".claude/a.md"].map {
+            AgentFileConflict(path: $0, direction: .toBase, reason: .bothChanged)
+        }
+        #expect(project.rowNote(for: workspace) == "merged · 2 files not carried")
+        #expect(project.rowTip(for: workspace) == "2 synced files not carried to main")
+        #expect(project.note(for: workspace) == "merged · 2 tabs")
+
+        harness.store.handle(
+            ClaudeHookEvent(name: .userPromptSubmit, sessionID: pane.hookSession, agentID: pane.agentID)
+        )
+        #expect(project.rowNote(for: workspace) == "working · merged · 2 tabs")
+        #expect(project.rowTip(for: workspace) == nil)
+    }
+
     @Test("Close other tabs closes idle ones at once and asks about the busy ones")
     func closeOthers() async {
         let harness = Harness()
