@@ -24,7 +24,7 @@ private struct AgentDeleteCall {
     let asked: DeferredInHost
 }
 
-extension ReviewStore {
+extension ReviewFinish {
     /// Asks this Mac's host for the Merge or Delete an agent asked for, as the window tells it; the host's answer, with
     /// what it did for the window to show.
     typealias HostChangeAsk = @MainActor (WorkspaceChangeFacts) async throws(HostError) -> AgentToolAnswer
@@ -277,9 +277,9 @@ extension ReviewStore {
     {
         let retired = late.retired?.folders
         if late.copy {
-            await showCopy(removal, of: late.workspace, folder: folder, retired: retired)
+            await delegate?.showCopy(removal, of: late.workspace, folder: folder, retired: retired)
         } else {
-            await show(removal, of: late.workspace, group: group, retired: retired)
+            await delegate?.show(removal, of: late.workspace, group: group, retired: retired)
         }
         guard removal.folderStays else { return nil }
         if case .failure(_, let detail)? = notice { return detail }
@@ -312,7 +312,7 @@ extension ReviewStore {
         if !retired { app.retire(Set(removed.folders.map(PathKey.normalized)), batch: batch, in: project) }
         app.trash.keepElsewhere(result.trashed, batch: batch, undo: app.trash.undo, on: app.serverDeletes(of: project))
         project.noteRemoval(result)
-        forgetRemoved(result)
+        delegate?.forgetRemoved(result)
         await project.refreshGit()
         let gone = report(
             result,
@@ -344,7 +344,7 @@ extension ReviewStore {
             layout = try await project.services.worktrees.layout(for: root, settings: app.settings)
         }
         // The dialog counts unsent notes, the ones kept from the last launch too.
-        await notebook.notesReady()
+        await delegate?.notebook.notesReady()
         // The host names a deleted workspace to its creator by the names it keeps: a rename a moment ago goes first.
         await app.flushPreferences(of: project)
         let into = mergeTarget(of: workspace)
@@ -359,7 +359,7 @@ extension ReviewStore {
             agentTokens: app.agentTokens.sorted(),
             runningSetups: context.runningSetups,
             runningFullSetups: context.runningFullSetups.sorted(),
-            unsentNotes: notebook.notes(of: workspace).count,
+            unsentNotes: delegate?.notebook.notes(of: workspace).count ?? 0,
             tabFolders: Set(project.tabs.map { PathKey.normalized($0.workspacePath) }).sorted()
         )
         return WorkspaceDeleteRequest(

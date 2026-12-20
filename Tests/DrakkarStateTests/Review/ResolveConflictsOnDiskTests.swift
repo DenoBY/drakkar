@@ -29,9 +29,9 @@ struct ResolveConflictsOnDiskTests {
         await project.refreshGit()
         let review = disk.center.store(for: project)
 
-        await review.beginMerge(workspace)
+        await review.finish.beginMerge(workspace)
         review.mergeMessage = "Merge fix: the login form"
-        await review.runMerge(.mergeCommit, deleteAfter: true)
+        await review.finish.runMerge(.mergeCommit, deleteAfter: true)
         guard case .conflict(let conflict) = review.dialog else {
             Issue.record("expected Can't merge cleanly, got \(String(describing: review.dialog))")
             return
@@ -97,7 +97,7 @@ struct ResolveConflictsOnDiskTests {
         let review = disk.center.store(for: project)
         let target = review.mergeTarget(of: child)
         #expect(target == MergeTarget(branch: "feature/parent", folder: parent.path, isParent: true))
-        await review.beginMerge(child)
+        await review.finish.beginMerge(child)
         guard case .merge(let facts) = review.dialog else {
             Issue.record("expected the Merge dialog, got \(String(describing: review.dialog))")
             return

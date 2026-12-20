@@ -978,7 +978,7 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         footer.more.onPress = { [weak self] in self?.showNoteMenu() }
         footer.split.main.onPress = { [weak store] in
             guard let store, let target = store.target else { return }
-            Task { await store.beginMerge(target) }
+            Task { await store.finish.beginMerge(target) }
         }
         footer.split.more.onPress = { [weak self] in
             guard let self, let target = self.store.target else { return }
@@ -1132,7 +1132,7 @@ final class ReviewView: FlippedView, DiffViewDelegate {
 
     private func beginDelete() {
         guard let target = store.target else { return }
-        Task { await store.beginDelete(target) }
+        Task { await store.finish.beginDelete(target) }
     }
 
     private func copyNotes(from button: ChromeButton?) {

@@ -7,7 +7,7 @@ import Foundation
 // the dialog showed it. The window retires the tabs when the host asks before the folders go
 // (``AppStore/listenForHostDeletes()``) and shows how it ended, with Undo. An agent's copy and an external worktree go
 // the same way.
-extension ReviewStore {
+extension ReviewFinish {
     /// Why the window keeps a workspace from a Delete the user confirmed whose dialog closed before the host asked.
     ///
     /// Closed or changed before the host asks before the folders go, the Delete is not the user's any more. Never
@@ -182,7 +182,7 @@ extension ReviewStore {
             workspace: workspace,
             branch: read.branch ?? workspace.branch,
             folder: PathKey.relative(folder, to: root).flatMap { $0.isEmpty ? nil : $0 } ?? folder,
-            unsentNotes: notebook.notes(of: workspace).count,
+            unsentNotes: delegate?.notebook.notes(of: workspace).count ?? 0,
             uncommitted: removed.uncommitted,
             unmergedCommits: read.unmergedCommits,
             target: read.target,

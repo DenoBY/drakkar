@@ -7,12 +7,12 @@ import Foundation
 // The Merge of a workspace of one repository runs on this Mac's host (`workspace.merge`): it reads what the dialog
 // shows, checks everything again right before git, merges, carries the synced files and runs the Delete after it. The
 // window shows the dialog, its refusals and conflicts, marks the workspace merged and tells how it went.
-extension ReviewStore {
+extension ReviewFinish {
     /// Opens the Merge dialog for a workspace.
     package func beginMerge(_ workspace: WorkspaceModel) async {
         guard canMerge(workspace) else { return }
-        if isGroup(workspace) {
-            await beginGroupMerge(workspace)
+        if delegate?.isGroup(workspace) == true {
+            await delegate?.beginGroupMerge(workspace)
             return
         }
         do {
@@ -46,7 +46,7 @@ extension ReviewStore {
         return MergeFacts(
             read: windowSpelling(read),
             of: workspace,
-            unsentNotes: notebook.notes(of: workspace).count,
+            unsentNotes: delegate?.notebook.notes(of: workspace).count ?? 0,
             unsaved: project.unsavedFiles(at: [PathKey.normalized(workspace.path)], nested: true)
         )
     }
@@ -74,16 +74,6 @@ extension ReviewStore {
         )
     }
 
-    /// Uncommitted files of the folder a merge goes into, the worktrees nested in it left out; none for a
-    /// merge without a folder.
-    func uncommittedCount(in target: MergeTarget) async throws -> Int {
-        guard let project else { throw CancellationError() }
-        guard target.checkout == .inFolder else { return 0 }
-        guard target.isParent else { return project.gitState.uncommittedCount }
-        let nested = project.watch.nested(in: target.folder)
-        return try await project.services.git.status(in: target.folder).excluding(nested: nested).changes.count
-    }
-
     /// Refuses a merge of `revision` that adds a symbolic link at a synced root `target` does not have:
     /// a preset or a synced line of the project.
     ///
@@ -105,22 +95,6 @@ extension ReviewStore {
         return roots.first { added.contains($0) && !kept.contains($0) }.map {
             .addsAgentFileLink(path: $0, target: target)
         }
-    }
-
-    /// Returns why the merge into `target` does not run, `nil` when it does: the Merge row of Review's menu says it.
-    ///
-    /// A base checked out in another folder refuses it. A parent workspace refuses it while a merge or
-    /// rebase stopped halfway in it, as its last count read it, and while it holds uncommitted changes: its
-    /// agent may be writing there, so they are not put aside as the main checkout's are.
-    func refusal(into target: MergeTarget, uncommitted: Int) -> MergeRefusal? {
-        if case .elsewhere(let place) = target.checkout {
-            return .checkedOutElsewhere(branch: target.branch, place: place)
-        }
-        guard target.isParent else { return nil }
-        if let parent = project?.workspace(at: target.folder), let stopped = parent.stoppedOperation {
-            return .parentStopped(parent: parent.name, kind: stopped.kind)
-        }
-        return uncommitted > 0 ? .parentHasUncommittedChanges : nil
     }
 
     /// Merges the workspace of the open Merge dialog into its target: the parent workspace's branch, in

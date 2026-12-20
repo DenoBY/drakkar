@@ -239,10 +239,10 @@ extension WorkspaceSettingsTests {
         let workspace = Workspace(name: "ws-1", path: URL(filePath: "/tmp/ws-1"), branch: "ws-1", isMain: false)
         let created = CreatedWorkspace(workspace: workspace, setup: outcome)
         #expect(ProjectStore.setupProblem(of: created) == "its setup is not approved, so it did not run")
-        #expect(ReviewStore.teardownMessage(outcome) == "Teardown is not approved, so it did not run.")
-        #expect(ReviewStore.teardownSkipMessage(outcome) == "Teardown is not approved, so it won’t run.")
+        #expect(ReviewFinish.teardownMessage(outcome) == "Teardown is not approved, so it did not run.")
+        #expect(ReviewFinish.teardownSkipMessage(outcome) == "Teardown is not approved, so it won’t run.")
         #expect(
-            ReviewStore.teardownSkipMessage(.keptChanges(path: ".drakkar/workspace/teardown.sh"))
+            ReviewFinish.teardownSkipMessage(.keptChanges(path: ".drakkar/workspace/teardown.sh"))
                 == "Teardown won’t run: .drakkar/workspace/teardown.sh was changed in this workspace; what it cleans up stays."
         )
     }

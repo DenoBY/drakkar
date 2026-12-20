@@ -21,7 +21,7 @@ extension AgentWorkspaceBroker {
         guard case .workspace(let workspace) = target(of: arguments, for: info, to: .merge),
             let review = app.reviews?.presentedStore(for: project) ?? project.review
         else { return await hostAnswer(tool, arguments, agentID: agentID) }
-        let ask: ReviewStore.HostChangeAsk = { facts throws(HostError) in
+        let ask: ReviewFinish.HostChangeAsk = { facts throws(HostError) in
             let context = ToolContext.pane(.change(facts, rows: nil))
             return try await app.runInHost(tool, arguments: arguments, agentID: agentID, context: context).get()
         }
@@ -39,7 +39,7 @@ extension AgentWorkspaceBroker {
                 ask: ask
             )
         }
-        return await review.mergeForAgent(workspace, deleteAfter: deleteAfter, caller: agentID, ask: ask)
+        return await review.finish.mergeForAgent(workspace, deleteAfter: deleteAfter, caller: agentID, ask: ask)
     }
 
     /// The host's answer to `tool` of the agent of `agentID` with no Merge or Delete the window holds a workspace for:

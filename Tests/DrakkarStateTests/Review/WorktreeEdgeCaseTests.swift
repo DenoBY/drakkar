@@ -35,11 +35,11 @@ struct WorktreeEdgeCaseTests {
         #expect(project.agentWorktrees(of: workspace).map(\.folderName) == ["agent-c1"])
 
         let review = disk.center.store(for: project)
-        await review.beginDelete(workspace)
+        await review.finish.beginDelete(workspace)
         let facts = try review.deleteDialog()
         #expect(facts.children.first?.uniqueCommits == 1)
         #expect(facts.outcome == .ready)
-        await review.runDelete(choice: facts.defaultChoice)
+        await review.finish.runDelete(choice: facts.defaultChoice)
         #expect(!disk.exists(copy) && !disk.exists(workspace.path))
         #expect(!(try await disk.git("branch", "--list", "worktree-agent-c1", in: repo)).isEmpty)
         guard case .deleted(let title, let detail, _, _, _) = review.notice else {
@@ -65,7 +65,7 @@ struct WorktreeEdgeCaseTests {
         try disk.write("c.txt", "c\n", in: detached)
         try await disk.commitAll("detached work", in: detached)
         await project.refreshGit()
-        await review.beginDelete(second)
+        await review.finish.beginDelete(second)
         let secondFacts = try review.deleteDialog()
         guard case .needsConfirmation(let summary) = secondFacts.outcome else {
             Issue.record("expected the detached copy's commit to need consent")
@@ -89,10 +89,10 @@ struct WorktreeEdgeCaseTests {
         let model = try #require(project.agentWorktrees(of: project.main).first)
 
         let review = disk.center.store(for: project)
-        await review.beginDelete(model)
+        await review.finish.beginDelete(model)
         let facts = try review.deleteDialog()
         #expect(facts.defaultChoice.deleteBranch == .ifMerged)
-        await review.runDelete(choice: facts.defaultChoice)
+        await review.finish.runDelete(choice: facts.defaultChoice)
         #expect(!disk.exists(copy))
         await disk.app.trash.purgeWaiting()
         #expect(try await disk.git("branch", "--list", "drakkar/agent-d1", in: repo).isEmpty)
@@ -109,8 +109,8 @@ struct WorktreeEdgeCaseTests {
         try disk.write("b.txt", "b\n", in: workspace.path)
         try await disk.commitAll("b", in: workspace.path)
         let review = disk.center.store(for: project)
-        await review.beginMerge(workspace)
-        await review.runMerge(.squash, deleteAfter: true)
+        await review.finish.beginMerge(workspace)
+        await review.finish.runMerge(.squash, deleteAfter: true)
         #expect(!disk.exists(workspace.path))
         await disk.app.trash.purgeWaiting()
         #expect(try await disk.git("branch", "--list", "feature/squash", in: repo).isEmpty)
@@ -127,8 +127,8 @@ struct WorktreeEdgeCaseTests {
         #expect(project.saveWorkspaceSettings(setup: nil, teardown: teardown, copy: []))
         let workspace = try await disk.newWorkspace(in: project)
         let review = disk.center.store(for: project)
-        await review.beginDelete(workspace)
-        await review.runDelete(choice: try review.deleteDialog().defaultChoice)
+        await review.finish.beginDelete(workspace)
+        await review.finish.runDelete(choice: try review.deleteDialog().defaultChoice)
         #expect(!disk.exists(workspace.path))
         guard case .deleted(let title, let detail, let teardownFailed, _, let undo) = review.notice else {
             Issue.record("expected a deleted notice, got \(String(describing: review.notice))")
@@ -200,8 +200,8 @@ struct WorktreeEdgeCaseTests {
         #expect(project.saveWorkspaceSettings(setup: nil, teardown: teardown, copy: []))
         let workspace = try await disk.newWorkspace(in: project)
         let review = disk.center.store(for: project)
-        await review.beginDelete(workspace)
-        await review.runDelete(choice: try review.deleteDialog().defaultChoice)
+        await review.finish.beginDelete(workspace)
+        await review.finish.runDelete(choice: try review.deleteDialog().defaultChoice)
         await disk.app.trash.purgeWaiting()
         let failed = try #require(await disk.app.failedTeardowns().first)
 
@@ -237,8 +237,8 @@ struct WorktreeEdgeCaseTests {
         let review = disk.center.store(for: project)
         // No Undo waits for it: the host's keeper of the trash purges it at once, by itself.
         disk.app.trashUndoWindow = .zero
-        await review.beginDelete(workspace)
-        await review.runDelete(choice: try review.deleteDialog().defaultChoice)
+        await review.finish.beginDelete(workspace)
+        await review.finish.runDelete(choice: try review.deleteDialog().defaultChoice)
         guard case .deleted = review.notice else {
             Issue.record("expected a deleted notice, got \(String(describing: review.notice))")
             return
@@ -261,8 +261,8 @@ struct WorktreeEdgeCaseTests {
         #expect(project.saveWorkspaceSettings(setup: nil, teardown: "exit 1", copy: []))
         let workspace = try await disk.newWorkspace(in: project)
         let review = disk.center.store(for: project)
-        await review.beginDelete(workspace)
-        await review.runDelete(choice: try review.deleteDialog().defaultChoice)
+        await review.finish.beginDelete(workspace)
+        await review.finish.runDelete(choice: try review.deleteDialog().defaultChoice)
         await disk.app.trash.purgeWaiting()
         #expect(disk.app.teardownNotices(in: first).map(\.kind) == [.failed])
         #expect(disk.app.teardownNotices(in: second).isEmpty)
@@ -283,8 +283,8 @@ struct WorktreeEdgeCaseTests {
         #expect(project.saveWorkspaceSettings(setup: nil, teardown: "exit 1", copy: []))
         let workspace = try await disk.newWorkspace(in: project)
         let review = disk.center.store(for: project)
-        await review.beginDelete(workspace)
-        await review.runDelete(choice: try review.deleteDialog().defaultChoice)
+        await review.finish.beginDelete(workspace)
+        await review.finish.runDelete(choice: try review.deleteDialog().defaultChoice)
         await disk.app.trash.purgeWaiting()
         let failed = try #require(disk.app.failedTeardowns(of: repo).first)
 
@@ -316,13 +316,13 @@ struct WorktreeEdgeCaseTests {
         #expect(project.saveWorkspaceSettings(setup: nil, teardown: teardown, copy: []))
         let workspace = try await disk.newWorkspace(in: project)
         let review = disk.center.store(for: project)
-        await review.beginDelete(workspace)
-        await review.runDelete(choice: try review.deleteDialog().defaultChoice)
+        await review.finish.beginDelete(workspace)
+        await review.finish.runDelete(choice: try review.deleteDialog().defaultChoice)
         guard case .deleted(_, _, _, _, let undo) = review.notice else {
             Issue.record("expected a deleted notice, got \(String(describing: review.notice))")
             return
         }
-        await review.undoDelete(try #require(undo))
+        await review.finish.undoDelete(try #require(undo))
         await disk.app.trash.purgeWaiting()
         #expect(disk.exists(workspace.path))
         #expect(!disk.exists(mark))
@@ -339,7 +339,7 @@ struct WorktreeEdgeCaseTests {
         let sleeper = try await disk.startProcess(in: workspace.path)
         defer { disk.stopProcess(sleeper) }
         let review = disk.center.store(for: project)
-        await review.beginDelete(workspace)
+        await review.finish.beginDelete(workspace)
         let facts = try review.deleteDialog()
         #expect(facts.removed.busy.contains { if case .process(let pid, _) = $0 { pid == sleeper } else { false } })
         guard case .needsConfirmation(let summary) = facts.outcome else {
@@ -347,11 +347,11 @@ struct WorktreeEdgeCaseTests {
             return
         }
         #expect(summary.isBusy)
-        await review.runDelete(choice: facts.defaultChoice)
+        await review.finish.runDelete(choice: facts.defaultChoice)
         #expect(disk.exists(workspace.path))
         var choice = facts.defaultChoice
         choice.confirmedBusy = true
-        await review.runDelete(choice: choice)
+        await review.finish.runDelete(choice: choice)
         #expect(!disk.exists(workspace.path))
         await disk.app.trash.purgeWaiting()
         #expect(try await disk.listedWorktrees(in: repo).count == 1)
@@ -371,7 +371,7 @@ struct WorktreeEdgeCaseTests {
         try child.run()
         defer { child.terminate() }
         let review = disk.center.store(for: project)
-        await review.beginDelete(workspace)
+        await review.finish.beginDelete(workspace)
         let facts = try review.deleteDialog()
         #expect(!facts.removed.busy.contains { if case .process = $0 { true } else { false } })
         #expect(facts.outcome == .ready)
@@ -386,7 +386,7 @@ struct WorktreeEdgeCaseTests {
         let server = try await disk.startProcess(in: workspace.path)
         defer { disk.stopProcess(server) }
         let review = disk.center.store(for: project)
-        await review.beginDelete(workspace)
+        await review.finish.beginDelete(workspace)
         let facts = try review.deleteDialog()
         #expect(facts.removed.busy.contains { if case .process(let pid, _) = $0 { pid == server } else { false } })
         #expect(facts.outcome != .ready)
@@ -401,14 +401,14 @@ struct WorktreeEdgeCaseTests {
         let claude = try await disk.startInstalledClaude(in: workspace.path)
         defer { claude.terminate() }
         let review = disk.center.store(for: project)
-        await review.beginDelete(workspace)
+        await review.finish.beginDelete(workspace)
         let facts = try review.deleteDialog()
         #expect(facts.removed.busy.isEmpty)
         #expect(facts.outcome == .ready)
 
         let node = try await disk.startProcess(in: workspace.path, named: "node")
         defer { disk.stopProcess(node) }
-        await review.beginDelete(workspace)
+        await review.finish.beginDelete(workspace)
         let busy = try review.deleteDialog()
         #expect(busy.removed.busy == [.process(pid: node, name: "node")])
         #expect(busy.outcome != .ready)
@@ -434,12 +434,12 @@ struct WorktreeEdgeCaseTests {
         await project.refreshGit()
         #expect(project.externalWorktrees.isEmpty)
         let review = disk.center.store(for: project)
-        await review.beginDelete(workspace)
+        await review.finish.beginDelete(workspace)
         let facts = try review.deleteDialog()
         #expect(facts.children.map(\.name) == ["agent-g"])
         #expect(facts.children.first?.isMissing == true)
         #expect(facts.outcome == .ready)
-        await review.runDelete(choice: facts.defaultChoice)
+        await review.finish.runDelete(choice: facts.defaultChoice)
         #expect(!disk.exists(workspace.path))
         await disk.app.trash.purgeWaiting()
         #expect(try await disk.listedWorktrees(in: repo).count == 1)
@@ -453,11 +453,11 @@ struct WorktreeEdgeCaseTests {
         let project = await disk.open(repo)
         let workspace = try await disk.newWorkspace(in: project)
         let review = disk.center.store(for: project)
-        await review.beginDelete(workspace)
+        await review.finish.beginDelete(workspace)
         let facts = try review.deleteDialog()
         #expect(facts.outcome == .ready)
         try disk.write("late.txt", "late\n", in: workspace.path)
-        await review.runDelete(choice: facts.defaultChoice)
+        await review.finish.runDelete(choice: facts.defaultChoice)
         #expect(disk.exists(workspace.path.appending(path: "late.txt")))
         #expect(try review.deleteDialog().uncommitted == ["late.txt"])
         guard case .failure(let title, let detail) = review.notice else {
@@ -502,12 +502,12 @@ struct WorktreeEdgeCaseTests {
         #expect(project.gitState.uncommittedCount == 0)
 
         let review = disk.center.store(for: project)
-        await review.beginDelete(workspace)
+        await review.finish.beginDelete(workspace)
         let facts = try review.deleteDialog()
         #expect(facts.children.map(\.name) == ["agent-i", "agent-o"])
         #expect(facts.removed.uncommitted.isEmpty)
         #expect(facts.outcome == .ready)
-        await review.runDelete(choice: facts.defaultChoice)
+        await review.finish.runDelete(choice: facts.defaultChoice)
         #expect(!disk.exists(workspace.path))
         await disk.app.trash.purgeWaiting()
         #expect(try await disk.listedWorktrees(in: repo).count == 1)
@@ -572,10 +572,10 @@ struct WorktreeEdgeCaseTests {
         #expect(project.gitState.uncommittedCount == 0)
 
         let review = disk.center.store(for: project)
-        await review.beginDelete(workspace)
+        await review.finish.beginDelete(workspace)
         var choice = try review.deleteDialog().defaultChoice
         choice.confirmedLosingWork = true
-        await review.runDelete(choice: choice)
+        await review.finish.runDelete(choice: choice)
         #expect(!disk.exists(workspace.path) && !disk.exists(copy))
         await disk.app.trash.purgeWaiting()
         #expect(disk.gitdirEntries(in: repo).isEmpty)
@@ -600,8 +600,8 @@ struct WorktreeEdgeCaseTests {
         _ = second
 
         let review = disk.center.store(for: project)
-        await review.beginDelete(workspace)
-        await review.runDelete(choice: try review.deleteDialog().defaultChoice)
+        await review.finish.beginDelete(workspace)
+        await review.finish.runDelete(choice: try review.deleteDialog().defaultChoice)
         #expect(!disk.exists(workspace.path))
         #expect(disk.exists(copy))
         project.open(second)
@@ -668,8 +668,8 @@ struct WorktreeEdgeCaseTests {
         let project = await disk.open(repo)
         #expect(project.externalWorktrees.map(\.folderName) == ["rel"])
         let review = disk.center.store(for: project)
-        await review.beginDelete(try #require(project.externalWorktrees.first))
-        await review.runDelete(choice: try review.deleteDialog().defaultChoice)
+        await review.finish.beginDelete(try #require(project.externalWorktrees.first))
+        await review.finish.runDelete(choice: try review.deleteDialog().defaultChoice)
         #expect(!disk.exists(elsewhere))
     }
 }

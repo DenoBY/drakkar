@@ -62,7 +62,7 @@ struct MergeIntoParentTests {
         #expect(target == MergeTarget(branch: "feature/parent", folder: family.parent.path, isParent: true))
         #expect(target.name == "parent")
 
-        await review.beginMerge(family.child)
+        await review.finish.beginMerge(family.child)
         let facts = try mergeDialog(review)
         #expect(facts.target == "feature/parent")
         #expect(facts.commits.map(\.subject) == ["child work"])
@@ -70,7 +70,7 @@ struct MergeIntoParentTests {
         let expected = "Merge feature/child: child work"
         #expect(review.mergeMessage == expected)
 
-        await review.runMerge(.mergeCommit, deleteAfter: false)
+        await review.finish.runMerge(.mergeCommit, deleteAfter: false)
         #expect(try await disk.git("log", "-1", "--format=%B", in: family.parent.path) == expected)
         let childHead = try await disk.git("rev-parse", "feature/child", in: family.repo)
         #expect(try await disk.git("rev-parse", "HEAD^2", in: family.parent.path) == childHead)
@@ -94,10 +94,10 @@ struct MergeIntoParentTests {
     func editedMessage() async throws {
         let family = try await family(task: nil, createdBy: .user)
         let review = family.review
-        await review.beginMerge(family.child)
+        await review.finish.beginMerge(family.child)
         #expect(review.mergeMessage == "Merge feature/child: child work")
         review.mergeMessage = "Bring the child in"
-        await review.runMerge(.mergeCommit, deleteAfter: false)
+        await review.finish.runMerge(.mergeCommit, deleteAfter: false)
         #expect(try await family.disk.git("log", "-1", "--format=%B", in: family.parent.path) == "Bring the child in")
     }
 
@@ -109,10 +109,10 @@ struct MergeIntoParentTests {
         let parentHead = try await disk.git("rev-parse", "HEAD", in: family.parent.path)
         try disk.write("wip.txt", "agent at work\n", in: family.parent.path)
 
-        await review.beginMerge(family.child)
+        await review.finish.beginMerge(family.child)
         #expect(try mergeDialog(review).refusal == .parentHasUncommittedChanges)
         #expect(try mergeDialog(review).uncommittedInTarget == 1)
-        await review.runMerge(.mergeCommit, deleteAfter: true)
+        await review.finish.runMerge(.mergeCommit, deleteAfter: true)
         let reason = MergeRefusal.parentHasUncommittedChanges.reason
         #expect(review.notice == .failure(title: "Nothing merged", detail: reason))
         #expect(try await disk.git("rev-parse", "HEAD", in: family.parent.path) == parentHead)
@@ -127,11 +127,11 @@ struct MergeIntoParentTests {
         let disk = family.disk
         let review = family.review
         let parentHead = try await disk.git("rev-parse", "HEAD", in: family.parent.path)
-        await review.beginMerge(family.child)
+        await review.finish.beginMerge(family.child)
         #expect(try mergeDialog(review).refusal == nil)
         try disk.write("parent.txt", "edited\n", in: family.parent.path)
 
-        await review.runMerge(.squash, deleteAfter: false)
+        await review.finish.runMerge(.squash, deleteAfter: false)
         #expect(try mergeDialog(review).refusal == .parentHasUncommittedChanges)
         #expect(try await disk.git("rev-parse", "HEAD", in: family.parent.path) == parentHead)
         #expect(try await disk.git("stash", "list", in: family.repo).isEmpty)
@@ -144,11 +144,11 @@ struct MergeIntoParentTests {
         let disk = family.disk
         let review = family.review
         let parentHead = try await disk.git("rev-parse", "HEAD", in: family.parent.path)
-        await review.beginMerge(family.child)
+        await review.finish.beginMerge(family.child)
         #expect(try mergeDialog(review).refusal == nil)
         try await disk.git("switch", "--quiet", "-c", "experiment", in: family.parent.path)
 
-        await review.runMerge(.mergeCommit, deleteAfter: false)
+        await review.finish.runMerge(.mergeCommit, deleteAfter: false)
         #expect(review.dialog == nil)
         guard case .failure(let title, _) = review.notice else {
             Issue.record("expected a failure notice, got \(String(describing: review.notice))")
@@ -197,11 +197,11 @@ struct MergeIntoParentTests {
         #expect(!target.isParent)
         #expect(target.branch == "main")
 
-        await review.beginMerge(family.child)
+        await review.finish.beginMerge(family.child)
         let facts = try mergeDialog(review)
         #expect(facts.target == "main")
         #expect(facts.commits.count == 2)
-        await review.runMerge(.mergeCommit, deleteAfter: false)
+        await review.finish.runMerge(.mergeCommit, deleteAfter: false)
         #expect(try await disk.git("log", "-1", "--format=%s", in: family.repo) == "Merge feature/child: parent work")
     }
 
@@ -219,12 +219,12 @@ struct MergeIntoParentTests {
         let target = review.mergeTarget(of: workspace)
         #expect(target.branch == "main" && !target.isParent && target.name == "main")
 
-        await review.beginMerge(workspace)
+        await review.finish.beginMerge(workspace)
         let facts = try mergeDialog(review)
         #expect(facts.refusal == nil)
         #expect(facts.uncommittedInTarget == 1)
         #expect(review.mergeMessage == "Merge fix/crash: fix it")
-        await review.runMerge(.mergeCommit, deleteAfter: false)
+        await review.finish.runMerge(.mergeCommit, deleteAfter: false)
         #expect(try await disk.git("log", "-1", "--format=%B", in: repo) == "Merge fix/crash: fix it")
         #expect(disk.exists(repo.appending(path: "local.txt")))
     }
@@ -235,7 +235,7 @@ struct MergeIntoParentTests {
         try family.disk.write("child.txt", "c\nwrapped\n", in: family.child.path)
         try await family.disk.commitAll("Long lines wrap", in: family.child.path)
         await family.project.refreshGit()
-        await family.review.beginMerge(family.child)
+        await family.review.finish.beginMerge(family.child)
         #expect(try mergeDialog(family.review).commits.map(\.subject) == ["Long lines wrap", "child work"])
         #expect(family.review.mergeMessage == "Merge feature/child: child work")
     }
@@ -245,8 +245,8 @@ struct MergeIntoParentTests {
         let family = try await family(task: "Build the login form", createdBy: .user)
         let disk = family.disk
         let review = family.review
-        await review.beginMerge(family.child)
-        await review.runMerge(.squash, deleteAfter: true)
+        await review.finish.beginMerge(family.child)
+        await review.finish.runMerge(.squash, deleteAfter: true)
         let body = try await disk.git("log", "-1", "--format=%B", in: family.parent.path)
         #expect(body == "child work\n\nTask: Build the login form")
         #expect(!disk.exists(family.child.path))
@@ -259,8 +259,8 @@ struct MergeIntoParentTests {
         let family = try await family(task: nil, createdBy: .agent)
         let disk = family.disk
         let review = family.review
-        await review.beginMerge(family.child)
-        await review.runMerge(.mergeCommit, deleteAfter: true)
+        await review.finish.beginMerge(family.child)
+        await review.finish.runMerge(.mergeCommit, deleteAfter: true)
         #expect(!disk.exists(family.child.path))
         #expect(disk.exists(family.parent.path))
         guard case .merged(_, let target, _, _, let deleted, _, _, _, _, _) = review.notice else {

@@ -178,7 +178,7 @@ extension ReviewStore {
         let key = PathKey.normalized(workspace.path)
         guard let project, app != nil, !isRunning, let hostKey = facts.hostKey else { return }
         guard project.removals.finishingByUser.insert(key).inserted else {
-            notice = Self.busyNotice(workspace, "not deleted")
+            notice = ReviewFinish.busyNotice(workspace, "not deleted")
             return
         }
         isRunning = true
@@ -202,10 +202,10 @@ extension ReviewStore {
 
     /// What became of a Delete of a workspace of several repositories asked of this Mac's host.
     enum GroupDeleteAsk {
-        /// The host answered.
+        /// The host finish.answered.
         case done(GroupDeleteDone)
         /// The host's answer was lost.
-        case lost(LostDelete)
+        case lost(ReviewFinish.LostDelete)
         /// It was not asked: the notice says why.
         case notAsked
     }
@@ -234,8 +234,8 @@ extension ReviewStore {
             return .notAsked
         }
         let id = UUID()
-        askedInHost.insert(id)
-        deletingInHost[id] = DeletingInHost(workspace: workspace, group: group, byUser: confirmed != nil)
+        finish.askedInHost.insert(id)
+        finish.deletingInHost[id] = DeletingInHost(workspace: workspace, group: group, byUser: confirmed != nil)
         // Its notice is read as the reason it stopped: an older one must not pass for it.
         notice = nil
         let ask: HostGroupDeleteRun =
@@ -251,13 +251,13 @@ extension ReviewStore {
         do {
             done = try await ask(request, id)
         } catch {
-            let lost = await failedInHost(id, error, name: workspace.name)
+            let lost = await finish.failedInHost(id, error, name: workspace.name)
             if case .notReached(let reason) = lost {
                 notice = .failure(title: "\(workspace.name) not deleted", detail: reason)
             }
             return .lost(lost)
         }
-        let retired = answered(id)
+        let retired = finish.answered(id)
         switch done.outcome {
         case .kept(let refusal):
             if let retired { await app.restoreRetiredTabs(batch: retired.batch, in: retired.folders) }
@@ -360,10 +360,15 @@ extension ReviewStore {
             groupStore(at: part.projectRoot)?.noteRemoval(part.result)
             notice = nil
             guard !part.isRoot else {
-                _ = report(part.result, name: workspace.name, target: part.base, undo: nil)
+                _ = finish.report(part.result, name: workspace.name, target: part.base, undo: nil)
                 continue
             }
-            _ = report(part.result, name: "\(workspace.name) in \(part.repository)", target: part.base, undo: nil)
+            _ = finish.report(
+                part.result,
+                name: "\(workspace.name) in \(part.repository)",
+                target: part.base,
+                undo: nil
+            )
             if case .failure = notice { firstProblem = firstProblem ?? notice }
         }
         if !(removal.parts.last?.isRoot ?? false) { notice = nil }

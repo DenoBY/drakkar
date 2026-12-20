@@ -66,7 +66,7 @@ private struct AgentMergeCall {
     var deletes: Bool { deleteAfter && !own }
 }
 
-extension ReviewStore {
+extension ReviewFinish {
     /// Has this Mac's host merge `workspace` for an agent's `merge_workspace` as Merge in Review does with its
     /// defaults: a merge commit with the prefilled message or the agent's title, the same checks before, the synced
     /// files carried after, the Delete after it when asked.
@@ -306,37 +306,6 @@ extension ReviewStore {
         marked(markers, of: workspace)
     }
 
-    /// True when an agent pane of `workspace` other than the caller's works or waits; `nil` counts all.
-    func hasWorkingAgent(in workspace: WorkspaceModel, besides caller: String?) -> Bool {
-        (project?.tabs(for: workspace) ?? []).flatMap(\.orderedPanes).contains { pane in
-            pane.agentID != caller && pane.kind.isAgent && pane.displayStatus.isBusy
-        }
-    }
-
-    /// The Review dialog open about `workspace`, `Merge`, `Conflicts` or `Delete`; `nil` when none is.
-    ///
-    /// A merge under it would leave the dialog showing what is no longer so.
-    func openDialogName(of workspace: WorkspaceModel) -> String? {
-        openDialog.flatMap { $0.workspace === workspace ? $0.name : nil }
-    }
-
-    /// The workspace the open Review dialog is about, with the dialog's name; `nil` without one.
-    var openDialog: (workspace: WorkspaceModel, name: String)? {
-        dialog.flatMap(Self.subject)
-    }
-
-    /// The workspace `dialog` is about, with its name: `Merge`, `Conflicts`, `Delete`; `nil` for one about none.
-    static func subject(of dialog: ReviewDialog) -> (workspace: WorkspaceModel, name: String)? {
-        switch dialog {
-        case .merge(let facts): (facts.workspace, "Merge")
-        case .conflict(let facts): (facts.workspace, "Merge")
-        case .conflicts(let facts): (facts.workspace, "Conflicts")
-        case .delete(let facts): (facts.workspace, "Delete")
-        case .groupMerge(let facts): (facts.workspace, "Merge")
-        default: nil
-        }
-    }
-
     /// True when `caller` is the pane of an agent in `workspace`.
     func isOwn(_ workspace: WorkspaceModel, caller: String) -> Bool {
         project?.tabs(for: workspace).contains { $0.orderedPanes.contains { $0.agentID == caller } } ?? false
@@ -380,18 +349,5 @@ extension ReviewStore {
         // One whose tabs retired for it waits for its end.
         guard deferredInHost[paneID]?.retired == nil else { return }
         deferredInHost[paneID] = nil
-    }
-
-    /// Brings the target's lines of the text files among `paths` into the workspace between conflict
-    /// markers, as Update project does.
-    ///
-    /// - Returns: The files that got them; `nil` when the join did not run, with the project's notice of
-    ///   why when it failed.
-    func joinIntoWorkspace(_ paths: [String], of workspace: WorkspaceModel) async -> [String]? {
-        guard let project else { return nil }
-        let joinable = await project.joinableAgentFiles(paths, of: workspace)
-        guard let open = await project.joinAgentFilesIntoCopy(joinable, of: workspace) else { return nil }
-        let left = Set(open.map(\.path))
-        return joinable.filter { !left.contains($0) }
     }
 }

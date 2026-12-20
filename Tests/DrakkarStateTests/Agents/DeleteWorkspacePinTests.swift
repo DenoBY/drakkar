@@ -144,7 +144,7 @@ struct DeleteWorkspacePinTests {
     @Test("Review's Delete dialog open about it keeps it")
     func dialogOpen() async throws {
         let fixture = try await fixture()
-        await fixture.review.beginDelete(fixture.workspace)
+        await fixture.review.finish.beginDelete(fixture.workspace)
         guard case .delete? = fixture.review.dialog else {
             Issue.record("expected the Delete dialog, got \(String(describing: fixture.review.dialog))")
             return
@@ -174,7 +174,7 @@ struct DeleteWorkspacePinTests {
             fixture,
             notice: "Its agent is still working."
         )
-        #expect(fixture.review.deferredInHost.isEmpty)
+        #expect(fixture.review.finish.deferredInHost.isEmpty)
     }
 
     @Test("Review busy with another merge, push or delete, or the workspace being merged or removed, keeps it")
@@ -312,7 +312,7 @@ struct DeleteWorkspacePinTests {
             result.text
                 == "\(fixture.name) is deleted when this turn ends. Its branch \(branch) stays, as Drakkar's settings say."
         )
-        #expect(fixture.review.deferredInHost[fixture.ownAgent] != nil)
+        #expect(fixture.review.finish.deferredInHost[fixture.ownAgent] != nil)
         #expect(fixture.review.notice == nil)
     }
 }

@@ -100,6 +100,8 @@ package final class ReviewStore {
     package let notebook: ReviewNotebook
     /// The Conflicts dialog and Resolve myself.
     package let conflicts: ReviewConflicts
+    /// Merge, Push and Delete of workspaces of one repository.
+    package let finish: ReviewFinish
     @ObservationIgnored private var diffs: [String: FileDiff] = [:]
     /// Lines of files read for the diff, by path: new files, the selected file and files with notes.
     @ObservationIgnored var fileLines: [String: [String]] = [:]
@@ -111,24 +113,6 @@ package final class ReviewStore {
     @ObservationIgnored private var lastFiles: [String: String] = [:]
     /// A file asked for while the target stays the same; the next load selects it.
     @ObservationIgnored private var requestedFile: String?
-    /// Workspaces their own agent deleted with `delete_workspace`, or merged with `delete`, which this Mac's host
-    /// deletes once that agent's turn ends, by the id of the agent's pane: what the window knew at the ask.
-    @ObservationIgnored var deferredInHost: [String: DeferredInHost] = [:]
-    /// The Deletes an agent asked for that this Mac's host runs now, by the id the host's ask before their folders go
-    /// carries.
-    @ObservationIgnored var deletingInHost: [UUID: DeletingInHost] = [:]
-    /// The ids of every Delete this review asked this Mac's host to run now, over or not: an ask or an end with another
-    /// id is another client's Delete.
-    @ObservationIgnored var askedInHost: Set<UUID> = []
-    /// The merge this Mac's host runs for the Merge dialog shown as `dialog`, by the id its stop names: closing that
-    /// dialog stops it up to right before git.
-    @ObservationIgnored var mergingInHost: (dialog: Int, id: UUID)?
-    /// The Deletes asked of this Mac's host whose answer was lost, by their id: the end the host tells shows how they
-    /// went.
-    @ObservationIgnored var unknownInHost: [UUID: DeletingInHost] = [:]
-    /// The folders whose tabs the window retired for another client's Delete, under its trash batch: they get their
-    /// agents back if the workspace stays.
-    @ObservationIgnored var retiredForOthers: [OthersDelete: (batch: UUID, folders: [URL])] = [:]
 
     static let log = DrakkarLog(.git)
     /// The remote whose default branch and branch copies are the found bases.
@@ -141,9 +125,11 @@ package final class ReviewStore {
         noticeRelay = NoticeRelay { [weak project] notice in project?.post(.review(notice), category: .gitReview) }
         notebook = ReviewNotebook(project: project, center: center)
         conflicts = ReviewConflicts(project: project)
+        finish = ReviewFinish(project: project, center: center)
         project.review = self
         notebook.delegate = self
         conflicts.delegate = self
+        finish.delegate = self
         notebook.restoreNotes()
     }
 
@@ -810,24 +796,15 @@ package final class ReviewStore {
 
     /// Closes the open dialog without doing anything.
     package func closeDialog() {
-        stopMergeOfDialog()
+        finish.stopMerge(ofDialog: dialogGeneration)
         dialog = nil
         dialogGeneration += 1
     }
 
     func show(_ dialog: ReviewDialog) {
-        stopMergeOfDialog()
+        finish.stopMerge(ofDialog: dialogGeneration)
         self.dialog = dialog
         dialogGeneration += 1
-    }
-
-    /// Stops the merge the dialog shown now asked this Mac's host for, which goes on only up to right before git: the
-    /// dialog no longer waits for it.
-    private func stopMergeOfDialog() {
-        guard let merging = mergingInHost, merging.dialog == dialogGeneration, let app else { return }
-        mergingInHost = nil
-        let deletes = app.hostDeletes(of: project)
-        Task { await deletes.stopMerge(merging.id) }
     }
 
     /// True for the failure of a call to a server that does not answer.
@@ -845,6 +822,8 @@ package final class ReviewStore {
 extension ReviewStore: ReviewNotebookDelegate {}
 
 extension ReviewStore: ReviewConflictsDelegate {}
+
+extension ReviewStore: ReviewFinishDelegate {}
 
 /// What Review says of a place whose server does not answer.
 package enum ReviewWording {

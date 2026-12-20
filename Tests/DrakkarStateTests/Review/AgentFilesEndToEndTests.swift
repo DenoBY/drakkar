@@ -116,8 +116,8 @@ struct AgentFilesEndToEndTests {
         try disk.write(Self.skill, "one\ntwo\nthree\nfour\nmerged\n", in: path)
         try await commitWork(fixture)
         let review = disk.center.store(for: project)
-        await review.beginMerge(workspace)
-        await review.runMerge(.mergeCommit, deleteAfter: true)
+        await review.finish.beginMerge(workspace)
+        await review.finish.runMerge(.mergeCommit, deleteAfter: true)
         #expect(!disk.exists(path))
         #expect(read(Self.skill, in: disk.repo()) == "one\ntwo\nthree\nfour\nmerged\n")
     }
@@ -131,8 +131,8 @@ struct AgentFilesEndToEndTests {
         try disk.write(Self.skill, "one\nworkspace's\nthree\nfour\n", in: path)
         try await commitWork(fixture)
         let review = disk.center.store(for: project)
-        await review.beginMerge(workspace)
-        await review.runMerge(.mergeCommit, deleteAfter: true)
+        await review.finish.beginMerge(workspace)
+        await review.finish.runMerge(.mergeCommit, deleteAfter: true)
         guard case .conflict(let facts) = review.dialog else {
             Issue.record("expected Can't merge cleanly, got \(String(describing: review.dialog))")
             return
@@ -154,8 +154,8 @@ struct AgentFilesEndToEndTests {
         let agent = try #require(project.addTab(in: path, kind: .claude, start: .new(sessionID: UUID())).agentPane)
         #expect(await eventually { agent.command != nil })
         let review = disk.center.store(for: project)
-        await review.beginMerge(workspace)
-        await review.runMerge(.mergeCommit, deleteAfter: false)
+        await review.finish.beginMerge(workspace)
+        await review.finish.runMerge(.mergeCommit, deleteAfter: false)
         #expect(read(Self.skill, in: path) == "one\nworkspace's\nthree\nfour\n")
         var sent: [(prompt: String, file: String?)] = []
         disk.terminals.send = { prompt, pane in
@@ -448,8 +448,8 @@ struct AgentFilesEndToEndTests {
         try fixture.disk.write(Self.skill, "one\ntwo\nthree\nfour\nmerged\n", in: fixture.workspace.path)
         try await commitWork(fixture)
         let review = fixture.disk.center.store(for: fixture.project)
-        await review.beginMerge(fixture.workspace)
-        await review.runMerge(.mergeCommit, deleteAfter: false)
+        await review.finish.beginMerge(fixture.workspace)
+        await review.finish.runMerge(.mergeCommit, deleteAfter: false)
         guard case .merged(_, _, _, _, _, _, _, let agentFiles, _, _) = review.notice else {
             Issue.record("expected the merged notice, got \(String(describing: review.notice))")
             return
@@ -547,15 +547,15 @@ struct AgentFilesEndToEndTests {
         let path = workspace.path
         try disk.write(Self.skill, "unmerged\n", in: path)
         let review = disk.center.store(for: project)
-        await review.beginDelete(workspace)
+        await review.finish.beginDelete(workspace)
         let facts = try review.deleteDialog()
         #expect(facts.lostAgentFiles.map(\.summary) == ["1 synced file not carried to main"])
         #expect(facts.lostAgentFiles.map(\.paths) == [[Self.skill]])
-        await review.runDelete(choice: facts.defaultChoice)
+        await review.finish.runDelete(choice: facts.defaultChoice)
         #expect(disk.exists(path))
         var choice = try review.deleteDialog().defaultChoice
         choice.confirmedLosingWork = true
-        await review.runDelete(choice: choice)
+        await review.finish.runDelete(choice: choice)
         #expect(!disk.exists(path))
         #expect(read(Self.skill, in: disk.repo()) == "one\ntwo\nthree\nfour\n")
     }
@@ -565,10 +565,10 @@ struct AgentFilesEndToEndTests {
         let fixture = try await fixture()
         let (disk, project, workspace) = (fixture.disk, fixture.project, fixture.workspace)
         let review = disk.center.store(for: project)
-        await review.beginDelete(workspace)
+        await review.finish.beginDelete(workspace)
         let facts = try review.deleteDialog()
         #expect(facts.lostAgentFiles.isEmpty)
-        await review.runDelete(choice: facts.defaultChoice)
+        await review.finish.runDelete(choice: facts.defaultChoice)
         #expect(!disk.exists(workspace.path))
     }
 
@@ -596,14 +596,14 @@ struct AgentFilesEndToEndTests {
         try disk.write(Self.skill, "elsewhere\n", in: workspace.path)
         try await moveRecordElsewhere(fixture)
         let review = disk.center.store(for: project)
-        await review.beginDelete(workspace)
+        await review.finish.beginDelete(workspace)
         #expect(try review.deleteDialog().lostAgentFiles.map(\.paths) == [[Self.skill]])
         #expect(workspace.agentFilesElsewhere)
         review.closeDialog()
 
         try await commitWork(fixture)
-        await review.beginMerge(workspace)
-        await review.runMerge(.mergeCommit, deleteAfter: true)
+        await review.finish.beginMerge(workspace)
+        await review.finish.runMerge(.mergeCommit, deleteAfter: true)
         #expect(disk.exists(workspace.path), "\(String(describing: review.notice))")
         #expect(disk.exists(disk.repo().appending(path: "work.txt")))
         #expect(read(Self.skill, in: disk.repo()) == "one\ntwo\nthree\nfour\n")
@@ -634,8 +634,8 @@ struct AgentFilesEndToEndTests {
         let skills = path.appending(path: ".claude/skills/build", directoryHint: .isDirectory)
         try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: skills.path(percentEncoded: false))
         let review = disk.center.store(for: project)
-        await review.beginMerge(workspace)
-        await review.runMerge(.mergeCommit, deleteAfter: true)
+        await review.finish.beginMerge(workspace)
+        await review.finish.runMerge(.mergeCommit, deleteAfter: true)
         try FileManager.default.setAttributes(
             [.posixPermissions: 0o755],
             ofItemAtPath: skills.path(percentEncoded: false)
@@ -663,8 +663,8 @@ struct AgentFilesEndToEndTests {
         let gitdir = try await disk.git("rev-parse", "--absolute-git-dir", in: workspace.path)
         #expect(!disk.exists(URL(filePath: gitdir).appending(path: AgentFilesRecord.folderName)))
         let review = disk.center.store(for: project)
-        await review.beginDelete(workspace)
-        await review.runDelete(choice: try review.deleteDialog().defaultChoice)
+        await review.finish.beginDelete(workspace)
+        await review.finish.runDelete(choice: try review.deleteDialog().defaultChoice)
         #expect(!disk.exists(workspace.path))
     }
 }

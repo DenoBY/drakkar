@@ -300,7 +300,7 @@ struct DrakkarFolderTests {
             Issue.record("expected a Delete notice with Undo, got \(String(describing: review.notice))")
             return
         }
-        await review.undoDelete(undo)
+        await review.finish.undoDelete(undo)
         #expect(disk.exists(group.folder.appending(path: ".drakkar/workspace/setup.sh")))
     }
 

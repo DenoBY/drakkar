@@ -21,15 +21,16 @@ extension ReviewStore {
     ///   - caller: The id of the calling agent's pane.
     ///   - ask: How the host is asked.
     /// - Returns: What the agent reads.
-    func deleteGroupForAgent(_ workspace: WorkspaceModel, caller: String, ask: @escaping HostChangeAsk) async
+    func deleteGroupForAgent(_ workspace: WorkspaceModel, caller: String, ask: @escaping ReviewFinish.HostChangeAsk)
+        async
         -> MCPToolResult
     {
         guard let project, let app, let group = project.workspaceGroup(of: workspace) else {
-            return await deleteForAgent(workspace, caller: caller, ask: ask)
+            return await finish.deleteForAgent(workspace, caller: caller, ask: ask)
         }
         let name = project.toolName(of: workspace)
         let key = PathKey.normalized(workspace.path)
-        let own = isOwn(workspace, caller: caller)
+        let own = finish.isOwn(workspace, caller: caller)
         var facts = WorkspaceChangeFacts(workspace: key, hold: hold(workspace, in: project, group: group, own: own))
         let holds = facts.hold == nil && !own
         if holds {
@@ -66,7 +67,7 @@ extension ReviewStore {
         case .done(let done):
             if case .deferred = done.outcome {
                 // What the window knew at the ask: the host asks before the folders go once the turn is over.
-                deferredInHost[caller] = DeferredInHost(
+                finish.deferredInHost[caller] = DeferredInHost(
                     workspace: workspace,
                     tabs: Set(project.tabs(for: workspace).map(\.id)),
                     target: "",
@@ -93,7 +94,7 @@ extension ReviewStore {
     }
 
     /// The agent's answer to a Delete of the workspace of several repositories `name` whose answer was lost.
-    private static func answer(_ lost: LostDelete, _ name: String) -> MCPToolResult {
+    private static func answer(_ lost: ReviewFinish.LostDelete, _ name: String) -> MCPToolResult {
         var report = AgentGroupDelete(outcome: .refused(""), workspace: name)
         switch lost {
         case .ended(let reason): report.outcome = reason.map { .refused($0) } ?? .deleted
@@ -105,7 +106,12 @@ extension ReviewStore {
 
     /// Asks this Mac's host for an agent's Delete of a workspace of several repositories the window does not hold,
     /// which the host refuses; shows its notice.
-    private func askHeld(_ facts: WorkspaceChangeFacts, of workspace: WorkspaceModel, name: String, ask: HostChangeAsk)
+    private func askHeld(
+        _ facts: WorkspaceChangeFacts,
+        of workspace: WorkspaceModel,
+        name: String,
+        ask: ReviewFinish.HostChangeAsk
+    )
         async -> MCPToolResult
     {
         let answer: AgentToolAnswer

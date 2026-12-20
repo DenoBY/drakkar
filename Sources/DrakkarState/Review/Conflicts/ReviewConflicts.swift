@@ -13,17 +13,8 @@ protocol ReviewConflictsDelegate: AnyObject, ReviewFlow {
     func memberReview(of facts: ConflictFacts) -> ReviewStore?
     /// The workspace of several repositories `workspace` is a project of, with its review.
     func groupHolding(_ workspace: WorkspaceModel) -> (review: ReviewStore, group: WorkspaceModel)?
-    /// Reads what a Merge of `workspace` goes by.
-    func mergeFacts(of workspace: WorkspaceModel) async throws -> MergeFacts?
-    /// Runs the user's merge in this Mac's host: the dialog shown as `generation` asked for it.
-    @discardableResult
-    func merge(
-        _ facts: MergeFacts,
-        way: MergeWay,
-        deleteAfter: Bool,
-        generation: Int,
-        synced: SyncedChoices?
-    ) async -> MergeEnd
+    /// The merges of the review: Conflicts ends in one.
+    var finish: ReviewFinish { get }
 }
 
 /// The Conflicts dialog of a review: Resolve myself, the choices made in it, Merge…, Abort, Skip and the merge

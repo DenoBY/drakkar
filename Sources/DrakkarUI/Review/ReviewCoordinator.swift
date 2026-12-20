@@ -61,8 +61,8 @@ package final class ReviewCoordinator {
             return
         }
         let isPushed = store.target === workspace && store.targetFacts?.status.upstream != nil
-        guard !isPushed, let proposal = store.proposedBranchName(for: workspace), let window else {
-            Task { await store.push(workspace) }
+        guard !isPushed, let proposal = store.finish.proposedBranchName(for: workspace), let window else {
+            Task { await store.finish.push(workspace) }
             return
         }
         showPushDialog(workspace, proposal: proposal, store: store, in: window)
@@ -134,7 +134,7 @@ package final class ReviewCoordinator {
         }
         let main = store.mergeTarget(of: workspace).name
         var merge = MenuItem("Merge into \(main)…", icon: .merge) {
-            Task { await store.beginMerge(workspace) }
+            Task { await store.finish.beginMerge(workspace) }
         }
         merge.note = "local"
         // The short reason on the right, the full one in the hint.
@@ -354,7 +354,7 @@ extension ReviewCoordinator: ReviewPerformer {
             store.reload()
         case .merge(let project, let workspace):
             let store = store(for: project)
-            Task { await store.beginMerge(workspace) }
+            Task { await store.finish.beginMerge(workspace) }
         case .pushWorkspace(let project, let workspace):
             push(workspace, store: store(for: project), in: Self.window(of: project))
         case .deleteWorkspace(let project, let workspace):
@@ -363,7 +363,7 @@ extension ReviewCoordinator: ReviewPerformer {
                 Self.beginGroupDelete(workspace, store: store, in: Self.window(of: project))
                 return
             }
-            Task { await store.beginDelete(workspace) }
+            Task { await store.finish.beginDelete(workspace) }
         }
     }
 }

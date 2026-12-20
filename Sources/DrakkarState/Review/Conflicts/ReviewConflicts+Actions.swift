@@ -291,7 +291,7 @@ extension ReviewConflicts {
         guard let project, !isRunning, isCurrent(workspace) else { return }
         let key = ReviewStore.key(workspace)
         guard project.removals.finishingByUser.insert(key).inserted else {
-            notice = ReviewStore.busyNotice(workspace, "not aborted")
+            notice = ReviewFinish.busyNotice(workspace, "not aborted")
             return
         }
         isRunning = true
@@ -449,7 +449,7 @@ extension ReviewConflicts {
         }
         var merge: MergeFacts
         do {
-            guard let read = try await delegate?.mergeFacts(of: workspace) else {
+            guard let read = try await delegate?.finish.mergeFacts(of: workspace) else {
                 notice = .failure(title: "Nothing merged", detail: "\(workspace.name) has no branch checked out.")
                 return
             }
@@ -468,7 +468,7 @@ extension ReviewConflicts {
         }
         let synced = facts.syncedChoices.isEmpty ? nil : syncedChoices(of: facts, generation: generation)
         guard
-            let end = await delegate?.merge(
+            let end = await delegate?.finish.merge(
                 merge,
                 way: facts.way,
                 deleteAfter: facts.deleteAfter,
@@ -493,7 +493,7 @@ extension ReviewConflicts {
         let generation = dialogGeneration
         let key = PathKey.normalized(facts.workspace.path)
         guard project.removals.finishingByUser.insert(key).inserted else {
-            notice = ReviewStore.busyNotice(facts.workspace, "not merged")
+            notice = ReviewFinish.busyNotice(facts.workspace, "not merged")
             return
         }
         isRunning = true

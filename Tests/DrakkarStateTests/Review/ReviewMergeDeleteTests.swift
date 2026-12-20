@@ -61,8 +61,8 @@ struct ReviewMergeDeleteTests {
     func deleteAfterMerge() async throws {
         for way in [MergeWay.mergeCommit, .rebase] {
             let opened = try await open()
-            await opened.review.beginMerge(opened.workspace)
-            await opened.review.runMerge(way, deleteAfter: true)
+            await opened.review.finish.beginMerge(opened.workspace)
+            await opened.review.finish.runMerge(way, deleteAfter: true)
             #expect(steps(opened).contains(.deleteBranch(opened.branch, force: false)), "\(way)")
             await opened.project.refreshGit()
             #expect(opened.project.workspaces.isEmpty, "\(way)")
@@ -72,8 +72,8 @@ struct ReviewMergeDeleteTests {
     @Test("Delete after a squash merge takes the branch with -D at the squashed tip, with the copies in it")
     func squashDeleteWithChild() async throws {
         let opened = try await open(copy: true)
-        await opened.review.beginMerge(opened.workspace)
-        await opened.review.runMerge(.squash, deleteAfter: true)
+        await opened.review.finish.beginMerge(opened.workspace)
+        await opened.review.finish.runMerge(.squash, deleteAfter: true)
         #expect(removedFolders(opened) == ["agent-1", opened.workspace.path.lastPathComponent])
         #expect(steps(opened).contains(.deleteBranch(opened.branch, force: true)), "\(steps(opened))")
     }
@@ -81,9 +81,9 @@ struct ReviewMergeDeleteTests {
     @Test("Delete after a merge keeps a workspace that got new uncommitted files since the Merge dialog opened")
     func deleteAfterMergeWithNewFiles() async throws {
         let opened = try await open()
-        await opened.review.beginMerge(opened.workspace)
+        await opened.review.finish.beginMerge(opened.workspace)
         try opened.disk.write("new.py", "new\n", in: opened.workspace.path)
-        await opened.review.runMerge(.mergeCommit, deleteAfter: true)
+        await opened.review.finish.runMerge(.mergeCommit, deleteAfter: true)
         #expect(steps(opened).isEmpty)
         // The merge went in.
         #expect(try await opened.disk.git("show", "main:shared.txt", in: opened.disk.repo()).hasPrefix("two"))
@@ -98,9 +98,9 @@ struct ReviewMergeDeleteTests {
     @Test("Merge with a Delete that did not go through says why")
     func mergeKeptWorkspaceTellsWhy() async throws {
         let opened = try await open()
-        await opened.review.beginMerge(opened.workspace)
+        await opened.review.finish.beginMerge(opened.workspace)
         try opened.disk.write("new.py", "new\n", in: opened.workspace.path)
-        await opened.review.runMerge(.mergeCommit, deleteAfter: true)
+        await opened.review.finish.runMerge(.mergeCommit, deleteAfter: true)
         #expect(removedFolders(opened).isEmpty)
         guard case .failure(let title, let detail) = opened.review.notice else {
             Issue.record("expected the kept notice, got \(String(describing: opened.review.notice))")
@@ -115,8 +115,8 @@ struct ReviewMergeDeleteTests {
         // A folder that cannot go to the trash is erased at once: its teardown runs at Delete, not at the purge.
         let opened = try await open(copy: true, mover: { _, _ in throw POSIXError(.EXDEV) })
         opened.project.updatePreferences { $0.teardownCommand = "echo No such container >&2; exit 1" }
-        await opened.review.beginMerge(opened.workspace)
-        await opened.review.runMerge(.mergeCommit, deleteAfter: true)
+        await opened.review.finish.beginMerge(opened.workspace)
+        await opened.review.finish.runMerge(.mergeCommit, deleteAfter: true)
         #expect(removedFolders(opened) == ["agent-1", opened.workspace.path.lastPathComponent])
         guard case .deleted(let title, _, let teardownFailed, _, _) = opened.review.notice else {
             Issue.record("expected the teardown notice, got \(String(describing: opened.review.notice))")
@@ -126,8 +126,8 @@ struct ReviewMergeDeleteTests {
         #expect(teardownFailed)
 
         let plain = try await open(copy: true)
-        await plain.review.beginMerge(plain.workspace)
-        await plain.review.runMerge(.mergeCommit, deleteAfter: true)
+        await plain.review.finish.beginMerge(plain.workspace)
+        await plain.review.finish.runMerge(.mergeCommit, deleteAfter: true)
         guard case .merged(_, _, _, _, let deleted, _, _, _, _, let commit) = plain.review.notice else {
             Issue.record("expected the merged notice, got \(String(describing: plain.review.notice))")
             return
@@ -162,8 +162,8 @@ struct ReviewMergeDeleteTests {
             }
             defer { if let pid { opened.disk.stopProcess(pid) } }
             await opened.project.refreshGit()
-            await opened.review.beginMerge(opened.workspace)
-            await opened.review.runMerge(.mergeCommit, deleteAfter: true)
+            await opened.review.finish.beginMerge(opened.workspace)
+            await opened.review.finish.runMerge(.mergeCommit, deleteAfter: true)
             #expect(steps(opened).isEmpty, "\(hold)")
             guard case .failure(let title, let shown) = opened.review.notice else {
                 Issue.record("expected the kept notice, got \(String(describing: opened.review.notice))")

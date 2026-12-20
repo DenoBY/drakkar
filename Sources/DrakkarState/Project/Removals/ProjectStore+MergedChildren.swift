@@ -118,7 +118,7 @@ extension ProjectStore: WorkspaceRemovalsDelegate {
 
     /// The ask of the check of an agent's child of one repository, with what only the window knows of it.
     private func mergeCheck(of child: WorkspaceModel, review: ReviewStore) async throws -> MergedChildrenRequest {
-        let delete = try await review.deleteRequest(of: child, caller: "")
+        let delete = try await review.finish.deleteRequest(of: child, caller: "")
         let key = PathKey.normalized(child.path)
         let hold = removalHold(of: child, folders: [child.path], checking: [.finishing, .running, .onlyIdleAgents])
         let told = MergedChildTold(

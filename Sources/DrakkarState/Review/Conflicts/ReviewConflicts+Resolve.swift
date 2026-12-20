@@ -40,7 +40,7 @@ extension ReviewConflicts {
         }
         let key = PathKey.normalized(workspace.path)
         guard project.removals.finishingByUser.insert(key).inserted else {
-            notice = ReviewStore.busyNotice(workspace, "not merged")
+            notice = ReviewFinish.busyNotice(workspace, "not merged")
             return
         }
         isRunning = true
@@ -147,7 +147,7 @@ extension ReviewConflicts {
         let key = PathKey.normalized(workspace.path)
         let generation = dialogGeneration
         guard project.removals.finishingByUser.insert(key).inserted else {
-            notice = ReviewStore.busyNotice(workspace, "not merged")
+            notice = ReviewFinish.busyNotice(workspace, "not merged")
             return
         }
         isRunning = true

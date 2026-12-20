@@ -177,11 +177,11 @@ private func reopened(_ agent: PointAgent) throws -> PointAgent {
 /// Deletes `workspace` through the dialog and returns the notice's Undo.
 @MainActor
 private func delete(_ workspace: WorkspaceModel, in review: ReviewStore) async throws -> DeleteUndo {
-    await review.beginDelete(workspace)
+    await review.finish.beginDelete(workspace)
     var choice = try review.deleteDialog().defaultChoice
     choice.confirmedLosingWork = true
     choice.deleteBranch = .force
-    await review.runDelete(choice: choice)
+    await review.finish.runDelete(choice: choice)
     guard case .deleted(_, _, _, _, let undo?) = review.notice else { throw CancellationError() }
     return undo
 }
@@ -987,7 +987,7 @@ extension InboxStoreTests {
         #expect(agent.taken == nil)
         #expect(agent.inbox.item(id)?.planPoints.first?.released?.batch == undo.batch)
 
-        await review.undoDelete(undo)
+        await review.finish.undoDelete(undo)
         #expect(agent.taken?.status == .needsYou)
         #expect(agent.taken?.workspacePath == was.workspacePath)
         let back = try reopened(agent)
@@ -1010,7 +1010,7 @@ extension InboxStoreTests {
         let review = disk.center.store(for: project)
         let undo = try await delete(try #require(project.workspaces.first), in: review)
         #expect(agent.taken == nil)
-        await review.undoDelete(undo)
+        await review.finish.undoDelete(undo)
         #expect(agent.taken?.status == .finished)
         await agent.inbox.tick()
         #expect(agent.taken?.status == .finished)

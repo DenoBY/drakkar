@@ -83,7 +83,7 @@ extension ReviewStore {
         let key = PathKey.normalized(folder)
         // Clean up and the removal on a subagent's stop take the copy as a whole too: one of them at a time.
         guard app.removingGroupCopies.insert(key).inserted else {
-            notice = Self.busyNotice(row, "not deleted")
+            notice = ReviewFinish.busyNotice(row, "not deleted")
             return
         }
         isRunning = true
@@ -104,8 +104,8 @@ extension ReviewStore {
         }
         request.copy = folder
         let id = UUID()
-        askedInHost.insert(id)
-        deletingInHost[id] = DeletingInHost(workspace: row, group: facts.group, byUser: true, copy: true)
+        finish.askedInHost.insert(id)
+        finish.deletingInHost[id] = DeletingInHost(workspace: row, group: facts.group, byUser: true, copy: true)
         // Its notice is read as the reason it stopped: an older one must not pass for it.
         notice = nil
         let confirmed = GroupDeleteConfirmation(key: hostKey, read: facts.read, choice: choice)
@@ -118,12 +118,12 @@ extension ReviewStore {
                 confirmed: confirmed
             )
         } catch {
-            if case .notReached(let reason) = await failedInHost(id, error, name: name) {
+            if case .notReached(let reason) = await finish.failedInHost(id, error, name: name) {
                 notice = .failure(title: "\(name) not deleted", detail: reason)
             }
             return
         }
-        let retired = answered(id)
+        let retired = finish.answered(id)
         switch done.outcome {
         case .kept(let refusal):
             if let retired { await app.restoreRetiredTabs(batch: retired.batch, in: retired.folders) }
@@ -166,7 +166,7 @@ extension ReviewStore {
                 store.watch.noteWorkspacesChanged()
             }
             notice = nil
-            if !report(part.result, name: "\(row.name) in \(part.repository)", target: part.base, undo: nil) {
+            if !finish.report(part.result, name: "\(row.name) in \(part.repository)", target: part.base, undo: nil) {
                 gone = false
                 break
             }

@@ -59,8 +59,8 @@ struct RetiredTabsTests {
     /// Deletes the workspace through Review's dialog and returns the notice's Undo.
     private func delete(_ fixture: Fixture) async throws -> DeleteUndo {
         let review = fixture.review
-        await review.beginDelete(fixture.workspace)
-        await review.runDelete(choice: try review.deleteDialog().defaultChoice)
+        await review.finish.beginDelete(fixture.workspace)
+        await review.finish.runDelete(choice: try review.deleteDialog().defaultChoice)
         guard case .deleted(_, _, _, _, let undo?) = review.notice else {
             Issue.record("expected a deleted notice with Undo, got \(String(describing: review.notice))")
             throw CancellationError()
@@ -128,8 +128,8 @@ struct RetiredTabsTests {
     func mergeWithDeleteCloses() async throws {
         let fixture = try await fixture(commit: true)
         let review = fixture.review
-        await review.beginMerge(fixture.workspace)
-        await review.runMerge(.mergeCommit, deleteAfter: true)
+        await review.finish.beginMerge(fixture.workspace)
+        await review.finish.runMerge(.mergeCommit, deleteAfter: true)
         #expect(await eventually { !fixture.disk.exists(fixture.workspace.path) })
         #expect(!fixture.project.tabs.contains { $0 === fixture.tab })
     }
@@ -144,10 +144,10 @@ struct RetiredTabsTests {
         await project.refreshGit()
         let copyTab = project.addTab(in: copy, kind: .claude, start: .resume(sessionID: UUID().uuidString.lowercased()))
         let review = fixture.review
-        await review.beginDelete(fixture.workspace)
+        await review.finish.beginDelete(fixture.workspace)
         var choice = try review.deleteDialog().defaultChoice
         choice.confirmedBusy = true
-        await review.runDelete(choice: choice)
+        await review.finish.runDelete(choice: choice)
         #expect(!disk.exists(copy))
         #expect(!project.tabs.contains { $0 === copyTab })
         #expect(!project.tabs.contains { $0 === fixture.tab })
@@ -163,7 +163,7 @@ struct RetiredTabsTests {
         let undo = try await delete(fixture)
         let active = project.activeTabID
 
-        await fixture.review.undoDelete(undo)
+        await fixture.review.finish.undoDelete(undo)
         #expect(fixture.disk.exists(fixture.workspace.path))
         let tab = try restoredTab(of: agent.id, in: fixture)
         #expect(tab.orderedPanes.map(\.id) == [agent.id])
@@ -196,7 +196,7 @@ struct RetiredTabsTests {
         let undo = try await delete(fixture)
         let mainTab = project.addTab(in: project.main.path, kind: .shell, start: nil)
 
-        await fixture.review.undoDelete(undo)
+        await fixture.review.finish.undoDelete(undo)
         let first = try restoredTab(of: fixture.agent.id, in: fixture)
         let next = try restoredTab(of: secondAgent.id, in: fixture)
         #expect(project.tabs.suffix(3).map(\.id) == [mainTab.id, first.id, next.id])
@@ -209,7 +209,7 @@ struct RetiredTabsTests {
         let fixture = try await fixture()
         let project = fixture.project
         let undo = try await delete(fixture)
-        await fixture.review.undoDelete(undo)
+        await fixture.review.finish.undoDelete(undo)
         let pane = try #require(try restoredTab(of: fixture.agent.id, in: fixture).orderedPanes.first)
 
         project.restart(pane)
@@ -226,7 +226,7 @@ struct RetiredTabsTests {
         let fixture = try await fixture(start: .new(sessionID: session))
         let project = fixture.project
         let undo = try await delete(fixture)
-        await fixture.review.undoDelete(undo)
+        await fixture.review.finish.undoDelete(undo)
         let pane = try #require(try restoredTab(of: fixture.agent.id, in: fixture).orderedPanes.first)
         #expect(!pane.hasTranscript)
 
@@ -244,7 +244,7 @@ struct RetiredTabsTests {
         let undo = try await delete(fixture)
         fixture.disk.app.batchGone(undo.batch)
 
-        await fixture.review.undoDelete(undo)
+        await fixture.review.finish.undoDelete(undo)
         #expect(fixture.disk.exists(fixture.workspace.path))
         #expect(!project.tabs.flatMap(\.orderedPanes).contains { $0.id == fixture.agent.id })
     }

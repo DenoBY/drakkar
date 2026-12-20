@@ -347,7 +347,7 @@ extension NoticePresenter {
 
     private func undoDelete(_ undo: DeleteUndo, review: ReviewStore, of notice: Notice) -> NoticeAction {
         action("Undo", .undo, tip: ReviewCoordinator.undoHint(undo), of: notice, undone: true) {
-            Task { await review.undoDelete(undo) }
+            Task { await review.finish.undoDelete(undo) }
         }
     }
 

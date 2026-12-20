@@ -756,7 +756,7 @@ struct GroupWorkspaceTests {
             Issue.record("expected a Delete notice with Undo, got \(String(describing: review.notice))")
             return
         }
-        await review.undoDelete(undo)
+        await review.finish.undoDelete(undo)
         #expect(disk.app.workspaceGroups.first?.id == group.id)
         #expect(disk.exists(group.folder.appending(path: "compose.yml")))
         for member in group.members { #expect(disk.exists(member.worktree)) }
@@ -807,7 +807,7 @@ struct GroupWorkspaceTests {
             Issue.record("expected a Delete notice with Undo, got \(String(describing: review.notice))")
             return
         }
-        await review.undoDelete(undo)
+        await review.finish.undoDelete(undo)
         for name in [".idea", "notes"] {
             #expect(Self.isOwnEntry(name, in: group.folder), "\(name) is not a copy of its own after Undo")
         }
@@ -962,7 +962,7 @@ struct GroupWorkspaceTests {
             Issue.record("expected a Delete notice with Undo, got \(String(describing: review.notice))")
             return
         }
-        await review.undoDelete(undo)
+        await review.finish.undoDelete(undo)
         #expect(disk.exists(group.folder))
         #expect(disk.exists(try #require(group.member(of: disk.repo("shop/web"))).worktree))
         #expect(disk.app.workspaceGroups.first?.id == group.id)

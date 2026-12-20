@@ -87,7 +87,7 @@ extension ReviewStore {
         return true
     }
 
-    /// Pushes one project's branch where Push of a workspace of one sends it (``pushRoute(of:status:in:)``).
+    /// Pushes one project's branch where Push of a workspace of one sends it (``finish.pushRoute(of:status:in:)``).
     private func push(_ member: GroupFinishProject) async -> GroupProjectEnd {
         guard let project else {
             return GroupProjectEnd(project: member.name, target: member.into.branch, state: .failed("closed"))
@@ -96,7 +96,7 @@ extension ReviewStore {
         do {
             let status = try await git.status(in: member.place.folder)
             let destination: PushStore.Destination
-            switch try await pushRoute(of: member.branch, status: status, in: member.place.folder) {
+            switch try await finish.pushRoute(of: member.branch, status: status, in: member.place.folder) {
             case .to(let found, _): destination = found
             case .refused(let reason):
                 return GroupProjectEnd(project: member.name, target: member.into.branch, state: .failed(reason))
@@ -122,7 +122,7 @@ extension ReviewStore {
     /// first push, as for a workspace of one; `nil` when the branch has a name or a project's branch is on
     /// origin already, which keeps it.
     package func groupBranchProposal(of workspace: WorkspaceModel) async -> BranchProposal? {
-        guard isGroup(workspace), let proposal = proposedBranchName(for: workspace) else { return nil }
+        guard isGroup(workspace), let proposal = finish.proposedBranchName(for: workspace) else { return nil }
         do {
             return try await pushedProject(of: workspace) == nil ? proposal : nil
         } catch {
@@ -189,16 +189,16 @@ extension ReviewStore {
     ///
     /// - Throws: git's error when a rename fails; the projects renamed before it have their old name again.
     private func renameGroup(_ workspace: WorkspaceModel, from current: String, to name: String) async throws
-        -> RenameStop?
+        -> ReviewFinish.RenameStop?
     {
         guard let project else { throw CancellationError() }
-        if let problem = await branchNameProblem(name, for: workspace) { return .name(problem) }
+        if let problem = await finish.branchNameProblem(name, for: workspace) { return .name(problem) }
         // Re-check after await: the workspace may have gone or switched branches meanwhile, a project may not be
         // listed yet, or its agent may have woken up.
         guard isCurrent(workspace), let members = project.groupMembers(of: workspace, allOn: current) else {
             return .name("\(workspace.name) changed meanwhile. Try again.")
         }
-        if let refusal = renameRefusal(of: workspace) { return .busy(refusal) }
+        if let refusal = finish.renameRefusal(of: workspace) { return .busy(refusal) }
         try await project.renameGroupBranch(of: workspace, members: members, from: current, to: name)
         return nil
     }

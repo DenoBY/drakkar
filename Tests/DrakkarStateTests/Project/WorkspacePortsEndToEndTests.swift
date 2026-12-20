@@ -238,8 +238,8 @@ struct WorkspacePortsEndToEndTests {
         #expect(list.text.contains(#""ports":"41010–41019""#))
 
         let review = disk.center.store(for: alpha)
-        await review.beginDelete(workspace)
-        await review.runDelete(choice: try review.deleteDialog().defaultChoice)
+        await review.finish.beginDelete(workspace)
+        await review.finish.runDelete(choice: try review.deleteDialog().defaultChoice)
         await disk.app.trash.purgeWaiting()
         #expect(try String(contentsOf: teardownFile, encoding: .utf8) == "ws-2 41010 41010 10")
     }
@@ -271,8 +271,8 @@ struct WorkspacePortsEndToEndTests {
         #expect(info["workspace"] == "ws-3")
 
         let review = disk.center.store(for: alpha)
-        await review.beginDelete(first)
-        await review.runDelete(choice: try review.deleteDialog().defaultChoice)
+        await review.finish.beginDelete(first)
+        await review.finish.runDelete(choice: try review.deleteDialog().defaultChoice)
         await disk.app.trash.purgeWaiting()
         await alpha.refreshGit()
         #expect(!alpha.workspaces.contains { $0.path == first.path })
@@ -288,8 +288,8 @@ struct WorkspacePortsEndToEndTests {
         let deleted = try await disk.newWorkspace(in: alpha)
         let ports = try #require(deleted.ports)
         let review = disk.center.store(for: alpha)
-        await review.beginDelete(deleted)
-        await review.runDelete(choice: try review.deleteDialog().defaultChoice)
+        await review.finish.beginDelete(deleted)
+        await review.finish.runDelete(choice: try review.deleteDialog().defaultChoice)
         guard case .deleted(_, _, _, _, let undo?) = review.notice else {
             Issue.record("expected a deleted notice with Undo, got \(String(describing: review.notice))")
             return
@@ -298,7 +298,7 @@ struct WorkspacePortsEndToEndTests {
         let meanwhile = try await disk.newWorkspace(in: alpha)
         Self.expectApart([ports, meanwhile.ports])
 
-        await review.undoDelete(undo)
+        await review.finish.undoDelete(undo)
         await alpha.refreshGit()
         let back = try #require(
             alpha.workspaces.first { PathKey.normalized($0.path) == PathKey.normalized(deleted.path) }

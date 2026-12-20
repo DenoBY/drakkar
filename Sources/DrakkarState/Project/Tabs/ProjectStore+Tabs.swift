@@ -438,7 +438,7 @@ extension ProjectStore {
         // Close other tabs of another place of the strip may ask about it there.
         for store in placeGroup where store !== self { _ = store.dropFromCloseQuestions(tab) }
         app?.agentsStopped(tab.orderedPanes)
-        for pane in tab.orderedPanes { review?.forgetDeferredDelete(of: pane.agentID) }
+        for pane in tab.orderedPanes { review?.finish.forgetDeferredDelete(of: pane.agentID) }
         if activeTabID == tab.id { activateNeighbor(of: tab) }
         tabs.removeAll { $0 === tab }
         tabState.forget(tab)
@@ -494,7 +494,7 @@ extension ProjectStore {
         // Its shell exited, or its agent, while a question about it was open: nothing is left to ask about.
         dropQuestions(aboutPane: pane.id)
         app?.agentsStopped([pane])
-        review?.forgetDeferredDelete(of: pane.agentID)
+        review?.finish.forgetDeferredDelete(of: pane.agentID)
         if !tab.remove(pane.id) {
             if !workspace(of: tab).isMain, pane.kind.isAgent {
                 workspace(of: tab).lastSessionID = pane.hasTranscript ? pane.sessionID : nil

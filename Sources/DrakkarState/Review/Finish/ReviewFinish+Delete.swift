@@ -96,7 +96,7 @@ struct RemovalContext {
     }
 }
 
-extension ReviewStore {
+extension ReviewFinish {
     // MARK: - Delete
 
     /// Opens the Delete dialog for a workspace, an agent's copy or an external worktree.
@@ -172,13 +172,6 @@ extension ReviewStore {
     /// a Delete by itself.
     static func keptTitle(_ name: String, merged: Bool) -> String {
         RemovalSnapshot.keptTitle(name, merged: merged)
-    }
-
-    /// True when an agent pane of the tabs in the folders `keys` works or waits.
-    static func hasWorkingAgent(in tabs: [TabModel], at keys: Set<String>) -> Bool {
-        tabs.filter { keys.contains(PathKey.normalized($0.workspacePath)) }.flatMap(\.orderedPanes).contains {
-            $0.kind.isAgent && $0.displayStatus.isBusy
-        }
     }
 
     /// Undo on a Delete notice: moves the folders back from the trash and refreshes the projects.

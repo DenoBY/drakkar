@@ -134,7 +134,7 @@ extension AppStore {
         if let id = retiring.delete, let review = review(thatAsked: id) {
             // The window's own Delete, wherever its Review is: one that is over keeps the workspace, as its answer
             // went or failed and nothing stands for its tabs any more.
-            guard review.deletingInHost[id] != nil, let project = review.project else {
+            guard review.finish.deletingInHost[id] != nil, let project = review.project else {
                 await hostDeletes.retired(DeleteRetiredParams(id: retiring.id, kept: Self.deleteOver))
                 return
             }
@@ -146,15 +146,15 @@ extension AppStore {
         if kept == nil, let project = projectOrMember(at: retiring.project) {
             let keys = Set(retiring.folders.map(PathKey.normalized))
             // Being removed now: a Merge, Delete or setup of it waits for the outcome (``take(_:)``).
-            let asked = retiring.delete == nil ? project.review?.deferredInHost[retiring.caller] : nil
+            let asked = retiring.delete == nil ? project.review?.finish.deferredInHost[retiring.caller] : nil
             if asked != nil {
                 project.removals.finishingByUser.insert(PathKey.normalized(retiring.workspace))
                 project.removals.removingWorktrees.formUnion(keys)
-                project.review?.deferredInHost[retiring.caller]?.retired = (retiring.batch, retiring.folders)
+                project.review?.finish.deferredInHost[retiring.caller]?.retired = (retiring.batch, retiring.folders)
             } else {
                 // Another client's: what retires for it comes back should it keep the workspace.
                 let other = OthersDelete(retiring.delete, caller: retiring.caller)
-                project.review?.retiredForOthers[other] = (retiring.batch, retiring.folders)
+                project.review?.finish.retiredForOthers[other] = (retiring.batch, retiring.folders)
             }
             if retiring.group == nil {
                 retire(keys, batch: retiring.batch, in: project)
@@ -171,7 +171,7 @@ extension AppStore {
 
     /// The Review that asked this Mac's host to run the Delete `id` now, `nil` when none did: another client asked.
     private func review(thatAsked id: UUID) -> ReviewStore? {
-        allStores.lazy.compactMap(\.review).first { $0.askedInHost.contains(id) }
+        allStores.lazy.compactMap(\.review).first { $0.finish.askedInHost.contains(id) }
     }
 
     /// Answers the host before the folders of a Delete the window asked it to run now go: retires their tabs unless
@@ -179,20 +179,20 @@ extension AppStore {
     /// or an agent there works; a Delete the user confirmed also stays once its dialog closed, and closes it otherwise.
     private func answerOwn(_ retiring: DeleteRetiring, id: UUID, in project: ProjectStore, review: ReviewStore) async {
         let keys = Set(retiring.folders.map(PathKey.normalized))
-        if let own = review.deletingInHost[id], own.group != nil {
+        if let own = review.finish.deletingInHost[id], own.group != nil {
             return await answerOwnGroup(retiring, own, id: id, in: project, review: review)
         }
         // What agents left running there is stopped by now: a notice of meanwhile is not this Delete's.
         review.notice = nil
         // The dialog showed the setups that run there and the user went on: they end now that the host's checks
         // passed, before the tabs retire.
-        if let own = review.deletingInHost[id], let shown = own.shown, review.dialogGeneration == own.dialog,
+        if let own = review.finish.deletingInHost[id], let shown = own.shown, review.dialogGeneration == own.dialog,
             review.isCurrent(own.workspace)
         {
-            await review.stopSetups(in: shown)
+            await review.finish.stopSetups(in: shown)
         }
         // Re-check after await: the dialog may have closed, or the workspace gone, meanwhile.
-        let own = review.deletingInHost[id]
+        let own = review.finish.deletingInHost[id]
         let kept = own.flatMap { keepsOwn(retiring, $0, in: project, review: review) }
         if kept == nil {
             // The dialog's Delete starts: the dialog closes, as the user agreed to what it showed.
@@ -201,7 +201,7 @@ extension AppStore {
             // may hold some of them too.
             let marked = keys.subtracting(project.removals.removingWorktrees)
             project.removals.removingWorktrees.formUnion(marked)
-            review.deletingInHost[id]?.retired = DeletingInHost.Retired(
+            review.finish.deletingInHost[id]?.retired = DeletingInHost.Retired(
                 batch: retiring.batch,
                 folders: retiring.folders,
                 marked: marked
@@ -259,7 +259,7 @@ extension AppStore {
                 store.removals.removingWorktrees.formUnion(added)
                 retired.elsewhere.append((store, added))
             }
-            review.deletingInHost[id]?.retired = retired
+            review.finish.deletingInHost[id]?.retired = retired
             retireGroup(keys, batch: retiring.batch, in: stores.tabbed)
         }
         await hostDeletes(of: project).retired(DeleteRetiredParams(id: retiring.id, refusal: kept))
@@ -292,7 +292,7 @@ extension AppStore {
         if !review.isCurrent(own.workspace) { return DeleteRefusal(reason: RemovalSnapshot.changedMeanwhile) }
         // Once the dialog closed or changed meanwhile, the Delete is not the one the user agreed to.
         if let generation = own.dialog, review.dialogGeneration != generation {
-            return DeleteRefusal(reason: ReviewStore.dialogClosed)
+            return DeleteRefusal(reason: ReviewFinish.dialogClosed)
         }
         // The host reads the tabs from where it placed the panes: one opened in a copy since may be missing there. The
         // dialog listed the copies the Delete takes and the user agreed to close their tabs; not one made since.
@@ -341,9 +341,9 @@ extension AppStore {
             return DeleteRefusal(hold, of: workspace.name)
         }
         // Another client's Delete now is none of the window's deferred ones, whatever pane asked.
-        let asked = retiring.delete == nil ? review.deferredInHost[retiring.caller] : nil
+        let asked = retiring.delete == nil ? review.finish.deferredInHost[retiring.caller] : nil
         let tabs = asked?.tabs ?? Set(project.tabs(for: workspace).map(\.id))
-        if let hold = review.keepsAfterTurn(workspace, tabs: tabs, paneID: retiring.caller) {
+        if let hold = review.finish.keepsAfterTurn(workspace, tabs: tabs, paneID: retiring.caller) {
             return DeleteRefusal(hold, of: workspace.name)
         }
         if let copy = Self.tabbedCopy(inside: workspace.path, folders: retiring.folders, in: project) {
@@ -368,9 +368,9 @@ extension AppStore {
             checking: [.reviewBusy, .finishing, .running, .unsaved]
         )
         if let hold { return DeleteRefusal(hold, of: workspace.name) }
-        let asked = retiring.delete == nil ? review.deferredInHost[retiring.caller] : nil
+        let asked = retiring.delete == nil ? review.finish.deferredInHost[retiring.caller] : nil
         let tabs = asked?.tabs ?? Set(project.tabs(for: workspace).map(\.id))
-        return review.keepsAfterTurn(workspace, tabs: tabs, paneID: retiring.caller).map {
+        return review.finish.keepsAfterTurn(workspace, tabs: tabs, paneID: retiring.caller).map {
             DeleteRefusal($0, of: workspace.name)
         }
     }
@@ -414,13 +414,15 @@ extension AppStore {
 
     /// Takes the end of the Delete `id` that `review` asked to run now.
     private func take(_ ended: DeleteEnded, id: UUID, askedBy review: ReviewStore) async {
-        if review.deletingInHost[id] != nil {
-            review.deletingInHost[id]?.ended = ended
+        if review.finish.deletingInHost[id] != nil {
+            review.finish.deletingInHost[id]?.ended = ended
             return
         }
         // Its answer came, or was lost: nothing of it is told any more.
-        review.askedInHost.remove(id)
-        if let late = review.unknownInHost.removeValue(forKey: id) { await review.takeLate(ended, of: late) }
+        review.finish.askedInHost.remove(id)
+        if let late = review.finish.unknownInHost.removeValue(forKey: id) {
+            await review.finish.takeLate(ended, of: late)
+        }
     }
 
     /// Forgets the deferred Delete `ended` ends, and the marks of its folders being removed.
@@ -428,7 +430,7 @@ extension AppStore {
     /// - Returns: What the window knew at its ask; `nil` for another client's Delete now, whatever pane asked, and for
     ///   one the window did not defer.
     private func endDeferred(_ ended: DeleteEnded, in project: ProjectStore, review: ReviewStore) -> DeferredInHost? {
-        guard ended.delete == nil, let asked = review.deferredInHost.removeValue(forKey: ended.caller) else {
+        guard ended.delete == nil, let asked = review.finish.deferredInHost.removeValue(forKey: ended.caller) else {
             return nil
         }
         if let retired = asked.retired {
@@ -463,7 +465,7 @@ extension AppStore {
     private func take(_ ended: DeleteEnded, asked: DeferredInHost?, in project: ProjectStore, review: ReviewStore)
         async
     {
-        let other = review.retiredForOthers.removeValue(forKey: OthersDelete(ended.delete, caller: ended.caller))
+        let other = review.finish.retiredForOthers.removeValue(forKey: OthersDelete(ended.delete, caller: ended.caller))
         let retired = asked?.retired ?? other
         let workspace = project.workspace(at: ended.workspace)
         // Carried before the folder went or the workspace stayed, as the window's own Delete carried with its notice.
@@ -476,7 +478,7 @@ extension AppStore {
             if let retired { await restoreRetiredTabs(batch: retired.batch, in: retired.folders) }
             // It went meanwhile, or its tab with it: nothing to tell; nor of another client's Delete, which tells it.
             guard workspace != nil, ended.delete == nil else { return }
-            review.showKept(ended.name, refusal, merged: asked?.merged ?? false)
+            review.finish.showKept(ended.name, refusal, merged: asked?.merged ?? false)
         case .removed(let result, let batch):
             trash.keepElsewhere(result.trashed, batch: batch)
             project.noteRemoval(result)
@@ -484,7 +486,7 @@ extension AppStore {
             // The branch the host measured the work against at the end, as the branch that stays was kept for it.
             let target = ended.target ?? asked?.target ?? project.main.branch ?? "HEAD"
             review.notice = nil
-            let gone = review.report(result, name: ended.name, target: target, undo: nil)
+            let gone = review.finish.report(result, name: ended.name, target: target, undo: nil)
             if gone, case .deleted(let title, let detail, let teardownFailed, let output, _)? = review.notice {
                 let plain = !teardownFailed && detail.isEmpty
                 review.notice =
@@ -514,10 +516,10 @@ extension AppStore {
     /// - Returns: False when the place's Review did not ask for that Delete.
     func answerPlace(_ retiring: DeleteRetiring, of store: ProjectStore) async -> Bool {
         guard retiring.mergedInto == nil, let id = retiring.delete, let review = store.review,
-            review.askedInHost.contains(id)
+            review.finish.askedInHost.contains(id)
         else { return false }
         // One that is over keeps the workspace: its answer went or failed, and nothing stands for its tabs any more.
-        guard review.deletingInHost[id] != nil else {
+        guard review.finish.deletingInHost[id] != nil else {
             await hostDeletes(of: store).retired(DeleteRetiredParams(id: retiring.id, kept: Self.deleteOver))
             return true
         }
@@ -528,7 +530,8 @@ extension AppStore {
     /// Takes the end of a Delete the server of the place `store` ran that the place's Review asked to run now: one
     /// whose answer was lost shows how it went in place of the notice that it may be deleted.
     func takePlace(_ ended: DeleteEnded, of store: ProjectStore) async {
-        guard ended.mergedInto == nil, let id = ended.delete, let review = store.review, review.askedInHost.contains(id)
+        guard ended.mergedInto == nil, let id = ended.delete, let review = store.review,
+            review.finish.askedInHost.contains(id)
         else { return }
         await take(ended, id: id, askedBy: review)
     }

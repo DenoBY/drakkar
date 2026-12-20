@@ -114,7 +114,7 @@ struct GroupCopiesTests {
         #expect(!fixture.disk.exists(copy))
         #expect(fixture.disk.app.workspaceGroups.contains { $0.id == fixture.group.id })
         #expect(fixture.disk.exists(fixture.model.path.appending(path: "api")))
-        await review.undoDelete(undo)
+        await review.finish.undoDelete(undo)
         #expect(fixture.disk.exists(copy.appending(path: "api/shared.txt")))
         #expect(fixture.disk.exists(copy.appending(path: "web/feature.txt")))
     }

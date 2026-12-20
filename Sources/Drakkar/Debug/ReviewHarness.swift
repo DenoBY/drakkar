@@ -229,7 +229,7 @@ final class ReviewHarness {
         case "endmenu":
             pressSplitMore()
         case "delete":
-            await reviewStore.beginDelete(fix)
+            await reviewStore.finish.beginDelete(fix)
         case "picker":
             pressTargetChip()
         case "gitlog":
@@ -371,15 +371,15 @@ final class ReviewHarness {
     {
         switch state {
         case "pushed":
-            await reviewStore.push(fix)
+            await reviewStore.finish.push(fix)
         case "merge", "mergemany":
-            await reviewStore.beginMerge(fix)
+            await reviewStore.finish.beginMerge(fix)
         case "mergemanyall":
-            await reviewStore.beginMerge(fix)
+            await reviewStore.finish.beginMerge(fix)
             await settle(0.4)
             press { $0.title == "Show all" }
         case "squash":
-            await reviewStore.beginMerge(fix)
+            await reviewStore.finish.beginMerge(fix)
             await settle(0.4)
             press { $0.title == "Squash" }
             press { $0.title == "Delete workspace after merge" }
@@ -388,8 +388,8 @@ final class ReviewHarness {
             await resolveMyself(state, store: reviewStore, fix: fix, project: project)
         case "merged", "mergeddeleted":
             guard let docs = workspace("docs-update", in: project) else { return true }
-            await reviewStore.beginMerge(docs)
-            await reviewStore.runMerge(.mergeCommit, deleteAfter: state == "mergeddeleted")
+            await reviewStore.finish.beginMerge(docs)
+            await reviewStore.finish.runMerge(.mergeCommit, deleteAfter: state == "mergeddeleted")
         default:
             return await runWorktrees(state, store: reviewStore, fix: fix, project: project)
         }
@@ -406,12 +406,12 @@ final class ReviewHarness {
     ) async -> Bool {
         switch state {
         case "deletecopy", "deletebusy":
-            await reviewStore.beginDelete(fix)
+            await reviewStore.finish.beginDelete(fix)
         case "deletedkept":
             guard let ring = workspace("ring-buffer", in: project) else { return true }
-            await reviewStore.beginDelete(ring)
+            await reviewStore.finish.beginDelete(ring)
             await settle(0.4)
-            await reviewStore.runDelete(
+            await reviewStore.finish.runDelete(
                 choice: RemovalChoice(confirmedLosingWork: true, confirmedBusy: true, deleteBranch: .ifMerged)
             )
         case "pushname", "pushtaken":
@@ -454,8 +454,8 @@ final class ReviewHarness {
             await leaveStopped(state, store: reviewStore, fix: fix, project: project)
             return
         }
-        await reviewStore.beginMerge(fix)
-        await reviewStore.runMerge(state == "conflicts-rebase" ? .rebase : .mergeCommit, deleteAfter: false)
+        await reviewStore.finish.beginMerge(fix)
+        await reviewStore.finish.runMerge(state == "conflicts-rebase" ? .rebase : .mergeCommit, deleteAfter: false)
         guard state != "conflict", state != "resolve" else { return }
         // Its claude waits for a permission here: going on anyway, as after the question.
         await reviewStore.conflicts.resolveMyself(anyway: true)
@@ -525,8 +525,8 @@ final class ReviewHarness {
         fix: WorkspaceModel,
         project: ProjectStore
     ) async {
-        await reviewStore.beginMerge(fix)
-        await reviewStore.runMerge(state == "stopped-rebase" ? .rebase : .mergeCommit, deleteAfter: false)
+        await reviewStore.finish.beginMerge(fix)
+        await reviewStore.finish.runMerge(state == "stopped-rebase" ? .rebase : .mergeCommit, deleteAfter: false)
         await reviewStore.conflicts.resolveMyself(anyway: true)
         await resolve(.choose(.delete), "daemon/helper.py", store: reviewStore)
         reviewStore.closeDialog()

@@ -43,8 +43,8 @@ struct ConflictsSyncedOnDiskTests {
         await project.agentCopies.agentFileCheckTask?.value
         let fixture = Fixture(disk: disk, project: project, workspace: workspace)
         let review = fixture.review
-        await review.beginMerge(workspace)
-        await review.runMerge(way, deleteAfter: false)
+        await review.finish.beginMerge(workspace)
+        await review.finish.runMerge(way, deleteAfter: false)
         guard case .conflict(let conflict) = review.dialog else {
             Issue.record("expected Can't merge cleanly, got \(String(describing: review.notice))")
             throw CancellationError()

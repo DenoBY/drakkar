@@ -149,7 +149,7 @@ struct MergeWorkspacePinTests {
     @Test("Review's Merge dialog open about it keeps it")
     func dialogOpen() async throws {
         let fixture = try await fixture()
-        await fixture.review.beginMerge(fixture.workspace)
+        await fixture.review.finish.beginMerge(fixture.workspace)
         guard case .merge? = fixture.review.dialog else {
             Issue.record("expected the Merge dialog, got \(String(describing: fixture.review.dialog))")
             return
@@ -389,7 +389,7 @@ struct MergeWorkspacePinTests {
         )
         cut.heal()
         #expect(await eventually { !fixture.disk.exists(path) })
-        #expect(await eventually { fixture.review.unknownInHost.isEmpty })
+        #expect(await eventually { fixture.review.finish.unknownInHost.isEmpty })
     }
 
     @Test("Main's uncommitted changes that could not come back stay in a stash the answer names")

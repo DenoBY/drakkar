@@ -679,7 +679,7 @@ struct ResolveConflictsTests {
         #expect(opened.workspace.mergeBlock?.reason == "Finish or abort the merge of main first")
         #expect(opened.workspace.mergeBlock?.note == "Merge in progress")
         #expect(opened.workspace.pushBlock?.reason == "Finish or abort the merge of main first")
-        await opened.review.push(opened.workspace)
+        await opened.review.finish.push(opened.workspace)
         #expect(
             opened.review.notice
                 == .failure(title: "Not pushed", detail: "Finish or abort the merge of main first.")

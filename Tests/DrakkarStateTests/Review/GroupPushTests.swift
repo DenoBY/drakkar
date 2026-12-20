@@ -55,7 +55,7 @@ struct GroupPushTests {
         #expect(root.creations.error == nil)
         let model = try #require(root.workspaces.first { $0.groupID != nil })
         let unnamed = try #require(model.branch)
-        #expect(ReviewStore.isUnnamed(unnamed))
+        #expect(ReviewFinish.isUnnamed(unnamed))
         for name in ["api", "web"] {
             let folder = model.path.appending(path: name)
             try disk.write("shared.txt", "\(name)\n", in: folder)
@@ -73,7 +73,7 @@ struct GroupPushTests {
         let proposal = try #require(await setup.review.groupBranchProposal(of: setup.model))
         #expect(proposal.current == setup.unnamed)
 
-        #expect(await setup.review.renameAndPush(setup.model, type: "feature", name: "login"))
+        #expect(await setup.review.finish.renameAndPush(setup.model, type: "feature", name: "login"))
 
         #expect(try await setup.branch(of: "api") == "feature/login")
         #expect(try await setup.branch(of: "web") == "feature/login")
@@ -124,9 +124,9 @@ struct GroupPushTests {
         try await setup.addOrigin(to: "web")
         try await setup.disk.git("branch", "feature/login", in: setup.disk.repo("ivroshe/web"))
 
-        let check = await setup.review.checkBranchName("feature/login", for: setup.model)
+        let check = await setup.review.finish.checkBranchName("feature/login", for: setup.model)
         #expect(check == .takenLocally(suggestion: "feature/login-2", project: "web"))
-        #expect(!(await setup.review.renameAndPush(setup.model, type: "feature", name: "login")))
+        #expect(!(await setup.review.finish.renameAndPush(setup.model, type: "feature", name: "login")))
 
         #expect(
             setup.review.notice

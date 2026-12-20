@@ -72,7 +72,7 @@ final class PushBranchDialog {
         let name = nameField.typedName
         push.isEnabled = false
         Task { [weak self] in
-            let pushed = await store.renameAndPush(workspace, type: type, name: name)
+            let pushed = await store.finish.renameAndPush(workspace, type: type, name: name)
             if pushed { self?.close() } else { self?.update() }
         }
     }

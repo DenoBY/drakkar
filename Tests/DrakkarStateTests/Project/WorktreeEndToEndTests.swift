@@ -33,7 +33,7 @@ struct WorktreeEndToEndTests {
         #expect(project.agentWorktrees(of: project.main).isEmpty)
 
         let review = disk.center.store(for: project)
-        await review.beginDelete(workspace)
+        await review.finish.beginDelete(workspace)
         let facts = try review.deleteDialog()
         #expect(facts.children.map(\.name) == ["agent-a1"])
         #expect(facts.children.first?.uncommitted == ["draft.txt"])
@@ -44,14 +44,14 @@ struct WorktreeEndToEndTests {
         }
         #expect(summary.losesWork && summary.isBusy)
 
-        await review.runDelete(choice: facts.defaultChoice)
+        await review.finish.runDelete(choice: facts.defaultChoice)
         #expect(disk.exists(copy) && disk.exists(workspace.path))
         #expect(try await disk.listedWorktrees(in: repo).count == 3)
 
         var choice = try review.deleteDialog().defaultChoice
         choice.confirmedLosingWork = true
         choice.confirmedBusy = true
-        await review.runDelete(choice: choice)
+        await review.finish.runDelete(choice: choice)
         #expect(!disk.exists(copy) && !disk.exists(workspace.path))
         await disk.app.trash.purgeWaiting()
         #expect(try await disk.listedWorktrees(in: repo).count == 1)
@@ -97,7 +97,7 @@ struct WorktreeEndToEndTests {
 
         // An abandoned copy's lock needs no confirmation, its work does.
         let review = disk.center.store(for: project)
-        await review.beginDelete(try #require(copies["agent-gone"]))
+        await review.finish.beginDelete(try #require(copies["agent-gone"]))
         guard case .needsConfirmation(let summary) = try review.deleteDialog().outcome else {
             Issue.record("expected a confirmation for the work")
             return
@@ -133,7 +133,7 @@ struct WorktreeEndToEndTests {
             (bare, ""),
             (try #require(project.externalWorktrees.first { $0.folderName == "tool" }), "used by some tool"),
         ] {
-            await review.beginDelete(model)
+            await review.finish.beginDelete(model)
             let facts = try review.deleteDialog()
             #expect(facts.removed.busy == [.foreignLock(reason: reason)])
             guard case .needsConfirmation(let summary) = facts.outcome else {
@@ -143,7 +143,7 @@ struct WorktreeEndToEndTests {
             #expect(summary.isBusy && !summary.losesWork)
             var choice = facts.defaultChoice
             choice.confirmedBusy = true
-            await review.runDelete(choice: choice)
+            await review.finish.runDelete(choice: choice)
             #expect(!disk.exists(model.path))
         }
         await disk.app.trash.purgeWaiting()
@@ -208,11 +208,11 @@ struct WorktreeEndToEndTests {
         #expect(values.isExcludedFromBackup == true)
 
         let review = disk.center.store(for: project)
-        await review.beginDelete(workspace)
+        await review.finish.beginDelete(workspace)
         let facts = try review.deleteDialog()
         #expect(facts.teardown != nil)
         #expect(facts.outcome == .ready)
-        await review.runDelete(choice: facts.defaultChoice)
+        await review.finish.runDelete(choice: facts.defaultChoice)
         #expect(!disk.exists(workspace.path))
         #expect(!disk.exists(teardownFile))
         await disk.app.trash.purgeWaiting()
@@ -271,7 +271,7 @@ struct WorktreeEndToEndTests {
         #expect(project.setups.approval == nil)
         #expect(!disk.exists(workspace.path.appending(path: ".env")))
         let review = disk.center.store(for: project)
-        await review.beginDelete(workspace)
+        await review.finish.beginDelete(workspace)
         #expect(try review.deleteDialog().teardown == nil)
     }
 
@@ -295,19 +295,19 @@ struct WorktreeEndToEndTests {
         try await disk.commitAll("login", in: workspace.path)
 
         let review = disk.center.store(for: project)
-        let proposal = try #require(review.proposedBranchName(for: workspace))
+        let proposal = try #require(review.finish.proposedBranchName(for: workspace))
         #expect(proposal.current == "ws-1")
         #expect(proposal.type == "feature")
         #expect(
-            await review.checkBranchName("feature/local", for: workspace)
+            await review.finish.checkBranchName("feature/local", for: workspace)
                 == .takenLocally(suggestion: "feature/local-2")
         )
         #expect(
-            await review.checkBranchName("feature/remote", for: workspace)
+            await review.finish.checkBranchName("feature/remote", for: workspace)
                 == .takenOnOrigin(suggestion: "feature/remote-2")
         )
 
-        #expect(await review.renameAndPush(workspace, type: "feature", name: "Вход в систему"))
+        #expect(await review.finish.renameAndPush(workspace, type: "feature", name: "Вход в систему"))
         let name = "feature/vhod-v-sistemu"
         #expect(workspace.branch == name)
         #expect(try await disk.git("rev-parse", "--abbrev-ref", "HEAD", in: workspace.path) == name)
@@ -346,8 +346,8 @@ struct WorktreeEndToEndTests {
         #expect(next.folderName == "ws-4")
 
         let review = disk.center.store(for: project)
-        await review.beginDelete(legacy)
-        await review.runDelete(choice: try review.deleteDialog().defaultChoice)
+        await review.finish.beginDelete(legacy)
+        await review.finish.runDelete(choice: try review.deleteDialog().defaultChoice)
         #expect(!disk.exists(old))
         await disk.app.trash.purgeWaiting()
         #expect(try await disk.git("branch", "--list", "worktree-ws-1", in: repo).isEmpty)

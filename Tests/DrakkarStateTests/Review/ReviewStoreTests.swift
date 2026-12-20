@@ -232,7 +232,7 @@ struct ReviewStoreTests {
         let harness = setup.harness
         let review = setup.review
         let workspace = setup.workspace
-        await review.push(workspace)
+        await review.finish.push(workspace)
         let pushes = harness.git.state.withLock { $0.pushes }
         #expect(pushes == [PushRequest(branch: "worktree-fix", remoteBranch: "worktree-fix", setUpstream: true)])
         #expect(review.notice == .pushed(remoteBranch: "worktree-fix", localBranch: "worktree-fix"))
@@ -255,7 +255,7 @@ struct ReviewStoreTests {
         repository.defaultBranch = "main"
         repository.createdFrom = createdFrom
         let setup = try #require(await reviewed(repository))
-        await setup.review.push(setup.workspace)
+        await setup.review.finish.push(setup.workspace)
         let pushes = setup.harness.git.state.withLock { $0.pushes }
         #expect(pushes == [PushRequest(branch: "worktree-fix", remoteBranch: "worktree-fix", setUpstream: true)])
     }
@@ -265,7 +265,7 @@ struct ReviewStoreTests {
         var repository = ReviewRepository()
         repository.upstream = "origin/worktree-fix"
         let setup = try #require(await reviewed(repository))
-        await setup.review.push(setup.workspace)
+        await setup.review.finish.push(setup.workspace)
         let pushes = setup.harness.git.state.withLock { $0.pushes }
         #expect(pushes == [PushRequest(branch: "worktree-fix", remoteBranch: "worktree-fix", setUpstream: false)])
         #expect(setup.review.notice == .pushed(remoteBranch: "worktree-fix", localBranch: "worktree-fix"))
@@ -277,7 +277,7 @@ struct ReviewStoreTests {
         repository.upstream = "origin/release"
         repository.defaultBranch = "main"
         let setup = try #require(await reviewed(repository))
-        await setup.review.push(setup.workspace)
+        await setup.review.finish.push(setup.workspace)
         #expect(setup.harness.git.state.withLock { $0.pushes.isEmpty })
         let refusal =
             "worktree-fix tracks origin/release, and git pushes it to origin/worktree-fix. "
@@ -285,7 +285,7 @@ struct ReviewStoreTests {
         #expect(setup.review.notice == .failure(title: "Not pushed", detail: refusal))
 
         setup.harness.git.state.withLock { $0.pushDefault = "upstream" }
-        await setup.review.push(setup.workspace)
+        await setup.review.finish.push(setup.workspace)
         let pushes = setup.harness.git.state.withLock { $0.pushes }
         #expect(pushes == [PushRequest(branch: "worktree-fix", remoteBranch: "release", setUpstream: false)])
     }
@@ -296,7 +296,7 @@ struct ReviewStoreTests {
         repository.remotes = ["origin", "upstream"]
         repository.upstream = "upstream/worktree-fix"
         let setup = try #require(await reviewed(repository))
-        await setup.review.push(setup.workspace)
+        await setup.review.finish.push(setup.workspace)
         #expect(setup.harness.git.state.withLock { $0.pushes.isEmpty })
         let toUpstream =
             "worktree-fix tracks upstream/worktree-fix, and git pushes it to upstream/worktree-fix. "
@@ -305,7 +305,7 @@ struct ReviewStoreTests {
 
         // The push remote takes the branch, and the upstream stays for pulls: Review never rewrites it.
         setup.harness.git.state.withLock { $0.pushRemote = "origin" }
-        await setup.review.push(setup.workspace)
+        await setup.review.finish.push(setup.workspace)
         #expect(setup.harness.git.state.withLock { $0.pushes.isEmpty })
         let toPushRemote =
             "worktree-fix tracks upstream/worktree-fix, and git pushes it to origin/worktree-fix. "
@@ -351,14 +351,14 @@ struct ReviewStoreTests {
         var repository = ReviewRepository()
         repository.remoteBranches = ["worktree-fix"]
         let setup = try #require(await reviewed(repository))
-        await setup.review.push(setup.workspace)
+        await setup.review.finish.push(setup.workspace)
         #expect(setup.harness.git.state.withLock { $0.pushes.isEmpty })
         #expect(setup.review.dialog == nil)
         let refusal = "origin already has a branch worktree-fix. Rename the branch in the Git log, then push again."
         #expect(setup.review.notice == .failure(title: "Not pushed", detail: refusal))
-        #expect(!(await setup.review.renameAndPush(setup.workspace, type: nil, name: "worktree-fix")))
+        #expect(!(await setup.review.finish.renameAndPush(setup.workspace, type: nil, name: "worktree-fix")))
         #expect(setup.harness.git.state.withLock { $0.pushes.isEmpty })
-        #expect(await setup.review.renameAndPush(setup.workspace, type: nil, name: "fix-2"))
+        #expect(await setup.review.finish.renameAndPush(setup.workspace, type: nil, name: "fix-2"))
         #expect(setup.harness.git.state.withLock { $0.pushes.map(\.remoteBranch) } == ["fix-2"])
     }
 }

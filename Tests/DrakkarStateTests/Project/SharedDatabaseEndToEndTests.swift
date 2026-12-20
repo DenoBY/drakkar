@@ -151,11 +151,11 @@ struct SharedDatabaseEndToEndTests {
         let project = await disk.open(repo)
         let workspace = try await newClaudeWorkspace(in: project, disk: disk)
         let review = disk.center.store(for: project)
-        await review.beginDelete(workspace)
+        await review.finish.beginDelete(workspace)
         // The copied `.env` is untracked work in the folder: the user confirms losing it.
         var choice = try review.deleteDialog().defaultChoice
         choice.confirmedLosingWork = true
-        await review.runDelete(choice: choice)
+        await review.finish.runDelete(choice: choice)
         await project.refreshGit()
         #expect(!project.workspaces.contains { $0.path == workspace.path })
         #expect(project.setups.status(at: workspace.path) == nil)
