@@ -63,11 +63,6 @@ extension ProjectStore {
         worktrees.additionalDirectories(of: tab)
     }
 
-    /// See ``ProjectWorktrees/projectsLeftOut(of:)``.
-    func projectsLeftOut(of group: WorkspaceGroup) -> [URL] {
-        worktrees.projectsLeftOut(of: group)
-    }
-
     /// See ``ProjectWorktrees/forgetGoneNames(_:keeping:purged:)``.
     func forgetGoneNames(_ savedNames: [String: String], keeping present: Set<String>, purged: Set<String>? = nil) {
         worktrees.forgetGoneNames(savedNames, keeping: present, purged: purged)

@@ -48,13 +48,6 @@ extension WorkspaceSettingsSnapshot {
 }
 
 extension WorkspaceSetups {
-    /// The project's full setup when it may run without asking, `nil` without one or while it waits for
-    /// Allow or "Run this setup?".
-    var allowedFullSetup: String? {
-        let settings = settings.snapshot()
-        return settings.runsWithoutAsking ? settings.fullSetup : nil
-    }
-
     /// Run full setup in a workspace row's menu, and Run again on the Full setup failed and Full setup
     /// stopped strips: runs the project's full setup in the workspace while its agent runs on.
     ///

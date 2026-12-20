@@ -91,7 +91,7 @@ extension ProjectWorktrees {
 
     /// The main checkouts of this folder's projects that `group` does not have: its agent reads them in
     /// place and edits none of them.
-    func projectsLeftOut(of group: WorkspaceGroup) -> [URL] {
+    private func projectsLeftOut(of group: WorkspaceGroup) -> [URL] {
         model.repository.projects.filter { !$0.isRoot && group.member(of: $0.path) == nil }.map(\.path)
     }
 }

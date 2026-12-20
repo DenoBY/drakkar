@@ -63,9 +63,6 @@ extension ProjectStore: WorkspaceSetupsDelegate {
 }
 
 extension ProjectStore {
-    /// See ``WorkspaceSetups/allowedFullSetup``.
-    var allowedFullSetup: String? { setups.allowedFullSetup }
-
     /// See ``WorkspaceSetups/startSetupAgain(in:)``.
     func startSetupAgain(in path: URL) -> Task<WorkspaceCommandRun?, Never> {
         setups.startSetupAgain(in: path)
