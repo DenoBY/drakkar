@@ -67,7 +67,9 @@ struct FullSetupTests {
         let (project, workspace) = (fixture.project, fixture.workspace)
         let key = PathKey.normalized(workspace.path)
         let agent = try #require(project.tabState.tab(for: workspace)?.agentPane).agentID
-        let main = try #require(project.tabState.addTab(in: project.main.path, kind: .shell, start: nil).orderedPanes.first)
+        let main = try #require(
+            project.tabState.addTab(in: project.main.path, kind: .shell, start: nil).orderedPanes.first
+        )
         let instructions = { (agent: String) in await fixture.harness.store.toolList(forAgent: agent).instructions }
         let line = "Setup of \(project.project.name) failed — it can't be run in this workspace."
         let results: [(WorkspaceCommandRun.Result, [String])] = [

@@ -16,7 +16,9 @@ struct WindowToolListTests {
         let harness = Harness(repository: FakeRepository(workspaces: ["ws-3"]))
         let project = await harness.open()
         let workspace = try #require(project.workspaces.first)
-        let pane = try #require(project.tabState.addTab(in: workspace.path, kind: .claude, start: nil).orderedPanes.first)
+        let pane = try #require(
+            project.tabState.addTab(in: workspace.path, kind: .claude, start: nil).orderedPanes.first
+        )
         let scratch = try #require(await harness.scratchAgent())
         let tools = DrakkarTools(app: harness.store)
         let client = harness.thisMac.client
