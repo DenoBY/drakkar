@@ -137,13 +137,13 @@ struct SettingsAutomationsPage: View {
             }
             .hidden()
         )
-        .task(id: automations.entries) { await ui.reload() }
-        .onChange(of: automations.runsRevision) { _, _ in Task { await ui.reload() } }
+        .task(id: automations.entries) { await ui.actions.reload() }
+        .onChange(of: automations.runsRevision) { _, _ in Task { await ui.actions.reload() } }
     }
 
     private func duplicateSelection() {
         guard case .skill(let slug, let name) = state.selection else { return }
-        ui.duplicateSkill(name, in: slug)
+        ui.actions.duplicateSkill(name, in: slug)
     }
 
     /// ⌫ deletes ``AutomationsPageState/rowToDelete`` with Undo; typed in a field or the editor, it deletes text there.
@@ -155,8 +155,8 @@ struct SettingsAutomationsPage: View {
         guard let slug = state.selection?.slug else { return }
         let isMenuOpen = model.openMenu == AutomationsPageUI.contextMenuID
         switch isMenuOpen ? state.rowToDelete(underMenuOf: ui.contextMenu?.target) : state.rowToDelete {
-        case .skill(let name): ui.deleteSkill(name, in: slug)
-        case .file(let path): ui.deleteFile(path, in: slug)
+        case .skill(let name): ui.actions.deleteSkill(name, in: slug)
+        case .file(let path): ui.actions.deleteFile(path, in: slug)
         default: break
         }
     }
@@ -281,16 +281,16 @@ struct SettingsAutomationsPage: View {
 
     private func pickAutomation(_ id: String, _ entry: AutomationEntry) {
         switch id {
-        case "runNow": ui.runNow(entry)
+        case "runNow": ui.actions.runNow(entry)
         case "stop":
-            if let run = entry.automation.flatMap({ automations.runningRuns(of: $0.id).first }) { ui.stop(run) }
+            if let run = entry.automation.flatMap({ automations.runningRuns(of: $0.id).first }) { ui.actions.stop(run) }
         case "newFile": state.startNaming(in: entry.slug, skill: nil)
-        case "newSkill": ui.newSkill(in: entry.slug)
+        case "newSkill": ui.actions.newSkill(in: entry.slug)
         case "rename":
             state.select(slug: entry.slug)
             state.focusesName = true
         case "reveal": ui.reveal("", in: entry)
-        case "delete": ui.delete(entry)
+        case "delete": ui.actions.delete(entry)
         default: break
         }
     }
@@ -301,9 +301,9 @@ struct SettingsAutomationsPage: View {
         case "rename":
             state.select(skill: name, in: entry.slug)
             state.focusesName = true
-        case "duplicate": ui.duplicateSkill(name, in: entry.slug)
+        case "duplicate": ui.actions.duplicateSkill(name, in: entry.slug)
         case "reveal": ui.reveal("\(AutomationsPage.skillsPrefix)\(name)", in: entry)
-        case "delete": ui.deleteSkill(name, in: entry.slug)
+        case "delete": ui.actions.deleteSkill(name, in: entry.slug)
         default: break
         }
     }
@@ -325,7 +325,7 @@ struct SettingsAutomationsPage: View {
             state.startNaming(in: entry.slug, skill: place?.skill, folder: FolderTreeNode.folder(of: inPlace))
         case "rename": state.startNaming(in: entry.slug, skill: place?.skill, path: inPlace)
         case "reveal": ui.reveal(path, in: entry)
-        case "delete": ui.deleteFile(path, in: entry.slug)
+        case "delete": ui.actions.deleteFile(path, in: entry.slug)
         default: break
         }
     }
@@ -435,7 +435,7 @@ private struct AutomationsPageHead: View {
             SettingsMenu(items: modeItems, width: AutomationsMetrics.modeSelectWidth, leadingSlot: true) { id in
                 model.openMenu = nil
                 guard let mode = AutomationRunMode(rawValue: id), mode != automations.mode else { return }
-                ui.setMode(mode)
+                ui.actions.setMode(mode)
             }
         }
         .id(SettingsKey.automationMode.rawValue)

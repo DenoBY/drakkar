@@ -38,7 +38,7 @@ struct AutomationTreeView: View {
             FlowFooter {
                 KitButton(title: "Add", icon: .plus, highlighted: model.isHighlighted(.automationList)) {
                     model.openMenu = nil
-                    ui.add()
+                    ui.actions.add()
                 }
                 .id(SettingsKey.automationList.rawValue)
                 Spacer(minLength: 0)
@@ -231,7 +231,7 @@ private struct AutomationRow: View {
             ) { state.toggle(entry.slug) }
             KitCheckbox(check: check) {
                 ui.endEditing()
-                ui.toggleTick(entry)
+                ui.actions.toggleTick(entry)
             }
             .padding(.trailing, FlowsSettingsMetrics.iconGap)
             VStack(alignment: .leading, spacing: FlowsSettingsMetrics.nameGap) {
@@ -421,7 +421,7 @@ private struct AutomationFileRowView: View {
             isNew: naming.path == nil,
             problem: naming.problem,
             leading: leading(depth: naming.folder.split(separator: "/").count, skill: skill),
-            give: { ui.applyNaming(naming.id) },
+            give: { ui.actions.applyNaming(naming.id) },
             cancel: { state.naming = nil }
         )
         // Opened again, the field takes the focus again.

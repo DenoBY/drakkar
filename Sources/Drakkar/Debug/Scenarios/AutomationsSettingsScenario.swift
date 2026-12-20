@@ -51,6 +51,7 @@ enum AutomationsSettingsScenario {
             "Sources/DrakkarUI/Settings/AutomationsPage.swift",
             "Sources/DrakkarState/Automations/AutomationsPageState.swift",
             "Sources/DrakkarUI/Settings/SettingsAutomationsPage.swift",
+            "Sources/DrakkarState/Automations/AutomationsPageActions.swift",
             "Sources/DrakkarUI/Settings/SettingsAutomationsActions.swift",
             "Sources/DrakkarUI/Settings/SettingsAutomationTree.swift",
             "Sources/DrakkarUI/Settings/SettingsAutomationPane.swift",

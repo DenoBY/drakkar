@@ -100,13 +100,13 @@ private struct PageRig {
             )
         )
         slug = try await app.automations.create(Automation(id: UUID(), name: "Logs"), prompt: "Read.").slug
-        await ui.reload()
+        await ui.actions.reload()
         state.select(slug: slug)
     }
 
     func write(_ path: String, _ text: String = "") async throws {
         try await automations.apply([.write(path: path, data: Data(text.utf8))], in: slug)
-        await ui.reload()
+        await ui.actions.reload()
     }
 
     func text(_ path: String) async -> String? {
@@ -117,7 +117,7 @@ private struct PageRig {
     func give(_ name: String, start: () -> Void) throws {
         start()
         state.typeName(name)
-        ui.applyNaming(try #require(state.naming?.id))
+        ui.actions.applyNaming(try #require(state.naming?.id))
     }
 
     func hasRow(_ path: String) -> Bool {
@@ -190,17 +190,17 @@ struct AutomationsPageActionsTests {
         try await rig.write("skills/one/notes.md")
 
         rig.state.open(file: "notes.md", ofSkill: "one", in: rig.slug)
-        rig.ui.renameSkill("one", to: "two", in: rig.slug)
+        rig.ui.actions.renameSkill("one", to: "two", in: rig.slug)
         #expect(await eventually { rig.state.selection == .skill(slug: rig.slug, name: "two") })
         #expect(rig.state.openFile == "notes.md")
 
         rig.state.select(skill: "two", in: rig.slug)
-        rig.ui.renameSkill("two", to: "three", in: rig.slug)
+        rig.ui.actions.renameSkill("two", to: "three", in: rig.slug)
         #expect(await eventually { rig.state.selection == .skill(slug: rig.slug, name: "three") })
         #expect(rig.state.openFile == nil)
 
         rig.state.open(file: "notes.md", ofSkill: "three", in: rig.slug)
-        rig.ui.renameSkill("three", to: "four", in: rig.slug)
+        rig.ui.actions.renameSkill("three", to: "four", in: rig.slug)
         rig.state.select(slug: "other")
         #expect(await eventually { rig.hasRow("skills/four/notes.md") })
         #expect(rig.state.selection == .automation(slug: "other"))
@@ -213,14 +213,14 @@ struct AutomationsPageActionsTests {
         defer { rig.bench.remove() }
         let key = { (name: String) in AutomationsPageState.skillKey(rig.slug, name) }
 
-        rig.ui.newSkill(in: rig.slug)
+        rig.ui.actions.newSkill(in: rig.slug)
         #expect(await eventually { rig.state.selection == .skill(slug: rig.slug, name: "new-skill") })
         #expect(rig.state.expanded.isSuperset(of: [rig.slug, key("new-skill")]))
         #expect(rig.state.openFile == nil)
         #expect(rig.hasRow("skills/new-skill/\(AutomationSkillFile.fileName)"))
 
         rig.state.toggle(key("new-skill"))
-        rig.ui.duplicateSkill("new-skill", in: rig.slug)
+        rig.ui.actions.duplicateSkill("new-skill", in: rig.slug)
         #expect(await eventually { rig.state.selection == .skill(slug: rig.slug, name: "new-skill-copy") })
         #expect(rig.state.expanded.contains(key("new-skill-copy")))
         #expect(!rig.state.expanded.contains(key("new-skill")))
@@ -233,13 +233,13 @@ struct AutomationsPageActionsTests {
         defer { rig.bench.remove() }
         try await rig.write("notes.md", "on disk")
 
-        rig.ui.saveText("typed", base: "on disk", of: rig.file("notes.md"))
-        rig.ui.deleteFile("notes.md", in: rig.slug)
+        rig.ui.actions.saveText("typed", base: "on disk", of: rig.file("notes.md"))
+        rig.ui.actions.deleteFile("notes.md", in: rig.slug)
         #expect(await eventually { !rig.hasRow("notes.md") })
 
-        rig.ui.saveText("late", base: "typed", of: rig.file("notes.md"))
+        rig.ui.actions.saveText("late", base: "typed", of: rig.file("notes.md"))
         // The queue runs in turn: once this one is written, a write queued before it would have been too.
-        rig.ui.saveText("after", base: "Read.", of: rig.file(AutomationsPage.promptFile))
+        rig.ui.actions.saveText("after", base: "Read.", of: rig.file(AutomationsPage.promptFile))
         var prompt: String?
         for _ in 0..<1000 where prompt != "after" {
             prompt = await rig.text(AutomationsPage.promptFile)
@@ -264,19 +264,19 @@ struct AutomationsPageActionsTests {
         defer { rig.bench.remove() }
         let prompt = AutomationsPage.promptFile
         rig.state.open(file: prompt, in: rig.slug)
-        await rig.ui.loadText(prompt, in: rig.slug)
+        await rig.ui.actions.loadText(prompt, in: rig.slug)
         rig.state.note(edited: true, at: rig.file(prompt).key)
         try Data("Theirs.".utf8).write(to: try rig.onDisk(prompt))
-        await rig.ui.loadText(prompt, in: rig.slug)
+        await rig.ui.actions.loadText(prompt, in: rig.slug)
         #expect(rig.state.texts[rig.file(prompt).key] == Data("Read.".utf8))
 
-        rig.ui.saveText("Mine.", base: "Read.", of: rig.file(prompt))
+        rig.ui.actions.saveText("Mine.", base: "Read.", of: rig.file(prompt))
         #expect(await eventually { rig.conflict(prompt) != nil })
         #expect(rig.conflict(prompt)?.kind == .changed("Theirs."))
         #expect(await rig.text(prompt) == "Theirs.")
 
         // While the bar stands, the editor's saves write nothing.
-        rig.ui.saveText("Mine again.", base: "Mine.", of: rig.file(prompt))
+        rig.ui.actions.saveText("Mine again.", base: "Mine.", of: rig.file(prompt))
         #expect(rig.conflict(prompt)?.kind == .changed("Theirs."))
         #expect(await rig.text(prompt) == "Theirs.")
     }
@@ -288,15 +288,15 @@ struct AutomationsPageActionsTests {
         let prompt = AutomationsPage.promptFile
         rig.state.open(file: prompt, in: rig.slug)
         try Data("Theirs.".utf8).write(to: try rig.onDisk(prompt))
-        rig.ui.saveText("Mine.", base: "Read.", of: rig.file(prompt))
+        rig.ui.actions.saveText("Mine.", base: "Read.", of: rig.file(prompt))
         #expect(await eventually { rig.conflict(prompt) != nil })
 
         try Data("Newer.".utf8).write(to: try rig.onDisk(prompt))
-        rig.ui.keepMine("Mine.", of: rig.file(prompt))
+        rig.ui.actions.keepMine("Mine.", of: rig.file(prompt))
         #expect(await eventually { rig.conflict(prompt)?.kind == .changed("Newer.") })
         #expect(await rig.text(prompt) == "Newer.")
 
-        rig.ui.keepMine("Mine.", of: rig.file(prompt))
+        rig.ui.actions.keepMine("Mine.", of: rig.file(prompt))
         #expect(await eventually { rig.conflict(prompt) == nil })
         #expect(await rig.text(prompt) == "Mine.")
         #expect(rig.automations.entry(slug: rig.slug)?.isRunnable == false)
@@ -309,13 +309,13 @@ struct AutomationsPageActionsTests {
         let prompt = AutomationsPage.promptFile
         rig.state.open(file: prompt, in: rig.slug)
         try Data("Theirs.".utf8).write(to: try rig.onDisk(prompt))
-        rig.ui.saveText("Mine.", base: "Read.", of: rig.file(prompt))
+        rig.ui.actions.saveText("Mine.", base: "Read.", of: rig.file(prompt))
         #expect(await eventually { rig.conflict(prompt) != nil })
 
-        rig.ui.keepMine("Mine.", of: rig.file(prompt))
+        rig.ui.actions.keepMine("Mine.", of: rig.file(prompt))
         // Keep mine's turn starts and waits for the disk.
         await Task.yield()
-        rig.ui.takeDiskVersion(of: rig.file(prompt))
+        rig.ui.actions.takeDiskVersion(of: rig.file(prompt))
         #expect(await eventually { !rig.state.holdsText(at: rig.file(prompt).key) })
         #expect(rig.conflict(prompt) == nil)
         #expect(rig.state.texts[rig.file(prompt).key] == Data("Theirs.".utf8))
@@ -329,10 +329,10 @@ struct AutomationsPageActionsTests {
         let prompt = AutomationsPage.promptFile
         rig.state.open(file: prompt, in: rig.slug)
         try Data("Theirs.".utf8).write(to: try rig.onDisk(prompt))
-        rig.ui.saveText("Mine.", base: "Read.", of: rig.file(prompt))
+        rig.ui.actions.saveText("Mine.", base: "Read.", of: rig.file(prompt))
         #expect(await eventually { rig.conflict(prompt) != nil })
 
-        rig.ui.takeDiskVersion(of: rig.file(prompt))
+        rig.ui.actions.takeDiskVersion(of: rig.file(prompt))
         #expect(rig.conflict(prompt) == nil)
         #expect(rig.state.texts[rig.file(prompt).key] == Data("Theirs.".utf8))
         #expect(!rig.state.holdsText(at: rig.file(prompt).key))
@@ -346,7 +346,7 @@ struct AutomationsPageActionsTests {
         let prompt = AutomationsPage.promptFile
         #expect(rig.automations.entry(slug: rig.slug)?.isRunnable == true)
 
-        rig.ui.saveText("Mine.", base: "Read.", of: rig.file(prompt))
+        rig.ui.actions.saveText("Mine.", base: "Read.", of: rig.file(prompt))
         #expect(await eventually { await rig.text(prompt) == "Mine." })
         #expect(rig.conflict(prompt) == nil)
         #expect(await eventually { rig.automations.entry(slug: rig.slug)?.isRunnable == true })
@@ -362,12 +362,12 @@ struct AutomationsPageActionsTests {
 
         try FileManager.default.removeItem(at: try rig.onDisk("notes.md"))
         await rig.automations.refresh()
-        await rig.ui.reload()
+        await rig.ui.actions.reload()
         #expect(!rig.hasRow("notes.md"))
         #expect(rig.state.openFile == "notes.md")
         #expect(rig.conflict("notes.md")?.kind == .deleted)
 
-        rig.ui.closeConflicted(rig.file("notes.md"))
+        rig.ui.actions.closeConflicted(rig.file("notes.md"))
         #expect(rig.state.openFile == nil)
         #expect(rig.conflict("notes.md") == nil)
         #expect(await rig.text("notes.md") == nil)
@@ -382,7 +382,7 @@ struct AutomationsPageActionsTests {
 
         try FileManager.default.removeItem(at: try rig.onDisk("notes.md"))
         await rig.automations.refresh()
-        await rig.ui.reload()
+        await rig.ui.actions.reload()
         #expect(rig.state.openFile == nil)
         #expect(rig.conflict("notes.md") == nil)
     }
@@ -503,7 +503,7 @@ struct AutomationsPageActionsTests {
             languages: LanguageServersStore(scanner: NoLanguageServers()),
             settingsPath: "settings.json"
         )
-        await AutomationRunningLinks.stopAll(in: model)
+        await AutomationsPageActions.stopAll(of: model.app.automations, telling: model.automationsPage)
         #expect(model.automationsPage.problem == AutomationActionError.noSuchAutomation.description)
     }
 }
