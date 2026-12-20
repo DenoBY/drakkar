@@ -44,7 +44,7 @@ package struct CopyCleanupPlan {
 /// One project's copy of a subagent's copy of a workspace of several repositories as Clean up read it.
 struct GroupCopyPart {
     /// The store that lists it.
-    let store: ProjectStore
+    let store: any GroupCopyLister
     let going: CopyCleanupPlan.Going
     /// The project's worktree it was made from, which its store lists it under.
     let parentPath: URL
@@ -195,7 +195,7 @@ extension AgentCopies {
     private func cleanupVerdict(on row: WorkspaceModel, _ group: GroupCopy) async -> GroupCleanupVerdict {
         guard let app else { return .staying(.inUse) }
         let onDisk = await model.services.worktrees.groupCopyProjects(in: group.folder).count
-        var stores: [ProjectStore] = []
+        var stores: [any GroupCopyLister] = []
         for part in group.parts where !stores.contains(where: { $0 === part.store }) { stores.append(part.store) }
         for store in stores where store.agentCopies !== self { await store.worktrees.refreshBusy() }
         // Re-read after await: a project's copy may have gone, or a tab opened in the folder.
@@ -207,7 +207,7 @@ extension AgentCopies {
         var going: [GroupCopyPart] = []
         for part in parts {
             let store = part.store
-            guard let parentPath = store.agentWorktrees.first(where: { $0.value.contains { $0 === part.copy } })?.key
+            guard let parentPath = store.model.agentWorktrees.first(where: { $0.value.contains { $0 === part.copy } })?.key
             else { return .staying(.inUse) }
             let parentBranch = store.worktrees.countBase(of: parentPath)
             let verdict = await store.agentCopies.verdict(on: part.copy, parentBranch: parentBranch)
@@ -321,7 +321,7 @@ extension AgentCopies {
         var removed = 0
         var changed: [String] = []
         var failed: [String] = []
-        var others: [ProjectStore] = []
+        var others: [any GroupCopyLister] = []
         for going in plan.going {
             for part in going.parts
             where part.store.agentCopies !== self && !others.contains(where: { $0 === part.store }) {

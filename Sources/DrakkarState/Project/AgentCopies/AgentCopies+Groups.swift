@@ -57,16 +57,16 @@ extension AppStore {
     /// Checks every project's copy in the copy at `folder` and removes them all when each is clean, deepest
     /// first, as the root's own copy holds the others; then the folder, when it is no worktree itself.
     private func removeIfAllClean(
-        _ parts: [(store: ProjectStore, copy: WorkspaceModel)],
+        _ parts: [(store: any GroupCopyLister, copy: WorkspaceModel)],
         folder: URL,
         of group: WorkspaceGroup
     ) async {
-        var clean: [(store: ProjectStore, copy: CleanCopy)] = []
+        var clean: [(store: any GroupCopyLister, copy: CleanCopy)] = []
         for part in parts {
             guard let ready = await part.store.agentCopies.cleanForRemoval(part.copy) else { return }
             clean.append((part.store, ready))
         }
-        let depth = { (part: (store: ProjectStore, copy: CleanCopy)) in part.copy.copy.path.pathComponents.count }
+        let depth = { (part: (store: any GroupCopyLister, copy: CleanCopy)) in part.copy.copy.path.pathComponents.count }
         var left = clean.sorted { depth($0) > depth($1) }
         while let part = left.first {
             // Re-check after await, right before each removal and without one in between: a project's copy
@@ -89,7 +89,7 @@ extension AppStore {
     func groupCopyParts(
         in folder: URL,
         of group: WorkspaceGroup
-    ) -> [(store: ProjectStore, copy: WorkspaceModel)] {
+    ) -> [(store: any GroupCopyLister, copy: WorkspaceModel)] {
         let key = PathKey.normalized(folder)
         return allStores.flatMap { store in
             store.agentCopies.subagentCopies().compactMap { copy, marker in
@@ -130,8 +130,21 @@ struct GroupCopy {
     let folder: URL
     let group: WorkspaceGroup
     /// The copy of each project, with the store that lists it.
-    let parts: [(store: ProjectStore, copy: WorkspaceModel)]
+    let parts: [(store: any GroupCopyLister, copy: WorkspaceModel)]
 }
+
+/// A project's store that lists a project's copy of a subagent's copy of several repositories, as the copy's
+/// checks and removal reach it.
+@MainActor
+protocol GroupCopyLister: AnyObject {
+    var model: ProjectModel { get }
+    var watch: ProjectWatch { get }
+    var agentCopies: AgentCopies { get }
+    var worktrees: ProjectWorktrees { get }
+    func refreshGit() async
+}
+
+extension ProjectStore: GroupCopyLister {}
 
 extension AgentCopies {
     /// The subagents' copies of the workspace of several repositories at `folder` that only its projects'
