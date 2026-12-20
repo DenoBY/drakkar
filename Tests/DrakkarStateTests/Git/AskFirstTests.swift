@@ -147,4 +147,29 @@ struct AskFirstTests {
         asker.confirms.first?()
         #expect(await eventually { resolved == [quiet, asking] })
     }
+
+    @Test("A second press while the question is read reads and asks nothing more")
+    func oncePerRead() async {
+        let asker = Asker()
+        let askFirst = AskFirst()
+        askFirst.delegate = asker
+        let gate = Latch()
+        var reads = 0
+        let read: () async -> AskFirstReading<String> = {
+            reads += 1
+            await gate.wait()
+            return .ask(.abort(Self.stop("main"), changes: nil), "a")
+        }
+        let first = askFirst.perform(read: read, run: { _ in })
+        #expect(await eventually { reads == 1 })
+        #expect(askFirst.isReading)
+        let second = askFirst.perform(read: read, run: { _ in })
+        gate.open()
+        await first?.value
+        await second?.value
+        #expect(second == nil)
+        #expect(reads == 1)
+        #expect(asker.questions.count == 1)
+        #expect(!askFirst.isReading)
+    }
 }

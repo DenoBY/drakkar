@@ -30,22 +30,30 @@ package protocol AskFirstDelegate: AnyObject {
 
 /// Ask, then run: reads what an action would ask first, runs it at once when it asks nothing, and otherwise only
 /// once the user confirms the question its delegate shows.
+///
+/// A press while the question is read does nothing: it would read again and ask twice.
 @Observable
 package final class AskFirst {
+    /// True while the question is read.
+    package private(set) var isReading = false
     @ObservationIgnored package weak var delegate: (any AskFirstDelegate)?
 
     package init() {}
 
     /// Reads what to ask with `read`, then runs `run` with its answer: at once, after the question, or not at all.
     ///
-    /// - Returns: The read and, when nothing is asked, the run.
+    /// - Returns: The read and, when nothing is asked, the run; `nil` while another question is read.
     @discardableResult
     package func perform<Answer: Sendable>(
         read: @escaping () async -> AskFirstReading<Answer>,
         run: @escaping (Answer) async -> Void
     ) -> Task<Void, Never>? {
-        Task {
-            switch await read() {
+        guard !isReading else { return nil }
+        isReading = true
+        return Task {
+            let reading = await read()
+            isReading = false
+            switch reading {
             case .proceed(let answer):
                 await run(answer)
             case .ask(let question, let answer):
