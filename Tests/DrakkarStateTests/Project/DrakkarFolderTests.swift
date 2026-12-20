@@ -162,6 +162,42 @@ struct DrakkarFolderTests {
         #expect(fixture.exclude == Self.opened + "/.drakkar/workspace/\n")
     }
 
+    @Test("This Mac → Project asks first with scripts git does not track, naming them; without, it moves at once")
+    func moveToProjectAsks() async throws {
+        let scripts = await open(try await repository(Self.scripts)) { $0.setupCommand = "make" }
+        let asking = WorkspaceSettingsMachines(project: scripts.project, machines: [])
+        asking.startCounting()
+        defer { asking.stopCounting() }
+        await asking.firstRead()
+        let question = await asking.moveToProject()
+        #expect(question?.scripts == ["lib.sh", "serve.sh", "setup.sh", "teardown.sh"])
+        #expect(question?.sharing == .committed)
+        #expect(scripts.project.settings.snapshot().source == .drakkar)
+
+        let plain = await open(try await repository()) { $0.setupCommand = "make" }
+        let moving = WorkspaceSettingsMachines(project: plain.project, machines: [])
+        moving.startCounting()
+        defer { moving.stopCounting() }
+        await moving.firstRead()
+        #expect(await moving.moveToProject() == nil)
+        #expect(await eventually { plain.project.settings.snapshot().source == .repoFile })
+    }
+
+    @Test("This Mac → Project of a card closed while .drakkar/workspace/ was read neither asks nor moves")
+    func moveToProjectAfterClose() async throws {
+        let fixture = await open(try await repository()) { $0.setupCommand = "make" }
+        let machines = WorkspaceSettingsMachines(project: fixture.project, machines: [])
+        machines.startCounting()
+        await machines.firstRead()
+        machines.form.setup = "npm ci"
+        let moving = Task { await machines.moveToProject() }
+        machines.stopCounting()
+        #expect(await moving.value == nil)
+        // The move saves the fields before it writes the file.
+        #expect(fixture.project.settings.snapshot().setup == "make")
+        #expect(fixture.project.settings.snapshot().source == .drakkar)
+    }
+
     @Test("Back to this Mac after Committed: scripts not in git are kept out again; committed ones stay in git")
     func moveBack() async throws {
         let untracked = await open(try await repository(Self.scripts)) {

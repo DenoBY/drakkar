@@ -49,7 +49,8 @@ package final class WorkspaceSettingsMachines {
     @ObservationIgnored package let isReachable: (String) -> Bool
     /// Told when another machine's selection comes on screen.
     @ObservationIgnored package weak var delegate: (any WorkspaceSettingsMachinesDelegate)?
-    @ObservationIgnored private var isCounting = false
+    /// True while the card is open: from ``startCounting()`` until ``stopCounting()``.
+    @ObservationIgnored private(set) var isCounting = false
     /// Counts the machines picked: a machine still being read gives way to a later pick.
     @ObservationIgnored private var picks = 0
     /// The question of Share with all machines or of Choose on screen, while it waits for the user.

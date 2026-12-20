@@ -404,22 +404,16 @@ final class WorkspaceSettingsSheet {
     /// This Mac → Project: with scripts in `.drakkar/workspace/` git does not track, "Move settings to the project?"
     /// over the card names them and asks Committed or Kept local; otherwise the file is written at once.
     private func moveToProject() {
-        Task {
-            guard let project = form.project else { return }
-            let folder = await project.settings.drakkarFolder()
-            let cardStillOpen = card.window != nil
-            guard cardStillOpen else { return }
-            guard folder.isUntracked, !folder.scripts.isEmpty else {
-                form.saveToRepository()
-                return
-            }
-            confirmMoveToProject(scripts: folder.scripts, sharing: await project.settings.movingFolderSharing())
+        let machines = machines
+        Task { [weak self] in
+            guard let question = await machines.moveToProject() else { return }
+            self?.confirmMoveToProject(question)
         }
     }
 
-    private func confirmMoveToProject(scripts: [String], sharing: WorkspaceFileSharing) {
+    private func confirmMoveToProject(_ question: MoveToProjectQuestion) {
         guard let window = card.window else { return }
-        let body = MoveToProjectBody(scripts: scripts, sharing: sharing)
+        let body = MoveToProjectBody(scripts: question.scripts, sharing: question.sharing)
         let cancel = ChromeButton("Cancel", style: .plain)
         let move = ChromeButton("Move", style: .primary)
         let dialog = DialogView(
