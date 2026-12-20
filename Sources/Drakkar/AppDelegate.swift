@@ -186,7 +186,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             for (name, value) in run.environment.processVariables { setenv(name, value, 1) }
             if stopsForNewerData(run.environment), let window = updateRequired?.window {
                 let played = run.environment.playedUpdates?.updater as? PlayedUpdater
-                Task { await run.perform(on: ScenarioApp(delegate: self, updateRequired: window, playedUpdater: played)) }
+                let app = ScenarioApp(delegate: self, updateRequired: window, playedUpdater: played)
+                Task { await run.perform(on: app) }
                 return
             }
             Task {
@@ -479,8 +480,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
     }
 
-    /// Stops the launch at data a newer Drakkar wrote, before anything reads or writes it, and shows the window that
-    /// updates Drakkar instead; otherwise records this version as the last launched. A build from source does neither.
+    /// Stops the launch at data a newer Drakkar wrote, before anything reads or writes it.
+    ///
+    /// It shows the window that updates Drakkar instead; otherwise it records this version as the last launched. A
+    /// build from source does neither.
     ///
     /// - Returns: True when the launch stopped.
     private func stopsForNewerData(_ environment: LaunchEnvironment) -> Bool {

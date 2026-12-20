@@ -184,7 +184,9 @@ struct AppUpdatesTests {
     @Test("Why an installation stopped, and what Retry does about it")
     func installProblemWords() {
         let denied = InstallProblem.noPermission(folder: "/Applications")
-        #expect(denied.sentence == "The installation stopped: macOS did not let Drakkar replace itself in /Applications.")
+        #expect(
+            denied.sentence == "The installation stopped: macOS did not let Drakkar replace itself in /Applications."
+        )
         #expect(denied.retry == "Retry downloads it again, then macOS asks for permission again.")
         #expect(InstallProblem.damaged.sentence == "The installation stopped: the downloaded update is damaged.")
         #expect(InstallProblem.damaged.retry == "Retry downloads it again.")

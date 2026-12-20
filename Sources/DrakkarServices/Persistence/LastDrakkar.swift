@@ -22,8 +22,9 @@ package struct LastDrakkar: Sendable {
         VersionedFile(url: url, versions: Versions.self)
     }
 
-    /// Whether a Drakkar newer than `version` launched on the folder; a file this one does not read is a newer one's
-    /// too. A file that cannot be read, or a broken one, stops nothing.
+    /// Returns whether a Drakkar newer than `version` launched on the folder.
+    ///
+    /// A file this one does not read is a newer one's too. A file that cannot be read, or a broken one, stops nothing.
     package func isNewer(than version: String) -> Bool {
         switch file.read() {
         case .content(let stamp, _): return Self.isNewer(stamp.drakkar, than: version)

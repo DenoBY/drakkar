@@ -48,7 +48,11 @@ enum UpdateRequiredScenario {
                 NSApp.windows.first { $0.isVisible && $0.windowController is WelcomeWindowController },
                 "the Welcome window"
             )
-            try s.check(last.isNewer(than: "0.1.1"), "0.1.2 recorded as the last launched", got: "none newer than 0.1.1")
+            try s.check(
+                last.isNewer(than: "0.1.1"),
+                "0.1.2 recorded as the last launched",
+                got: "none newer than 0.1.1"
+            )
             try s.check(!last.isNewer(than: PlayedUpdater.installed), "nothing newer than 0.1.2", got: "a newer one")
         }
         try await s.prepare("Drakkar 0.1.3 launches on the same data, and quits") {
@@ -100,14 +104,19 @@ enum UpdateRequiredScenario {
             )
             for button in ["Quit", "Check again"] { _ = try s.ui.button(button, in: window, inside: dialog) }
             try s.check(updater.checks == 1, "a check", got: "\(updater.checks)")
-            try s.check(updater.automatic == [false], "no daily check nor background download", got: "\(updater.automatic)")
+            try s.check(
+                updater.automatic == [false],
+                "no daily check nor background download",
+                got: "\(updater.automatic)"
+            )
         }
         await s.shot("no-newer-version", of: window)
 
         let failed = "Could not check for updates"
         let offline = "drakkar.run did not answer: this Mac is offline."
         try await s.step("Click Check again; drakkar.run does not answer") {
-            try s.user.press(try s.ui.button("Check again", in: window, inside: try s.ui.requireDialog(none, in: window)))
+            let dialog = try s.ui.requireDialog(none, in: window)
+            try s.user.press(try s.ui.button("Check again", in: window, inside: dialog))
             updater.play(.failed(UpdateFailure(.check, reason: offline)))
         } expect: {
             let dialog = try s.ui.requireDialog(failed, in: window)

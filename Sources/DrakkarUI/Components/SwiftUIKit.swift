@@ -311,8 +311,10 @@ struct StatusDot: View {
     }
 }
 
-/// The × of a tab drawn in SwiftUI (``ChromeButton/Style/tabClose``): a 20-point square with a 12-point icon, muted;
-/// bright on `surface-pressed` with 4-point corners under the pointer. Its tooltip names what it removes.
+/// The × of a tab drawn in SwiftUI (``ChromeButton/Style/tabClose``).
+///
+/// A 20-point square with a 12-point icon, muted; bright on `surface-pressed` with 4-point corners under the pointer.
+/// Its tooltip names what it removes.
 struct KitCloseButton: View {
     static let side: CGFloat = StripMetrics.closeButton
 

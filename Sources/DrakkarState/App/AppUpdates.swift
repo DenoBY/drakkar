@@ -110,7 +110,7 @@ package enum InstallProblem: Sendable, Hashable {
     /// Anything else, the end of a sentence in the updater's words.
     case other(String)
 
-    /// Such as `The installation stopped: the downloaded update is damaged.`
+    /// The sentence the update window shows in its red box.
     package var sentence: String {
         switch self {
         case .noPermission(let folder):

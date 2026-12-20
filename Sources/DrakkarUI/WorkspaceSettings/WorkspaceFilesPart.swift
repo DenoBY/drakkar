@@ -545,8 +545,10 @@ struct WorkspaceFilesPart: View {
         return same.map { "\(row.title)\n\($0)" } ?? row.title
     }
 
-    /// `copy | sync` of a line; sync is greyed out, with why on hover, for a line it cannot be. The mode a line has
-    /// reads as chosen, even one git does not let it keep.
+    /// Returns `copy | sync` of a line.
+    ///
+    /// Sync is greyed out, with why on hover, for a line it cannot be. The mode a line has reads as chosen, even one
+    /// git does not let it keep.
     private func modeSegments(_ row: WorkspaceCopyRow) -> some View {
         let form = form
         return KitSegmented(
@@ -556,7 +558,8 @@ struct WorkspaceFilesPart: View {
                     id: mode.rawValue,
                     label: mode.rawValue,
                     isEnabled: canPick || row.mode == mode,
-                    hint: canPick ? WorkspaceSettingsForm.modeHint(mode) : WorkspaceSettingsForm.cannotSyncHint(row.title)
+                    hint: canPick
+                        ? WorkspaceSettingsForm.modeHint(mode) : WorkspaceSettingsForm.cannotSyncHint(row.title)
                 )
             },
             selected: row.mode.rawValue,

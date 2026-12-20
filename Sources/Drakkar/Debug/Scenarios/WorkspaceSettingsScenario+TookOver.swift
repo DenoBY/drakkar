@@ -5,9 +5,10 @@ import DrakkarState
 import Foundation
 
 extension WorkspaceSettingsScenario {
-    /// `.drakkar/workspace/workspace.json` comes in while Setup has an edit: the yellow warning over the card says the
-    /// file sets the fields now, Done is off and Ask is gone, the edit stays in view; Reload shows the file, read-only,
-    /// with Close. The file gone again, the settings are Drakkar's as before.
+    /// Checks the card when `.drakkar/workspace/workspace.json` comes in while Setup has an edit.
+    ///
+    /// The yellow warning over the card says the file sets the fields now, Done is off and Ask is gone, the edit stays
+    /// in view; Reload shows the file, read-only, with Close. The file gone again, the settings are Drakkar's as before.
     static func fileTakesOver(project: ProjectStore, repo: URL, window: NSWindow, s: ScenarioContext) async throws {
         let warning = "\(WorkspaceConfig.relativePath) changed while you edited; it sets these fields now."
         let fileSetup = "composer install"

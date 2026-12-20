@@ -423,7 +423,8 @@ extension SparkleUpdater {
         let unwritable =
             error.code == SUError.installationError.rawValue
             && !FileManager.default.isWritableFile(atPath: folder)
-        let permission = [SUError.installationCanceledError, .installationWriteNoPermissionError].map { Int($0.rawValue) }
+        let permission = [SUError.installationCanceledError, .installationWriteNoPermissionError]
+            .map { Int($0.rawValue) }
         if refused || unwritable || !sparkle.isDisjoint(with: permission) { return .noPermission(folder: folder) }
         let damaged = [SUError.unarchivingError, .signatureError, .validationError].map { Int($0.rawValue) }
         if !sparkle.isDisjoint(with: damaged) { return .damaged }
