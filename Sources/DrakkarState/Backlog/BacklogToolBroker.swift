@@ -44,7 +44,7 @@ final class BacklogToolBroker {
         // Re-check after await: the tab may have closed, or the pane moved, meanwhile.
         if let change = answer.backlog, let place = app.place(ofAgent: agentID) {
             let kind = BacklogNotice.Change(change.kind)
-            app.noteBacklog(kind, of: Self.items(of: change), by: place.tab, in: place.project)
+            app.backlogs.noteBacklog(kind, of: Self.items(of: change), by: place.tab, in: place.project)
         }
         return answer.result
     }
@@ -55,11 +55,11 @@ final class BacklogToolBroker {
         guard let app else { return Self.unknown(pane.agentID) }
         let named = arguments[BacklogMCPTools.backlogOfKey]?.stringValue
         let root = named.flatMap { try? app.listedProject($0).get().root }
-        let backlog = root.map(app.backlog(atRoot:))
+        let backlog = root.map(app.backlogs.backlog(atRoot:))
         await backlog?.load()
         // Re-check after await: a new session may have replaced the pane meanwhile.
         guard app.scratch.pane === pane else { return Self.unknown(pane.agentID) }
-        let facts = BacklogToolFacts(projects: app.toolProjects, open: root.flatMap(app.backlogToolFacts(at:)))
+        let facts = BacklogToolFacts(projects: app.toolProjects, open: root.flatMap(app.backlogs.backlogToolFacts(at:)))
         let answer = await app.runBacklogTool(
             tool,
             arguments,
@@ -69,7 +69,7 @@ final class BacklogToolBroker {
         )
         if let change = answer.backlog, let root {
             let kind = BacklogNotice.Change(change.kind)
-            app.noteBacklogFromScratch(kind, of: Self.items(of: change), agent: pane.kind, root: root)
+            app.backlogs.noteBacklogFromScratch(kind, of: Self.items(of: change), agent: pane.kind, root: root)
         }
         return answer.result
     }

@@ -7,7 +7,7 @@ extension ProjectStore {
     package var rootBacklog: BacklogStore? {
         let store = owner ?? self
         let root = store.places.home ?? store
-        return root.app?.backlog(for: root)
+        return root.app?.backlogsApp.backlog(for: root)
     }
 
     /// The projects of this folder of several repositories a task can name, in the folder's order; empty for
@@ -163,17 +163,5 @@ extension ProjectStore {
         let rows = root.groupMembers(of: row).map(\.worktree)
         guard !rows.isEmpty, rows.count == group.members.count, rows.contains(where: \.isMerged) else { return false }
         return rows.allSatisfy { $0.isMerged || $0.commitsAhead == 0 }
-    }
-}
-
-extension AppStore {
-    /// Brings the tasks of the Delete of `batch` back in progress, once its Undo restored the workspaces.
-    func noteDeletionUndoneInBacklogs(_ batch: UUID) {
-        for backlog in backlogs.values { backlog.record(.deletionUndone(batch: batch)) }
-    }
-
-    /// Forgets the Delete of `batch` in the tasks it sent back to Todo, once it can no longer be undone.
-    func noteBatchPurgedInBacklogs(_ batch: UUID) {
-        for backlog in backlogs.values { backlog.record(.batchPurged(batch)) }
     }
 }

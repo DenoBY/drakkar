@@ -133,7 +133,7 @@ package final class AppStore {
     /// Not saved: the question comes back after a relaunch, and closing the project does not bring it back.
     package internal(set) var postponedLanguageServers: Set<String> = []
     /// Every notification: the windows' stacks, the history behind the bell, the missed count.
-    package let noticeCenter = NoticeCenter()
+    package let noticeCenter: NoticeCenter
     /// The long work under way in the background, which the corner of every status bar shows.
     package let activities: ActivityCenter
     /// The corner's activities of the setups under way, and the machine of a project's activity.
@@ -283,11 +283,8 @@ package final class AppStore {
     ///
     /// The composition root sets it.
     @ObservationIgnored package weak var updates: AppUpdates?
-    /// The backlogs of the project roots, by normalized root (``backlog(for:)``).
-    @ObservationIgnored var backlogs: [String: BacklogStore] = [:]
-    /// The latest macOS banner of each run of an agent's backlog changes, by its replacement key: a change
-    /// soon after joins it, so one banner tells them all.
-    @ObservationIgnored var backlogBanners: [String: BacklogBanner] = [:]
+    /// The backlogs of the project roots and the notices of what agents changed in them.
+    package let backlogs: Backlogs
     /// Counts the changes of ``subagentActivity``: the copies' rows read it with this, so a subagent's
     /// start, stop or ended session shows.
     var subagentRuns = 0
@@ -337,7 +334,11 @@ package final class AppStore {
         }
         subagentActivity = SubagentActivity(copyNames: services.agents.subagentCopyNames)
         thisMacAwake = ThisMacAwake(client: machines.thisMac.client)
-        trash = TrashKeeper(services: services, host: HostWorkspaceDeletes(client: machines.thisMac.client))
+        let trash = TrashKeeper(services: services, host: HostWorkspaceDeletes(client: machines.thisMac.client))
+        self.trash = trash
+        let noticeCenter = NoticeCenter()
+        self.noticeCenter = noticeCenter
+        backlogs = Backlogs(storage: services.backlog, trash: trash, noticeCenter: noticeCenter)
         flows = FlowsStore(
             store: services.flowStore,
             plugins: services.flowPlugins,
@@ -395,6 +396,7 @@ package final class AppStore {
         trash.delegate = self
         panels.delegate = self
         setupActivities.delegate = self
+        backlogs.delegate = self
         connectNoticeCenter()
     }
 
@@ -1554,8 +1556,7 @@ package final class AppStore {
                 Task { [weak self] in
                     for await root in changes {
                         guard let self else { return }
-                        let backlogs = root.map { self.backlogs[$0].map { [$0] } ?? [] } ?? Array(self.backlogs.values)
-                        for backlog in backlogs { await backlog.reload() }
+                        await self.backlogs.reload(atRoot: root)
                     }
                 }
             )
@@ -1724,7 +1725,7 @@ extension AgentNotice {
 
 extension AppStore: TrashKeeperDelegate {
     func batchGone(_ batch: UUID) {
-        noteBatchPurgedInBacklogs(batch)
+        backlogs.noteBatchPurged(batch)
         inbox.record(.batchPurged(batch))
         forgetRetiredTabs(of: batch)
     }
@@ -1745,6 +1746,8 @@ extension AppStore: TrashKeeperDelegate {
 }
 
 extension AppStore: MoveCleanupDelegate, ReplicaRunnerDelegate, ConnectionsSyncDelegate, AppPanelsDelegate {}
+
+extension AppStore: BacklogsDelegate {}
 
 extension AppStore: SetupActivitiesDelegate {
     var storesAndPlaces: [ProjectStore] { allStores + placeStores }

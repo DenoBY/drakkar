@@ -105,16 +105,25 @@ protocol ProjectStoresApp: AnyObject {
     func isOpen(_ store: ProjectStore) -> Bool
     func showWaitingPlace(of project: ProjectStore)
     func visibilityChanged()
-    func backlog(for store: ProjectStore) -> BacklogStore?
+    /// The backlogs of the projects.
+    var backlogsApp: any ProjectBacklogsApp { get }
     var reviews: ReviewCenter? { get }
     /// Makes the hidden store of the repository at `folder` of `owner`, a folder of several, open in this app.
     func memberStore(at folder: URL, of owner: ProjectStore) -> ProjectStore
 }
 
 extension AppStore: ProjectStoresApp {
+    var backlogsApp: any ProjectBacklogsApp { backlogs }
+
     func memberStore(at folder: URL, of owner: ProjectStore) -> ProjectStore {
         ProjectStore(project: Project(root: folder), services: owner.services, app: self, owner: owner)
     }
+}
+
+/// The backlogs of the projects, one per root.
+@MainActor
+protocol ProjectBacklogsApp: AnyObject {
+    func backlog(for store: ProjectStore) -> BacklogStore?
 }
 
 /// The machines a project's places are on and what their files share.

@@ -3,14 +3,6 @@ import DrakkarModel
 import DrakkarServices
 import Foundation
 
-/// The latest macOS banner of a run of an agent's backlog changes, which a change soon after joins.
-struct BacklogBanner {
-    /// The changes the banner tells, joined.
-    var notice: BacklogNotice
-    /// Until when a later change joins it.
-    var until: ContinuousClock.Instant
-}
-
 extension AppStore: NoticeDomain {
     package var noticeProblems: [NoticeProblem] {
         var problems: [NoticeProblem] = []
@@ -135,13 +127,7 @@ extension AppStore {
         var (title, body) = notice.bannerLines
         var replacing: String?
         if case .backlog(let backlog) = notice.content, let tab = notice.source.tab {
-            let key = "backlog.\(backlog.change).\(tab.uuidString)"
-            let now = noticeCenter.now
-            backlogBanners = backlogBanners.filter { now < $0.value.until }
-            var joined = backlog
-            if let earlier = backlogBanners[key] { joined.items = earlier.notice.items + backlog.items }
-            let until = now + BacklogNotice.joinWindow(of: backlog.change)
-            backlogBanners[key] = BacklogBanner(notice: joined, until: until)
+            let (joined, key) = backlogs.joinBanner(of: backlog, from: tab)
             body = joined.notificationBody
             replacing = key
         }

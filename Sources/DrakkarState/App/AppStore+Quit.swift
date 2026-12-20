@@ -17,7 +17,7 @@ extension AppStore {
             ServiceGroup.Entry("the servers' review notes", waits: .toEnd) { await self.flushServerNotes() },
             // After the servers' notes: what a server did not take of them waits in its cache.
             ServiceGroup.Entry("the servers' place caches", waits: .toEnd) { await self.keepPlaceCaches() },
-            ServiceGroup.Entry("the backlogs", waits: .toEnd) { await self.saveBacklogs() },
+            ServiceGroup.Entry("the backlogs", waits: .toEnd) { await self.backlogs.save() },
             ServiceGroup.Entry("the session index", waits: .toEnd) { await self.services.sessions.saveIndex() },
             ServiceGroup.Entry("the Inbox's writes", waits: .toEnd) { await self.inbox.writesEnded() },
             ServiceGroup.Entry("Ask's writes", waits: .toEnd) { await self.askWritesEnded() },

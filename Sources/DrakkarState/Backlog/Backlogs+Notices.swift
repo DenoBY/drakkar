@@ -2,7 +2,15 @@ import DrakkarModel
 import DrakkarServices
 import Foundation
 
-extension AppStore {
+/// The latest macOS banner of a run of an agent's backlog changes, which a change soon after joins.
+struct BacklogBanner {
+    /// The changes the banner tells, joined.
+    var notice: BacklogNotice
+    /// Until when a later change joins it.
+    var until: ContinuousClock.Instant
+}
+
+extension Backlogs {
     /// Tells the user that the agent of `tab` changed the backlog, where the category's settings say.
     ///
     /// A change of the same kind from the same tab joins the notice while it is on screen: `Tasks added ×3`. It
@@ -34,7 +42,7 @@ extension AppStore {
             .backlog(notice),
             category: .projectChanged,
             from: project.noticeSource(of: tab),
-            in: noticeWindow(for: project),
+            in: delegate?.noticeWindow(for: project),
             actionsLastUntil: change == .deleted ? now + BacklogNotice.undoWindow : nil
         )
     }
@@ -66,22 +74,22 @@ extension AppStore {
             .backlog(notice),
             category: .projectChanged,
             from: .scratch(agent: agent),
-            in: appNoticeWindow,
+            in: delegate?.appNoticeWindow,
             actionsLastUntil: change == .deleted ? now + BacklogNotice.undoWindow : nil
         )
     }
 
     /// Opens the Backlog of the notice's project on the task it tells of: Show and a click on the notice.
     package func showBacklog(of notice: BacklogNotice) {
-        guard let project = project(at: notice.projectRoot) else { return }
-        select(project)
+        guard let delegate, let project = delegate.project(at: notice.projectRoot) else { return }
+        delegate.select(project, keepsInbox: false)
         let view = project.viewState
         if let number = notice.shownTask { view.showBacklogTask(number) } else { view.show(.backlog) }
     }
 
     /// Puts back the tasks an agent deleted, each where it was: Undo on the notice.
     package func undoBacklog(_ notice: BacklogNotice) {
-        guard notice.change == .deleted, let backlog = backlogs[PathKey.normalized(notice.projectRoot)] else {
+        guard notice.change == .deleted, let backlog = stores[PathKey.normalized(notice.projectRoot)] else {
             return
         }
         // The last deleted first: each goes back to where it stood before the ones after it were taken out.
@@ -93,6 +101,21 @@ extension AppStore {
     /// Puts back `task`, which the user deleted in the Backlog of the project at `root`, where it stood: Undo
     /// on its notice.
     package func restoreTask(_ task: BacklogTask, at index: Int, inBacklogOf root: URL) {
-        backlogs[PathKey.normalized(root)]?.restore(task, at: index)
+        stores[PathKey.normalized(root)]?.restore(task, at: index)
+    }
+
+    /// Joins the banner of `backlog`, a change by the agent of the tab `tab`, to the banner of the run of its
+    /// kind that is still on screen.
+    ///
+    /// - Returns: The changes the banner tells, joined, and the key it replaces the run's banner by.
+    func joinBanner(of backlog: BacklogNotice, from tab: UUID) -> (notice: BacklogNotice, key: String) {
+        let key = "backlog.\(backlog.change).\(tab.uuidString)"
+        let now = noticeCenter.now
+        banners = banners.filter { now < $0.value.until }
+        var joined = backlog
+        if let earlier = banners[key] { joined.items = earlier.notice.items + backlog.items }
+        let until = now + BacklogNotice.joinWindow(of: backlog.change)
+        banners[key] = BacklogBanner(notice: joined, until: until)
+        return (joined, key)
     }
 }

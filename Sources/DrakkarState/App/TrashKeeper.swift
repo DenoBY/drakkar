@@ -371,7 +371,7 @@ extension AppStore {
         if let group = kept.group { await restoreGroup(group) }
         // A workspace that stayed in the trash, such as when another took its folder, takes no task back.
         if failures.isEmpty {
-            noteDeletionUndoneInBacklogs(batch)
+            backlogs.noteDeletionUndone(batch)
             inbox.record(.deletionUndone(batch: batch))
         }
         // A project of a folder of several repositories is read by a member store, which no window shows;

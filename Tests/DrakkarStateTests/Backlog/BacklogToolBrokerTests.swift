@@ -382,7 +382,7 @@ struct BacklogToolBrokerTests {
             return
         }
         #expect(app.noticeCenter.actionsLive(row))
-        app.undoBacklog(undo)
+        app.backlogs.undoBacklog(undo)
         #expect(try fixture.backlog.tasks.map(\.number) == [3, 2, 1])
     }
 
@@ -409,7 +409,7 @@ struct BacklogToolBrokerTests {
         )
         guard case .backlog(let undo) = row.content else { return }
         #expect(app.noticeCenter.actionsLive(row))
-        app.undoBacklog(undo)
+        app.backlogs.undoBacklog(undo)
         app.noticeCenter.acted(on: row.id, undone: true)
         #expect(try fixture.backlog.tasks.map(\.number) == [2, 1])
         #expect(app.noticeCenter.missedCount == 1)

@@ -607,7 +607,7 @@ struct InboxStoreTests {
         await fixture.inbox.reload()
 
         try await fixture.inbox.addToBacklog(report.id, point: 0)
-        let backlog = fixture.app.backlog(atRoot: root)
+        let backlog = fixture.app.backlogs.backlog(atRoot: root)
         #expect(backlog.backlog.tasks.map(\.title) == ["Fix the 500"])
         #expect(backlog.backlog.tasks.first?.body == "On export")
         guard case .report(let taken, _)? = fixture.inbox.item(report.id)?.kind else {
@@ -813,7 +813,7 @@ struct InboxStoreTests {
         await fixture.inbox.reload()
 
         try await fixture.inbox.addToBacklog(report.id, point: 0)
-        let task = try #require(fixture.app.backlog(atRoot: root).backlog.tasks.first)
+        let task = try #require(fixture.app.backlogs.backlog(atRoot: root).backlog.tasks.first)
         #expect(task.title == "MySQL is open")
         #expect(task.body == "The full analysis")
 
@@ -849,7 +849,7 @@ struct InboxStoreTests {
         async let task: Void = fixture.inbox.addToBacklog(report.id, point: 1)
         async let again: Void = fixture.inbox.addToBacklog(report.id, point: 1)
         _ = try await (task, again)
-        #expect(fixture.app.backlog(atRoot: root).backlog.tasks.map(\.title) == ["Retry"])
+        #expect(fixture.app.backlogs.backlog(atRoot: root).backlog.tasks.map(\.title) == ["Retry"])
     }
 
     // MARK: - Lists and marks

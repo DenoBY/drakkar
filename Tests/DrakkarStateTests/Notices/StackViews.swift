@@ -97,7 +97,7 @@ extension AppStore {
     func showBacklogNotice(_ notice: AgentNotice) {
         noticeCenter.acted(on: notice.id)
         guard let backlog = notice.backlog else { return }
-        showBacklog(of: backlog)
+        backlogs.showBacklog(of: backlog)
     }
 
     /// Undo on a backlog notice, while its actions are live.
@@ -106,7 +106,7 @@ extension AppStore {
             noticeCenter.actionsLive(center)
         else { return }
         noticeCenter.acted(on: notice.id, undone: true)
-        undoBacklog(shown)
+        backlogs.undoBacklog(shown)
     }
 
     /// The workspace settings notices in the windows' stacks, oldest first.

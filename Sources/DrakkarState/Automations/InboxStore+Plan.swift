@@ -87,7 +87,7 @@ extension InboxStore {
         guard point.taken == nil else { return }
         let root = try root(for: item, chosen: project)
         try await takingPoint(index, of: id) { () async throws(InboxActionError) in
-            let backlog = app.backlog(atRoot: root)
+            let backlog = app.backlogs.backlog(atRoot: root)
             await backlog.load()
             do throws(BacklogError) {
                 let task = try backlog.add(title: point.title, body: point.detail ?? "")
@@ -112,7 +112,7 @@ extension InboxStore {
             let path = taken.projectPath
         else { throw .noSuchPoint }
         try await takingPoint(index, of: id) { () async throws(InboxActionError) in
-            let backlog = app.backlog(atRoot: URL(filePath: path, directoryHint: .isDirectory))
+            let backlog = app.backlogs.backlog(atRoot: URL(filePath: path, directoryHint: .isDirectory))
             await backlog.load()
             do throws(BacklogError) {
                 _ = try backlog.delete(number)

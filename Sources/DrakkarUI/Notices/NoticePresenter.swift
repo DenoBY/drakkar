@@ -134,7 +134,7 @@ package final class NoticePresenter {
         let undo = action("Undo", .undo, of: notice, undone: true) { [store] in
             guard let root else { return }
             for item in items.reversed() {
-                if let index = item.index { store.restoreTask(item.task, at: index, inBacklogOf: root) }
+                if let index = item.index { store.backlogs.restoreTask(item.task, at: index, inBacklogOf: root) }
             }
         }
         face.links = links([undo], of: notice, inHistory)
@@ -446,9 +446,11 @@ package final class NoticePresenter {
             title: Self.backlogWords(changes.change, plural: changes.items.count > 1),
             text: changes.items.map(\.task.title).joined(separator: ", ")
         )
-        let show = open("Show", of: notice) { [store] in store.showBacklog(of: changes) }
+        let show = open("Show", of: notice) { [store] in store.backlogs.showBacklog(of: changes) }
         if changes.change == .deleted {
-            let undo = action("Undo", .undo, of: notice, undone: true) { [store] in store.undoBacklog(changes) }
+            let undo = action("Undo", .undo, of: notice, undone: true) { [store] in
+                store.backlogs.undoBacklog(changes)
+            }
             face.links = links([undo], of: notice, inHistory)
         } else {
             face.links = links([show], of: notice, inHistory)
