@@ -476,12 +476,7 @@ extension GitLogPanel: GitLogFilterBarDelegate {
     }
 }
 
-extension GitLogPanel: AskFirstDelegate {
-    func askFirst(_ askFirst: AskFirst, ask question: StopQuestion, confirm: @escaping @MainActor () -> Void) {
-        guard let window else { return }
-        question.ask(in: window, onConfirm: confirm)
-    }
-}
+extension GitLogPanel: WindowAskFirstDelegate {}
 
 extension GitLogPanel: BranchTreeDelegate {
     func branchTree(_ tree: BranchTree, click row: BranchTreeRow, modifiers: NSEvent.ModifierFlags) {

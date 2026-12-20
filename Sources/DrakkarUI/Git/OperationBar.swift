@@ -243,3 +243,15 @@ extension StopQuestion {
         }
     }
 }
+
+/// Shows the questions of an ``AskFirst`` over its own window; none while it has no window.
+protocol WindowAskFirstDelegate: AskFirstDelegate {
+    var window: NSWindow? { get }
+}
+
+extension WindowAskFirstDelegate {
+    func askFirst(_ askFirst: AskFirst, ask question: StopQuestion, confirm: @escaping @MainActor () -> Void) {
+        guard let window else { return }
+        question.ask(in: window, onConfirm: confirm)
+    }
+}

@@ -511,9 +511,6 @@ private final class ConflictsBody: FlippedView, DialogBody {
     }
 }
 
-extension ConflictsDialog: AskFirstDelegate {
-    func askFirst(_ askFirst: AskFirst, ask question: StopQuestion, confirm: @escaping @MainActor () -> Void) {
-        guard let window = view.window else { return }
-        question.ask(in: window, onConfirm: confirm)
-    }
+extension ConflictsDialog: WindowAskFirstDelegate {
+    var window: NSWindow? { view.window }
 }

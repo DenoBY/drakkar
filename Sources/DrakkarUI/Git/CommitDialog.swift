@@ -652,9 +652,4 @@ private final class CommitBody: FlippedView, DialogBody, NSTextViewDelegate {
     }
 }
 
-extension CommitBody: AskFirstDelegate {
-    func askFirst(_ askFirst: AskFirst, ask question: StopQuestion, confirm: @escaping @MainActor () -> Void) {
-        guard let window else { return }
-        question.ask(in: window, onConfirm: confirm)
-    }
-}
+extension CommitBody: WindowAskFirstDelegate {}
