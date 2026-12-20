@@ -199,14 +199,14 @@ final class AutomationMoveRunner: AutomationMoving {
         }
         let client = route.targetClient
         let target = route.target
-        let projectId = app.projectId(ofProjectAt: project)
+        let projectId = app.knownProjects.projectId(ofProjectAt: project)
         let addPlace: @MainActor @Sendable (String) -> Void = { [weak app] path in
             guard let target else { return }
             let place = ProjectPlace(hostId: target, path: URL(filePath: path, directoryHint: .isDirectory))
-            app?.addPlace(place, toProjectAt: project)
+            app?.knownProjects.addPlace(place, toProjectAt: project)
         }
         let origin: @MainActor @Sendable () async -> String? = { [weak app] in
-            await app?.origin(ofProjectAt: project)
+            await app?.knownProjects.origin(ofProjectAt: project)
         }
         plan.clone = { () async throws(HostError) -> String in
             guard let origin = await origin() else { throw .refused(.invalidRemote) }

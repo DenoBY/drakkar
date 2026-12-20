@@ -212,7 +212,7 @@ final class WindowHarness {
             try? FileManager.default.createDirectory(at: path(folder), withIntermediateDirectories: true)
             guard let project = await store.open(path(folder), in: window) else { continue }
             store.closeProject(project)
-            if let group { store.moveKnownProject(project.project.root, toGroup: group) }
+            if let group { store.knownProjects.moveKnownProject(project.project.root, toGroup: group) }
         }
     }
 
@@ -231,7 +231,7 @@ final class WindowHarness {
         await listRecentProjects(in: window)
         try? FileManager.default.createDirectory(at: path("clients/shop-api"), withIntermediateDirectories: true)
         guard let shop = await store.open(path("clients/shop-api"), in: window) else { return }
-        store.moveKnownProject(shop.project.root, toGroup: "Clients")
+        store.knownProjects.moveKnownProject(shop.project.root, toGroup: "Clients")
         let frame = window.frame.map { WindowGeometry(x: $0.x + 80, y: $0.y - 80, width: $0.width, height: $0.height) }
         store.detach(shop, frame: frame)
         store.select(drakkar)

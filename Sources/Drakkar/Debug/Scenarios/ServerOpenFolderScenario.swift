@@ -98,7 +98,7 @@ enum ServerOpenFolderScenario {
             let project = try s.found(store.project(at: root), "\(folder) open")
             try s.check(project.isServerPlace, "its tab on \(server.name)", got: "on this Mac")
             try s.check(isRead(project), "read from \(server.name)", got: "not yet")
-            let known = try s.found(store.knownProject(at: root), "\(folder) on Welcome")
+            let known = try s.found(store.knownProjects.knownProject(at: root), "\(folder) on Welcome")
             try s.check(known.livesOnServers, "it lives only on \(server.name)", got: "on this Mac")
         }
         let window = try s.ui.projectWindow(of: root)

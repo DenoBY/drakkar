@@ -58,11 +58,11 @@ extension InboxStore {
     private func taskProjects(on server: HostID?) -> [AutomationTaskProject] {
         guard let app else { return [] }
         guard let server else {
-            return app.knownProjects.map {
+            return app.knownProjects.all.map {
                 AutomationTaskProject(name: $0.name, path: $0.root.path(percentEncoded: false))
             }
         }
-        return app.knownProjects.flatMap { project in
+        return app.knownProjects.all.flatMap { project in
             project.places.filter { $0.hostId == server }.map {
                 AutomationTaskProject(name: project.name, path: $0.path.path(percentEncoded: false))
             }

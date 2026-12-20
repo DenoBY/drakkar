@@ -44,7 +44,7 @@ extension AppStore {
     /// The machine of the root of the project Welcome lists at `root` when it is a server: the project lives only
     /// there; `nil` for a project of this Mac.
     package func serverOnlyHost(ofProjectAt root: URL) -> HostID? {
-        guard let host = knownProject(at: root)?.rootHost, host != services.thisMacId else { return nil }
+        guard let host = knownProjects.knownProject(at: root)?.rootHost, host != services.thisMacId else { return nil }
         return host
     }
 
@@ -60,19 +60,21 @@ extension AppStore {
     package func openOnServer(_ path: URL, on host: HostID, project id: ProjectID, in window: WindowModel? = nil)
         -> Result<ProjectStore, ServerFolderRefusal>
     {
-        if let known = knownProject(at: path), known.rootHost != host { return .failure(.taken(project: known.name)) }
+        if let known = knownProjects.knownProject(at: path), known.rootHost != host {
+            return .failure(.taken(project: known.name))
+        }
         if let open = project(at: path) {
             guard open.place.hostId == host else { return .failure(.taken(project: open.project.name)) }
-            noteOpened(path)
+            knownProjects.noteOpened(path)
             select(open)
             return .success(open)
         }
         if let refusal = purgeRefusal(at: path, on: host) { return .failure(refusal) }
-        var project = knownProject(at: path) ?? Project(root: path, projectId: id)
+        var project = knownProjects.knownProject(at: path) ?? Project(root: path, projectId: id)
         project.rootHost = host
-        let layout = takeSavedLayout(for: path)
+        let layout = knownProjects.takeSavedLayout(for: path)
         guard let store = makeServerTab(project, layout: layout) else {
-            if let layout { keepLayouts([layout]) }
+            if let layout { knownProjects.keepLayouts([layout]) }
             return .failure(.notReached(server: machines.serverName(of: host) ?? "The server"))
         }
         let target = window ?? windows.first ?? makeWindow(frame: nil)
@@ -92,7 +94,7 @@ extension AppStore {
     package func openListedOnServer(_ root: URL, in window: WindowModel? = nil)
         -> Result<ProjectStore, ServerFolderRefusal>
     {
-        guard let known = knownProject(at: root), let host = known.rootHost else {
+        guard let known = knownProjects.knownProject(at: root), let host = known.rootHost else {
             return .failure(.notReached(server: "Its server"))
         }
         return openOnServer(root, on: host, project: known.projectId, in: window)
@@ -127,11 +129,12 @@ extension AppStore {
         var made: [Int: WindowModel] = [:]
         for tab in waiting {
             // The layout kept on Welcome meanwhile, else the saved one; a project opened since keeps its own.
-            let layout = takeSavedLayout(for: tab.layout.root) ?? tab.layout
-            guard serverOnlyHost(ofProjectAt: tab.layout.root) != nil, let known = knownProject(at: tab.layout.root),
+            let layout = knownProjects.takeSavedLayout(for: tab.layout.root) ?? tab.layout
+            guard serverOnlyHost(ofProjectAt: tab.layout.root) != nil,
+                let known = knownProjects.knownProject(at: tab.layout.root),
                 project(at: tab.layout.root) == nil, let store = makeServerTab(known, layout: layout)
             else {
-                keepLayouts([layout])
+                knownProjects.keepLayouts([layout])
                 continue
             }
             let window: WindowModel

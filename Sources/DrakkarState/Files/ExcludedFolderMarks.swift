@@ -114,7 +114,7 @@ extension Preferences {
     /// The name a project goes by in lists: its known name, else its folder's.
     private func projectName(at root: URL) -> String {
         let key = PathKey.normalized(root)
-        return delegate?.knownProjects.first { PathKey.normalized($0.root) == key }?.name ?? root.lastPathComponent
+        return delegate?.knownProjects.all.first { PathKey.normalized($0.root) == key }?.name ?? root.lastPathComponent
     }
 }
 

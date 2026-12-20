@@ -96,7 +96,11 @@ package final class WelcomeListView: FlippedView, WelcomeRowActions {
         // With servers, Open folder asks for the machine first.
         openButton.showsChevron = opensOnServers
         render(
-            Self.filtered(welcome.rows, by: machines, grouped: welcome.app.knownProjects.map { ($0.root, $0.group) })
+            Self.filtered(
+                welcome.rows,
+                by: machines,
+                grouped: welcome.app.knownProjects.all.map { ($0.root, $0.group) }
+            )
         )
     }
 
@@ -274,7 +278,7 @@ package final class WelcomeListView: FlippedView, WelcomeRowActions {
         // The row counts only what a search shows; all of the group's projects move.
         let projects = welcome.projectCount(inGroup: row.name)
         guard projects > 0, let window else {
-            welcome.app.deleteGroup(row.name)
+            welcome.app.knownProjects.deleteGroup(row.name)
             return
         }
         let count = projects == 1 ? "Its project moves" : "Its \(projects) projects move"
@@ -299,7 +303,7 @@ package final class WelcomeListView: FlippedView, WelcomeRowActions {
         let close: () -> Void = { [weak dialog] in dialog?.close() }
         let confirm: () -> Void = { [weak self, weak dialog] in
             dialog?.close()
-            self?.welcome.app.deleteGroup(row.name)
+            self?.welcome.app.knownProjects.deleteGroup(row.name)
         }
         cancel.onPress = close
         dialog.onCancel = close

@@ -29,7 +29,7 @@ extension AppStore {
     package func projectRoot(ofPlaceAt path: String, on host: HostID?) -> URL? {
         let key = PathKey.normalized(URL(filePath: path, directoryHint: .isDirectory))
         let machine = host ?? services.thisMacId
-        return knownProjects.first { project in
+        return knownProjects.all.first { project in
             project.allPlaces(thisMac: services.thisMacId).contains {
                 $0.hostId == machine && PathKey.normalized($0.path) == key
             }
@@ -45,7 +45,7 @@ extension AppStore {
     /// The root on this Mac of the project whose place on the server `host` holds `folder`, such as a workspace's.
     func projectRoot(containing folder: String, on host: HostID) -> URL? {
         let key = PathKey.normalized(URL(filePath: folder, directoryHint: .isDirectory))
-        return knownProjects.first { project in
+        return knownProjects.all.first { project in
             project.places.contains { place in
                 guard place.hostId == host else { return false }
                 let root = PathKey.normalized(place.path)
@@ -62,7 +62,7 @@ extension AppStore {
     /// - Returns: The place's root there.
     package func placePath(ofProjectAt root: URL, on host: HostID?) -> String? {
         let machine = host ?? services.thisMacId
-        return places(ofProjectAt: root).first { $0.hostId == machine }?.path.path(percentEncoded: false)
+        return knownProjects.places(ofProjectAt: root).first { $0.hostId == machine }?.path.path(percentEncoded: false)
     }
 
     /// Reads the automations of `host` again, this Mac's for `nil`.

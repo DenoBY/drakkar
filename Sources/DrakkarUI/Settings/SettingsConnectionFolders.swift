@@ -239,7 +239,7 @@ extension SettingsModel {
     func bindingProjects(holding binding: ConnectionBinding) -> [ConnectionFolderProject] {
         Self.bindingProjects(
             open: openBindingProjects(),
-            known: app.knownProjects.compactMap(Self.folderProject),
+            known: app.knownProjects.all.compactMap(Self.folderProject),
             bound: Array(binding.projects),
             name: app.connections.projectName(at:)
         )

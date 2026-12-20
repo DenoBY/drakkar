@@ -728,8 +728,8 @@ enum SiteShotsScenario {
         try await s.prepare("bookmarks has a place on \(server.name), as Add to leaves it") {
             let id = try s.found(hostId, "the host id of \(server.name)")
             let client = try s.found(store.machines.link(of: server.name)?.client, "the client of \(server.name)")
-            _ = try await HostPlaces(client: client).open(store.projectId(ofProjectAt: repo), at: folder)
-            store.addPlace(
+            _ = try await HostPlaces(client: client).open(store.knownProjects.projectId(ofProjectAt: repo), at: folder)
+            store.knownProjects.addPlace(
                 ProjectPlace(hostId: id, path: URL(filePath: folder, directoryHint: .isDirectory)),
                 toProjectAt: repo
             )

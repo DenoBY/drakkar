@@ -22,7 +22,7 @@ struct WelcomeListTests {
             thisMac: .inProcess(),
             commandShortcut: Keymap.keys(ofNamed:in:)
         )
-        app.knownProjects = (0..<30).map {
+        app.knownProjects.all = (0..<30).map {
             Project(root: project.base.appending(path: "p\($0)", directoryHint: .isDirectory))
         }
         let welcome = WelcomeStore(app: app, finder: NoProjects(), home: project.base)

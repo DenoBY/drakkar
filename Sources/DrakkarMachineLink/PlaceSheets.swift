@@ -139,7 +139,7 @@ package final class PlaceSheets {
                 actions: actions,
                 activities: app.activities
             ) { [weak app] place in
-                app?.addPlace(place, toProjectAt: root)
+                app?.knownProjects.addPlace(place, toProjectAt: root)
             }
             guard let self, let (model, adder) = sheet else {
                 Self.log.error("Add to: this Mac's host did not read", detail: root.path(percentEncoded: false))
@@ -158,8 +158,8 @@ package final class PlaceSheets {
         }
         return PlaceAdder.Target(
             root: root,
-            project: app.projectId(ofProjectAt: root),
-            name: app.knownProject(at: root)?.name ?? root.lastPathComponent,
+            project: app.knownProjects.projectId(ofProjectAt: root),
+            name: app.knownProjects.knownProject(at: root)?.name ?? root.lastPathComponent,
             server: server,
             hostId: HostID(rawValue: hostId),
             client: link.client,

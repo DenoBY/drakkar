@@ -43,7 +43,7 @@ struct ServerOnlyProjectTests {
         #expect(await eventually { store.workspaces.map(\.folderName) == ["ring-buffer"] })
 
         // Welcome keeps it with its server, and its only place is its root there.
-        let known = try #require(harness.store.knownProject(at: server.root))
+        let known = try #require(harness.store.knownProjects.knownProject(at: server.root))
         #expect(known.rootHost == result.hostId)
         #expect(known.projectId == id)
         #expect(known.livesOnServers)
@@ -73,7 +73,7 @@ struct ServerOnlyProjectTests {
         harness.store.machines.noteUnreached(server.name)
         #expect(await eventually { await server.cache.saved[result.hostId] != nil })
         let kept = try #require(await server.cache.saved[result.hostId])
-        let known = try #require(harness.store.knownProject(at: server.root))
+        let known = try #require(harness.store.knownProjects.knownProject(at: server.root))
 
         // The next launch: the server does not answer; the tab comes back in its window from the cache.
         let relaunch = Harness(servers: server.parts)
@@ -82,7 +82,7 @@ struct ServerOnlyProjectTests {
         saved.hostId = result.hostId.rawValue
         relaunch.store.machines.add(saved, link: PlaceStoresTests.Link(client: server.client))
         relaunch.store.machines.caches[result.hostId] = kept
-        relaunch.store.knownProjects = [known]
+        relaunch.store.knownProjects.all = [known]
         relaunch.store.serverTabsToRestore = [
             ServerTabToRestore(window: nil, windowIndex: 0, frame: nil, index: 0, layout: layout, wasSelected: true)
         ]

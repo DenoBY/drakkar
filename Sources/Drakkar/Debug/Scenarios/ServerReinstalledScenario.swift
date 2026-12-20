@@ -70,9 +70,9 @@ enum ServerReinstalledScenario {
         let old = try s.found(answered, "the host id of \(server.name)")
         try await s.prepare("sundial has a place on \(server.name), as Add to leaves it") {
             let client = try s.found(store.machines.link(of: server.name)?.client, "the client of \(server.name)")
-            _ = try await HostPlaces(client: client).open(store.projectId(ofProjectAt: repo), at: folder)
+            _ = try await HostPlaces(client: client).open(store.knownProjects.projectId(ofProjectAt: repo), at: folder)
             let place = ProjectPlace(hostId: old, path: URL(filePath: folder, directoryHint: .isDirectory))
-            store.addPlace(place, toProjectAt: repo)
+            store.knownProjects.addPlace(place, toProjectAt: repo)
         }
         let backend = try await s.prepare("A folder backend on \(server.name)") {
             try await server.run("mkdir -p projects/backend && cd projects/backend && git init -q -b main && pwd")
@@ -159,11 +159,11 @@ enum ServerReinstalledScenario {
             try ScenarioCheckFailure.requireEqual(reach.hostId.rawValue, installed, "the host that answers")
             try s.check(s.ui.showsText("Set up server", in: settings), "the setup again", got: "not up")
             try s.check(!s.ui.showsText("Loading from the server…", in: settings), "the setup loaded", got: "loading")
-            let places = store.places(ofProjectAt: repo).map(\.hostId)
+            let places = store.knownProjects.places(ofProjectAt: repo).map(\.hostId)
             try s.check(places == [store.machines.thisMac.id], "sundial only on this Mac", got: "\(places)")
             try s.check(project.places.stores.isEmpty, "no place of sundial on \(server.name)", got: "one")
             // A project that lives only there stays on Welcome with the old install, as the sheet said.
-            let kept = store.knownProject(at: backendRoot)?.rootHost
+            let kept = store.knownProjects.knownProject(at: backendRoot)?.rootHost
             try s.check(kept == old, "backend kept on the old install", got: kept?.rawValue ?? "gone")
         }
         await s.shot("setup-again", of: settings)

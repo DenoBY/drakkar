@@ -72,9 +72,9 @@ extension AppStore {
         guard !hasTabsOpen(on: place) else { throw .busy(.agentRunning) }
         let removal = try await HostPlaces(client: client).remove(path)
         let tab = projects.first { PathKey.normalized($0.project.root) == PathKey.normalized(root) }
-        removePlace(on: place.hostId, fromProjectAt: root)
+        knownProjects.removePlace(on: place.hostId, fromProjectAt: root)
         var removed = RemovedPlace(id: removal.id, place: place, root: root)
-        removed.project = knownProject(at: root)?.name ?? root.lastPathComponent
+        removed.project = knownProjects.knownProject(at: root)?.name ?? root.lastPathComponent
         removed.machine = machines.serverName(of: place.hostId) ?? ""
         noticeCenter.post(
             .placeRemoved(removed),
@@ -131,7 +131,7 @@ extension AppStore {
         // The place as the project knew it, unless the host put it back elsewhere.
         let same = PathKey.normalized(restored.path) == PathKey.normalized(removed.place.path)
         let place = same ? removed.place : ProjectPlace(hostId: removed.place.hostId, path: restored.path)
-        addPlace(place, toProjectAt: removed.root)
+        knownProjects.addPlace(place, toProjectAt: removed.root)
     }
 
     /// Undo of the notice of `removed`: puts the place back, or says why it did not come back.
@@ -159,7 +159,7 @@ extension AppStore {
     ///   the project.
     package func placeRemovalFacts(ofProjectAt root: URL, on server: String) async -> PlaceToRemove? {
         guard let link = machines.link(of: server), let hostId = machines.server(named: server)?.hostId,
-            let place = places(ofProjectAt: root).first(where: { $0.hostId.rawValue == hostId })
+            let place = knownProjects.places(ofProjectAt: root).first(where: { $0.hostId.rawValue == hostId })
         else { return nil }
         do {
             let facts = try await HostPlaces(client: link.client).info(place.path.path(percentEncoded: false))

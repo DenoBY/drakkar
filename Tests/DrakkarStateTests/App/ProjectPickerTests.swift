@@ -31,7 +31,7 @@ struct ProjectPickerTests {
             other = try #require(store.detach(shop, frame: nil))
             store.select(drakkar)
             self.window = window
-            store.knownProjects = [
+            store.knownProjects.all = [
                 Project(root: folder("/Users/me/ml")),
                 Project(root: folder("/Users/me/Projects/clients/shop-web"), group: "Clients"),
                 Project(root: folder("/Users/me/Projects/drakkar")),
@@ -39,7 +39,7 @@ struct ProjectPickerTests {
                 Project(root: folder("/Users/me/Projects/clients/landing"), group: "Clients"),
                 Project(root: folder("/Users/me/Projects/clients/shop-api"), group: "Clients"),
             ]
-            store.groups = [ProjectGroup(name: "Clients"), ProjectGroup(name: "Tools")]
+            store.knownProjects.groups = [ProjectGroup(name: "Clients"), ProjectGroup(name: "Tools")]
             welcome = WelcomeStore(app: store, finder: FakeFinder(), home: folder("/Users/me"))
         }
     }

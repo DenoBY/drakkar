@@ -41,8 +41,10 @@ extension AppStore {
     package func projectsWithOrigins() async -> [ProjectOrigins] {
         var candidates: [Project] = []
         var seen: Set<String> = []
-        let open = projects.filter { !$0.isServerPlace }.map { knownProject(at: $0.project.root) ?? $0.project }
-        for project in open + knownProjects.lastOpenedFirst where !project.livesOnServers {
+        let open = projects.filter { !$0.isServerPlace }.map {
+            knownProjects.knownProject(at: $0.project.root) ?? $0.project
+        }
+        for project in open + knownProjects.all.lastOpenedFirst where !project.livesOnServers {
             if seen.insert(PathKey.normalized(project.root)).inserted { candidates.append(project) }
         }
         let nested = await nestedRepositories(of: candidates.map(\.root))
@@ -111,7 +113,7 @@ extension AppStore {
     /// The origins of the known projects with a place on the machine of `host`, their repositories' too, each once,
     /// as their folders on this Mac name them.
     package func placedOrigins(on host: HostID) async -> [String] {
-        let placed = knownProjects.filter { project in project.places.contains { $0.hostId == host } }
+        let placed = knownProjects.all.filter { project in project.places.contains { $0.hostId == host } }
         let nested = await nestedRepositories(of: placed.map(\.root))
         var distinct: [String] = []
         for origin in await origins(of: zip(placed, nested).flatMap { [$0.root] + $1 }).compactMap(\.self)

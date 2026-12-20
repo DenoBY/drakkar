@@ -11,7 +11,7 @@ import Observation
 protocol PreferencesDelegate: AnyObject {
     var allStores: [ProjectStore] { get }
     var placeStores: [ProjectStore] { get }
-    var knownProjects: [Project] { get }
+    var knownProjects: KnownProjects { get }
     func serverPlace(at root: String) -> (id: HostID, store: ProjectStore)?
     func projectOrMember(at root: URL) -> ProjectStore?
     func currentClient(of host: HostID) -> HostClient?

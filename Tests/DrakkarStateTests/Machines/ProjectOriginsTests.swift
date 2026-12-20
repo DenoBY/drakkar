@@ -30,7 +30,7 @@ struct ProjectOriginsTests {
         await store.start(launchDirectory: nil)
         await store.open(folder("/Users/me/Projects/drakkar"))
         let now = Date()
-        store.knownProjects += [
+        store.knownProjects.all += [
             Project(root: folder("/Users/me/Projects/notes"), lastOpened: now.addingTimeInterval(-300)),
             Project(root: folder("/Users/me/Projects/shop"), lastOpened: now.addingTimeInterval(-60)),
             // No origin, and only on a server: neither is offered.
@@ -80,7 +80,7 @@ struct ProjectOriginsTests {
         let store = harness.store
         await store.start(launchDirectory: nil)
         await store.open(harness.root)
-        store.knownProjects += [Project(root: disk.appending(path: "gb2b", directoryHint: .isDirectory))]
+        store.knownProjects.all += [Project(root: disk.appending(path: "gb2b", directoryHint: .isDirectory))]
 
         let offered = await store.projectsWithOrigins()
         #expect(offered.map(\.project.name) == ["shop", "gb2b"])

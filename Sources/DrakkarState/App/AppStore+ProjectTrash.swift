@@ -131,7 +131,7 @@ extension AppStore {
     ///
     /// - Returns: The facts; `nil` when the list has no project at `root`.
     package func projectTrashFacts(of root: URL) async -> ProjectTrashFacts? {
-        guard let known = knownProject(at: root) else { return nil }
+        guard let known = knownProjects.knownProject(at: root) else { return nil }
         let machine = serverOnlyHost(ofProjectAt: root)
         var facts = ProjectTrashFacts(root: root, name: known.name, home: home(of: machine))
         facts.server = machine.flatMap(machines.serverName(of:))
@@ -153,7 +153,8 @@ extension AppStore {
         facts.hasTeardown = !(preferences.teardownCommand ?? "").trimmingCharacters(in: .whitespaces).isEmpty
         await readWorkspaces(of: root, isRepository: rootRead?.repository != nil, services: services, into: &facts)
         facts.hasData =
-            facts.isOpen || savedLayout(for: root) != nil || !preferences.isEmpty || !facts.workspaces.isEmpty
+            facts.isOpen || knownProjects.savedLayout(for: root) != nil || !preferences.isEmpty
+            || !facts.workspaces.isEmpty
             || !facts.copies.isEmpty
         if let repository = rootRead?.repository, repository.uncommitted > 0 {
             facts.uncommitted.append(
@@ -200,12 +201,14 @@ extension AppStore {
         -> RemovedProject?
     {
         let key = PathKey.normalized(facts.root)
-        guard let index = knownProjects.firstIndex(where: { PathKey.normalized($0.root) == key }) else { return nil }
+        guard let index = knownProjects.all.firstIndex(where: { PathKey.normalized($0.root) == key }) else {
+            return nil
+        }
         if let open = project(at: facts.root) { closeProject(open) }
-        let project = knownProjects[index]
+        let project = knownProjects.all[index]
         let machine = serverOnlyHost(ofProjectAt: facts.root)
         var stays: Project?
-        if machine == nil, let first = project.places.first, knownProject(at: first.path) == nil {
+        if machine == nil, let first = project.places.first, knownProjects.knownProject(at: first.path) == nil {
             stays = Project(
                 root: first.path,
                 name: project.name,
@@ -216,7 +219,7 @@ extension AppStore {
                 rootHost: first.hostId
             )
         }
-        if let stays { knownProjects[index] = stays } else { knownProjects.remove(at: index) }
+        if let stays { knownProjects.all[index] = stays } else { knownProjects.all.remove(at: index) }
         let record = TrashedProjectRecord(
             project: project,
             index: index,
@@ -260,16 +263,34 @@ extension AppStore {
         return ("\(facts.name) moved to the Trash", with + (facts.hasTeardown ? teardown : "."))
     }
 
+    /// Undo of a removal's notice: puts the row back where it was and in its group, or, for a project moved to the
+    /// Trash, gives it back whole while its purge has not started.
+    package func undoProjectRemoval(_ removed: RemovedProject) {
+        switch removed.kind {
+        case .list: knownProjects.putBack(removed.project, at: removed.index)
+        case .trash: undoTrash(removed.id)
+        }
+    }
+
+    /// Whether the Undo of `removed` can still run: the row is not back yet, and a project moved to the Trash is not
+    /// being purged.
+    func canUndo(_ removed: RemovedProject) -> Bool {
+        switch removed.kind {
+        case .list: knownProjects.knownProject(at: removed.project.root) == nil
+        case .trash: trashedProjects.contains { $0.id == removed.id } && !purgingProjects.contains(removed.id)
+        }
+    }
+
     /// Gives a project moved to the Trash back whole while its purge has not started: nothing on disk changed.
     func undoTrash(_ id: UUID) {
         guard !purgingProjects.contains(id), let at = trashedProjects.firstIndex(where: { $0.id == id }) else { return }
         let record = trashedProjects.remove(at: at)
         projectPurges.removeValue(forKey: id)?.cancel()
         let stays = record.stays.map { PathKey.normalized($0.root) }
-        if let stays, let index = knownProjects.firstIndex(where: { PathKey.normalized($0.root) == stays }) {
-            knownProjects.remove(at: index)
+        if let stays, let index = knownProjects.all.firstIndex(where: { PathKey.normalized($0.root) == stays }) {
+            knownProjects.all.remove(at: index)
         }
-        putBack(record.project, at: record.index)
+        knownProjects.putBack(record.project, at: record.index)
         scheduleSave()
     }
 
@@ -546,7 +567,7 @@ extension AppStore {
     /// a server stays, its settings and Backlog.
     private func eraseData(of record: TrashedProjectRecord, services: StoreServices) {
         let root = record.project.root
-        _ = takeSavedLayout(for: root)
+        _ = knownProjects.takeSavedLayout(for: root)
         reviews?.forgetNotes(ofProject: root)
         scheduleSave()
         guard record.stays == nil else { return }
@@ -576,7 +597,7 @@ extension AppStore {
     /// True when the project of `record` is listed or open again: the user opened it while its Undo ran, and it is
     /// theirs again.
     private func isWantedAgain(_ record: TrashedProjectRecord) -> Bool {
-        knownProject(at: record.project.root) != nil || project(at: record.project.root) != nil
+        knownProjects.knownProject(at: record.project.root) != nil || project(at: record.project.root) != nil
     }
 
     /// Drops the records, and stops the purges not started yet, of the project at `root` on `machine`, opened again: a

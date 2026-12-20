@@ -529,7 +529,7 @@ package final class FlowsStore {
     /// Every project Drakkar knows this run, by normalized path.
     private func rootsToLink() -> [String: URL] {
         var roots = askedRoots
-        for root in (app?.knownProjects.map(\.root) ?? []) + (app?.projects.map(\.project.root) ?? []) {
+        for root in (app?.knownProjects.all.map(\.root) ?? []) + (app?.projects.map(\.project.root) ?? []) {
             roots[PathKey.normalized(root)] = root
         }
         return roots

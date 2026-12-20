@@ -262,8 +262,8 @@ enum WelcomeRecentScenario {
 
     private static func opened(alpha: URL, beta: URL, s: ScenarioContext) throws -> (alpha: Date, beta: Date) {
         (
-            alpha: try s.found(s.app.store.knownProject(at: alpha)?.lastOpened, "when alpha was opened"),
-            beta: try s.found(s.app.store.knownProject(at: beta)?.lastOpened, "when beta was opened")
+            alpha: try s.found(s.app.store.knownProjects.knownProject(at: alpha)?.lastOpened, "when alpha was opened"),
+            beta: try s.found(s.app.store.knownProjects.knownProject(at: beta)?.lastOpened, "when beta was opened")
         )
     }
 }

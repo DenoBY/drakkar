@@ -130,7 +130,7 @@ final class ProjectRowMenu {
         }
         // The user's own work on it that can still be stopped, such as Add to or a Move of its workspace: the purge
         // would pull the folder from under it.
-        let name = app.knownProject(at: root)?.name
+        let name = app.knownProjects.knownProject(at: root)?.name
         if let name,
             let running = app.activities.activities.first(where: {
                 $0.place == name && $0.starter == .user && $0.cancel != nil
@@ -159,7 +159,7 @@ final class ProjectRowMenu {
     private func removeFromList(_ root: URL) {
         let remove: () -> Void = { [weak self] in
             guard let self else { return }
-            app.removeKnownProject(root, noticeIn: noticeWindow)
+            app.knownProjects.removeKnownProject(root, noticeIn: noticeWindow)
             onListChanged?()
         }
         guard let open = app.project(at: root), let controller = ProjectWindowController.holding(open) else {
@@ -231,10 +231,10 @@ final class ProjectRowMenu {
     }
 
     private func moveMenu(_ root: URL) -> PopupMenu {
-        let current = app.knownProject(at: root)?.group
-        var entries: [MenuEntry] = app.groupNames.map { name in
+        let current = app.knownProjects.knownProject(at: root)?.group
+        var entries: [MenuEntry] = app.knownProjects.groupNames.map { name in
             var entry = MenuItem(name) { [weak self] in
-                self?.app.moveKnownProject(root, toGroup: name)
+                self?.app.knownProjects.moveKnownProject(root, toGroup: name)
                 self?.onListChanged?()
             }
             entry.tick = current == name
@@ -245,7 +245,7 @@ final class ProjectRowMenu {
             entries.append(
                 .item(
                     MenuItem("No group", icon: .minus) { [weak self] in
-                        self?.app.moveKnownProject(root, toGroup: nil)
+                        self?.app.knownProjects.moveKnownProject(root, toGroup: nil)
                         self?.onListChanged?()
                     }
                 )

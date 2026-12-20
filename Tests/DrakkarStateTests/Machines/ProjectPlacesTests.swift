@@ -16,29 +16,36 @@ struct ProjectPlacesTests {
         let project = await harness.open()
         let root = project.project.root
         let thisMac = harness.store.services.thisMacId
-        let id = harness.store.projectId(ofProjectAt: root)
+        let id = harness.store.knownProjects.projectId(ofProjectAt: root)
         #expect(id == ProjectID(firstOpenedAt: root))
-        #expect(harness.store.places(ofProjectAt: root) == [ProjectPlace(hostId: thisMac, path: root)])
+        #expect(harness.store.knownProjects.places(ofProjectAt: root) == [ProjectPlace(hostId: thisMac, path: root)])
 
         let server = ProjectPlace(hostId: HostID(rawValue: "dev-1"), path: URL(filePath: "/home/dev/projects/sundial/"))
-        harness.store.addPlace(server, toProjectAt: root)
+        harness.store.knownProjects.addPlace(server, toProjectAt: root)
         // A place on this Mac is the root: it is not kept.
-        harness.store.addPlace(ProjectPlace(hostId: thisMac, path: URL(filePath: "/elsewhere/")), toProjectAt: root)
-        #expect(harness.store.places(ofProjectAt: root) == [ProjectPlace(hostId: thisMac, path: root), server])
+        harness.store.knownProjects.addPlace(
+            ProjectPlace(hostId: thisMac, path: URL(filePath: "/elsewhere/")),
+            toProjectAt: root
+        )
+        #expect(
+            harness.store.knownProjects.places(ofProjectAt: root) == [
+                ProjectPlace(hostId: thisMac, path: root), server,
+            ]
+        )
         #expect(harness.store.snapshot().projects.first { $0.root == root }?.places == [server])
 
         // Another place on the same server stands in for the first.
         let moved = ProjectPlace(hostId: server.hostId, path: URL(filePath: "/srv/sundial/"))
-        harness.store.addPlace(moved, toProjectAt: root)
-        #expect(harness.store.knownProject(at: root)?.places == [moved])
+        harness.store.knownProjects.addPlace(moved, toProjectAt: root)
+        #expect(harness.store.knownProjects.knownProject(at: root)?.places == [moved])
 
         harness.store.closeProject(project)
         _ = await harness.store.open(root)
-        #expect(harness.store.knownProject(at: root)?.places == [moved])
-        #expect(harness.store.projectId(ofProjectAt: root) == id)
+        #expect(harness.store.knownProjects.knownProject(at: root)?.places == [moved])
+        #expect(harness.store.knownProjects.projectId(ofProjectAt: root) == id)
 
-        harness.store.removePlace(on: server.hostId, fromProjectAt: root)
-        #expect(harness.store.places(ofProjectAt: root) == [ProjectPlace(hostId: thisMac, path: root)])
+        harness.store.knownProjects.removePlace(on: server.hostId, fromProjectAt: root)
+        #expect(harness.store.knownProjects.places(ofProjectAt: root) == [ProjectPlace(hostId: thisMac, path: root)])
     }
 
     @Test
@@ -50,16 +57,18 @@ struct ProjectPlacesTests {
         let old = HostID(rawValue: "old-install")
         let other = ProjectPlace(hostId: HostID(rawValue: "dev-2"), path: URL(filePath: "/srv/sundial/"))
         let gone = ProjectPlace(hostId: old, path: URL(filePath: "/root/projects/sundial/"))
-        harness.store.addPlace(gone, toProjectAt: root)
-        harness.store.addPlace(other, toProjectAt: root)
+        harness.store.knownProjects.addPlace(gone, toProjectAt: root)
+        harness.store.knownProjects.addPlace(other, toProjectAt: root)
         // A project that lives only on that server.
         let onlyThere = URL(filePath: "/root/projects/backend/")
-        harness.store.knownProjects.append(Project(root: onlyThere, rootHost: old))
+        harness.store.knownProjects.all.append(Project(root: onlyThere, rootHost: old))
 
-        harness.store.forgetPlaces(on: old)
+        harness.store.knownProjects.forgetPlaces(on: old)
 
-        #expect(harness.store.places(ofProjectAt: root) == [ProjectPlace(hostId: thisMac, path: root), other])
+        #expect(
+            harness.store.knownProjects.places(ofProjectAt: root) == [ProjectPlace(hostId: thisMac, path: root), other]
+        )
         #expect(harness.store.snapshot().projects.first { $0.root == root }?.places == [other])
-        #expect(harness.store.knownProject(at: onlyThere)?.rootHost == old)
+        #expect(harness.store.knownProjects.knownProject(at: onlyThere)?.rootHost == old)
     }
 }

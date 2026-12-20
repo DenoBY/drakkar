@@ -23,7 +23,7 @@ extension FlowsStore {
         var seen: Set<String> = []
         var roots: [URL] = []
         let candidates =
-            (app?.projects.map(\.project.root) ?? []) + (app?.knownProjects.map(\.root) ?? [])
+            (app?.projects.map(\.project.root) ?? []) + (app?.knownProjects.all.map(\.root) ?? [])
             + projectRoots(following: slug)
         for root in candidates where seen.insert(PathKey.normalized(root)).inserted {
             roots.append(root)
@@ -84,7 +84,7 @@ extension FlowsStore {
     /// One key for every checkout of a project Drakkar knows: its root here; else the checkout's own.
     private func projectKey(_ root: URL, on host: HostID?) -> String {
         let key = PathKey.normalized(root)
-        let known = app?.knownProjects.first { project in
+        let known = app?.knownProjects.all.first { project in
             guard let host else { return PathKey.normalized(project.root) == key }
             return project.places.contains { $0.hostId == host && PathKey.normalized($0.path) == key }
         }
@@ -95,7 +95,7 @@ extension FlowsStore {
         let key = PathKey.normalized(root)
         let known =
             app?.projects.first { PathKey.normalized($0.project.root) == key }?.project
-            ?? app?.knownProjects.first { PathKey.normalized($0.root) == key }
+            ?? app?.knownProjects.all.first { PathKey.normalized($0.root) == key }
         return known?.name ?? root.lastPathComponent
     }
 }

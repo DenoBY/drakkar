@@ -412,7 +412,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 settings: screens.settingsModel
             ) { [weak store] root in
                 let url = URL(filePath: root, directoryHint: .isDirectory)
-                return store?.knownProject(at: url)?.name ?? url.lastPathComponent
+                return store?.knownProjects.knownProject(at: url)?.name ?? url.lastPathComponent
             }
             connectionsSync.start()
             self.connectionsSync = connectionsSync

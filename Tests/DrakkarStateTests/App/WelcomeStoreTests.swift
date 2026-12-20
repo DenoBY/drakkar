@@ -23,18 +23,18 @@ struct WelcomeStoreTests {
         let harness = Harness()
         await harness.store.start(launchDirectory: nil)
         let store = harness.store
-        store.knownProjects = [
+        store.knownProjects.all = [
             Project(root: project("/p/a")), Project(root: project("/p/b"), group: "Clients"),
             Project(root: project("/p/c"), group: "Work"),
         ]
-        store.groups = [ProjectGroup(name: "Work"), ProjectGroup(name: "Clients")]
+        store.knownProjects.groups = [ProjectGroup(name: "Work"), ProjectGroup(name: "Clients")]
         let welcome = WelcomeStore(app: store, finder: FakeFinder(), home: project("/Users/me"))
         #expect(names(welcome.rows) == ["[Work]", "c", "[Clients]", "b", "a"])
         welcome.toggleGroup("Work")
         #expect(names(welcome.rows) == ["[Work]", "[Clients]", "b", "a"])
         welcome.query = "c"
         #expect(names(welcome.rows) == ["[Work]", "c"])
-        store.knownProjects.append(Project(root: project("/p/d"), group: "Work"))
+        store.knownProjects.all.append(Project(root: project("/p/d"), group: "Work"))
         #expect(welcome.projectCount(inGroup: "Work") == 2)
     }
 
@@ -45,7 +45,7 @@ struct WelcomeStoreTests {
         let store = harness.store
         let earlier = Date(timeIntervalSince1970: 1_000)
         let later = Date(timeIntervalSince1970: 2_000)
-        store.knownProjects = [
+        store.knownProjects.all = [
             Project(root: project("/p/old-1"), group: "Work"),
             Project(root: project("/p/earlier"), group: "Work", lastOpened: earlier),
             Project(root: project("/p/old-2"), group: "Work"),
@@ -53,7 +53,7 @@ struct WelcomeStoreTests {
             Project(root: project("/p/free-earlier"), lastOpened: earlier),
             Project(root: project("/p/free-later"), lastOpened: later),
         ]
-        store.groups = [ProjectGroup(name: "Work")]
+        store.knownProjects.groups = [ProjectGroup(name: "Work")]
         let welcome = WelcomeStore(app: store, finder: FakeFinder(), home: project("/Users/me"))
         #expect(
             names(welcome.rows) == [
@@ -69,15 +69,15 @@ struct WelcomeStoreTests {
         let harness = Harness()
         let store = harness.store
         await store.start(launchDirectory: nil)
-        store.knownProjects = [Project(root: harness.root, name: "renamed", group: "Work")]
+        store.knownProjects.all = [Project(root: harness.root, name: "renamed", group: "Work")]
         let first = Date(timeIntervalSince1970: 1_000)
         store.now = { first }
         await store.open(harness.root)
-        #expect(store.knownProject(at: harness.root)?.lastOpened == first)
+        #expect(store.knownProjects.knownProject(at: harness.root)?.lastOpened == first)
         let second = Date(timeIntervalSince1970: 2_000)
         store.now = { second }
         await store.open(harness.root)
-        let known = store.knownProject(at: harness.root)
+        let known = store.knownProjects.knownProject(at: harness.root)
         #expect(known?.lastOpened == second)
         #expect(known?.name == "renamed")
         #expect(known?.group == "Work")
@@ -89,16 +89,16 @@ struct WelcomeStoreTests {
         let harness = Harness()
         await harness.store.start(launchDirectory: nil)
         let store = harness.store
-        store.knownProjects = [Project(root: project("/p/a")), Project(root: project("/p/b"))]
-        let name = store.addGroup("  ", moving: project("/p/a"))
+        store.knownProjects.all = [Project(root: project("/p/a")), Project(root: project("/p/b"))]
+        let name = store.knownProjects.addGroup("  ", moving: project("/p/a"))
         #expect(name == "New group")
-        #expect(store.addGroup("New group") == "New group 2")
-        #expect(!store.renameGroup("New group", to: "New group 2"))
-        #expect(store.renameGroup("New group", to: "Clients"))
-        #expect(store.knownProject(at: project("/p/a"))?.group == "Clients")
-        store.deleteGroup("Clients")
-        #expect(store.knownProject(at: project("/p/a"))?.group == nil)
-        #expect(store.groupNames == ["New group 2"])
+        #expect(store.knownProjects.addGroup("New group") == "New group 2")
+        #expect(!store.knownProjects.renameGroup("New group", to: "New group 2"))
+        #expect(store.knownProjects.renameGroup("New group", to: "Clients"))
+        #expect(store.knownProjects.knownProject(at: project("/p/a"))?.group == "Clients")
+        store.knownProjects.deleteGroup("Clients")
+        #expect(store.knownProjects.knownProject(at: project("/p/a"))?.group == nil)
+        #expect(store.knownProjects.groupNames == ["New group 2"])
     }
 
     @Test("New group… from a project shows the name field with the project inside, then files it there")
@@ -106,7 +106,7 @@ struct WelcomeStoreTests {
         let harness = Harness()
         await harness.store.start(launchDirectory: nil)
         let store = harness.store
-        store.knownProjects = [Project(root: project("/p/a")), Project(root: project("/p/b"))]
+        store.knownProjects.all = [Project(root: project("/p/a")), Project(root: project("/p/b"))]
         let welcome = WelcomeStore(app: store, finder: FakeFinder(), home: project("/Users/me"))
         welcome.beginNewGroup(.project(project("/p/b")))
         #expect(names(welcome.rows) == ["+1", "b", "a"])
@@ -119,11 +119,11 @@ struct WelcomeStoreTests {
         let harness = Harness()
         await harness.store.start(launchDirectory: nil)
         let store = harness.store
-        store.knownProjects = [Project(root: harness.root, name: "renamed", group: "Work")]
+        store.knownProjects.all = [Project(root: harness.root, name: "renamed", group: "Work")]
         await store.open(harness.root)
-        #expect(store.knownProjects.count == 1)
-        #expect(store.knownProjects.first?.name == "renamed")
-        #expect(store.knownProjects.first?.group == "Work")
+        #expect(store.knownProjects.all.count == 1)
+        #expect(store.knownProjects.all.first?.name == "renamed")
+        #expect(store.knownProjects.all.first?.group == "Work")
     }
 
     @Test("Closing a window keeps its tabs for Welcome; opening the project brings them back")
@@ -142,7 +142,7 @@ struct WelcomeStoreTests {
         #expect(row.restoreNote == "Opens with the tabs it had when you closed it")
         let reopened = await harness.store.opened(harness.root)
         #expect(reopened.tabs.count == 1)
-        #expect(harness.store.savedLayout(for: harness.root) == nil)
+        #expect(harness.store.knownProjects.savedLayout(for: harness.root) == nil)
     }
 
     @Test("Workspace settings from Welcome open a project only when its folder is on disk; a gone one says so")
@@ -238,7 +238,7 @@ struct WelcomeStoreTests {
         #expect(window.projects.map(\.id) == [first.id, third.id])
         #expect(window.selectedProject === third)
         #expect(second.tabs.isEmpty)
-        #expect(harness.store.savedLayout(for: second.project.root) != nil)
+        #expect(harness.store.knownProjects.savedLayout(for: second.project.root) != nil)
         harness.store.closeProject(third)
         #expect(window.selectedProject === first)
         #expect(harness.store.windows.count == 1)
@@ -320,7 +320,7 @@ struct WelcomeStoreTests {
         )
         await relaunched.start(launchDirectory: nil)
         #expect(relaunched.windows.isEmpty)
-        let layout = try #require(relaunched.savedLayout(for: harness.root))
+        let layout = try #require(relaunched.knownProjects.savedLayout(for: harness.root))
         #expect(layout.workspaces.flatMap(\.tabs).count == 1)
         let reopened = await relaunched.opened(harness.root)
         #expect(reopened.tabs.count == 1)
@@ -347,7 +347,7 @@ struct WelcomeStoreTests {
         let harness = Harness()
         await harness.store.start(launchDirectory: nil)
         let home = project("/Users/me")
-        harness.store.knownProjects = [Project(root: project("/Users/me/known"))]
+        harness.store.knownProjects.all = [Project(root: project("/Users/me/known"))]
         let found = ["/Users/me", "/Users/me/known", "/Users/me/new"].map {
             AgentProject(folder: project($0), sessions: 1, lastActivity: Date())
         }

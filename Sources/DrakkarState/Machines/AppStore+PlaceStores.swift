@@ -88,7 +88,7 @@ extension AppStore {
             takeCurrentClient(project)
             follow(project, reached: reach(of: own) != nil)
         }
-        let wanted = places(ofProjectAt: project.project.root).filter { $0.hostId != own.hostId }
+        let wanted = knownProjects.places(ofProjectAt: project.project.root).filter { $0.hostId != own.hostId }
         var kept: [ProjectStore] = []
         for place in wanted {
             let reach = reach(of: place)
@@ -367,6 +367,6 @@ extension AppStore: MachineStoreDelegate {
     }
 
     func hostReplaced(_ old: HostID) {
-        forgetPlaces(on: old)
+        knownProjects.forgetPlaces(on: old)
     }
 }

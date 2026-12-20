@@ -65,7 +65,7 @@ struct AutomationTreeView: View {
     }
 
     private var groups: [AutomationGroup] {
-        let known = model.app.knownProjects
+        let known = model.app.knownProjects.all
         return AutomationsPage.groups(of: automations.entries) { path in
             known.first { AutomationsPage.projectPath(of: $0.root) == path }?.name
                 ?? AutomationsPage.fallbackProjectName(path)

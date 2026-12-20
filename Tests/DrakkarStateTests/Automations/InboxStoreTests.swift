@@ -249,7 +249,7 @@ struct InboxStoreTests {
         try FileManager.default.createDirectory(at: api, withIntermediateDirectories: true)
         let plain = fixture.base.appending(path: "billing", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: plain, withIntermediateDirectories: true)
-        fixture.app.knownProjects = [
+        fixture.app.knownProjects.all = [
             Project(root: plain, name: "billing"),
             Project(root: shop, name: "shop"),
         ]
@@ -281,10 +281,10 @@ struct InboxStoreTests {
         let gone = fixture.base.appending(path: "gone", directoryHint: .isDirectory)
         fixture.harness.files.add(old, .folder)
         fixture.harness.files.add(new, .folder)
-        fixture.app.knownProjects = []
+        fixture.app.knownProjects.all = []
         #expect(await fixture.app.projectToOpenForInbox() == nil)
         let now = Date()
-        fixture.app.knownProjects = [
+        fixture.app.knownProjects.all = [
             Project(root: old, lastOpened: now.addingTimeInterval(-100)),
             Project(root: gone, lastOpened: now),
             Project(root: new, lastOpened: now.addingTimeInterval(-10)),

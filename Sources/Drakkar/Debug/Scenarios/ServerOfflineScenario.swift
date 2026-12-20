@@ -162,7 +162,7 @@ enum ServerOfflineScenario {
         }
         try await s.prepare("sundial has a place on \(server.name), as Add to leaves it") {
             let id = try s.found(hostId, "the host id of \(server.name)")
-            store.addPlace(
+            store.knownProjects.addPlace(
                 ProjectPlace(hostId: id, path: URL(filePath: folder, directoryHint: .isDirectory)),
                 toProjectAt: repo
             )

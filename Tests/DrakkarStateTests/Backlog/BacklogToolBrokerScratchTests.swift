@@ -51,7 +51,7 @@ struct BacklogToolBrokerScratchTests {
         #expect(told.contains { $0.source.isScratch })
 
         let closed = Project(root: URL(filePath: "/projects/closed", directoryHint: .isDirectory), name: "closed")
-        fixture.disk.app.knownProjects.append(closed)
+        fixture.disk.app.knownProjects.all.append(closed)
         let there = await fixture.call(BacklogMCPTools.backlogAdd, ["backlog_of": "closed", "title": "Later"])
         #expect(!there.isError, "\(there.text)")
         let list = await fixture.call(BacklogMCPTools.backlogList, ["backlog_of": "closed"])

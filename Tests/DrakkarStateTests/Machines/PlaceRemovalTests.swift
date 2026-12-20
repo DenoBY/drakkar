@@ -35,17 +35,17 @@ struct PlaceRemovalTests {
         let result = try await server.add(to: harness, project: project)
         let folder = try Self.repository()
         defer { try? FileManager.default.removeItem(at: folder) }
-        let projectId = harness.store.projectId(ofProjectAt: project.project.root)
+        let projectId = harness.store.knownProjects.projectId(ofProjectAt: project.project.root)
         _ = try await HostPlaces(client: server.client).open(projectId, at: folder.path(percentEncoded: false))
         let place = ProjectPlace(hostId: result.hostId, path: folder)
-        harness.store.addPlace(place, toProjectAt: project.project.root)
+        harness.store.knownProjects.addPlace(place, toProjectAt: project.project.root)
 
         let facts = try #require(await harness.store.placeRemovalFacts(ofProjectAt: project.project.root, on: "dev-1"))
         #expect(facts.place == place)
         #expect(facts.facts.repository?.worktrees == 0)
 
         let removed = try await harness.store.removePlace(place, on: server.client, fromProjectAt: project.project.root)
-        #expect(!harness.store.places(ofProjectAt: project.project.root).contains(place))
+        #expect(!harness.store.knownProjects.places(ofProjectAt: project.project.root).contains(place))
         #expect(!FileManager.default.fileExists(atPath: folder.path(percentEncoded: false)))
         // The notice says what went where, with Undo while the server keeps the folder.
         #expect(removed.title == "\(project.project.name) removed from dev-1")
@@ -54,7 +54,7 @@ struct PlaceRemovalTests {
         #expect(harness.store.canAct(on: .placeRemoved(removed)))
 
         try await harness.store.undoPlaceRemoval(removed)
-        #expect(harness.store.places(ofProjectAt: project.project.root).contains(place))
+        #expect(harness.store.knownProjects.places(ofProjectAt: project.project.root).contains(place))
         #expect(FileManager.default.fileExists(atPath: folder.path(percentEncoded: false)))
 
         // Once Undo is over the place is purged: it can no longer come back.
@@ -78,7 +78,7 @@ struct PlaceRemovalTests {
         await #expect(throws: HostError.place(.notAPlace)) {
             _ = try await harness.store.removePlace(place, on: server.client, fromProjectAt: project.project.root)
         }
-        #expect(harness.store.places(ofProjectAt: project.project.root).contains(place))
+        #expect(harness.store.knownProjects.places(ofProjectAt: project.project.root).contains(place))
         await server.client.disconnect()
     }
 }

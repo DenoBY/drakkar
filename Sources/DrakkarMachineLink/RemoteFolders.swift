@@ -152,7 +152,7 @@ final class RemoteFolders: RemoteFolderBrowsing {
             guard let self, let model = self.model else { return }
             if let root = Self.place(at: folder, on: host, in: app)
                 ?? facts.project.flatMap({ id in
-                    app.knownProjects.first { $0.projectId == id }?.root
+                    app.knownProjects.all.first { $0.projectId == id }?.root
                 })
             {
                 await Self.show(root, on: host, in: app)
@@ -187,7 +187,7 @@ final class RemoteFolders: RemoteFolderBrowsing {
 
     func addAsPlace(of match: OriginMatch, _ path: String, on machine: String) {
         guard let app, let reach = app.machines.reached[machine], let link = app.machines.link(of: machine),
-            let root = match.root, let known = app.knownProject(at: root)
+            let root = match.root, let known = app.knownProjects.knownProject(at: root)
         else {
             model?.refused("\(machine) does not answer.")
             return
@@ -200,7 +200,7 @@ final class RemoteFolders: RemoteFolderBrowsing {
                     known.projectId,
                     at: folder.path(percentEncoded: false)
                 )
-                app.addPlace(ProjectPlace(hostId: host, path: place.path), toProjectAt: known.root)
+                app.knownProjects.addPlace(ProjectPlace(hostId: host, path: place.path), toProjectAt: known.root)
                 await Self.show(known.root, on: host, in: app)
                 self?.model?.opened()
             } catch {
@@ -232,7 +232,7 @@ final class RemoteFolders: RemoteFolderBrowsing {
     /// normalized path: `open` for a project that lives only there and is open, else `<project>'s place`.
     private static func places(on hostId: HostID, in app: AppStore) -> [String: String] {
         var notes: [String: String] = [:]
-        for project in app.knownProjects {
+        for project in app.knownProjects.all {
             for place in project.allPlaces(thisMac: app.machines.thisMac.id) where place.hostId == hostId {
                 let open = project.livesOnServers && place.path == project.root && app.project(at: project.root) != nil
                 notes[key(place.path)] = open ? "open" : "\(project.name)'s place"
@@ -244,7 +244,7 @@ final class RemoteFolders: RemoteFolderBrowsing {
     /// The root of the project whose place on the machine `hostId` is `folder`, as this Mac knows it.
     private static func place(at folder: URL, on hostId: HostID, in app: AppStore) -> URL? {
         let wanted = key(folder)
-        return app.knownProjects.first { project in
+        return app.knownProjects.all.first { project in
             project.allPlaces(thisMac: app.machines.thisMac.id).contains {
                 $0.hostId == hostId && key($0.path) == wanted
             }
@@ -270,7 +270,7 @@ final class RemoteFolders: RemoteFolderBrowsing {
     private static func match(_ origin: String, on hostId: HostID, in app: AppStore) async -> OriginMatch? {
         let wanted = PlaceAdder.shown(origin: origin)
         let thisMac = app.machines.thisMac.id
-        for project in app.knownProjects where project.place(on: hostId, thisMac: thisMac) == nil {
+        for project in app.knownProjects.all where project.place(on: hostId, thisMac: thisMac) == nil {
             let theirs: String?
             if let server = project.rootHost {
                 // A project that lives only on a server tells its origin while that server answers.
@@ -280,7 +280,7 @@ final class RemoteFolders: RemoteFolderBrowsing {
                 theirs = try? await HostPlaces(client: link.client).info(project.root.path(percentEncoded: false))
                     .repository?.origin
             } else {
-                theirs = await app.origin(ofProjectAt: project.root)
+                theirs = await app.knownProjects.origin(ofProjectAt: project.root)
             }
             guard let theirs, PlaceAdder.shown(origin: theirs) == wanted else { continue }
             let machine = project.rootHost.flatMap(app.machines.serverName(of:)) ?? "This Mac"
@@ -291,7 +291,7 @@ final class RemoteFolders: RemoteFolderBrowsing {
 
     /// Why `folder` of the machine `hostId` cannot be a project of its own: its path is the root of another project.
     private static func taken(_ folder: URL, on hostId: HostID, in app: AppStore) -> String? {
-        guard let known = app.knownProject(at: folder), known.rootHost != hostId else { return nil }
+        guard let known = app.knownProjects.knownProject(at: folder), known.rootHost != hostId else { return nil }
         return words(of: .taken(project: known.name), folder: folder.path(percentEncoded: false))
     }
 

@@ -78,9 +78,12 @@ enum ServerConnectionCallScenario {
         try await s.prepare("backend has a place on \(server.name), as Add to leaves it") {
             let id = try s.found(hostId, "the host id of \(server.name)")
             let client = try s.found(store.machines.link(of: server.name)?.client, "the client of \(server.name)")
-            _ = try await HostPlaces(client: client).open(store.projectId(ofProjectAt: repo), at: checkout)
+            _ = try await HostPlaces(client: client).open(
+                store.knownProjects.projectId(ofProjectAt: repo),
+                at: checkout
+            )
             let place = ProjectPlace(hostId: id, path: URL(filePath: checkout, directoryHint: .isDirectory))
-            store.addPlace(place, toProjectAt: repo)
+            store.knownProjects.addPlace(place, toProjectAt: repo)
         }
         try await s.prepare(
             "tracker, a stdio server on \(server.name) that answers with its KEY, and ZABBIX_TOKEN, both bound to "

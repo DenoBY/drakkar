@@ -19,7 +19,7 @@ extension ConnectionsSettingsScenario {
             let store = s.app.store
             let project = try s.ui.project(at: repo)
             let root = project.project.root
-            _ = store.addGroup("Work", moving: root)
+            _ = store.knownProjects.addGroup("Work", moving: root)
             store.closeProject(project)
             settings.orderFront(nil)
             store.isSettingsInFront = true

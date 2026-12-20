@@ -125,7 +125,10 @@ struct PlaceStoresTests {
             var saved = SavedServer(name: name, address: "dev@dev-1")
             saved.hostId = result.hostId.rawValue
             harness.store.machines.add(saved, link: Link(client: client))
-            harness.store.addPlace(ProjectPlace(hostId: result.hostId, path: root), toProjectAt: project.project.root)
+            harness.store.knownProjects.addPlace(
+                ProjectPlace(hostId: result.hostId, path: root),
+                toProjectAt: project.project.root
+            )
             return result
         }
 
@@ -172,7 +175,7 @@ struct PlaceStoresTests {
         #expect(project.places.shown == nil)
 
         project.showPlace(place)
-        harness.store.removePlace(on: result.hostId, fromProjectAt: project.project.root)
+        harness.store.knownProjects.removePlace(on: result.hostId, fromProjectAt: project.project.root)
         #expect(project.places.stores.isEmpty)
         #expect(project.shownStore === project)
         await server.client.disconnect()

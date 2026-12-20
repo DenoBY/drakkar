@@ -227,7 +227,7 @@ struct AutomationGeneralFields: View {
     /// Every project Drakkar knows, A–Z, and No project; the chosen one ticked.
     private var projectChoices: (projects: [ProjectChoice], pinned: ProjectChoice) {
         let app = model.app
-        return AutomationsPage.projectChoices(known: app.knownProjects, chosen: automation.projectPath) { project in
+        return AutomationsPage.projectChoices(known: app.knownProjects.all, chosen: automation.projectPath) { project in
             guard let repository = app.project(at: project.root)?.repository, repository.isMultiRepo else { return nil }
             return "\(repository.projects.count) repositories"
         }

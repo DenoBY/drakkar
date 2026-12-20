@@ -70,7 +70,7 @@ enum ServerBacklogSyncScenario {
         try await s.prepare("sundial has a place on \(server.name), as Add to leaves it") {
             let id = try s.found(hostId, "the host id of \(server.name)")
             let place = ProjectPlace(hostId: id, path: URL(filePath: checkout, directoryHint: .isDirectory))
-            store.addPlace(place, toProjectAt: repo)
+            store.knownProjects.addPlace(place, toProjectAt: repo)
         }
         try await s.step("Look at the server", within: .seconds(30)) {
         } expect: {

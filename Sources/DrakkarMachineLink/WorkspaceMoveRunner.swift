@@ -453,18 +453,18 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
         if let store = tab.placeStore(on: route.target) { return store }
         model?.started(.clone)
         let project = route.project
-        guard let app = places?.app, let origin = await app.origin(ofProjectAt: project.root) else {
+        guard let app = places?.app, let origin = await app.knownProjects.origin(ofProjectAt: project.root) else {
             fail(.clone, reason: "\(project.name) has no origin to clone from.")
             return nil
         }
         let path = "~/projects/\(project.root.lastPathComponent)"
         do throws(HostError) {
             let place = try await HostPlaces(client: route.targetClient).clone(
-                app.projectId(ofProjectAt: project.root),
+                app.knownProjects.projectId(ofProjectAt: project.root),
                 origin: origin,
                 at: path
             ) { _, _ in }
-            app.addPlace(ProjectPlace(hostId: route.target, path: place.path), toProjectAt: project.root)
+            app.knownProjects.addPlace(ProjectPlace(hostId: route.target, path: place.path), toProjectAt: project.root)
         } catch {
             fail(.clone, reason: "\(route.to) couldn't clone \(project.name).", output: ErrorText.of(error))
             return nil

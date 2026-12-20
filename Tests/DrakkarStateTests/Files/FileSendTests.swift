@@ -253,7 +253,7 @@ struct FileSendTests {
 
         await setup.macFiles.send(".drakkar/workspace/setup.sh", isFolder: false, to: target)
         let request = try #require(setup.macFiles.sendRequest)
-        setup.harness.store.removePlace(on: setup.hostId, fromProjectAt: setup.project.project.root)
+        setup.harness.store.knownProjects.removePlace(on: setup.hostId, fromProjectAt: setup.project.project.root)
         #expect(setup.project.placeStore(on: setup.hostId) == nil)
 
         await setup.macFiles.answerSend(request, true)

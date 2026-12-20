@@ -71,7 +71,7 @@ struct SavedLayoutTests {
         let harness = Harness()
         let saved = WorkspaceLayout(path: harness.root, tabs: [Self.shellTab("build", in: harness.root)])
         await harness.store.start(launchDirectory: nil)
-        harness.store.keepLayouts([ProjectLayout(root: harness.root, workspaces: [saved])])
+        harness.store.knownProjects.keepLayouts([ProjectLayout(root: harness.root, workspaces: [saved])])
         harness.worktrees.beforeList.withLock { hook in
             hook = {
                 guard let project = harness.store.projects.first else { return }
@@ -149,8 +149,8 @@ struct SavedLayoutTests {
         let project = await harness.open()
         project.tabState.newTab(.shell)
         harness.store.closeProject(project)
-        harness.store.removeKnownProject(harness.root)
-        #expect(harness.store.knownProjects.isEmpty)
+        harness.store.knownProjects.removeKnownProject(harness.root)
+        #expect(harness.store.knownProjects.all.isEmpty)
         let reopened = await harness.store.opened(harness.root)
         #expect(reopened.tabs.count == 1)
     }

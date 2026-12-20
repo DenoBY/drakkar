@@ -45,7 +45,7 @@ extension PlaceSheets: ProjectPlaces {
         let shown = project.tabStore.shownStore
         let namesNone =
             shown.viewState.mode == .backlog || (shown.activeTab == nil && project.tabStore.places.shown == nil)
-        if namesNone, let last = app.knownProject(at: root)?.lastWorkspaceHost,
+        if namesNone, let last = app.knownProjects.knownProject(at: root)?.lastWorkspaceHost,
             project.placeGroup.contains(where: { $0.place.hostId == last })
         {
             return last
@@ -64,7 +64,7 @@ extension PlaceSheets: ProjectPlaces {
         case .create(let request, let machine):
             guard let store = store(on: machine, of: project) else { return }
             store.showPlace(store)
-            app?.noteWorkspaceCreated(on: store.place.hostId, inProjectAt: root)
+            app?.knownProjects.noteWorkspaceCreated(on: store.place.hostId, inProjectAt: root)
             Task { await store.creations.newWorkspace(request) }
         case .addTo(let server):
             addTo(projectAt: root, on: server)

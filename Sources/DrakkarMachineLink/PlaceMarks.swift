@@ -44,7 +44,7 @@ package final class PlaceMarks {
         guard let app else { return [:] }
         var places: [URL: [ServerPlaceName]] = [:]
         let thisMac = app.machines.thisMac.id
-        for project in app.knownProjects {
+        for project in app.knownProjects.all {
             let onServers = project.allPlaces(thisMac: thisMac).filter { $0.hostId != thisMac }
             let named = onServers.compactMap { place -> ServerPlaceName? in
                 guard let name = app.machines.serverName(of: place.hostId) else { return nil }
@@ -66,12 +66,12 @@ package final class PlaceMarks {
         var projects: [String: [MachineProject]] = [:]
         // This Mac's: the projects Welcome lists with a folder here, which its panel counts.
         if let mac = machines?.model.thisMac.name {
-            projects[mac] = app.knownProjects.filter { !$0.livesOnServers }.map { known in
+            projects[mac] = app.knownProjects.all.filter { !$0.livesOnServers }.map { known in
                 MachineProject(name: known.name, path: known.root.path(percentEncoded: false), workspaces: nil)
             }
         }
         let thisMac = app.machines.thisMac.id
-        for known in app.knownProjects {
+        for known in app.knownProjects.all {
             let open = app.project(at: known.root)
             for place in known.allPlaces(thisMac: thisMac) where place.hostId != thisMac {
                 guard let name = app.machines.serverName(of: place.hostId) else { continue }
@@ -111,7 +111,7 @@ package final class PlaceMarks {
     private func collectServerOnly() -> [URL: ServerOnlyProject] {
         guard let app else { return [:] }
         var found: [URL: ServerOnlyProject] = [:]
-        for project in app.knownProjects {
+        for project in app.knownProjects.all {
             guard let host = project.rootHost, let name = app.machines.serverName(of: host) else { continue }
             found[project.root.standardizedFileURL] = ServerOnlyProject(name: project.name, machine: name)
         }

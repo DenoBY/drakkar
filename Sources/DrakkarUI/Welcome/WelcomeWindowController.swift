@@ -94,8 +94,8 @@ package final class WelcomeWindowController: NSWindowController, NSWindowDelegat
         self.firstRun.isHidden = !firstRun
         list.isHidden = firstRun
         root.main = firstRun ? self.firstRun : list
-        sidebar.show(projectCount: welcome.app.knownProjects.count)
-        sidebar.show(machines: machines, roots: welcome.app.knownProjects.map(\.root))
+        sidebar.show(projectCount: welcome.app.knownProjects.all.count)
+        sidebar.show(machines: machines, roots: welcome.app.knownProjects.all.map(\.root))
         _ = machines.map { ($0.welcomeFilter, $0.servers, $0.places) }
         // No agent counts: Welcome shows only while no project window is open, so none run.
         statusBar.show(firstRun ? [AppStatusBar.item("No projects yet")] : [], trailing: "")

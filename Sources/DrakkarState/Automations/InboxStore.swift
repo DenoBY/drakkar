@@ -455,7 +455,7 @@ package final class InboxStore {
     package func projectName(atPath path: String) -> String {
         let root = URL(filePath: path, directoryHint: .isDirectory)
         let key = PathKey.normalized(root)
-        return app?.knownProjects.first { PathKey.normalized($0.root) == key }?.name ?? root.lastPathComponent
+        return app?.knownProjects.all.first { PathKey.normalized($0.root) == key }?.name ?? root.lastPathComponent
     }
 
     /// True when the chip shows: with one source and no item without a project there is nothing to choose.
@@ -481,7 +481,7 @@ package final class InboxStore {
 
     /// The projects the menu of an item without a project offers.
     package var projectChoices: [Project] {
-        app?.knownProjects ?? []
+        app?.knownProjects.all ?? []
     }
 
     /// Returns what that menu shows for a point of a plan: ``projectChoices``, in their order, with their notes.

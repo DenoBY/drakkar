@@ -77,12 +77,8 @@ package final class AppStore {
     package var hasProjectWindow: Bool {
         windows.contains { !$0.projects.isEmpty }
     }
-    /// Projects listed on Welcome, newest first.
-    package internal(set) var knownProjects: [Project] = []
-    /// Welcome groups in display order, empty ones included.
-    package internal(set) var groups: [ProjectGroup] = []
-    /// Tabs of projects that are not open, by root: they come back when the project opens again.
-    package internal(set) var savedLayouts: [URL: ProjectLayout] = [:]
+    /// The projects Welcome lists, its groups and the tabs of the projects that are not open.
+    package let knownProjects: KnownProjects
     /// True once settings and the saved state are loaded.
     package internal(set) var isReady = false
     /// Tabs with a macOS notification, for the Dock badge.
@@ -332,6 +328,11 @@ package final class AppStore {
                 activities: activities
             )
         }
+        knownProjects = KnownProjects(
+            services: services,
+            noticeCenter: noticeCenter,
+            connectionsSync: connectionsSync
+        )
         agentProxy = services.agentProxy.map {
             AgentProxyStore(machines: machines, services: $0, watcher: services.fileWatcher)
         }
@@ -361,7 +362,7 @@ package final class AppStore {
         scratch.app = self
         automations.app = self
         connections.app = self
-        connectionsSync?.delegate = self
+        connectionsSync?.delegate = knownProjects
         replicas.delegate = self
         sharedFiles.app = self
         inbox.app = self
@@ -379,6 +380,7 @@ package final class AppStore {
         appSettings.delegate = self
         preferences.delegate = self
         workspaceGroups.delegate = self
+        knownProjects.delegate = self
         connectNoticeCenter()
     }
 
@@ -587,7 +589,7 @@ package final class AppStore {
             root = folder
         }
         if let existing = project(at: root) {
-            noteOpened(root)
+            knownProjects.noteOpened(root)
             if focus { select(existing) }
             return existing
         }
@@ -598,7 +600,7 @@ package final class AppStore {
         if !focus, target.selectedProjectID == nil { target.selectedProjectID = store.id }
         remember(store.project)
         // Taken before the load: a save while it runs, or closing the project, keeps it.
-        let layout = takeSavedLayout(for: root)
+        let layout = knownProjects.takeSavedLayout(for: root)
         store.tabState.layoutToRestore = layout
         // Shown before the load, not after: a project the user picks while it loads stays in front.
         if focus { select(store) }
@@ -677,7 +679,7 @@ package final class AppStore {
         guard windows.contains(where: { $0 === window }) else { return }
         // The projects stay in the Welcome list; the next save leaves this window out.
         for project in window.projects {
-            keepLayout(of: project)
+            knownProjects.keepLayout(of: project)
             project.close()
         }
         windows.removeAll { $0 === window }
@@ -691,7 +693,7 @@ package final class AppStore {
         guard let window = window(of: project), let index = window.projects.firstIndex(where: { $0 === project })
         else { return }
         let wasSelected = window.selectedProject === project
-        keepLayout(of: project)
+        knownProjects.keepLayout(of: project)
         project.close()
         window.projects.remove(at: index)
         if window.projects.isEmpty {
@@ -722,17 +724,7 @@ package final class AppStore {
     }
 
     func remember(_ project: Project) {
-        var entry = project
-        // The name and group the user gave it on Welcome outlive the open, and so do its id and its places on servers.
-        if let known = knownProject(at: project.root) {
-            entry.name = known.name
-            entry.group = known.group
-            entry.projectId = known.projectId
-            entry.places = known.places
-        }
-        entry.lastOpened = now()
-        knownProjects.removeAll { PathKey.normalized($0.root) == PathKey.normalized(project.root) }
-        knownProjects.insert(entry, at: 0)
+        knownProjects.remember(project)
         forgetTrash(ofProjectAt: project.root, on: project.rootHost)
     }
 
@@ -1251,8 +1243,8 @@ package final class AppStore {
     /// The state to save: Welcome projects, windows, tabs and panes, what is kept per project.
     package func snapshot() -> AppState {
         AppState(
-            projects: knownProjects,
-            groups: groups,
+            projects: knownProjects.all,
+            groups: knownProjects.groups,
             windows: windows.map { window in
                 WindowLayout(
                     frame: window.frame?.saved,
@@ -1260,7 +1252,7 @@ package final class AppStore {
                     selectedProject: window.selectedProject?.project.root
                 )
             },
-            closedProjects: savedLayouts.values.sorted {
+            closedProjects: knownProjects.savedLayouts.values.sorted {
                 $0.root.path(percentEncoded: false) < $1.root.path(percentEncoded: false)
             },
             panels: panels.saved,
@@ -1363,17 +1355,16 @@ package final class AppStore {
             scratch.restore(nil)
             return
         }
-        knownProjects = state.projects
+        knownProjects.restore(state.projects, groups: state.groups)
         trashedProjects = state.trashedProjects
-        groups = state.groups
         panels.restore(state.panels)
         await workspaceGroups.load()
         scratch.restore(state.scratch)
         // Tabs of a project removed from Welcome wait for Open folder only while its folder is
         // there; a listed project keeps them even then, its disk may just not be mounted yet.
-        keepLayouts(await layoutsThatWait(state.closedProjects))
+        knownProjects.keepLayouts(await knownProjects.layoutsThatWait(state.closedProjects))
         guard settings.onStart == .reopen else {
-            keepLayouts(of: state.windows)
+            knownProjects.keepLayouts(of: state.windows)
             return
         }
         restoring = true
@@ -1384,7 +1375,7 @@ package final class AppStore {
                 // A project that lives only on a server opens once its server is known (``restoreServerTabs()``).
                 if serverOnlyHost(ofProjectAt: projectLayout.root) != nil {
                     // Its tabs wait on Welcome until then: a save meanwhile keeps them.
-                    keepLayouts([projectLayout])
+                    knownProjects.keepLayouts([projectLayout])
                     serverTabsToRestore.append(
                         ServerTabToRestore(
                             window: window,
@@ -1400,7 +1391,7 @@ package final class AppStore {
                 }
                 // A folder on a disk that is not mounted yet: its tabs wait on Welcome.
                 guard await services.files.isFolder(projectLayout.root) == true else {
-                    keepLayouts([projectLayout])
+                    knownProjects.keepLayouts([projectLayout])
                     continue
                 }
                 let store = ProjectStore(project: Project(root: projectLayout.root), services: services, app: self)
@@ -1416,23 +1407,6 @@ package final class AppStore {
         // The servers' caches may be read already: the tabs waiting for them open now.
         restoring = false
         restoreServerTabs()
-    }
-}
-
-extension AppStore {
-    /// The tabs of closed projects that wait for Open folder: a listed project's, and those whose folder is still
-    /// there or whose machine cannot tell.
-    private func layoutsThatWait(_ closed: [ProjectLayout]) async -> [ProjectLayout] {
-        let listed = Set(knownProjects.map { PathKey.normalized($0.root) })
-        var waiting: [ProjectLayout] = []
-        for layout in closed {
-            if listed.contains(PathKey.normalized(layout.root)) {
-                waiting.append(layout)
-            } else if await services.files.isFolder(layout.root) != false {
-                waiting.append(layout)
-            }
-        }
-        return waiting
     }
 }
 
@@ -1505,7 +1479,7 @@ extension AppStore: TrashKeeperDelegate {
     }
 }
 
-extension AppStore: MoveCleanupDelegate, ReplicaRunnerDelegate, ConnectionsSyncDelegate, AppPanelsDelegate {}
+extension AppStore: MoveCleanupDelegate, ReplicaRunnerDelegate, AppPanelsDelegate, KnownProjectsDelegate {}
 
 extension AppStore: BacklogsDelegate, AppSettingsDelegate, PreferencesDelegate, AppWorkspaceGroupsDelegate {}
 

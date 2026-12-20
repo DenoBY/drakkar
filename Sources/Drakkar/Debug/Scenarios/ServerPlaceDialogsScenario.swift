@@ -84,7 +84,10 @@ enum ServerPlaceDialogsScenario {
     ) async throws {
         let store = s.app.store
         let repo = project.project.root
-        let there = try s.found(store.knownProject(at: repo)?.places.first?.path, "sundial's place on \(server.name)")
+        let there = try s.found(
+            store.knownProjects.knownProject(at: repo)?.places.first?.path,
+            "sundial's place on \(server.name)"
+        )
         let path = there.path(percentEncoded: false)
         try await s.prepare("Undo lasts 3 s") { store.trashUndoWindow = .seconds(3) }
         try await s.step("Click + (Open a project)") {
@@ -113,7 +116,10 @@ enum ServerPlaceDialogsScenario {
         } expect: {
             try s.check(store.trashedProjects.isEmpty, "the purge over", got: "it waits or runs")
             try s.check(!s.disk.exists(repo), "this Mac's folder gone", got: "still there")
-            let row = try s.found(store.knownProject(at: there), "sundial listed at its place on \(server.name)")
+            let row = try s.found(
+                store.knownProjects.knownProject(at: there),
+                "sundial listed at its place on \(server.name)"
+            )
             try s.check(row.rootHost != nil && row.name == "sundial", "a project of the server", got: "\(row)")
             let left = try await server.run("test -d '\(path)' && echo there || echo gone")
             try s.check(left.contains("there"), "the place on \(server.name) kept", got: left)
@@ -153,7 +159,7 @@ enum ServerPlaceDialogsScenario {
             let dialog = try s.ui.requireDialog("Delete sundial on \(server.name)?", in: welcome)
             try s.user.press(try s.ui.button("Delete", in: welcome, inside: dialog))
         } expect: {
-            try s.check(store.knownProject(at: there) == nil, "sundial off the list", got: "listed")
+            try s.check(store.knownProjects.knownProject(at: there) == nil, "sundial off the list", got: "listed")
             try s.check(store.trashedProjects.isEmpty, "the purge over", got: "it waits or runs")
             let left = try await server.run("test -d '\(path)' && echo there || echo gone")
             try s.check(left.contains("gone"), "the folder on \(server.name) erased", got: left)
@@ -199,9 +205,9 @@ enum ServerPlaceDialogsScenario {
         try await s.prepare("sundial has a place on \(server.name), as Add to leaves it") {
             let id = try s.found(hostId, "the host id of \(server.name)")
             let client = try s.found(store.machines.link(of: server.name)?.client, "the client of \(server.name)")
-            _ = try await HostPlaces(client: client).open(store.projectId(ofProjectAt: repo), at: folder)
+            _ = try await HostPlaces(client: client).open(store.knownProjects.projectId(ofProjectAt: repo), at: folder)
             let place = ProjectPlace(hostId: id, path: URL(filePath: folder, directoryHint: .isDirectory))
-            store.addPlace(place, toProjectAt: repo)
+            store.knownProjects.addPlace(place, toProjectAt: repo)
         }
         let project = try s.ui.project(at: repo)
         try await s.step("Wait for the place on \(server.name) to be read", within: .seconds(30)) {

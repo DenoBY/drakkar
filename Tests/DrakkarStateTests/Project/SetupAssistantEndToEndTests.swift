@@ -92,7 +92,7 @@ struct SetupAssistantEndToEndTests {
         earlier.tabState.newTab(.shell)
         disk.app.closeProject(earlier)
         #expect(disk.app.project(at: repo) == nil)
-        #expect(disk.app.knownProject(at: repo) != nil)
+        #expect(disk.app.knownProjects.knownProject(at: repo) != nil)
 
         // Welcome's Workspace settings opens the project first, then the card asks.
         let project = await disk.app.opened(repo)

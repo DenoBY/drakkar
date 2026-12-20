@@ -25,7 +25,7 @@ package struct RemovedProject: Sendable, Hashable {
 }
 
 /// Remove from list: the row goes, the folder and everything Drakkar keeps of it stay.
-extension AppStore {
+extension KnownProjects {
     /// How long the Undo of Remove from list lasts, in the history once its notice is gone.
     static let listRemovalUndo: Duration = .seconds(120)
 
@@ -39,10 +39,10 @@ extension AppStore {
     @discardableResult
     package func removeKnownProject(_ root: URL, noticeIn window: NoticeWindow? = nil) -> RemovedProject? {
         let key = PathKey.normalized(root)
-        guard let index = knownProjects.firstIndex(where: { PathKey.normalized($0.root) == key }) else { return nil }
+        guard let index = all.firstIndex(where: { PathKey.normalized($0.root) == key }) else { return nil }
         // Its tab closes as the title bar's × does: its layout is kept, which Open folder brings back.
-        if let open = project(at: root) { closeProject(open) }
-        let project = knownProjects.remove(at: index)
+        if let open = delegate?.project(at: root) { delegate?.closeProject(open) }
+        let project = all.remove(at: index)
         scheduleSave()
         let removed = RemovedProject(
             id: UUID(),
@@ -55,28 +55,10 @@ extension AppStore {
         noticeCenter.post(
             .projectRemoved(removed),
             category: nil,
-            in: window ?? appNoticeWindow,
+            in: window ?? delegate?.appNoticeWindow,
             actionsLastUntil: noticeCenter.clock.now() + Self.listRemovalUndo
         )
         return removed
-    }
-
-    /// Undo of a removal's notice: puts the row back where it was and in its group, or, for a project moved to the
-    /// Trash, gives it back whole while its purge has not started.
-    package func undoProjectRemoval(_ removed: RemovedProject) {
-        switch removed.kind {
-        case .list: putBack(removed.project, at: removed.index)
-        case .trash: undoTrash(removed.id)
-        }
-    }
-
-    /// Whether the Undo of `removed` can still run: the row is not back yet, and a project moved to the Trash is not
-    /// being purged.
-    func canUndo(_ removed: RemovedProject) -> Bool {
-        switch removed.kind {
-        case .list: knownProject(at: removed.project.root) == nil
-        case .trash: trashedProjects.contains { $0.id == removed.id } && !purgingProjects.contains(removed.id)
-        }
     }
 
     /// Puts `project` back into the list at `index`, in its group; a project listed again meanwhile stays as it is.
@@ -85,7 +67,7 @@ extension AppStore {
         if let group = project.group, !groups.contains(where: { $0.name == group }) {
             groups.append(ProjectGroup(name: group))
         }
-        knownProjects.insert(project, at: min(max(0, index), knownProjects.count))
+        all.insert(project, at: min(max(0, index), all.count))
         scheduleSave()
     }
 }

@@ -15,7 +15,8 @@ extension AppStore {
             let root = PathKey.normalized(project.project.root)
             guard seen.insert(root).inserted else { continue }
             var onServers: [HostID: String] = [:]
-            for place in places(ofProjectAt: project.project.root) where place.hostId != services.thisMacId {
+            for place in knownProjects.places(ofProjectAt: project.project.root)
+            where place.hostId != services.thisMacId {
                 onServers[place.hostId] = place.path.path(percentEncoded: false)
             }
             replicated.append(ReplicatedProject(root: root, places: onServers))

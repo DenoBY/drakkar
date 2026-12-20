@@ -195,7 +195,7 @@ package final class ConnectionsStore {
     /// The name of the project at `path`, as its tab shows it.
     package func projectName(at path: String) -> String {
         let root = URL(filePath: path, directoryHint: .isDirectory)
-        return app?.knownProject(at: root)?.name ?? root.lastPathComponent
+        return app?.knownProjects.knownProject(at: root)?.name ?? root.lastPathComponent
     }
 
     /// Whether an agent or an automation of `reach` reaches the connection `name`.

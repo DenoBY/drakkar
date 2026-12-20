@@ -136,13 +136,13 @@ struct InboxRunResultTests {
         await fixture.inbox.reload()
         fixture.app.windows.forEach(fixture.app.closeWindow)
         #expect(fixture.app.windows.isEmpty)
-        let known = fixture.app.knownProjects
+        let known = fixture.app.knownProjects.all
 
-        fixture.app.knownProjects = []
+        fixture.app.knownProjects.all = []
         #expect(await !fixture.inbox.showResult(of: finished))
         #expect(fixture.inbox.itemToShow == nil)
 
-        fixture.app.knownProjects = known
+        fixture.app.knownProjects.all = known
         fixture.harness.files.add(fixture.harness.root, .folder)
         #expect(await fixture.inbox.showResult(of: finished))
         #expect(fixture.inbox.itemToShow == item.id)

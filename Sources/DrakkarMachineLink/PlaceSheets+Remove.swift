@@ -75,7 +75,7 @@ extension PlaceSheets {
     /// What the card says goes with the place `found` names.
     private func removalFacts(of found: PlaceToRemove, root: URL, on server: String) -> PlaceRemovalFacts {
         var facts = PlaceRemovalFacts(
-            project: app?.knownProject(at: root)?.name ?? root.lastPathComponent,
+            project: app?.knownProjects.knownProject(at: root)?.name ?? root.lastPathComponent,
             machine: server,
             path: app?.shownPath(found.place.path, on: found.place.hostId) ?? PathKey.plain(found.place.path)
         )

@@ -109,9 +109,9 @@ extension WelcomeStore {
                 )
             }
         }
-        let closed = app.knownProjects.filter { app.project(at: $0.root) == nil }
+        let closed = app.knownProjects.all.filter { app.project(at: $0.root) == nil }
         var recent: [PickerRecentProject] = []
-        for group in app.groupNames {
+        for group in app.knownProjects.groupNames {
             recent += closed.filter { $0.group == group }.map(recentProject)
         }
         recent += closed.filter { $0.group == nil }.map(recentProject)

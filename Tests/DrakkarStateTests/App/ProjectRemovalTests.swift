@@ -24,21 +24,21 @@ struct ProjectRemovalTests {
         let harness = Harness()
         await harness.store.start(launchDirectory: nil)
         let store = harness.store
-        store.knownProjects = [
+        store.knownProjects.all = [
             Project(root: folder("/p/a")), Project(root: folder("/p/b"), name: "Bee", group: "Clients"),
             Project(root: folder("/p/c")),
         ]
-        store.groups = [ProjectGroup(name: "Clients")]
-        let removed = try #require(store.removeKnownProject(folder("/p/b")))
-        #expect(store.knownProjects.map(\.name) == ["a", "c"])
+        store.knownProjects.groups = [ProjectGroup(name: "Clients")]
+        let removed = try #require(store.knownProjects.removeKnownProject(folder("/p/b")))
+        #expect(store.knownProjects.all.map(\.name) == ["a", "c"])
         #expect(removed.title == "Bee removed from the list")
         #expect(removal(in: store) == removed)
         #expect(store.canAct(on: .projectRemoved(removed)))
-        store.deleteGroup("Clients")
+        store.knownProjects.deleteGroup("Clients")
         store.undoProjectRemoval(removed)
-        #expect(store.knownProjects.map(\.name) == ["a", "Bee", "c"])
-        #expect(store.knownProjects[1].group == "Clients")
-        #expect(store.groupNames == ["Clients"])
+        #expect(store.knownProjects.all.map(\.name) == ["a", "Bee", "c"])
+        #expect(store.knownProjects.all[1].group == "Clients")
+        #expect(store.knownProjects.groupNames == ["Clients"])
         #expect(!store.canAct(on: .projectRemoved(removed)))
     }
 
@@ -47,9 +47,9 @@ struct ProjectRemovalTests {
         let harness = Harness()
         await harness.store.start(launchDirectory: nil)
         _ = await harness.store.open(harness.root)
-        harness.store.removeKnownProject(harness.root)
+        harness.store.knownProjects.removeKnownProject(harness.root)
         #expect(harness.store.project(at: harness.root) == nil)
-        #expect(harness.store.knownProject(at: harness.root) == nil)
+        #expect(harness.store.knownProjects.knownProject(at: harness.root) == nil)
     }
 
     @Test("Move to Trash hides the row and keeps a record for the purge; Undo gives it back whole")
@@ -57,17 +57,17 @@ struct ProjectRemovalTests {
         let harness = Harness()
         await harness.store.start(launchDirectory: nil)
         let store = harness.store
-        store.knownProjects = [Project(root: folder("/p/a")), Project(root: folder("/p/b"), group: "Work")]
+        store.knownProjects.all = [Project(root: folder("/p/a")), Project(root: folder("/p/b"), group: "Work")]
         var facts = ProjectTrashFacts(root: folder("/p/b"), name: "b", home: .homeDirectory)
         facts.workspaces = [folder("/w/1"), folder("/w/2")]
         let removed = try #require(store.moveProjectToTrash(facts))
-        #expect(store.knownProjects.map(\.name) == ["a"])
+        #expect(store.knownProjects.all.map(\.name) == ["a"])
         #expect(store.snapshot().trashedProjects.map(\.id) == [removed.id])
         #expect(removed.title == "b moved to the Trash")
         #expect(removed.detail == "2 workspaces with it.")
         store.undoProjectRemoval(removed)
-        #expect(store.knownProjects.map(\.name) == ["a", "b"])
-        #expect(store.knownProjects[1].group == "Work")
+        #expect(store.knownProjects.all.map(\.name) == ["a", "b"])
+        #expect(store.knownProjects.all[1].group == "Work")
         #expect(store.trashedProjects.isEmpty)
     }
 
@@ -83,18 +83,18 @@ struct ProjectRemovalTests {
             group: "Work",
             places: [ProjectPlace(hostId: server, path: folder("/home/me/a"))]
         )
-        store.knownProjects = [original]
+        store.knownProjects.all = [original]
         var facts = ProjectTrashFacts(root: folder("/p/a"), name: "Alpha", home: .homeDirectory)
         facts.keptOn = "dev-1"
         let removed = try #require(store.moveProjectToTrash(facts))
-        let stays = try #require(store.knownProjects.first)
+        let stays = try #require(store.knownProjects.all.first)
         #expect(stays.root == folder("/home/me/a"))
         #expect(stays.rootHost == server)
         #expect(stays.name == "Alpha" && stays.group == "Work" && stays.projectId == original.projectId)
         #expect(stays.places.isEmpty)
         #expect(removed.title == "Alpha moved to the Trash on this Mac")
         store.undoProjectRemoval(removed)
-        #expect(store.knownProjects == [original])
+        #expect(store.knownProjects.all == [original])
     }
 
     @Test("A purge shows in the corner while it runs and leaves it at its end, which the hook hears")
@@ -124,13 +124,13 @@ struct ProjectRemovalTests {
         await harness.store.start(launchDirectory: nil)
         let store = harness.store
         let project = Project(root: harness.root)
-        store.knownProjects = [project]
+        store.knownProjects.all = [project]
         store.trashedProjects = [
             TrashedProjectRecord(project: project, index: 0, purgeAt: Date(timeIntervalSince1970: 0))
         ]
         store.schedulePurges()
         #expect(await eventually { store.trashedProjects.isEmpty })
-        #expect(store.knownProjects == [project])
+        #expect(store.knownProjects.all == [project])
     }
 
     @Test("A project opened again after Move to Trash drops its record and its purge, saved too")
@@ -138,7 +138,7 @@ struct ProjectRemovalTests {
         let harness = Harness()
         await harness.store.start(launchDirectory: nil)
         let store = harness.store
-        store.knownProjects = [Project(root: harness.root)]
+        store.knownProjects.all = [Project(root: harness.root)]
         let facts = ProjectTrashFacts(root: harness.root, name: "project", home: .homeDirectory)
         let removed = try #require(store.moveProjectToTrash(facts))
         #expect(store.projectPurges[removed.id] != nil)
@@ -148,7 +148,7 @@ struct ProjectRemovalTests {
         #expect(store.snapshot().trashedProjects.isEmpty)
         #expect(!store.canAct(on: .projectRemoved(removed)))
         // Off the list later, it is not erased by the purge it had escaped.
-        store.removeKnownProject(harness.root)
+        store.knownProjects.removeKnownProject(harness.root)
         #expect(store.trashedProjects.isEmpty)
     }
 
@@ -173,7 +173,7 @@ struct ProjectRemovalTests {
         let harness = Harness()
         await harness.store.start(launchDirectory: nil)
         let store = harness.store
-        store.knownProjects = [Project(root: harness.root)]
+        store.knownProjects.all = [Project(root: harness.root)]
         let facts = ProjectTrashFacts(root: harness.root, name: "project", home: .homeDirectory)
         let first = try #require(store.moveProjectToTrash(facts))
         #expect(await store.open(harness.root) != nil)
@@ -234,19 +234,19 @@ struct ProjectRemovalTests {
         let project = await disk.open(repo)
         let workspaces = [try await disk.newWorkspace(in: project), try await disk.newWorkspace(in: project)]
         app.closeProject(project)
-        let known = try #require(app.knownProject(at: repo))
-        app.knownProjects.removeAll { PathKey.normalized($0.root) == PathKey.normalized(repo) }
+        let known = try #require(app.knownProjects.knownProject(at: repo))
+        app.knownProjects.all.removeAll { PathKey.normalized($0.root) == PathKey.normalized(repo) }
         app.trashedProjects = [TrashedProjectRecord(project: known, index: 0, purgeAt: Date(timeIntervalSince1970: 0))]
         let purge = PurgeSteps { progress in
             // By a way that does not ask for the record, as the second workspace's turn comes.
-            if case .teardown(index: 2, _) = progress.step { app.knownProjects.append(known) }
+            if case .teardown(index: 2, _) = progress.step { app.knownProjects.all.append(known) }
         }
         app.purgeDelegate = purge
         app.schedulePurges()
         #expect(await eventually { withExtendedLifetime(purge) { app.trashedProjects.isEmpty } })
         #expect(workspaces.filter { disk.exists($0.path) }.count == 1)
         #expect(disk.exists(repo))
-        #expect(app.knownProject(at: repo) != nil)
+        #expect(app.knownProjects.knownProject(at: repo) != nil)
         // The folder never went for the Trash, which this Mac's host here refuses.
         #expect(leftovers(in: app).isEmpty)
     }
@@ -288,7 +288,7 @@ struct ProjectRemovalTests {
         store.purgingProjects = [record.id]
         #expect(await store.open(harness.root) == nil)
         #expect(store.project(at: harness.root) == nil)
-        #expect(store.knownProject(at: harness.root) == nil)
+        #expect(store.knownProjects.knownProject(at: harness.root) == nil)
         let told = notices(in: store).compactMap { notice -> String? in
             if case .message(let message) = notice.content { message.title } else { nil }
         }
