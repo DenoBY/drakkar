@@ -204,7 +204,7 @@ struct BacklogWorkspaceTests {
         let root = fixture.root
         let model = fixture.model
         let backlog = try await backlog(of: root, workingIn: model, projects: ["api", "web"])
-        let group = try #require(root.workspaceGroup(of: model))
+        let group = try #require(root.groups.workspaceGroup(of: model))
         let api = try #require(group.member(of: disk.repo("ivroshe/api"))?.worktree)
         let web = try #require(group.member(of: disk.repo("ivroshe/web"))?.worktree)
         try disk.write("a.txt", "a\n", in: api)
@@ -215,11 +215,11 @@ struct BacklogWorkspaceTests {
 
         let rows = root.groupMembers(of: model)
         try #require(rows.first { $0.place.name == "api" }).worktree.markMerged(tip: apiTip)
-        await root.syncGroupModels()
+        await root.groups.syncGroupModels()
         #expect(backlog.task(1)?.status == .inProgress)
 
         try #require(rows.first { $0.place.name == "web" }).worktree.markMerged(tip: webTip)
-        await root.syncGroupModels()
+        await root.groups.syncGroupModels()
         #expect(backlog.task(1)?.status == .done)
     }
 
@@ -230,7 +230,7 @@ struct BacklogWorkspaceTests {
         let root = fixture.root
         let model = fixture.model
         let backlog = try await backlog(of: root, workingIn: model)
-        let api = try #require(root.workspaceGroup(of: model)?.member(of: disk.repo("ivroshe/api"))?.worktree)
+        let api = try #require(root.groups.workspaceGroup(of: model)?.member(of: disk.repo("ivroshe/api"))?.worktree)
         try disk.write("a.txt", "a\n", in: api)
         try await disk.commitAll("Add a", in: api)
         for member in root.members { await member.refreshGit() }
@@ -270,7 +270,7 @@ struct BacklogWorkspaceTests {
         let root = fixture.root
         let model = fixture.model
         let backlog = try await backlog(of: root, workingIn: model, projects: ["api", "web"])
-        guard case .success = await root.addProject(disk.repo("ivroshe/docs"), to: model) else {
+        guard case .success = await root.groups.addProject(disk.repo("ivroshe/docs"), to: model) else {
             Issue.record("expected docs to be added")
             return
         }
@@ -578,7 +578,7 @@ struct BacklogWorkspaceTests {
         for member in root.members { await member.refreshGit() }
         let model = try #require(root.workspaces.first { $0.groupID != nil })
         let id = try await report(takenIn: model.path, root: disk.repo("ivroshe"), disk: disk)
-        let api = try #require(root.workspaceGroup(of: model)?.member(of: disk.repo("ivroshe/api"))?.worktree)
+        let api = try #require(root.groups.workspaceGroup(of: model)?.member(of: disk.repo("ivroshe/api"))?.worktree)
         try disk.write("count.txt", "count\n", in: api)
         try await disk.commitAll("Add count", in: api)
         for member in root.members { await member.refreshGit() }

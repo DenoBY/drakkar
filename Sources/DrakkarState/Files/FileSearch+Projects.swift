@@ -27,7 +27,7 @@ extension FileSearch {
     private func searchRootLinks(_ request: TextSearchRequest, in copy: URL, limit: Int) async throws -> [GrepLine] {
         let key = PathKey.normalized(copy)
         guard limit > 0, let project,
-            let group = project.workspaceGroups.first(where: { PathKey.normalized($0.folder) == key })
+            let group = project.groups.workspaceGroups.first(where: { PathKey.normalized($0.folder) == key })
         else { return [] }
         let isRepository = project.repository.isGit
         let names = try await files.entries(of: copy).filter { $0.link != nil }.map(\.name)

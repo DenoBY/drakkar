@@ -83,7 +83,7 @@ struct WorkspaceNameReuseTests {
         root.rename(old, to: "blocks-constructor")
         try await deleteGroup(old, in: root, disk: disk)
         await disk.app.trash.purgeWaiting()
-        await root.syncGroupModels()
+        await root.groups.syncGroupModels()
         #expect(savedName(of: folder, in: disk, root: root.project.root) == nil)
 
         await root.newWorkspace(groupRequest(disk, name: "preview"))
@@ -91,7 +91,7 @@ struct WorkspaceNameReuseTests {
         #expect(PathKey.normalized(new.path) != PathKey.normalized(folder))
         #expect(new.name != "blocks-constructor")
         await root.refreshGit()
-        await root.syncGroupModels()
+        await root.groups.syncGroupModels()
         #expect(try groupModel(in: root).name != "blocks-constructor")
     }
 
@@ -109,7 +109,7 @@ struct WorkspaceNameReuseTests {
         #expect(PathKey.normalized(try groupModel(in: root).path) != PathKey.normalized(folder))
         #expect(try groupModel(in: root).name != "blocks-constructor")
         await root.refreshGit()
-        await root.syncGroupModels()
+        await root.groups.syncGroupModels()
         #expect(try groupModel(in: root).name != "blocks-constructor")
     }
 
@@ -122,7 +122,7 @@ struct WorkspaceNameReuseTests {
         root.rename(model, to: "blocks-constructor")
         try await deleteGroup(model, in: root, disk: disk)
         await root.refreshGit()
-        await root.syncGroupModels()
+        await root.groups.syncGroupModels()
         #expect(savedName(of: folder, in: disk, root: root.project.root) == "blocks-constructor")
 
         // A workspace whose folder takes the typed name again may come before the next listing.

@@ -52,7 +52,7 @@ struct MergedGroupAgentFilesTests {
         for member in root.members { await member.refreshGit() }
         let model = try #require(root.workspaces.first { root.toolName(of: $0) == "form" })
         #expect(await eventually { !root.tabs(for: model).isEmpty })
-        let group = try #require(root.workspaceGroup(of: model))
+        let group = try #require(root.groups.workspaceGroup(of: model))
         let worktree = try #require(group.member(of: api)).worktree
         #expect(read(Self.skill, in: worktree) == Self.agreed)
         let sync = AgentFilesSync(git: disk.client)

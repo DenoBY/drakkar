@@ -161,7 +161,7 @@ extension MultiRepoWorkspaceScenario {
         }
         await s.shot("run-this-setup", of: window)
         let workspace = try s.found(made, "the workspace \(askedName)")
-        let group = try s.found(project.workspaceGroup(of: workspace), "the record of \(askedName)")
+        let group = try s.found(project.groups.workspaceGroup(of: workspace), "the record of \(askedName)")
 
         try await s.step("Click Run", within: .seconds(40)) {
             let dialog = try s.ui.requireDialog(question, in: window)
@@ -265,7 +265,7 @@ extension MultiRepoWorkspaceScenario {
         }
         await s.shot("setup-failed", of: window)
         let workspace = try s.found(made, "the workspace \(failedName)")
-        let group = try s.found(project.workspaceGroup(of: workspace), "the record of \(failedName)")
+        let group = try s.found(project.groups.workspaceGroup(of: workspace), "the record of \(failedName)")
 
         try await s.prepare("web gets its database back") {
             try FileManager.default.removeItem(at: flag)
@@ -323,7 +323,7 @@ extension MultiRepoWorkspaceScenario {
     {
         try s.found(
             project.workspaces.first { model in
-                guard let branch = project.workspaceGroup(of: model)?.branch else { return false }
+                guard let branch = project.groups.workspaceGroup(of: model)?.branch else { return false }
                 return branch == name || branch.hasSuffix("/\(name)")
             },
             "the workspace \(name)",

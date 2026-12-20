@@ -87,7 +87,7 @@ struct MultiRepoReviewTests {
         review.review(model)
         #expect(await eventually { !review.isLoading && review.projects.count == 3 })
         #expect(review.groupFinishCount == 3)
-        #expect(root.groupRow(of: model)?.finishCount == 3)
+        #expect(root.groups.groupRow(of: model)?.finishCount == 3)
 
         try disk.write("shared.txt", "api\n", in: model.path.appending(path: "api"))
         try disk.write("shared.txt", "web\n", in: model.path.appending(path: "web"))
@@ -95,14 +95,14 @@ struct MultiRepoReviewTests {
         review.review(model)
         #expect(await loaded(review, files: 2))
         #expect(review.groupFinishCount == 2)
-        #expect(root.groupRow(of: model)?.finishCount == 2)
+        #expect(root.groups.groupRow(of: model)?.finishCount == 2)
 
         _ = try await disk.commitAll("Change api", in: model.path.appending(path: "api"))
         for member in root.members { await member.refreshGit() }
         review.review(model)
         #expect(await eventually { !review.isLoading && review.projectsWithCommits.count == 1 })
         #expect(review.groupFinishCount == 1)
-        #expect(root.groupRow(of: model)?.finishCount == 1)
+        #expect(root.groups.groupRow(of: model)?.finishCount == 1)
     }
 
     @Test("Rollback and Add to git act on the file's own project")

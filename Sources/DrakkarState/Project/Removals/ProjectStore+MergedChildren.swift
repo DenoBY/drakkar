@@ -27,7 +27,7 @@ extension ProjectStore: WorkspaceRemovalsDelegate {
     private func scheduleGroupMergeChecks(after refreshed: [WorkspaceModel]) {
         let rows = refreshed.flatMap { copy -> [WorkspaceModel] in
             if copy.isMain { return workspaces.filter { isMergeCandidate($0) && mergeParent(of: $0) == nil } }
-            guard let row = groupWorkspace(withMemberAt: copy.path) else { return [] }
+            guard let row = groups.groupWorkspace(withMemberAt: copy.path) else { return [] }
             return ([row] + children(of: row)).filter(isMergeCandidate)
         }
         queueMergeChecks(rows)
@@ -62,7 +62,7 @@ extension ProjectStore: WorkspaceRemovalsDelegate {
     /// project's worktree removed alone would leave the workspace without that project.
     private func isMergeCandidate(_ workspace: WorkspaceModel) -> Bool {
         guard workspace.createdBy == .agent else { return false }
-        return workspace.groupID == nil ? workspace.isWorkspace : workspaceGroup(of: workspace) != nil
+        return workspace.groupID == nil ? workspace.isWorkspace : groups.workspaceGroup(of: workspace) != nil
     }
 
     /// True when the tabs of `workspace` hold only what Drakkar may close by itself: agents that
@@ -85,7 +85,7 @@ extension ProjectStore: WorkspaceRemovalsDelegate {
         guard let app, let review = review ?? app.reviews?.store(for: self), child.createdBy == .agent,
             child.availability == .present, !removals.finishingByUser.contains(key)
         else { return }
-        let group = workspaceGroup(of: child)
+        let group = groups.workspaceGroup(of: child)
         // A project's worktree of a workspace of several repositories goes only with the whole workspace.
         guard group != nil || (child.isWorkspace && child.groupID == nil && child.branch != nil) else { return }
         let request: MergedChildrenRequest

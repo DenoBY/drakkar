@@ -64,26 +64,14 @@ package struct AddableProject: Sendable, Hashable {
     package var base: String
 }
 
-extension ProjectStore {
-    /// The YOUR FOLDER row of a folder of several repositories; `nil` for any other project.
-    package var multiRepoRootRow: MultiRepoRootRow? {
-        guard owner == nil, case .multiRepo(let root) = repository else { return nil }
-        let stores = rootRepositories.map(\.store)
-        return MultiRepoRootRow(
-            projectCount: root.projects.count,
-            hasUncommitted: stores.contains { $0.gitState.trackedChangeCount > 0 },
-            additions: stores.reduce(0) { $0 + $1.main.additions },
-            deletions: stores.reduce(0) { $0 + $1.main.deletions }
-        )
-    }
-
+extension WorkspaceGroups {
     /// The row of `workspace` when it is a workspace of this folder of several repositories, `nil` otherwise.
     ///
     /// The labels name the projects on the folder's first level, not the root: a root that is a repository
     /// is in every workspace. The lines are every project's worktree's, each as its own store last read them.
     package func groupRow(of workspace: WorkspaceModel) -> GroupRow? {
         guard let group = workspaceGroup(of: workspace) else { return nil }
-        let rootKey = PathKey.normalized(project.root)
+        let rootKey = PathKey.normalized(model.project.root)
         var names: [String] = []
         var additions = 0
         var deletions = 0
@@ -92,15 +80,16 @@ extension ProjectStore {
         for member in group.members {
             let key = PathKey.normalized(member.project)
             if key != rootKey { names.append(member.project.standardizedFileURL.lastPathComponent) }
-            let store = key == rootKey ? self : members.first { PathKey.normalized($0.project.root) == key }
+            let store = members.first { PathKey.normalized($0.project.root) == key }
+            let rows = key == rootKey ? model.workspaces : store?.workspaces
             let worktree = PathKey.normalized(member.worktree)
-            guard let model = store?.workspaces.first(where: { PathKey.normalized($0.path) == worktree }) else {
+            guard let row = rows?.first(where: { PathKey.normalized($0.path) == worktree }) else {
                 continue
             }
-            additions += model.additions
-            deletions += model.deletions
-            if (model.commitsAhead ?? 0) > 0 { withCommits += 1 }
-            if model.additions + model.deletions > 0 || (model.uncommittedCount ?? 0) > 0 { changed += 1 }
+            additions += row.additions
+            deletions += row.deletions
+            if (row.commitsAhead ?? 0) > 0 { withCommits += 1 }
+            if row.additions + row.deletions > 0 || (row.uncommittedCount ?? 0) > 0 { changed += 1 }
         }
         return GroupRow(
             names: names,
@@ -115,13 +104,12 @@ extension ProjectStore {
     /// worktree would start from; empty for a workspace of one repository.
     package func addableProjects(to workspace: WorkspaceModel) -> [AddableProject] {
         guard let group = workspaceGroup(of: workspace) else { return [] }
-        return rootRepositories.compactMap { repository in
-            guard !repository.project.isRoot, group.member(of: repository.project.path) == nil else { return nil }
-            return AddableProject(
-                name: repository.project.name,
-                path: repository.project.path,
-                base: repository.store.main.branch ?? "HEAD"
-            )
+        let byFolder = Dictionary(members.map { (PathKey.normalized($0.project.root), $0) }) { first, _ in first }
+        return model.repository.projects.compactMap { project in
+            guard !project.isRoot, group.member(of: project.path) == nil,
+                let store = byFolder[PathKey.normalized(project.path)]
+            else { return nil }
+            return AddableProject(name: project.name, path: project.path, base: store.main.branch ?? "HEAD")
         }
     }
 
@@ -130,7 +118,7 @@ extension ProjectStore {
     package func addProjectFromMenu(_ root: URL, to workspace: WorkspaceModel) async {
         let name = root.standardizedFileURL.lastPathComponent
         guard case .failure(let failure) = await addProject(root, to: workspace) else { return }
-        notice = .failure(title: "\(name) not added to \(workspace.name)", detail: failure.message)
+        delegate?.notice = .failure(title: "\(name) not added to \(workspace.name)", detail: failure.message)
     }
 
     /// The notice after a project joined a workspace without problems: where its worktree came from and

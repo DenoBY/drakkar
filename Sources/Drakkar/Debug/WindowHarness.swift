@@ -1429,7 +1429,7 @@ final class WindowHarness {
                 click(nsWindow, at: NSPoint(x: point.x, y: nsWindow.frame.height - point.y), right: false)
             }
         case "multi-added":
-            await ivroshe.addProjectFromMenu(path("\(DemoMultiRepo.rootName)/infra"), to: payments)
+            await ivroshe.groups.addProjectFromMenu(path("\(DemoMultiRepo.rootName)/infra"), to: payments)
         case "multi-branch":
             press(in: nsWindow) { $0.accessibilityIdentifier() == TitleBarView.branchIdentifier }
             await settle()

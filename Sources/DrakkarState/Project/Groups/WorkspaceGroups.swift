@@ -3,11 +3,55 @@ import DrakkarModel
 import Foundation
 import Observation
 
-/// What the workspaces of a folder of several repositories hold while they are made, added to and found again: the
-/// creations not saved yet, the Adds of projects under way, and the reads of the members their records wait for.
+/// What the workspaces of a folder of several repositories take from the app: their records, and the settings and
+/// preferences an Add of a project reads.
+@MainActor
+protocol WorkspaceGroupsApp: AnyObject {
+    var settings: Settings { get }
+    func preferences(for root: URL) -> ProjectPreferences
+    var workspaceGroups: [WorkspaceGroup] { get }
+    func workspaceGroups(of root: URL) -> [WorkspaceGroup]
+    func keepGroup(_ group: WorkspaceGroup)
+    func clearGroupID(of worktree: URL) async
+}
+
+extension AppStore: WorkspaceGroupsApp {}
+
+/// What the workspaces of a folder of several repositories need from the project.
+@MainActor
+protocol WorkspaceGroupsDelegate: AnyObject {
+    /// The hidden stores of the repositories of the folder.
+    var members: [ProjectStore] { get }
+    var notice: ProjectNotice? { get set }
+    func recordWorkspaceEvent(_ event: BacklogEvent)
+    /// Puts a row per workspace in a root without git, which no worktree list names.
+    func listGroups(_ groups: [WorkspaceGroup], present: [String: Bool])
+}
+
+extension ProjectStore: WorkspaceGroupsDelegate {}
+
+extension ProjectStore {
+    /// See ``WorkspaceGroups/workspaceGroups``.
+    package var workspaceGroups: [WorkspaceGroup] { groups.workspaceGroups }
+
+    /// See ``WorkspaceGroups/workspaceGroup(of:)``.
+    package func workspaceGroup(of workspace: WorkspaceModel) -> WorkspaceGroup? {
+        groups.workspaceGroup(of: workspace)
+    }
+
+    /// See ``WorkspaceGroups/addProject(_:to:)``.
+    package func addProject(_ root: URL, to workspace: WorkspaceModel) async -> GroupProjectResult {
+        await groups.addProject(root, to: workspace)
+    }
+}
+
+/// The workspaces of a folder of several repositories: their records, made again from the markers of the projects'
+/// worktrees, the Adds of projects to them and the events of the projects' folders, which go to the members; and
+/// what they hold meanwhile: the creations not saved yet, the Adds under way, and the reads of the members their
+/// records wait for.
 @MainActor
 @Observable
-final class WorkspaceGroups {
+package final class WorkspaceGroups {
     /// A worktree whose marker names a workspace of several repositories, with that marker.
     typealias Marked = (entry: ClassifiedWorktree, marker: DrakkarWorktreeMarker)
 
@@ -23,6 +67,92 @@ final class WorkspaceGroups {
     @ObservationIgnored private var unsaved: Set<UUID> = []
     /// How many inventories the records of workspaces of several repositories were made from so far.
     @ObservationIgnored private(set) var recoveryReads = 0
+    /// The project whose workspaces these are.
+    @ObservationIgnored weak var delegate: (any WorkspaceGroupsDelegate)?
+    /// The project's copies, tabs and services.
+    let model: ProjectModel
+    /// The watch on the project's folder: the worktree list the records are made from.
+    let watch: ProjectWatch
+    /// The merges and removals of the project's workspaces under way, which refuse an Add.
+    let removals: WorkspaceRemovals
+    /// The workspaces of the folder of several this project is a hidden member of; `nil` for a project with a window.
+    @ObservationIgnored weak let owner: WorkspaceGroups?
+    @ObservationIgnored weak let app: (any WorkspaceGroupsApp)?
+
+    init(
+        model: ProjectModel,
+        watch: ProjectWatch,
+        removals: WorkspaceRemovals,
+        owner: WorkspaceGroups?,
+        app: (any WorkspaceGroupsApp)?
+    ) {
+        self.model = model
+        self.watch = watch
+        self.removals = removals
+        self.owner = owner
+        self.app = app
+    }
+
+    /// The hidden stores of the repositories of the folder, in the order of ``RepositoryState/projects``.
+    var members: [ProjectStore] { delegate?.members ?? [] }
+
+    // MARK: - Models
+
+    /// The workspaces of this folder of several repositories, in creation order; empty for any other
+    /// project and for a member.
+    package var workspaceGroups: [WorkspaceGroup] {
+        guard owner == nil, case .multiRepo = model.repository else { return [] }
+        return app?.workspaceGroups(of: model.project.root) ?? []
+    }
+
+    /// Returns the workspace of several repositories `workspace` is, `nil` for any other copy.
+    package func workspaceGroup(of workspace: WorkspaceModel) -> WorkspaceGroup? {
+        let key = PathKey.normalized(workspace.path)
+        return workspaceGroups.first { group in
+            group.id == workspace.groupID || PathKey.normalized(group.folder) == key
+        }
+    }
+
+    /// `$DRAKKAR_PROJECTS` of the workspace of several repositories whose folder, or one of whose projects'
+    /// worktrees, is at `path`: its projects as its record names them now, in the folder's order; `nil` for
+    /// any other place.
+    func groupProjectNames(at path: URL) -> [String]? {
+        let root = owner ?? self
+        let key = PathKey.normalized(path)
+        guard
+            let group = root.workspaceGroups.first(where: { group in
+                PathKey.normalized(group.folder) == key
+                    || group.members.contains { PathKey.normalized($0.worktree) == key }
+            })
+        else { return nil }
+        return group.projectNames(in: root.model.repository.projects.map(\.path))
+    }
+
+    /// The workspace of several repositories one of whose projects' worktrees is at `path`, as its row
+    /// model; `nil` when no workspace has a project there.
+    func groupWorkspace(withMemberAt path: URL) -> WorkspaceModel? {
+        let key = PathKey.normalized(path)
+        guard
+            let group = workspaceGroups.first(where: { group in
+                group.members.contains { PathKey.normalized($0.worktree) == key }
+            })
+        else { return nil }
+        let folder = PathKey.normalized(group.folder)
+        return model.workspaces.first { PathKey.normalized($0.path) == folder }
+    }
+
+    /// True for a worktree the workspace of a folder of several repositories made, in a project opened in
+    /// a window of its own: its row is the folder's, and nothing here may remove it or its agents' copies.
+    func isOthersGroupWorktree(_ entry: ClassifiedWorktree) -> Bool {
+        owner == nil && model.repository.projects.isEmpty && entry.marker?.groupID != nil
+    }
+
+    /// The branch of a project's main checkout, as its store last read it: a new worktree's default base.
+    func mainBranch(of root: URL) -> String {
+        if PathKey.normalized(root) == PathKey.normalized(model.project.root) { return model.main.branch ?? "HEAD" }
+        let key = PathKey.normalized(root)
+        return members.first { PathKey.normalized($0.project.root) == key }?.main.branch ?? "HEAD"
+    }
 
     // MARK: - Creations
 

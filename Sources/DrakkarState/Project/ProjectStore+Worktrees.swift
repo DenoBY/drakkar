@@ -34,7 +34,7 @@ extension ProjectStore {
         let entries = inventory.entries.filter { entry in
             // The checkout the project was opened from may itself be a linked worktree.
             entry.kind != .main && PathKey.normalized(entry.worktree.path) != projectKey
-                && !isOthersGroupWorktree(entry)
+                && !groups.isOthersGroupWorktree(entry)
         }
         let known = Dictionary(
             copies.map { (PathKey.normalized($0.path), $0) },
@@ -740,12 +740,11 @@ extension ProjectStore {
             guard workspace.isWorkspace else { return [:] }
             own = WorkspaceEnvironment.variables(for: workspace.path)
             own.merge(WorkspaceEnvironment.variables(ports: workspace.ports)) { _, port in port }
-            if let group = workspaceGroup(of: workspace) {
+            if let group = groups.workspaceGroup(of: workspace) {
                 own[WorkspaceEnvironment.group] = WorkspaceEnvironment.path(of: group.folder)
                 own.merge(WorkspaceEnvironment.variables(groupPorts: workspace.ports)) { _, port in port }
-                own.merge(WorkspaceEnvironment.variables(projects: groupProjectNames(at: group.folder))) { _, names in
-                    names
-                }
+                let projects = groups.groupProjectNames(at: group.folder)
+                own.merge(WorkspaceEnvironment.variables(projects: projects)) { _, names in names }
             }
             agentsName = own[WorkspaceEnvironment.workspace]
         } else {
@@ -789,7 +788,7 @@ extension ProjectStore {
     /// projects a workspace of a folder of several left out, read in place.
     func additionalDirectories(of tab: TabModel) -> [URL] {
         guard let workspace = workspaces.first(where: { $0.path == tab.workspacePath }),
-            let group = workspaceGroup(of: workspace)
+            let group = groups.workspaceGroup(of: workspace)
         else { return [] }
         return projectsLeftOut(of: group)
     }

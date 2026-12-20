@@ -433,7 +433,7 @@ struct WorkspaceListPinTests {
         #expect(await eventually { fixture.project.creations.pending.isEmpty })
         let model = try #require(fixture.project.workspaces.first { $0.name == "form" })
         #expect(await eventually { !fixture.project.tabs(for: model).isEmpty })
-        let group = try #require(fixture.project.workspaceGroup(of: model))
+        let group = try #require(fixture.project.groups.workspaceGroup(of: model))
         let api = try #require(group.member(of: fixture.disk.repo("ivroshe/api")))
         try fixture.disk.write("a.txt", "a\n", in: api.worktree)
         try await fixture.disk.commitAll("a", in: api.worktree)

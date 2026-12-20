@@ -504,7 +504,7 @@ struct CreateWorkspacesPinTests {
             "[" + Self.made("form", branch: "feature/form", path: made, status: "created") + "]\n" + Self.reports + "\n"
                 + lines.joined(separator: "\n")
         )
-        let group = try #require(fixture.project.workspaceGroups.first)
+        let group = try #require(fixture.project.groups.workspaceGroups.first)
         for member in group.members {
             let branch = try await fixture.disk.git("rev-parse", "--abbrev-ref", "HEAD", in: member.worktree)
             #expect(branch.trimmingCharacters(in: .whitespacesAndNewlines) == "feature/form")

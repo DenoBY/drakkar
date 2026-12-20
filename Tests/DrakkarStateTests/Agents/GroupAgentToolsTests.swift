@@ -74,7 +74,7 @@ struct GroupAgentToolsTests {
         let model = try #require(fixture.root.workspaces.first { fixture.root.toolName(of: $0) == name })
         // Listed before its projects' setups ran: its agent starts once they ended.
         #expect(await eventually { !fixture.root.tabs(for: model).isEmpty })
-        let group = try #require(fixture.root.workspaceGroup(of: model))
+        let group = try #require(fixture.root.groups.workspaceGroup(of: model))
         #expect(entry["path"] == .string(WorkspaceEnvironment.path(of: group.folder)))
         return (model, group)
     }
@@ -138,7 +138,7 @@ struct GroupAgentToolsTests {
         let (model, _) = try await group(fixture, "form", projects: ["api"])
         let add = await fixture.call(DrakkarMCPTools.addWorkspaceProject, ["project": "web", "workspace": "form"])
         #expect(!add.isError, "\(add.text)")
-        let group = try #require(fixture.root.workspaceGroup(of: model))
+        let group = try #require(fixture.root.groups.workspaceGroup(of: model))
         let web = try #require(group.member(of: fixture.disk.repo("ivroshe/web")))
         #expect(
             add.text
@@ -376,7 +376,7 @@ struct GroupAgentToolsTests {
         #expect(try json(result).arrayValue?.first?["status"] == "waiting_for_setup_approval")
         #expect(await eventually { fixture.root.creations.pending.isEmpty })
         let model = try #require(fixture.root.workspaces.first { fixture.root.toolName(of: $0) == "form" })
-        let group = try #require(fixture.root.workspaceGroup(of: model))
+        let group = try #require(fixture.root.groups.workspaceGroup(of: model))
         // Asked once the projects' settings files are read again.
         #expect(await eventually { fixture.root.setups.groupApproval != nil })
         #expect(try #require(fixture.root.setups.groupApproval).projects.map(\.name) == ["api"])
@@ -501,7 +501,7 @@ struct GroupAgentToolsTests {
         #expect(group.members.map(\.base) == ["feature/form", "feature/form"])
         #expect(PathKey.normalized(try #require(group.parent)) == PathKey.normalized(parent.path))
         #expect(fixture.root.parentWorkspace(of: child) === parent)
-        let parentGroup = try #require(fixture.root.workspaceGroup(of: parent))
+        let parentGroup = try #require(fixture.root.groups.workspaceGroup(of: parent))
         #expect(parentGroup.members.map(\.project.lastPathComponent) == ["api", "web"])
     }
 

@@ -102,7 +102,7 @@ extension ProjectStore {
         if !workspace.isMain, agentCopies.runsAgent(workspace) {
             return .agent(workspace: workspace.name, needsYou: false)
         }
-        if !workspace.isMain, workspaceGroup(of: workspace) != nil {
+        if !workspace.isMain, groups.workspaceGroup(of: workspace) != nil {
             for member in groupMembers(of: workspace) {
                 let store = member.store
                 let holder = ([store.main] + store.copies).first { $0 !== member.worktree && $0.branch == branch }
@@ -132,11 +132,11 @@ extension ProjectStore {
         if main.branch == name { return .main }
         guard let copy = copies.first(where: { $0.branch == name }) else { return .nowhere }
         let root = owner ?? self
-        if let workspace = root.groupWorkspace(withMemberAt: copy.path) {
+        if let workspace = root.groups.groupWorkspace(withMemberAt: copy.path) {
             return .group(root: root, workspace: workspace)
         }
         // A folder that is a repository itself lists its own worktree of the workspace as the workspace's row.
-        if root === self, workspaceGroup(of: copy) != nil, workspaces.contains(where: { $0 === copy }) {
+        if root === self, groups.workspaceGroup(of: copy) != nil, workspaces.contains(where: { $0 === copy }) {
             return .group(root: root, workspace: copy)
         }
         return .copy(copy)
@@ -201,7 +201,7 @@ extension ProjectStore {
     /// record names is listed and on `branch`; `nil` otherwise, as renaming some of them would split it.
     func groupMembers(of workspace: WorkspaceModel, allOn branch: String) -> [GroupMember]? {
         let members = groupMembers(of: workspace)
-        guard workspace.branch == branch, let group = workspaceGroup(of: workspace),
+        guard workspace.branch == branch, let group = groups.workspaceGroup(of: workspace),
             members.count == group.members.count, members.allSatisfy({ $0.worktree.branch == branch })
         else { return nil }
         return members
@@ -238,7 +238,7 @@ extension ProjectStore {
             throw error
         }
         // A project added later takes the record's branch; the row of a root without git shows it.
-        if var record = workspaceGroup(of: workspace) {
+        if var record = groups.workspaceGroup(of: workspace) {
             record.branch = name
             app?.keepGroup(record)
         }

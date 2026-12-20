@@ -135,10 +135,10 @@ extension ProjectStore {
     ///   - wholeGroup: True when every project of a workspace of several repositories is merged; without it,
     ///     such a workspace counts as merged only when its projects' rows all say so.
     func noteMergedInBacklog(_ workspace: WorkspaceModel, commit: String?, wholeGroup: Bool = false) {
-        if !wholeGroup, workspaceGroup(of: workspace) != nil, !isWholeGroupMerged(workspace) { return }
+        if !wholeGroup, groups.workspaceGroup(of: workspace) != nil, !isWholeGroupMerged(workspace) { return }
         let path = PathKey.normalized(workspace.path)
         if let parent = parentWorkspace(of: workspace), !parent.isMain,
-            workspaceGroup(of: workspace) != nil || mergeTarget(of: workspace).isParent
+            groups.workspaceGroup(of: workspace) != nil || mergeTarget(of: workspace).isParent
         {
             recordWorkspaceEvent(.mergedIntoParent(workspace: path, parent: backlogWorkspace(parent)))
         } else {
@@ -159,7 +159,7 @@ extension ProjectStore {
     /// at least one went in.
     private func isWholeGroupMerged(_ row: WorkspaceModel) -> Bool {
         let root = owner ?? self
-        guard let group = root.workspaceGroup(of: row) else { return false }
+        guard let group = root.groups.workspaceGroup(of: row) else { return false }
         let rows = root.groupMembers(of: row).map(\.worktree)
         guard !rows.isEmpty, rows.count == group.members.count, rows.contains(where: \.isMerged) else { return false }
         return rows.allSatisfy { $0.isMerged || $0.commitsAhead == 0 }

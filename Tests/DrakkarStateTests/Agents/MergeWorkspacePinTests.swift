@@ -503,7 +503,7 @@ struct MergeWorkspacePinTests {
         for member in root.members { await member.refreshGit() }
         let model = try #require(root.workspaces.first { root.toolName(of: $0) == "form" })
         #expect(await eventually { !root.tabs(for: model).isEmpty })
-        let group = try #require(root.workspaceGroup(of: model))
+        let group = try #require(root.groups.workspaceGroup(of: model))
         let agent = try #require(root.tabs(for: model).first?.agentPane)
         #expect(await eventually { agent.command != nil })
         disk.app.handle(ClaudeHookEvent(name: .stop, sessionID: agent.hookSession, agentID: agent.agentID))

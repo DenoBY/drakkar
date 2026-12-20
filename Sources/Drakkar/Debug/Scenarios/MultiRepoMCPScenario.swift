@@ -152,7 +152,7 @@ enum MultiRepoMCPScenario {
                 got: "\(project.workspaces.map(\.name))"
             )
             try s.check(!project.isPreparing(workspace), "\(name) made", got: "still being made")
-            let group = try s.found(project.workspaceGroup(of: workspace), "its record")
+            let group = try s.found(project.groups.workspaceGroup(of: workspace), "its record")
             try ScenarioCheckFailure.requireEqual(
                 group.members.map { $0.project.lastPathComponent }.sorted(),
                 ["api", "web"],
@@ -208,7 +208,7 @@ enum MultiRepoMCPScenario {
             let screen = try s.ui.screen(of: agent).replacingOccurrences(of: "\n", with: "")
             try s.check(screen.contains("Added infra to \(name)"), "the answer", got: s.tail(screen))
             try s.check(screen.contains("You may edit it now."), "it may edit infra", got: s.tail(screen))
-            let group = try s.found(project.workspaceGroup(of: workspace), "the record of \(name)")
+            let group = try s.found(project.groups.workspaceGroup(of: workspace), "the record of \(name)")
             let member = try s.found(
                 group.members.first { $0.project.lastPathComponent == "infra" },
                 "infra in \(name)"
@@ -235,7 +235,7 @@ enum MultiRepoMCPScenario {
         try await allowAll(root: root, project: project, main: main, window: window, s: s)
         try await changedScript(root: root, project: project, main: main, window: window, s: s)
 
-        let group = try s.found(project.workspaceGroup(of: workspace), "the record of \(name)")
+        let group = try s.found(project.groups.workspaceGroup(of: workspace), "the record of \(name)")
         let call = "mcp \(DrakkarMCPTools.deleteWorkspace) {\"workspace\":\"\(name)\"}\n"
         try await clickFolderRow(main: main, project: project, window: window, s: s)
         try await s.step("claude asks delete_workspace for \(name) while its agent starts", within: .seconds(30)) {
@@ -287,7 +287,7 @@ enum MultiRepoMCPScenario {
         window: NSWindow,
         s: ScenarioContext
     ) async throws {
-        let group = try s.found(project.workspaceGroup(of: workspace), "the record of \(name)")
+        let group = try s.found(project.groups.workspaceGroup(of: workspace), "the record of \(name)")
         let agent = try s.found(project.tab(for: workspace)?.agentPane, "the agent of \(name)")
         func member(_ name: String) throws -> URL {
             try s.found(

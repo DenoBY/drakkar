@@ -81,7 +81,7 @@ extension ProjectStore {
             }
         }
         if let copy = agentCopies.groupCopy(of: copy) { return Self.projects(of: copy, among: projects) }
-        guard let group = workspaceGroup(of: copy) else { return [] }
+        guard let group = groups.workspaceGroup(of: copy) else { return [] }
         let order = projects.map { PathKey.normalized($0.path) }
         let folder = PathKey.normalized(group.folder)
         let members = group.members.map { member in
@@ -150,7 +150,7 @@ extension ProjectStore {
         status = status.excluding(nested: nested)
         // A root that tracks a project's folder sees its worktree as a changed entry of its own.
         status.changes.removeAll { change in nested.contains { PathKey.isWithin(change.path, $0) } }
-        if let group = workspaceGroup(of: copy) {
+        if let group = groups.workspaceGroup(of: copy) {
             let untracked = status.changes.filter { $0.kind == .untracked }.map(\.path)
             let links = await services.worktrees.rootLinks(among: untracked, in: copy.path, root: group.root)
             status.changes.removeAll { $0.kind == .untracked && links.contains($0.path) }

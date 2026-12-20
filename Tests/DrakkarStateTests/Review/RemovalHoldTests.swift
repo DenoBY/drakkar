@@ -72,7 +72,7 @@ struct RemovalHoldTests {
         let fixture = try await fixture()
         let (project, workspace) = (fixture.project, fixture.workspace)
         let group = UUID()
-        _ = project.groupState.startAdding(URL(filePath: "/tmp/added"), to: group)
+        _ = project.groups.startAdding(URL(filePath: "/tmp/added"), to: group)
         #expect(project.removalHold(of: workspace, folders: [], group: group, checking: []) == .addingProject)
         #expect(project.removalHold(of: workspace, folders: [], group: UUID(), checking: []) == nil)
         let quiet = Self.every.subtracting(.onlyIdleAgents)

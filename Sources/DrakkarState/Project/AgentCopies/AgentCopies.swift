@@ -26,13 +26,10 @@ extension AppStore: AgentCopiesApp {}
 protocol AgentCopiesDelegate: AnyObject {
     /// True for a hidden member of a folder of several repositories.
     var isMember: Bool { get }
-    /// The hidden stores of the repositories of a folder of several.
-    var members: [ProjectStore] { get }
     var mainName: String { get }
     var notice: ProjectNotice? { get set }
     var agentFilesCarry: AgentFilesCarryNotice? { get set }
     func workspace(at path: URL) -> WorkspaceModel?
-    func workspaceGroup(of workspace: WorkspaceModel) -> WorkspaceGroup?
     func countBase(of parentPath: URL) -> String
     func mergeParent(of workspace: WorkspaceModel) -> WorkspaceModel?
     func mergeTarget(of workspace: WorkspaceModel) -> MergeTarget
@@ -114,12 +111,21 @@ package final class AgentCopies {
     let watch: ProjectWatch
     /// The merges and removals of the project's workspaces under way, which the copies' checks leave alone.
     let removals: WorkspaceRemovals
+    /// The workspaces of the folder of several repositories, whose subagents' copies go as one.
+    let groups: WorkspaceGroups
     @ObservationIgnored weak let app: (any AgentCopiesApp)?
 
-    init(model: ProjectModel, watch: ProjectWatch, removals: WorkspaceRemovals, app: (any AgentCopiesApp)?) {
+    init(
+        model: ProjectModel,
+        watch: ProjectWatch,
+        removals: WorkspaceRemovals,
+        groups: WorkspaceGroups,
+        app: (any AgentCopiesApp)?
+    ) {
         self.model = model
         self.watch = watch
         self.removals = removals
+        self.groups = groups
         self.app = app
     }
 

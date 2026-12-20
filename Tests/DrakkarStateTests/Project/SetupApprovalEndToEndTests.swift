@@ -519,7 +519,7 @@ struct SetupApprovalEndToEndTests {
 
     /// The setup runs noted in the worktree of `project` of `model`.
     private func ran(_ name: String, in model: WorkspaceModel, of root: ProjectStore) throws -> String? {
-        let group = try #require(root.workspaceGroup(of: model))
+        let group = try #require(root.groups.workspaceGroup(of: model))
         let project = try #require(root.repository.projects.first { $0.name == name })
         return read("ran.txt", in: try #require(group.member(of: project.path)).worktree)
     }
@@ -624,7 +624,7 @@ struct SetupApprovalEndToEndTests {
         let model = try await groupWorkspace("login", in: disk, root)
         await root.setups.approveGroupSetup(try #require(root.setups.groupApproval))
         #expect(root.tabs(for: model).count == 1)
-        let group = try #require(root.workspaceGroup(of: model))
+        let group = try #require(root.groups.workspaceGroup(of: model))
         let targets = await root.setups.groupSetupTargets(of: group)
         #expect(targets.map(\.name) == ["api", "web"])
         // A script of api's .drakkar/workspace/ changes once its setup was picked: the approval no longer holds.

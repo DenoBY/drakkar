@@ -24,7 +24,7 @@ extension FilesStore {
     func repositories(of copy: URL) -> [CopyRepository] {
         guard let project else { return [] }
         let key = PathKey.normalized(copy)
-        if let group = project.workspaceGroups.first(where: { PathKey.normalized($0.folder) == key }) {
+        if let group = project.groups.workspaceGroups.first(where: { PathKey.normalized($0.folder) == key }) {
             return group.members.map { member in
                 let name = member.worktree.standardizedFileURL.lastPathComponent
                 return PathKey.normalized(member.worktree) == key
@@ -59,7 +59,7 @@ extension FilesStore {
     /// The project of a workspace of several that `place` is in; `nil` for a copy that is no such workspace.
     func groupMember(of place: RepositoryPlace, in copy: URL) -> WorkspaceGroup.Member? {
         let key = PathKey.normalized(copy)
-        guard let group = project?.workspaceGroups.first(where: { PathKey.normalized($0.folder) == key }) else {
+        guard let group = project?.groups.workspaceGroups.first(where: { PathKey.normalized($0.folder) == key }) else {
             return nil
         }
         let name = String(place.repository.prefix.dropLast())

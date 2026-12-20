@@ -485,7 +485,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         )
         content.context = project.contextMeter(for: workspace)
         // A workspace of several repositories: its projects after the note, every project's lines.
-        if let group = project.groupRow(of: workspace) {
+        if let group = project.groups.groupRow(of: workspace) {
             content.projects = group.projects
             if !workspace.isMerged { content.diff = (group.additions, group.deletions) }
         }
@@ -945,7 +945,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
                     .divider,
                 ]
             } ?? []
-        let group = project.groupRow(of: workspace)
+        let group = project.groups.groupRow(of: workspace)
         // The root's full setup is its window's: a workspace of several repositories never runs it.
         let fullSetup = group == nil ? fullSetupItems(for: path, in: project) : []
         let several = group.flatMap { $0.names.count > 1 ? $0 : nil }
@@ -1047,7 +1047,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             guard let project, let workspace else {
                 return PopupMenu([], width: WorkspacesSidebarMetrics.addProjectMenuWidth)
             }
-            let addable = project.addableProjects(to: workspace)
+            let addable = project.groups.addableProjects(to: workspace)
             guard !addable.isEmpty else {
                 var none = MenuItem("Every project is in it")
                 none.isEnabled = false
@@ -1056,7 +1056,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             let entries: [MenuEntry] = addable.map { addable in
                 var row = MenuItem(addable.name, icon: .folder) { [weak project, weak workspace] in
                     guard let project, let workspace else { return }
-                    Task { await project.addProjectFromMenu(addable.path, to: workspace) }
+                    Task { await project.groups.addProjectFromMenu(addable.path, to: workspace) }
                 }
                 row.iconColor = Theme.Color.textMuted
                 row.note = "from \(addable.base)"

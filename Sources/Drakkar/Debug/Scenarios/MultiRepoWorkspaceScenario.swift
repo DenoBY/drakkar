@@ -36,6 +36,7 @@ enum MultiRepoWorkspaceScenario {
             "Sources/DrakkarState/Review/ReviewStore+GroupDelete.swift",
             "Sources/DrakkarState/App/TrashKeeper.swift",
             "Sources/DrakkarState/Project/Groups/WorkspaceGroups+Records.swift",
+            "Sources/DrakkarState/Project/Creation/ProjectStore+GroupWorkspaces.swift",
             "Sources/DrakkarState/Project/Groups/WorkspaceGroups.swift",
             "Sources/DrakkarState/Project/Creation/GroupWorkspaceForm.swift",
             "Sources/DrakkarHost/Claude/AgentFiles/WorktreeHooks.swift",
@@ -252,7 +253,7 @@ enum MultiRepoWorkspaceScenario {
                 got: "workspaces: \(project.workspaces.map(\.name))"
             )
             try s.check(!project.isPreparing(workspace), "\(workspace.name) made", got: "still being made")
-            let group = try s.found(project.workspaceGroup(of: workspace), "its record")
+            let group = try s.found(project.groups.workspaceGroup(of: workspace), "its record")
             try s.check(group.branch.hasSuffix("/\(name)"), "the branch …/\(name)", got: group.branch)
             let webMember = try s.found(group.members.first { $0.project.lastPathComponent == "web" }, "web in it")
             try ScenarioCheckFailure.requireEqual(webMember.base, "develop", "web's base")
@@ -283,7 +284,7 @@ enum MultiRepoWorkspaceScenario {
         } expect: {
             let screen = try s.ui.screen(of: pane).replacingOccurrences(of: "\n", with: "")
             let context = screen.components(separatedBy: FakeClaude.context).dropFirst().last ?? ""
-            let group = try s.found(project.workspaceGroup(of: workspace), "the record of \(workspace.name)")
+            let group = try s.found(project.groups.workspaceGroup(of: workspace), "the record of \(workspace.name)")
             try s.check(
                 context.hasPrefix("This is workspace \(workspace.name) of \(rootName), a folder of several git"),
                 "the context naming \(workspace.name) as the sidebar does, and \(rootName)",
@@ -311,7 +312,7 @@ enum MultiRepoWorkspaceScenario {
         s: ScenarioContext
     ) async throws {
         let session = pane.sessionID ?? workspace.name
-        let group = try s.found(project.workspaceGroup(of: workspace), "the record of \(workspace.name)")
+        let group = try s.found(project.groups.workspaceGroup(of: workspace), "the record of \(workspace.name)")
         let copy = try await s.prepare(
             "claude starts subagent \(subagent) with isolation: worktree: Claude Code runs worktree-create"
         ) {
@@ -396,7 +397,7 @@ enum MultiRepoWorkspaceScenario {
         window: NSWindow,
         s: ScenarioContext
     ) async throws {
-        let group = try s.found(project.workspaceGroup(of: workspace), "the record of \(workspace.name)")
+        let group = try s.found(project.groups.workspaceGroup(of: workspace), "the record of \(workspace.name)")
         let title = "Delete workspace"
         try await s.step("Right-click the \(workspace.name) row") {
             try s.user.rightClick(try s.ui.workspaceRow(workspace.name, in: window))
@@ -465,7 +466,7 @@ enum MultiRepoWorkspaceScenario {
                 project.workspaces.first { $0.name == workspace.name },
                 "\(workspace.name) listed again"
             )
-            try s.check(project.workspaceGroup(of: back)?.id == group.id, "its record back", got: "none")
+            try s.check(project.groups.workspaceGroup(of: back)?.id == group.id, "its record back", got: "none")
             _ = try s.ui.workspaceRow(workspace.name, in: window)
         }
         await s.shot("restored", of: window)

@@ -42,7 +42,7 @@ extension ProjectStore {
     /// repositories a project's worktree belongs to, else the folder's path.
     private func place(of copy: WorkspaceModel) -> String {
         guard copy.isWorkspace else { return copy.path.path(percentEncoded: false) }
-        return owner?.groupWorkspace(withMemberAt: copy.path)?.name ?? copy.name
+        return owner?.groups.groupWorkspace(withMemberAt: copy.path)?.name ?? copy.name
     }
 
     /// What a refusal of a Merge calls each copy of the project, by normalized path, as ``mergeTarget(of:)`` names the

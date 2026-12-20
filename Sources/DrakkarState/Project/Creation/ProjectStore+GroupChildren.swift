@@ -51,7 +51,7 @@ extension ProjectStore {
         caller: ChildBatchCaller
     ) async -> [ChildWorkspaceResult] {
         let (requester, observer) = (caller.requester, caller.observer)
-        guard parent.isMain || workspaceGroup(of: parent) != nil else {
+        guard parent.isMain || groups.workspaceGroup(of: parent) != nil else {
             let reason = AddedProjectWords.notOfProjects(toolName(of: parent), of: project.name)
             return requests.map { _ in .failure(.creation(.unavailable(reason))) }
         }
@@ -101,7 +101,7 @@ extension ProjectStore {
         _ parent: WorkspaceModel,
         projectsOf requests: [ChildWorkspaceRequest]
     ) async -> [String: WorkspaceCreationFailure] {
-        guard !parent.isMain, let group = workspaceGroup(of: parent) else { return [:] }
+        guard !parent.isMain, let group = groups.workspaceGroup(of: parent) else { return [:] }
         var failures: [String: WorkspaceCreationFailure] = [:]
         var joined: Set<String> = []
         for request in requests {
@@ -109,7 +109,7 @@ extension ProjectStore {
                 guard let root = repository.projects.first(where: { $0.name == asked.name }), !root.isRoot,
                     group.member(of: root.path) == nil
                 else { continue }
-                if case .failure(let failure) = await addProject(root.path, to: parent) {
+                if case .failure(let failure) = await groups.addProject(root.path, to: parent) {
                     failures[asked.name] = failure
                 }
             }
@@ -127,7 +127,7 @@ extension ProjectStore {
         requester: AgentRequester,
         join failures: [String: WorkspaceCreationFailure]
     ) -> Result<NewWorkspaceRequest, ChildWorkspaceFailure> {
-        let group = parent.isMain ? nil : workspaceGroup(of: parent)
+        let group = parent.isMain ? nil : groups.workspaceGroup(of: parent)
         let named = Dictionary(request.projects.map { ($0.name, $0.base) }, uniquingKeysWith: { first, _ in first })
         var projects: [GroupProject] = []
         for root in repository.projects {

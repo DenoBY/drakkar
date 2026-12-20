@@ -246,7 +246,7 @@ extension WorkspaceSettingsTests {
         )
         let workspace = Workspace(name: "ws-1", path: URL(filePath: "/tmp/ws-1"), branch: "ws-1", isMain: false)
         let created = CreatedWorkspace(workspace: workspace, setup: outcome)
-        #expect(ProjectStore.setupProblem(of: created) == "its setup is not approved, so it did not run")
+        #expect(WorkspaceGroups.setupProblem(of: created) == "its setup is not approved, so it did not run")
         #expect(ReviewStore.teardownMessage(outcome) == "Teardown is not approved, so it did not run.")
         #expect(ReviewStore.teardownSkipMessage(outcome) == "Teardown is not approved, so it won’t run.")
         #expect(

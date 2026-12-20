@@ -8,7 +8,7 @@ import Foundation
 typealias ProjectApp = ProjectPreferencesApp & ProjectGroupsApp & ProjectAgentsApp & ProjectSubagentsApp
     & ProjectNoticesApp & ProjectStoresApp & ProjectMachinesApp & ProjectDeletesApp
     & ProjectWindowApp & ProjectViewApp & WorkspaceCreationApp & WorkspaceSetupsApp & AgentCopiesApp
-    & WorkspaceSettingsApp
+    & WorkspaceSettingsApp & WorkspaceGroupsApp
 
 /// The settings and saved preferences a project reads and changes.
 @MainActor
@@ -37,10 +37,7 @@ extension AppStore: ProjectPreferencesApp {
 /// The app's folders of several repositories and the copies their agents made.
 @MainActor
 protocol ProjectGroupsApp: AnyObject {
-    var workspaceGroups: [WorkspaceGroup] { get }
-    func workspaceGroups(of root: URL) -> [WorkspaceGroup]
     func keepGroup(_ group: WorkspaceGroup)
-    func clearGroupID(of worktree: URL) async
     func removeGroupCopyIfClean(containing copy: WorkspaceModel, in store: ProjectStore) async
 }
 

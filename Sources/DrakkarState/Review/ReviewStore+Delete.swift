@@ -106,7 +106,7 @@ extension ReviewStore {
     /// confirm first.
     package func beginDelete(_ workspace: WorkspaceModel) async {
         // A workspace of several repositories goes with all its projects: ``runGroupDelete(_:choice:)``.
-        guard !workspace.isMain, let project, project.workspaceGroup(of: workspace) == nil else { return }
+        guard !workspace.isMain, let project, project.groups.workspaceGroup(of: workspace) == nil else { return }
         await beginDeleteInHost(workspace)
     }
 
@@ -116,7 +116,7 @@ extension ReviewStore {
     /// Everything is read again first. When the worktrees now hold work or are busy beyond what the
     /// dialog showed, nothing is removed and the dialog shows the new state.
     package func runDelete(choice: RemovalChoice) async {
-        guard case .delete(let facts) = dialog, !isRunning, project?.workspaceGroup(of: facts.workspace) == nil,
+        guard case .delete(let facts) = dialog, !isRunning, project?.groups.workspaceGroup(of: facts.workspace) == nil,
             let key = facts.hostKey
         else { return }
         await runDeleteInHost(facts, key: key, choice: choice)

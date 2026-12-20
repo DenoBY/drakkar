@@ -3,62 +3,13 @@ import DrakkarModel
 import DrakkarServices
 import Foundation
 
-/// How one request to ``ProjectStore/addProject(_:to:)`` ended.
+/// How one request to ``WorkspaceGroups/addProject(_:to:)`` ended.
 package typealias GroupProjectResult = Result<WorkspaceModel, WorkspaceCreationFailure>
 
-/// The workspaces of a folder of several repositories: the folder's own store lists each as one workspace,
-/// at its folder; each project's worktree in it is read by that project's member store.
-extension ProjectStore {
-    // MARK: - Models
-
-    /// The workspaces of this folder of several repositories, in creation order; empty for any other
-    /// project and for a member.
-    package var workspaceGroups: [WorkspaceGroup] {
-        guard owner == nil, case .multiRepo = repository else { return [] }
-        return app?.workspaceGroups(of: project.root) ?? []
-    }
-
-    /// Returns the workspace of several repositories `workspace` is, `nil` for any other copy.
-    package func workspaceGroup(of workspace: WorkspaceModel) -> WorkspaceGroup? {
-        let key = PathKey.normalized(workspace.path)
-        return workspaceGroups.first { group in
-            group.id == workspace.groupID || PathKey.normalized(group.folder) == key
-        }
-    }
-
-    /// `$DRAKKAR_PROJECTS` of the workspace of several repositories whose folder, or one of whose projects'
-    /// worktrees, is at `path`: its projects as its record names them now, in the folder's order; `nil` for
-    /// any other place.
-    func groupProjectNames(at path: URL) -> [String]? {
-        let root = owner ?? self
-        let key = PathKey.normalized(path)
-        guard
-            let group = root.workspaceGroups.first(where: { group in
-                PathKey.normalized(group.folder) == key
-                    || group.members.contains { PathKey.normalized($0.worktree) == key }
-            })
-        else { return nil }
-        return group.projectNames(in: root.repository.projects.map(\.path))
-    }
-
-    /// The workspace of several repositories one of whose projects' worktrees is at `path`, as its row
-    /// model; `nil` when no workspace has a project there.
-    func groupWorkspace(withMemberAt path: URL) -> WorkspaceModel? {
-        let key = PathKey.normalized(path)
-        guard
-            let group = workspaceGroups.first(where: { group in
-                group.members.contains { PathKey.normalized($0.worktree) == key }
-            })
-        else { return nil }
-        let folder = PathKey.normalized(group.folder)
-        return workspaces.first { PathKey.normalized($0.path) == folder }
-    }
-
-    /// True for a worktree the workspace of a folder of several repositories made, in a project opened in
-    /// a window of its own: its row is the folder's, and nothing here may remove it or its agents' copies.
-    func isOthersGroupWorktree(_ entry: ClassifiedWorktree) -> Bool {
-        owner == nil && repository.projects.isEmpty && entry.marker?.groupID != nil
-    }
+/// The records of the workspaces of a folder of several repositories: the folder's own store lists each as one
+/// workspace, at its folder; each project's worktree in it is read by that project's member store.
+extension WorkspaceGroups {
+    // MARK: - Records
 
     /// Brings the workspaces of this folder of several repositories in line with the records and with the
     /// markers of the projects' worktrees.
@@ -71,147 +22,68 @@ extension ProjectStore {
     /// - Parameter listed: The store whose list just changed: only its markers are read for records. `nil`
     ///   reads every store's, as once the members are read.
     func syncGroupModels(listed: ProjectStore? = nil) async {
-        guard owner == nil, case .multiRepo = repository, let app else { return }
+        guard owner == nil, case .multiRepo = model.repository, let app else { return }
         // While the members are read, each one's list waits for the one pass after all of them.
-        if listed != nil, groupState.isLoadingMembers { return }
-        let present = await groupFolders(app, of: listed.map { [$0] } ?? [self] + members)
+        if listed != nil, isLoadingMembers { return }
+        let present = await groupFolders(app, of: listed.map { [$0.watch] } ?? [watch] + members.map(\.watch))
         // Re-check after await: the project may have closed, or its members be read again.
-        guard !isClosed else { return }
+        guard !model.isClosed else { return }
         syncGroupModels(listed: listed, present: present)
     }
 
     /// Brings the workspaces in line as ``syncGroupModels(listed:)`` does, with what ``groupFolders(_:of:)`` read.
-    private func syncGroupModels(listed: ProjectStore?, present: [String: Bool]) {
-        guard owner == nil, case .multiRepo = repository, let app else { return }
-        if listed != nil, groupState.isLoadingMembers { return }
-        recoverGroups(app, from: listed.map { [$0] } ?? [self] + members, present: present)
-        let groups = app.workspaceGroups(of: project.root)
-        for model in workspaces {
-            if let group = groups.first(where: { PathKey.normalized($0.folder) == PathKey.normalized(model.path) }),
-                model.groupID != group.id
+    func syncGroupModels(listed: ProjectStore?, present: [String: Bool]) {
+        guard owner == nil, case .multiRepo = model.repository, let app else { return }
+        if listed != nil, isLoadingMembers { return }
+        recoverGroups(app, from: listed.map { [$0.watch] } ?? [watch] + members.map(\.watch), present: present)
+        let groups = app.workspaceGroups(of: model.project.root)
+        for row in model.workspaces {
+            if let group = groups.first(where: { PathKey.normalized($0.folder) == PathKey.normalized(row.path) }),
+                row.groupID != group.id
             {
-                model.groupID = group.id
+                row.groupID = group.id
             }
         }
-        guard !repository.isGit else { return }
-        let wasPresent = presentWorkspaces
-        listGroups(groups, present: present)
-        tellWorkspacesLost(present: wasPresent)
+        guard !model.repository.isGit else { return }
+        delegate?.listGroups(groups, present: present)
+    }
+
+    /// Whether the folders ``syncGroupModels(listed:)`` goes by are there for every store's list; empty without the
+    /// app.
+    func groupFolders() async -> [String: Bool] {
+        guard let app else { return [:] }
+        return await groupFolders(app, of: [watch] + members.map(\.watch))
     }
 
     /// Whether the folders ``syncGroupModels(listed:)`` goes by are there, by normalized path: the worktrees whose
     /// markers name a workspace of several repositories, and the workspaces' folders of a root without git.
     ///
     /// A folder its machine could not tell of is left out.
-    private func groupFolders(_ app: any ProjectGroupsApp, of stores: [ProjectStore]) async -> [String: Bool] {
-        var folders = stores.flatMap { store in
-            (store.watch.inventory?.entries ?? []).compactMap { entry in
+    private func groupFolders(_ app: any WorkspaceGroupsApp, of watches: [ProjectWatch]) async -> [String: Bool] {
+        var folders = watches.flatMap { watch in
+            (watch.inventory?.entries ?? []).compactMap { entry in
                 entry.marker?.groupID == nil ? nil : entry.worktree.path
             }
         }
-        if !repository.isGit { folders += app.workspaceGroups(of: project.root).map(\.folder) }
+        if !model.repository.isGit { folders += app.workspaceGroups(of: model.project.root).map(\.folder) }
         var present: [String: Bool] = [:]
         for folder in folders {
             let key = PathKey.normalized(folder)
             guard present[key] == nil else { continue }
-            present[key] = await services.files.isFolder(folder)
+            present[key] = await model.services.files.isFolder(folder)
         }
         return present
     }
 
-    /// Puts a row per workspace in a root without git, which no worktree list names.
-    ///
-    /// - Parameters:
-    ///   - groups: The records of the root's workspaces.
-    ///   - present: Whether their folders are there; one it leaves out stays as it was.
-    private func listGroups(_ groups: [WorkspaceGroup], present: [String: Bool]) {
-        let known = Dictionary(workspaces.map { (PathKey.normalized($0.path), $0) }) { first, _ in first }
-        let savedNames = app?.preferences(for: project.root).workspaceNames ?? [:]
-        var next: [WorkspaceModel] = []
-        for group in groups {
-            let key = PathKey.normalized(group.folder)
-            let model =
-                known[key]
-                ?? WorkspaceModel(path: group.folder, isMain: false, branch: group.branch, folderName: group.name)
-            if known[key] == nil {
-                model.rename(savedNames[key])
-                // No marker keeps the folder's origin: the record does, so a child stays under its parent.
-                model.update(
-                    origin: WorkspaceOrigin(
-                        parent: group.parent,
-                        parentBranch: nil,
-                        task: group.task,
-                        createdBy: group.createdBy
-                    )
-                )
-            }
-            model.groupID = group.id
-            model.update(branch: group.branch)
-            if model.ports == nil, let ports = memberPorts(of: group) { model.update(ports: ports) }
-            syncMerged(model)
-            if present[key] == false {
-                guard !tabs(for: model).isEmpty else { continue }
-                model.markMissing()
-            }
-            next.append(model)
-        }
-        // A row whose record went keeps its tabs until they close.
-        for model in workspaces where !next.contains(where: { $0 === model }) && !tabs(for: model).isEmpty {
-            model.markMissing()
-            next.append(model)
-        }
-        forgetGoneNames(savedNames, keeping: Set(next.map { PathKey.normalized($0.path) }))
-        defer {
-            watch.copiesWereListed = true
-            askStore?.copiesListed()
-        }
-        guard next.map(\.path) != workspaces.map(\.path) else { return }
-        let kept = Set(next.map { PathKey.normalized($0.path) })
-        let gone = workspaces.filter { !kept.contains(PathKey.normalized($0.path)) }
-        workspaces = next
-        for workspace in gone { forgetWorkspaceState(at: workspace.path) }
-        rebuildWorkspaceTree()
-    }
-
-    /// Marks the row of a workspace of a root without git merged once its projects with commits went in.
-    ///
-    /// The projects' rows tell it: the folder has no worktree of its own. A project with new commits since
-    /// takes it back; a project its store has not listed yet changes nothing.
-    private func syncMerged(_ model: WorkspaceModel) {
-        guard let group = workspaceGroup(of: model) else { return }
-        let rows = groupMembers(of: model).map(\.worktree)
-        guard !rows.isEmpty, rows.count == group.members.count else { return }
-        let merged = rows.filter(\.isMerged)
-        if let first = merged.first, rows.allSatisfy({ $0.isMerged || $0.commitsAhead == 0 }) {
-            if !model.isMerged {
-                model.markMerged(tip: first.mergedTip, commit: first.mergeCommit)
-                noteMergedInBacklog(model, commit: first.mergeCommit, wholeGroup: true)
-            }
-        } else if model.isMerged, rows.contains(where: { !$0.isMerged && ($0.commitsAhead ?? 0) > 0 }) {
-            model.markMerged(tip: nil)
-            noteMergeUndoneInBacklog(model)
-        }
-    }
-
-    /// The workspace's block of ports as the projects' markers keep it, `nil` until a member store read one.
-    private func memberPorts(of group: WorkspaceGroup) -> PortBlock? {
-        for member in members {
-            for model in member.workspaces where model.groupID == group.id {
-                if let ports = model.ports { return ports }
-            }
-        }
-        return nil
-    }
-
-    /// Makes records from the markers of the projects' worktrees, as `stores` last listed them.
+    /// Makes records from the markers of the projects' worktrees, as `watches` last listed them.
     ///
     /// - Parameters:
     ///   - app: The app, which keeps the records.
-    ///   - stores: The stores whose lists are read.
+    ///   - watches: The watches of the stores whose lists are read.
     ///   - present: Whether the worktrees' folders are there: only one surely there makes a record.
-    private func recoverGroups(_ app: any ProjectGroupsApp, from stores: [ProjectStore], present: [String: Bool]) {
-        let found = groupState.recoverable(in: stores.map(\.watch.inventory), present: present)
-        let rootKey = PathKey.normalized(project.root)
+    private func recoverGroups(_ app: any WorkspaceGroupsApp, from watches: [ProjectWatch], present: [String: Bool]) {
+        let found = recoverable(in: watches.map(\.inventory), present: present)
+        let rootKey = PathKey.normalized(model.project.root)
         for (id, entries) in found.sorted(by: { $0.key.uuidString < $1.key.uuidString }) {
             let members = entries.map { found in
                 WorkspaceGroup.Member(
@@ -237,7 +109,7 @@ extension ProjectStore {
                     id: id,
                     name: first.marker.name,
                     branch: first.marker.branch,
-                    root: project.root,
+                    root: model.project.root,
                     folder: folder,
                     members: (rootMember.map { [$0] } ?? []) + members.filter { $0 != rootMember },
                     parent: first.marker.parent.map { URL(filePath: $0, directoryHint: .isDirectory) },
@@ -246,269 +118,6 @@ extension ProjectStore {
                 )
             )
         }
-    }
-
-    // MARK: - Create
-
-    /// Creates a workspace of this folder of several repositories with the projects `request.projects`
-    /// names and shows what went wrong, as ``newWorkspace(_:)`` does for one repository.
-    ///
-    /// - Parameter request: Branch, task, the agent and the projects with their bases.
-    /// - Returns: How the creation ended.
-    @discardableResult
-    func newGroupWorkspace(_ request: NewWorkspaceRequest) async -> WorkspaceCreationResult {
-        let result = await createGroupWorkspace(request)
-        guard case .failure(let failure) = result else { return result }
-        switch failure {
-        case .refused(let card):
-            creations.error = card
-        case .notARepository, .needsFirstCommit, .branchName, .unavailable:
-            notice = .failure(title: "Workspace not created", detail: failure.message)
-        }
-        return result
-    }
-
-    /// Creates a workspace of this folder of several repositories: its folder, a worktree of each project
-    /// `request.projects` names on one new branch, and the agent's tab in the folder; all of them or none.
-    ///
-    /// Once the worktrees are there, the projects' setups run one after another, then the agent starts; when
-    /// a project's commands need the user's answer first, one "Run this setup?" for all of them waits in
-    /// ``WorkspaceSetups/groupApprovals`` and this returns (``WorkspaceSetups/setUpNewGroup(_:request:)``).
-    ///
-    /// A root that is a repository is always in it: its worktree is the folder. The name is the next `ws-N`
-    /// free in every project; the branch must be free in every chosen one. The projects left out are read
-    /// from the root. When any project refuses, what the others made is removed again; nothing is shown,
-    /// the caller decides.
-    ///
-    /// - Parameters:
-    ///   - request: Branch, task, the agent and the projects with their bases.
-    ///   - onAdded: Called with the folder once every worktree is added, while files are still copied.
-    /// - Returns: The workspace's row, or why nothing was made; `.refused` carries the card.
-    package func createGroupWorkspace(
-        _ request: NewWorkspaceRequest,
-        onAdded: (@MainActor @Sendable (URL) -> Void)? = nil
-    ) async -> WorkspaceCreationResult {
-        guard owner == nil, case .multiRepo = repository else { return .failure(.notARepository) }
-        let chosen = chosenProjects(of: request)
-        guard chosen.contains(where: { !$0.project.isRoot }) else {
-            return .failure(.unavailable("Choose at least one project."))
-        }
-        let branch = WorkspaceCreation.branch(for: request)
-        // Before the first await: a creation alongside that names the same branch is refused here.
-        if let branch, !creations.reserve(branch: branch) { return .failure(.branchName(.taken(branch))) }
-        let pending = self.pending(for: request)
-        creations.pending.append(pending)
-        var reservedName: String?
-        defer { creations.finish(pending.id, branch: branch, name: reservedName) }
-        if let branch, let problem = await groupBranchProblem(branch, in: chosen.map(\.project.path)) {
-            return .failure(.branchName(problem))
-        }
-        updatePreferences { $0.lastBranchType = request.branchType }
-        var options: GroupWorkspaceOptions
-        do {
-            options = try await groupOptions(for: request, chosen: chosen)
-            reservedName = try await reserveGroupName(options)
-        } catch {
-            return .failure(.unavailable(ErrorText.of(error)))
-        }
-        guard let name = reservedName else { return .failure(.unavailable("No free workspace name.")) }
-        options.name = name
-        creations.nameRow(pending.id, as: name)
-        groupState.noteUnsaved(options.id)
-        do {
-            let created = try await services.worktrees.createGroup(
-                options,
-                progress: { [weak creations] copied in
-                    Task { @MainActor in creations?.noteCopyProgress(copied, of: pending.id) }
-                },
-                added: WorkspaceCreation.hop(onAdded)
-            )
-            let model = await adoptGroup(created, options: options, request: request, pending: pending.id)
-            // Listed now: the projects' stores list a worktree only once its name is no longer held, and its
-            // setup runs only in a listed one.
-            creations.releaseName(name)
-            reservedName = nil
-            await setups.setUpNewGroup(model, request: request)
-            return .success(model)
-        } catch {
-            // Its id stays unsaved: a list read before the rollback may still name a worktree of it, even once
-            // Try again made the same folder again.
-            // Each project's list is read again before the card shows: one read while the worktrees were there
-            // still holds the branch, and Try again would find it taken.
-            for project in chosen {
-                await projectStore(at: project.project.path)?.refreshGit()
-            }
-            return .failure(.refused(groupCreationError(error, options: options, request: request)))
-        }
-    }
-
-    /// The projects a request takes, each once and in the root's order; the root's own first when the root
-    /// is a repository, whether named or not.
-    func chosenProjects(of request: NewWorkspaceRequest) -> [(project: RootProject, choice: GroupProject)] {
-        let named = Dictionary(
-            request.projects.map { (PathKey.normalized($0.projectRoot), $0) },
-            uniquingKeysWith: { first, _ in first }
-        )
-        return repository.projects.compactMap { project in
-            let key = PathKey.normalized(project.path)
-            if let choice = named[key] { return (project, choice) }
-            return project.isRoot ? (project, GroupProject(projectRoot: project.path)) : nil
-        }
-    }
-
-    /// What the service needs to create the workspace of `request`.
-    func groupOptions(
-        for request: NewWorkspaceRequest,
-        chosen: [(project: RootProject, choice: GroupProject)]
-    ) async throws -> GroupWorkspaceOptions {
-        let settings = app?.settings ?? Settings()
-        var projects: [GroupProjectOptions] = []
-        for (project, choice) in chosen {
-            projects.append(
-                GroupProjectOptions(
-                    project: project.path,
-                    layout: try await services.worktrees.layout(for: project.path, settings: settings),
-                    base: choice.base ?? mainBranch(of: project.path),
-                    preferences: app?.preferences(for: project.path) ?? ProjectPreferences(root: project.path),
-                    parent: choice.parent,
-                    parentBranch: choice.parentBranch
-                )
-            )
-        }
-        return GroupWorkspaceOptions(
-            branch: WorkspaceCreation.branch(for: request),
-            root: project.root,
-            layout: try await services.worktrees.groupLayout(
-                for: project.root,
-                isRepository: repository.isGit,
-                settings: settings
-            ),
-            rootPreferences: app?.preferences(for: project.root) ?? ProjectPreferences(root: project.root),
-            projects: projects,
-            allProjects: repository.projects.map(\.path),
-            task: request.task,
-            createdBy: request.createdBy,
-            paneID: request.requester.pane,
-            sessionID: request.requester.session
-        )
-    }
-
-    /// The branch of a project's main checkout, as its store last read it: a new worktree's default base.
-    private func mainBranch(of root: URL) -> String {
-        if PathKey.normalized(root) == PathKey.normalized(project.root) { return main.branch ?? "HEAD" }
-        let key = PathKey.normalized(root)
-        return members.first { PathKey.normalized($0.project.root) == key }?.main.branch ?? "HEAD"
-    }
-
-    /// What is wrong with `branch` in the projects at `roots`, `nil` when every one can take it.
-    func groupBranchProblem(_ branch: String, in roots: [URL]) async -> BranchNameProblem? {
-        for root in roots {
-            switch BranchNameProblem.check(branch, existing: await takenBranches(in: root)) {
-            case .taken: return .takenIn(branch: branch, repository: root.standardizedFileURL.lastPathComponent)
-            case let problem?: return problem
-            case nil: continue
-            }
-        }
-        return nil
-    }
-
-    /// Picks the next `ws-N` free in every project that no creation running alongside holds, and holds it.
-    private func reserveGroupName(_ options: GroupWorkspaceOptions) async throws -> String? {
-        try await creations.reserveName { [self] held in
-            try await services.worktrees.nextFreeGroupName(in: options, excluding: held)
-        }
-    }
-
-    /// Keeps the record and lists the workspace, its agent's task held until its setups ran, and shows what
-    /// went wrong with its copies.
-    ///
-    /// - Returns: The workspace's row.
-    private func adoptGroup(
-        _ created: CreatedGroup,
-        options: GroupWorkspaceOptions,
-        request: NewWorkspaceRequest,
-        pending: PendingWorkspace.ID
-    ) async -> WorkspaceModel {
-        // Read before anything changes: what follows lists the workspace in one go, as its setup is asked right after.
-        var present: [String: Bool] = [:]
-        if let app { present = await groupFolders(app, of: [self] + members) }
-        // Resolved by the workspace's machine, as git there prints worktrees.
-        let folder = created.folder
-        let group = WorkspaceGroup(
-            id: options.id,
-            name: created.name,
-            branch: created.branch,
-            root: project.root,
-            folder: folder,
-            // Resolved like git prints worktrees, so the members' lists find them.
-            members: options.orderedProjects.map { project in
-                WorkspaceGroup.Member(
-                    project: project.project,
-                    worktree: WorkspaceGroup.memberFolder(of: project.project, root: options.root, in: folder),
-                    base: project.base
-                )
-            },
-            parent: request.parent,
-            task: request.task,
-            createdBy: request.createdBy
-        )
-        app?.keepGroup(group)
-        groupState.noteSaved(options.id)
-        watch.noteWorkspacesChanged()
-        // Nothing kept for an earlier workspace at this path belongs to this one.
-        forgetEarlierWorkspace(at: folder)
-        let model = adoptCreated(
-            Workspace(name: created.name, path: folder, branch: created.branch, isMain: false),
-            origin: WorkspaceCreation.origin(of: request),
-            ports: created.ports
-        )
-        model.groupID = group.id
-        followRequesterSession(of: model)
-        linkBacklogTask(of: request, to: model)
-        creations.pending.removeAll { $0.id == pending }
-        reportProblems(of: created)
-        // A trial starts no agent: its runs answer `try_workspace_setup`.
-        if !request.setupTrial { creations.holdTask(of: request, for: model) }
-        for member in members { member.watch.scheduleRefresh() }
-        watch.scheduleRefresh()
-        syncGroupModels(listed: nil, present: present)
-        return model
-    }
-
-    /// Shows what the copies of a new workspace of several repositories did wrong; its projects' setups,
-    /// which run after, show on its Setup failed strip.
-    private func reportProblems(of created: CreatedGroup) {
-        var problems: [String] = []
-        if !created.root.failedCopies.isEmpty {
-            problems.append("not copied: " + created.root.failedCopies.map(\.path).joined(separator: ", "))
-        }
-        for member in created.members {
-            if let problem = Self.setupProblem(of: member) {
-                problems.append("\(member.workspace.path.lastPathComponent): \(problem)")
-            }
-        }
-        guard !problems.isEmpty else { return }
-        notice = .failure(title: "\(created.name) created with problems", detail: problems.joined(separator: " · "))
-    }
-
-    /// Turns a failed creation into the card: who refused, what was removed again, what stays.
-    private func groupCreationError(
-        _ failure: GroupCreationError,
-        options: GroupWorkspaceOptions,
-        request: NewWorkspaceRequest
-    ) -> WorkspaceCreationError {
-        var card = WorkspaceCreation.creationError(
-            failure.error,
-            name: options.name ?? "",
-            agent: request.agent,
-            request: request
-        )
-        let words = CreationFailureWords(failure, root: project.root, message: ErrorText.of(failure.error))
-        card.explanation = words.explanation
-        card.gitMessage = words.gitMessage
-        if case .needsWorkspaceRoot = failure.error { return card }
-        card.leftBehind = failure.leftBehind.compactMap(\.worktree)
-        return card
     }
 
     // MARK: - Add a project
@@ -526,8 +135,9 @@ extension ProjectStore {
     package func addProject(_ root: URL, to workspace: WorkspaceModel) async -> GroupProjectResult {
         guard let group = workspaceGroup(of: workspace) else { return .failure(.notARepository) }
         let key = PathKey.normalized(root)
-        guard let project = repository.projects.first(where: { PathKey.normalized($0.path) == key }), !project.isRoot
-        else { return .failure(.unavailable("\(root.lastPathComponent) is not a project of \(self.project.name).")) }
+        guard let project = model.repository.projects.first(where: { PathKey.normalized($0.path) == key }),
+            !project.isRoot
+        else { return .failure(.unavailable("\(root.lastPathComponent) is not a project of \(model.project.name).")) }
         guard group.member(of: project.path) == nil else {
             return .failure(.unavailable("\(project.name) is in \(workspace.name) already."))
         }
@@ -536,15 +146,18 @@ extension ProjectStore {
         if removals.finishingByUser.contains(PathKey.normalized(workspace.path)) {
             return .failure(.unavailable("\(workspace.name) is being merged or deleted. Try again when that is done."))
         }
-        guard groupState.startAdding(project.path, to: group.id) else {
+        guard startAdding(project.path, to: group.id) else {
             return .failure(.unavailable("\(project.name) is being added to \(workspace.name)."))
         }
-        defer { groupState.endAdding(project.path, to: group.id) }
+        defer { endAdding(project.path, to: group.id) }
         let options: GroupProjectOptions
         do {
             options = GroupProjectOptions(
                 project: project.path,
-                layout: try await services.worktrees.layout(for: project.path, settings: app?.settings ?? Settings()),
+                layout: try await model.services.worktrees.layout(
+                    for: project.path,
+                    settings: app?.settings ?? Settings()
+                ),
                 base: mainBranch(of: project.path),
                 preferences: app?.preferences(for: project.path) ?? ProjectPreferences(root: project.path)
             )
@@ -553,8 +166,8 @@ extension ProjectStore {
         }
         let created: CreatedWorkspace
         do {
-            let folderProjects = repository.projects.map(\.path)
-            created = try await services.worktrees.addGroupProject(
+            let folderProjects = model.repository.projects.map(\.path)
+            created = try await model.services.worktrees.addGroupProject(
                 options,
                 to: group,
                 place: folderProjects.firstIndex { PathKey.normalized($0) == key } ?? folderProjects.count,
@@ -583,13 +196,13 @@ extension ProjectStore {
         of id: UUID
     ) async -> GroupProjectResult {
         if let run = created.setupRun {
-            services.workspaceRuns.record(run, as: .setup, in: PathKey.normalized(created.workspace.path))
+            model.services.workspaceRuns.record(run, as: .setup, in: PathKey.normalized(created.workspace.path))
         }
         let key = PathKey.normalized(project.path)
         let member = members.first { PathKey.normalized($0.project.root) == key }
         // Re-check after await: the workspace may have gone meanwhile.
         guard var group = workspaceGroups.first(where: { $0.id == id }),
-            workspaces.contains(where: { $0 === workspace }), workspaceGroup(of: workspace)?.id == id
+            model.workspaces.contains(where: { $0 === workspace }), workspaceGroup(of: workspace)?.id == id
         else {
             await app?.clearGroupID(of: created.workspace.path)
             member?.watch.scheduleRefresh()
@@ -612,11 +225,14 @@ extension ProjectStore {
             )
         }
         app?.keepGroup(group)
-        recordWorkspaceEvent(.projectAdded(name: project.name, workspace: PathKey.normalized(workspace.path)))
+        delegate?.recordWorkspaceEvent(.projectAdded(name: project.name, workspace: PathKey.normalized(workspace.path)))
         if let problem = Self.setupProblem(of: created) {
-            notice = .failure(title: "Added \(project.name) to \(workspace.name) with problems", detail: problem)
+            delegate?.notice = .failure(
+                title: "Added \(project.name) to \(workspace.name) with problems",
+                detail: problem
+            )
         } else {
-            notice = addedProjectNotice(
+            delegate?.notice = addedProjectNotice(
                 project.name,
                 to: workspace,
                 branch: group.branch,

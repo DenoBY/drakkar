@@ -299,7 +299,7 @@ struct WorkspaceSettingsPinTests {
         for member in fixture.project.members { await member.refreshGit() }
         let model = try #require(fixture.project.workspaces.first { fixture.project.toolName(of: $0) == name })
         #expect(await eventually { !fixture.project.tabs(for: model).isEmpty })
-        return try #require(fixture.project.workspaceGroup(of: model))
+        return try #require(fixture.project.groups.workspaceGroup(of: model))
     }
 
     private func folder() async throws -> Fixture {

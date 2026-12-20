@@ -31,7 +31,7 @@ extension ReviewStore {
     /// True when `workspace` is a workspace of a folder of several repositories: it merges and pushes project
     /// by project.
     package func isGroup(_ workspace: WorkspaceModel) -> Bool {
-        !workspace.isMain && project?.workspaceGroup(of: workspace) != nil
+        !workspace.isMain && project?.groups.workspaceGroup(of: workspace) != nil
     }
 
     // MARK: - Availability
@@ -112,7 +112,7 @@ extension ReviewStore {
     /// - Returns: The facts; `nil` when `workspace` is no such workspace.
     /// - Throws: Git's error, or why the host could not read them.
     func groupMergeFacts(of workspace: WorkspaceModel) async throws -> GroupMergeFacts? {
-        guard let project, let app, let group = project.workspaceGroup(of: workspace) else { return nil }
+        guard let project, let app, let group = project.groups.workspaceGroup(of: workspace) else { return nil }
         await notesReady()
         let request = try await groupMergeRequest(of: workspace, group: group, caller: "")
         let read: GroupMergeDialogFacts
@@ -217,7 +217,7 @@ extension ReviewStore {
         let key = PathKey.normalized(into.folder)
         let copy =
             into.isParent
-            ? project.groupWorkspace(withMemberAt: into.folder)
+            ? project.groups.groupWorkspace(withMemberAt: into.folder)
             : project.main
         if let copy {
             let places = project.projects(of: copy)
@@ -274,7 +274,7 @@ extension ReviewStore {
         }
         groupConflicts[Self.key(facts.workspace)] = nil
         let delete = UUID()
-        guard let group = facts.group ?? project.workspaceGroup(of: facts.workspace) else {
+        guard let group = facts.group ?? project.groups.workspaceGroup(of: facts.workspace) else {
             let done = GroupMergeDone(refusal: WorkspaceHold.gone.sentence(of: facts.workspace.name), hold: .gone)
             return GroupMergeAsk(done: done, delete: delete)
         }
@@ -371,7 +371,7 @@ extension ReviewStore {
         }
         if deleteAfter, !done.isMerged { forget(asked.delete) }
         var facts = facts
-        if let read = done.facts, let group = facts.group ?? project.workspaceGroup(of: workspace) {
+        if let read = done.facts, let group = facts.group ?? project.groups.workspaceGroup(of: workspace) {
             let title = facts.title
             let way = facts.way
             facts = groupMergeFacts(read, of: workspace, group: group)
@@ -457,7 +457,7 @@ extension ReviewStore {
             workspace: workspace.path,
             projects: result.projects
         )
-        if let delete, let group = facts.group ?? project.workspaceGroup(of: workspace) {
+        if let delete, let group = facts.group ?? project.groups.workspaceGroup(of: workspace) {
             await takeGroupDelete(
                 done.deleted,
                 id: delete,
@@ -645,8 +645,8 @@ extension ReviewStore {
         let root = project.owner ?? project
         let group =
             project.owner == nil
-            ? (project.workspaceGroup(of: workspace) != nil ? workspace : nil)
-            : root.groupWorkspace(withMemberAt: workspace.path)
+            ? (project.groups.workspaceGroup(of: workspace) != nil ? workspace : nil)
+            : root.groups.groupWorkspace(withMemberAt: workspace.path)
         guard let group, let review = center?.store(for: root) else { return nil }
         return (review, group)
     }
@@ -717,7 +717,7 @@ extension ReviewStore {
         ask: HostChangeAsk
     ) async -> MCPToolResult {
         let name = project?.toolName(of: workspace) ?? workspace.name
-        guard let project, let app, let group = project.workspaceGroup(of: workspace) else {
+        guard let project, let app, let group = project.groups.workspaceGroup(of: workspace) else {
             let result = GroupMergeResult(workspace: name, refusal: WorkspaceHold.gone.sentence(of: name))
             return MCPToolResult(text: result.answer(undo: TrashKeeper.undoWindow), isError: true)
         }

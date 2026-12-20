@@ -100,8 +100,8 @@ package final class ProjectStore: Identifiable {
     @ObservationIgnored package let creations: WorkspaceCreation
     /// The project's places on servers in its tab, or how this store of a server's place follows its machine.
     @ObservationIgnored package let places: TabPlaces
-    /// The creations, Adds and member reads the workspaces of a folder of several repositories wait for.
-    @ObservationIgnored let groupState = WorkspaceGroups()
+    /// The workspaces of a folder of several repositories: their records, the Adds of projects and the members' events.
+    @ObservationIgnored package let groups: WorkspaceGroups
     /// What the project keeps about its tabs besides them: the last shown, the closed, the saved still to place.
     @ObservationIgnored let tabState = ProjectTabs()
     /// How the window shows the project: its mode and panels, the name being renamed, the saved positions.
@@ -136,10 +136,11 @@ package final class ProjectStore: Identifiable {
         model = ProjectModel(project: project, services: services)
         self.app = app
         self.owner = owner
-        settings = WorkspaceSettingsState(model: model, app: app)
-        setups = WorkspaceSetups(model: model, settings: settings, app: app)
         watch = ProjectWatch(root: project.root)
-        agentCopies = AgentCopies(model: model, watch: watch, removals: removals, app: app)
+        groups = WorkspaceGroups(model: model, watch: watch, removals: removals, owner: owner?.groups, app: app)
+        settings = WorkspaceSettingsState(model: model, app: app)
+        setups = WorkspaceSetups(model: model, settings: settings, multiRepo: groups, app: app)
+        agentCopies = AgentCopies(model: model, watch: watch, removals: removals, groups: groups, app: app)
         creations = WorkspaceCreation(app: app)
         places = TabPlaces(root: project.root, home: home, watch: watch)
         viewState = ProjectViewState(home: home?.viewState, app: app)
@@ -153,6 +154,7 @@ package final class ProjectStore: Identifiable {
             )
         )
         model.delegate = self
+        groups.delegate = self
         setups.delegate = self
         agentCopies.delegate = self
         removals.delegate = self
@@ -229,7 +231,7 @@ package final class ProjectStore: Identifiable {
     /// in a folder of several repositories, the workspace one of whose projects' worktrees is there too.
     package func workspace(at path: URL) -> WorkspaceModel? {
         if path == main.path { return main }
-        return copies.first { $0.path == path } ?? groupWorkspace(withMemberAt: path)
+        return copies.first { $0.path == path } ?? groups.groupWorkspace(withMemberAt: path)
     }
 
     /// See ``ProjectModel/copies``.

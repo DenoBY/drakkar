@@ -141,13 +141,13 @@ extension AgentCopies {
     /// git has none, and gets a row of its own for each.
     func groupCopies(under folder: URL) -> [WorkspaceModel] {
         guard let delegate, let workspace = delegate.workspace(at: folder),
-            let group = delegate.workspaceGroup(of: workspace)
+            let group = groups.workspaceGroup(of: workspace)
         else { return [] }
         var shown = Set((model.agentWorktrees[folder] ?? []).map { PathKey.normalized($0.path) })
         var rows: [WorkspaceModel] = []
         for member in group.members {
             let project = PathKey.normalized(member.project)
-            guard let store = delegate.members.first(where: { PathKey.normalized($0.project.root) == project }) else {
+            guard let store = groups.members.first(where: { PathKey.normalized($0.project.root) == project }) else {
                 continue
             }
             let worktree = PathKey.normalized(member.worktree)

@@ -231,7 +231,7 @@ extension WorkspaceSetups {
             path,
             in: model.project.root,
             preferences: preferences,
-            projects: delegate?.groupProjectNames(at: path)
+            projects: multiRepo.groupProjectNames(at: path)
         )
         let duration = clock.now - start
         // Re-check after await: the workspace may have been deleted meanwhile, its state with it
@@ -304,7 +304,7 @@ extension WorkspaceSetups {
         default:
             break
         }
-        if let model = delegate?.workspace(at: path), let group = delegate?.workspaceGroup(of: model) {
+        if let model = delegate?.workspace(at: path), let group = multiRepo.workspaceGroup(of: model) {
             await runFailedGroupSetupAgain(in: model, group: group)
             return
         }

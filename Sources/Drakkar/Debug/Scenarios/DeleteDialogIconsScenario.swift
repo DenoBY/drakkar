@@ -158,7 +158,7 @@ enum DeleteDialogIconsScenario {
             workspace = made
         }
         let made = try s.found(workspace, "the new workspace")
-        let group = try s.found(project.workspaceGroup(of: made), "the record of \(made.name)")
+        let group = try s.found(project.groups.workspaceGroup(of: made), "the record of \(made.name)")
         let api = try s.found(group.members.first, "api's worktree")
 
         try await s.prepare("claude leaves \(note) in api") {

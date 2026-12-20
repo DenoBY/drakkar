@@ -476,7 +476,7 @@ struct RunSetupPinTests {
         project.setups.groups[key] = nil
 
         let web = try #require(project.members.first { $0.project.name == "web" })
-        let group = try #require(project.workspaceGroup(of: form))
+        let group = try #require(project.groups.workspaceGroup(of: form))
         let webWorktree = try #require(group.member(of: web.project.root)).worktree
         web.setups.running[PathKey.normalized(webWorktree)] = "echo web"
         refusal(

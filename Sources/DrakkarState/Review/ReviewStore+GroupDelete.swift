@@ -67,7 +67,7 @@ extension ReviewStore {
     /// - Returns: The facts, `nil` when the row is no such workspace.
     /// - Throws: Why the host could not read them.
     package func groupDeleteFacts(of workspace: WorkspaceModel) async throws -> GroupDeleteFacts? {
-        guard let project, let app, let group = project.workspaceGroup(of: workspace) else {
+        guard let project, let app, let group = project.groups.workspaceGroup(of: workspace) else {
             return nil
         }
         let request = try await groupDeleteRequest(of: workspace, group: group, caller: "")
@@ -304,7 +304,7 @@ extension ReviewStore {
         await app.reloadGroups()
         // The members first: the root makes records from the markers they list.
         for store in project.members + [project] { await store.refreshGit() }
-        await project.syncGroupModels()
+        await project.groups.syncGroupModels()
         notice = notice ?? firstProblem ?? deletedNotice(removal, of: workspace, app: app)
         // A folder that stayed keeps its agents, stopped.
         await app.restoreRetiredTabs(batch: batch, in: worktrees)

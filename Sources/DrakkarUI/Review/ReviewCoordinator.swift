@@ -359,7 +359,7 @@ extension ReviewCoordinator: ReviewPerformer {
             push(workspace, store: store(for: project), in: Self.window(of: project))
         case .deleteWorkspace(let project, let workspace):
             let store = store(for: project)
-            if project.workspaceGroup(of: workspace) != nil || project.agentCopies.isGroupCopy(workspace) {
+            if project.groups.workspaceGroup(of: workspace) != nil || project.agentCopies.isGroupCopy(workspace) {
                 Self.beginGroupDelete(workspace, store: store, in: Self.window(of: project))
                 return
             }

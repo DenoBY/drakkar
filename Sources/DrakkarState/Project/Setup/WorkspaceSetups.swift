@@ -24,9 +24,6 @@ protocol WorkspaceSetupsDelegate: AnyObject {
     /// True while a removal plan takes down the worktree at the normalized path `key`.
     func isRemovingWorktree(_ key: String) -> Bool
     func toolName(of workspace: WorkspaceModel) -> String
-    var workspaceGroups: [WorkspaceGroup] { get }
-    func workspaceGroup(of workspace: WorkspaceModel) -> WorkspaceGroup?
-    func groupProjectNames(at path: URL) -> [String]?
     /// The setups of the project at `root`: this one, a member of its folder or another open project.
     func setups(at root: URL) -> WorkspaceSetups?
     func refreshGit() async
@@ -121,11 +118,19 @@ package final class WorkspaceSetups {
     let model: ProjectModel
     /// The project's workspace settings, which the setups run.
     let settings: WorkspaceSettingsState
+    /// The workspaces of the folder of several repositories, whose projects' setups run together.
+    let multiRepo: WorkspaceGroups
     @ObservationIgnored weak let app: (any WorkspaceSetupsApp)?
 
-    init(model: ProjectModel, settings: WorkspaceSettingsState, app: (any WorkspaceSetupsApp)?) {
+    init(
+        model: ProjectModel,
+        settings: WorkspaceSettingsState,
+        multiRepo: WorkspaceGroups,
+        app: (any WorkspaceSetupsApp)?
+    ) {
         self.model = model
         self.settings = settings
+        self.multiRepo = multiRepo
         self.app = app
     }
 
@@ -449,7 +454,7 @@ package final class WorkspaceSetups {
 
     private func performFullSetup(in path: URL, asksApproval: Bool) async -> WorkspaceCommandRun? {
         let key = PathKey.normalized(path)
-        guard let delegate, let workspace = model.workspaces.first(where: { PathKey.normalized($0.path) == key }),
+        guard delegate != nil, let workspace = model.workspaces.first(where: { PathKey.normalized($0.path) == key }),
             let command = settings.snapshot().fullSetup
         else {
             // Nothing runs, so nothing may show as running there.
@@ -465,7 +470,7 @@ package final class WorkspaceSetups {
             path,
             in: model.project.root,
             preferences: preferences,
-            projects: delegate.groupProjectNames(at: path)
+            projects: multiRepo.groupProjectNames(at: path)
         )
         let duration = clock.now - start
         // Re-check after await: the workspace may have been deleted meanwhile, its state with it

@@ -54,7 +54,7 @@ extension WorkspaceSetups {
     ///   - model: The workspace's row; one without a record of its projects sets up nothing.
     ///   - request: What the workspace was made for: its agent and whether it is a trial.
     func setUpNewGroup(_ model: WorkspaceModel, request: NewWorkspaceRequest) async {
-        guard var group = delegate?.workspaceGroup(of: model) else { return }
+        guard var group = multiRepo.workspaceGroup(of: model) else { return }
         if !request.setupTrial {
             // Asked of the settings files as they are now, not as last read: a `workspace.json` saved a moment ago
             // changes the commands before its machine told the change. Meanwhile the row reads as setting up, so its
@@ -64,7 +64,7 @@ extension WorkspaceSetups {
             for project in groupSetupProjects(of: group) { await project.setups.settings.reload() }
             if running[key] == "" { running[key] = nil }
             // Re-check after await: the workspace may have gone, or its record changed, meanwhile.
-            guard self.model.workspaces.contains(where: { $0 === model }), let fresh = delegate?.workspaceGroup(of: model)
+            guard self.model.workspaces.contains(where: { $0 === model }), let fresh = multiRepo.workspaceGroup(of: model)
             else { return }
             group = fresh
         }
@@ -100,7 +100,7 @@ extension WorkspaceSetups {
         agent: AgentKind,
         agentRuns: Bool
     ) -> Bool {
-        guard let model = delegate?.workspace(at: folder), let group = delegate?.workspaceGroup(of: model) else {
+        guard let model = delegate?.workspace(at: folder), let group = multiRepo.workspaceGroup(of: model) else {
             return false
         }
         let asked = groupSetupProjects(of: group).filter { names.contains($0.project.name) }.compactMap {
@@ -263,7 +263,7 @@ extension WorkspaceSetups {
     /// (``runGroupSetup(at:projects:waiter:)``). Setups that could not start fail the same way.
     private func runNewGroupSetup(at folder: URL, only names: Set<String>? = nil, waiter: GroupSetupWaiter) async {
         let key = PathKey.normalized(folder)
-        guard let model = delegate?.workspace(at: folder), let group = delegate?.workspaceGroup(of: model) else {
+        guard let model = delegate?.workspace(at: folder), let group = multiRepo.workspaceGroup(of: model) else {
             groups[key] = nil
             return
         }
@@ -315,7 +315,7 @@ extension WorkspaceSetups {
     func runningGroupProject(at path: URL) -> (name: String, command: String)? {
         let key = PathKey.normalized(path)
         guard let state = groups[key], state.phase == .running else { return nil }
-        let group = delegate?.workspaceGroups.first { PathKey.normalized($0.folder) == key }
+        let group = multiRepo.workspaceGroups.first { PathKey.normalized($0.folder) == key }
         for name in state.projects {
             guard let project = model.repository.projects.first(where: { $0.name == name }),
                 let worktree = group?.member(of: project.path)?.worktree,

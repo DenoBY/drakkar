@@ -35,7 +35,7 @@ extension ProjectStore: ProjectWatchDelegate {
                     )
                 }
                 await loadMembers(added)
-                if added.isEmpty { await syncGroupModels() }
+                if added.isEmpty { await groups.syncGroupModels() }
                 await watch.updateFolderWatches()
                 return
             }
@@ -86,7 +86,7 @@ extension ProjectStore: ProjectWatchDelegate {
             // Creations still copying or setting up don't hold the list back: `adopt` leaves them out.
             if watch.takesList(of: started) {
                 adopt(inventory)
-                await (owner ?? self).syncGroupModels(listed: self)
+                await (owner ?? self).groups.syncGroupModels(listed: self)
             }
             // Before the counts: they measure a workspace against where it merges.
             await readLocalBranches()
@@ -254,8 +254,12 @@ extension ProjectStore: ProjectWatchDelegate {
 
     func takeRootEvents(_ events: [FileEvent]) {
         // A plain folder, and a folder of several that is no repository itself, have nothing more to read.
-        guard let own = routeToMembers(events), repository.isGit || repository == .unknown else { return }
+        guard let own = groups.routeToMembers(events), repository.isGit || repository == .unknown else { return }
         takeEvents(own)
+    }
+
+    func routeToGroupMembers(_ events: [FileEvent]) -> [FileEvent]? {
+        groups.routeToGroupMembers(events)
     }
 
     /// Refreshes what a batch of events under the project folder can change; an empty batch stands for

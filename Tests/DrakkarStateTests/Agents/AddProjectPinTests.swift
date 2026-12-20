@@ -92,7 +92,7 @@ struct AddProjectPinTests {
 
     /// The worktree of `project` in the workspace `model`.
     private func worktree(of project: String, in model: WorkspaceModel, _ fixture: Fixture) throws -> String {
-        let group = try #require(fixture.root.workspaceGroup(of: model))
+        let group = try #require(fixture.root.groups.workspaceGroup(of: model))
         let member = try #require(group.member(of: fixture.repo(project)))
         return WorkspaceEnvironment.path(of: member.worktree)
     }
@@ -278,19 +278,19 @@ struct AddProjectPinTests {
         )
         fixture.root.removals.finishingByUser.remove(key)
 
-        let id = try #require(fixture.root.workspaceGroup(of: form)).id
-        #expect(fixture.root.groupState.startAdding(fixture.repo("web"), to: id))
+        let id = try #require(fixture.root.groups.workspaceGroup(of: form)).id
+        #expect(fixture.root.groups.startAdding(fixture.repo("web"), to: id))
         refusal(
             await fixture.add(["project": "web", "workspace": "form"]),
             "web not added to form: web is being added to form."
         )
-        fixture.root.groupState.endAdding(fixture.repo("web"), to: id)
+        fixture.root.groups.endAdding(fixture.repo("web"), to: id)
 
         try await fixture.disk.git("branch", "feature/form", in: fixture.repo("web"))
         refusal(
             await fixture.add(["project": "web", "workspace": "form"]),
             "web not added to form: Taken in web: branch feature/form exists"
         )
-        #expect(fixture.root.workspaceGroup(of: form)?.members.count == 1)
+        #expect(fixture.root.groups.workspaceGroup(of: form)?.members.count == 1)
     }
 }
