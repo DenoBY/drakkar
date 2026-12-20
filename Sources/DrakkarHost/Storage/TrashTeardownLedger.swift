@@ -126,7 +126,7 @@ package final class TrashTeardownLedger: Sendable {
         do throws(VersionedFileError) {
             try file.write(digests)
         } catch {
-            log.error("Trash teardowns not saved", detail: error.sentence)
+            log.error("Trash teardowns not saved", error: error)
         }
     }
 

@@ -281,7 +281,7 @@ extension HostEngine {
                 try await edits.eraseValues(of: name)
             } catch {
                 // The next start removes values no connection names.
-                platform.log.error("Values of a connection not added stayed", detail: error.sentence)
+                platform.log.error("Values of a connection not added stayed", error: error)
             }
         }
     }

@@ -105,7 +105,7 @@ package struct ServerConnectionCalls: Sendable {
             guard records != before else { return }
             try file.write(records)
         } catch {
-            log.error("The journal of connection calls can't be written", detail: error.sentence)
+            log.error("The journal of connection calls can't be written", error: error)
         }
     }
 

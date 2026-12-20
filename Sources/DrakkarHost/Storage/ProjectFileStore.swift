@@ -118,7 +118,7 @@ actor ProjectFileStore<Content: ProjectFileContent> {
             unsaved.remove(project)
             return true
         } catch {
-            log.error("\(Content.name) not written", detail: error.sentence)
+            log.error("\(Content.name) not written", error: error)
             unsaved.insert(project)
             return false
         }

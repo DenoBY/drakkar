@@ -55,7 +55,7 @@ struct StateFiles {
         do throws(VersionedFileError) {
             try file.write(content)
         } catch {
-            log.error("\(name) not written", detail: error.sentence)
+            log.error("\(name) not written", error: error)
         }
     }
 

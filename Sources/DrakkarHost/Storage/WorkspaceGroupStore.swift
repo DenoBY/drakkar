@@ -124,7 +124,7 @@ package actor WorkspaceGroupsFile: WorkspaceGroupsBacking {
             guard !groups.isEmpty || missingReadsAppState else { return try file.remove() }
             try file.write(Content(workspaceGroups: groups))
         } catch {
-            log.error("Workspace groups not written", detail: error.sentence)
+            log.error("Workspace groups not written", error: error)
         }
     }
 }
