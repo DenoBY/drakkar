@@ -34,13 +34,15 @@ struct ServerWiring {
     ///   - build: This build, the one the servers' hosts run.
     ///   - environment: The launch: its data folder keeps the machine list and names the private folder; its Claude
     ///     Code folder gives a setup the instructions.
+    ///   - thisMacClaude: The claude this Mac's agents start, which a server's is compared with.
     ///   - git: This Mac's git, which reads the projects' origins.
     ///   - show: Shows a card of the machine screens.
     /// - Returns: The machine list; `nil` when ssh has no private folder to work in.
-    static func make(
+    static func make(  // swiftlint:disable:this function_parameter_count - parts made once in launch
         store: AppStore,
         build: String,
         environment: LaunchEnvironment,
+        thisMacClaude: ThisMacClaude,
         git: HostGitClient,
         show: @escaping (MachineCardForm) -> any MachineCardShown
     ) -> ServerWiring? {
@@ -60,7 +62,12 @@ struct ServerWiring {
             return nil
         }
         let binaries = HostBinaries(folder: Bundle.main.resourceURL?.path(percentEncoded: false) ?? "", build: build)
-        let facts = MacSetupFacts(home: environment.home, runner: SystemProcessRunner())
+        let facts = MacSetupFacts(home: environment.home) { @MainActor [weak store] in
+            thisMacClaude.installation(
+                configuredPath: store?.settings.agentPaths[.claude],
+                proxy: store?.agentProxy?.macProxy
+            )
+        }
         let claude = environment.claudeHome
         let places = PlaceSheets(app: store) {
             switch NSApp.keyWindow?.windowController {
