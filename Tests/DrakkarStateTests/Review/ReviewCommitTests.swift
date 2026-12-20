@@ -68,6 +68,20 @@ struct ReviewCommitTests {
         #expect(!review.showsFooter)
     }
 
+    @Test("A definition shows in Review only in a changed file of the copy's own changes")
+    func showsChangedFile() async throws {
+        let setup = try #require(await reviewed())
+        let (project, review) = (setup.project, setup.review)
+        let copy = project.main.path
+        #expect(review.showsChangedFile("a.py", of: copy))
+        #expect(!review.showsChangedFile("c.py", of: copy))
+        #expect(!review.showsChangedFile("a.py", of: copy.appending(path: "other")))
+        review.review(project.main, commit: Self.shown, file: "daemon/ring_buffer.py")
+        #expect(await waitFor(review, file: "daemon/ring_buffer.py"))
+        #expect(!review.showsChangedFile("a.py", of: copy))
+        #expect(!review.showsChangedFile("daemon/ring_buffer.py", of: copy))
+    }
+
     @Test("A file of a merge's parent group opens the commit against that parent; another parent reads it again")
     func opensAgainstParent() async throws {
         let setup = try #require(await reviewed())

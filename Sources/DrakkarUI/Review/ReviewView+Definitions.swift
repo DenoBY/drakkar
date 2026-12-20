@@ -44,11 +44,7 @@ extension ReviewView: DiffDefinitionProvider {
     ///
     /// - Returns: False when Review does not show such a file of the copy, or shows a commit: nothing changes.
     func showLine(_ line: Int?, of path: String, in copy: URL) -> Bool {
-        guard let target = store.target, store.shownCommit == nil,
-            copy.standardizedFileURL == target.path.standardizedFileURL,
-            // A file of another project than the one picked shows too: selecting it picks its project.
-            store.targetFiles.contains(where: { $0.path == path && $0.kind != .deleted })
-        else { return false }
+        guard store.showsChangedFile(path, of: copy) else { return false }
         let id = line.map(DiffLineID.new)
         if shownSelection?.file.path == path, shownSelection?.commit == nil {
             // Picking the file shown again would not show it again.

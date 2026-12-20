@@ -224,6 +224,16 @@ package final class ReviewStore {
         return shown[index + offset].path
     }
 
+    /// True when Review can show the file at `path` of `copy` among its changes, as for a definition: the copy is
+    /// the target, its changes are shown rather than a commit, and the file is changed and still there.
+    package func showsChangedFile(_ path: String, of copy: URL) -> Bool {
+        guard let target, shownCommit == nil, copy.standardizedFileURL == target.path.standardizedFileURL else {
+            return false
+        }
+        // A file of another project than the one picked shows too: selecting it picks its project.
+        return targetFiles.contains { $0.path == path && $0.kind != .deleted }
+    }
+
     /// True when the target is a workspace merged into the main branch with nothing new since; never while a
     /// commit is shown, whose counts are its own.
     package var isTargetMerged: Bool {
