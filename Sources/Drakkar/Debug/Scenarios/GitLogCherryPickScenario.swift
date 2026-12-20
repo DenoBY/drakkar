@@ -16,6 +16,7 @@ enum GitLogCherryPickScenario {
         covers: ScenarioPaths(
             "Sources/DrakkarUI/Git/GitFeature+Integration.swift",
             "Sources/DrakkarUI/Git/GitLogPanel.swift",
+            "Sources/DrakkarUI/Git/GitCommitDetails.swift",
             "Sources/DrakkarUI/Git/OperationBar.swift",
             "Sources/DrakkarState/Git/CommitCherryPick.swift",
             "Sources/DrakkarState/Git/OperationText.swift",

@@ -16,6 +16,8 @@ enum GitLogMergeFilesScenario {
         covers: ScenarioPaths(
             "Sources/DrakkarUI/Git/MergeParentGroups.swift",
             "Sources/DrakkarUI/Git/GitLogPanel.swift",
+            "Sources/DrakkarUI/Git/GitCommitMessage.swift",
+            "Sources/DrakkarUI/Git/GitCommitDetails.swift",
             "Sources/DrakkarState/Git/GitLogStore.swift",
             "Sources/DrakkarState/Git/GitLogStore+Projects.swift",
             "Sources/DrakkarHost/Git/CLIGitClient+Details.swift",
