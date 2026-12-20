@@ -20,6 +20,7 @@ enum WorkspaceSettingsIgnoreMachinesScenario {
         covers: ScenarioPaths(
             "Sources/DrakkarState/Project/WorkspaceSettings/WorkspaceSettingsMachines+Ignore.swift",
             "Sources/DrakkarUI/WorkspaceSettings/WorkspaceSettingsView.swift",
+            "Sources/DrakkarUI/WorkspaceSettings/WorkspaceFilesPart.swift",
             "Sources/DrakkarState/Project/WorkspaceSettings/WorkspaceCopyRows.swift",
             "Sources/DrakkarState/Project/WorkspaceSettings/WorkspaceSettingsForm.swift",
             "Sources/DrakkarState/Project/WorkspaceSettings/ProjectStore+WorkspaceFile.swift",

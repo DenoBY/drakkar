@@ -25,6 +25,7 @@ enum WorkspaceSettingsMachinesScenario {
         block: .machines,
         covers: ScenarioPaths(
             "Sources/DrakkarUI/WorkspaceSettings/WorkspaceSettingsView.swift",
+            "Sources/DrakkarUI/WorkspaceSettings/WorkspaceFilesPart.swift",
             "Sources/DrakkarUI/WorkspaceSettings/WorkspaceSettingsSheet.swift",
             "Sources/DrakkarState/Project/WorkspaceSettings/WorkspaceSettingsMachines.swift",
             "Sources/DrakkarUI/WorkspaceSettings/WorkspaceSettingsForm+Card.swift",

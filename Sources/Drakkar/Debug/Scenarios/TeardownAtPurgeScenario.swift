@@ -31,6 +31,7 @@ enum TeardownAtPurgeScenario {
             "Sources/DrakkarUI/Window/FailedTeardownOutput.swift",
             "Sources/DrakkarUI/Components/StatusDot.swift",
             "Sources/DrakkarUI/WorkspaceSettings/WorkspaceSettingsView.swift",
+            "Sources/DrakkarUI/WorkspaceSettings/FailedTeardownsField.swift",
             "Sources/DrakkarState/Project/WorkspaceSettings/WorkspaceSettingsForm.swift",
             "Sources/DrakkarUI/WorkspaceSettings/WorkspaceSettingsForm+Card.swift",
             "Sources/DrakkarUI/WorkspaceSettings/WorkspaceSettingsSheet.swift",

@@ -64,7 +64,7 @@ struct WorkspaceSettingsHelpButton: View {
 /// The line being dragged to the other group of the files.
 struct CopyDrag: Equatable {
     var row: WorkspaceCopyRow
-    /// The pointer, in ``WorkspaceSettingsView/filesSpace``.
+    /// The pointer, in ``WorkspaceFilesPart/filesSpace``.
     var point: CGPoint
     /// The group a drop now goes to: true for the shared lines, false for the machine's own, `nil` for neither.
     var target: Bool?
@@ -109,5 +109,59 @@ enum SendMenuLink {
             let item = MenuItem(choice.title, hint: choice.hint) { send(choice.targets) }
             return choice.targets.count > 1 ? [.divider, .item(item)] : [.item(item)]
         }
+    }
+}
+
+/// A field's name, its ⓘ after it, and its caption under it; no line for an empty caption.
+struct WorkspaceSettingsFieldHeader: View {
+    var label: String
+    var caption: String
+    var help: WorkspaceSettingsHelp?
+    /// What the help under ⓘ is about.
+    var form: WorkspaceSettingsForm
+    @Environment(\.settingsFonts) private var fonts
+
+    init(_ label: String, caption: String, help: WorkspaceSettingsHelp?, form: WorkspaceSettingsForm) {
+        self.label = label
+        self.caption = caption
+        self.help = help
+        self.form = form
+    }
+
+    /// A field's name, its ⓘ after it, and its note under it as a line of its own.
+    init(_ label: String, note: String, help: WorkspaceSettingsHelp? = nil, form: WorkspaceSettingsForm) {
+        self.init(label, caption: WorkspaceSettingsForm.noteSentence(note), help: help, form: form)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Space.s2) {
+            HStack(spacing: DesignTokens.Space.s6) {
+                Text(label).font(fonts.small).foregroundStyle(Theme.Color.textBody.color)
+                if let help { WorkspaceSettingsHelpButton(help: help, form: form) }
+            }
+            if !caption.isEmpty {
+                Text(caption)
+                    .font(fonts.font(DesignTokens.Text.caption))
+                    .foregroundStyle(Theme.Color.textMuted.color)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+}
+
+/// The head of a part of the card: its name in caps as the sidebar's sections have it.
+struct WorkspaceSettingsPartHead: View {
+    var name: String
+    @Environment(\.settingsFonts) private var fonts
+
+    var body: some View {
+        HStack(spacing: DesignTokens.Space.s10) {
+            Text(name)
+                .font(fonts.caps)
+                .tracking(DesignTokens.Text.labelCaps.kern)
+                .foregroundStyle(Theme.Color.textMuted.color)
+            Spacer(minLength: 0)
+        }
+        .frame(minHeight: WorkspaceSettingsMetrics.partHeadHeight)
     }
 }

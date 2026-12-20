@@ -26,6 +26,7 @@ enum WorkspaceSettingsSharedAskScenario {
             "Sources/DrakkarState/Project/WorkspaceSettings/ProjectStore+WorkspaceSettings.swift",
             "Sources/DrakkarState/Project/WorkspaceSettings/WorkspaceSettingsForm.swift",
             "Sources/DrakkarState/Project/WorkspaceSettings/WorkspaceCopyRows.swift",
+            "Sources/DrakkarUI/WorkspaceSettings/WorkspaceFilesPart.swift",
             "Sources/DrakkarUI/WorkspaceSettings/WorkspaceSettingsView.swift",
         ),
         summary:
