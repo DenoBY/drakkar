@@ -7,7 +7,7 @@ import Foundation
 
 /// What the stores of servers' places are built over: the server's host for their git, workspaces, files and
 /// sessions, and the attach broker for their terminals.
-enum ServerPlaces {
+enum ServerPlaceParts {
     /// What a store of a place on `server` reads and changes there.
     ///
     /// - Parameters:

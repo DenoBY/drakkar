@@ -285,7 +285,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             connections: connections
         )
         let serverTerminals = AttachedTerminals(helper: AttachedTerminals.bundledHelper, directory: environment.home)
-        services.serverParts = { server in ServerPlaces.parts(of: server, locator: locator) }
+        services.serverParts = { server in ServerPlaceParts.parts(of: server, locator: locator) }
         services.serverTerminals = serverTerminals
         services.machineCache = FileMachineCache(folder: folder)
         self.serverTerminals = serverTerminals
