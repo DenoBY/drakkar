@@ -29,6 +29,7 @@ extension HostEngine {
         let flowPlugins: FlowPluginSetup?
         let listInventory: (any WorktreeInventory)?
         let deleteParts: DeleteParts
+        let settingsFiles: (any WorkspaceSettingsReading)?
         let liveSessions: (@Sendable () -> AsyncStream<[AgentPresence]>)?
         let background: TaskBag
     }
@@ -167,7 +168,8 @@ extension HostEngine {
                 agents: given.adapters.registry,
                 teardowns: TrashTeardownLedger(folder: storage.folder, log: platform.log),
                 languageServerIndexes: indexes,
-                worktreesChanged: { [lists = folders.lists] in await lists.readAgain($0) }
+                worktreesChanged: { [lists = folders.lists] in await lists.readAgain($0) },
+                settingsFiles: given.settingsFiles
             )
             self.maker = maker
             let moves = MoveFolders(

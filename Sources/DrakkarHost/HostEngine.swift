@@ -189,6 +189,8 @@ package actor HostEngine {
     ///     repository in a test, whose projects ``layOut(_:as:)`` gives; `nil` reads the disk.
     ///   - deleteParts: What the engine's own Deletes remove with, check processes with and time their wait for the
     ///     clients with, in place of its own, such as a test's spies over the same disk.
+    ///   - settingsFiles: Reads the projects' workspace settings for the engine's maker in place of the disk, such as
+    ///     a test's gate over it; `nil` reads the disk.
     package init(
         role: Role = .userMac,
         identity: Identity,
@@ -214,7 +216,8 @@ package actor HostEngine {
         connectionUndoWindow: Duration = RemovedConnection.undoWindow,
         liveSessions: (@Sendable () -> AsyncStream<[AgentPresence]>)? = nil,
         listInventory: (any WorktreeInventory)? = nil,
-        deleteParts: DeleteParts = DeleteParts()
+        deleteParts: DeleteParts = DeleteParts(),
+        settingsFiles: (any WorkspaceSettingsReading)? = nil
     ) {
         self.identity = identity
         let background = TaskBag()
@@ -258,6 +261,7 @@ package actor HostEngine {
             flowPlugins: flowPlugins,
             listInventory: listInventory,
             deleteParts: deleteParts,
+            settingsFiles: settingsFiles,
             liveSessions: liveSessions,
             background: background
         )
