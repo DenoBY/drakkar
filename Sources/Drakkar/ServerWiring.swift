@@ -38,7 +38,7 @@ struct ServerWiring {
     ///   - git: This Mac's git, which reads the projects' origins.
     ///   - show: Shows a card of the machine screens.
     /// - Returns: The machine list; `nil` when ssh has no private folder to work in.
-    static func make(
+    static func make(  // swiftlint:disable:this function_parameter_count - parts made once in launch
         store: AppStore,
         build: String,
         environment: LaunchEnvironment,
