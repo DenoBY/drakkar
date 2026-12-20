@@ -1,6 +1,5 @@
 import DrakkarCore
 import DrakkarModel
-import DrakkarState
 import Foundation
 import Observation
 
@@ -8,7 +7,7 @@ import Observation
 package enum ConnectionAddMode: Int, Sendable, CaseIterable {
     case mcp, ssh, secret
 
-    var title: String {
+    package var title: String {
         switch self {
         case .mcp: "MCP server"
         case .ssh: "SSH"
@@ -118,7 +117,7 @@ package final class ConnectionsPageState {
     /// Why the last change of a connection failed, by connection.
     package var changeProblems: [String: String] = [:]
     /// The secrets known to have a value, by connection; absent until asked.
-    private(set) var values: [String: Set<String>] = [:]
+    package private(set) var values: [String: Set<String>] = [:]
     /// The dialog that is up or about to be.
     package var dialog: ConnectionsDialog?
     /// The name of a folder being typed in the list.
@@ -149,7 +148,7 @@ package final class ConnectionsPageState {
     }
 
     /// Takes what was typed in a folder's name field; the reason it was refused goes.
-    func typeFolderName(_ name: String) {
+    package func typeFolderName(_ name: String) {
         guard folderNaming?.name != name else { return }
         folderNaming?.name = name
         folderNaming?.problem = nil
@@ -162,13 +161,13 @@ package final class ConnectionsPageState {
     }
 
     /// Forgets the JSON kept for a panel, as when it parsed or Esc put the config back.
-    func dropDraft(of name: String) {
+    package func dropDraft(of name: String) {
         configDrafts[name] = nil
         configProblems[name] = nil
     }
 
     /// Asks Keychain again which of `secrets` have a value.
-    func refreshValues(of name: String, secrets: [String], store: ConnectionsStore) async {
+    package func refreshValues(of name: String, secrets: [String], store: ConnectionsStore) async {
         var known = Set<String>()
         for secret in secrets {
             // A Keychain that can't answer says nothing about the value, so the row keeps offering Change.
@@ -184,7 +183,7 @@ package final class ConnectionsPageState {
     }
 
     /// Makes what the page keeps of connections follow their new names; the panel shown goes with its connection.
-    func follow(_ renames: [ConnectionRename]) {
+    package func follow(_ renames: [ConnectionRename]) {
         for rename in renames {
             if selected == rename.from { selected = rename.to }
             if renameRequest == rename.from { renameRequest = rename.to }
@@ -202,7 +201,7 @@ package final class ConnectionsPageState {
     }
 
     /// Notes that `secret` of `name` has a value now.
-    func noteValue(_ secret: String, of name: String) {
+    package func noteValue(_ secret: String, of name: String) {
         values[name, default: []].insert(secret)
     }
 }

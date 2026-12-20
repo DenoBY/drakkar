@@ -2,7 +2,7 @@ import DrakkarCore
 import DrakkarModel
 import Testing
 
-@testable import DrakkarUI
+@testable import DrakkarState
 
 @MainActor
 @Suite("What Settings › Connections keeps of a renamed connection")
