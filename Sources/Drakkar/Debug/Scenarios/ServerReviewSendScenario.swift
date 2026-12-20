@@ -22,7 +22,7 @@ enum ServerReviewSendScenario {
     static let scenario = Scenario(
         block: .machines,
         covers: ScenarioPaths(
-            "Sources/DrakkarState/Review/ReviewStore+Offline.swift",
+            "Sources/DrakkarState/Review/Notes/ReviewNotebook+Offline.swift",
             "Sources/DrakkarState/Project/Places/ProjectStore+MachineCache.swift",
             "Sources/DrakkarServices/Persistence/MachineCacheStore.swift",
             "Sources/DrakkarUI/Tabs/ExitStrip.swift",
