@@ -122,7 +122,7 @@ extension HostEngine {
         if let open = dialog(at: target.key) { return DeleteRefusal(.openDialog(open), of: name) }
         let busy = busyStatuses(in: folders, besides: ask.agentID)
         if !busy.isEmpty { return DeleteRefusal(.busy(busy), of: name) }
-        // Review busy keeps a workspace of several repositories before what runs in it, as the window always did.
+        // Review busy keeps a workspace of several repositories before what runs in it, as the window does.
         if target.group != nil, hold == .reviewBusy { return DeleteRefusal(.reviewBusy, of: name) }
         if let running = await running(in: target, rows: ask.rows) { return DeleteRefusal(running, of: name) }
         return hold?.refusal(of: name)

@@ -263,8 +263,7 @@ package actor AttachBroker {
         // When the connection under the last attachment dropped, and the run of the host it was attached to; `nil`
         // until one did.
         var dropped: (date: Date, run: UUID)?
-        // The run of the host the pane attaches to now.
-        var run: UUID?
+        var currentRun: UUID?
         // The state an attach was refused in for a reason that passes with it: the next attach waits for a change.
         var passing: HostClient.State?
         while !Task.isCancelled, panes[pane] != nil {
@@ -275,7 +274,7 @@ package actor AttachBroker {
             let client = registered.pane.client
             let seen = HostClient.State.connected(host, compatibility)
             passing = nil
-            run = host.runId
+            currentRun = host.runId
             let params = TerminalAttachParams(
                 sessionId: registered.pane.session,
                 resume: registered.position,
@@ -294,7 +293,7 @@ package actor AttachBroker {
                 continue
             case .failure(let error):
                 // The session ended while the machine was away, or the host refuses it: the pane's stream ends.
-                noteRefused(pane, error, run: run, dropped: dropped)
+                noteRefused(pane, error, run: currentRun, dropped: dropped)
                 try? helper.send(DataChunk(stream: stream, offset: 0, flags: .end, bytes: []))
                 return
             }
@@ -319,7 +318,7 @@ package actor AttachBroker {
                 Task { _ = try? await client.call(.terminalDetach, detach) }
                 return
             }
-            if let run { dropped = (Date(), run) }
+            if let currentRun { dropped = (Date(), currentRun) }
         }
     }
 

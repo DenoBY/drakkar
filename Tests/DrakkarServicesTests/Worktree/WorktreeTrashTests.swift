@@ -350,7 +350,6 @@ struct WorktreeTrashTests {
         #expect(listed.map(\.failedTeardown?.result) == [.failed(status: 3)])
         #expect(try await fixture.inventoryPaths() == ["repo"])
 
-        // Run again fails the same way and stays.
         let again = await fixture.manager.purge(listed, teardown: .run(limit: .seconds(600)))
         #expect(again.failures.count == 1 && Self.exists(failure.record.trashedFolder))
 
@@ -499,7 +498,6 @@ struct WorktreeTrashTests {
         #expect(fixture.teardownRan() == "ran\n")
         #expect(!Self.exists(record.trashEntry) && !Self.exists(record.recordFile))
 
-        // Once it is gone, another purge of the same record does nothing and leaves no record behind.
         let again = await fixture.manager.purge(result.trashed, teardown: .run(limit: .seconds(600)))
         #expect(again.failures.isEmpty && again.teardowns.isEmpty)
         #expect(!Self.exists(record.recordFile))

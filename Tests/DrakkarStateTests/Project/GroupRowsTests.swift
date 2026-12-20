@@ -102,7 +102,6 @@ struct GroupRowsTests {
         form.toggle("api")
         form.toggle("web")
         #expect(!form.canCreate)
-        // The folders live as long as the fixture.
         withExtendedLifetime(disk) {}
     }
 

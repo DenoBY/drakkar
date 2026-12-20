@@ -175,7 +175,6 @@ struct ShellIntegrationTests {
         let inside = try await setup.run(["-p", "hi"], environment: blank.merging(["CLAUDECODE": "1"]) { $1 })
         #expect(inside.environment["HTTPS_PROXY"] == nil)
 
-        // None: the file goes, and the runs get nothing.
         try ClaudeShim.writeProxy([:], to: file)
         #expect(!FileManager.default.fileExists(atPath: file.path(percentEncoded: false)))
         let print = try await setup.run(["-p", "hi"], environment: blank)

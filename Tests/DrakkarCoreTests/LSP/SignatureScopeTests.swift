@@ -100,7 +100,6 @@ struct SignatureScopeTests {
             #expect(SignatureScope.contains(caret: caret, paren: afterParen(text), in: text) == inside, "\(line)")
             #expect((SignatureScope.openParen(at: caret, in: text) == afterParen(text)) == inside, "\(line)")
         }
-        // Down to the next line by an arrow or a click.
         let (text, _) = split(Self.migration("            $table->string('name')->after()|"))
         let nextLine = text.range(of: "            $table->string('email')").location
         for caret in [nextLine, nextLine + 12, nextLine + 20] {

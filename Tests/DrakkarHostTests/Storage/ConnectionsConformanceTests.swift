@@ -95,7 +95,6 @@ extension HostSuites.HostConformanceTests {
             let secrets = try await connections.secrets()
             #expect(secrets.map(\.key) == [token, stripe])
             #expect(secrets.allSatisfy { !$0.stamp.contains("token-1") && !$0.stamp.contains("sk_live") })
-            // A sync with nothing new changes nothing.
             #expect(try await ConnectionsSync.bring(connections, to: source).isEmpty)
 
             // Only the user reads them: folders 0700, files 0600, the value in its file as it is.

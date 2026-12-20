@@ -101,7 +101,6 @@ struct SSHIntegrationTests {
         let result = try await client.connect(over: try await link.open(interactive: true))
         #expect(result.hostId == HostID(rawValue: "fixture-host") && result.os == "linux")
         #expect(try await client.call(.echo, Echo(text: "über ssh")) == Echo(text: "über ssh"))
-        // Many calls in flight share the one channel.
         let answers = try await withThrowingTaskGroup(of: String.self) { group in
             for index in 0..<40 {
                 group.addTask { try await client.call(.echo, Echo(text: "\(index)")).text }
@@ -149,7 +148,6 @@ struct SSHIntegrationTests {
         let client = Self.client()
         _ = try await client.connect(over: try await link.open(interactive: true))
         #expect(prompts.all.map(\.kind) == [.password])
-        // A second channel goes over the signed-in master without asking again.
         await client.disconnect()
         _ = try await client.connect(over: try await link.open(interactive: true))
         #expect(prompts.all.count == 1)
@@ -295,7 +293,6 @@ struct SSHIntegrationTests {
             return
         }
         silence.cancel()
-        // The signed-in master still answers: the reconnect goes through it without a prompt.
         #expect(prompts.all.map(\.kind) == [.password])
         await remote.stop()
     }
@@ -413,7 +410,6 @@ struct SSHIntegrationTests {
         closed.withLock { $0 = true }
         await #expect(throws: SSHFailure.cancelled) { try await first.value }
         await #expect(throws: SSHFailure.cancelled) { try await second.value }
-        // The waiting sign-in started no master of its own: the password was asked once.
         #expect(prompts.all.count == 1)
     }
 

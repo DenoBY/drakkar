@@ -99,7 +99,6 @@ struct Simulation {
                 down.delay = change.rtt / 2
                 up.delay = change.rtt / 2
             }
-            // Host: what arrived from the client.
             for frame in up.arrived(by: now) {
                 switch try? host.core.receive(frame, at: now) {
                 case .rpc(let json):
@@ -133,7 +132,6 @@ struct Simulation {
                 down.send(frame, at: now)
             }
             host.timer.schedule(host.core, at: now, interval: creditInterval)
-            // Client: what arrived from the host, then the terminal.
             for frame in down.arrived(by: now) {
                 switch try? client.core.receive(frame, at: now) {
                 case .chunk(let chunk, _):

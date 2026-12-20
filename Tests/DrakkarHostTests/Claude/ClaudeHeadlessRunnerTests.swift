@@ -787,7 +787,6 @@ struct ClaudeHeadlessRunnerTests {
         // The environment has neither the user's proxy nor Drakkar's: the settings win over it anyway.
         #expect(try fixture.variable("HTTPS_PROXY") == nil)
         #expect(try fixture.variable("NO_PROXY") == "127.0.0.1,localhost")
-        // The file goes with the run.
         #expect(!FileManager.default.fileExists(atPath: settingsFile))
     }
 

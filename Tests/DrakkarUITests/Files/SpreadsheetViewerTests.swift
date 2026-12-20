@@ -79,7 +79,6 @@ struct SpreadsheetViewerTests {
         summary.select(CSVSelection(row: 0, column: 0))
         let data = try Data(contentsOf: Self.fixtures.appending(path: "openpyxl.xlsx"))
         viewer.show(PictureBytes(data: data, version: 2), name: "openpyxl.xlsx")
-        // A new table drops the selection.
         #expect(await eventually { summary.selectedCell == nil })
         #expect(viewer.shownTable === summary)
         #expect(viewer.shownSheets?.selected == 0)

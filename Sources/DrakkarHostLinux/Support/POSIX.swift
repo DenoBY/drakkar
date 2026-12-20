@@ -93,8 +93,8 @@ package enum POSIX {
     ///
     /// - Returns: The target, `nil` when `path` cannot be read as a link.
     package static func readLink(_ path: String) -> String? {
-        // PATH_MAX on Linux.
-        var buffer = [CChar](repeating: 0, count: 4096 + 1)
+        let linuxPathMax = 4096
+        var buffer = [CChar](repeating: 0, count: linuxPathMax + 1)
         let count = readlink(path, &buffer, buffer.count - 1)
         guard count > 0 else { return nil }
         return String(validating: buffer[..<count].map { UInt8(bitPattern: $0) }, as: UTF8.self)

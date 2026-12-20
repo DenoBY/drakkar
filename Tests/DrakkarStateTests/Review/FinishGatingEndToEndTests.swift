@@ -149,7 +149,7 @@ struct FinishGatingEndToEndTests {
         try await disk.git("reset", "--hard", "--quiet", "HEAD~1", in: fixture.repo)
         #expect(await eventually { blocks(workspace) == [nil, nil] })
         #expect(!workspace.isMerged)
-        // Delete no longer takes the commits for squashed into main: "when merged" keeps the branch
+        // Delete does not take the commits for squashed into main: "when merged" keeps the branch
         // instead of `branch -D`.
         await review.finish.beginDelete(workspace)
         let facts = try review.deleteDialog()

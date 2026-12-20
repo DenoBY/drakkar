@@ -231,7 +231,6 @@ extension ProjectStore {
     /// - Returns: How it ended: it did not run when it waits for the question or is no longer what the sheet showed.
     package func runMovedSetup(at path: URL, shown: String, agent: AgentKind) async -> MovedSetup {
         _ = await settings.reload()
-        // Re-check after await: the settings were read again.
         let settings = settings.snapshot()
         guard settings.setup == shown, !settings.isSkipped else { return .notRun }
         if let commands = settings.approvable, !settings.isApproved, Self.showsAll(settings) {

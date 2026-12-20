@@ -53,19 +53,14 @@ struct SetupApprovalEndToEndTests {
         await project.setups.approveSetup(hash: try #require(project.setups.approval).hash)
         #expect(read("ran.txt", in: first.path) == "one\n")
 
-        // The command's text alone.
         try configure(disk, setup: "sh .drakkar/workspace/setup.sh # two", scripts: [:])
         try await expectQuestion(in: disk, project, changed: [], ran: "one\n")
-        // The teardown alone.
         try configure(disk, setup: "sh .drakkar/workspace/setup.sh # two", teardown: "true", scripts: [:])
         try await expectQuestion(in: disk, project, changed: [], ran: "one\n")
-        // A script.
         try disk.write(".drakkar/workspace/setup.sh", "echo two > ran.txt\n", in: repo)
         try await expectQuestion(in: disk, project, changed: [".drakkar/workspace/setup.sh"], ran: "two\n")
-        // A file added in a subfolder.
         try disk.write(".drakkar/workspace/lib/helper.sh", "echo helper\n", in: repo)
         try await expectQuestion(in: disk, project, changed: [".drakkar/workspace/lib/helper.sh"], ran: "two\n")
-        // A file removed.
         try FileManager.default.removeItem(at: repo.appending(path: ".drakkar/workspace/keep.sh"))
         try await expectQuestion(in: disk, project, changed: [".drakkar/workspace/keep.sh"], ran: "two\n")
         // Back to a version approved before: it runs without asking.

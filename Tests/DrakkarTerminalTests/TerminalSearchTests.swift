@@ -70,7 +70,6 @@ func shortNeedleWaits() {
     rig.driver.setNeedle("co")
     #expect(rig.sent.isEmpty)
     rig.runDelayed(TerminalSearchDriver.shortNeedleDelay)
-    // Only the needle typed last is searched for.
     #expect(rig.sent == ["search:co"])
 }
 
@@ -114,7 +113,6 @@ func dropsReportsOfReplacedNeedle() {
     rig.driver.setNeedle("connect")
     rig.driver.received(total: 5)
     rig.driver.received(selectedFromNewest: 0)
-    // Backspace to a needle with more matches, then on to one with fewer.
     rig.driver.setNeedle("conn")
     rig.driver.setNeedle("connection")
     rig.sent = []

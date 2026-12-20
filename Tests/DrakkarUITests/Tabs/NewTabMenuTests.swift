@@ -43,7 +43,6 @@ struct NewTabMenuTests {
             order: Self.order
         )
         #expect(Self.headers(entries) == ["THIS MAC master", "HARDBOX feature/x", "DEV-1 main"])
-        // A divider parts the sections.
         let dividers = entries.filter { if case .divider = $0 { true } else { false } }
         #expect(dividers.count == 2)
         if case .header = entries.first {} else { Issue.record("The menu starts with This Mac's header") }

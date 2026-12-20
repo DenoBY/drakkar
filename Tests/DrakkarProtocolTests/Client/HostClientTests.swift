@@ -239,7 +239,6 @@ struct HostClientTests {
             for await _ in connections { await wakes.add() }
         }
         defer { follower.cancel() }
-        // The connection made: the follower woke once for it.
         #expect(await eventually { await wakes.count == 1 })
         let call = Task { try await client.call(.slow, Echo(text: "")) }
         #expect(await eventually { await host.methods.contains("test.slow") })
@@ -259,7 +258,6 @@ struct HostClientTests {
         // The read waiting for a connection did not go to it, and nothing else did either.
         #expect(await other.methods == ["host.initialize"])
         #expect(await wakes.count == 1)
-        // The expected host again: the read goes to it, and the follower wakes, once more only.
         try await reconnect(client, to: host)
         #expect(await eventually { await host.methods.filter { $0 == "test.slow" }.count == 2 })
         #expect(await eventually { await wakes.count == 2 })

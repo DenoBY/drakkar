@@ -150,7 +150,6 @@ struct SemanticTokensTests {
             SyntaxToken(range: 4..<7, role: .function),
             SyntaxToken(range: 10..<13, role: .function),
         ]
-        // `run` gains a letter; `def` before stays, `abc` after moves by one.
         #expect(
             SemanticTokens.moved(tokens, from: "def run(): abc", to: "def runs(): abc") == [
                 SyntaxToken(range: 0..<3, role: .keyword), SyntaxToken(range: 11..<14, role: .function),

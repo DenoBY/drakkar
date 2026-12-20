@@ -269,12 +269,11 @@ package final class PaneView: Surface {
             },
             editSettings: { [weak self] in
                 guard let self, let project = self.project else { return }
-                // In a workspace of several repositories, the first project whose setup failed.
-                var failed: String?
+                var firstFailedProject: String?
                 if let path = path(), case .failed(let failure) = project.setups.status(at: path) {
-                    failed = failure.projects.first
+                    firstFailedProject = failure.projects.first
                 }
-                let shown = failed.flatMap { name in project.members.first { $0.project.name == name } }
+                let shown = firstFailedProject.flatMap { name in project.members.first { $0.project.name == name } }
                 self.hooks.perform(.openWorkspaceSettings(shown ?? project))
             },
             showOutput: { [weak self] failure, command in

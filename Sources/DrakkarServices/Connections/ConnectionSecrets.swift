@@ -208,8 +208,7 @@ package struct ConnectionSecrets: Sendable {
     ) async throws(MoveFailure) {
         let short = ConnectionName.short(of: name)
         var moved: [MovedValue] = []
-        // A value saved under the new name whose old item is still there.
-        var copy: String?
+        var copyWithOriginalLeft: String?
         do throws(KeychainError) {
             for account in try await accounts(of: name) {
                 let secret = String(account.dropFirst(name.count + 1))
@@ -221,15 +220,15 @@ package struct ConnectionSecrets: Sendable {
                 }
                 guard let value = try await keychain.value(of: account) else { continue }
                 try await keychain.store(value, for: target)
-                copy = target
+                copyWithOriginalLeft = target
                 try await keychain.remove(account)
-                copy = nil
+                copyWithOriginalLeft = nil
                 moved.append(MovedValue(account: account, target: target, value: value))
             }
         } catch {
             var isBack = true
-            if let copy {
-                do throws(KeychainError) { try await keychain.remove(copy) } catch { isBack = false }
+            if let copyWithOriginalLeft {
+                do throws(KeychainError) { try await keychain.remove(copyWithOriginalLeft) } catch { isBack = false }
             }
             for item in moved.reversed() {
                 do throws(KeychainError) {

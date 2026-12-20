@@ -41,7 +41,6 @@ struct SandboxCheckTests {
         #expect(SandboxCheck.userNamespaces(bwrapRan: false, settings: alpine) == .denied)
         #expect(SandboxCheck.userNamespaces(bwrapRan: nil, settings: alpine) == .allowed)
         #expect(SandboxCheck.userNamespaces(bwrapRan: true, settings: alpine) == .allowed)
-        // A kernel with none of the files.
         #expect(SandboxCheck.userNamespaces(bwrapRan: nil, settings: .init()) == .allowed)
     }
 

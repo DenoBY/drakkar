@@ -86,11 +86,9 @@ struct TextSyncTests {
 
     @Test("Ranges after the change move with the text, ranges before it stay")
     func mapAround() throws {
-        // A line inserted above line 1.
         let change = try #require(BufferChange(from: "a\nb\nc\n", to: "a\nnew\nb\nc\n"))
         #expect(change.map(position(0, 0)..<position(0, 1)) == position(0, 0)..<position(0, 1))
         #expect(change.map(position(1, 0)..<position(1, 1)) == position(2, 0)..<position(2, 1))
-        // A word typed before a squiggle on the same line.
         let typed = try #require(BufferChange(from: "x = $y;\n", to: "x = 1 + $y;\n"))
         #expect(typed.map(position(0, 4)..<position(0, 6)) == position(0, 8)..<position(0, 10))
     }

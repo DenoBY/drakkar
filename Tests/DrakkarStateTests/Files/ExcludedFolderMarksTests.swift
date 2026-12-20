@@ -34,7 +34,6 @@ struct ExcludedFolderMarksTests {
         #expect(docker?.excludesItself == true)
         #expect(docker?.showsIgnored == false)
         #expect(store.rows.first { $0.id == "app/" }?.isExcluded == false)
-        // Marking it again changes nothing.
         project.markExcluded("docker/", showsExcluded: true)
         #expect(harness.store.preferences.excludedFolderMarks(of: project.project.root).excluded == ["/docker"])
     }

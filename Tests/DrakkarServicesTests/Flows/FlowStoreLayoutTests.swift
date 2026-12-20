@@ -284,7 +284,6 @@ struct FlowStoreLayoutTests {
         }
         #expect(part(after) != nil && part(after) == part(before))
 
-        // Read again, nothing moves or changes.
         #expect(await fixture.store().load() == snapshot)
     }
 

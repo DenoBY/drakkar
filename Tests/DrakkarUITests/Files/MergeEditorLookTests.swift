@@ -96,7 +96,6 @@ struct MergeEditorLookTests {
         #expect(isSame(try color(of: canvas, at: NSPoint(x: 31.5, y: above)), background))
         #expect(isSame(try color(of: canvas, at: NSPoint(x: 32.5, y: above)), background))
         #expect(isSame(try color(of: canvas, at: NSPoint(x: 33.5, y: above)), dot))
-        // The fill is gone.
         let row = NSPoint(x: gutter.span.lowerBound - 20.5, y: rowTop(1) + 11)
         #expect(isSame(try color(of: canvas, at: row), background))
         // Through the gutter the dots keep their colour and their step.

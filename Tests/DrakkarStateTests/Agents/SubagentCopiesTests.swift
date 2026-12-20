@@ -41,7 +41,6 @@ struct SubagentCopiesTests {
             in: disk.base.appending(path: "support", directoryHint: .isDirectory)
         )
         let fixture = Fixture(disk: disk, project: project, tab: tab, agent: pane.agentID, scripts: scripts)
-        // The session starts: the pane now runs it.
         send(fixture, .sessionStart)
         return fixture
     }

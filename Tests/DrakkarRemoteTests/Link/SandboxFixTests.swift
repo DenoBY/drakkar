@@ -41,13 +41,11 @@ struct SandboxFixTests {
         #expect(script.hasSuffix("apparmor_parser -r \(FixCommand.bwrapProfilePath)"))
         #expect(fix.shown.hasPrefix("sudo apt-get update && sudo apt-get install -y bubblewrap socat && "))
 
-        // Installed, still restricted: the profile alone.
         let profile = FixCommand.sandbox(
             SandboxCheck(bwrap: true, socat: true, userNamespaces: .deniedByAppArmor),
             on: .glibc
         )
         #expect(profile == FixCommand.bwrapProfile)
-        // No AppArmor in the way: the packages alone, by apk on Alpine.
         let alpine = FixCommand.sandbox(SandboxCheck(bwrap: true, socat: false, userNamespaces: .allowed), on: .musl)
         #expect(alpine?.runs == ["apk", "add", "socat"])
         // Nothing a command can change without changing what the system's owner chose.

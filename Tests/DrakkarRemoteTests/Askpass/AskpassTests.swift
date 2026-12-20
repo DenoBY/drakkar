@@ -259,7 +259,6 @@ struct PrivateDirectoryTests {
         let folder = try ShortDirectory()
         let mode = try FileManager.default.attributesOfItem(atPath: folder.directory.path)[.posixPermissions] as? Int
         #expect(mode == 0o700)
-        // Opened again, it is the same folder.
         #expect(try PrivateDirectory.prepare(folder.directory.path) == folder.directory)
     }
 

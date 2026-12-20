@@ -156,7 +156,6 @@ struct MachinesModelTests {
         #expect(actions.performed == [.remove("dev-1", stop)])
         model.stopFailed("dev-1", .stayedOffline(seconds: 20))
         #expect(model.removal == .stopFailed(.stayedOffline(seconds: 20)))
-        // Retry stops again.
         model.confirmRemove()
         #expect(model.removal == .stopping)
         model.stopFailed("dev-1", .dropped)

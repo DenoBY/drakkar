@@ -49,7 +49,6 @@ struct TreeGridTests {
         #expect(try #require(chevron(middle)).midX == (try #require(icon(top))).midX)
         #expect(try #require(chevron(sibling)).midX == (try #require(icon(middle))).midX)
         #expect(try #require(icon(middle)).midX == 43)
-        // A file has no chevron; its icon keeps the folders' column of its level.
         #expect(chevron(file) == nil)
         #expect(try #require(icon(file)).minX == (try #require(icon(sibling))).minX)
         #expect(try #require(name(file, "setup.sh")).minX == 70)

@@ -654,7 +654,6 @@ struct AutomationRunnerConnectionTests {
         )
         let record = try #require(try runnerFixture.records(of: entry).first)
         #expect(which.contains(record.id.uuidString.lowercased()))
-        // Gone with the run.
         let files = AutomationPlaces(folder: runnerFixture.support.url).runFiles(of: record.id)
         #expect(!FileManager.default.fileExists(atPath: files.path(percentEncoded: false)))
     }

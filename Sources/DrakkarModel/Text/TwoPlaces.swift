@@ -26,17 +26,16 @@ extension Double {
         let parts = "\(magnitude)".split(separator: "e")
         let mantissa = parts[0].split(separator: ".", omittingEmptySubsequences: false)
         var digits = mantissa.joined().utf8.map { Int($0) - 48 }
-        // How many of the digits stand before the point.
-        var point = mantissa[0].count + (parts.count > 1 ? Int(parts[1]) ?? 0 : 0)
-        if point < 0 {
-            digits.insert(contentsOf: repeatElement(0, count: -point), at: 0)
-            point = 0
+        var digitsBeforePoint = mantissa[0].count + (parts.count > 1 ? Int(parts[1]) ?? 0 : 0)
+        if digitsBeforePoint < 0 {
+            digits.insert(contentsOf: repeatElement(0, count: -digitsBeforePoint), at: 0)
+            digitsBeforePoint = 0
         }
-        if digits.count < point + places {
-            digits += repeatElement(0, count: point + places - digits.count)
+        if digits.count < digitsBeforePoint + places {
+            digits += repeatElement(0, count: digitsBeforePoint + places - digits.count)
         }
-        var kept = Array(digits[..<(point + places)])
-        let rest = digits[(point + places)...]
+        var kept = Array(digits[..<(digitsBeforePoint + places)])
+        let rest = digits[(digitsBeforePoint + places)...]
         if let first = rest.first,
             first > 5 || (first == 5 && (rest.dropFirst().contains { $0 != 0 } || (kept.last ?? 0) % 2 == 1))
         {
@@ -49,11 +48,11 @@ extension Double {
                 kept[index] += 1
             } else {
                 kept.insert(1, at: 0)
-                point += 1
+                digitsBeforePoint += 1
             }
         }
-        let whole = kept[..<point].drop { $0 == 0 }.map(String.init).joined()
-        return "\(sign)\(whole.isEmpty ? "0" : whole).\(kept[point...].map(String.init).joined())"
+        let whole = kept[..<digitsBeforePoint].drop { $0 == 0 }.map(String.init).joined()
+        return "\(sign)\(whole.isEmpty ? "0" : whole).\(kept[digitsBeforePoint...].map(String.init).joined())"
     }
 
     /// The number with `places` digits after the point, rounded by its exact binary value as printf rounds it.

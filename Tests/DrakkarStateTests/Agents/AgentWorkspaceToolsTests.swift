@@ -898,7 +898,6 @@ struct AgentWorkspaceToolsTests {
         let review = disk.center.store(for: project)
         await review.finish.beginDelete(child)
         let choice = try review.deleteDialog().defaultChoice
-        // Drakkar's removal holds it.
         project.removals.finishingByUser.insert(key)
         await review.finish.runDelete(choice: choice)
         guard case .failure(let title, _) = review.notice else {

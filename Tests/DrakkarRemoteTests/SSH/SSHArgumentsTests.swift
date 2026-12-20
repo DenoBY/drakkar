@@ -212,7 +212,6 @@ struct ChannelFailureTests {
         #expect(!SSHConnection.isTrustedSocket(path))
         try FileManager.default.setAttributes([.posixPermissions: 0o1777], ofItemAtPath: folder.directory.path)
         #expect(SSHConnection.isTrustedSocket(path))
-        // A plain file is not a socket.
         let file = folder.directory.file("plain")
         try Data().write(to: URL(filePath: file))
         #expect(!SSHConnection.isTrustedSocket(file))

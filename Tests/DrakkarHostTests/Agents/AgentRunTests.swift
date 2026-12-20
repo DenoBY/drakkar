@@ -238,7 +238,6 @@ struct AgentRunTests {
             var settings: JSONValue?
             var clean: JSONValue?
         }
-        // Launches an agent.
         func launch() async throws -> Started {
             let reply = try await client.call(.agentRun, Self.params(.new(sessionID: Self.session)))
             guard case .direct(let direct) = reply else { throw HostError.internal }

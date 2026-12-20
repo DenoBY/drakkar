@@ -491,7 +491,6 @@ package final class AppStore {
             project.tabState.activate(tab)
             return
         }
-        // A tab of a project's place on a server: its tab shows that place.
         for place in placeStores {
             guard let tab = place.tabs.first(where: { $0.id.uuidString == id }) else { continue }
             let home = place.tabStore

@@ -307,7 +307,6 @@ struct ServerMachinesTests {
         try await answer("111", in: machines)
         // The password came again after the code: Drakkar gives it itself; then the code is asked.
         try await answer("222", in: machines)
-        // Asked again right after: it was not taken, and the card says so.
         let card = try #require(machines.signingIn["dev-1"]?.model)
         #expect(await eventually { card.questionRefusal == "Permission denied: me@dev-1 did not take the password." })
         try await answer("pw2", in: machines)
@@ -439,7 +438,6 @@ struct ServerMachinesTests {
         #expect(await eventually { machines.setup?.model.task == .commits })
         let model = try #require(machines.setup?.model)
         #expect(model.commitName == "Novak.J" && model.commitEmail == "deno@example.com")
-        // Done puts what is typed in place of the server's own.
         try await host.answer("gitAccess.identity.set", with: GitIdentity(name: "Other", email: "o@example.com"))
         model.commitName = "Other"
         model.commitEmail = "o@example.com"
@@ -473,13 +471,11 @@ struct ServerMachinesTests {
         ]
         for (action, task) in links {
             machines.perform(action)
-            // Up at the click as that card, without the steps.
             #expect(machines.opening?.card.task == task, "\(action)")
             #expect(await eventually { machines.setup?.model.task == task }, "\(action)")
             machines.setup?.model.close()
             #expect(machines.setup == nil)
         }
-        // None of them moved the setup: the strip and Continue setup… stay where they were.
         #expect(store.servers.first?.setupStep == nil && store.servers.first?.setupCardDone == nil)
         await store.stop()
     }
@@ -508,7 +504,6 @@ struct ServerMachinesTests {
             machines.model.details["dev-1"].flatMap { machines.model.servers.first?.banner($0) }
         }
         #expect(strip()?.text == "Setup not finished")
-        // Closed before its last step, the setup leaves the strip up, and Continue setup… picks it up where it was.
         machines.perform(.continueSetup("dev-1"))
         #expect(await eventually { machines.setup?.model.step == .project })
         let first = try #require(machines.setup?.model)
@@ -520,7 +515,6 @@ struct ServerMachinesTests {
         #expect(strip()?.text == "Setup not finished")
         machines.perform(.continueSetup("dev-1"))
         #expect(await eventually { machines.setup?.model.step == .git })
-        // Skip, Skip, then Done: the user decided.
         let model = try #require(machines.setup?.model)
         model.skip()
         #expect(model.step == .project)
@@ -538,12 +532,10 @@ struct ServerMachinesTests {
         let gate = Gate()
         let (machines, store) = try await onlineServer(gate: gate)
         machines.perform(.showKey("dev-1"))
-        // Up at once, before the server or this Mac was asked anything.
         let opener = try #require(machines.opening)
         #expect(seen.cards.count == 1 && seen.cards.first === opener.shown)
         #expect(opener.card.model == nil && opener.card.failure == nil)
         #expect(machines.setup == nil)
-        // A second click while it loads opens nothing more.
         machines.perform(.addProject("dev-1"))
         #expect(machines.opening === opener && seen.cards.count == 1)
         gate.open()
@@ -563,7 +555,6 @@ struct ServerMachinesTests {
         #expect(await eventually { gate.held == 1 })
         opener.card.close()
         #expect(machines.opening == nil && (opener.shown as? FakeCard)?.isClosed == true)
-        // A new click opens a card again; the first load ends with nowhere to show it.
         machines.perform(.showKey("dev-1"))
         let again = try #require(machines.opening)
         #expect(await eventually { gate.held == 2 })
@@ -576,7 +567,6 @@ struct ServerMachinesTests {
     @Test func restartHostStartsAFreshDaemonThatTakesOverOverTheServersSsh() async throws {
         let (machines, store) = try await onlineServer()
         machines.perform(.restartHost("dev-1"))
-        // Said at the click, before the server answered.
         #expect(machines.model.details["dev-1"]?.restarting == true)
         let session = try #require(seen.sessions.first)
         #expect(
@@ -635,12 +625,10 @@ struct ServerMachinesTests {
         store.start()
         await store.serversLoaded()
         machines.perform(.continueSetup("dev-1"))
-        // Said in the setup's card, up since the click: Connect a server does not come up for it.
         let opener = try #require(machines.opening)
         #expect(await eventually { opener.card.failure == refused })
         #expect(machines.signingIn["dev-1"]?.model == nil)
         #expect(machines.setup == nil && seen.cards.count == 1)
-        // Try again: the next sign-in goes through, and the setup opens in the same card.
         opener.card.retry()
         #expect(opener.card.failure == nil)
         #expect(await eventually { machines.setup != nil })
@@ -660,7 +648,6 @@ struct ServerMachinesTests {
         await store.serversLoaded()
         machines.perform(.continueSetup("dev-1"))
         #expect(await eventually { machines.setup != nil })
-        // The setup's card alone: Connect a server never came up.
         #expect(seen.cards.count == 1)
         await store.stop()
     }
@@ -717,7 +704,6 @@ struct ServerMachinesTests {
         let windows = ShownWindows()
         machines.windows = windows
         let model = try #require(machines.setup?.model)
-        // Install, under way when Cancel setup stops it.
         model.confirm()
         #expect(model.step == .install)
         model.cancelSetup()
@@ -801,7 +787,6 @@ struct ServerMachinesTests {
         #expect(store.servers.first?.setupFinished == false)
         #expect(seen.cards.count == 2)
         #expect(machines.model.servers.map(\.name) == ["dev-4"])
-        // Closed midway: the machine keeps the step, which its panel names and Continue setup… opens.
         machines.closeSetup(startingLink: false)
         #expect(store.servers.first?.setupStep == "requirements")
         #expect(machines.model.details["dev-4"]?.setupStep == .requirements)

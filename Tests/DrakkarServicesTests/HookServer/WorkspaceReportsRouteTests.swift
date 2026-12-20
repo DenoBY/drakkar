@@ -93,7 +93,6 @@ struct WorkspaceReportsRouteTests {
         let first = Task { try await post(to: endpoint) }
         let second = Task { try await post(to: endpoint, agent: "pane-2") }
         #expect(await eventually { server.openReportWaits == 2 })
-        // A third wait finds the pool full.
         #expect(try await post(to: endpoint, agent: "pane-3").0 == 503)
         // The general pool is free: hooks still get through, one after another.
         for _ in 0..<3 {

@@ -141,7 +141,6 @@ struct AgentFilesSyncTests {
         #expect(joined.merged == [Self.skill])
         #expect(joined.conflicts.isEmpty)
         #expect(project.read(Self.skill) == "ONE\ntwo\nthree\nfour\nfive\nsix\nSEVEN\n")
-        // Carried once: a later check finds nothing new.
         #expect(await project.check(second) == .unchanged([]))
         #expect(await project.check(first) == .unchanged([]))
     }

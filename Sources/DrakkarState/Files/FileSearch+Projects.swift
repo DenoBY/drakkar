@@ -54,7 +54,6 @@ extension FileSearch {
         }
         let nested = repositories.filter { !$0.prefix.isEmpty }
         let ownIsRepository = repositories.contains { $0.prefix.isEmpty }
-        // The root's own files first, searched by its git when it is a repository, from disk otherwise.
         var searches: [(folder: CopyRepository, request: TextSearchRequest)] = []
         if var own = Self.rootRequest(request, nested: nested.map(\.prefix)) {
             // Drakkar's notes in a workspace's folder without git are no one's files.

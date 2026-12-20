@@ -157,7 +157,6 @@ struct AttachTests {
         try await client.connect(over: await outdated.connectInMemory())
         let updateNeeded = if case .connected(_, .hostUpdateNeeded) = await client.state { true } else { false }
         try #require(updateNeeded)
-        // The pane waits through it rather than attaching or ending.
         #expect(await eventually { await broker.waitsForUpdatedHost >= 1 })
         #expect(terminals.attaches.count == 1)
         await client.disconnect()
@@ -177,13 +176,11 @@ struct AttachTests {
         try await broker.start()
         let token = await broker.register("pane", AttachBroker.Pane(client: client, session: session))
         #expect(await !broker.waitAttached("other", within: .seconds(5)))
-        // No helper yet: nothing is attached.
         #expect(await !broker.waitAttached("pane", within: .milliseconds(100)))
         let helper = try helper(pane: "pane", token: token)
         #expect(await broker.waitAttached("pane", within: .seconds(30)))
         await client.disconnect()
         #expect(await eventually { await !broker.waitAttached("pane", within: .milliseconds(10)) })
-        // One who waits while the machine is away goes on once the pane attaches again.
         let waiting = Task { await broker.waitAttached("pane", within: .seconds(30)) }
         try await client.connect(over: await engine.connectInMemory())
         #expect(await waiting.value)
@@ -382,7 +379,6 @@ struct AttachTests {
         await refused.start()
         #expect(await eventually { await refused.end != nil })
         #expect(await silent.end == nil)
-        // The one that waited hangs up: a helper is served again.
         await silent.close()
         #expect(await eventually { broker.connectionsNamingNoPane == 0 })
         let helper = try RunningHelper(socket: broker.socketPath, pane: "pane", token: token)

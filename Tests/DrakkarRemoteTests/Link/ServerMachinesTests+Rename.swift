@@ -57,7 +57,6 @@ extension ServerMachinesTests {
         #expect(after.signIn == before.signIn)
         #expect(after.git == before.git)
         #expect(machines.model.details["dev-1"] == nil)
-        // Not a new connection: the same one goes on.
         #expect(await host.params(of: "host.initialize").count == connects)
         #expect(await seen.sessions.first?.closed == 0)
 

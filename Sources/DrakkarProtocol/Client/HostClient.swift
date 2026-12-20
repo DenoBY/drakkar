@@ -710,7 +710,6 @@ package actor HostClient {
             // A notification of a newer host: additive, so ignored.
             break
         case .request(let id, _):
-            // The host does not call the client.
             let failure = RPCFailure(
                 id: id,
                 error: RPCErrorObject(code: RPCErrorObject.methodNotFound, message: "no client methods")

@@ -91,7 +91,6 @@ struct SSHConnectionTests {
         #expect(kill(control, 0) == 0)
         #expect(lines(of: "exits").isEmpty)
         try FileManager.default.removeItem(atPath: folder.directory.file("check-hangs"))
-        // The same master again, without a new sign-in.
         #expect(try await link.signIn(interactive: false) == socket)
         #expect(lines(of: "masters").count == 1)
         await link.close()

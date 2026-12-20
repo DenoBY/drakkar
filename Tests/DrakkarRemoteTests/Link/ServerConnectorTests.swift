@@ -104,7 +104,6 @@ struct ServerConnectorTests {
         #expect(run.input == Array("ssh-ed25519 AAAAmac me@mac\n".utf8))
         model.confirm()
         #expect(await eventually { connector.connected != nil })
-        // One session for the server: the one signed in with the password goes on.
         #expect(made.sessions.count == 1)
     }
 

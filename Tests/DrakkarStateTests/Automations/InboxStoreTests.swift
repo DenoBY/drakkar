@@ -63,7 +63,6 @@ struct InboxStoreTests {
         #expect(fixture.processes.requests.isEmpty)
         #expect(fixture.control.calls.isEmpty)
         #expect(fixture.inbox.pendingAnswers.isEmpty)
-        // The question stays open.
         guard case .question(_, nil)? = fixture.inbox.item(question.id)?.kind else {
             Issue.record("The question was closed")
             return

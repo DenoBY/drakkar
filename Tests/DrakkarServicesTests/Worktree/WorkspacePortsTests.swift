@@ -111,7 +111,6 @@ struct WorkspacePortsTests {
         let block = try #require(given[path])
         #expect(block != first.ports)
         #expect(try await manager.markers.read(in: path)?.ports == block)
-        // It keeps the block from then on.
         #expect(await manager.assignPorts(to: [path], in: repo.url, layout: layout).isEmpty)
     }
 

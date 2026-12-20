@@ -353,7 +353,6 @@ struct BackgroundAgentsTests {
         try agent.post(Real.prompt("now the docs"))
         #expect(agent.pane.status == .working)
         #expect(agent.pane.subagents.running.isEmpty)
-        // Its Stop's list still has a2.
         try agent.post(Real.stop(running: ["a2"]))
         #expect(agent.pane.status == .waiting(agents: 1))
     }

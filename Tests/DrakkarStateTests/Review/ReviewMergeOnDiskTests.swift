@@ -82,7 +82,6 @@ struct ReviewMergeOnDiskTests {
         )
     }
 
-    // Regression: Merge took the branch as it was at the click, with commits the dialog never listed.
     @Test("Merge takes the tip the dialog listed; a commit or another main branch since merges nothing")
     func mergeTakesShownTip() async throws {
         let fixture = try await fixture()

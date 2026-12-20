@@ -181,14 +181,12 @@ struct HostInstallIntegrationTests {
         await firstRemote.stop()
         let installed = try await server.run("stat -c '%i %Y' '\(binary(build))'")
 
-        // The app again: a new link, a new installer.
         let second = try link(to: server, build: build)
         let installer = CountingInstaller(HostInstaller(shell: second, binaries: fixture.current))
         let secondRemote = remote(second, installer: installer, build: build)
         await secondRemote.start()
         #expect(await online(secondRemote) == build)
         #expect(await installer.installs == 0)
-        // Asked to install all the same, it finds the same binary there and sends nothing.
         try await installer.installer.install()
         #expect(try await server.run("stat -c '%i %Y' '\(binary(build))'") == installed)
         await secondRemote.stop()
@@ -217,7 +215,6 @@ struct HostInstallIntegrationTests {
         }
         let oldDaemon = try await server.processes(of: binary(old), running: "daemon")
         #expect(oldDaemon.count == 1)
-        // The app quits; its next build connects.
         await oldRemote.stop()
 
         let newLink = try link(to: server, build: new)
@@ -281,7 +278,6 @@ struct HostInstallIntegrationTests {
         }
         _ = try await server.run("rm -rf ~/.drakkar-host")
 
-        // A clean server: no host there yet.
         let newLink = try link(to: server, build: new)
         let newInstaller = CountingInstaller(HostInstaller(shell: newLink, binaries: fixture.next))
         let newRemote = remote(newLink, installer: newInstaller, build: new, expectedHost: first.hostId)
@@ -305,7 +301,6 @@ struct HostInstallIntegrationTests {
         #expect(await newInstaller.installs == 0)
         #expect(try await server.processes(of: binary(new), running: "daemon").isEmpty)
 
-        // Use this server: its host is updated to this build and answers with the id it had.
         #expect(await newRemote.takeHost(second.hostId))
         #expect(await newRemote.attemptNow())
         let answer = await onlineHost(newRemote)
@@ -331,7 +326,6 @@ struct HostInstallIntegrationTests {
             await #expect(throws: HostInstallFailure.damagedOnTheWay, "\(damage)") { try await installer.install() }
             #expect(try await server.run(Self.leftInBin).isEmpty, "\(damage)")
         }
-        // The client takes a damaged copy for a network's fault and tries again by itself.
         #expect(HostInstallFailure.damagedOnTheWay.retriesOnItsOwn)
         let remote = remote(link, installer: HostInstaller(shell: link, binaries: fixture.current), build: build)
         await remote.start()

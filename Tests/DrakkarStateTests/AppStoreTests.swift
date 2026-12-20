@@ -68,7 +68,6 @@ struct ProjectStoreTests {
             return
         }
         #expect(agent == .claude)
-        // The Commit window made the first commit.
         harness.git.repository.withLock { $0.hasCommits = true }
         await project.creations.firstCommitDone()
         #expect(project.workspaces.map(\.folderName) == ["ws-1"])

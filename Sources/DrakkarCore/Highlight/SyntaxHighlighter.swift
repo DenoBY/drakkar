@@ -502,12 +502,11 @@ enum SyntaxLayer {
             default: false
             }
         }
-        // Lower-cases an ASCII letter and nothing else that could pass for one.
-        func lower(_ unit: UInt16) -> UInt16 { (0x41...0x5A).contains(unit) ? unit | 0x20 : unit }
-        let first = lower(units[index])
+        func asciiLowercased(_ unit: UInt16) -> UInt16 { (0x41...0x5A).contains(unit) ? unit | 0x20 : unit }
+        let first = asciiLowercased(units[index])
         guard first == 0x74 || first == 0x66, index == 0 || !isWord(units[index - 1]) else { return 0 }
         for word in todoWords where word.first == first && index + word.count <= upper {
-            let matches = word.indices.allSatisfy { lower(units[index + $0]) == word[$0] }
+            let matches = word.indices.allSatisfy { asciiLowercased(units[index + $0]) == word[$0] }
             if matches, index + word.count == units.count || !isWord(units[index + word.count]) { return word.count }
         }
         return 0

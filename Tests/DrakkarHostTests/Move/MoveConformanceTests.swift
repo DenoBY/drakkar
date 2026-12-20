@@ -104,12 +104,10 @@ extension HostSuites.HostConformanceTests {
             let package = try await moves.pack(id, known: [])
             #expect(try await moves.pack(id, known: []) == package)
             try await moves.recheck(id)
-            // Its bytes, from any offset.
             let tail = try await StreamedBytes.read(
                 try await moves.export(id, part: .workspace, from: package.size - 10)
             )
             #expect(tail.count == 10)
-            // The session and its subagent's transcript are packed.
             let exported = try await moves.exportSessions(id, workspace: moving.workspace, workspaceID: moving.id)
             #expect(exported.sessions == [MoveWorkspace.session])
             #expect(

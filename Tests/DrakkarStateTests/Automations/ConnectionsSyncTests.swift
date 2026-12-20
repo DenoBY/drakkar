@@ -46,7 +46,6 @@ struct ConnectionsSyncTests {
         #expect(await eventually { try await server.holds([apiKey: Self.value]) })
         #expect(try await server.kept().map(\.name) == ["API_KEY"])
 
-        // A new value replaces the one there.
         try await store.setValue(Self.changed, for: "API_KEY", in: "API_KEY")
         #expect(await eventually { try await server.holds([apiKey: Self.changed]) })
 
@@ -65,7 +64,6 @@ struct ConnectionsSyncTests {
         try await store.allow("box", shown: box(host: "box-2.example"))
         #expect(await eventually { try await host(of: "box", on: server) == "box-2.example" })
 
-        // A rename moves the connection and its value there too.
         try await store.rename("API_KEY", to: "STRIPE_KEY")
         let stripe = SecretKey(connection: "STRIPE_KEY", name: "STRIPE_KEY")
         #expect(await eventually { try await server.kept().map(\.name).sorted() == ["STRIPE_KEY", "box"] })
@@ -87,7 +85,6 @@ struct ConnectionsSyncTests {
         )
         #expect(try await server.holds([SecretKey(connection: "pay.STRIPE_KEY", name: "STRIPE_KEY"): Self.changed]))
 
-        // A delete removes it there.
         try await store.delete("box")
         #expect(await eventually { try await server.kept().map(\.name) == ["pay.STRIPE_KEY"] })
 

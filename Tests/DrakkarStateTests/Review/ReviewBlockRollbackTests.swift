@@ -59,7 +59,6 @@ struct ReviewBlockRollbackTests {
         )
     }
 
-    // Regression: the block went back to HEAD as it was at the click, after a commit since the diff.
     @Test("A block goes back to the commit HEAD was at when the diff was read, not to a later one")
     func headPinnedWithTheDiff() async throws {
         let setup = try #require(await reviewed("main"))

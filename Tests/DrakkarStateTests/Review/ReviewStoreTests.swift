@@ -156,7 +156,6 @@ struct ReviewStoreTests {
         #expect(title == "claude is not running")
     }
 
-    // Regression: Review read a copy again only when its line counts moved, so a new file or a commit went unseen.
     @Test("Every git read of a copy moves its revision, which Review reads the changes again on")
     func gitRevisionMoves() async throws {
         let setup = try #require(await reviewed())
@@ -167,7 +166,6 @@ struct ReviewStoreTests {
         #expect(setup.project.main.gitRevision > main)
     }
 
-    // Regression: every untracked file was read whole before its size was checked.
     @Test("A large new file is listed without its lines and without being read")
     func largeUntrackedNotRead() async throws {
         var repository = ReviewRepository()
@@ -203,7 +201,6 @@ struct ReviewStoreTests {
         #expect(files["notes.md"]?.additions == 2)
     }
 
-    // Regression: notes and choices kept by path went to the next ws-N made at the same path.
     @Test("A copy that only left git's list keeps its notes; a workspace made at its path starts without them")
     func goneWorkspaceForgotten() async throws {
         let setup = try #require(await reviewed())
@@ -245,7 +242,6 @@ struct ReviewStoreTests {
             ("origin/main", nil),
             // `git switch --create fix origin/develop`, as the reflog records it.
             ("origin/develop", "origin/develop"),
-            // A local branch.
             ("main", nil),
         ] as [(String, String?)]
     )

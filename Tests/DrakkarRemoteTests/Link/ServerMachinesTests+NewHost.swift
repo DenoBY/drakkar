@@ -54,11 +54,9 @@ extension ServerMachinesTests {
         #expect(banner.other == MachineFactRow.Link("Remove machine…", .askToRemove("HardBox")))
         #expect(machines.bell.rows.map(\.title) == ["HardBox: new Drakkar install"])
 
-        // Remove machine… of the box is the sheet of the row's menu.
         machines.perform(.askToRemove("HardBox"))
         #expect(machines.model.removing == "HardBox")
         machines.model.cancelRemove()
-        // Cancel of Use this server changes nothing.
         machines.perform(.askToUseServer("HardBox"))
         #expect(machines.model.usingServer == "HardBox")
         machines.model.cancelUseServer()
@@ -76,7 +74,6 @@ extension ServerMachinesTests {
         #expect(!taken.setupFinished && taken.signInMethod == nil && taken.setupCardDone == nil)
         #expect(await eventually { store.reached["HardBox"]?.hostId == HostID(rawValue: "server-1") })
         #expect(machines.bell.rows.allSatisfy { $0.kind != .problem })
-        // The setup opens again, from its first step.
         #expect(await eventually { machines.setup != nil })
         #expect(machines.setup?.name == "HardBox")
         #expect(machines.setup?.model.step == .requirements)

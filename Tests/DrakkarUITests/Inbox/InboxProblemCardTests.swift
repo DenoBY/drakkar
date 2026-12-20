@@ -139,7 +139,6 @@ struct InboxProblemCardTests {
         subtree(view).count { $0 is MarkdownPreviewView }
     }
 
-    // The frame of the view in the holder's coordinates.
     private static func frame(of view: NSView, in holder: NSView) -> NSRect {
         view.convert(view.bounds, to: holder)
     }

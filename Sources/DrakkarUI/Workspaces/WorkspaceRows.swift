@@ -320,7 +320,6 @@ package final class WorkspaceRowView: Surface {
             hasLinks
             ? Dims.blockPadding + (Dims.nameLine - nameHeight) / 2
             : (height - nameHeight - (hasNote ? noteHeight : 0)) / 2
-        // What follows the name on its line, each with the gap before it.
         typealias Worktree = WorktreeRowMetrics
         var after: [AfterName] = []
         if !lock.isHidden {

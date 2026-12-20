@@ -198,7 +198,6 @@ struct SettingsMenu: View {
     private func hover(_ item: SettingsMenuItem, _ isInside: Bool) {
         if isInside {
             hovered = item.id
-            // The pointer on another item closes the open submenu, and on one with a submenu opens it.
             openSubmenu = item.submenu != nil && item.isEnabled ? item.id : nil
         } else if hovered == item.id {
             hovered = nil

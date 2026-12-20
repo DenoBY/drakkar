@@ -128,7 +128,6 @@ private struct KitButtonLabel: View {
             }
         }
         .padding(.horizontal, button.padding)
-        // A row fills the width and height its list gives it.
         .frame(maxWidth: isRow ? .infinity : nil, maxHeight: isRow ? .infinity : nil, alignment: .leading)
         .frame(height: isRow ? nil : Metrics.dialogButtonHeight)
         .background(shape.fill(button.fill(hovering: hovering, pressing: pressing)?.color ?? .clear))

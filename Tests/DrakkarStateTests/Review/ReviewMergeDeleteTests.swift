@@ -85,7 +85,6 @@ struct ReviewMergeDeleteTests {
         try opened.disk.write("new.py", "new\n", in: opened.workspace.path)
         await opened.review.finish.runMerge(.mergeCommit, deleteAfter: true)
         #expect(steps(opened).isEmpty)
-        // The merge went in.
         #expect(try await opened.disk.git("show", "main:shared.txt", in: opened.disk.repo()).hasPrefix("two"))
         guard case .failure(let title, let detail) = opened.review.notice else {
             Issue.record("expected the kept notice, got \(String(describing: opened.review.notice))")

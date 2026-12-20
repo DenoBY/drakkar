@@ -9,10 +9,10 @@ import DrakkarProtocol
 
 // The flow tools of the machine's agents, read over the engine's copy of the Mac's flows: an agent of a project reaches
 // only its project's own flow, the agent of this Mac's Scratch every flow. A change is checked as the Mac checks it.
-// For this Mac's window, which tells what only it knows (`PaneToolFacts.flow`, `ScratchToolFacts.flow`), the answer carries the change, which the
-// window applies as its agent's and answers with what it did. An agent's own call to `/mcp`, on a machine with no Mac
-// of its own, only proposes it (`HostEngine.propose`): the Mac takes it as its agent's change, so what runs something
-// waits for Allow there. Nothing changes in the copy meanwhile.
+// For this Mac's window, which tells what only it knows (`PaneToolFacts.flow`, `ScratchToolFacts.flow`), the answer
+// carries the change, which the window applies as its agent's and answers with what it did. An agent's own call to
+// `/mcp`, on a machine with no Mac of its own, only proposes it (`HostEngine.propose`): the Mac takes it as its agent's
+// change, so what runs something waits for Allow there. Nothing changes in the copy meanwhile.
 extension HostEngine {
     /// What a flow tool that changes the flows asks for: nothing, as the flow is that way already, or a change.
     private enum FlowAsk {

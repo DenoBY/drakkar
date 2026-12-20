@@ -546,7 +546,7 @@ extension HostEngine {
             // Stop setup of the folder: the projects after the one it stopped do not run.
             if settingsRuns.stopped.contains(folderKey) { break }
             let key = PathKey.normalized(setup.member.worktree)
-            // Running from now on for the settings tools and Delete: the folder and the project's worktree.
+            // Running from now on for the settings tools and Delete.
             markRunning(folderKey, RunningSetup(isFull: false, command: setup.command))
             markRunning(key, RunningSetup(isFull: false, command: setup.command))
             let request = ScriptRequest(

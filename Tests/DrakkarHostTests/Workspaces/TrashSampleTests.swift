@@ -34,7 +34,7 @@ struct TrashSampleTests {
         ledger.forget(record)
         #expect(String(bytes: try Data(contentsOf: file), encoding: .utf8) == TrashSamples.ledgerForgot)
 
-        // The SEC-4 digest is the app's: a teardown it readied runs at the host's purge, and no other.
+        // The digest is the app's: a teardown it readied runs at the host's purge, and no other.
         try Data(TrashSamples.ledgerKept.utf8).write(to: file)
         let read = TrashTeardownLedger(file: file, log: DrakkarLog.silent)
         #expect(read.holds(record))

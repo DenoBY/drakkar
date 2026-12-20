@@ -879,7 +879,6 @@ struct WorkspaceReportsTests {
             reason: .resume
         )
         #expect(context == report("Workspace \(child.name) finished:\nForm built."))
-        // Given once.
         let again = await creator.harness.hooks.sessionStartContext(
             ofAgent: resumed.agentID,
             session: creator.session,

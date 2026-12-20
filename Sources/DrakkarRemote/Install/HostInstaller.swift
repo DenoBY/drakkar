@@ -205,7 +205,8 @@ package actor HostInstaller: HostInstalling {
     static let reportedPrefix = "drakkar-install reported "
 
     // The user's login shell runs the line, fish and csh too: no backslash, which fish reads inside single quotes,
-    // and a whole statement on each line (`RemoteCommand.oneLine`). `incoming/` holds each upload until it checks out; one older than a day was cut off with its connection.
+    // and a whole statement on each line (`RemoteCommand.oneLine`). `incoming/` holds each upload until it checks out;
+    // one older than a day was cut off with its connection.
     static let installScript = """
         b=$1 want=$2 needle=$3
         root=$HOME/.drakkar-host

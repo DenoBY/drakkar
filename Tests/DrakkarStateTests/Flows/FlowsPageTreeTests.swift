@@ -843,7 +843,6 @@ extension FlowsPageTests {
         #expect(flows.flow("default")?.lines.map(\.id) == Self.defaultFlow.lines.map(\.id))
         #expect(page.selection == .line("only-plan"))
         #expect(flows.deletions.pending.isEmpty)
-        // Its late saves write again.
         #expect(page.mayWrite(FlowEditorAddress(flow: "default", line: "only-plan")))
 
         // A whole skill: then the first line of the flow, wherever it is.
@@ -1011,7 +1010,6 @@ extension FlowsPageTests {
         #expect(page.selection == .plugin("team"))
         #expect(imports.removed.withLock { $0 }.isEmpty)
 
-        // The plugin's own line deletes as a plugin too.
         try await page.delete(.line("team"), in: "strict-review", flows: flows)
         #expect(flows.deletions.pending.last?.deletion.title == "Removed team-conventions from Strict review")
         try await Self.undoLast(page, flows: flows)

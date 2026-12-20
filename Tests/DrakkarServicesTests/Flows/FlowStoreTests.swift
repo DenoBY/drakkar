@@ -1580,7 +1580,6 @@ struct FlowStoreSkillFileTests {
         #expect(await fixture.store.history(of: "notes", in: "default").isEmpty)
         #expect(await fixture.store.history(ofFile: "../template.md", line: "notes", in: "default").isEmpty)
 
-        // A rename takes the history along.
         try await fixture.store.renameSkillFile(
             "template.md",
             to: "docs/template.md",

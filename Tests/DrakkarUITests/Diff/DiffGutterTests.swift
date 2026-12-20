@@ -125,7 +125,6 @@ struct DiffGutterTests {
         header.scrollX = 200
         let scrolled = try pixels(of: header)
         let gutterWidth = Int(columns.codeX)
-        // The number column draws the same; the code does not.
         #expect(atStart.columns(0..<gutterWidth) == scrolled.columns(0..<gutterWidth))
         #expect(atStart.columns(gutterWidth..<600) != scrolled.columns(gutterWidth..<600))
         // The number is there to stay: the column is not bare background.

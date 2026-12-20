@@ -548,7 +548,6 @@ struct AutomationRunnerTests {
         finish.continuation.finish()
         #expect(await eventually { await runner.activeRunIDs.isEmpty })
         #expect(try fixture.records(of: entry).first?.status == .done)
-        // The next copy takes what this one left.
         #expect(fixture.requests.pending().count == 1)
         #expect(await runner.serve() == 0)
     }

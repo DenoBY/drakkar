@@ -195,7 +195,6 @@ struct FlowToolPinTests {
             fixture.flows.flow("mine")?.lines.map(\.id) == ["reviewer", "use-tabs", "say-hi", "status", "pisi-testy"]
         )
 
-        // Undo takes the agent's new line away.
         await fixture.flows.undo(added)
         #expect(fixture.flows.flow("mine")?.line("use-tabs") == nil)
     }

@@ -83,13 +83,11 @@ struct GitClientWorktreeTests {
         try await repo.commitAll("two")
         #expect(try await git.uniqueCommits(branches: ["topic"], in: repo.url) == 2)
 
-        // Another local branch holds the first commit only.
         try await git.createBranch("other", at: "topic~1", checkout: false, in: repo.url)
         #expect(try await git.uniqueCommits(branches: ["topic"], in: repo.url) == 1)
         // Counted together, the commit they share is theirs alone.
         #expect(try await git.uniqueCommits(branches: ["topic", "other"], in: repo.url) == 2)
 
-        // Merged into main: nothing is unique any more.
         try await git.checkout("main", track: false, in: repo.url)
         try await repo.git("merge", "--ff-only", "--quiet", "topic")
         #expect(try await git.uniqueCommits(branches: ["topic"], in: repo.url) == 0)
@@ -168,7 +166,6 @@ struct GitClientWorktreeTests {
         #expect(added != clean)
         try repo.write("a.txt", "changed")
         #expect(try await git.worktreeTree(in: repo.url) != added)
-        // The user's index, staging and object store are untouched.
         #expect(FileManager.default.contents(atPath: index.path(percentEncoded: false)) == indexBefore)
         #expect(objectFiles(in: repo) == objectsBefore)
         #expect(try await repo.git("status", "--porcelain").contains("?? new.txt"))

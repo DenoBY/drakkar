@@ -329,7 +329,6 @@ struct RemoteHostClientTests {
         let remote = remote()
         await remote.start()
         #expect(await eventually { await remote.status == .needsAttention(.ssh(.authenticationFailed)) })
-        // Wake does not bring a password prompt back on its own.
         events.send(.didWake)
         #expect(await link.opens == 1)
 
@@ -346,7 +345,6 @@ struct RemoteHostClientTests {
         await remote.start()
         #expect(await eventually { if case .offline = await remote.status { true } else { false } })
         let offline = await remote.status
-        // The user's attempt fails too: it ends, and the status is offline since the same moment as before.
         #expect(await remote.attemptNow() == false)
         #expect(await link.opens == 2)
         #expect(await remote.status == offline)
@@ -458,7 +456,6 @@ struct RemoteHostClientTests {
         #expect(await eventually { await isOnline(remote) })
         await link.setHealthy(false)
         events.send(.networkChanged)
-        // The dead link is dropped and the reconnect does not wait out the backoff.
         #expect(await eventually { await link.opens == 2 })
         #expect(await eventually { await isOnline(remote) })
         await remote.stop()
@@ -504,7 +501,6 @@ struct RemoteHostClientTests {
         #expect(await remote.takeHost(reinstalled))
         await remote.reconnectNow()
         #expect(await eventually { await isOnline(remote) })
-        // Online, there is nothing left to take.
         #expect(await !remote.takeHost(reinstalled))
         await remote.stop()
     }
@@ -520,7 +516,6 @@ struct RemoteHostClientTests {
         #expect(tries.failedAt != nil)
         #expect(tries.attempt == nil)
         #expect((tries.nextAt ?? .distantPast) > Date().addingTimeInterval(3000))
-        // Reconnect: the attempt is the user's while it runs, and no next one is due.
         await link.hold()
         await remote.reconnectNow()
         #expect(await eventually { await link.waitingOpens == 1 })
@@ -541,7 +536,6 @@ struct RemoteHostClientTests {
         events.send(.didWake)
         #expect(await eventually { await link.waitingOpens == 1 })
         #expect(await remote.tries.attempt == .automatic)
-        // The last failure stays known while the next attempt runs.
         #expect(await remote.tries.failure == .unreachable("Connection refused"))
         await remote.reconnectNow()
         #expect(await remote.tries.attempt == .user)

@@ -179,7 +179,6 @@ struct RemoteHostClientInstallTests {
         var statuses = remote.statusChanges.makeAsyncIterator()
         await remote.start()
         #expect(await statuses.next() == .connecting)
-        // Straight to the user, never updating: nothing went to the server.
         #expect(await statuses.next() == .needsAttention(.wrongHost(.init(id: HostID(rawValue: "b96f8ed2")))))
         #expect(await installer.lookups == 1)
         #expect(await installer.installs == 0)
@@ -228,7 +227,6 @@ struct RemoteHostClientInstallTests {
         await remote.start()
         #expect(await eventually { await remote.status == .needsAttention(.wrongHost(.init(id: nil))) })
         #expect(await installer.installs == 0)
-        // Reconnect alone reads the folder again and still installs nothing.
         await link.endWith(.commandNotFound)
         #expect(await remote.attemptNow() == false)
         #expect(await remote.status == .needsAttention(.wrongHost(.init(id: nil))))
@@ -245,7 +243,6 @@ struct RemoteHostClientInstallTests {
             }
         )
         #expect(await installer.installs == 1)
-        // That host is the machine's now: another one later is not taken unasked.
         await host.setHostId(HostID(rawValue: "someone-else"))
         await link.setHealthy(false)
         events.send(.networkChanged)
