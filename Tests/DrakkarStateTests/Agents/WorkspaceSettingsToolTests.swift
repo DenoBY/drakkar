@@ -83,7 +83,7 @@ struct WorkspaceSettingsToolTests {
         #expect(notice.title == "Workspaces set up · \(name)")
         #expect(notice.detail == "\(name) · \(fixture.project.mainName)")
         #expect(notice.agent == .claude && PathKey.normalized(notice.project) == PathKey.normalized(fixture.root))
-        let window = try #require(fixture.app.window(of: fixture.project))
+        let window = try #require(fixture.app.appWindows.window(of: fixture.project))
         #expect(fixture.app.workspaceNotices(in: window) == [notice])
     }
 
@@ -1028,7 +1028,7 @@ struct WorkspaceSettingsToolTests {
         #expect(disk.app.preferences.preferences(for: root.project.root).pendingCommands == nil)
         #expect(api.settings.revision == revision + 1)
         let notice = try #require(disk.app.workspaceNotices.first)
-        #expect(notice.windowID == disk.app.window(of: root)?.id)
+        #expect(notice.windowID == disk.app.appWindows.window(of: root)?.id)
         #expect(PathKey.normalized(notice.project) == PathKey.normalized(api.project.root))
         #expect(notice.title == "Workspaces set up · api")
 

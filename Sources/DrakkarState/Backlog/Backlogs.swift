@@ -2,11 +2,9 @@ import DrakkarModel
 import DrakkarProtocol
 import Foundation
 
-/// What the backlogs need from the app: its open projects and the windows their notices show in.
+/// What the backlogs need from the app: the windows their notices show in.
 @MainActor
 protocol BacklogsDelegate: AnyObject {
-    func project(at root: URL) -> ProjectStore?
-    func select(_ project: ProjectStore, keepsInbox: Bool)
     func noticeWindow(for project: ProjectStore) -> NoticeWindow?
     var appNoticeWindow: NoticeWindow? { get }
 }
@@ -23,13 +21,16 @@ package final class Backlogs {
     /// Deleted worktrees waiting for Undo or the purge: a task's Delete can be undone while its batch waits.
     private let trash: TrashKeeper
     let noticeCenter: NoticeCenter
-    /// The app, which knows the open projects and their windows.
+    /// The open projects and their windows.
+    let appWindows: AppWindows
+    /// The app, which knows the windows of the notices.
     weak var delegate: (any BacklogsDelegate)?
 
-    init(storage: (any BacklogStorage)?, trash: TrashKeeper, noticeCenter: NoticeCenter) {
+    init(storage: (any BacklogStorage)?, trash: TrashKeeper, noticeCenter: NoticeCenter, appWindows: AppWindows) {
         self.storage = storage
         self.trash = trash
         self.noticeCenter = noticeCenter
+        self.appWindows = appWindows
     }
 
     /// Returns the backlog of the store's root, created and read on first use; one per root.
@@ -60,13 +61,13 @@ package final class Backlogs {
     ///
     /// Each holds its task: links name it by its path there.
     func listedWorkspaces(atRoot root: URL) -> [String] {
-        delegate?.project(at: root)?.placeGroup.flatMap { $0.workspaces.map { PathKey.normalized($0.path) } } ?? []
+        appWindows.project(at: root)?.placeGroup.flatMap { $0.workspaces.map { PathKey.normalized($0.path) } } ?? []
     }
 
     /// What the backlog tools of the agent of Scratch need of the project at `root` that this Mac's host does not
     /// know, `nil` for a closed one.
     func backlogToolFacts(at root: URL) -> BacklogToolFacts.OpenProject? {
-        guard let project = delegate?.project(at: root) else { return nil }
+        guard let project = appWindows.project(at: root) else { return nil }
         let workspaces = project.workspaces.map { (PathKey.normalized($0.path), project.toolName(of: $0)) }
         return BacklogToolFacts.OpenProject(
             root: root.path(percentEncoded: false),

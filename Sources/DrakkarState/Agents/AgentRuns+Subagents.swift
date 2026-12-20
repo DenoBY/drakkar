@@ -21,7 +21,7 @@ extension AgentRuns {
     var liveAgentSessions: Set<String> {
         var sessions = Set<String>()
         let ended = subagentActivity.endedPanes
-        let panes = projects.flatMap(\.tabs).flatMap(\.orderedPanes) + panesOutsideTabs
+        let panes = appWindows.projects.flatMap(\.tabs).flatMap(\.orderedPanes) + panesOutsideTabs
         for pane in panes {
             sessions.formUnion(pane.otherSessions)
             guard pane.kind.isAgent, pane.exit == nil, !ended.contains(pane.agentID) else { continue }
@@ -60,7 +60,7 @@ extension AgentRuns {
             if case .subagentEnded(_, let maybeInCopy) = event.kind { namesCopy = maybeInCopy }
         }
         var found = false
-        for project in allStores {
+        for project in appWindows.allStores {
             let copies = project.agentCopies.subagentCopies().filter { matches($0.copy, $0.marker) }.map(\.copy)
             found = found || !copies.isEmpty
             project.agentCopies.scheduleSubagentCopyChecks(of: copies)
@@ -90,7 +90,7 @@ extension AgentRuns {
             if let session = pane.sessionID { services.hookServer.forget(session: session) }
         }
         if subagentActivity != before { subagentRuns += 1 }
-        for project in allStores {
+        for project in appWindows.allStores {
             project.agentCopies.scheduleSubagentCopyChecks(of: project.agentCopies.subagentCopies().map(\.copy))
         }
     }
@@ -110,7 +110,7 @@ extension AgentRuns {
     private func freeUnstartedCopies(after event: AgentEvent) {
         // Most events end no turn: no need to walk the copies.
         guard event.work != nil, event.subagentID == nil else { return }
-        for project in allStores {
+        for project in appWindows.allStores {
             let unstarted = project.agentCopies.subagentCopies().compactMap { copy, marker in
                 subagentActivity.unstartedAgent(of: marker, endingTurn: event).map { (copy: copy, agent: $0) }
             }

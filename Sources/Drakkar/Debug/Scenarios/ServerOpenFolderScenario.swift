@@ -95,7 +95,7 @@ enum ServerOpenFolderScenario {
             let open = try s.found(s.ui.accessibleButtons("Open", in: welcome).last, "Open")
             try s.user.press(open)
         } expect: {
-            let project = try s.found(store.project(at: root), "\(folder) open")
+            let project = try s.found(store.appWindows.project(at: root), "\(folder) open")
             try s.check(project.isServerPlace, "its tab on \(server.name)", got: "on this Mac")
             try s.check(isRead(project), "read from \(server.name)", got: "not yet")
             let known = try s.found(store.knownProjects.knownProject(at: root), "\(folder) on Welcome")
@@ -175,13 +175,13 @@ enum ServerOpenFolderScenario {
         try await s.step("Wait for \(folder)'s tab to come back from \(server.name)", within: .seconds(60)) {
         } expect: {
             let project = try s.found(
-                store.projects.first { $0.project.livesOnServers },
+                store.appWindows.projects.first { $0.project.livesOnServers },
                 "a project that lives only on \(server.name)"
             )
             try s.check(project.project.name == folder, folder, got: project.project.name)
             try s.check(isRead(project), "read from \(server.name)", got: "not yet")
         }
-        let project = try s.found(store.projects.first { $0.project.livesOnServers }, folder)
+        let project = try s.found(store.appWindows.projects.first { $0.project.livesOnServers }, folder)
         await s.shot("tab-again", of: try s.ui.projectWindow(of: project.project.root))
     }
 }

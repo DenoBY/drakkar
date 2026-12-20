@@ -4,13 +4,6 @@ import DrakkarServices
 import Foundation
 import Observation
 
-/// What the settings need from the app: the stores whose repositories the background fetch fetches.
-@MainActor
-protocol AppSettingsDelegate: AnyObject {
-    var allStores: [ProjectStore] { get }
-    func stores(at root: URL) -> [ProjectStore]
-}
-
 /// The app's settings: the ones in force, their saves in order, what follows a change of them, and the background
 /// fetch they time.
 @Observable
@@ -29,8 +22,8 @@ package final class AppSettings {
     private let flows: FlowsStore
     /// The proxy of the agents, which follows its setting; `nil` without its services.
     private let agentProxy: AgentProxyStore?
-    /// The app, which lists the stores to fetch.
-    @ObservationIgnored weak var delegate: (any AppSettingsDelegate)?
+    /// The open projects, whose repositories the background fetch fetches.
+    private let appWindows: AppWindows
 
     private static let log = DrakkarLog(.app)
     private static let activationFetchAge = Duration.seconds(60)
@@ -41,7 +34,8 @@ package final class AppSettings {
         commandShortcut: @escaping CommandShortcut,
         noticeCenter: NoticeCenter,
         flows: FlowsStore,
-        agentProxy: AgentProxyStore?
+        agentProxy: AgentProxyStore?,
+        appWindows: AppWindows
     ) {
         self.storage = storage
         self.fetcher = fetcher
@@ -49,6 +43,7 @@ package final class AppSettings {
         self.noticeCenter = noticeCenter
         self.flows = flows
         self.agentProxy = agentProxy
+        self.appWindows = appWindows
     }
 
     /// The shortcuts ``settings`` give the commands a text names.
@@ -149,7 +144,7 @@ package final class AppSettings {
         }
         fetchTask = Task { [weak self] in
             for await report in reports {
-                for store in self?.delegate?.stores(at: report.repository) ?? [] {
+                for store in self?.appWindows.stores(at: report.repository) ?? [] {
                     await store.gitState.refresh(after: report.outcome)
                 }
             }
@@ -183,7 +178,7 @@ package final class AppSettings {
                     Self.log.error("Activation fetch failed", error: error)
                     continue
                 }
-                for store in self?.delegate?.stores(at: root) ?? [] {
+                for store in self?.appWindows.stores(at: root) ?? [] {
                     await store.gitState.refresh(after: outcome)
                 }
             }
@@ -193,7 +188,7 @@ package final class AppSettings {
     /// The repositories to fetch: of every store, members included, each once.
     private func repositoryRoots() -> [URL] {
         var seen = Set<String>()
-        return (delegate?.allStores ?? []).filter { $0.repository.isGit }.map(\.project.root).filter {
+        return appWindows.allStores.filter { $0.repository.isGit }.map(\.project.root).filter {
             seen.insert(PathKey.normalized($0)).inserted
         }
     }

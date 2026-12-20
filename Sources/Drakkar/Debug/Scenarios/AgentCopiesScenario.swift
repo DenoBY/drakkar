@@ -132,8 +132,8 @@ enum AgentCopiesScenario {
         await s.shot("working", of: window)
 
         try await s.prepare("The user looks at the window: a scenario's app never becomes active by itself") {
-            s.app.store.isActive = true
-            s.app.store.keyWindowID = s.app.store.window(of: project)?.id
+            s.app.store.appWindows.isActive = true
+            s.app.store.appWindows.keyWindowID = s.app.store.appWindows.window(of: project)?.id
         }
         try await s.prepare("The subagent stops (SubagentStop)") {
             s.app.store.handle(

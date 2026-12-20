@@ -41,7 +41,7 @@ extension KnownProjects {
         let key = PathKey.normalized(root)
         guard let index = all.firstIndex(where: { PathKey.normalized($0.root) == key }) else { return nil }
         // Its tab closes as the title bar's × does: its layout is kept, which Open folder brings back.
-        if let open = delegate?.project(at: root) { delegate?.closeProject(open) }
+        delegate?.closeTab(ofProjectAt: root)
         let project = all.remove(at: index)
         scheduleSave()
         let removed = RemovedProject(

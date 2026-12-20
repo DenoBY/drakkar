@@ -260,7 +260,7 @@ struct OfflinePlaceTests {
         #expect(await eventually { await opened.server.cache.saved[opened.result.hostId] != nil })
         review.notebook.addNote(path: "a.py", line: 1, onRemovedLine: false, code: "one", text: "Closed at once")
         let project = try #require(place.places.home)
-        opened.harness.store.closeProject(project)
+        opened.harness.store.appWindows.closeProject(project)
         let kept = await eventually {
             await opened.server.cache.saved[opened.result.hostId]?.places.first?.heldNotes?.notes.values
                 .flatMap(\.notes).map(\.note.text) == ["Closed at once"]

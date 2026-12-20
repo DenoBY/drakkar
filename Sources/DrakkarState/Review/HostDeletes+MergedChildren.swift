@@ -10,7 +10,7 @@ extension HostDeletes {
     /// window knows.
     func answerMergedChild(_ retiring: DeleteRetiring, into: MergeTarget) async {
         // A project the window has not open holds no tab of it.
-        guard let project = delegate?.projectOrMember(at: retiring.project) else {
+        guard let project = appWindows.projectOrMember(at: retiring.project) else {
             return await hostDeletes.retired(DeleteRetiredParams(id: retiring.id, kept: nil))
         }
         var kept: DeleteRefusal? = DeleteRefusal(.gone, of: retiring.name)
@@ -43,7 +43,7 @@ extension HostDeletes {
     /// Shows how the host's removal of a merged child ended, once the window retired its tabs: the notice with Undo,
     /// or, when a step stopped it and the host brought it back, why it stays.
     func takeMerged(_ ended: DeleteEnded) async {
-        guard let project = delegate?.projectOrMember(at: ended.project) else { return }
+        guard let project = appWindows.projectOrMember(at: ended.project) else { return }
         // Carried before the folder went or the child stayed, as the window's own check carried with its notice.
         if let carried = ended.carried {
             project.agentCopies.showCarry(carried.carry, of: ended.workspace, name: ended.name, base: carried.base)

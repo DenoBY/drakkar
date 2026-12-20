@@ -23,7 +23,7 @@ extension FlowsStore {
         var seen: Set<String> = []
         var roots: [URL] = []
         let candidates =
-            (app?.projects.map(\.project.root) ?? []) + (app?.knownProjects.all.map(\.root) ?? [])
+            (app?.appWindows.projects.map(\.project.root) ?? []) + (app?.knownProjects.all.map(\.root) ?? [])
             + projectRoots(following: slug)
         for root in candidates where seen.insert(PathKey.normalized(root)).inserted {
             roots.append(root)
@@ -94,7 +94,7 @@ extension FlowsStore {
     private func projectName(_ root: URL) -> String {
         let key = PathKey.normalized(root)
         let known =
-            app?.projects.first { PathKey.normalized($0.project.root) == key }?.project
+            app?.appWindows.projects.first { PathKey.normalized($0.project.root) == key }?.project
             ?? app?.knownProjects.all.first { PathKey.normalized($0.root) == key }
         return known?.name ?? root.lastPathComponent
     }

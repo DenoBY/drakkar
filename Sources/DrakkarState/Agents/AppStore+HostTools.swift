@@ -73,7 +73,7 @@ extension AppStore {
     /// window saw it end, and the creations and removals the window shows.
     func workspacesRunning() -> [String: WorkspaceRunning] {
         var running: [String: WorkspaceRunning] = [:]
-        for store in allStores where store.services.server == nil {
+        for store in appWindows.allStores where store.services.server == nil {
             for workspace in store.workspaces {
                 let key = PathKey.normalized(workspace.path)
                 if store.setups.runsFullSetup(at: workspace.path) {

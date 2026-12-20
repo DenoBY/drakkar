@@ -538,7 +538,7 @@ struct AutomationsFixture {
 
     /// The notices told so far, in the windows' stacks or the history.
     var told: [AutomationNotice] {
-        let stacks = app.windows.flatMap { app.noticeCenter.stack(in: .project($0.id)) }
+        let stacks = app.appWindows.windows.flatMap { app.noticeCenter.stack(in: .project($0.id)) }
         let settings = app.noticeCenter.stack(in: .settings)
         return (stacks + settings + app.noticeCenter.history).compactMap { notice in
             if case .automation(let told) = notice.content { return told }

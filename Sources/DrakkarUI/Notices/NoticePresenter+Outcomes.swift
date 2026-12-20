@@ -25,7 +25,7 @@ extension NoticePresenter {
 
     /// The open project a notice comes from.
     func project(of notice: Notice) -> ProjectStore? {
-        notice.source.project.flatMap(store.project(at:))
+        notice.source.project.flatMap(store.appWindows.project(at:))
     }
 
     // MARK: - Project
@@ -140,7 +140,7 @@ extension NoticePresenter {
     /// Show on <machine> of a send: the place's tab in front with Files open, on what was sent.
     private func showSent(_ item: FileSendItem, in place: ProjectStore) {
         let tab = place.tabStore
-        if store.window(of: tab)?.selectedProject !== tab { store.select(tab) }
+        if store.appWindows.window(of: tab)?.selectedProject !== tab { store.appWindows.select(tab) }
         tab.showPlace(place)
         place.viewState.showFilesPanel()
         hooks?.perform(.revealInFiles(place, item))
@@ -150,8 +150,10 @@ extension NoticePresenter {
     /// notice.
     func showsProject(_ project: ProjectStore) -> () -> Void {
         { [weak store, weak project] in
-            guard let store, let project, store.window(of: project)?.selectedProject !== project else { return }
-            store.select(project)
+            guard let store, let project, store.appWindows.window(of: project)?.selectedProject !== project else {
+                return
+            }
+            store.appWindows.select(project)
         }
     }
 

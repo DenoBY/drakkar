@@ -96,7 +96,7 @@ extension WelcomeStore {
     /// The project picker of `window`: projects open in every window, this one first in tab
     /// order, then the Welcome list without them, in its groups and order.
     package func pickerList(for window: WindowModel) -> ProjectPickerList {
-        let windows = [window] + app.windows.filter { $0 !== window }
+        let windows = [window] + app.appWindows.windows.filter { $0 !== window }
         let open = windows.flatMap { holder in
             holder.projects.map { project in
                 PickerOpenProject(
@@ -105,11 +105,11 @@ extension WelcomeStore {
                     status: project.tabs.isEmpty ? .idle : project.status,
                     isCurrent: holder === window && holder.selectedProject === project,
                     otherWindow: holder === window
-                        ? nil : (app.windows.firstIndex { $0 === holder }).map { $0 + 1 }
+                        ? nil : (app.appWindows.windows.firstIndex { $0 === holder }).map { $0 + 1 }
                 )
             }
         }
-        let closed = app.knownProjects.all.filter { app.project(at: $0.root) == nil }
+        let closed = app.knownProjects.all.filter { app.appWindows.project(at: $0.root) == nil }
         var recent: [PickerRecentProject] = []
         for group in app.knownProjects.groupNames {
             recent += closed.filter { $0.group == group }.map(recentProject)
@@ -143,8 +143,8 @@ extension WelcomeStore {
 
     /// Shows a project of OPEN PROJECTS: its tab in its window, which comes forward.
     package func showOpen(_ root: URL) {
-        guard let project = app.project(at: root) else { return }
-        app.select(project)
+        guard let project = app.appWindows.project(at: root) else { return }
+        app.appWindows.select(project)
     }
 
     private func recentProject(_ project: Project) -> PickerRecentProject {

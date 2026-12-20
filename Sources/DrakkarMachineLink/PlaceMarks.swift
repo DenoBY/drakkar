@@ -72,7 +72,7 @@ package final class PlaceMarks {
         }
         let thisMac = app.machines.thisMac.id
         for known in app.knownProjects.all {
-            let open = app.project(at: known.root)
+            let open = app.appWindows.project(at: known.root)
             for place in known.allPlaces(thisMac: thisMac) where place.hostId != thisMac {
                 guard let name = app.machines.serverName(of: place.hostId) else { continue }
                 // The window reads the workspaces of an open project's place once its server answered.
@@ -130,7 +130,7 @@ package final class PlaceMarks {
             if let name = app.machines.serverName(of: host) { things[.inboxItem(id.uuidString)] = name }
         }
         // A task goes by the machine of its workspace or agent, which its link names on that machine.
-        for project in app.projects {
+        for project in app.appWindows.projects {
             guard let backlog = project.rootBacklog else { continue }
             for task in backlog.tasks where task.link != nil {
                 guard let place = project.backlogPlace(of: task),

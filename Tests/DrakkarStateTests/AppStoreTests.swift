@@ -211,7 +211,7 @@ struct ProjectStoreTests {
         let pane = try #require(tab.agentPane)
         // A real agent's hooks come once its program started: the host tells of them only then.
         #expect(await eventually { pane.command != nil })
-        harness.store.isActive = false
+        harness.store.appWindows.isActive = false
         harness.store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: pane.hookSession, agentID: pane.agentID))
         #expect(pane.statusWord == "idle")
         harness.store.handle(
@@ -253,7 +253,7 @@ struct ProjectStoreTests {
         let pane = try #require(tab.agentPane)
         // A real agent's hooks come once its program started: the host tells of them only then.
         #expect(await eventually { pane.command != nil })
-        harness.store.isActive = false
+        harness.store.appWindows.isActive = false
         harness.store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: pane.hookSession, agentID: pane.agentID))
         harness.store.handle(
             ClaudeHookEvent(name: .userPromptSubmit, sessionID: pane.hookSession, agentID: pane.agentID)
@@ -267,7 +267,7 @@ struct ProjectStoreTests {
         #expect(project.viewState.mode == .workspaces)
         #expect(project.activeTabID == tab.id)
         #expect(tab.focusedPaneID == pane.id)
-        #expect(harness.store.windowToFocus != nil)
+        #expect(harness.store.appWindows.windowToFocus != nil)
     }
 
     @Test("Without claude the pane says not found; choosing one starts it")
@@ -341,7 +341,7 @@ struct ProjectStoreTests {
         let project = await harness.open()
         let workspace = try #require(project.workspaces.first)
         workspace.createdBy = .agent
-        harness.store.closeProject(project)
+        harness.store.appWindows.closeProject(project)
         project.removals.scheduleMergeChecks(after: [workspace])
         project.agentCopies.scheduleAgentFileChecks(after: [workspace])
         #expect(project.removals.mergeCheckTask == nil)
@@ -494,7 +494,7 @@ struct ProjectStoreTests {
             value = moved
         }
         await again.store.start(launchDirectory: nil)
-        let restored = try #require(again.store.projects.first)
+        let restored = try #require(again.store.appWindows.projects.first)
         #expect(restored.tabs.count == 2)
         let agent = restored.tabs.first { $0.agentPane != nil }
         #expect(agent?.orderedPanes.count == 2)
@@ -517,11 +517,11 @@ struct ProjectStoreTests {
         }
         var seen: (fontSize: Double, windows: Int)?
         await again.store.start(launchDirectory: nil) {
-            seen = (again.store.settings.terminalFontSize, again.store.windows.count)
+            seen = (again.store.settings.terminalFontSize, again.store.appWindows.windows.count)
         }
         #expect(seen?.fontSize == 17)
         #expect(seen?.windows == 0)
-        #expect(again.store.windows.count == 1)
+        #expect(again.store.appWindows.windows.count == 1)
     }
 
     @Test("A project without saved tabs opens none, on open and at launch: the empty state offers shell or claude")
@@ -539,7 +539,7 @@ struct ProjectStoreTests {
             value = moved
         }
         await again.store.start(launchDirectory: nil)
-        let restored = try #require(again.store.projects.first)
+        let restored = try #require(again.store.appWindows.projects.first)
         #expect(restored.tabs.isEmpty)
         #expect(restored.activeTabID == nil)
         #expect(restored.viewState.mode == .workspaces)

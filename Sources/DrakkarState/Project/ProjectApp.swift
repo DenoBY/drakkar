@@ -171,9 +171,8 @@ extension AppNotices: ProjectNoticesApp {
 /// The app's other project stores, their windows and their Review and Backlog.
 @MainActor
 protocol ProjectStoresApp: AnyObject {
-    var projects: [ProjectStore] { get }
-    func project(at root: URL) -> ProjectStore?
-    func isOpen(_ store: ProjectStore) -> Bool
+    /// The open projects and their windows.
+    var windowsApp: any ProjectWindowsApp { get }
     func visibilityChanged()
     /// The places of the projects on servers and the machines they are on.
     var machinesApp: any ProjectMachinesApp { get }

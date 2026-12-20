@@ -4,19 +4,13 @@ import DrakkarProtocol
 import DrakkarServices
 import Foundation
 
-/// What the servers' places need from the app: its windows and open projects, the stores it makes, a save once the
-/// tabs changed and the window of its notices.
+/// What the servers' places need from the app: the stores it makes and those of the places, a save once the tabs
+/// changed and the window of its notices.
 @MainActor
 protocol ServerPlacesDelegate: AnyObject {
-    var windows: [WindowModel] { get }
-    var projects: [ProjectStore] { get }
     var placeStores: [ProjectStore] { get }
     var restoring: Bool { get }
     var appNoticeWindow: NoticeWindow? { get }
-    func project(at root: URL) -> ProjectStore?
-    func window(of project: ProjectStore) -> WindowModel?
-    func select(_ project: ProjectStore, keepsInbox: Bool)
-    func makeWindow(frame: WindowGeometry?) -> WindowModel
     func remember(_ project: Project)
     func scheduleSave()
     /// Makes the store of `project` open in this app, over `services`; `home` is the project whose tab shows it.
@@ -69,7 +63,9 @@ package final class ServerPlaces {
     let connectionsSync: ConnectionsSyncRunner?
     let agentProxy: AgentProxyStore?
     package let sharedFiles: SharedFilesRunner
-    /// The app, which knows the windows and makes the stores.
+    /// The open projects and their windows.
+    let appWindows: AppWindows
+    /// The app, which makes the stores.
     weak var delegate: (any ServerPlacesDelegate)?
     /// The agents of the places' panes, which follow a server's client.
     weak var agentsDelegate: (any ServerPlacesAgentsDelegate)?
@@ -88,7 +84,8 @@ package final class ServerPlaces {
         connections: ConnectionsStore,
         connectionsSync: ConnectionsSyncRunner?,
         agentProxy: AgentProxyStore?,
-        sharedFiles: SharedFilesRunner
+        sharedFiles: SharedFilesRunner,
+        appWindows: AppWindows
     ) {
         self.services = services
         self.machines = machines
@@ -104,13 +101,13 @@ package final class ServerPlaces {
         self.connectionsSync = connectionsSync
         self.agentProxy = agentProxy
         self.sharedFiles = sharedFiles
+        self.appWindows = appWindows
         replicas = ReplicaRunner(machines: machines)
         moveCleanup = MoveCleanupRunner(machines: machines)
         replicas.delegate = self
         moveCleanup.delegate = self
     }
 
-    var projects: [ProjectStore] { delegate?.projects ?? [] }
     var placeStores: [ProjectStore] { delegate?.placeStores ?? [] }
 }
 
@@ -172,7 +169,7 @@ extension ServerPlaces {
 
     /// Brings the place stores of every open project in line with their places and machines.
     func syncAllPlaces() {
-        for project in projects { syncPlaces(of: project) }
+        for project in appWindows.projects { syncPlaces(of: project) }
     }
 
     /// Makes a store for each place of `project` on a server whose host answered, closes those of places gone, and
@@ -180,7 +177,7 @@ extension ServerPlaces {
     ///
     /// A place whose machine stops answering keeps its store, which shows what it last read.
     func syncPlaces(of project: ProjectStore) {
-        guard project.places.home == nil, project.owner == nil, !project.isClosed, delegate?.window(of: project) != nil
+        guard project.places.home == nil, project.owner == nil, !project.isClosed, appWindows.window(of: project) != nil
         else {
             return
         }

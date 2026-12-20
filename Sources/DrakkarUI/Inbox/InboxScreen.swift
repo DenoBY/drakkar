@@ -479,7 +479,7 @@ final class InboxScreen: FlippedView, InboxCardActions {
     /// What the main checkout of the project at `root` has checked out, `nil` when that is not one branch or the
     /// project is not open.
     private func mainBranch(of root: URL) -> String? {
-        guard let project = store.project(at: root), !project.repository.isMultiRepo else { return nil }
+        guard let project = store.appWindows.project(at: root), !project.repository.isMultiRepo else { return nil }
         return project.main.branch
     }
 
@@ -547,9 +547,11 @@ final class InboxScreen: FlippedView, InboxCardActions {
     }
 
     func openSetup(atPath path: String) {
-        guard let target = store.project(at: URL(filePath: path, directoryHint: .isDirectory)) else { return }
+        guard let target = store.appWindows.project(at: URL(filePath: path, directoryHint: .isDirectory)) else {
+            return
+        }
         project.viewState.closeInbox()
-        store.select(target)
+        store.appWindows.select(target)
         hooks.perform(.openWorkspaceSettings(target))
     }
 

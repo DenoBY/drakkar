@@ -4,16 +4,13 @@ import DrakkarServices
 import Foundation
 import Observation
 
-/// What the app's notices need from the app: its projects and windows, whether the user sees a tab, the clock, and
-/// the answer to a click on a macOS banner.
+/// What the app's notices need from the app: the stores of the places, the windows of the notices, the clock, and the
+/// answer to a click on a macOS banner.
 @MainActor
 protocol AppNoticesDelegate: AnyObject {
-    var projects: [ProjectStore] { get }
     var placeStores: [ProjectStore] { get }
     var now: () -> Date { get }
     var appNoticeWindow: NoticeWindow? { get }
-    func project(at root: URL) -> ProjectStore?
-    func isVisible(_ tab: TabModel, in project: ProjectStore) -> Bool
     func noticeWindow(for project: ProjectStore) -> NoticeWindow?
     func projectNoticeWindow(of project: ProjectStore) -> NoticeWindow?
     func open(_ activation: BannerNotification.Activation)
@@ -53,7 +50,9 @@ package final class AppNotices {
     package let hostNotices: HostNoticeRelay
     /// This Mac's agents, whose panes the agents' notices name.
     let agentRuns: AgentRuns
-    /// The app, which knows the projects, their windows and what the user sees.
+    /// The open projects, and whether the user sees a tab.
+    let appWindows: AppWindows
+    /// The app, which knows the places and the windows of the notices.
     @ObservationIgnored weak var delegate: (any AppNoticesDelegate)?
 
     init(
@@ -64,7 +63,8 @@ package final class AppNotices {
         inbox: InboxStore,
         inboxPanes: InboxPanes,
         hostNotices: HostNoticeRelay,
-        agentRuns: AgentRuns
+        agentRuns: AgentRuns,
+        appWindows: AppWindows
     ) {
         self.services = services
         self.noticeCenter = noticeCenter
@@ -74,18 +74,14 @@ package final class AppNotices {
         self.inboxPanes = inboxPanes
         self.hostNotices = hostNotices
         self.agentRuns = agentRuns
+        self.appWindows = appWindows
     }
 
-    var projects: [ProjectStore] { delegate?.projects ?? [] }
     var placeStores: [ProjectStore] { delegate?.placeStores ?? [] }
     var appNoticeWindow: NoticeWindow? { delegate?.appNoticeWindow }
 
     func now() -> Date {
         delegate?.now() ?? Date()
-    }
-
-    func isVisible(_ tab: TabModel, in project: ProjectStore) -> Bool {
-        delegate?.isVisible(tab, in: project) ?? false
     }
 
     func noticeWindow(for project: ProjectStore) -> NoticeWindow? {
@@ -140,7 +136,7 @@ extension AppNotices {
         tab: TabModel,
         pane: PaneModel
     ) -> UUID? {
-        guard !pane.isQuietAfterRestore, !isVisible(tab, in: project) else { return nil }
+        guard !pane.isQuietAfterRestore, !appWindows.isVisible(tab, in: project) else { return nil }
         notifiedPanes[tab.id.uuidString] = pane.id
         return post(
             kind,
@@ -192,7 +188,9 @@ extension AppNotices {
     ///   - asker: The tab of the agent that asked; `nil` takes the last tab of `parent`.
     func notifyCreated(_ names: [String], parent: WorkspaceModel, in project: ProjectStore, asker: TabModel? = nil) {
         let asking = asker.flatMap { tab in project.tabs.contains { $0 === tab } ? tab : nil }
-        guard !names.isEmpty, let tab = asking ?? project.tabState.tab(for: parent), !isVisible(tab, in: project) else {
+        guard !names.isEmpty, let tab = asking ?? project.tabState.tab(for: parent),
+            !appWindows.isVisible(tab, in: project)
+        else {
             return
         }
         let body = Self.createdBody(names, by: tab.agentPane?.kind ?? .defaultAgent)
@@ -263,8 +261,8 @@ extension AppNotices {
     /// Tells that a shared line changed on several machines: Choose… leads to the project's Workspace settings.
     func tellSharedFilesConflict(_ conflict: SharedFilesConflict, of tab: ProjectStore) {
         let project =
-            projects.first { $0 === tab }
-            ?? projects.first {
+            appWindows.projects.first { $0 === tab }
+            ?? appWindows.projects.first {
                 PathKey.normalized($0.project.root) == PathKey.normalized(conflict.project)
             }
         noticeCenter.post(

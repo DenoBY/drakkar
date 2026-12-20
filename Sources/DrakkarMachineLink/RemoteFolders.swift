@@ -234,7 +234,9 @@ final class RemoteFolders: RemoteFolderBrowsing {
         var notes: [String: String] = [:]
         for project in app.knownProjects.all {
             for place in project.allPlaces(thisMac: app.machines.thisMac.id) where place.hostId == hostId {
-                let open = project.livesOnServers && place.path == project.root && app.project(at: project.root) != nil
+                let open =
+                    project.livesOnServers && place.path == project.root
+                    && app.appWindows.project(at: project.root) != nil
                 notes[key(place.path)] = open ? "open" : "\(project.name)'s place"
             }
         }
@@ -261,7 +263,7 @@ final class RemoteFolders: RemoteFolderBrowsing {
             guard let store = await app.open(root) else { return }
             tab = store
         }
-        app.select(tab)
+        app.appWindows.select(tab)
         if let place = tab.placeStore(on: hostId) { tab.showPlace(place) }
     }
 

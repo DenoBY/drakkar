@@ -34,7 +34,7 @@ struct ScratchStoreTests {
 
         /// Shows the window, with a project window key in Drakkar in front, and waits for the agent's command.
         func openWindow() async throws -> PaneModel {
-            app.keyWindowID = window.id
+            app.appWindows.keyWindowID = window.id
             scratch.show()
             return try await started()
         }
@@ -59,7 +59,7 @@ struct ScratchStoreTests {
     ) async throws -> Fixture {
         let harness = unstarted(settings: settings, saved: saved, cleanSettings: cleanSettings)
         let project = await harness.open()
-        return Fixture(harness: harness, project: project, window: try #require(harness.store.windows.first))
+        return Fixture(harness: harness, project: project, window: try #require(harness.store.appWindows.windows.first))
     }
 
     /// An app that has not read its state yet.
@@ -256,7 +256,7 @@ struct ScratchStoreTests {
         let saved = ScratchState(currentSession: "s1", sessions: [record("s1")])
         let fixture = try await fixture(settings: ScratchSettings(folder: "/gone"), saved: saved)
         fixture.harness.sessions.lostTranscripts.withLock { $0 = ["s1"] }
-        fixture.app.keyWindowID = fixture.window.id
+        fixture.app.appWindows.keyWindowID = fixture.window.id
         fixture.scratch.show()
         #expect(
             await eventually { fixture.scratch.screen == .didNotStart(.folderNotFound(gone, home: .homeDirectory)) }
@@ -448,8 +448,8 @@ struct ScratchStoreTests {
         #expect(fixture.scratch.pane === pane)
 
         fixture.scratch.show()
-        fixture.app.closeWindow(fixture.window)
-        #expect(fixture.app.windows.isEmpty)
+        fixture.app.appWindows.closeWindow(fixture.window)
+        #expect(fixture.app.appWindows.windows.isEmpty)
         #expect(fixture.scratch.isShown)
         #expect(fixture.scratch.pane === pane)
     }
@@ -555,9 +555,9 @@ struct ScratchStoreTests {
         scratch.windowKeyChanged(false)
         #expect(scratch.isVisible)
 
-        fixture.app.isActive = false
+        fixture.app.appWindows.isActive = false
         #expect(!scratch.isVisible)
-        fixture.app.isActive = true
+        fixture.app.appWindows.isActive = true
         #expect(scratch.isVisible)
 
         window.isOnActiveDesktop = false
@@ -632,9 +632,9 @@ struct ScratchStoreTests {
         let fixture = try await fixture()
         let pane = try await fixture.openWindow()
         let session = pane.sessionID
-        fixture.app.closeWindow(fixture.window)
+        fixture.app.appWindows.closeWindow(fixture.window)
         fixture.scratch.hide()
-        fixture.app.isActive = false
+        fixture.app.appWindows.isActive = false
         try fixture.post(Hook.prompt(session))
         try fixture.post(Hook.stop(session, tasks: "[]"))
         #expect(await eventually { fixture.harness.notifier.posted.withLock { !$0.isEmpty } })
@@ -662,7 +662,7 @@ struct ScratchStoreTests {
         let gone = URL(filePath: "/gone/", directoryHint: .isDirectory)
         let saved = ScratchState(currentSession: "s1", sessions: [record("s1", in: gone)])
         let fixture = try await fixture(saved: saved)
-        fixture.app.keyWindowID = fixture.window.id
+        fixture.app.appWindows.keyWindowID = fixture.window.id
         fixture.scratch.show()
         #expect(
             await eventually { fixture.scratch.screen == .didNotStart(.folderNotFound(gone, home: .homeDirectory)) }
@@ -741,7 +741,7 @@ struct ScratchStoreTests {
         try fixture.sessionStarted()
         try fixture.post(Hook.prompt(pane.sessionID))
         fixture.scratch.hide()
-        fixture.app.isActive = false
+        fixture.app.appWindows.isActive = false
 
         fixture.scratch.paneExited(pane, code: 0)
         #expect(fixture.scratch.screen == .ended)
@@ -897,7 +897,7 @@ struct ScratchStoreTests {
         let fixture = try await fixture()
         let pane = try await fixture.openWindow()
         let session = pane.sessionID
-        fixture.app.isActive = false
+        fixture.app.appWindows.isActive = false
         try fixture.post(Hook.prompt(session))
         try fixture.post(Hook.monitor(session, id: "m1", timeoutMs: 600_000))
         try fixture.post(Hook.stop(session, tasks: "[]"))
@@ -1017,7 +1017,7 @@ struct ScratchStoreTests {
         let pane = try await fixture.openWindow()
         let session = pane.sessionID
         fixture.scratch.hide()
-        fixture.app.isActive = false
+        fixture.app.appWindows.isActive = false
         try fixture.post(Hook.prompt(session))
         try fixture.post(Hook.stop(session, tasks: "[]"))
         #expect(await eventually { fixture.harness.notifier.posted.withLock { !$0.isEmpty } })
@@ -1025,7 +1025,7 @@ struct ScratchStoreTests {
         #expect(banner.tabID == NoticeSource.scratchTab.uuidString)
         #expect(banner.title == "Scratch")
 
-        fixture.app.isActive = true
+        fixture.app.appWindows.isActive = true
         fixture.app.open(BannerNotification.Activation(tabID: banner.tabID, notice: banner.notice))
         #expect(fixture.scratch.isShown)
         #expect(fixture.scratch.wantsKeyboard)
@@ -1055,7 +1055,7 @@ struct ScratchStoreTests {
         #expect(fixture.scratch.isShown)
 
         fixture.scratch.hide()
-        fixture.app.closeWindow(fixture.window)
+        fixture.app.appWindows.closeWindow(fixture.window)
         fixture.app.showTab(id: NoticeSource.scratchTab.uuidString)
         #expect(fixture.scratch.isShown)
     }
@@ -1067,7 +1067,7 @@ struct ScratchStoreTests {
         let fixture = try await fixture(saved: saved)
         let pane = try await fixture.openWindow()
         fixture.scratch.hide()
-        fixture.app.isActive = false
+        fixture.app.appWindows.isActive = false
         try fixture.post(Hook.permission(resumed))
         #expect(pane.status == .needsYou)
         #expect(fixture.scratch.unseenEvent == nil)

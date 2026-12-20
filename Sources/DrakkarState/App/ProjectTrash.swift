@@ -119,16 +119,14 @@ private enum PurgeOutcome {
 
 private nonisolated let projectTrashLog = DrakkarLog(.workspaces)
 
-/// What the projects' trash needs from the app: its open projects, the servers' parts, the clock, a save once the
-/// records changed and the windows of its notices.
+/// What the projects' trash needs from the app: the servers' parts, the clock, a save once the records changed and
+/// the windows of its notices.
 @MainActor
 protocol ProjectTrashDelegate: AnyObject {
     var now: () -> Date { get }
     var reviews: ReviewCenter? { get }
     var appNoticeWindow: NoticeWindow? { get }
     func scheduleSave()
-    func project(at root: URL) -> ProjectStore?
-    func closeProject(_ project: ProjectStore)
     func busyPlaces(in project: ProjectStore) -> [BusyPlace]
 }
 
@@ -158,7 +156,9 @@ package final class ProjectTrash {
     @ObservationIgnored let workspaceTrash: WorkspaceTrash
     /// The tokens this Drakkar's agents carry, which a Delete on a server is told.
     @ObservationIgnored let hookListening: HookListening
-    /// The app, which knows the open projects and the servers.
+    /// The open projects, which a project moved to the Trash leaves.
+    @ObservationIgnored let appWindows: AppWindows
+    /// The app, which knows the servers.
     @ObservationIgnored weak var delegate: (any ProjectTrashDelegate)?
 
     init(
@@ -170,7 +170,8 @@ package final class ProjectTrash {
         preferences: Preferences,
         knownProjects: KnownProjects,
         workspaceTrash: WorkspaceTrash,
-        hookListening: HookListening
+        hookListening: HookListening,
+        appWindows: AppWindows
     ) {
         self.services = services
         self.machines = machines
@@ -181,6 +182,7 @@ package final class ProjectTrash {
         self.knownProjects = knownProjects
         self.workspaceTrash = workspaceTrash
         self.hookListening = hookListening
+        self.appWindows = appWindows
     }
 
     private func now() -> Date {
@@ -210,7 +212,7 @@ extension ProjectTrash {
         facts.server = machine.flatMap(machines.serverName(of:))
         if machine == nil, let first = known.places.first { facts.keptOn = machines.serverName(of: first.hostId) }
         guard let (services, client) = machineParts(of: root, on: machine) else { return facts }
-        if let open = delegate?.project(at: root) {
+        if let open = appWindows.project(at: root) {
             facts.isOpen = true
             facts.working = delegate?.busyPlaces(in: open) ?? []
         }
@@ -278,7 +280,7 @@ extension ProjectTrash {
         guard let index = knownProjects.all.firstIndex(where: { PathKey.normalized($0.root) == key }) else {
             return nil
         }
-        if let open = delegate?.project(at: facts.root) { delegate?.closeProject(open) }
+        if let open = appWindows.project(at: facts.root) { appWindows.closeProject(open) }
         let project = knownProjects.all[index]
         let machine = knownProjects.serverOnlyHost(ofProjectAt: facts.root)
         var stays: Project?
@@ -671,7 +673,7 @@ extension ProjectTrash {
     /// True when the project of `record` is listed or open again: the user opened it while its Undo ran, and it is
     /// theirs again.
     private func isWantedAgain(_ record: TrashedProjectRecord) -> Bool {
-        knownProjects.knownProject(at: record.project.root) != nil || delegate?.project(at: record.project.root) != nil
+        knownProjects.knownProject(at: record.project.root) != nil || appWindows.project(at: record.project.root) != nil
     }
 
     /// Drops the records, and stops the purges not started yet, of the project at `root` on `machine`, opened again: a
@@ -803,7 +805,7 @@ extension ProjectTrash {
             return .failure(error)
         }
         // The open project follows its list itself; a closed one is not followed on.
-        if delegate?.project(at: root) == nil { await services.inventory.unfollow(root) }
+        if appWindows.project(at: root) == nil { await services.inventory.unfollow(root) }
         return .success((layout, inventory.entries.filter { $0.kind != .main && $0.kind != .external }))
     }
 

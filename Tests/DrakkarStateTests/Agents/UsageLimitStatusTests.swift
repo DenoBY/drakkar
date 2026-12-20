@@ -117,7 +117,7 @@ struct UsageLimitStatusTests {
         let tab = project.tabState.newTab(.claude)
         let pane = try await working(harness, in: project, tab: tab)
         project.tabState.newTab(.shell)
-        harness.store.isActive = false
+        harness.store.appWindows.isActive = false
         let reset = clock.date.addingTimeInterval(3600)
         harness.store.playUsage(usage(fiveHour: 100, resetsAt: reset), ofAgent: pane.agentID)
         limit(harness, pane)
@@ -216,7 +216,7 @@ struct UsageLimitStatusTests {
         let project = await harness.open()
         let pane = try await working(harness, in: project, tab: project.tabState.newTab(.claude))
         project.tabState.newTab(.shell)
-        harness.store.isActive = false
+        harness.store.appWindows.isActive = false
         let reset = Date().addingTimeInterval(7200)
         harness.store.playUsage(usage(fiveHour: 100, resetsAt: reset), ofAgent: pane.agentID)
         limit(harness, pane)
@@ -233,7 +233,7 @@ struct UsageLimitStatusTests {
         let project = await harness.open()
         let pane = try await working(harness, in: project, tab: project.tabState.newTab(.claude))
         project.tabState.newTab(.shell)
-        harness.store.isActive = false
+        harness.store.appWindows.isActive = false
         limit(harness, pane)
         #expect(await eventually { harness.notifier.posted.withLock { $0.map(\.body) } == ["Usage limit"] })
     }

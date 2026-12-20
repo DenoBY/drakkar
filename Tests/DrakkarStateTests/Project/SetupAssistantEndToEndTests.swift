@@ -90,8 +90,8 @@ struct SetupAssistantEndToEndTests {
         let repo = disk.repo()
         let earlier = await disk.open(repo)
         earlier.tabState.newTab(.shell)
-        disk.app.closeProject(earlier)
-        #expect(disk.app.project(at: repo) == nil)
+        disk.app.appWindows.closeProject(earlier)
+        #expect(disk.app.appWindows.project(at: repo) == nil)
         #expect(disk.app.knownProjects.knownProject(at: repo) != nil)
 
         // Welcome's Workspace settings opens the project first, then the card asks.
@@ -150,7 +150,7 @@ struct SetupAssistantEndToEndTests {
         #expect(tab.customTitle == "workspace setup")
         #expect(PathKey.normalized(tab.workspacePath) == PathKey.normalized(root))
         #expect(backend.tabs.isEmpty)
-        #expect(disk.app.projects.count == 1)
+        #expect(disk.app.appWindows.projects.count == 1)
         #expect(await eventually { pane.command != nil })
         #expect(pane.command?.directory == folder.main.path)
         let words = try await Self.shellWords(of: try #require(pane.command?.command))
@@ -277,7 +277,7 @@ struct SetupAssistantEndToEndTests {
 
         await disk.relaunch()
 
-        let reopened = try #require(disk.app.project(at: repo))
+        let reopened = try #require(disk.app.appWindows.project(at: repo))
         let tab = try #require(reopened.tabs.first)
         #expect(tab.customTitle == "workspace setup")
         #expect(tab.workspacePath == reopened.main.path)

@@ -50,9 +50,9 @@ extension AgentRuns {
         }
         // It creates no workspaces and has no backlog either, and its item names the pane, not the session.
         if inboxPanes.item(of: pane) != nil { return }
-        let agents = projects.flatMap(\.tabs).flatMap(\.orderedPanes).filter(\.kind.isAgent)
+        let agents = appWindows.projects.flatMap(\.tabs).flatMap(\.orderedPanes).filter(\.kind.isAgent)
         let sharesOld = agents.contains { $0 !== pane && $0.sessionID == old }
-        for project in projects {
+        for project in appWindows.projects {
             project.recordWorkspaceEvent(.sessionMoved(pane: pane.id, from: sharesOld ? nil : old, to: session))
             for workspace in project.workspaces where workspace.createdBy == .agent {
                 let named = workspace.requester
@@ -71,7 +71,7 @@ extension ProjectStore {
     /// the one the agent asked on, and `/clear` or a fork may have started another while it was created.
     func followRequesterSession(of workspace: WorkspaceModel) {
         let named = workspace.requester
-        let agents = app?.projects.flatMap(\.tabs).flatMap(\.orderedPanes) ?? tabs.flatMap(\.orderedPanes)
+        let agents = app?.windowsApp.projects.flatMap(\.tabs).flatMap(\.orderedPanes) ?? tabs.flatMap(\.orderedPanes)
         guard workspace.createdBy == .agent, let paneID = named.pane,
             let agent = agents.first(where: { $0.agentID == paneID && $0.kind.isAgent }),
             let session = agent.sessionID, session != named.session

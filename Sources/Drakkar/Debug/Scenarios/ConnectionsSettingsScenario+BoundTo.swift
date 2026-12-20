@@ -20,12 +20,12 @@ extension ConnectionsSettingsScenario {
             let project = try s.ui.project(at: repo)
             let root = project.project.root
             _ = store.knownProjects.addGroup("Work", moving: root)
-            store.closeProject(project)
+            store.appWindows.closeProject(project)
             settings.orderFront(nil)
-            store.isSettingsInFront = true
+            store.appWindows.isSettingsInFront = true
             return try s.found(ConnectionReach.key(root.path(percentEncoded: false)), "its path")
         }
-        let open = try s.found(s.app.store.projects.first?.project.name, "a project open")
+        let open = try s.found(s.app.store.appWindows.projects.first?.project.name, "a project open")
 
         try await s.step("Click the folder empty") {
             try s.user.press(try folderRow("empty", s, in: settings))

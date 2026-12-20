@@ -78,7 +78,7 @@ struct HostTurnFactsTests {
         let pane = try await working(harness, in: project)
         let tab = try #require(project.tab(of: pane))
         project.tabState.newTab(.shell)
-        harness.store.isActive = false
+        harness.store.appWindows.isActive = false
         harness.store.handle(
             ClaudeHookEvent(name: .subagentStart, sessionID: pane.hookSession, agentID: pane.agentID, subagentID: "a1")
         )

@@ -339,7 +339,7 @@ extension InboxStore {
     func taskProject(of item: InboxItem, root: String) -> ProjectStore? {
         guard let app else { return nil }
         guard let server = machine(of: item.id) else {
-            return app.projectOrMember(at: URL(filePath: root, directoryHint: .isDirectory))
+            return app.appWindows.projectOrMember(at: URL(filePath: root, directoryHint: .isDirectory))
         }
         return app.placeStore(at: root, on: server)
     }

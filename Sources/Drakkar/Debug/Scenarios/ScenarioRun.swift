@@ -200,7 +200,7 @@ final class ScenarioRun {
             queue: .main
         ) { [weak self] _ in
             // Before the window really becomes key and then resigns, which clears what the scenario set.
-            MainActor.assumeIsolated { self?.keyWindowBeforeActivation = store.keyWindowID }
+            MainActor.assumeIsolated { self?.keyWindowBeforeActivation = store.appWindows.keyWindowID }
         }
         resignObserver = NotificationCenter.default.addObserver(
             forName: NSApplication.didResignActiveNotification,
@@ -209,9 +209,9 @@ final class ScenarioRun {
         ) { [weak self] _ in
             // After the app delegate, which hears the same notification and counts the app behind.
             Task { @MainActor in
-                store.isActive = true
-                if let kept = self?.keyWindowBeforeActivation, store.keyWindowID != kept {
-                    store.keyWindowID = kept
+                store.appWindows.isActive = true
+                if let kept = self?.keyWindowBeforeActivation, store.appWindows.keyWindowID != kept {
+                    store.appWindows.keyWindowID = kept
                 }
             }
         }

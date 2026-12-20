@@ -26,12 +26,27 @@ package protocol ProjectScreensApp: AnyObject {
     var scratch: ScratchStore { get }
     var inbox: InboxStore { get }
     var sharedFiles: SharedFilesRunner { get }
-    func window(of project: ProjectStore) -> WindowModel?
-    func select(_ project: ProjectStore, keepsInbox: Bool)
+    /// The windows of the projects.
+    var windowsApp: any ProjectWindowsApp { get }
     func useAgent(_ kind: AgentKind, at path: String) async
 }
 
-extension AppStore: ProjectScreensApp {}
+extension AppStore: ProjectScreensApp {
+    package var windowsApp: any ProjectWindowsApp { appWindows }
+}
+
+/// The open projects and the windows that show them.
+@MainActor
+package protocol ProjectWindowsApp: AnyObject {
+    var projects: [ProjectStore] { get }
+    func project(at root: URL) -> ProjectStore?
+    func isOpen(_ store: ProjectStore) -> Bool
+    func window(of project: ProjectStore) -> WindowModel?
+    func window(of view: ProjectViewState) -> WindowModel?
+    func select(_ project: ProjectStore, keepsInbox: Bool)
+}
+
+extension AppWindows: ProjectWindowsApp {}
 
 /// The corner of the status bar, where the background work of a project and of its Review, Files and Git shows.
 @MainActor

@@ -38,11 +38,10 @@ package struct HookServerNotice: Identifiable, Sendable, Hashable {
     package let windowID: UUID?
 }
 
-/// What the hook server's listening needs from the app: the panes of the agents that run, and the window of its
-/// notices.
+/// What the hook server's listening needs from the app: the panes of the agents outside the projects' tabs, and the
+/// window of its notices.
 @MainActor
 protocol HookListeningDelegate: AnyObject {
-    var projects: [ProjectStore] { get }
     var panesOutsideTabs: [PaneModel] { get }
     var appNoticeWindow: NoticeWindow? { get }
 }
@@ -72,6 +71,8 @@ package final class HookListening {
     /// The proxy of This Mac's agents, which their files carry; `nil` without its services.
     private let agentProxy: AgentProxyStore?
     private let noticeCenter: NoticeCenter
+    /// The open projects, whose tabs hold the panes of agents.
+    private let appWindows: AppWindows
     /// The app, which knows the panes and the window of the notices.
     @ObservationIgnored weak var delegate: (any HookListeningDelegate)?
 
@@ -82,13 +83,15 @@ package final class HookListening {
         flows: FlowsStore,
         appSettings: AppSettings,
         agentProxy: AgentProxyStore?,
-        noticeCenter: NoticeCenter
+        noticeCenter: NoticeCenter,
+        appWindows: AppWindows
     ) {
         self.services = services
         self.flows = flows
         self.appSettings = appSettings
         self.agentProxy = agentProxy
         self.noticeCenter = noticeCenter
+        self.appWindows = appWindows
     }
 
     /// Starts the proxy of the agents with This Mac's setting, then the hook server and the launchers for it.
@@ -277,7 +280,7 @@ package final class HookListening {
     /// The panes of agents: in the open projects' tabs and outside them.
     private var agentPanes: [PaneModel] {
         guard let delegate else { return [] }
-        return delegate.projects.flatMap(\.tabs).flatMap(\.orderedPanes) + delegate.panesOutsideTabs
+        return appWindows.projects.flatMap(\.tabs).flatMap(\.orderedPanes) + delegate.panesOutsideTabs
     }
 }
 

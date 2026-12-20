@@ -39,7 +39,7 @@ struct ProjectPlacesTests {
         harness.store.knownProjects.addPlace(moved, toProjectAt: root)
         #expect(harness.store.knownProjects.knownProject(at: root)?.places == [moved])
 
-        harness.store.closeProject(project)
+        harness.store.appWindows.closeProject(project)
         _ = await harness.store.open(root)
         #expect(harness.store.knownProjects.knownProject(at: root)?.places == [moved])
         #expect(harness.store.knownProjects.projectId(ofProjectAt: root) == id)

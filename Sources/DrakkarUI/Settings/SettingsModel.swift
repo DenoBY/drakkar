@@ -317,7 +317,7 @@ package final class SettingsModel {
 
     /// True while a project window is open: Install in terminal needs a project to type in.
     var canInstallInTerminal: Bool {
-        app.hasProjectWindow
+        app.appWindows.hasProjectWindow
     }
 
     /// Types the install command of a missing server in the frontmost project, not run.

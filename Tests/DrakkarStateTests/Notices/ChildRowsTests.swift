@@ -21,7 +21,9 @@ struct WorkspacesCreatedNoticeTests {
         let project = await harness.open()
         let parent = project.workspaces[0]
         let tab = project.tabState.addTab(in: parent.path, kind: .shell, start: nil)
-        if let window = harness.store.window(of: project) { harness.store.keyWindowID = window.id }
+        if let window = harness.store.appWindows.window(of: project) {
+            harness.store.appWindows.keyWindowID = window.id
+        }
         return Opened(harness: harness, project: project, parent: parent, tab: tab)
     }
 
@@ -29,7 +31,7 @@ struct WorkspacesCreatedNoticeTests {
     func watching() async {
         let opened = await open()
         let (harness, project, parent) = (opened.harness, opened.project, opened.parent)
-        #expect(harness.store.isWatching(parent, in: project))
+        #expect(harness.store.appWindows.isWatching(parent, in: project))
         harness.store.appNotices.notifyCreated(["form", "api"], parent: parent, in: project)
         #expect(harness.store.notices.isEmpty)
     }
@@ -40,7 +42,7 @@ struct WorkspacesCreatedNoticeTests {
         let (harness, project, parent) = (opened.harness, opened.project, opened.parent)
         let tab = opened.tab
         project.tabState.newTab(.shell)
-        #expect(!harness.store.isWatching(parent, in: project))
+        #expect(!harness.store.appWindows.isWatching(parent, in: project))
         harness.store.appNotices.notifyCreated(["form", "api", "docs"], parent: parent, in: project)
         let notice = try #require(harness.store.notices.first)
         #expect(notice.kind == .workspacesCreated)
@@ -71,7 +73,7 @@ struct WorkspacesCreatedNoticeTests {
     func inBackground() async throws {
         let opened = await open()
         let (harness, project, parent) = (opened.harness, opened.project, opened.parent)
-        harness.store.isActive = false
+        harness.store.appWindows.isActive = false
         harness.store.appNotices.notifyCreated(["form"], parent: parent, in: project)
         #expect(harness.store.notices.isEmpty)
         #expect(harness.store.noticeCenter.missedCount == 1)

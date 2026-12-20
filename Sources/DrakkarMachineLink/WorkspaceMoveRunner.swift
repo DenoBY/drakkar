@@ -646,7 +646,7 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
     private static func setupState(at path: URL, in target: ProjectStore?, of app: AppStore?) -> MovedSetup?? {
         guard let target, let app,
             app.placeStores.contains(where: { $0 === target })
-                || app.projects.contains(where: { $0 === target })
+                || app.appWindows.projects.contains(where: { $0 === target })
         else { return nil }
         return .some(target.answeredSetup(at: path))
     }

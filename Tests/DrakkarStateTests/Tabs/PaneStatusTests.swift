@@ -74,7 +74,7 @@ struct PaneStatusTests {
     func registryNotifiesAndClears() async throws {
         let harness = Harness()
         let project = await harness.open()
-        harness.store.isActive = false
+        harness.store.appWindows.isActive = false
         let pane = try #require(await agent(harness, in: project, after: .preToolUse, tool: "Bash"))
         #expect(await harness.list([registry(.waiting, changedIn: 1, of: pane)]))
         #expect(await eventually { pane.displayStatus == .needsYou })

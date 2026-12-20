@@ -74,12 +74,12 @@ package final class PlaceSheets {
             let program = app.machines.reached[server].flatMap({ HostLogPanes.followLog(on: $0) })
         else { return false }
         let places = app.placeStores.filter { $0.place.hostId == HostID(rawValue: hostId) }
-        let shown = Set(app.windows.compactMap(\.selectedProject).map(ObjectIdentifier.init))
+        let shown = Set(app.appWindows.windows.compactMap(\.selectedProject).map(ObjectIdentifier.init))
         guard let place = places.first(where: { shown.contains(ObjectIdentifier($0.tabStore)) }) ?? places.first
         else { return windows?.openHostLog(on: server) ?? false }
         let tab = place.tabStore
         tab.showPlace(place)
-        app.select(tab)
+        app.appWindows.select(tab)
         place.tabState.openServerProgram(program, title: HostLogPanes.title(of: server))
         return true
     }
@@ -100,9 +100,9 @@ package final class PlaceSheets {
             guard let hostId = server.hostId else { return windows?.openHostShell(on: machine) ?? false }
             stores = app.placeStores.filter { $0.place.hostId == HostID(rawValue: hostId) }
         } else {
-            stores = app.projects
+            stores = app.appWindows.projects
         }
-        let shown = Set(app.windows.compactMap(\.selectedProject).map(ObjectIdentifier.init))
+        let shown = Set(app.appWindows.windows.compactMap(\.selectedProject).map(ObjectIdentifier.init))
         let store =
             stores.first { root != nil && $0.project.root.standardizedFileURL == root?.standardizedFileURL }
             ?? stores.first { shown.contains(ObjectIdentifier($0.tabStore)) } ?? stores.first
@@ -112,7 +112,7 @@ package final class PlaceSheets {
         }
         let tab = store.tabStore
         tab.showPlace(store)
-        app.select(tab)
+        app.appWindows.select(tab)
         store.tabState.openShell(in: main)
         return true
     }

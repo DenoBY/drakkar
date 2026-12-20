@@ -1278,7 +1278,7 @@ struct FileRenameTests {
         let fixture = try await imported()
         let (store, project, session) = (fixture.store, fixture.project, fixture.session)
         let app = harness.store
-        let window = try #require(app.window(of: project))
+        let window = try #require(app.appWindows.window(of: project))
         var settings = app.settings
         for category in NoticeCategory.allCases { settings.notifications.setShown(false, for: category) }
         await app.appSettings.save(settings)

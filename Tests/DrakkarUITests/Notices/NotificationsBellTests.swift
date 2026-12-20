@@ -28,7 +28,7 @@ private struct BellFixture {
         app = try #require(bench.app)
         model = WindowModel()
         model.projects = [bench.store]
-        app.windows = [model]
+        app.appWindows.windows = [model]
         hooks = WindowHooks()
         titleBar = TitleBarView(window: model, store: app, hooks: hooks)
         let size = NSSize(width: Self.width, height: 600)
@@ -229,7 +229,7 @@ struct NotificationsBellTests {
     func awayToast() async throws {
         let fixture = try await BellFixture()
         defer { fixture.remove() }
-        fixture.app.keyWindowID = fixture.model.id
+        fixture.app.appWindows.keyWindowID = fixture.model.id
         let summary = AwaySummary(since: "12:03", events: 1, waiting: 1, machines: ["HardBox"])
         let id = fixture.app.appNotices.tellAway(summary)
         let notice = try #require(fixture.center.stack(in: .project(fixture.model.id)).first { $0.id == id })
@@ -241,7 +241,7 @@ struct NotificationsBellTests {
         #expect(face.actions.map(\.title) == ["Show"])
         let click = try #require(face.onClick)
         click()
-        #expect(fixture.app.historyToOpen == fixture.model.id)
+        #expect(fixture.app.appWindows.historyToOpen == fixture.model.id)
         #expect(fixture.center.stack(in: .project(fixture.model.id)).isEmpty)
         let quiet = AwaySummary(since: "12:03", events: 1, waiting: 0, machines: ["HardBox"])
         let done = try #require(fixture.center.notice(fixture.app.appNotices.tellAway(quiet)))
@@ -258,7 +258,7 @@ struct NotificationsBellTests {
             onRowGone: { _ in }
         )
         fixture.hooks.machineBell = bell
-        fixture.app.keyWindowID = fixture.model.id
+        fixture.app.appWindows.keyWindowID = fixture.model.id
         fixture.app.appSettings.settings.notifications[.needsYou].inWindow = false
         let summary = AwaySummary(since: "12:03", events: 1, waiting: 1, machines: ["HardBox"])
         bell.cameBack(summary)

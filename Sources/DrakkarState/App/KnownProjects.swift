@@ -9,9 +9,8 @@ import Observation
 protocol KnownProjectsDelegate: AnyObject {
     var now: () -> Date { get }
     func scheduleSave()
-    func project(at root: URL) -> ProjectStore?
-    func closeProject(_ project: ProjectStore)
-    func syncPlaces(of project: ProjectStore)
+    func closeTab(ofProjectAt root: URL)
+    func syncPlaces(ofProjectAt root: URL)
     var appNoticeWindow: NoticeWindow? { get }
 }
 

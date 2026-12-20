@@ -5,11 +5,10 @@ import Foundation
 
 private nonisolated let serverAgentLog = DrakkarLog(.agents)
 
-/// What the agents of the servers' places need from the app: its stores, the saves of an agent's workspace settings,
-/// the notices of created workspaces and a save once the panes changed.
+/// What the agents of the servers' places need from the app: the stores of the places, the saves of an agent's
+/// workspace settings, the notices of created workspaces and a save once the panes changed.
 @MainActor
 protocol ServerAgentsDelegate: AnyObject {
-    var allStores: [ProjectStore] { get }
     var placeStores: [ProjectStore] { get }
     func owner(of pane: PaneModel) -> (ProjectStore, TabModel)?
     /// The notices of created workspaces.
@@ -62,7 +61,9 @@ package final class ServerAgents {
     let agentPlacements: AgentPlacements
     /// The hosts' logs and shells, whose sessions end at the quit.
     let serverPlaces: ServerPlaces
-    /// The app, which knows the stores and the agents that run.
+    /// The open projects, whose stores show the agents the servers start.
+    let appWindows: AppWindows
+    /// The app, which knows the stores of the places and the agents that run.
     @ObservationIgnored weak var delegate: (any ServerAgentsDelegate)?
     /// This Mac's agents, which know the agents that run and start and follow them.
     @ObservationIgnored weak var runs: (any ServerAgentRunsDelegate)?
@@ -75,7 +76,8 @@ package final class ServerAgents {
         scratch: ScratchStore,
         inboxPanes: InboxPanes,
         agentPlacements: AgentPlacements,
-        serverPlaces: ServerPlaces
+        serverPlaces: ServerPlaces,
+        appWindows: AppWindows
     ) {
         self.services = services
         self.machines = machines
@@ -85,6 +87,7 @@ package final class ServerAgents {
         self.inboxPanes = inboxPanes
         self.agentPlacements = agentPlacements
         self.serverPlaces = serverPlaces
+        self.appWindows = appWindows
     }
 
     var placeStores: [ProjectStore] { delegate?.placeStores ?? [] }

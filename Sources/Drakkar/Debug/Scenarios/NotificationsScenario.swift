@@ -40,7 +40,7 @@ enum NotificationsScenario {
         let window = try await s.openProject(repo)
         let project = try s.ui.project(at: repo)
         let backlog = try s.found(project.rootBacklog, "the backlog of shop")
-        let windowID = try s.found(s.app.store.window(of: project)?.id, "the window of shop")
+        let windowID = try s.found(s.app.store.appWindows.window(of: project)?.id, "the window of shop")
         try await s.step("Look at the window until shop's backlog is read") {
         } expect: {
             try s.check(backlog.isLoaded, "the backlog read", got: "not yet")
@@ -48,8 +48,8 @@ enum NotificationsScenario {
         try await s.prepare(
             "Drakkar is in front, its window key; the backlog holds one task; a build script tells its end with OSC 9"
         ) {
-            s.app.store.isActive = true
-            s.app.store.keyWindowID = windowID
+            s.app.store.appWindows.isActive = true
+            s.app.store.appWindows.keyWindowID = windowID
             try backlog.add(title: taskTitle)
             try Data(buildScriptText.utf8).write(to: buildScript(s))
         }
@@ -162,8 +162,8 @@ enum NotificationsScenario {
         try await s.step("The shell out of sight tells “\(built)” with OSC 9, then with OSC 777 and its text") {
             try runBuild(["", testsDone], in: shell, s: s)
         } expect: {
-            let tab = try s.found(s.app.store.projects.first?.tab(of: shell), "the first shell's tab")
-            let place = try s.found(s.app.store.projects.first?.noticeTitle(of: tab), "where it comes from")
+            let tab = try s.found(s.app.store.appWindows.projects.first?.tab(of: shell), "the first shell's tab")
+            let place = try s.found(s.app.store.appWindows.projects.first?.noticeTitle(of: tab), "where it comes from")
             let notice = try s.notice(built, saying: "\(place) · \(testsDone)", in: window)
             _ = try s.ui.label("×2", in: window, inside: notice)
         }

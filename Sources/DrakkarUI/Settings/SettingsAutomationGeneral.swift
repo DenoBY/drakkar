@@ -228,7 +228,9 @@ struct AutomationGeneralFields: View {
     private var projectChoices: (projects: [ProjectChoice], pinned: ProjectChoice) {
         let app = model.app
         return AutomationsPage.projectChoices(known: app.knownProjects.all, chosen: automation.projectPath) { project in
-            guard let repository = app.project(at: project.root)?.repository, repository.isMultiRepo else { return nil }
+            guard let repository = app.appWindows.project(at: project.root)?.repository, repository.isMultiRepo else {
+                return nil
+            }
             return "\(repository.projects.count) repositories"
         }
     }
@@ -238,7 +240,7 @@ struct AutomationGeneralFields: View {
             return "Runs in its own folder. Asks which project when you take a result."
         }
         let root = URL(filePath: path, directoryHint: .isDirectory)
-        if model.app.project(at: root)?.repository.isMultiRepo == true {
+        if model.app.appWindows.project(at: root)?.repository.isMultiRepo == true {
             return "A folder, one project in Drakkar. The agent reads all its repositories."
         }
         // With servers, the project has a place on each machine: the automation reads the one on its own.

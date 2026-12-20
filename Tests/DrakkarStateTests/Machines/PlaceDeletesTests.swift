@@ -97,7 +97,7 @@ struct PlaceDeletesTests {
             on: harness.store.deletes.serverDeletes(of: place)
         )
         trash.keepElsewhere([Self.trashed(batch: onMac)], batch: onMac)
-        #expect(harness.store.deletes.serverDeletes(of: harness.store.projects[0]) == nil)
+        #expect(harness.store.deletes.serverDeletes(of: harness.store.appWindows.projects[0]) == nil)
 
         // The server is gone: its Undo does not reach it, and is offered again.
         await server.client.disconnect()

@@ -426,7 +426,7 @@ struct GroupAgentToolsTests {
         #expect(await eventually { fixture.root.creations.pending.isEmpty })
         let titles = { app.workspaceNotices.map(\.title) }
         #expect(titles() == ["Workspaces of api aren’t set up", "Workspaces of web aren’t set up"])
-        #expect(app.workspaceNotices.allSatisfy { $0.windowID == app.window(of: fixture.root)?.id })
+        #expect(app.workspaceNotices.allSatisfy { $0.windowID == app.appWindows.window(of: fixture.root)?.id })
 
         let saved = await DrakkarTools(app: app).call(
             tool: WorkspaceSettingsMCPTools.saveWorkspaceSettings,

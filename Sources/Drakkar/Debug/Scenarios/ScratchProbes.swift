@@ -48,8 +48,8 @@ struct ScratchRun {
             projectAgent: projectAgent
         )
         try await s.prepare("Drakkar is in front, its window key, the project's claude at rest") {
-            s.app.store.isActive = true
-            s.app.store.keyWindowID = s.app.store.window(of: project)?.id
+            s.app.store.appWindows.isActive = true
+            s.app.store.appWindows.keyWindowID = s.app.store.appWindows.window(of: project)?.id
             // The user may change desktop during a run: it must not change whether Scratch is in sight.
             ScratchOnDesktop.standIn(for: s.app.store.scratch)
             run.send(.sessionStart, from: run.projectAgent)

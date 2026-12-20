@@ -24,12 +24,12 @@ struct ProjectPickerTests {
             let store = harness.store
             await store.start(launchDirectory: nil)
             let drakkar = await store.opened(folder("/Users/me/Projects/drakkar"))
-            let window = try #require(store.window(of: drakkar))
+            let window = try #require(store.appWindows.window(of: drakkar))
             await store.open(folder("/Users/me/Projects/backend"), in: window)
             await store.open(folder("/Users/me/Projects/meridian"), in: window)
             let shop = await store.opened(folder("/Users/me/Projects/clients/shop-api"), in: window)
-            other = try #require(store.detach(shop, frame: nil))
-            store.select(drakkar)
+            other = try #require(store.appWindows.detach(shop, frame: nil))
+            store.appWindows.select(drakkar)
             self.window = window
             store.knownProjects.all = [
                 Project(root: folder("/Users/me/ml")),
@@ -88,7 +88,7 @@ struct ProjectPickerTests {
         let backend = folder("/Users/me/Projects/backend")
         setup.welcome.showOpen(backend)
         #expect(setup.window.selectedProject?.project.root == backend)
-        #expect(setup.harness.store.windowToFocus == setup.window.id)
+        #expect(setup.harness.store.appWindows.windowToFocus == setup.window.id)
     }
 
     @Test("A project in another window brings that window forward on it")
@@ -96,7 +96,7 @@ struct ProjectPickerTests {
         let setup = try await Setup()
         let shop = folder("/Users/me/Projects/clients/shop-api")
         setup.welcome.showOpen(shop)
-        #expect(setup.harness.store.windowToFocus == setup.other.id)
+        #expect(setup.harness.store.appWindows.windowToFocus == setup.other.id)
         #expect(setup.other.selectedProject?.project.root == shop)
         #expect(setup.window.projects.count == 3)
         #expect(setup.window.selectedProject?.project.name == "drakkar")

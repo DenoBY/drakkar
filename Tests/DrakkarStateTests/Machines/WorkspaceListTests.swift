@@ -60,7 +60,7 @@ struct WorkspaceListTests {
             commandShortcut: { _, _ in nil }
         )
         await relaunched.start(launchDirectory: nil)
-        #expect(!relaunched.windows.isEmpty)
+        #expect(!relaunched.appWindows.windows.isEmpty)
         await relaunched.shutdown()
     }
 

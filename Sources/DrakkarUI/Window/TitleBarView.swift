@@ -129,7 +129,7 @@ package final class TitleBarView: Surface {
             let tab = ProjectTabButton(project: project, isSelected: project === selected)
             tab.onSelect = { [weak self, weak project] in
                 guard let self, let project else { return }
-                self.store.select(project, keepsInbox: true)
+                self.store.appWindows.select(project, keepsInbox: true)
             }
             tab.onPress = { [weak self, weak project] event in
                 guard let self, let project else { return }
@@ -350,7 +350,7 @@ package final class TitleBarView: Surface {
             let key = index < 9 ? String(index + 1) : nil
             var item = MenuItem(project.project.name, key: key) { [weak self, weak project] in
                 guard let self, let project else { return }
-                self.store.select(project, keepsInbox: true)
+                self.store.appWindows.select(project, keepsInbox: true)
                 // ↵ right away picks the selected project, which the wheel may have taken out of sight.
                 self.reveal.reset()
                 self.needsLayout = true
@@ -492,7 +492,7 @@ package final class TitleBarView: Surface {
         guard let drag = tabDrag else { return }
         landing = TabLanding(tab: drag.tab, shown: tabs.compactMap { tab in tab.project.map { ($0, tab.frame.minX) } })
         tabDrag = nil
-        if commit, drag.target != drag.origin { store.move(drag.tab, to: model, at: drag.target) }
+        if commit, drag.target != drag.origin { store.appWindows.move(drag.tab, to: model, at: drag.target) }
         // The tabs in the new order and in their places now, not on the next turns.
         loop?.renderNow()
         layoutSubtreeIfNeeded()
@@ -560,11 +560,11 @@ package final class TitleBarView: Surface {
             needsLayout = true
         }
         guard let path = sender.draggingPasteboard.string(forType: Self.projectTabType),
-            let project = store.project(at: URL(filePath: path, directoryHint: .isDirectory))
+            let project = store.appWindows.project(at: URL(filePath: path, directoryHint: .isDirectory))
         else { return false }
         var index = dropIndex ?? model.projects.count
         if let current = model.projects.firstIndex(where: { $0 === project }), current < index { index -= 1 }
-        store.move(project, to: model, at: index)
+        store.appWindows.move(project, to: model, at: index)
         return true
     }
 
@@ -576,7 +576,7 @@ package final class TitleBarView: Surface {
             width: size.width,
             height: size.height
         )
-        store.detach(project, frame: frame)
+        store.appWindows.detach(project, frame: frame)
     }
 
     /// Closes one project of the window: busy agents and editor tabs not yet saved are asked about

@@ -55,7 +55,7 @@ extension PlaceSheets {
 
     /// git init in the project's folder on this Mac, as YOUR FOLDER's git init does.
     private func initializeGit(ofProjectAt root: URL) {
-        guard let store = app?.projects.first(where: { $0.project.root == root }) else {
+        guard let store = app?.appWindows.projects.first(where: { $0.project.root == root }) else {
             Self.log.notice("git init after Add to: the project has no tab open")
             return
         }

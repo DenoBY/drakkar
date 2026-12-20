@@ -223,17 +223,17 @@ struct AutomationsTaskTests {
         let other = fixture.base.appending(path: "other", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
         let shown = await fixture.app.opened(other)
-        let window = try #require(fixture.app.window(of: shown))
-        fixture.app.focusHandled()
+        let window = try #require(fixture.app.appWindows.window(of: shown))
+        fixture.app.appWindows.focusHandled()
 
         let (_, run) = try await fixture.taskAutomation()
         try fixture.askForTask("One", run: run.id)
         await fixture.inbox.takeRequests()
-        #expect(await eventually { fixture.app.project(at: fixture.harness.root) != nil })
+        #expect(await eventually { fixture.app.appWindows.project(at: fixture.harness.root) != nil })
         #expect(await eventually { startedTasks(fixture).first?.path != nil || fixture.inbox.items.first != nil })
         #expect(window.selectedProject === shown)
-        #expect(fixture.app.windowToFocus == nil)
-        #expect(fixture.app.windows.count == 1)
+        #expect(fixture.app.appWindows.windowToFocus == nil)
+        #expect(fixture.app.appWindows.windows.count == 1)
     }
 
     @Test("Agents can't create workspaces: the request is refused with the reason and no workspace is made")

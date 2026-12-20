@@ -157,7 +157,9 @@ package final class SharedFilesRunner {
 
     /// A machine answers or stops answering: every open project looks at its lines.
     package func reachChanged() {
-        for tab in app?.projects ?? [] where tab.places.home == nil && tab.owner == nil { schedule(tab, lines: nil) }
+        for tab in app?.appWindows.projects ?? [] where tab.places.home == nil && tab.owner == nil {
+            schedule(tab, lines: nil)
+        }
         for root in standIns.keys {
             if let tab = standIns[root]?.first?.store { schedule(tab, lines: nil) }
         }

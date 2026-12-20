@@ -231,7 +231,9 @@ package final class ConnectionsStore {
     /// The names of the projects `binding` holds, as the page lists them: in the order of the tabs, a project not open
     /// by its folder's name.
     package func bindingNames(of binding: ConnectionBinding) -> [String] {
-        let open = (app?.projects ?? []).compactMap { ConnectionReach.key(Self.projectPath(of: $0.project.root)) }
+        let open = (app?.appWindows.projects ?? []).compactMap {
+            ConnectionReach.key(Self.projectPath(of: $0.project.root))
+        }
         let rank = Dictionary(open.enumerated().map { ($1, $0) }) { first, _ in first }
         let projects = binding.projects.compactMap(ConnectionReach.key).sorted { one, other in
             (rank[one] ?? Int.max, projectName(at: one)) < (rank[other] ?? Int.max, projectName(at: other))
@@ -837,7 +839,7 @@ package final class ConnectionsStore {
         app?.noticeCenter.post(
             .automation(.callFailed(connection: name, reason: failure.short)),
             category: .app,
-            in: app?.isSettingsInFront == true ? .settings : app?.appNoticeWindow
+            in: app?.appWindows.isSettingsInFront == true ? .settings : app?.appNoticeWindow
         )
     }
 
@@ -958,7 +960,7 @@ package final class ConnectionsStore {
         app.noticeCenter.post(
             .automation(.connectionDeleted(name: name, stopped: stopped)),
             category: nil,
-            in: app.isSettingsInFront ? .settings : app.appNoticeWindow,
+            in: app.appWindows.isSettingsInFront ? .settings : app.appNoticeWindow,
             actionsLastUntil: app.noticeCenter.now + .seconds(max(0, until.timeIntervalSinceNow))
         )
     }

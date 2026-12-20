@@ -24,7 +24,11 @@ extension ScratchScenario {
             try s.user.press("W", .command, in: window)
         } expect: {
             try s.check(!window.isVisible, "the project window closed", got: "open")
-            try s.check(s.app.store.windows.isEmpty, "no project window", got: "\(s.app.store.windows.count)")
+            try s.check(
+                s.app.store.appWindows.windows.isEmpty,
+                "no project window",
+                got: "\(s.app.store.appWindows.windows.count)"
+            )
             shown = try s.found(welcomeWindow, "the Welcome window")
             try run.requireShown()
             try requireSameAgent()

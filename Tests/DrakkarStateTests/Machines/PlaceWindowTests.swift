@@ -18,7 +18,7 @@ struct PlaceWindowTests {
         let result = try await server.add(to: harness, project: project)
         server.answers(harness, result)
         let place = try #require(project.places.stores.first)
-        let window = try #require(harness.store.window(of: project))
+        let window = try #require(harness.store.appWindows.window(of: project))
         let other = WindowModel()
 
         #expect(!window.projects.contains { $0 === place })

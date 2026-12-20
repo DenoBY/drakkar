@@ -77,7 +77,7 @@ extension KnownProjects {
             project.places.removeAll { $0.hostId == place.hostId }
             project.places.append(place)
         }
-        if let open = delegate?.project(at: root) { delegate?.syncPlaces(of: open) }
+        delegate?.syncPlaces(ofProjectAt: root)
         connectionsSync?.placesChanged(on: place.hostId)
     }
 
@@ -86,7 +86,7 @@ extension KnownProjects {
         changeKnownProject(at: root) { project in
             project.places.removeAll { $0.hostId == hostId }
         }
-        if let open = delegate?.project(at: root) { delegate?.syncPlaces(of: open) }
+        delegate?.syncPlaces(ofProjectAt: root)
         connectionsSync?.placesChanged(on: hostId)
     }
 

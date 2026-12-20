@@ -626,7 +626,8 @@ extension PromoScenario {
             red.performClick(nil)
         } expect: {
             try s.check(!scratch.isShown && !site.scratch.isVisible, "Scratch hidden", got: "shown")
-            let seen = "unseen \(scratch.unseenEvent.map { "\($0)" } ?? "none"), active \(s.app.store.isActive)"
+            let seen =
+                "unseen \(scratch.unseenEvent.map { "\($0)" } ?? "none"), active \(s.app.store.appWindows.isActive)"
             try s.check(scratch.unseenEvent == nil, "no ring on the Scratch icon", got: seen)
             _ = try s.found(backlogNotice(in: window, s: s), "the notice of the task added")
         }

@@ -103,7 +103,7 @@ struct ThisMacAwakeTests {
         let pane = try await idleAgent(harness)
         prompt(pane, in: harness)
         #expect(await eventually { await harness.hostAwake()?.agents == 1 })
-        let project = try #require(harness.store.projects.first)
+        let project = try #require(harness.store.appWindows.projects.first)
         let tab = try #require(project.tabs.first { $0.panes[pane.id] != nil })
         project.tabState.close(tab, answer: .stop)
         #expect(await eventually { await harness.hostAwake()?.agents == 0 })

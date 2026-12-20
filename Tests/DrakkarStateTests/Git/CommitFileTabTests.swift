@@ -68,7 +68,7 @@ struct CommitFileTabTests {
     func showsWorkspaces() async throws {
         let harness = Harness()
         let project = await harness.open()
-        harness.store.select(project)
+        harness.store.appWindows.select(project)
         project.viewState.toggleGitLog()
         project.viewState.show(.sessions)
         project.viewState.openInbox()

@@ -134,8 +134,8 @@ struct InboxRunResultTests {
         let finished = run()
         let item = try fixture.item(report, run: finished.id)
         await fixture.inbox.reload()
-        fixture.app.windows.forEach(fixture.app.closeWindow)
-        #expect(fixture.app.windows.isEmpty)
+        fixture.app.appWindows.windows.forEach(fixture.app.appWindows.closeWindow)
+        #expect(fixture.app.appWindows.windows.isEmpty)
         let known = fixture.app.knownProjects.all
 
         fixture.app.knownProjects.all = []

@@ -298,7 +298,7 @@ extension AppNotices {
             if entry != kept { preferences.remember(entry) }
         }
         workspaceSettingsChanges.removeAll { $0.id == id }
-        if let project = delegate?.project(at: root) {
+        if let project = appWindows.project(at: root) {
             let revision = project.settings.revision
             await project.settings.reload()
             // Settings read again only when the file changed; the preferences changed either way.

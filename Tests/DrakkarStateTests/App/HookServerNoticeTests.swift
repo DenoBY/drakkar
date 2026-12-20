@@ -100,7 +100,7 @@ struct HookServerNoticeTests {
     func restartWithoutAgents() async throws {
         let harness = harness()
         let project = await lost(harness)
-        let window = try #require(harness.store.window(of: project))
+        let window = try #require(harness.store.appWindows.window(of: project))
         #expect(harness.store.hookNotice(in: window)?.kind == .lost(agent: .claude))
 
         await harness.store.hookListening.restartListening()
@@ -191,7 +191,7 @@ struct HookServerNoticeTests {
         #expect(await eventually { harness.store.hookNotice != nil })
         let notice = try #require(harness.store.hookNotice)
         #expect(notice.kind == .toolsUnreachable(agent: .claude, version: nil))
-        let window = try #require(harness.store.window(of: project))
+        let window = try #require(harness.store.appWindows.window(of: project))
         #expect(harness.store.hookNotice(in: window)?.id == notice.id)
 
         harness.store.dismissHookNotice(id: notice.id)

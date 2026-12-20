@@ -769,8 +769,8 @@ enum AgentStatusScenario {
     /// Makes the window of `project` the one the user looks at, with Drakkar in front.
     @MainActor
     static func look(at project: ProjectStore, s: ScenarioContext) {
-        s.app.store.isActive = true
-        s.app.store.keyWindowID = s.app.store.window(of: project)?.id
+        s.app.store.appWindows.isActive = true
+        s.app.store.appWindows.keyWindowID = s.app.store.appWindows.window(of: project)?.id
     }
 
     /// Fails unless `count` status dots on screen in `window` wear the unseen ring.

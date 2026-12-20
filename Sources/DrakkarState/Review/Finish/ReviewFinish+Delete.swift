@@ -54,7 +54,7 @@ struct RemovalContext {
 
     /// Returns the context of the project at `root`: the open one, else one read from disk.
     static func at(_ root: URL, base: String, app: AppStore, services: StoreServices) -> RemovalContext {
-        if let project = app.project(at: root) {
+        if let project = app.appWindows.project(at: root) {
             return RemovalContext(project: project, base: base)
         }
         return RemovalContext(closedProjectAt: root, base: base, app: app, services: services)
@@ -131,7 +131,7 @@ extension ReviewFinish {
             member.busy.contains { if case .setup = $0 { true } else { false } }
         }
         for member in running {
-            for store in app?.allStores ?? [] {
+            for store in app?.appWindows.allStores ?? [] {
                 await store.setups.stopSetup(at: member.path)
             }
         }

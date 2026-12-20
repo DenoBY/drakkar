@@ -322,7 +322,7 @@ package final class InboxPanes: InboxSessions {
             return nil
         }
         let inSight =
-            app.isActive && app.inbox.isScreenOpen && app.inbox.selectedID == id
+            app.appWindows.isActive && app.inbox.isScreenOpen && app.inbox.selectedID == id
             && !app.inbox.selection.isSeveral && showsTerminal(ofItem: id)
         guard !inSight else { return nil }
         let tone: NoticeMessage.Tone =

@@ -47,7 +47,8 @@ struct BacklogToolBrokerScratchTests {
         #expect(!added.isError, "\(added.text)")
         #expect(fixture.project.rootBacklog?.task(1)?.title == "Show the Todo count")
         let app = fixture.disk.app
-        let told = app.windows.flatMap { app.noticeCenter.stack(in: .project($0.id)) } + app.noticeCenter.history
+        let told =
+            app.appWindows.windows.flatMap { app.noticeCenter.stack(in: .project($0.id)) } + app.noticeCenter.history
         #expect(told.contains { $0.source.isScratch })
 
         let closed = Project(root: URL(filePath: "/projects/closed", directoryHint: .isDirectory), name: "closed")
@@ -73,7 +74,7 @@ struct BacklogToolBrokerScratchTests {
         let fixture = try await fixture()
         let app = fixture.disk.app
         let scratch = app.scratch
-        app.isActive = true
+        app.appWindows.isActive = true
         scratch.windowKeyChanged(true)
         #expect(scratch.isVisible)
         let added = await fixture.call(

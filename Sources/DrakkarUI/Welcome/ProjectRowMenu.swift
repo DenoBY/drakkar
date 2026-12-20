@@ -40,7 +40,7 @@ final class ProjectRowMenu {
 
     /// The menu's entries for the project listed at `root`.
     func entries(for root: URL) -> [MenuEntry] {
-        let open = app.project(at: root)
+        let open = app.appWindows.project(at: root)
         let host = app.knownProjects.serverOnlyHost(ofProjectAt: root)
         let server = host.flatMap(app.machines.serverName(of:))
         var first: [MenuEntry] = []
@@ -125,7 +125,8 @@ final class ProjectRowMenu {
         if let server, machines?.machine(named: server)?.health.isReachable != true {
             return "\(server) is offline"
         }
-        if let open = app.project(at: root), !open.setups.running.isEmpty || !open.setups.runningFull.isEmpty {
+        if let open = app.appWindows.project(at: root), !open.setups.running.isEmpty || !open.setups.runningFull.isEmpty
+        {
             return "Its setup is running; try again once it ends"
         }
         // The user's own work on it that can still be stopped, such as Add to or a Move of its workspace: the purge
@@ -150,7 +151,7 @@ final class ProjectRowMenu {
         if let controller = ProjectWindowController.holding(project) {
             controller.close(project) { [weak self] in self?.onListChanged?() }
         } else {
-            app.closeProject(project)
+            app.appWindows.closeProject(project)
             onListChanged?()
         }
     }
@@ -162,7 +163,7 @@ final class ProjectRowMenu {
             app.knownProjects.removeKnownProject(root, noticeIn: noticeWindow)
             onListChanged?()
         }
-        guard let open = app.project(at: root), let controller = ProjectWindowController.holding(open) else {
+        guard let open = app.appWindows.project(at: root), let controller = ProjectWindowController.holding(open) else {
             remove()
             return
         }
@@ -178,7 +179,7 @@ final class ProjectRowMenu {
             // Re-check after await: the window may have closed meanwhile.
             guard let window else { return }
             var programs: [String] = []
-            if let open = app.project(at: root), let controller = ProjectWindowController.holding(open) {
+            if let open = app.appWindows.project(at: root), let controller = ProjectWindowController.holding(open) {
                 programs = controller.runningPrograms(of: open)
             }
             let trash = ProjectTrashDialog(
@@ -202,7 +203,9 @@ final class ProjectRowMenu {
                     onListChanged?()
                 }
                 // The dialog warned of its agents: it closes without asking again, its editors settled first.
-                guard let open = app.project(at: root), let controller = ProjectWindowController.holding(open) else {
+                guard let open = app.appWindows.project(at: root),
+                    let controller = ProjectWindowController.holding(open)
+                else {
                     return trash()
                 }
                 controller.close(open, asking: false, then: trash)

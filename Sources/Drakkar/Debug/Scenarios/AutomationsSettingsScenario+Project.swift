@@ -21,9 +21,9 @@ extension AutomationsSettingsScenario {
             let project = try s.ui.project(at: repo)
             let root = project.project.root
             _ = store.knownProjects.addGroup("Work", moving: root)
-            store.closeProject(project)
+            store.appWindows.closeProject(project)
             settings.orderFront(nil)
-            store.isSettingsInFront = true
+            store.appWindows.isSettingsInFront = true
             // As the automation keeps it: without a `/` at its end.
             return PathKey.plain(root)
         }

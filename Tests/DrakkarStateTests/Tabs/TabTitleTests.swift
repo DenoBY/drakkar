@@ -17,7 +17,7 @@ struct TabTitleTests {
     private func opened(workspaces: [String] = []) async -> Setup {
         let harness = Harness(repository: FakeRepository(workspaces: workspaces))
         let project = await harness.open()
-        harness.store.isActive = false
+        harness.store.appWindows.isActive = false
         return Setup(harness: harness, project: project)
     }
 

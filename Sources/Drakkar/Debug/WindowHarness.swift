@@ -166,13 +166,13 @@ final class WindowHarness {
         }
         await store.start(launchDirectory: nil)
         guard let drakkar = await store.open(path("drakkar")) else { return }
-        let window = store.window(of: drakkar)
+        let window = store.appWindows.window(of: drakkar)
         await store.open(path("backend"), in: window)
         await store.open(path("meridian"), in: window)
         if state.hasPrefix("nogit") || state == "firstcommit" {
             guard let notes = await store.open(path("notes"), in: window) else { return }
             notes.tabState.newTab(.claude)
-            store.select(notes)
+            store.appWindows.select(notes)
             await settle()
             injectStatus(notes)
             await nogit(notes)
@@ -185,7 +185,7 @@ final class WindowHarness {
         prepareWorkspaceFiles()
         // The project read its settings before they were written, and the demo's folder tells it of no change.
         await drakkar.settings.reload()
-        store.select(drakkar)
+        store.appWindows.select(drakkar)
         await fillDrakkar(drakkar)
         await settle()
         if state == "notices", let main = drakkar.tabs.first { drakkar.tabState.activate(main) }
@@ -211,7 +211,7 @@ final class WindowHarness {
         for (folder, group) in more + Self.recentProjects {
             try? FileManager.default.createDirectory(at: path(folder), withIntermediateDirectories: true)
             guard let project = await store.open(path(folder), in: window) else { continue }
-            store.closeProject(project)
+            store.appWindows.closeProject(project)
             if let group { store.knownProjects.moveKnownProject(project.project.root, toGroup: group) }
         }
     }
@@ -227,14 +227,14 @@ final class WindowHarness {
 
     /// The picker under "+": shop-api open in a second window, recent projects on Welcome.
     private func showPicker(_ drakkar: ProjectStore) async {
-        guard let window = store.window(of: drakkar) else { return }
+        guard let window = store.appWindows.window(of: drakkar) else { return }
         await listRecentProjects(in: window)
         try? FileManager.default.createDirectory(at: path("clients/shop-api"), withIntermediateDirectories: true)
         guard let shop = await store.open(path("clients/shop-api"), in: window) else { return }
         store.knownProjects.moveKnownProject(shop.project.root, toGroup: "Clients")
         let frame = window.frame.map { WindowGeometry(x: $0.x + 80, y: $0.y - 80, width: $0.width, height: $0.height) }
-        store.detach(shop, frame: frame)
-        store.select(drakkar)
+        store.appWindows.detach(shop, frame: frame)
+        store.appWindows.select(drakkar)
         await settle()
         guard let nsWindow = NSApp.windows.first(where: { $0.title == "drakkar" }),
             let controller = nsWindow.windowController as? ProjectWindowController
@@ -291,8 +291,8 @@ final class WindowHarness {
     /// Drakkar counts as in the background meanwhile, so the agents raise no notices in the window;
     /// only the notices state draws them.
     private func injectStatus(_ project: ProjectStore) {
-        store.isActive = state == "notices"
-        defer { store.isActive = true }
+        store.appWindows.isActive = state == "notices"
+        defer { store.appWindows.isActive = true }
         for tab in project.tabs {
             guard let pane = tab.agentPane else { continue }
             let name = project.workspace(of: tab).folderName
@@ -559,12 +559,12 @@ final class WindowHarness {
         for name in ["tests", "build", "logs", "server", "preview", "lint"] {
             project.tabState.rename(project.tabState.newTab(.shell), to: name)
         }
-        guard let window = store.window(of: project) else { return }
+        guard let window = store.appWindows.window(of: project) else { return }
         for name in ["mobile-app", "infra", "docs-site", "payments", "analytics", "design-system"] {
             try? FileManager.default.createDirectory(at: path(name), withIntermediateDirectories: true)
             await store.open(path(name), in: window)
         }
-        store.select(project)
+        store.appWindows.select(project)
         if let fix = project.workspaces.first(where: { $0.folderName == "fix-reattach" }),
             let tab = project.tabState.tab(for: fix)
         {
@@ -1327,7 +1327,9 @@ final class WindowHarness {
     /// meridian stand in for the places on the other machines; `.env.testing` is only on this Mac,
     /// `storage/oauth-private.key` only on dev-1.
     private func showMachineSettings(_ state: String, _ drakkar: ProjectStore, in controller: ProjectWindowController) {
-        let others = ["backend", "meridian"].compactMap { name in store.projects.first { $0.project.name == name } }
+        let others = ["backend", "meridian"].compactMap { name in
+            store.appWindows.projects.first { $0.project.name == name }
+        }
         guard others.count == 2 else { return }
         let onDev = state == "remote-wssettings-dev"
         let mac = onDev ? others[0] : drakkar
@@ -1405,7 +1407,7 @@ final class WindowHarness {
 
     /// `ivroshe` open, in the state the harness shows.
     private func showMultiRepo(_ ivroshe: ProjectStore) async {
-        store.select(ivroshe)
+        store.appWindows.select(ivroshe)
         await settle()
         await openMultiRepoAgents(ivroshe)
         let payments = ivroshe.workspaces.first { $0.folderName == "payments-v2" }
@@ -1670,7 +1672,7 @@ final class WindowHarness {
         }
         await settle()
         // In the background meanwhile: the agents raise no notices in the window.
-        store.isActive = false
+        store.appWindows.isActive = false
         for tab in ivroshe.tabs {
             guard let pane = tab.agentPane else { continue }
             let session = pane.sessionID ?? UUID().uuidString
@@ -1685,7 +1687,7 @@ final class WindowHarness {
             default: break
             }
         }
-        store.isActive = true
+        store.appWindows.isActive = true
         ivroshe.markAllSeen()
     }
 }

@@ -65,7 +65,7 @@ enum ServerOfflineScenario {
         var shown: ProjectStore?
         try await s.step("Look at the tab strip", within: .seconds(30)) {
         } expect: {
-            let project = try s.found(store.projects.first, "sundial open again")
+            let project = try s.found(store.appWindows.projects.first, "sundial open again")
             let place = try s.found(project.places.stores.first, "the place on \(server.name) from the cache")
             try s.check(store.machines.reached[server.name] == nil, "\(server.name) not answering", got: "answering")
             let pane = try s.found(place.tabs.first?.orderedPanes.first, "the place's tab of the last launch")

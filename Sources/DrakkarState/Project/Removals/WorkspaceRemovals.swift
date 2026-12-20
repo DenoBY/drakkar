@@ -11,7 +11,7 @@ import Observation
 protocol WorkspaceRemovalsApp: AnyObject {
     var settings: Settings { get }
     var inbox: InboxStore { get }
-    /// The copies of every project store (``AppStore/allStores``).
+    /// The copies of every project store (``AppWindows/allStores``).
     var allModels: [ProjectModel] { get }
     /// What is kept about each project.
     var preferencesApp: any SavedPreferencesApp { get }
@@ -21,7 +21,7 @@ protocol WorkspaceRemovalsApp: AnyObject {
 }
 
 extension AppStore: WorkspaceRemovalsApp {
-    var allModels: [ProjectModel] { allStores.map(\.model) }
+    var allModels: [ProjectModel] { appWindows.allStores.map(\.model) }
 }
 
 /// A store of a project's machine as a removal asks what keeps a folder there: the removals, creations and setups

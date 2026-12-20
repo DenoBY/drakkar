@@ -102,7 +102,7 @@ enum ServerPasteScenario {
 
         let large = s.disk.repos.appending(path: "drops/big.bin")
         try await s.prepare("Drakkar is in front, so its notices show in the window") {
-            s.app.store.isActive = true
+            s.app.store.appWindows.isActive = true
         }
         try await s.prepare("A file over the limit on this Mac") {
             FileManager.default.createFile(atPath: large.path(percentEncoded: false), contents: nil)

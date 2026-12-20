@@ -258,7 +258,8 @@ final class RemoteScreensHarness {
             notifyMachine(store)
             return
         }
-        guard state == "remote-flow" || state == "remote-removed", let window = store.windows.first?.id else { return }
+        guard state == "remote-flow" || state == "remote-removed", let window = store.appWindows.windows.first?.id
+        else { return }
         if state == "remote-removed" {
             let removed = RemovedPlace(
                 id: UUID(),
@@ -292,7 +293,7 @@ final class RemoteScreensHarness {
             default: .signInExpired(machine: "dev-1", agents: ["ring-buffer", "fix-reattach"])
             }
         // Show goes to a tab of drakkar, as the move's and the restart's go to the tab of their pane.
-        let project = store.projects.first
+        let project = store.appWindows.projects.first
         let shows = news.isMoved || state == "remote-notice-restarted"
         store.appNotices.post(news, showing: shows ? project?.tabs.first : nil, of: project)
     }

@@ -84,7 +84,7 @@ struct WorkspaceWaitTests {
         let session = try #require(pane.sessionID)
         harness.store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: session, agentID: pane.agentID))
         project.tabState.newTab(.shell)
-        harness.store.isActive = false
+        harness.store.appWindows.isActive = false
         let creator = Creator(harness: harness, project: project, tab: tab, pane: pane, session: session)
         creator.send(.userPromptSubmit, source: "user")
         return creator

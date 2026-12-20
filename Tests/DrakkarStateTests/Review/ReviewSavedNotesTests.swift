@@ -302,7 +302,7 @@ struct ReviewSavedNotesTests {
         await harness.store.start(launchDirectory: nil)
         _ = await harness.store.opened(harness.root)
         harness.store.knownProjects.removeKnownProject(harness.root)
-        #expect(harness.store.project(at: harness.root) == nil)
+        #expect(harness.store.appWindows.project(at: harness.root) == nil)
         #expect(kept.projects.withLock { $0[root] } == copies)
     }
 

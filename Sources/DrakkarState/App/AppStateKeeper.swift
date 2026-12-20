@@ -5,12 +5,9 @@ import DrakkarServices
 import Foundation
 import Observation
 
-/// What the saved state needs from the app: its windows, the stores open in them and the stores a restore opens.
+/// What the saved state needs from the app: the stores a restore opens.
 @MainActor
 protocol AppStateKeeperDelegate: AnyObject {
-    var windows: [WindowModel] { get set }
-    var allStores: [ProjectStore] { get }
-    func makeWindow(frame: WindowGeometry?) -> WindowModel
     func makeStore(of project: Project, services: StoreServices, home: ProjectStore?) -> ProjectStore
 }
 
@@ -38,7 +35,9 @@ package final class AppStateKeeper {
     let scratch: ScratchStore
     /// The tabs of projects that live only on servers, which open once their servers are known.
     let serverPlaces: ServerPlaces
-    /// The app, which holds the windows and makes the stores.
+    /// The windows saved and opened again, and the stores open in them.
+    let appWindows: AppWindows
+    /// The app, which makes the stores.
     @ObservationIgnored weak var delegate: (any AppStateKeeperDelegate)?
 
     private static let log = DrakkarLog(.app)
@@ -54,7 +53,8 @@ package final class AppStateKeeper {
         panels: AppPanels,
         workspaceGroups: AppWorkspaceGroups,
         scratch: ScratchStore,
-        serverPlaces: ServerPlaces
+        serverPlaces: ServerPlaces,
+        appWindows: AppWindows
     ) {
         self.services = services
         self.machines = machines
@@ -66,11 +66,10 @@ package final class AppStateKeeper {
         self.workspaceGroups = workspaceGroups
         self.scratch = scratch
         self.serverPlaces = serverPlaces
+        self.appWindows = appWindows
     }
 
     var settings: Settings { appSettings.settings }
-    var windows: [WindowModel] { delegate?.windows ?? [] }
-    var allStores: [ProjectStore] { delegate?.allStores ?? [] }
 
     /// Saves the windows and tabs a moment after the last change.
     func scheduleSave() {
@@ -94,7 +93,7 @@ extension AppStateKeeper {
         AppState(
             projects: knownProjects.all,
             groups: knownProjects.groups,
-            windows: windows.map { window in
+            windows: appWindows.windows.map { window in
                 WindowLayout(
                     frame: window.frame?.saved,
                     projects: window.projects.map { $0.layout() },
@@ -140,7 +139,8 @@ extension AppStateKeeper {
                     defer { following = true }
                     if project == nil, !following, !self.listsMissedFollowing { continue }
                     let key = project.map(PathKey.normalized)
-                    for store in self.allStores where key == nil || PathKey.normalized(store.project.root) == key {
+                    for store in self.appWindows.allStores
+                    where key == nil || PathKey.normalized(store.project.root) == key {
                         store.watch.scheduleRefresh()
                     }
                 }
@@ -198,7 +198,7 @@ extension AppStateKeeper {
         restoring = true
         defer { restoring = false }
         for (windowIndex, windowLayout) in state.windows.enumerated() {
-            let window = delegate.makeWindow(frame: windowLayout.frame.map(WindowGeometry.init))
+            let window = appWindows.makeWindow(frame: windowLayout.frame.map(WindowGeometry.init))
             for projectLayout in windowLayout.projects {
                 // A project that lives only on a server opens once its server is known (``ServerPlaces/restoreServerTabs()``).
                 if knownProjects.serverOnlyHost(ofProjectAt: projectLayout.root) != nil {
@@ -230,7 +230,7 @@ extension AppStateKeeper {
                 if store.tabState.layoutToRestore != nil { store.restore(projectLayout) }
             }
             window.selectedProjectID = windowLayout.selectedProject ?? window.projects.first?.id
-            if window.projects.isEmpty { delegate.windows.removeAll { $0 === window } }
+            if window.projects.isEmpty { appWindows.windows.removeAll { $0 === window } }
         }
         // The servers' caches may be read already: the tabs waiting for them open now.
         restoring = false

@@ -62,7 +62,7 @@ extension AppStore {
     ///
     /// Without either the request would wait for a project with nothing on the screen.
     package func canShowInbox() async -> Bool {
-        if windows.first?.selectedProject != nil { return true }
+        if appWindows.windows.first?.selectedProject != nil { return true }
         return await projectToOpenForInbox() != nil
     }
 }
@@ -72,7 +72,7 @@ extension AppStore {
 extension AppStore {
     /// Places with agents that work or wait for an answer, project by project, for the quit confirmation.
     package var busyPlaces: [BusyPlace] {
-        projects.flatMap(busyPlaces(in:)) + (scratch.busyPlace.map { [$0] } ?? []) + inboxPanes.busyPlaces
+        appWindows.projects.flatMap(busyPlaces(in:)) + (scratch.busyPlace.map { [$0] } ?? []) + inboxPanes.busyPlaces
     }
 
     /// Places of one project with agents that work or wait for an answer, in the order of their first tab:
@@ -123,7 +123,7 @@ extension AppStore {
     /// copy is not here: it goes on after Drakkar quits. Nor are copies with a Drakkar tab: their agents
     /// are in ``busyPlaces``.
     package var workingCopies: [WorkingCopy] {
-        projects.flatMap { project in
+        appWindows.projects.flatMap { project in
             project.agentWorktrees.values.flatMap(\.self).filter(project.agentCopies.isStoppedByQuit).map {
                 WorkingCopy(project: project.project.name, name: $0.name)
             }
@@ -146,7 +146,7 @@ extension AppStore {
 
     /// True when an open project lists agents' copies, so a quit request has something to check.
     package var hasAgentCopies: Bool {
-        projects.contains { !$0.agentWorktrees.values.allSatisfy(\.isEmpty) }
+        appWindows.projects.contains { !$0.agentWorktrees.values.allSatisfy(\.isEmpty) }
     }
 
     /// Checks which agents' copies hold Drakkar's own work, on a quit request.
@@ -155,7 +155,7 @@ extension AppStore {
     /// with the subagents the hooks follow: no process counts then, since an earlier quit's result may
     /// be old.
     package func refreshWorkingCopies(timeout: Duration) async {
-        let checked = projects.filter { !$0.agentWorktrees.values.allSatisfy(\.isEmpty) }
+        let checked = appWindows.projects.filter { !$0.agentWorktrees.values.allSatisfy(\.isEmpty) }
         guard !checked.isEmpty else { return }
         for project in checked { project.agentCopies.stoppedByQuit = [] }
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in

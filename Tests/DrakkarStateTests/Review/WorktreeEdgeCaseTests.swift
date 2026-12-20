@@ -142,7 +142,7 @@ struct WorktreeEdgeCaseTests {
 
         await disk.app.workspaceTrash.trash.purgeWaiting()
         // The purge's failure shows in the project's window, and Workspace settings lists it.
-        let window = try #require(disk.app.windows.first)
+        let window = try #require(disk.app.appWindows.windows.first)
         let notice = try #require(disk.app.teardownNotices(in: window).first)
         #expect(notice.kind == .failed)
         #expect(notice.title == "\(workspace.name) · teardown failed")
@@ -254,9 +254,9 @@ struct WorktreeEdgeCaseTests {
         let disk = try await DiskWorkspaces(repositories: ["repo", "other"])
         let repo = disk.repo()
         let project = await disk.open(repo)
-        let first = try #require(disk.app.window(of: project))
+        let first = try #require(disk.app.appWindows.window(of: project))
         let second = WindowModel(frame: nil)
-        disk.app.windows.append(second)
+        disk.app.appWindows.windows.append(second)
         await disk.app.open(disk.repo("other"), in: second)
         #expect(project.settings.saveWorkspaceSettings(setup: nil, teardown: "exit 1", copy: []))
         let workspace = try await disk.newWorkspace(in: project)
@@ -267,7 +267,7 @@ struct WorktreeEdgeCaseTests {
         #expect(disk.app.teardownNotices(in: first).map(\.kind) == [.failed])
         #expect(disk.app.teardownNotices(in: second).isEmpty)
 
-        disk.app.closeProject(project)
+        disk.app.appWindows.closeProject(project)
         #expect(disk.app.teardownNotices(in: second).isEmpty)
         let problems = disk.app.noticeCenter.problems.compactMap { problem in
             if case .teardownFailed(let entry) = problem { entry.workspaceName } else { nil }

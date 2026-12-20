@@ -76,10 +76,10 @@ extension ServerPlaces {
         if let known = knownProjects.knownProject(at: path), known.rootHost != host {
             return .failure(.taken(project: known.name))
         }
-        if let open = delegate.project(at: path) {
+        if let open = appWindows.project(at: path) {
             guard open.place.hostId == host else { return .failure(.taken(project: open.project.name)) }
             knownProjects.noteOpened(path)
-            delegate.select(open, keepsInbox: false)
+            appWindows.select(open, keepsInbox: false)
             return .success(open)
         }
         if let refusal = projectTrash.purgeRefusal(at: path, on: host) { return .failure(refusal) }
@@ -90,13 +90,13 @@ extension ServerPlaces {
             if let layout { knownProjects.keepLayouts([layout]) }
             return .failure(notReached)
         }
-        let target = window ?? delegate.windows.first ?? delegate.makeWindow(frame: nil)
+        let target = window ?? appWindows.windows.first ?? appWindows.makeWindow(frame: nil)
         target.projects.append(store)
         target.selectedProjectID = store.id
         target.isInboxOpen = false
         delegate.remember(store.project)
         syncPlaces(of: store)
-        delegate.select(store, keepsInbox: false)
+        appWindows.select(store, keepsInbox: false)
         delegate.scheduleSave()
         return .success(store)
     }
@@ -149,16 +149,16 @@ extension ServerPlaces {
             let layout = knownProjects.takeSavedLayout(for: tab.layout.root) ?? tab.layout
             guard knownProjects.serverOnlyHost(ofProjectAt: tab.layout.root) != nil,
                 let known = knownProjects.knownProject(at: tab.layout.root),
-                delegate.project(at: tab.layout.root) == nil, let store = makeServerTab(known, layout: layout)
+                appWindows.project(at: tab.layout.root) == nil, let store = makeServerTab(known, layout: layout)
             else {
                 knownProjects.keepLayouts([layout])
                 continue
             }
             let window: WindowModel
-            if let kept = tab.window, delegate.windows.contains(where: { $0 === kept }) {
+            if let kept = tab.window, appWindows.windows.contains(where: { $0 === kept }) {
                 window = kept
             } else {
-                window = made[tab.windowIndex] ?? delegate.makeWindow(frame: tab.frame)
+                window = made[tab.windowIndex] ?? appWindows.makeWindow(frame: tab.frame)
                 made[tab.windowIndex] = window
             }
             window.projects.insert(store, at: min(tab.index, window.projects.count))
@@ -166,7 +166,7 @@ extension ServerPlaces {
             syncPlaces(of: store)
         }
         // A window whose shown project did not come back shows its first.
-        for window in delegate.windows where window.selectedProject == nil {
+        for window in appWindows.windows where window.selectedProject == nil {
             window.selectedProjectID = window.projects.first?.id
         }
         if !waiting.isEmpty { delegate.scheduleSave() }

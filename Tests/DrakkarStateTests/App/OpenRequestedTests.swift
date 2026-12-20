@@ -17,8 +17,8 @@ struct OpenRequestedTests {
         harness.files.add(file, .file)
         let missing = URL(filePath: "/projects/gone/", directoryHint: .isDirectory)
         await harness.store.openRequested([harness.root, file, other, missing])
-        let window = try #require(harness.store.windows.first)
-        #expect(harness.store.windows.count == 1)
+        let window = try #require(harness.store.appWindows.windows.first)
+        #expect(harness.store.appWindows.windows.count == 1)
         #expect(window.projects.map(\.project.root) == [harness.root, other])
         #expect(window.selectedProject?.project.root == other)
         await harness.store.openRequested([harness.root])
@@ -33,7 +33,7 @@ struct OpenRequestedTests {
         let other = URL(filePath: "/projects/other/", directoryHint: .isDirectory)
         harness.files.add(other, .folder)
         await harness.store.openRequested([harness.root])
-        let window = try #require(harness.store.windows.first)
+        let window = try #require(harness.store.appWindows.windows.first)
 
         harness.files.slowNested.holdNext()
         let loading = Task { await harness.store.openRequested([other]) }

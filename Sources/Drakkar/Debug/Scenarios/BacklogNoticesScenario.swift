@@ -39,10 +39,10 @@ enum BacklogNoticesScenario {
         let backlog = try s.found(project.rootBacklog, "the backlog of shop")
         let pane = try await startAgent(project: project, window: window, s: s)
 
-        let windowID = try s.found(s.app.store.window(of: project)?.id, "the window of shop")
+        let windowID = try s.found(s.app.store.appWindows.window(of: project)?.id, "the window of shop")
         try await s.prepare("Drakkar is in front, its window key") {
-            s.app.store.isActive = true
-            s.app.store.keyWindowID = windowID
+            s.app.store.appWindows.isActive = true
+            s.app.store.appWindows.keyWindowID = windowID
         }
         try await s.step("The agent adds a task with backlog_add while its tab is in front", within: .seconds(30)) {
             s.user.type("mcp \(BacklogMCPTools.backlogAdd) \(addition(firstTitle))\n", in: window)

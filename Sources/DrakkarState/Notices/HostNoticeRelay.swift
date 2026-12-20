@@ -236,7 +236,7 @@ package final class HostNoticeRelay {
                 tabTitle: notice.title ?? folder,
                 agent: notice.agent
             ),
-            in: project.flatMap(app.project(at:)).flatMap(app.noticeWindow(for:)) ?? app.appNoticeWindow
+            in: project.flatMap(app.appWindows.project(at:)).flatMap(app.noticeWindow(for:)) ?? app.appNoticeWindow
         )
         remember(local, for: key)
     }

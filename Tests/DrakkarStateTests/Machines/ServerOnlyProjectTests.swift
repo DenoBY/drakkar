@@ -36,7 +36,7 @@ struct ServerOnlyProjectTests {
         #expect(store.isServerPlace)
         #expect(store.places.home == nil)
         #expect(store.place == ProjectPlace(hostId: result.hostId, path: server.root))
-        #expect(harness.store.windows.first?.selectedProject === store)
+        #expect(harness.store.appWindows.windows.first?.selectedProject === store)
         // The tab is the server's place: no store of this Mac, no second store of its own place.
         #expect(store.placeGroup.map(\.place.hostId) == [result.hostId])
         #expect(harness.store.placeStores.contains { $0 === store })
@@ -97,11 +97,11 @@ struct ServerOnlyProjectTests {
         ]
         relaunch.store.serverPlaces.serverCachesRead = true
         relaunch.store.serverPlaces.restoreServerTabs()
-        let reopened = try #require(relaunch.store.project(at: server.root))
+        let reopened = try #require(relaunch.store.appWindows.project(at: server.root))
         #expect(reopened.isServerPlace)
         #expect(!reopened.places.isLive)
         #expect(reopened.workspaces.map(\.folderName) == ["ring-buffer"])
-        #expect(relaunch.store.windows.first?.selectedProject === reopened)
+        #expect(relaunch.store.appWindows.windows.first?.selectedProject === reopened)
 
         // It answers: the tab reads the folder there.
         server.answers(relaunch, result)

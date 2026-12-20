@@ -94,7 +94,7 @@ struct AutomationsStoreTests {
         let entry = try await fixture.create()
         let app = fixture.app
         let notices: () -> [Notice] = {
-            let stacks = app.windows.flatMap { app.noticeCenter.stack(in: .project($0.id)) }
+            let stacks = app.appWindows.windows.flatMap { app.noticeCenter.stack(in: .project($0.id)) }
             return (stacks + app.noticeCenter.stack(in: .settings) + app.noticeCenter.history).filter { notice in
                 if case .automation(.changed) = notice.content { true } else { false }
             }

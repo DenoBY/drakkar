@@ -36,7 +36,7 @@ extension ServerPlaces {
     package func projectsWithOrigins() async -> [ProjectOrigins] {
         var candidates: [Project] = []
         var seen: Set<String> = []
-        let open = projects.filter { !$0.isServerPlace }.map {
+        let open = appWindows.projects.filter { !$0.isServerPlace }.map {
             knownProjects.knownProject(at: $0.project.root) ?? $0.project
         }
         for project in open + knownProjects.all.lastOpenedFirst where !project.livesOnServers {
@@ -61,6 +61,7 @@ extension ServerPlaces {
     /// them, the others' as this Mac's host finds them.
     private func nestedRepositories(of roots: [URL]) async -> [[URL]] {
         let files = services.files
+        let projects = appWindows.projects
         let open = Dictionary(projects.map { (PathKey.normalized($0.project.root), $0.repository) }) { first, _ in
             first
         }

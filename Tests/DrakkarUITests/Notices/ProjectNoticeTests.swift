@@ -28,7 +28,7 @@ private struct Fixture {
         )
         window = WindowModel()
         window.projects = benches.map(\.store)
-        app.windows = [window]
+        app.appWindows.windows = [window]
         presenter = NoticePresenter(
             store: app,
             hooks: WindowHooks(),
@@ -148,10 +148,10 @@ struct ProjectNoticeTests {
         )
         notice.mouseDown(with: event)
         #expect(fixture.window.selectedProject === fixture.drakkar)
-        fixture.app.windowToFocus = nil
+        fixture.app.appWindows.windowToFocus = nil
         notice.mouseDown(with: event)
         #expect(fixture.window.selectedProject === fixture.drakkar)
-        #expect(fixture.app.windowToFocus == nil)
+        #expect(fixture.app.appWindows.windowToFocus == nil)
     }
 }
 

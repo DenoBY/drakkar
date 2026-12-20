@@ -23,8 +23,8 @@ struct AwayNoticeTests {
     /// asks for, which still reach the app.
     private func window() async throws -> NoticeWindow {
         let project = await harness.open()
-        let window = try #require(harness.store.window(of: project))
-        harness.store.keyWindowID = window.id
+        let window = try #require(harness.store.appWindows.window(of: project))
+        harness.store.appWindows.keyWindowID = window.id
         let center = harness.store.noticeCenter
         center.clock = hand.clock
         effects.follow(harness.store)
@@ -56,7 +56,7 @@ struct AwayNoticeTests {
         #expect(center.notice(shown)?.category == .needsYou)
         #expect(effects.all == [.sound(.system("Glass"))])
 
-        harness.store.isActive = false
+        harness.store.appWindows.isActive = false
         let behind = harness.store.appNotices.tellAway(Self.waiting)
         #expect(center.stack(in: window).map(\.id) == [shown])
         // The banner plays the sound: the center asks for no sound of its own.
@@ -89,7 +89,7 @@ struct AwayNoticeTests {
         #expect(center.stack(in: window).map(\.id) == [shown])
         #expect(effects.all.isEmpty)
 
-        harness.store.isActive = false
+        harness.store.appWindows.isActive = false
         harness.store.appNotices.tellAway(Self.quiet)
         #expect(await eventually { banners.count == 1 })
         #expect(banners.first?.sound == NotificationSound.none)

@@ -119,7 +119,7 @@ struct UnseenRingTests {
         let first = project.tabState.newTab(.claude)
         let second = project.tabState.newTab(.claude)
         let shell = project.tabState.newTab(.shell)
-        harness.store.keyWindowID = harness.store.window(of: project)?.id
+        harness.store.appWindows.keyWindowID = harness.store.appWindows.window(of: project)?.id
         for tab in [first, second] {
             let pane = try #require(tab.agentPane)
             #expect(await eventually { pane.command != nil })
@@ -250,20 +250,20 @@ struct UnseenRingTests {
         let harness = Harness()
         let agents = try await agents(harness)
         let project = agents.project
-        harness.store.keyWindowID = nil
+        harness.store.appWindows.keyWindowID = nil
         project.tabState.activate(agents.first)
         finish(harness, try agents.pane(agents.first))
         #expect(project.unseenEvent(of: agents.first) == .done)
         // The user comes back to the window that shows it.
-        harness.store.keyWindowID = harness.store.window(of: project)?.id
+        harness.store.appWindows.keyWindowID = harness.store.appWindows.window(of: project)?.id
         #expect(project.unseenEvent(of: agents.first) == nil)
 
         project.tabState.activate(agents.second)
-        harness.store.isActive = false
+        harness.store.appWindows.isActive = false
         project.tabState.activate(agents.second)
         finish(harness, try agents.pane(agents.second))
         #expect(project.unseenEvent(of: agents.second) == .done)
-        harness.store.isActive = true
+        harness.store.appWindows.isActive = true
         #expect(project.unseenEvent(of: agents.second) == nil)
     }
 
@@ -319,7 +319,7 @@ struct UnseenRingTests {
         let result = try await server.add(to: harness, project: project)
         server.answers(harness, result)
         let place = try #require(project.places.stores.first)
-        harness.store.keyWindowID = harness.store.window(of: project)?.id
+        harness.store.appWindows.keyWindowID = harness.store.appWindows.window(of: project)?.id
         let macTab = project.tabState.newTab(.claude)
         let macPane = try #require(macTab.agentPane)
         #expect(await eventually { macPane.command != nil })
@@ -378,7 +378,7 @@ struct UnseenRingTests {
         let result = try await server.add(to: harness, project: project)
         server.answers(harness, result)
         let place = try #require(project.places.stores.first)
-        harness.store.keyWindowID = harness.store.window(of: project)?.id
+        harness.store.appWindows.keyWindowID = harness.store.appWindows.window(of: project)?.id
         let macTab = project.tabState.newTab(.shell)
         let tab = place.tabState.newTab(.claude)
         let pane = try #require(tab.agentPane)
@@ -449,7 +449,7 @@ struct UnseenRingTests {
         #expect(await eventually { pane.command != nil })
         harness.store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: pane.hookSession, agentID: pane.agentID))
         // The window is not key: the user does not see the tab in front.
-        harness.store.keyWindowID = nil
+        harness.store.appWindows.keyWindowID = nil
         finish(harness, pane)
         #expect(project.unseenEvent(ofRow: project.main) == .done)
         project.tabState.newTab(.shell)

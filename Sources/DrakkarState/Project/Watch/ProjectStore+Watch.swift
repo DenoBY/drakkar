@@ -59,7 +59,7 @@ extension ProjectStore: ProjectWatchDelegate {
             // stays one, an unchecked folder offers no git init, and git is asked again.
             Self.log.error("Repository check failed", error: error)
             // Re-check after await: a project closed meanwhile asks git no more.
-            guard !Task.isCancelled, app?.isOpen(self) == true else { return }
+            guard !Task.isCancelled, app?.windowsApp.isOpen(self) == true else { return }
             watch.scheduleRepositoryRetry()
             return
         }

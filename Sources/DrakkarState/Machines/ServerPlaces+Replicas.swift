@@ -11,7 +11,8 @@ extension ServerPlaces: ReplicaRunnerDelegate {
         var seen = Set<String>()
         var replicated: [ReplicatedProject] = []
         var folders: [(project: ProjectStore, places: [HostID: String])] = []
-        for project in projects where project.places.home == nil && project.owner == nil && !project.isClosed {
+        for project in appWindows.projects where project.places.home == nil && project.owner == nil && !project.isClosed
+        {
             let root = PathKey.normalized(project.project.root)
             guard seen.insert(root).inserted else { continue }
             var onServers: [HostID: String] = [:]

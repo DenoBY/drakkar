@@ -196,7 +196,7 @@ struct ChildWorkspaceTests {
             )
         )
         await disk.relaunch()
-        let reopened = try #require(disk.app.project(at: disk.repo()))
+        let reopened = try #require(disk.app.appWindows.project(at: disk.repo()))
         await reopened.refreshGit()
         let newParent = try #require(reopened.workspaces.first { $0.branch == "feature/login-redirect" })
         let child = try #require(reopened.children(of: newParent).first)

@@ -109,7 +109,7 @@ struct RetiredTabsTests {
         let fixture = try await fixture()
         let app = fixture.disk.app
         let tab = fixture.tab
-        let window = try #require(app.window(of: fixture.project))
+        let window = try #require(app.appWindows.window(of: fixture.project))
         let notifier = try #require(app.services.notifier as? FakeNotifier)
         app.noticeCenter.post(
             .agent(AgentStateNotice(kind: .finished, place: "p · docs", body: "b")),

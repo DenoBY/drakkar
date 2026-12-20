@@ -697,7 +697,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
     private func openDelete(of worktrees: [URL], from project: ProjectStore) -> Bool {
         guard let (owner, model) = project.listedWorkspace(at: worktrees) else { return false }
         project.creations.dismissError()
-        if (owner.owner ?? owner) !== project { project.windowApp?.select(owner, keepsInbox: false) }
+        if (owner.owner ?? owner) !== project { project.windowApp?.windowsApp.select(owner, keepsInbox: false) }
         hooks.perform(.deleteWorkspace(owner, model))
         return true
     }

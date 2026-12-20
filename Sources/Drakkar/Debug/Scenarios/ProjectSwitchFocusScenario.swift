@@ -97,7 +97,7 @@ enum ProjectSwitchFocusScenario {
         try await s.step("Let go of the project tab \(name)") {
             bar.endTabDrag(dropping: true)
         } expect: {
-            let order = s.app.store.window(of: project)?.projects.map(\.project.name)
+            let order = s.app.store.appWindows.window(of: project)?.projects.map(\.project.name)
             try ScenarioCheckFailure.requireEqual(order, [name, otherName], "the projects of the window")
             let saved = s.app.store.stateKeeper.snapshot().windows.first { kept in
                 kept.projects.contains { $0.root == project.project.root }

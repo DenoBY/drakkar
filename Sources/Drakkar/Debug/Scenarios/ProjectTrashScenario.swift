@@ -120,7 +120,7 @@ enum ProjectTrashScenario {
                 "doomed off the list",
                 got: "still listed"
             )
-            try s.check(s.app.store.project(at: doomed) == nil, "doomed closed", got: "still open")
+            try s.check(s.app.store.appWindows.project(at: doomed) == nil, "doomed closed", got: "still open")
             _ = try s.notice(
                 "doomed moved to the Trash",
                 saying: "1 workspace with it; its teardown runs in 2 minutes.",

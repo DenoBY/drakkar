@@ -43,7 +43,7 @@ struct MemberStopTests {
         let app = try #require(folder.app)
         let model = WindowModel()
         model.projects = [root]
-        app.windows = [model]
+        app.appWindows.windows = [model]
         let titleBar = TitleBarView(window: model, store: app, hooks: WindowHooks())
         let size = NSSize(width: 900, height: 600)
         let content = FlippedView(frame: NSRect(origin: .zero, size: size))

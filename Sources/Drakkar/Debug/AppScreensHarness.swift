@@ -526,7 +526,7 @@ final class AppScreensHarness {
     /// Posts `notices` to the Welcome window's stack as the app in front, oldest first, and holds the stack
     /// as the pointer over it does, so none of them leaves.
     private func showHeld(_ notices: [NoticeContent], from source: NoticeSource) {
-        store.isActive = true
+        store.appWindows.isActive = true
         let center = store.noticeCenter
         for content in notices {
             center.post(content, category: nil, from: source, in: .welcome)

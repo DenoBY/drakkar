@@ -5,17 +5,13 @@ import DrakkarServices
 import Foundation
 import Observation
 
-/// What this Mac's agents need from the app: its projects and where their panes are, whether the user sees a tab, the
-/// clock and a save once the panes changed.
+/// What this Mac's agents need from the app: where their panes are, the clock and a save once the panes changed.
 @MainActor
 protocol AgentRunsDelegate: AnyObject {
-    var projects: [ProjectStore] { get }
-    var allStores: [ProjectStore] { get }
     var panesOutsideTabs: [PaneModel] { get }
     var now: () -> Date { get }
     func place(ofAgent agentID: String) -> AppStore.AgentPlace?
     func owner(of pane: PaneModel) -> (ProjectStore, TabModel)?
-    func isVisible(_ tab: TabModel, in project: ProjectStore) -> Bool
     func scheduleSave()
 }
 
@@ -62,7 +58,9 @@ package final class AgentRuns {
     let hostNotices: HostNoticeRelay
     /// The agents of servers' places, whose sessions and placements are the servers'.
     let serverAgents: ServerAgents
-    /// The app, which knows the projects and the panes' places.
+    /// The open projects, and whether the user sees a tab.
+    let appWindows: AppWindows
+    /// The app, which knows the panes' places.
     @ObservationIgnored weak var delegate: (any AgentRunsDelegate)?
 
     init(
@@ -77,7 +75,8 @@ package final class AgentRuns {
         hookListening: HookListening,
         hostNotices: HostNoticeRelay,
         serverAgents: ServerAgents,
-        agentPlacements: AgentPlacements
+        agentPlacements: AgentPlacements,
+        appWindows: AppWindows
     ) {
         self.services = services
         self.machines = machines
@@ -91,12 +90,11 @@ package final class AgentRuns {
         self.hostNotices = hostNotices
         self.serverAgents = serverAgents
         self.agentPlacements = agentPlacements
+        self.appWindows = appWindows
         subagentActivity = SubagentActivity(copyNames: services.agents.subagentCopyNames)
     }
 
     var settings: Settings { appSettings.settings }
-    var projects: [ProjectStore] { delegate?.projects ?? [] }
-    var allStores: [ProjectStore] { delegate?.allStores ?? [] }
     var panesOutsideTabs: [PaneModel] { delegate?.panesOutsideTabs ?? [] }
 
     func now() -> Date {
@@ -263,7 +261,7 @@ extension AgentRuns {
         }
         // A turn a host told of before the window followed it is old news, as its ring is.
         if event.subagentID == nil, event.endsTurn, !takesEarlierNotice,
-            delegate?.isVisible(place.tab, in: project) == false
+            appWindows.isVisible(place.tab, in: project) == false
         {
             place.pane.answeredSinceSeen = true
         }
@@ -293,7 +291,7 @@ extension AgentRuns {
     }
 
     /// Rings the dots of `tab` when its agent finished, needs the user or failed while the user did not
-    /// see the tab: the condition of the agent notices (``AppStore/isVisible(_:in:)``).
+    /// see the tab: the condition of the agent notices (``AppWindows/isVisible(_:in:)``).
     ///
     /// The ring goes again once that agent works again: what it did before is old news then. A needs you goes as soon
     /// as the agent no longer needs the user, the user's answer or not. A finish counts after work, as its notice does;
@@ -308,7 +306,7 @@ extension AgentRuns {
         }
         if after != .needsYou { project.forgetUnseen(of: tab, from: pane, only: .needsYou) }
         guard UnseenEvents.event(for: after, from: before) != nil, !pane.isQuietAfterRestore,
-            delegate?.isVisible(tab, in: project) == false
+            appWindows.isVisible(tab, in: project) == false
         else { return }
         project.noteUnseen(after, of: tab, from: pane)
     }
@@ -347,7 +345,7 @@ extension AgentRuns {
 
     /// Tells this Mac's host of the panes it does not know where yet, and of the panes that closed.
     func placeAgents() {
-        let inProjects = projects.flatMap { project in
+        let inProjects = appWindows.projects.flatMap { project in
             project.tabs.flatMap { tab in
                 let workspace = project.agentWorkspace(of: tab)
                 return tab.orderedPanes.map { AgentPlacement(agentID: $0.agentID, workspace: workspace) }

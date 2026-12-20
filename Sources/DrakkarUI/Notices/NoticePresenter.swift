@@ -63,7 +63,8 @@ package final class NoticePresenter {
         case .teardownFailed(let entry):
             let notice = TeardownNotice(entry: entry, kind: .failed)
             var face = NoticeFace(mark: .dot(.error), title: notice.title, text: notice.detail)
-            face.project = store.project(at: notice.project)?.project.name ?? notice.project.lastPathComponent
+            face.project =
+                store.appWindows.project(at: notice.project)?.project.name ?? notice.project.lastPathComponent
             face.links = teardownLinks(entry, of: nil).map { .link($0) }
             return face
         case .sharedFilesConflict(let conflict):
@@ -100,7 +101,7 @@ package final class NoticePresenter {
     private func chooseLink(_ conflict: SharedFilesConflict, of notice: Notice?) -> NoticeAction {
         NoticeAction("Choose…", role: .open) { [weak self, center] in
             if let notice { center.acted(on: notice.id, closes: false) }
-            guard let self, let project = store.project(at: conflict.project) else { return }
+            guard let self, let project = store.appWindows.project(at: conflict.project) else { return }
             chooseSharedVersion?(project, conflict.line)
         }
     }
@@ -329,7 +330,7 @@ package final class NoticePresenter {
     /// The server of the workspace whose tab the notice comes from; `nil` on this Mac.
     private func machine(of notice: Notice) -> MachineSummary? {
         guard let marks = hooks?.machines, let root = notice.source.project, let id = notice.source.tab,
-            let project = store.project(at: root), let tab = project.tabs.first(where: { $0.id == id })
+            let project = store.appWindows.project(at: root), let tab = project.tabs.first(where: { $0.id == id })
         else { return nil }
         return marks.machine(of: .workspace(project.workspace(of: tab).path.path))
     }
@@ -439,7 +440,7 @@ package final class NoticePresenter {
         if notice.source.isScratch {
             return [NoticeAction("Open Scratch", role: .open) { [store] in store.goToTab(of: notice) }]
         }
-        if inHistory, !store.projects.contains(where: { $0.tab(id: tab) != nil }) { return [] }
+        if inHistory, !store.appWindows.projects.contains(where: { $0.tab(id: tab) != nil }) { return [] }
         return [NoticeAction(title, role: .open) { [store] in store.goToTab(of: notice) }]
     }
 
@@ -508,7 +509,7 @@ package final class NoticePresenter {
     /// `✻ Workspaces set up · backend` with Show and Undo; `Workspaces of drakkar aren’t set up` with Ask the
     /// agent, Set up… and Nothing to set up.
     private func workspaceFace(_ shown: WorkspaceNotice, of notice: Notice, inHistory: Bool) -> NoticeFace {
-        let project = store.projectOrMember(at: shown.project)
+        let project = store.appWindows.projectOrMember(at: shown.project)
         let name = project?.project.name ?? shown.project.lastPathComponent
         let agentMark: NoticeMark = shown.agent.map { .agent($0) } ?? .dot(.waiting)
         var actions: [NoticeAction] = []

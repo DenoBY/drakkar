@@ -61,7 +61,7 @@ final class ServerPastes {
 
     /// The server's place whose tab holds `pane`.
     private func place(of pane: PaneModel) -> ProjectStore? {
-        (store.placeStores + store.projects).first { place in
+        (store.placeStores + store.appWindows.projects).first { place in
             place.tabs.contains { tab in tab.orderedPanes.contains { $0 === pane } }
         }
     }

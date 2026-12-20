@@ -391,7 +391,7 @@ struct TrashEndToEndTests {
         try WorktreeTrash.save(record)
 
         await disk.relaunch()
-        project = try #require(disk.app.project(at: repo))
+        project = try #require(disk.app.appWindows.project(at: repo))
         await project.refreshGit()
         // Nothing lost: the folder, git's entry and the branch wait for the purge.
         #expect(disk.exists(record.trashedFolder))

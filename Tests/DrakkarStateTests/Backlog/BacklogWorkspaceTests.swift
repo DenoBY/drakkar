@@ -460,7 +460,7 @@ struct BacklogWorkspaceTests {
         let gone = disk.base.appending(path: "worktrees/gone", directoryHint: .isDirectory)
         let stays = try await report(takenIn: there, root: root, disk: disk)
         let frees = try await report(takenIn: gone, root: root, disk: disk)
-        #expect(disk.app.project(at: root) == nil)
+        #expect(disk.app.appWindows.project(at: root) == nil)
 
         await disk.app.inbox.tick()
         #expect(try point(stays, disk).taken != nil)

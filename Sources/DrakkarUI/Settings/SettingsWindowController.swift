@@ -142,12 +142,12 @@ package final class SettingsWindowController: NSWindowController, NSWindowDelega
     package func windowDidBecomeKey(_ notification: Notification) {
         if model.page == .languages { model.languages.check() }
         if model.page == .notifications { model.app.appNotices.refreshNotificationPermission() }
-        model.app.isSettingsInFront = true
+        model.app.appWindows.isSettingsInFront = true
     }
 
     package func windowDidResignKey(_ notification: Notification) {
         model.stopKeyRecording()
-        model.app.isSettingsInFront = false
+        model.app.appWindows.isSettingsInFront = false
     }
 
     package func windowWillClose(_ notification: Notification) {
@@ -155,7 +155,7 @@ package final class SettingsWindowController: NSWindowController, NSWindowDelega
         window?.makeFirstResponder(nil)
         model.openMenu = nil
         model.stopKeyRecording()
-        model.app.isSettingsInFront = false
+        model.app.appWindows.isSettingsInFront = false
         // Its notices go to the history, their Undo with them.
         model.app.noticeCenter.windowClosed(.settings)
     }

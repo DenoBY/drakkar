@@ -32,7 +32,7 @@ struct NoticeSlotTests {
     func slotKeepsOutcome() async throws {
         let disk = try await DiskWorkspaces()
         let project = await disk.open(disk.repo())
-        let window = try #require(disk.app.window(of: project))
+        let window = try #require(disk.app.appWindows.window(of: project))
         let review = disk.center.store(for: project)
         let failure = ReviewNotice.failure(title: "Merge failed", detail: "conflict")
         review.notice = failure
@@ -137,7 +137,7 @@ struct NoticeSlotTests {
         let failed = try #require(disk.app.workspaceTrash.failedTeardowns(of: repo).first)
 
         await disk.relaunch()
-        project = try #require(disk.app.project(at: repo))
+        project = try #require(disk.app.appWindows.project(at: repo))
         #expect(
             await eventually {
                 disk.app.noticeCenter.problems.contains { problem in

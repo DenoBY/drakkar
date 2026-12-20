@@ -272,7 +272,7 @@ extension InboxStore {
         // Its Delete tells of itself when it ends; Undo can still bring the folder back; a row with a missing
         // folder stays until the user forgets it.
         if app.workspaceTrash.trash.keepsWorkspace(at: key) { return false }
-        return !app.stores(at: rootURL).contains { store in
+        return !app.appWindows.stores(at: rootURL).contains { store in
             store.removals.finishingByUser.contains(key) || store.copies.contains { PathKey.normalized($0.path) == key }
         }
     }
@@ -293,7 +293,7 @@ extension InboxStore {
 
     private func openWorkspace(atPath path: String, projectPath root: String) {
         let rootURL = URL(filePath: root, directoryHint: .isDirectory)
-        guard let app, let store = app.project(at: rootURL) else { return }
+        guard let app, let store = app.appWindows.project(at: rootURL) else { return }
         bringForward(store)
         store.viewState.mode = .workspaces
         if let workspace = store.workspace(at: URL(filePath: path, directoryHint: .isDirectory)),
@@ -378,8 +378,8 @@ extension InboxStore {
 
     private func bringForward(_ store: ProjectStore) {
         guard let app else { return }
-        for project in app.projects { project.viewState.closeInbox() }
-        app.select(store)
+        for project in app.appWindows.projects { project.viewState.closeInbox() }
+        app.appWindows.select(store)
     }
 
     private func folderAway(of name: String, at path: String) -> InboxActionError {

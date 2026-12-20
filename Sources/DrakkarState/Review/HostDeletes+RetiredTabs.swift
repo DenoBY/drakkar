@@ -6,7 +6,7 @@ extension HostDeletes {
     /// How many files open in the editor in the copies at the normalized paths `keys` have edits not on disk, beyond
     /// the `agreed` ones a removal's dialog listed: a removal would lose them.
     func unsavedCount(at keys: Set<String>, agreed: Set<UUID>) -> Int {
-        allStores.flatMap { $0.tabState.unsavedFiles(at: keys) }.filter { !agreed.contains($0.id) }.count
+        appWindows.allStores.flatMap { $0.tabState.unsavedFiles(at: keys) }.filter { !agreed.contains($0.id) }.count
     }
 
     /// Opens again the tabs the removal `batch` closed in those of `folders` that are on disk.
@@ -40,6 +40,6 @@ extension HostDeletes {
     /// The stores whose tabs a removal closes, each once: those of this Mac's projects and of the servers' places.
     private var retiredTabStores: [ProjectStore] {
         var seen: Set<ObjectIdentifier> = []
-        return (allStores + placeStores).filter { seen.insert(ObjectIdentifier($0)).inserted }
+        return (appWindows.allStores + placeStores).filter { seen.insert(ObjectIdentifier($0)).inserted }
     }
 }

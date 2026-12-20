@@ -377,10 +377,10 @@ extension AppStore {
         // A project of a folder of several repositories is read by a member store, which no window shows;
         // the members go first, as the folder's own store reads its workspaces from them.
         let readers = Set(kept.records.map(\.projectRoot)).flatMap { root in
-            stores(at: URL(filePath: root, directoryHint: .isDirectory))
+            appWindows.stores(at: URL(filePath: root, directoryHint: .isDirectory))
         }
         for store in readers.sorted(by: { $0.owner != nil && $1.owner == nil }) { await store.refreshGit() }
-        if let group = kept.group { await project(at: group.root)?.groups.syncGroupModels() }
+        if let group = kept.group { await appWindows.project(at: group.root)?.groups.syncGroupModels() }
         await deletes.restoreRetiredTabs(
             batch: batch,
             in: kept.records.map { URL(filePath: $0.originalPath, directoryHint: .isDirectory) }

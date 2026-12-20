@@ -233,7 +233,7 @@ struct AutomationToolBrokerTests {
         let center = setup.fixture.app.noticeCenter
         let notices =
             center.history + center.stack(in: .settings)
-            + setup.fixture.app.windows.flatMap { center.stack(in: .project($0.id)) }
+            + setup.fixture.app.appWindows.windows.flatMap { center.stack(in: .project($0.id)) }
         let told = notices.contains { notice in
             if case .automation(.connectionDeleted("UNUSED", _)) = notice.content { true } else { false }
         }

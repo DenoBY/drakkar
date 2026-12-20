@@ -13,7 +13,7 @@ struct MoveStayedTests {
         let harness = Harness()
         _ = await harness.open()
         // In the background, a notice goes to the history at once.
-        harness.store.isActive = false
+        harness.store.appWindows.isActive = false
         let move = StayedMove(
             id: UUID(),
             workspace: "fix-reattach",
@@ -44,7 +44,7 @@ struct MoveStayedTests {
         parts.cache = cache
         let harness = Harness(servers: parts)
         _ = await harness.open()
-        harness.store.isActive = false
+        harness.store.appWindows.isActive = false
         let move = StayedMove(id: UUID(), workspace: "fix-reattach", machine: "dev-1", reason: "It changed.")
         let thisMac = harness.store.services.thisMacId
 
@@ -62,7 +62,7 @@ struct MoveStayedTests {
         let relaunch = Harness(servers: relaunchParts)
         let sameMac = relaunch.store.services.thisMacId
         await cache.save(kept, for: sameMac)
-        relaunch.store.isActive = false
+        relaunch.store.appWindows.isActive = false
         relaunch.store.serverPlaces.noteStayed(move)
         #expect(await eventually { relaunch.store.machines.caches[sameMac]?.toldStayedMoves == [move.id] })
         #expect(relaunch.store.noticeCenter.history.isEmpty)

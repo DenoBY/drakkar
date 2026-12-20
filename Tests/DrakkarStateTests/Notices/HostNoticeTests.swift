@@ -219,7 +219,7 @@ struct HostNoticeRelayTests {
         try #require(await eventually { pane.command != nil })
         harness.store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: pane.hookSession, agentID: pane.agentID))
         project.tabState.newTab(.shell)
-        harness.store.keyWindowID = harness.store.window(of: project)?.id
+        harness.store.appWindows.keyWindowID = harness.store.appWindows.window(of: project)?.id
         return Hidden(project: project, tab: tab, pane: pane)
     }
 

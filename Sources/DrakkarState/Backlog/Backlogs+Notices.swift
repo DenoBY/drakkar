@@ -81,8 +81,8 @@ extension Backlogs {
 
     /// Opens the Backlog of the notice's project on the task it tells of: Show and a click on the notice.
     package func showBacklog(of notice: BacklogNotice) {
-        guard let delegate, let project = delegate.project(at: notice.projectRoot) else { return }
-        delegate.select(project, keepsInbox: false)
+        guard let project = appWindows.project(at: notice.projectRoot) else { return }
+        appWindows.select(project, keepsInbox: false)
         let view = project.viewState
         if let number = notice.shownTask { view.showBacklogTask(number) } else { view.show(.backlog) }
     }

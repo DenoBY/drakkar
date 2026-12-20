@@ -197,7 +197,7 @@ struct CopyWorkRefreshTests {
             await disk.app.start(launchDirectory: nil)
             let project = await disk.open(repo)
             await runner.settle()
-            let window = try #require(disk.app.window(of: project))
+            let window = try #require(disk.app.appWindows.window(of: project))
             let copy = try #require(project.agentWorktrees(of: project.main).first)
             #expect(copy.uncommittedCount == 0)
             #expect(copy.additions == 1)

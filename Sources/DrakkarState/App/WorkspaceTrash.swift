@@ -87,11 +87,9 @@ extension TrashedWorktree {
     }
 }
 
-/// What the trash of deleted workspaces needs from the app: its open projects and the windows of its notices.
+/// What the trash of deleted workspaces needs from the app: the windows of its notices.
 @MainActor
 protocol WorkspaceTrashDelegate: AnyObject {
-    var projects: [ProjectStore] { get }
-    var allStores: [ProjectStore] { get }
     var appNoticeWindow: NoticeWindow? { get }
     func projectNoticeWindow(of project: ProjectStore) -> NoticeWindow?
 }
@@ -112,7 +110,9 @@ package final class WorkspaceTrash {
     @ObservationIgnored let activities: ActivityCenter
     @ObservationIgnored let noticeCenter: NoticeCenter
     @ObservationIgnored let appSettings: AppSettings
-    /// The app, which knows the open projects.
+    /// The open projects, whose failed teardowns the trash reads.
+    @ObservationIgnored let appWindows: AppWindows
+    /// The app, which knows the windows of the notices.
     @ObservationIgnored weak var delegate: (any WorkspaceTrashDelegate)?
 
     init(
@@ -120,12 +120,14 @@ package final class WorkspaceTrash {
         client: HostClient,
         activities: ActivityCenter,
         noticeCenter: NoticeCenter,
-        appSettings: AppSettings
+        appSettings: AppSettings,
+        appWindows: AppWindows
     ) {
         trash = TrashKeeper(services: services, host: HostWorkspaceDeletes(client: client))
         self.activities = activities
         self.noticeCenter = noticeCenter
         self.appSettings = appSettings
+        self.appWindows = appWindows
     }
 }
 
@@ -250,7 +252,7 @@ extension WorkspaceTrash {
     private func readFailedTeardowns() async -> [TrashedWorktree] {
         await trash.failedTeardowns(
             settings: appSettings.settings,
-            projects: (delegate?.allStores ?? []).map(\.project.root)
+            projects: appWindows.allStores.map(\.project.root)
         )
     }
 
@@ -260,7 +262,7 @@ extension WorkspaceTrash {
     /// - Returns: The notice's id in the center.
     @discardableResult
     private func postTeardown(_ notice: TeardownNotice) -> UUID {
-        let project = delegate?.projects.first {
+        let project = appWindows.projects.first {
             PathKey.normalized($0.project.root) == PathKey.normalized(notice.project)
         }
         // A project that is not open has no group of its own in the history: Drakkar's holds it, by name.

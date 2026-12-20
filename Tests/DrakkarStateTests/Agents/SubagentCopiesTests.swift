@@ -382,7 +382,7 @@ struct SubagentCopiesTests {
         let fixture = try await fixture()
         let project = fixture.project
         let app = fixture.disk.app
-        app.keyWindowID = app.window(of: project)?.id
+        app.appWindows.keyWindowID = app.appWindows.window(of: project)?.id
         send(fixture, .subagentStart, subagent: "a5")
         let path = try await makeCopy(fixture, name: "agent-a5")
         try fixture.disk.write("notes.txt", "wip\n", in: URL(filePath: path))
@@ -1294,7 +1294,7 @@ struct SubagentCopiesTests {
         let path = try await makeCopy(fixture, name: "agent-a30")
         try fixture.disk.write("notes.txt", "wip\n", in: URL(filePath: path))
         await fixture.disk.relaunch()
-        let reopened = try #require(fixture.disk.app.projects.first)
+        let reopened = try #require(fixture.disk.app.appWindows.projects.first)
         #expect(
             await eventually { reopened.watch.refreshTask == nil && !reopened.agentCopies.subagentCopies().isEmpty }
         )
@@ -1557,7 +1557,7 @@ struct SubagentCopiesTests {
         #expect(plan?.going.isEmpty ?? true)
 
         await fixture.disk.relaunch()
-        let reopened = try #require(fixture.disk.app.projects.first)
+        let reopened = try #require(fixture.disk.app.appWindows.projects.first)
         #expect(await eventually { reopened.watch.refreshTask == nil && reopened.agentCopies.removalCheckTask == nil })
         #expect(fixture.disk.exists(URL(filePath: path)))
     }
@@ -1642,7 +1642,7 @@ struct SubagentCopiesTests {
         send(fixture, .subagentStart, subagent: "a5")
         let path = try await makeCopy(fixture, name: "agent-a5")
         await fixture.disk.relaunch()
-        let reopened = try #require(fixture.disk.app.projects.first)
+        let reopened = try #require(fixture.disk.app.appWindows.projects.first)
         #expect(await eventually { !fixture.disk.exists(URL(filePath: path)) })
         #expect(
             await eventually {

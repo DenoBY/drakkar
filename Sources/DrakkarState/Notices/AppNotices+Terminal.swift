@@ -27,7 +27,7 @@ extension AppNotices {
             category: .terminal,
             from: project.noticeSource(of: tab),
             in: noticeWindow(for: project),
-            seen: isVisible(tab, in: project)
+            seen: appWindows.isVisible(tab, in: project)
         )
     }
 
@@ -43,7 +43,7 @@ extension AppNotices {
     ///   - duration: How long the command ran.
     package func commandFinished(in pane: PaneModel, of project: ProjectStore, exitCode: Int?, duration: Duration) {
         guard duration >= FinishedCommand.longRun, pane.kind == .shell, let tab = project.tab(of: pane),
-            !tab.orderedPanes.contains(where: { $0.kind.isAgent }), !isVisible(tab, in: project)
+            !tab.orderedPanes.contains(where: { $0.kind.isAgent }), !appWindows.isVisible(tab, in: project)
         else { return }
         // Shell integration titles the tab with the command line as it starts and with the folder only after it
         // tells the end.

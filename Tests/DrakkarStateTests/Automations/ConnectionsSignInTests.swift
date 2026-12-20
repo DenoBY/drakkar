@@ -170,7 +170,7 @@ struct ConnectionsSignInTests {
         private var notices: [Notice] {
             let center = fixture.app.noticeCenter
             return center.history + center.stack(in: .settings)
-                + fixture.app.windows.flatMap { center.stack(in: .project($0.id)) }
+                + fixture.app.appWindows.windows.flatMap { center.stack(in: .project($0.id)) }
         }
 
         /// The server's own sign-ins, as its host lists them.

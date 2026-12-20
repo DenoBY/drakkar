@@ -192,7 +192,7 @@ package final class WelcomeStore {
     /// - Returns: `nil` when the folder is gone, or its project is being moved to the Trash; the notice says so, as
     ///   for Open.
     package func projectForSettings(_ folder: URL) async -> ProjectStore? {
-        if let open = app.project(at: folder) { return open }
+        if let open = app.appWindows.project(at: folder) { return open }
         if app.knownProjects.serverOnlyHost(ofProjectAt: folder) != nil {
             switch app.serverPlaces.openListedOnServer(folder) {
             case .success(let store): return store
@@ -290,7 +290,7 @@ package final class WelcomeStore {
 
     func projectRow(_ project: Project) -> WelcomeProjectRow {
         let key = PathKey.normalized(project.root)
-        let open = app.project(at: project.root)
+        let open = app.appWindows.project(at: project.root)
         let tabs =
             open.map(Self.liveTabs) ?? app.knownProjects.savedLayout(for: project.root).map {
                 Self.savedTabs($0, root: key)

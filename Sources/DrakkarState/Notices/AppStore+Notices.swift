@@ -91,7 +91,7 @@ extension AppStore {
     func connectNoticeCenter() {
         noticeCenter.domain = self
         noticeCenter.settings = settings.notifications
-        noticeCenter.isAppActive = isActive
+        noticeCenter.isAppActive = appWindows.isActive
     }
 
     // MARK: - Windows
@@ -102,20 +102,24 @@ extension AppStore {
     /// macOS does not show the banners of the app in front, so an agent of another window is told in the
     /// window the user looks at.
     func noticeWindow(for project: ProjectStore) -> NoticeWindow? {
-        if let keyWindowID, windows.contains(where: { $0.id == keyWindowID }) { return .project(keyWindowID) }
+        if let keyWindowID = appWindows.keyWindowID, appWindows.windows.contains(where: { $0.id == keyWindowID }) {
+            return .project(keyWindowID)
+        }
         return projectNoticeWindow(of: project)
     }
 
     /// The window that shows an outcome of `project`, such as a merge or a git error: the project's own, at
     /// once, whichever of its projects is in front.
     func projectNoticeWindow(of project: ProjectStore) -> NoticeWindow? {
-        window(of: project.owner ?? project).map { .project($0.id) }
+        appWindows.window(of: project.owner ?? project).map { .project($0.id) }
     }
 
     /// The window that shows a notice of Drakkar itself, such as the hook server's: the key one, else the first.
     package var appNoticeWindow: NoticeWindow? {
-        if let keyWindowID, windows.contains(where: { $0.id == keyWindowID }) { return .project(keyWindowID) }
-        return windows.first.map { .project($0.id) }
+        if let keyWindowID = appWindows.keyWindowID, appWindows.windows.contains(where: { $0.id == keyWindowID }) {
+            return .project(keyWindowID)
+        }
+        return appWindows.windows.first.map { .project($0.id) }
     }
 
     // MARK: - Sounds and banners
@@ -206,20 +210,15 @@ extension AppStore {
     /// Brings forward the window of the notice's project, else the key or first window, and asks the UI to
     /// open its history.
     package func showHistory(of notice: Notice? = nil) {
-        let project = notice?.source.project.flatMap(project(at:))
-        if let project, let window = window(of: project) {
-            select(project)
-            historyToOpen = window.id
+        let project = notice?.source.project.flatMap(appWindows.project(at:))
+        if let project, let window = appWindows.window(of: project) {
+            appWindows.select(project)
+            appWindows.historyToOpen = window.id
             return
         }
         guard case .project(let id)? = appNoticeWindow else { return }
-        windowToFocus = id
-        historyToOpen = id
-    }
-
-    /// The UI opened the history ``historyToOpen`` asked for.
-    package func historyRequestHandled() {
-        historyToOpen = nil
+        appWindows.windowToFocus = id
+        appWindows.historyToOpen = id
     }
 
     /// Go to tab on a notice of an agent's tab: opens the tab and takes the notice off the stack.
@@ -233,7 +232,7 @@ extension AppStore {
         // A server's agent with no pane here: its project opens, and its place there shows the tab.
         if appNotices.hostNotices.goToUnplaced(tabID) { return }
         // Go to tab is looking at it, even while its window is still on its way to the front.
-        for project in projects.flatMap(\.placeGroup) {
+        for project in appWindows.projects.flatMap(\.placeGroup) {
             if let tab = project.tab(id: tabID) { project.markSeen(tab) }
         }
         showTab(id: tabID.uuidString)

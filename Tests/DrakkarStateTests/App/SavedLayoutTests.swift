@@ -29,7 +29,7 @@ struct SavedLayoutTests {
         _ = Self.save([saved], in: harness)
         harness.worktrees.failList.withLock { $0 = true }
         await harness.store.start(launchDirectory: nil)
-        let project = try #require(harness.store.projects.first)
+        let project = try #require(harness.store.appWindows.projects.first)
         #expect(project.tabs.isEmpty)
         #expect(harness.store.stateKeeper.snapshot().windows.first?.projects.first?.workspaces == [saved])
 
@@ -45,7 +45,7 @@ struct SavedLayoutTests {
         let folder = harness.root.appending(path: ".worktrees/ws-7", directoryHint: .isDirectory)
         _ = Self.save([WorkspaceLayout(path: folder, tabs: [Self.shellTab("old", in: folder)])], in: harness)
         await harness.store.start(launchDirectory: nil)
-        let project = try #require(harness.store.projects.first)
+        let project = try #require(harness.store.appWindows.projects.first)
         // Restored after the load's own refresh: the next one tells it is gone for good.
         await project.refreshGit()
         #expect(project.tabState.unplacedLayouts.isEmpty)
@@ -62,7 +62,7 @@ struct SavedLayoutTests {
             in: harness
         )
         await harness.store.start(launchDirectory: nil)
-        #expect(harness.store.windows.isEmpty)
+        #expect(harness.store.appWindows.windows.isEmpty)
         #expect(harness.store.stateKeeper.snapshot().closedProjects == [layout])
     }
 
@@ -74,8 +74,8 @@ struct SavedLayoutTests {
         harness.store.knownProjects.keepLayouts([ProjectLayout(root: harness.root, workspaces: [saved])])
         harness.worktrees.beforeList.withLock { hook in
             hook = {
-                guard let project = harness.store.projects.first else { return }
-                harness.store.closeProject(project)
+                guard let project = harness.store.appWindows.projects.first else { return }
+                harness.store.appWindows.closeProject(project)
             }
         }
         let project = await harness.store.opened(harness.root)
@@ -94,7 +94,7 @@ struct SavedLayoutTests {
         harness.git.failsRepositoryCheck.withLock { $0 = false }
         await project.refreshRepository()
         #expect(project.repository == .git(hasCommits: true))
-        harness.store.closeProject(project)
+        harness.store.appWindows.closeProject(project)
         #expect(project.watch.repositoryRetry == nil)
     }
 
@@ -148,7 +148,7 @@ struct SavedLayoutTests {
         let harness = Harness()
         let project = await harness.open()
         project.tabState.newTab(.shell)
-        harness.store.closeProject(project)
+        harness.store.appWindows.closeProject(project)
         harness.store.knownProjects.removeKnownProject(harness.root)
         #expect(harness.store.knownProjects.all.isEmpty)
         let reopened = await harness.store.opened(harness.root)
@@ -167,7 +167,7 @@ struct SavedLayoutTests {
         let saved = try #require(harness.store.stateKeeper.snapshot().windows.first?.projects.first)
         #expect(saved.workspaces.map(\.path) == [agentCopy.path, external.path])
 
-        harness.store.closeProject(project)
+        harness.store.appWindows.closeProject(project)
         let reopened = await harness.store.opened(harness.root)
         #expect(Set(reopened.tabs.compactMap(\.customTitle)) == ["copy", "external"])
     }
@@ -182,7 +182,7 @@ struct SavedLayoutTests {
         let saved = try #require(harness.store.stateKeeper.snapshot().windows.first?.projects.first?.workspaces.first)
         #expect(saved.tabs.map(\.inBackground) == [true, nil])
 
-        harness.store.closeProject(project)
+        harness.store.appWindows.closeProject(project)
         let reopened = await harness.store.opened(harness.root)
         #expect(reopened.tabs.map(\.isOpen) == [false, true])
         #expect(reopened.openTabs.count == 1)

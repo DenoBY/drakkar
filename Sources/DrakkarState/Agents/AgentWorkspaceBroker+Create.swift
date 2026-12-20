@@ -126,7 +126,7 @@ extension AgentWorkspaceBroker {
         case .finished(.success(let child)):
             // By path: a refresh may list the child with a new model.
             let key = PathKey.normalized(child.workspace.path)
-            let listed = app?.allStores.lazy.compactMap { store in
+            let listed = app?.appWindows.allStores.lazy.compactMap { store in
                 store.workspaces.first { PathKey.normalized($0.path) == key }.map { (store: store, workspace: $0) }
             }.first
             return .added(

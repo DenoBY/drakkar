@@ -97,7 +97,9 @@ struct MergedGroupAgentFilesTests {
         let (disk, root) = (fixture.disk, fixture.root)
         try disk.write(Self.skill, Self.agreed + "from the workspace\n", in: fixture.api)
         try await mergeAndStop(fixture)
-        #expect(await eventually { disk.app.allStores.contains { $0.copies.contains { $0.mergedTip != nil } } })
+        #expect(
+            await eventually { disk.app.appWindows.allStores.contains { $0.copies.contains { $0.mergedTip != nil } } }
+        )
         await settle(root)
         #expect(disk.exists(fixture.group.folder), "\(String(describing: root.notice))")
         #expect(read(Self.skill, in: fixture.api) == Self.agreed + "from the workspace\n")

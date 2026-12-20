@@ -217,7 +217,7 @@ enum ServerConnectionCallScenario {
             try s.check(connections.failedCalls["tracker"] == nil, "the failure ended", got: "still shown")
             try s.check(!s.ui.showsText(startingWith: "Last call failed", in: settings), "the box gone", got: "shown")
             let center = s.app.store.noticeCenter
-            let stacks = s.app.store.windows.flatMap { center.stack(in: .project($0.id)) }
+            let stacks = s.app.store.appWindows.windows.flatMap { center.stack(in: .project($0.id)) }
             let told = (center.history + center.stack(in: .settings) + stacks).filter { notice in
                 if case .automation(.callFailed(connection: "tracker", _)) = notice.content { true } else { false }
             }

@@ -148,7 +148,7 @@ package final class ScratchStore {
     ///
     /// It need not have the keyboard: the window stands beside the one the user types in.
     package var isVisible: Bool {
-        guard let app, app.isActive, isShown else { return false }
+        guard let app, app.appWindows.isActive, isShown else { return false }
         return windowDelegate?.isOnActiveDesktop ?? true
     }
 

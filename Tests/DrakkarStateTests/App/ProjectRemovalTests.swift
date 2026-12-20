@@ -48,7 +48,7 @@ struct ProjectRemovalTests {
         await harness.store.start(launchDirectory: nil)
         _ = await harness.store.open(harness.root)
         harness.store.knownProjects.removeKnownProject(harness.root)
-        #expect(harness.store.project(at: harness.root) == nil)
+        #expect(harness.store.appWindows.project(at: harness.root) == nil)
         #expect(harness.store.knownProjects.knownProject(at: harness.root) == nil)
     }
 
@@ -235,7 +235,7 @@ struct ProjectRemovalTests {
         let repo = disk.repo()
         let project = await disk.open(repo)
         let workspaces = [try await disk.newWorkspace(in: project), try await disk.newWorkspace(in: project)]
-        app.closeProject(project)
+        app.appWindows.closeProject(project)
         let known = try #require(app.knownProjects.knownProject(at: repo))
         app.knownProjects.all.removeAll { PathKey.normalized($0.root) == PathKey.normalized(repo) }
         app.projectTrash.trashedProjects = [
@@ -291,7 +291,7 @@ struct ProjectRemovalTests {
         store.projectTrash.trashedProjects = [record]
         store.projectTrash.purgingProjects = [record.id]
         #expect(await store.open(harness.root) == nil)
-        #expect(store.project(at: harness.root) == nil)
+        #expect(store.appWindows.project(at: harness.root) == nil)
         #expect(store.knownProjects.knownProject(at: harness.root) == nil)
         let told = notices(in: store).compactMap { notice -> String? in
             if case .message(let message) = notice.content { message.title } else { nil }

@@ -652,7 +652,7 @@ struct InboxStoreTests {
         await fixture.inbox.reload()
 
         try await fixture.inbox.startAgent(report.id, point: 0, in: .newWorkspace)
-        let project = try #require(fixture.app.project(at: root))
+        let project = try #require(fixture.app.appWindows.project(at: root))
         #expect(project.workspaces.count == 1)
         guard case .report(let taken, _)? = fixture.inbox.item(report.id)?.kind else {
             Issue.record("The report is gone")
@@ -818,7 +818,7 @@ struct InboxStoreTests {
         #expect(task.body == "The full analysis")
 
         try await fixture.inbox.startAgent(report.id, point: 1, in: .newWorkspace)
-        let project = try #require(fixture.app.project(at: root))
+        let project = try #require(fixture.app.appWindows.project(at: root))
         let tab = try #require(project.workspaces.first.flatMap(project.tabState.tab(for:)))
         #expect(await eventually { tab.agentPane?.command?.command?.contains("The full analysis") == true })
         let command = tab.agentPane?.command?.command ?? ""
@@ -843,7 +843,7 @@ struct InboxStoreTests {
         async let first: Void = fixture.inbox.startAgent(report.id, point: 0, in: .newWorkspace)
         async let second: Void = fixture.inbox.startAgent(report.id, point: 0, in: .newWorkspace)
         _ = try await (first, second)
-        let project = try #require(fixture.app.project(at: root))
+        let project = try #require(fixture.app.appWindows.project(at: root))
         #expect(project.workspaces.count == 1)
 
         async let task: Void = fixture.inbox.addToBacklog(report.id, point: 1)

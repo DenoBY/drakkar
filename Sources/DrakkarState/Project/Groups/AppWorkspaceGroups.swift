@@ -4,13 +4,6 @@ import DrakkarServices
 import Foundation
 import Observation
 
-/// What the app's workspaces of several repositories need from the app: its open projects and every store.
-@MainActor
-protocol AppWorkspaceGroupsDelegate: AnyObject {
-    var projects: [ProjectStore] { get }
-    var allStores: [ProjectStore] { get }
-}
-
 /// The workspaces of folders of several repositories, open or not, as this Mac's host keeps them, the subagents'
 /// copies of them, and the names workspaces being created hold in every project.
 @Observable
@@ -32,19 +25,20 @@ package final class AppWorkspaceGroups {
     @ObservationIgnored let services: StoreServices
     /// What is kept about each project: the files a restored workspace takes from its root.
     @ObservationIgnored let preferences: Preferences
-    /// The app, which knows the open projects.
-    @ObservationIgnored weak var delegate: (any AppWorkspaceGroupsDelegate)?
+    /// The open projects and every store.
+    @ObservationIgnored let appWindows: AppWindows
 
     private static let log = DrakkarLog(.app)
     private static let groupLog = DrakkarLog(.workspaces)
 
-    init(client: HostClient, services: StoreServices, preferences: Preferences) {
+    init(client: HostClient, services: StoreServices, preferences: Preferences, appWindows: AppWindows) {
         let storageLog = DrakkarLog(.storage)
         records = HostWorkspaceGroups(client: client) { method, error in
             storageLog.error("A call of the workspace groups failed", error: error, context: method)
         }
         self.services = services
         self.preferences = preferences
+        self.appWindows = appWindows
     }
 
     /// Reads what this Mac's host keeps, at the start.
@@ -159,7 +153,7 @@ package final class AppWorkspaceGroups {
     /// not open.
     private func workspaceGroupProjects(of root: URL) -> [URL] {
         let key = PathKey.normalized(root)
-        let store = delegate?.projects.first { PathKey.normalized($0.project.root) == key }
+        let store = appWindows.projects.first { PathKey.normalized($0.project.root) == key }
         return store?.repository.projects.map(\.path) ?? workspaceGroups(of: root).flatMap { $0.members.map(\.project) }
     }
 
@@ -252,7 +246,7 @@ extension AppWorkspaceGroups {
         of group: WorkspaceGroup
     ) -> [(store: any GroupCopyLister, copy: WorkspaceModel)] {
         let key = PathKey.normalized(folder)
-        return (delegate?.allStores ?? []).flatMap { store in
+        return appWindows.allStores.flatMap { store in
             store.agentCopies.subagentCopies().compactMap { copy, marker in
                 guard marker.groupID == group.id else { return nil }
                 let project = URL(filePath: marker.projectRoot, directoryHint: .isDirectory)
@@ -266,7 +260,7 @@ extension AppWorkspaceGroups {
     func holdsTabs(inside folder: URL, of group: WorkspaceGroup) -> Bool {
         let key = PathKey.normalized(folder)
         let root = PathKey.normalized(group.root)
-        return (delegate?.projects ?? []).filter { PathKey.normalized($0.project.root) == root }.contains { store in
+        return appWindows.projects.filter { PathKey.normalized($0.project.root) == root }.contains { store in
             store.tabs.contains { tab in
                 let path = PathKey.normalized(tab.workspacePath)
                 return PathKey.isWithin(path, key)

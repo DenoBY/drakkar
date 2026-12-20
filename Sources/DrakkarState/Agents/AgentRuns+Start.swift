@@ -78,7 +78,7 @@ extension AgentRuns {
         guard case .resume(let session) = start else { return start }
         let live = await liveOnceStoppedAgentsLeft(session)
         // Read the panes after the await: one may have started or exited meanwhile.
-        let panes = projects.flatMap(\.tabs).flatMap(\.orderedPanes) + panesOutsideTabs
+        let panes = appWindows.projects.flatMap(\.tabs).flatMap(\.orderedPanes) + panesOutsideTabs
         let inPane = panes.contains { other in
             other !== pane && other.kind.isAgent && other.sessionID == session && other.exit == nil
                 && (other.command != nil || other.isStarting)

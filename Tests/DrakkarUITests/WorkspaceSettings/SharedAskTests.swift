@@ -91,7 +91,7 @@ struct SharedAskTests {
         let app = try #require(benches[0].app)
         let window = WindowModel()
         window.projects = [benches[0].store]
-        app.windows = [window]
+        app.appWindows.windows = [window]
         app.sharedFiles.debounce = .milliseconds(10)
         if machines > 1 {
             app.sharedFiles.standIns[SharedFilesRunner.key(of: benches[0].store)] = [

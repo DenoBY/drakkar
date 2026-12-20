@@ -38,11 +38,9 @@ package struct PlaceToRemove: Sendable {
 
 private nonisolated let placeRemovalLog = DrakkarLog(.machines)
 
-/// What taking places from servers needs from the app: the open projects, the stores of the places and the windows
-/// of its notices.
+/// What taking places from servers needs from the app: the stores of the places and the windows of its notices.
 @MainActor
 protocol PlaceRemovalsDelegate: AnyObject {
-    var projects: [ProjectStore] { get }
     var placeStores: [ProjectStore] { get }
     var appNoticeWindow: NoticeWindow? { get }
     func projectNoticeWindow(of project: ProjectStore) -> NoticeWindow?
@@ -58,13 +56,16 @@ package final class PlaceRemovals {
     let noticeCenter: NoticeCenter
     /// The projects whose places are taken and put back.
     let knownProjects: KnownProjects
-    /// The app, which knows the open projects and the stores of the places.
+    /// The open projects, whose tabs a removed place leaves.
+    let appWindows: AppWindows
+    /// The app, which knows the stores of the places.
     weak var delegate: (any PlaceRemovalsDelegate)?
 
-    init(machines: MachineStore, noticeCenter: NoticeCenter, knownProjects: KnownProjects) {
+    init(machines: MachineStore, noticeCenter: NoticeCenter, knownProjects: KnownProjects, appWindows: AppWindows) {
         self.machines = machines
         self.noticeCenter = noticeCenter
         self.knownProjects = knownProjects
+        self.appWindows = appWindows
     }
 }
 
@@ -101,7 +102,7 @@ extension PlaceRemovals {
         // Re-check after await: a tab may have opened there meanwhile.
         guard !hasTabsOpen(on: place) else { throw .busy(.agentRunning) }
         let removal = try await HostPlaces(client: client).remove(path)
-        let tab = delegate?.projects.first { PathKey.normalized($0.project.root) == PathKey.normalized(root) }
+        let tab = appWindows.projects.first { PathKey.normalized($0.project.root) == PathKey.normalized(root) }
         knownProjects.removePlace(on: place.hostId, fromProjectAt: root)
         var removed = RemovedPlace(id: removal.id, place: place, root: root)
         removed.project = knownProjects.knownProject(at: root)?.name ?? root.lastPathComponent

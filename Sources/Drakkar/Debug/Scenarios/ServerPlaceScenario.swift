@@ -336,7 +336,7 @@ enum ServerPlaceScenario {
 
     /// Checks that the Files panel is on screen in `window` with its icon lit.
     private static func requireFilesShown(in window: NSWindow, s: ScenarioContext) throws(ScenarioCheckFailure) {
-        let project = try s.found(s.app.store.projects.first, "the project")
+        let project = try s.found(s.app.store.appWindows.projects.first, "the project")
         try s.check(project.shownStore.viewState.isFilesPanelShown, "the Files panel shown", got: "hidden")
         try s.check(
             s.ui.views(in: window).contains { $0 is FilesSidebarView },
@@ -355,7 +355,7 @@ enum ServerPlaceScenario {
         in window: NSWindow,
         s: ScenarioContext
     ) throws(ScenarioCheckFailure) {
-        let project = try s.found(s.app.store.projects.first, "the project")
+        let project = try s.found(s.app.store.appWindows.projects.first, "the project")
         let strip = project.strip.tabs
         try ScenarioCheckFailure.requireEqual(
             strip.map(\.tab.id),
@@ -386,7 +386,7 @@ enum ServerPlaceScenario {
         let store = s.app.store
         try await s.step("Wait for the place's tab on \(server.name) to come back", within: .seconds(60)) {
         } expect: {
-            let project = try s.found(store.projects.first, "sundial open again")
+            let project = try s.found(store.appWindows.projects.first, "sundial open again")
             let place = try s.found(project.places.stores.first, "the store of the place on \(server.name)")
             let pane = try s.found(place.tabs.first?.orderedPanes.first, "the place's tab")
             try s.check(pane.serverSession != nil, "a new shell on \(server.name)", got: "none yet")
@@ -401,7 +401,7 @@ enum ServerPlaceScenario {
             // The shell of the last launch ended at its quit: only the new one runs.
             try s.check(sessions.count == 1, "one session, the new shell", got: "\(sessions.count)")
         }
-        let project = try s.found(store.projects.first, "sundial")
+        let project = try s.found(store.appWindows.projects.first, "sundial")
         let window = try s.ui.projectWindow(of: project.project.root)
         try await s.step("Look at the tab strip") {
         } expect: {
@@ -425,14 +425,14 @@ enum ServerPlaceScenario {
         var place: ProjectStore?
         try await s.step("Wait for sundial's place on \(server.name)", within: .seconds(60)) {
         } expect: {
-            let project = try s.found(store.projects.first, "sundial open again")
+            let project = try s.found(store.appWindows.projects.first, "sundial open again")
             let found = try s.found(project.places.stores.first, "the store of the place on \(server.name)")
             place = found
             try s.check(store.machines.reached[server.name] != nil, "\(server.name) answering", got: "not yet")
             // The tab of the last launch comes back once the place read the server: Logs adds one to it.
             try s.check(!found.tabs.isEmpty, "the place's tab of the last launch back", got: "no tab yet")
         }
-        let window = try s.ui.projectWindow(of: try s.found(store.projects.first, "sundial").project.root)
+        let window = try s.ui.projectWindow(of: try s.found(store.appWindows.projects.first, "sundial").project.root)
         try await removeRefusedForTabs(on: server, in: window, s: s)
         try await closeOtherTabs(in: window, s: s)
         let tabsBefore = place?.tabs.count ?? 0
@@ -542,7 +542,7 @@ enum ServerPlaceScenario {
 
     /// Close other tabs of this Mac's tab closes the server's tab of the strip too.
     private static func closeOtherTabs(in window: NSWindow, s: ScenarioContext) async throws {
-        let project = try s.found(s.app.store.projects.first, "sundial")
+        let project = try s.found(s.app.store.appWindows.projects.first, "sundial")
         let macTab = try s.found(project.openTabs.first, "this Mac's tab")
         try await s.step("Right-click this Mac's tab") {
             try s.user.rightClick(try s.ui.tabStrip(in: window).tabs[0])
@@ -571,11 +571,15 @@ enum ServerPlaceScenario {
     ) async throws {
         let store = s.app.store
         try await s.prepare("Close sundial") {
-            store.closeProject(try s.found(store.projects.first, "sundial"))
+            store.appWindows.closeProject(try s.found(store.appWindows.projects.first, "sundial"))
         }
         try await s.step("Look at \(server.name)'s projects", within: .seconds(30)) {
         } expect: {
-            try s.check(store.projects.isEmpty, "sundial closed", got: "\(store.projects.count) open")
+            try s.check(
+                store.appWindows.projects.isEmpty,
+                "sundial closed",
+                got: "\(store.appWindows.projects.count) open"
+            )
             try s.check(s.ui.showsText("sundial", in: settings), "sundial listed though not open", got: "not there")
             _ = try s.ui.accessibleButton("Remove…", in: settings)
         }

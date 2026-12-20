@@ -165,12 +165,12 @@ struct PlaceStoresTests {
         #expect(project.placeGroup.map(\.place.hostId) == [harness.store.services.thisMacId, result.hostId])
         #expect(await eventually { place.workspaces.map(\.folderName) == ["ring-buffer"] })
         #expect(place.main.branch == "main")
-        #expect(harness.store.window(of: place) === harness.store.window(of: project))
+        #expect(harness.store.appWindows.window(of: place) === harness.store.appWindows.window(of: project))
 
         // A row of the server's place shows it in the tab; one of this Mac's shows this Mac's again.
         project.showPlace(place)
         #expect(project.shownStore === place)
-        #expect(harness.store.windows.first?.selectedProject === project)
+        #expect(harness.store.appWindows.windows.first?.selectedProject === project)
         place.showPlace(project)
         #expect(project.places.shown == nil)
 

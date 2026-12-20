@@ -5,59 +5,6 @@ import DrakkarServices
 import Foundation
 import Observation
 
-/// A window frame in screen points, origin at the bottom left as AppKit has it.
-package struct WindowGeometry: Sendable, Hashable {
-    package var x: Double
-    package var y: Double
-    package var width: Double
-    package var height: Double
-
-    package init(x: Double, y: Double, width: Double, height: Double) {
-        self.x = x
-        self.y = y
-        self.width = width
-        self.height = height
-    }
-
-    init(_ frame: WindowFrame) {
-        self.init(x: frame.x, y: frame.y, width: frame.width, height: frame.height)
-    }
-
-    var saved: WindowFrame {
-        WindowFrame(x: x, y: y, width: width, height: height)
-    }
-}
-
-/// A window: project tabs in its title bar, one of them shown.
-@Observable
-package final class WindowModel: Identifiable {
-    package let id = UUID()
-    package internal(set) var projects: [ProjectStore] = []
-    package internal(set) var selectedProjectID: URL?
-    /// True while the Inbox covers the project shown: it holds every project's items, so it stays over them all.
-    var isInboxOpen = false
-    /// Frame in screen points; the window reports it after moves and resizes.
-    package var frame: WindowGeometry?
-
-    init(frame: WindowGeometry? = nil) {
-        self.frame = frame
-    }
-
-    /// The project shown in the window: the selected one, or the first.
-    package var selectedProject: ProjectStore? {
-        projects.first { $0.id == selectedProjectID } ?? projects.first
-    }
-
-    /// The window that holds the tab `project` shows in, the one with it in front first: a server's place shows in
-    /// its project's tab and a hidden repository of a folder of several in the folder's, neither in ``projects``.
-    package static func holding(_ project: ProjectStore, among windows: [WindowModel]) -> WindowModel? {
-        let shown = project.owner ?? project
-        let tab = shown.tabStore
-        let holding = windows.filter { window in window.projects.contains { $0 === tab } }
-        return holding.first { $0.selectedProject?.shownStore === shown } ?? holding.first
-    }
-}
-
 /// Root of the app state: settings, windows, open projects, and the agents' hook events.
 @Observable
 package final class AppStore {
@@ -67,33 +14,10 @@ package final class AppStore {
     package let preferences: Preferences
     /// See ``AppSettings/settings``.
     package var settings: Settings { appSettings.settings }
-    package internal(set) var windows: [WindowModel] = [] {
-        didSet {
-            let open = Set(windows.map(\.id))
-            for window in oldValue where !open.contains(window.id) { noticeCenter.windowClosed(.project(window.id)) }
-        }
-    }
-    /// True while a window shows a project: Install in terminal needs one.
-    package var hasProjectWindow: Bool {
-        windows.contains { !$0.projects.isEmpty }
-    }
     /// The projects Welcome lists, its groups and the tabs of the projects that are not open.
     package let knownProjects: KnownProjects
-    /// A window the UI should bring to the front, such as after a click on a notification.
-    package internal(set) var windowToFocus: UUID?
-    /// A window whose history of notices the UI should open, as after a click on a macOS notification.
-    package internal(set) var historyToOpen: UUID?
-    /// Whether Drakkar is the active app; the UI keeps it current.
-    package var isActive = true {
-        didSet {
-            noticeCenter.isAppActive = isActive
-            visibilityChanged()
-        }
-    }
-    /// The key window; the UI keeps it current.
-    package var keyWindowID: UUID? {
-        didSet { visibilityChanged() }
-    }
+    /// The open projects and their windows, the key window and the windows the UI is asked to bring forward.
+    package let appWindows: AppWindows
     /// The sizes the user dragged the panels and dialogs to.
     package let panels = AppPanels()
     /// Workspaces of folders of several repositories, the subagents' copies of them and the names creations hold.
@@ -108,8 +32,6 @@ package final class AppStore {
     package let flows: FlowsStore
     /// The agent of the Scratch window, outside every project.
     package let scratch: ScratchStore
-    /// True while the Settings window has the keyboard: what is told then goes in its stack.
-    package var isSettingsInFront = false
     /// The automations, their runs and when they run.
     package let automations: AutomationsStore
     /// The connections automations use.
@@ -188,6 +110,7 @@ package final class AppStore {
         inboxPanes = parts.inboxPanes
         connectionsSync = parts.connectionsSync
         knownProjects = parts.knownProjects
+        appWindows = parts.appWindows
         agentProxy = parts.agentProxy
         appSettings = parts.appSettings
         hookListening = parts.hookListening
@@ -203,7 +126,8 @@ package final class AppStore {
             machines: machines,
             agentPlacements: agentPlacements,
             workspaceTrash: workspaceTrash,
-            workspaceGroups: workspaceGroups
+            workspaceGroups: workspaceGroups,
+            appWindows: appWindows
         )
         serverPlaces = ServerPlaces(
             services: services,
@@ -219,7 +143,8 @@ package final class AppStore {
             connections: connections,
             connectionsSync: connectionsSync,
             agentProxy: agentProxy,
-            sharedFiles: sharedFiles
+            sharedFiles: sharedFiles,
+            appWindows: appWindows
         )
         serverAgents = ServerAgents(
             services: services,
@@ -229,7 +154,8 @@ package final class AppStore {
             scratch: scratch,
             inboxPanes: inboxPanes,
             agentPlacements: agentPlacements,
-            serverPlaces: serverPlaces
+            serverPlaces: serverPlaces,
+            appWindows: appWindows
         )
         agentRuns = AgentRuns(
             services: services,
@@ -243,7 +169,8 @@ package final class AppStore {
             hookListening: hookListening,
             hostNotices: hostNotices,
             serverAgents: serverAgents,
-            agentPlacements: agentPlacements
+            agentPlacements: agentPlacements,
+            appWindows: appWindows
         )
         appNotices = AppNotices(
             services: services,
@@ -253,7 +180,8 @@ package final class AppStore {
             inbox: inbox,
             inboxPanes: inboxPanes,
             hostNotices: hostNotices,
-            agentRuns: agentRuns
+            agentRuns: agentRuns,
+            appWindows: appWindows
         )
         stateKeeper = AppStateKeeper(
             services: services,
@@ -265,49 +193,24 @@ package final class AppStore {
             panels: panels,
             workspaceGroups: workspaceGroups,
             scratch: scratch,
-            serverPlaces: serverPlaces
+            serverPlaces: serverPlaces,
+            appWindows: appWindows
         )
         connectAreas()
         connectNoticeCenter()
     }
 
-    /// All open projects, window by window.
-    package var projects: [ProjectStore] {
-        windows.flatMap(\.projects)
-    }
-
-    /// Every project store: the open projects, each followed by the hidden members of a folder of several
-    /// repositories.
-    ///
-    /// Work that follows git, copies, the trash or ports goes over these; what a window shows, over
-    /// ``projects``.
-    package var allStores: [ProjectStore] {
-        projects.flatMap { [$0] + $0.members }
-    }
-
-    /// The stores of the repository at `root` among ``allStores``: a member and the project of its own
-    /// window may both read it.
-    func stores(at root: URL) -> [ProjectStore] {
-        let key = PathKey.normalized(root)
-        return allStores.filter { PathKey.normalized($0.project.root) == key }
-    }
-
-    /// True while `store` is open: in a window, or a member of a project that is.
-    func isOpen(_ store: ProjectStore) -> Bool {
-        window(of: store.owner ?? store) != nil
-    }
-
     /// The stores of the servers' places of the open projects, the tab's own of a project that lives only on a server
     /// first.
     package var placeStores: [ProjectStore] {
-        projects.flatMap { project in (project.isServerPlace ? [project] : []) + project.places.stores }
+        appWindows.projects.flatMap { project in (project.isServerPlace ? [project] : []) + project.places.stores }
     }
 
     /// The store of a server's place whose checkout is at the normalized `root`, with its server; `nil` for a root
     /// of this Mac's.
     func serverPlace(at root: String) -> (id: HostID, store: ProjectStore)? {
         // This Mac's projects come first: a server's place goes by its own spelling, which a folder here may share.
-        guard !allStores.contains(where: { PathKey.normalized($0.project.root) == root }) else { return nil }
+        guard !appWindows.allStores.contains(where: { PathKey.normalized($0.project.root) == root }) else { return nil }
         for place in placeStores {
             for store in [place] + place.members where PathKey.normalized(store.project.root) == root {
                 if let (id, _) = store.services.server { return (id, store) }
@@ -357,7 +260,7 @@ package final class AppStore {
         await stateKeeper.restore()
         serverPlaces.syncAllPlaces()
         serverPlaces.replicas.start()
-        if windows.isEmpty, let launchDirectory, launchDirectory.path(percentEncoded: false) != "/" {
+        if appWindows.windows.isEmpty, let launchDirectory, launchDirectory.path(percentEncoded: false) != "/" {
             await openFirstRepository(at: launchDirectory)
         }
         // The projects' flows are known once their preferences are restored.
@@ -366,7 +269,7 @@ package final class AppStore {
         agentRuns.tellWorkspaceWork()
         setupActivities.follow()
         workspaceTrash.trash.startSweeping { [weak self] in
-            self?.allStores.map { ($0.project.root, $0.watch.worktreeLayout?.root) } ?? []
+            self?.appWindows.allStores.map { ($0.project.root, $0.watch.worktreeLayout?.root) } ?? []
         }
         // Teardowns that failed in earlier runs wait in the trash: unsolved problems from the start.
         tasks.append(Task { [weak self] in await self?.workspaceTrash.failedTeardowns() })
@@ -454,16 +357,16 @@ package final class AppStore {
         } catch {
             root = folder
         }
-        if let existing = project(at: root) {
+        if let existing = appWindows.project(at: root) {
             knownProjects.noteOpened(root)
-            if focus { select(existing) }
+            if focus { appWindows.select(existing) }
             return existing
         }
         guard !projectTrash.refusesOpeningWhilePurged(root, noticeIn: window.map { .project($0.id) }) else {
             return nil
         }
         let store = ProjectStore(project: Project(root: root), services: services, app: self)
-        let target = window ?? windows.first ?? makeWindow(frame: nil)
+        let target = window ?? appWindows.windows.first ?? appWindows.makeWindow(frame: nil)
         target.projects.append(store)
         if !focus, target.selectedProjectID == nil { target.selectedProjectID = store.id }
         remember(store.project)
@@ -471,7 +374,7 @@ package final class AppStore {
         let layout = knownProjects.takeSavedLayout(for: root)
         store.tabState.layoutToRestore = layout
         // Shown before the load, not after: a project the user picks while it loads stays in front.
-        if focus { select(store) }
+        if focus { appWindows.select(store) }
         store.tabState.startOpening()
         await store.load()
         if let layout, store.tabState.layoutToRestore != nil { store.restore(layout) }
@@ -482,113 +385,6 @@ package final class AppStore {
         // Its tabs are known now, and a point whose agent's tab is not among them can be taken again.
         inbox.noteAgentStatusChanged()
         return store
-    }
-
-    /// The open project rooted at `root`.
-    package func project(at root: URL) -> ProjectStore? {
-        projects.first { PathKey.normalized($0.project.root) == PathKey.normalized(root) }
-    }
-
-    /// The open project at `root`, else the hidden member of an open folder of several that reads it.
-    package func projectOrMember(at root: URL) -> ProjectStore? {
-        project(at: root) ?? stores(at: root).first
-    }
-
-    /// The window that holds `project`, or the tab of the project whose place on a server it reads.
-    package func window(of project: ProjectStore) -> WindowModel? {
-        let tab = project.tabStore
-        return windows.first { $0.projects.contains { $0 === tab } }
-    }
-
-    /// Shows `project` in its window and brings the window forward.
-    ///
-    /// - Parameters:
-    ///   - project: The project to show.
-    ///   - keepsInbox: True when the Inbox stays over it, as for a click on a project tab. Whatever else leads to
-    ///     another project means to show it.
-    package func select(_ project: ProjectStore, keepsInbox: Bool = false) {
-        guard let window = window(of: project) else { return }
-        // The project already shown keeps it: a late call must not close what the user has just opened.
-        if !keepsInbox, window.selectedProject !== project { window.isInboxOpen = false }
-        window.selectedProjectID = project.id
-        windowToFocus = window.id
-        visibilityChanged()
-        scheduleSave()
-    }
-
-    /// Moves a project tab to `index` among the projects of `window`: dragged along its own title bar or into another
-    /// window's.
-    package func move(_ project: ProjectStore, to window: WindowModel, at index: Int) {
-        guard let source = self.window(of: project) else { return }
-        source.projects.removeAll { $0 === project }
-        let position = max(0, min(index, window.projects.count))
-        window.projects.insert(project, at: position)
-        window.selectedProjectID = project.id
-        if source.projects.isEmpty {
-            windows.removeAll { $0 === source }
-        } else if source !== window, source.selectedProjectID == project.id {
-            source.selectedProjectID = source.projects.first?.id
-        }
-        visibilityChanged()
-        scheduleSave()
-    }
-
-    /// Moves a project tab out into a new window (dropping a tab outside every window).
-    @discardableResult
-    package func detach(_ project: ProjectStore, frame: WindowGeometry?) -> WindowModel? {
-        guard let source = window(of: project), source.projects.count > 1 else { return nil }
-        let window = makeWindow(frame: frame)
-        move(project, to: window, at: 0)
-        return window
-    }
-
-    /// Forgets a window the user closed; its projects close with their terminals.
-    package func closeWindow(_ window: WindowModel) {
-        guard windows.contains(where: { $0 === window }) else { return }
-        // The projects stay in the Welcome list; the next save leaves this window out.
-        for project in window.projects {
-            knownProjects.keepLayout(of: project)
-            project.close()
-        }
-        windows.removeAll { $0 === window }
-        scheduleSave()
-    }
-
-    /// Closes one project tab of a window, as closing the window does for each of them.
-    ///
-    /// The tab next to it is shown; the window goes with its last project.
-    package func closeProject(_ project: ProjectStore) {
-        guard let window = window(of: project), let index = window.projects.firstIndex(where: { $0 === project })
-        else { return }
-        let wasSelected = window.selectedProject === project
-        knownProjects.keepLayout(of: project)
-        project.close()
-        window.projects.remove(at: index)
-        if window.projects.isEmpty {
-            windows.removeAll { $0 === window }
-        } else if wasSelected {
-            window.selectedProjectID = window.projects[min(index, window.projects.count - 1)].id
-            visibilityChanged()
-        }
-        scheduleSave()
-    }
-
-    /// Remembers where a window is, for the next launch.
-    package func windowMoved(_ window: WindowModel, to frame: WindowGeometry) {
-        guard window.frame != frame else { return }
-        window.frame = frame
-        scheduleSave()
-    }
-
-    /// The UI took care of a focus request.
-    package func focusHandled() {
-        windowToFocus = nil
-    }
-
-    func makeWindow(frame: WindowGeometry?) -> WindowModel {
-        let window = WindowModel(frame: frame)
-        windows.append(window)
-        return window
     }
 
     func remember(_ project: Project) {
@@ -604,7 +400,7 @@ package final class AppStore {
         updated.agentPaths[kind] = path
         await appSettings.save(updated)
         await services.adapters[kind]?.locator.forget()
-        for project in projects {
+        for project in appWindows.projects {
             for pane in project.tabs.flatMap(\.orderedPanes) where pane.kind == kind && pane.agentMissing != nil {
                 project.panePrograms.restart(pane)
             }
@@ -619,7 +415,7 @@ package final class AppStore {
     }
 
     func owner(of pane: PaneModel) -> (ProjectStore, TabModel)? {
-        for project in projects + placeStores {
+        for project in appWindows.projects + placeStores {
             if let tab = project.tabs.first(where: { $0.panes[pane.id] === pane }) { return (project, tab) }
         }
         return nil
@@ -633,7 +429,7 @@ package final class AppStore {
     }
 
     func place(ofAgent agentID: String) -> AgentPlace? {
-        for project in projects + placeStores {
+        for project in appWindows.projects + placeStores {
             for tab in project.tabs {
                 if let pane = tab.orderedPanes.first(where: { $0.agentID == agentID }) {
                     return AgentPlace(project: project, tab: tab, pane: pane)
@@ -652,30 +448,11 @@ package final class AppStore {
 
     // MARK: - Notifications
 
-    /// True when the user can see `tab`: Drakkar in front, its window key, the tab shown.
-    ///
-    /// A project's tab shows one of its places: the store of a server's place is in no window's ``WindowModel/projects``,
-    /// and this Mac's store is not in front while the tab shows a server's place.
-    package func isVisible(_ tab: TabModel, in project: ProjectStore) -> Bool {
-        let view = project.viewState
-        guard isActive, let window = window(of: project), window.id == keyWindowID,
-            window.selectedProject?.shownStore === project, view.mode == .workspaces, !view.isInboxOpen
-        else { return false }
-        return project.activeTabID == tab.id
-    }
-
-    /// True when the user looks at a tab of `workspace`: Drakkar in front, its window key, the project
-    /// shown in Workspaces, a tab of the workspace in front.
-    package func isWatching(_ workspace: WorkspaceModel, in project: ProjectStore) -> Bool {
-        guard let tab = project.activeTab, isVisible(tab, in: project) else { return false }
-        return project.workspace(of: tab) === workspace
-    }
-
     /// Clears the notification, the notices and the unseen rings of what the user now sees.
     func visibilityChanged() {
-        markVisibleSeen()
-        for project in shownStores {
-            guard let tab = project.activeTab, isVisible(tab, in: project) else { continue }
+        appWindows.markVisibleSeen()
+        for project in appWindows.shownStores {
+            guard let tab = project.activeTab, appWindows.isVisible(tab, in: project) else { continue }
             noticeCenter.tabSeen(tab.id)
             let id = tab.id.uuidString
             Task { [services] in await services.notifier.clear(tabID: id) }
@@ -695,18 +472,18 @@ package final class AppStore {
             return
         }
         if let paneID = appNotices.notifiedPanes[id] {
-            for project in projects {
+            for project in appWindows.projects {
                 guard let tab = project.tabs.first(where: { $0.panes[paneID] != nil }) else { continue }
-                select(project)
+                appWindows.select(project)
                 project.viewState.closeInbox()
                 project.tabState.activate(tab)
                 tab.focusedPaneID = paneID
                 return
             }
         }
-        for project in projects {
+        for project in appWindows.projects {
             guard let tab = project.tabs.first(where: { $0.id.uuidString == id }) else { continue }
-            select(project)
+            appWindows.select(project)
             project.viewState.closeInbox()
             project.tabState.activate(tab)
             return
@@ -715,7 +492,7 @@ package final class AppStore {
         for place in placeStores {
             guard let tab = place.tabs.first(where: { $0.id.uuidString == id }) else { continue }
             let home = place.tabStore
-            select(home)
+            appWindows.select(home)
             home.showPlace(place)
             place.viewState.closeInbox()
             place.tabState.activate(tab)
@@ -778,11 +555,10 @@ extension AppStore {
         placeRemovals.delegate = self
         deletes.delegate = self
         panels.delegate = self
+        appWindows.delegate = self
         setupActivities.delegate = self
         backlogs.delegate = self
-        appSettings.delegate = self
         preferences.delegate = self
-        workspaceGroups.delegate = self
         knownProjects.delegate = self
         hookListening.delegate = self
         serverPlaces.delegate = self
@@ -811,6 +587,7 @@ private struct AppStoreParts {
     let inboxPanes: InboxPanes
     let connectionsSync: ConnectionsSyncRunner?
     let knownProjects: KnownProjects
+    let appWindows: AppWindows
     let agentProxy: AgentProxyStore?
     let appSettings: AppSettings
     let hookListening: HookListening
@@ -866,11 +643,14 @@ private struct AppStoreParts {
                 activities: activities
             )
         }
-        knownProjects = KnownProjects(
+        let knownProjects = KnownProjects(
             services: services,
             noticeCenter: noticeCenter,
             connectionsSync: connectionsSync
         )
+        self.knownProjects = knownProjects
+        let appWindows = AppWindows(noticeCenter: noticeCenter, knownProjects: knownProjects)
+        self.appWindows = appWindows
         agentProxy = services.agentProxy.map {
             AgentProxyStore(machines: machines, services: $0, watcher: services.fileWatcher)
         }
@@ -880,30 +660,39 @@ private struct AppStoreParts {
             commandShortcut: commandShortcut,
             noticeCenter: noticeCenter,
             flows: flows,
-            agentProxy: agentProxy
+            agentProxy: agentProxy,
+            appWindows: appWindows
         )
         hookListening = HookListening(
             services: services,
             flows: flows,
             appSettings: appSettings,
             agentProxy: agentProxy,
-            noticeCenter: noticeCenter
+            noticeCenter: noticeCenter,
+            appWindows: appWindows
         )
         preferences = Preferences(
             storage: services.preferences,
             machines: machines,
             noticeCenter: noticeCenter,
-            appSettings: appSettings
+            appSettings: appSettings,
+            appWindows: appWindows
         )
         let workspaceTrash = WorkspaceTrash(
             services: services,
             client: machines.thisMac.client,
             activities: activities,
             noticeCenter: noticeCenter,
-            appSettings: appSettings
+            appSettings: appSettings,
+            appWindows: appWindows
         )
         self.workspaceTrash = workspaceTrash
-        backlogs = Backlogs(storage: services.backlog, trash: workspaceTrash.trash, noticeCenter: noticeCenter)
+        backlogs = Backlogs(
+            storage: services.backlog,
+            trash: workspaceTrash.trash,
+            noticeCenter: noticeCenter,
+            appWindows: appWindows
+        )
         projectTrash = ProjectTrash(
             services: services,
             machines: machines,
@@ -913,13 +702,20 @@ private struct AppStoreParts {
             preferences: preferences,
             knownProjects: knownProjects,
             workspaceTrash: workspaceTrash,
-            hookListening: hookListening
+            hookListening: hookListening,
+            appWindows: appWindows
         )
-        placeRemovals = PlaceRemovals(machines: machines, noticeCenter: noticeCenter, knownProjects: knownProjects)
+        placeRemovals = PlaceRemovals(
+            machines: machines,
+            noticeCenter: noticeCenter,
+            knownProjects: knownProjects,
+            appWindows: appWindows
+        )
         workspaceGroups = AppWorkspaceGroups(
             client: machines.thisMac.client,
             services: services,
-            preferences: preferences
+            preferences: preferences,
+            appWindows: appWindows
         )
     }
 }
@@ -940,7 +736,7 @@ extension AppStore: TrashKeeperDelegate {
     func foldersPurged(_ folders: [URL]) {
         let purged = Set(folders.map(PathKey.normalized))
         var seen: Set<ObjectIdentifier> = []
-        for store in allStores + placeStores where seen.insert(ObjectIdentifier(store)).inserted {
+        for store in appWindows.allStores + placeStores where seen.insert(ObjectIdentifier(store)).inserted {
             store.worktrees.forgetGoneNames(
                 preferences.preferences(for: store.project.root).workspaceNames,
                 keeping: Set(store.workspaces.map { PathKey.normalized($0.path) }),
@@ -950,7 +746,7 @@ extension AppStore: TrashKeeperDelegate {
     }
 }
 
-extension AppStore: AppPanelsDelegate, ServerPlacesDelegate, AppStateKeeperDelegate {
+extension AppStore: AppPanelsDelegate, AppWindowsDelegate, ServerPlacesDelegate, AppStateKeeperDelegate {
     /// See ``AppStateKeeper/restoring``.
     var restoring: Bool { stateKeeper.restoring }
 
@@ -960,17 +756,21 @@ extension AppStore: AppPanelsDelegate, ServerPlacesDelegate, AppStateKeeperDeleg
 }
 
 extension AppStore: KnownProjectsDelegate {
-    func syncPlaces(of project: ProjectStore) {
-        serverPlaces.syncPlaces(of: project)
+    func syncPlaces(ofProjectAt root: URL) {
+        if let open = appWindows.project(at: root) { serverPlaces.syncPlaces(of: open) }
+    }
+
+    func closeTab(ofProjectAt root: URL) {
+        if let open = appWindows.project(at: root) { appWindows.closeProject(open) }
     }
 }
 
-extension AppStore: BacklogsDelegate, AppSettingsDelegate, PreferencesDelegate, AppWorkspaceGroupsDelegate {}
+extension AppStore: BacklogsDelegate, PreferencesDelegate {}
 
 extension AppStore: WorkspaceTrashDelegate, ProjectTrashDelegate, PlaceRemovalsDelegate, HostDeletesDelegate {}
 
 extension AppStore: HookListeningDelegate, AgentRunsDelegate, AppNoticesDelegate {}
 
 extension AppStore: SetupActivitiesDelegate {
-    var storesAndPlaces: [ProjectStore] { allStores + placeStores }
+    var storesAndPlaces: [ProjectStore] { appWindows.allStores + placeStores }
 }

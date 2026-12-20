@@ -129,7 +129,7 @@ enum ConnectionsOAuthScenario {
         let settings = try s.found(shown, "the Settings window")
         try await s.prepare("Settings is the window in front") {
             settings.orderFront(nil)
-            s.app.store.isSettingsInFront = true
+            s.app.store.appWindows.isSettingsInFront = true
         }
         try await s.step("Click Connections in the list") {
             try s.user.press(try s.ui.accessibleButton("Connections", in: settings))

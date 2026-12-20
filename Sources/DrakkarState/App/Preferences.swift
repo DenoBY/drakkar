@@ -5,15 +5,13 @@ import DrakkarServices
 import Foundation
 import Observation
 
-/// What the projects' preferences need from the app: its stores and places, and the projects Welcome lists, whose
-/// names it shows.
+/// What the projects' preferences need from the app: its places, and the projects Welcome lists, whose names it
+/// shows.
 @MainActor
 protocol PreferencesDelegate: AnyObject {
-    var allStores: [ProjectStore] { get }
     var placeStores: [ProjectStore] { get }
     var knownProjects: KnownProjects { get }
     func serverPlace(at root: String) -> (id: HostID, store: ProjectStore)?
-    func projectOrMember(at root: URL) -> ProjectStore?
 }
 
 /// What is kept about each project, this Mac's and its places' on servers: read at the start, followed as other
@@ -46,7 +44,9 @@ package final class Preferences {
     let noticeCenter: NoticeCenter
     /// The app's settings: the folders every project leaves out and the default flow.
     let appSettings: AppSettings
-    /// The app, which knows the stores and the places.
+    /// The open projects, whose stores take what changed.
+    let appWindows: AppWindows
+    /// The app, which knows the places.
     @ObservationIgnored weak var delegate: (any PreferencesDelegate)?
 
     private static let log = DrakkarLog(.app)
@@ -55,12 +55,14 @@ package final class Preferences {
         storage: (any ProjectPreferencesStorage)?,
         machines: MachineStore,
         noticeCenter: NoticeCenter,
-        appSettings: AppSettings
+        appSettings: AppSettings,
+        appWindows: AppWindows
     ) {
         self.storage = storage
         self.machines = machines
         self.noticeCenter = noticeCenter
         self.appSettings = appSettings
+        self.appWindows = appWindows
     }
 
     /// Reads what this Mac keeps, at the start.
@@ -128,7 +130,7 @@ package final class Preferences {
         let shown = noticeCenter.stacks.values.joined().filter { notice in
             if case .workspace(let workspace) = notice.content { isNotice(workspace) } else { false }
         }
-        guard !shown.isEmpty, let project = delegate?.projectOrMember(at: entry.root),
+        guard !shown.isEmpty, let project = appWindows.projectOrMember(at: entry.root),
             ProjectWorkspaceSettings.isSetUp(project.settings.files, preferences: entry)
         else { return }
         for notice in shown { noticeCenter.dismiss(notice.id, reason: .replaced) }
@@ -161,7 +163,7 @@ package final class Preferences {
             guard read != before else { return }
             entries = read
             // Another machine's shared settings, such as starred branches, show without a relaunch.
-            for store in delegate?.allStores ?? [] { store.takeSavedPreferences() }
+            for store in appWindows.allStores { store.takeSavedPreferences() }
             return
         }
     }

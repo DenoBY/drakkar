@@ -259,7 +259,8 @@ final class InboxListColumn: Surface {
         }
         let any = choices.filter { $0.filter == .any }.map { entry($0, mono: false) }
         let none = choices.filter { $0.filter == .noProject }.map { entry($0, mono: false) }
-        let current = store.windows.first { $0.id == store.keyWindowID }?.selectedProject?.project.root
+        let current = store.appWindows.windows.first { $0.id == store.appWindows.keyWindowID }?.selectedProject?.project
+            .root
             .path(percentEncoded: false)
         let projects = choices.filter { choice in
             if case .project = choice.filter { return true }

@@ -24,7 +24,7 @@ extension AgentRuns {
     /// by folder.
     func childSetups() -> [String: ChildSetupState] {
         var setups: [String: ChildSetupState] = [:]
-        for project in projects {
+        for project in appWindows.projects {
             // Named but not made yet: the host may list its folder before the window has it.
             if let folder = project.watch.worktreeLayout?.workspacesFolder(project: project.project.root) {
                 for pending in project.creations.pending where pending.createdBy == .agent && !pending.name.isEmpty {

@@ -28,14 +28,14 @@ extension AppNotices {
             category: .finished,
             from: project.noticeSource(of: tab),
             in: noticeWindow(for: project),
-            seen: isVisible(tab, in: project)
+            seen: appWindows.isVisible(tab, in: project)
         )
     }
 
     /// The store whose workspace's Setup failed strip `notice` tells, on its machine, while the strip says it; `nil`
     /// once it went.
     package func store(failedSetupOf notice: SetupFailedNotice) -> ProjectStore? {
-        projects.flatMap(\.placeGroup).first { project in
+        appWindows.projects.flatMap(\.placeGroup).first { project in
             guard project.place.hostId == notice.host else { return false }
             if case .failed = project.setups.status(at: notice.path) { return true } else { return false }
         }

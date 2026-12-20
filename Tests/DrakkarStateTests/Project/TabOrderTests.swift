@@ -159,7 +159,7 @@ struct TabOrderTests {
             value = moved
         }
         await again.store.start(launchDirectory: nil)
-        let restored = try #require(again.store.projects.first)
+        let restored = try #require(again.store.appWindows.projects.first)
         #expect(restored.openTabs.map(\.customTitle) == ["b", "c", "a"])
     }
 }

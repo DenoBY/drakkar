@@ -85,7 +85,7 @@ enum ServerReinstalledScenario {
             guard case .success(let opened) = store.serverPlaces.openOnServer(backendRoot, on: old, project: id) else {
                 throw ScenarioCheckFailure(expected: "backend open on \(server.name)", actual: "refused")
             }
-            store.closeProject(opened)
+            store.appWindows.closeProject(opened)
             // Sync connections on: the sheet says the values go to the new install.
             store.machines.update(server.name) { $0.syncConnections = true }
         }

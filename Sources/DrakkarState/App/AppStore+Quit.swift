@@ -41,6 +41,6 @@ extension AppStore {
 
     /// Waits until the changes of Ask's conversations made so far are kept on their hosts.
     private func askWritesEnded() async {
-        for store in allStores + placeStores { await store.askStore?.kept() }
+        for store in appWindows.allStores + placeStores { await store.askStore?.kept() }
     }
 }

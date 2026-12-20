@@ -130,7 +130,8 @@ struct BacklogScratchPinTests {
             error: true
         )
         let app = fixture.disk.app
-        let told = app.windows.flatMap { app.noticeCenter.stack(in: .project($0.id)) } + app.noticeCenter.history
+        let told =
+            app.appWindows.windows.flatMap { app.noticeCenter.stack(in: .project($0.id)) } + app.noticeCenter.history
         #expect(told.contains { $0.source.isScratch })
         await fixture.disk.app.shutdown()
     }

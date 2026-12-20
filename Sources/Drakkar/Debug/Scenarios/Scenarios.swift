@@ -223,6 +223,7 @@ enum Scenarios {
         "Sources/DrakkarUI/Tabs/TabStripView.swift",
         "Sources/DrakkarUI/Tabs/TerminalPool.swift",
         "Sources/DrakkarState/AppStore.swift",
+        "Sources/DrakkarState/App/AppWindows.swift",
         "Sources/DrakkarState/StoreServices.swift",
         "Sources/DrakkarState/Project/RepositoryState.swift",
         "Sources/DrakkarState/Project/View/WorkMode.swift",

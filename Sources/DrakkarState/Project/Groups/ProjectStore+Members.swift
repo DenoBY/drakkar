@@ -61,7 +61,7 @@ extension ProjectStore {
     /// The first of `worktrees` some project lists as a workspace, with that project: this one, a repository
     /// of this folder of several, or another open project.
     package func listedWorkspace(at worktrees: [URL]) -> (store: ProjectStore, workspace: WorkspaceModel)? {
-        let stores = [self] + members + (app?.projects.filter { $0 !== self } ?? [])
+        let stores = [self] + members + (app?.windowsApp.projects.filter { $0 !== self } ?? [])
         for path in worktrees {
             let key = PathKey.normalized(path)
             for store in stores {
@@ -111,7 +111,7 @@ extension ProjectStore {
     func projectStore(at root: URL) -> ProjectStore? {
         let key = PathKey.normalized(root)
         guard key != PathKey.normalized(project.root) else { return self }
-        return members.first { PathKey.normalized($0.project.root) == key } ?? app?.project(at: root)
+        return members.first { PathKey.normalized($0.project.root) == key } ?? app?.windowsApp.project(at: root)
     }
 
     /// Makes a member store for each repository of `folders` that has none and closes the members of those
