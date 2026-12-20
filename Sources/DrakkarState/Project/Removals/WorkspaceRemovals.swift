@@ -36,6 +36,13 @@ protocol RemovalHolder: AnyObject {
 
 extension ProjectStore: RemovalHolder {}
 
+/// Hears that a Merge or removal let go of workspaces it held (``WorkspaceRemovals/finishingByUser``).
+@MainActor
+protocol WorkspaceHoldsDelegate: AnyObject {
+    /// The workspaces at `keys`, normalized paths, are no longer held.
+    func removals(_ removals: WorkspaceRemovals, released keys: Set<String>)
+}
+
 /// What the merges and removals of a project's workspaces need from the project: its notice and Review, the host
 /// that removes, the stores of its machine, where its workspaces merge, and the backlog a merge moves on.
 @MainActor
@@ -83,7 +90,14 @@ package final class WorkspaceRemovals {
     ///
     /// The user's Merge or Delete from Review claims one, and so does Drakkar's removal of a merged
     /// child once its last check passed. Whoever claims it first has it; the other leaves it alone.
-    @ObservationIgnored var finishingByUser: Set<String> = []
+    @ObservationIgnored var finishingByUser: Set<String> = [] {
+        didSet {
+            let released = oldValue.subtracting(finishingByUser)
+            if !released.isEmpty { holds?.removals(self, released: released) }
+        }
+    }
+    /// Hears the workspaces ``finishingByUser`` lets go.
+    @ObservationIgnored weak var holds: (any WorkspaceHoldsDelegate)?
     /// Worktrees a removal plan tears down, removes or drops while it is under way, by normalized path.
     @ObservationIgnored var removingWorktrees: Set<String> = []
     /// Merged children this Mac's host is removing once the window retired their tabs, by normalized path.

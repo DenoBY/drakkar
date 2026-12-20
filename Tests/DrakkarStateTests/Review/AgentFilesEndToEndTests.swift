@@ -71,6 +71,25 @@ struct AgentFilesEndToEndTests {
         #expect(project.agentFilesCarry == nil)
     }
 
+    @Test("A refresh while a Merge or removal holds the workspace checks it once the hold ends without a carry")
+    func heldCheckRunsOnRelease() async throws {
+        let fixture = try await fixture()
+        let (disk, project, workspace) = (fixture.disk, fixture.project, fixture.workspace)
+        let repo = disk.repo()
+        try disk.write(Self.skill, "one\ntwo\nthree\nfour\nfrom the workspace\n", in: workspace.path)
+        try await commitWork(fixture)
+        let key = PathKey.normalized(workspace.path)
+        project.removals.finishingByUser.insert(key)
+
+        _ = try await disk.git("merge", "--quiet", "--no-edit", try #require(workspace.branch), in: repo)
+        await refresh(project)
+        #expect(read(Self.skill, in: repo) == "one\ntwo\nthree\nfour\n")
+        // Ends as Abort or a refused merge do: the hold goes, nothing was carried.
+        project.removals.finishingByUser.remove(key)
+        await project.agentCopies.agentFileCheckTask?.value
+        #expect(read(Self.skill, in: repo) == "one\ntwo\nthree\nfour\nfrom the workspace\n")
+    }
+
     @Test("A conflict shows on the workspace and settles from the store")
     func conflictSettles() async throws {
         let fixture = try await fixture()

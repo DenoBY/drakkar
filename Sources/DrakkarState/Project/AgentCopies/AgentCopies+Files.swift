@@ -18,7 +18,7 @@ package struct AgentFilesCarryNotice: Sendable, Hashable {
     package var isWorkspace = true
 }
 
-extension AgentCopies {
+extension AgentCopies: WorkspaceHoldsDelegate {
     // MARK: - Agent files
 
     /// Checks soon whether the copies that `refreshed` touches were merged into their bases or took
@@ -33,14 +33,24 @@ extension AgentCopies {
         queueAgentFileChecks(candidates.map { PathKey.normalized($0.path) })
     }
 
-    /// Checks the copy at `key` as ``syncAgentFiles(of:)`` does, unless a Merge or removal has it
+    /// Checks the copy at `key` as ``syncAgentFiles(of:)`` does, once no Merge or removal has it
     /// (``WorkspaceRemovals/finishingByUser``): that one carries its files itself and counts the carry, which
-    /// a check carrying first would leave it nothing of.
+    /// a check carrying first would leave it nothing of. One that ends without carrying, as Abort, gets the check.
     func syncAgentFiles(ofCopyAt key: String) async {
-        guard !removals.finishingByUser.contains(key) else { return }
+        guard !removals.finishingByUser.contains(key) else {
+            heldAgentFileChecks.insert(key)
+            return
+        }
         // Re-check after await: an earlier check or a removal may have taken it.
         guard let copy = model.copies.first(where: { PathKey.normalized($0.path) == key }) else { return }
         await syncAgentFiles(of: copy)
+    }
+
+    func removals(_ removals: WorkspaceRemovals, released keys: Set<String>) {
+        let held = heldAgentFileChecks.intersection(keys)
+        guard !held.isEmpty else { return }
+        heldAgentFileChecks.subtract(held)
+        queueAgentFileChecks(Array(held))
     }
 
     private func agentFileCandidates(after copy: WorkspaceModel) -> [WorkspaceModel] {
