@@ -27,7 +27,7 @@ struct AppFileSamplesTests {
     func settings() async throws {
         let temp = try TempFolder()
         let file = temp.url.appending(path: "settings.json")
-        var layout = SettingsFile()
+        let layout = SettingsFile()
         let sample = try #require(try Self.readable(layout.content(for: Settings())))
         try temp.write(sample, to: "settings.json")
         let store = FileSettingsStore(file: file)

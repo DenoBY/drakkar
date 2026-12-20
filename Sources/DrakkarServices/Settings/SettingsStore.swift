@@ -29,7 +29,7 @@ package actor FileSettingsStore: SettingsStore {
 
     private let url: URL
     private var current: Settings?
-    /// The file as this run read it, whose settings of newer versions a save keeps.
+    /// The file as this run read it.
     private var fileAsRead = SettingsFile()
     /// The file on disk is one this run must not replace: it could not be read, or moved aside.
     private var keepsFile = false
@@ -40,7 +40,8 @@ package actor FileSettingsStore: SettingsStore {
         url = file
     }
 
-    /// Version 1, which the file does not state: a key it does not know is a newer Drakkar's setting.
+    /// Version 1, which the file does not state: a new setting is a new key, and a key this version does not know is
+    /// not written back.
     nonisolated var file: VersionedFile<JSONValue> {
         VersionedFile(url: url, versions: Versions.self, stamp: .implied)
     }
@@ -110,8 +111,8 @@ package actor FileSettingsStore: SettingsStore {
     /// The saved settings file; defaults when it is missing or unreadable.
     ///
     /// A file that is not settings JSON moves to `settings.broken.json`, so the next save does not
-    /// erase what may still be fixed by hand; one that cannot be read, or moved, stays, and so does a
-    /// newer Drakkar's, and this run saves nothing over it.
+    /// erase what may still be fixed by hand; one that cannot be read, or moved, stays, and so does one of a version
+    /// this Drakkar does not read, and this run saves nothing over it.
     private func readFile() -> SettingsFile {
         let path = file.url.path(percentEncoded: false)
         let found = file.read()

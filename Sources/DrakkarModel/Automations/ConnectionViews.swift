@@ -40,25 +40,6 @@ package struct ConnectionEntry: Sendable, Hashable, Codable {
     }
 }
 
-/// A connection of the files that this Drakkar leaves out, such as one of a kind a newer Drakkar added; the files keep
-/// it as it is.
-package struct SkippedConnection: Sendable, Hashable, Codable {
-    /// Its name as the file has it, `nil` for none.
-    package var name: String?
-    /// The kind this Drakkar does not know.
-    package var kind: String
-
-    package init(name: String?, kind: String) {
-        self.name = name
-        self.kind = kind
-    }
-
-    /// What the page says of it.
-    package var sentence: String {
-        "\(name ?? "A connection") is skipped: unknown kind “\(kind)”, likely from a newer Drakkar. It stays in the file."
-    }
-}
-
 /// Everything the page shows about connections.
 package struct ConnectionsSnapshot: Sendable, Hashable, Codable {
     /// Every connection of either file, by name.
@@ -74,8 +55,6 @@ package struct ConnectionsSnapshot: Sendable, Hashable, Codable {
     package var order: [ConnectionListItem]
     /// Who the user bound folders and connections to, as the copy of what the user allowed keeps it.
     package var bindings: ConnectionBindings
-    /// The connections of either file this Drakkar leaves out, by name.
-    package var skipped: [SkippedConnection]
 
     package init(
         entries: [ConnectionEntry] = [],
@@ -83,8 +62,7 @@ package struct ConnectionsSnapshot: Sendable, Hashable, Codable {
         fileChanged: Date? = nil,
         folders: [ConnectionFolder] = [],
         order: [ConnectionListItem] = [],
-        bindings: ConnectionBindings = ConnectionBindings(),
-        skipped: [SkippedConnection] = []
+        bindings: ConnectionBindings = ConnectionBindings()
     ) {
         self.entries = entries
         self.fileProblem = fileProblem
@@ -92,7 +70,6 @@ package struct ConnectionsSnapshot: Sendable, Hashable, Codable {
         self.folders = folders
         self.order = order
         self.bindings = bindings
-        self.skipped = skipped
     }
 
     /// The list's order, holding every entry: one the order does not name yet comes last.

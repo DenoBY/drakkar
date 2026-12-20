@@ -192,7 +192,7 @@ struct MachineCacheStoreTests {
         #expect(try Data(contentsOf: file) == saved)
     }
 
-    @Test func aNewerCacheIsWrittenOverNewerHeldNotesAreLeftAsTheyAreAndABrokenCacheIsSetAside() async throws {
+    @Test func aNewerCacheAndNewerHeldNotesAreLeftAsTheyAreAndABrokenCacheIsSetAside() async throws {
         let folder = try TempFolder()
         let host = HostID(rawValue: "6f1c")
         let file = folder.url.appending(path: "machines/6f1c/cache.json")
@@ -207,8 +207,7 @@ struct MachineCacheStoreTests {
         let place = PlaceSnapshot(root: "/home/dev/projects/sundial", home: "/home/dev", branch: "main")
         await store.save(MachineCache(places: [place]), for: host)
         #expect(try Data(contentsOf: held) == Data(newerNotes.utf8))
-        let written = try String(contentsOf: file, encoding: .utf8)
-        #expect(written.contains(#""version":7"#), "\(written)")
+        #expect(try Data(contentsOf: file) == Data(newerCache.utf8))
 
         let broken = #"{"version":5,"places":"#
         try Data(broken.utf8).write(to: file)

@@ -131,16 +131,15 @@ extension ConnectionsSettingsScenario {
         await s.shot("list-staging", of: settings)
     }
 
-    /// Says above the list that a connection of a kind this Drakkar doesn't know, as a newer one writes, is skipped;
-    /// it has no row to pick or change, and a change of another connection leaves it in the file.
-    static func skippedKind(
+    /// A connection of a kind this Drakkar doesn't know, as a typo in an edit by hand makes, is left out: the page
+    /// says nothing of it and has no row for it, and a change of another connection writes the file without it.
+    static func unknownKind(
         _ s: ScenarioContext,
         settings: NSWindow,
         connections: ConnectionsStore,
         live: URL
     ) async throws {
-        let skipped = SkippedConnection(name: "pigeon-post", kind: "carrier-pigeon")
-        try await s.prepare("A newer Drakkar added pigeon-post of the kind carrier-pigeon to connections.json") {
+        try await s.prepare("An edit by hand gives pigeon-post the kind carrier-pigeon in connections.json") {
             let data = try Data(contentsOf: live)
             var file = try s.found(try JSONSerialization.jsonObject(with: data) as? [String: Any], "connections.json")
             var list = file["connections"] as? [Any] ?? []
@@ -149,11 +148,11 @@ extension ConnectionsSettingsScenario {
             try JSONSerialization.data(withJSONObject: file).write(to: live)
             await connections.refresh()
         }
-        try await s.step("Look at the top of the page") {
+        try await s.step("Look at the page") {
         } expect: {
             try s.check(
-                s.ui.showsText(skipped.sentence, in: settings),
-                "pigeon-post said to be skipped",
+                !s.ui.showsText(startingWith: "pigeon-post", in: settings),
+                "nothing said of pigeon-post",
                 got: s.ui.accessibilityDump(of: settings)
             )
             try s.check(
@@ -162,7 +161,6 @@ extension ConnectionsSettingsScenario {
                 got: "one"
             )
         }
-        await s.shot("list-skipped", of: settings)
         try await s.step("Click server1") {
             try s.user.press(try s.ui.accessibleButton("xyz.server1", in: settings))
         } expect: {
@@ -179,8 +177,7 @@ extension ConnectionsSettingsScenario {
             let environment = connections.entry(named: "xyz.server1")?.allowed?.environment
             try s.check(environment == .staging, "server1 in staging", got: "\(String(describing: environment))")
             let text = try String(contentsOf: live, encoding: .utf8)
-            try s.check(text.contains("carrier-pigeon"), "pigeon-post still in connections.json", got: text)
-            try s.check(s.ui.showsText(skipped.sentence, in: settings), "still said to be skipped", got: "gone")
+            try s.check(!text.contains("carrier-pigeon"), "pigeon-post written out of connections.json", got: text)
         }
     }
 

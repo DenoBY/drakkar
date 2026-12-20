@@ -149,28 +149,9 @@ struct SettingsDecodingTests {
         #expect(server.proxy == ServerProxySetting())
     }
 
-    @Test("A nested setting with a member or case of a newer version stays as the file has it until changed here")
-    func newerNestedSettings() throws {
-        let file = #"""
-            {"agentProxy": {"mode": "socks", "fields": {"address": "http://p:1"}},
-             "scratch": {"permissionMode": "yolo", "folder": "/s"},
-             "notifications": {"needsYou": {"inWindow": false, "macOS": true, "sound": "none", "badge": true}}}
-            """#
-        var settingsFile = try SettingsFile(data: Data(file.utf8))
-        var settings = settingsFile.settings
-        settings.copyOnSelect.toggle()
-        let kept = try settingsFile.content(for: settings)
-        let held = try JSONDecoder().decode(JSONValue.self, from: Data(file.utf8))
-        #expect(kept["agentProxy"] == held["agentProxy"])
-        #expect(kept["scratch"] == held["scratch"])
-        #expect(kept["notifications"] == held["notifications"])
-        settings.agentProxy?.mode = .custom
-        #expect(try settingsFile.content(for: settings)["agentProxy"]?["mode"] == "custom")
-    }
-
     @Test("A nested setting this version reads whole is written as this version writes it")
     func knownNestedSettings() throws {
-        var settingsFile = try SettingsFile(data: Data(#"{"scratch": {"folder": "/s"}}"#.utf8))
+        let settingsFile = try SettingsFile(data: Data(#"{"scratch": {"folder": "/s"}}"#.utf8))
         let written = try settingsFile.content(for: settingsFile.settings)
         #expect(written["scratch"]?["permissionMode"] != nil)
     }

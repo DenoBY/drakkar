@@ -287,8 +287,6 @@ package actor FileMachineCache: MachineCacheStoring {
             // The file it came from must stay until this one is written; a save tries this one again.
             kept.insert(.cache)
             return (content, version)
-        case .newer where file.replacesNewer:
-            return nil
         case .unreadable(let reason):
             Self.log.error("A server's \(name) cannot be read; left as it is", detail: reason)
         case .newer(let version), .older(let version):
@@ -317,8 +315,7 @@ package actor FileMachineCache: MachineCacheStoring {
         VersionedFile(
             url: folder.appending(path: "cache.json"),
             versions: MachineCacheFile.Versions.self,
-            coding: Self.coding,
-            replacesNewer: true
+            coding: Self.coding
         )
     }
 
