@@ -54,11 +54,39 @@ package struct BranchTreeRow: Sendable, Equatable {
     }
 }
 
-/// The Git log's branches column: its rows and the groups the user opened or closed.
+/// How a click on a branch row was made: ⇧ picks a range, ⌘ adds or removes one; neither picks one.
+package struct BranchClick: OptionSet, Sendable {
+    package let rawValue: Int
+
+    package init(rawValue: Int) {
+        self.rawValue = rawValue
+    }
+
+    /// ⇧: the branches from the last one clicked.
+    package static let range = BranchClick(rawValue: 1 << 0)
+    /// ⌘: adds or removes the branch.
+    package static let toggle = BranchClick(rawValue: 1 << 1)
+}
+
+/// What the right-click menu of a branch row acts on.
+package struct BranchMenuTarget {
+    /// The branches picked, the row's among them.
+    package let keys: Set<BranchKey>
+    /// The row's branch.
+    package let branch: BranchRef
+    /// The store of the branch's project, whose branch menu it shows.
+    package let owner: ProjectStore
+}
+
+/// The Git log's branches column: its rows, the groups the user opened or closed, and the branches picked.
 @Observable
 package final class GitLogBranchTree {
+    /// The branches picked in the tree, for its right-click menu.
+    package private(set) var selection = BranchTreeSelection()
     /// Branch tree groups the user opened (true) or closed (false); the others keep their default.
     private var folds: [String: Bool] = [:]
+    /// The Branch filter the selection last followed: a filter set anywhere picks its branch in the tree.
+    @ObservationIgnored private var followedFilter: [LogBranch] = []
     @ObservationIgnored private let store: GitLogStore
 
     package init(store: GitLogStore) {
@@ -73,6 +101,82 @@ package final class GitLogBranchTree {
     /// Opens `group` when closed, closes it when open.
     package func toggle(group: String) {
         folds[group] = !isOpen(group)
+    }
+
+    /// A click on a branch row: picks one branch, ⇧ picks a range, ⌘ adds or removes one; HEAD is picked alone.
+    ///
+    /// ⇧ picks the range from the last branch clicked. Every click leaves the log as it is: a double-click filters.
+    package func click(_ row: BranchTreeRow, _ click: BranchClick = []) {
+        if row.isHead {
+            selection.pickHead()
+            return
+        }
+        guard let key = row.key else { return }
+        if click.contains(.range), selection.anchor != nil {
+            selection.extend(to: key, shown: rows().compactMap(\.key))
+        } else if click.contains(.toggle) {
+            selection.toggle(key)
+        } else {
+            selection.pick(key)
+        }
+    }
+
+    /// A double-click on a branch row: adds the branch to the Branch filter and leaves it picked alone.
+    ///
+    /// The selection stays on the row, even when the filter holds the branch for every project. HEAD's row adds
+    /// `HEAD` of every project: the filter follows a checkout.
+    package func doubleClick(_ row: BranchTreeRow) {
+        guard let ref = row.ref else { return }
+        if row.isHead {
+            selection.pickHead()
+        } else if let key = row.key {
+            selection.pick(key)
+        } else {
+            return
+        }
+        store.addBranch(LogBranch(ref: ref, project: row.project))
+        followedFilter = store.filters.branches
+    }
+
+    /// What the right-click menu of a branch row acts on: every branch picked when the row is one of them, else
+    /// the row alone, which it picks without touching the log; `nil` for a row without a branch.
+    ///
+    /// One branch shows the branch's menu of its project's store; several, Delete N branches alone.
+    package func menuTarget(for row: BranchTreeRow) -> BranchMenuTarget? {
+        guard let key = row.key, let branch = row.branch else { return nil }
+        if !selection.keys.contains(key) { selection.pick(key) }
+        guard let owner = store.store(of: row.project) else { return nil }
+        return BranchMenuTarget(keys: selection.keys, branch: branch, owner: owner)
+    }
+
+    /// Picks the branch of a Branch filter set anywhere, as the Branch chip or Show in Git log, and drops the
+    /// picked branches gone from the repositories after a reload.
+    ///
+    /// A filter of several leaves the picks alone: picked, its branches would leave the menu Delete on them all.
+    package func follow() {
+        guard !store.isLoading else { return }
+        let filters = store.filters
+        let filter = filters.branches
+        let names: [String?] = store.isMultiRepo ? store.projects.map(\.name) : [nil]
+        var existing: Set<BranchKey> = []
+        var filtered: [BranchKey] = []
+        for name in names {
+            for ref in store.refs(of: name) where ref.kind != .tag {
+                let key = BranchKey(project: name, ref: ref.fullName)
+                existing.insert(key)
+                if filters.contains(LogBranch(ref: ref.name, project: name)) { filtered.append(key) }
+            }
+        }
+        // Set only when it changed: the panel follows the filter on every render, which observes the selection.
+        var next = selection
+        defer { if next != selection { selection = next } }
+        next.keep(only: existing)
+        // A filter by a tag, or by a branch not read yet, is followed once its branch shows.
+        guard filter != followedFilter, filter.isEmpty || !filtered.isEmpty else { return }
+        followedFilter = filter
+        guard filter.count == 1, let first = filtered.first else { return }
+        next.pick(first)
+        for key in filtered.dropFirst() { next.toggle(key) }
     }
 
     /// The rows of the column, top to bottom.

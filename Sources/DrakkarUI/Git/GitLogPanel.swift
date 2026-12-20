@@ -31,10 +31,6 @@ final class GitLogPanel: FlippedView {
     /// Tracked files by folder, folders sorted, for the list they were grouped from: the Paths
     /// popover filters them on every key, and grouping thousands of files each time held it up.
     private var pathIndex: (files: [String], folders: [(dir: String, files: [String])])?
-    /// The branches picked in the tree, for its right-click menu.
-    private var selection = BranchTreeSelection()
-    /// The Branch filter the selection last followed: a filter set anywhere picks its branch in the tree.
-    private var followedFilter: [LogBranch] = []
     private var loop: ObservationLoop?
     private var sizeLoop: ObservationLoop?
     private var gitSignature: String?
@@ -301,8 +297,8 @@ final class GitLogPanel: FlippedView {
         operationBar.isHidden = stop == nil
         let filters = store.filters
         let isMultiRepo = store.isMultiRepo
-        updateSelection()
-        tree.show(rows: branches.rows(), selection: selection)
+        branches.follow()
+        tree.show(rows: branches.rows(), selection: branches.selection)
         let paths = filters.paths
         let values: [GitLogChip: String?] = [
             .project: Self.projectsName(filters.projects),
@@ -364,86 +360,32 @@ final class GitLogPanel: FlippedView {
 
     // MARK: - Branch tree
 
-    /// A click on a branch row: picks one branch, ⇧ picks a range, ⌘ adds or removes one; HEAD is picked alone.
-    ///
-    /// ⇧ picks the range from the last branch clicked. Every click leaves the log as it is: a double-click filters.
     private func click(_ row: BranchTreeRow, modifiers: NSEvent.ModifierFlags) {
-        if row.isHead {
-            selection.pickHead()
-            render()
-            return
-        }
-        guard let key = row.key else { return }
-        if modifiers.contains(.shift), selection.anchor != nil {
-            selection.extend(to: key, shown: tree.shownBranches)
-        } else if modifiers.contains(.command) {
-            selection.toggle(key)
-        } else {
-            selection.pick(key)
-        }
+        var click: BranchClick = []
+        if modifiers.contains(.shift) { click.insert(.range) }
+        if modifiers.contains(.command) { click.insert(.toggle) }
+        branches.click(row, click)
         render()
     }
 
-    /// A double-click on a branch row: adds the branch to the Branch filter and leaves it picked alone.
-    ///
-    /// The selection stays on the row, even when the filter holds the branch for every project. HEAD's row adds
-    /// `HEAD` of every project: the filter follows a checkout.
     private func doubleClick(_ row: BranchTreeRow) {
-        guard let ref = row.ref else { return }
-        if row.isHead {
-            selection.pickHead()
-        } else if let key = row.key {
-            selection.pick(key)
-        } else {
-            return
-        }
-        store.addBranch(LogBranch(ref: ref, project: row.project))
-        followedFilter = store.filters.branches
+        branches.doubleClick(row)
         render()
     }
 
-    /// The right-click menu of a branch row, for every branch picked when the row is one of them, else for the
-    /// row alone, which it picks without touching the log; at `point` of the window, where the click was.
+    /// The right-click menu of a branch row, at `point` of the window, where the click was.
     ///
     /// One branch: the branch's menu of its project's store, as the branch menu's `›` shows it, but for Show
     /// in Git log; several: Delete N branches alone. Delete goes through this panel's store either way.
     private func showMenu(of row: BranchTreeRow, at point: NSPoint) {
-        guard let key = row.key, let branch = row.branch, let window, let feature else { return }
-        if !selection.keys.contains(key) {
-            selection.pick(key)
-            render()
-        }
-        guard let owner = row.project == nil ? project : store.store(of: row.project) else { return }
-        let entries = feature.logBranchEntries(store, keys: selection.keys, branch: branch, owner: owner)
+        guard let window, let feature else { return }
+        let picked = branches.selection
+        let target = branches.menuTarget(for: row)
+        if branches.selection != picked { render() }
+        guard let target else { return }
+        let entries = feature.logBranchEntries(store, keys: target.keys, branch: target.branch, owner: target.owner)
         let menu = PopupMenu(entries, width: Metrics.rowMenuWidth)
         menu.show(in: window, anchor: nil, placement: .at(point))
-    }
-
-    /// Picks the branch of a Branch filter set anywhere, as the Branch chip or Show in Git log, and drops the
-    /// picked branches gone from the repositories after a reload.
-    ///
-    /// A filter of several leaves the picks alone: picked, its branches would leave the menu Delete on them all.
-    private func updateSelection() {
-        guard !store.isLoading else { return }
-        let filters = store.filters
-        let filter = filters.branches
-        let names: [String?] = store.isMultiRepo ? store.projects.map(\.name) : [nil]
-        var existing: Set<BranchKey> = []
-        var filtered: [BranchKey] = []
-        for name in names {
-            for ref in store.refs(of: name) where ref.kind != .tag {
-                let key = BranchKey(project: name, ref: ref.fullName)
-                existing.insert(key)
-                if filters.contains(LogBranch(ref: ref.name, project: name)) { filtered.append(key) }
-            }
-        }
-        selection.keep(only: existing)
-        // A filter by a tag, or by a branch not read yet, is followed once its branch shows.
-        guard filter != followedFilter, filter.isEmpty || !filtered.isEmpty else { return }
-        followedFilter = filter
-        guard filter.count == 1, let first = filtered.first else { return }
-        selection.pick(first)
-        for key in filtered.dropFirst() { selection.toggle(key) }
     }
 
     /// The Branch chip's value: none for all branches, the one branch with its project, the first of several and
