@@ -249,13 +249,14 @@ package final class AutomationsPageActions {
         guard let text = state.conflicts[key]?.text else { return }
         state.resolve(key)
         state.keep(text: shownData(text, of: file), at: key)
-        Task { await loadText(file.path, in: file.slug) }
+        // Read in turn: a write already under way, such as Keep mine's, lands first.
+        writes.afterWrites { [self] in await loadText(file.path, in: file.slug) }
     }
 
     /// Close of the bar over a file gone from disk or no longer text: the editor lets go of its text unwritten.
     package func closeConflicted(_ file: AutomationEditedFile) {
         state.closeConflicted(file.key, of: file.slug)
-        Task { await loadText(file.path, in: file.slug) }
+        writes.afterWrites { [self] in await loadText(file.path, in: file.slug) }
     }
 
     /// The bytes of the file whose editor shows `text`: a `SKILL.md` keeps the header the page last read.

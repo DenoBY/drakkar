@@ -258,6 +258,29 @@ struct AutomationsPageActionsTests {
         #expect(await rig.text(prompt) == "Theirs.")
     }
 
+    @Test("Take the disk version reads the file after the writes before it, and shows what they wrote")
+    func takeAfterWrites() async throws {
+        let rig = try await PageRig()
+        let prompt = AutomationsPage.promptFile
+        rig.state.open(file: prompt, in: rig.slug)
+        try Data("Theirs.".utf8).write(to: try rig.onDisk(prompt))
+        rig.actions.saveText("Mine.", base: "Read.", of: rig.file(prompt))
+        #expect(await eventually { rig.conflict(prompt) != nil })
+
+        // A write still in turn as the bar is answered, as Keep mine's past its checks.
+        let gate = Latch()
+        let onDisk = try rig.onDisk(prompt)
+        rig.actions.writes.perform {
+            await gate.wait()
+            try Data("Mine.".utf8).write(to: onDisk)
+        }
+        rig.actions.takeDiskVersion(of: rig.file(prompt))
+        // A read that went now would find the disk as it was before the write.
+        _ = await rig.text(prompt)
+        gate.open()
+        #expect(await eventually { rig.state.texts[rig.file(prompt).key] == Data("Mine.".utf8) })
+    }
+
     @Test("A save of a file unchanged on disk writes it, and the automation stays allowed")
     func saveKeepsAllow() async throws {
         let rig = try await PageRig()
