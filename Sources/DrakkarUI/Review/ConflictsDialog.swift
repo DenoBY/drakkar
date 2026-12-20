@@ -132,7 +132,13 @@ final class ConflictsDialog {
         selected = selected.filter(open.contains)
         if selected.isEmpty, let first = open.first { selected = [first] }
         let (left, right) = (facts.workspace.name, facts.into.name)
-        table.show(facts.open, selected: selected, names: facts.names, actions: facts.actions(for: selected))
+        table.show(
+            facts.open,
+            selected: selected,
+            names: facts.names,
+            actions: facts.actions(for: selected),
+            isBusy: askFirst.isReading
+        )
         checkbox.isOn = facts.deleteAfter
         afterHint.showMarked(
             facts.deleteAfter
@@ -334,13 +340,14 @@ final class ConflictsDialog {
         main.toolTip = facts.mainActionBlock
         let mains = facts.mainAction == nil ? [] : [main]
         let leading: [ChromeButton]
+        abort.isEnabled = !askFirst.isReading
         switch facts.stage {
         case .merge(let operation):
             abort.title = OperationText.abortTitle(operation)
             leading = [abort]
         case .rebase(let operation):
             abort.title = "Abort rebase"
-            skip.isEnabled = operation.canSkip
+            skip.isEnabled = operation.canSkip && !askFirst.isReading
             skip.toolTip = OperationText.skipHint(operation)
             leading = [abort, skip]
         case .rebased, .syncedOnly:

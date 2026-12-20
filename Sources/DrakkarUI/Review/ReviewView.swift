@@ -313,7 +313,7 @@ final class ReviewView: FlippedView {
 
     /// The yellow bar over the files while a merge or rebase waits in the workspace.
     private func showOperation(_ operation: GitOperation?, project: String? = nil) {
-        if let operation { operationBar.show(operation, isBusy: store.isRunning, project: project) }
+        if let operation { operationBar.show(operation, isBusy: store.isRunning || askFirst.isReading, project: project) }
         guard operationBar.isHidden != (operation == nil) else { return }
         operationBar.isHidden = operation == nil
         needsLayout = true
