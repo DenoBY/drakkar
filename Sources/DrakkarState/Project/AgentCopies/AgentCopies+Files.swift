@@ -33,9 +33,11 @@ extension AgentCopies: WorkspaceHoldsDelegate {
         queueAgentFileChecks(candidates.map { PathKey.normalized($0.path) })
     }
 
-    /// Checks the copy at `key` as ``syncAgentFiles(of:)`` does, once no Merge or removal has it
-    /// (``WorkspaceRemovals/finishingByUser``): that one carries its files itself and counts the carry, which
-    /// a check carrying first would leave it nothing of. One that ends without carrying, as Abort, gets the check.
+    /// Checks the copy at `key` as ``syncAgentFiles(of:)`` does, once no Merge or removal has it.
+    ///
+    /// The one holding it (``WorkspaceRemovals/finishingByUser``) carries its files itself and counts the carry,
+    /// which a check carrying first would leave it nothing of. One that ends without carrying, as Abort, gets the
+    /// check.
     func syncAgentFiles(ofCopyAt key: String) async {
         guard !removals.finishingByUser.contains(key) else {
             heldAgentFileChecks.insert(key)
