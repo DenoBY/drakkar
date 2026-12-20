@@ -38,10 +38,40 @@ package struct PlaceToRemove: Sendable {
 
 private nonisolated let placeRemovalLog = DrakkarLog(.machines)
 
+/// What taking places from servers needs from the app: the open projects, the stores of the places and the windows
+/// of its notices.
+@MainActor
+protocol PlaceRemovalsDelegate: AnyObject {
+    var projects: [ProjectStore] { get }
+    var placeStores: [ProjectStore] { get }
+    var appNoticeWindow: NoticeWindow? { get }
+    func projectNoticeWindow(of project: ProjectStore) -> NoticeWindow?
+}
+
+/// The places taken from servers whose Undo still runs, and their purges.
+package final class PlaceRemovals {
+    /// The places taken from servers whose Undo still runs, by removal: the client of their host and their purge.
+    var placePurges: [UUID: (client: HostClient, purge: Task<Void, Never>)] = [:]
+    /// How long a place taken from a server can be put back.
+    var placeRemovalUndo = TrashKeeper.undoWindow
+    let machines: MachineStore
+    let noticeCenter: NoticeCenter
+    /// The projects whose places are taken and put back.
+    let knownProjects: KnownProjects
+    /// The app, which knows the open projects and the stores of the places.
+    weak var delegate: (any PlaceRemovalsDelegate)?
+
+    init(machines: MachineStore, noticeCenter: NoticeCenter, knownProjects: KnownProjects) {
+        self.machines = machines
+        self.noticeCenter = noticeCenter
+        self.knownProjects = knownProjects
+    }
+}
+
 /// Remove <project> from <machine>: the server's host takes the place to its Trash (`places.remove`), the project
 /// forgets it at once, Undo (`places.restore`) brings it back within ``TrashKeeper/undoWindow``, and the place is
 /// purged after that (`places.purge`).
-extension AppStore {
+extension PlaceRemovals {
     /// Takes the place of the project at `root` on the server `client` reaches.
     ///
     /// - Parameters:
@@ -71,7 +101,7 @@ extension AppStore {
         // Re-check after await: a tab may have opened there meanwhile.
         guard !hasTabsOpen(on: place) else { throw .busy(.agentRunning) }
         let removal = try await HostPlaces(client: client).remove(path)
-        let tab = projects.first { PathKey.normalized($0.project.root) == PathKey.normalized(root) }
+        let tab = delegate?.projects.first { PathKey.normalized($0.project.root) == PathKey.normalized(root) }
         knownProjects.removePlace(on: place.hostId, fromProjectAt: root)
         var removed = RemovedPlace(id: removal.id, place: place, root: root)
         removed.project = knownProjects.knownProject(at: root)?.name ?? root.lastPathComponent
@@ -79,7 +109,7 @@ extension AppStore {
         noticeCenter.post(
             .placeRemoved(removed),
             category: nil,
-            in: window ?? tab.flatMap(projectNoticeWindow(of:)) ?? appNoticeWindow,
+            in: window ?? tab.flatMap { delegate?.projectNoticeWindow(of: $0) } ?? delegate?.appNoticeWindow,
             actionsLastUntil: noticeCenter.clock.now() + placeRemovalUndo
         )
         let undo = placeRemovalUndo
@@ -117,7 +147,7 @@ extension AppStore {
 
     /// Whether the window has tabs open on `place`: the user closes them before Remove from takes its folder.
     package func hasTabsOpen(on place: ProjectPlace) -> Bool {
-        placeStores.contains { $0.place == place && !$0.tabs.isEmpty }
+        (delegate?.placeStores ?? []).contains { $0.place == place && !$0.tabs.isEmpty }
     }
 
     /// Puts back a place ``removePlace(_:on:fromProjectAt:shown:noticeIn:)`` took, while its Undo lasts.
@@ -148,7 +178,7 @@ extension AppStore {
                     NoticeMessage(.error, title: "\(removed.project) not restored on \(removed.machine)", detail: why)
                 ),
                 category: nil,
-                in: appNoticeWindow
+                in: delegate?.appNoticeWindow
             )
         }
     }

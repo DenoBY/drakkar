@@ -69,7 +69,7 @@ extension AppStore {
             select(open)
             return .success(open)
         }
-        if let refusal = purgeRefusal(at: path, on: host) { return .failure(refusal) }
+        if let refusal = projectTrash.purgeRefusal(at: path, on: host) { return .failure(refusal) }
         var project = knownProjects.knownProject(at: path) ?? Project(root: path, projectId: id)
         project.rootHost = host
         let layout = knownProjects.takeSavedLayout(for: path)

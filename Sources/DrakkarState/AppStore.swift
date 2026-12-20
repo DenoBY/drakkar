@@ -92,13 +92,6 @@ package final class AppStore {
     package internal(set) var windowToFocus: UUID?
     /// A window whose history of notices the UI should open, as after a click on a macOS notification.
     package internal(set) var historyToOpen: UUID?
-    /// The trashed worktrees whose teardown failed at the purge, newest first, as last read or purged.
-    package internal(set) var failedTeardownEntries: [TrashedWorktree] = []
-    /// Counts the changes of ``failedTeardownEntries`` other than a read of the trash: a read that started
-    /// before one is older than the list.
-    @ObservationIgnored var failedTeardownChanges = 0
-    /// What runs on trash entries whose teardown failed, by record file: the teardown again, or an erase.
-    package internal(set) var trashEntryWork: [URL: TrashEntryWork] = [:]
     /// Agents' saves of workspace settings Undo can still revert, oldest first.
     @ObservationIgnored var workspaceSettingsChanges: [AgentWorkspaceSettingsChange] = []
     /// Tab identifier → the pane that raised its latest notification, focused on a click.
@@ -182,20 +175,6 @@ package final class AppStore {
     @ObservationIgnored var serverDeleteFollowing: [HostID: (client: HostClient, task: Task<Void, Never>)] = [:]
     /// The writes of servers' caches waiting a moment for the Review notes held for them to stop changing.
     @ObservationIgnored var cacheWrites: [HostID: Task<Void, Never>] = [:]
-    /// The places taken from servers whose Undo still runs, by removal: the client of their host and their purge.
-    @ObservationIgnored var placePurges: [UUID: (client: HostClient, purge: Task<Void, Never>)] = [:]
-    /// How long a place taken from a server can be put back.
-    @ObservationIgnored var placeRemovalUndo = TrashKeeper.undoWindow
-    /// Projects moved to the Trash or deleted on their server whose purge has not run yet.
-    package internal(set) var trashedProjects: [TrashedProjectRecord] = []
-    /// The purges of ``trashedProjects`` waiting for their time, or running, by record.
-    @ObservationIgnored var projectPurges: [UUID: Task<Void, Never>] = [:]
-    /// The records of ``trashedProjects`` whose purge runs now: their Undo is over.
-    @ObservationIgnored var purgingProjects: Set<UUID> = []
-    /// The corner's activities of the purges that run, by record.
-    @ObservationIgnored var purgeActivities: [UUID: ActivityHandle] = [:]
-    /// Follows the projects' purges, as tests do.
-    @ObservationIgnored package weak var purgeDelegate: (any ProjectPurgeDelegate)?
     /// See ``AppSettings/commandKeys``.
     package var commandKeys: CommandKeys { appSettings.commandKeys }
     /// The tabs of projects that live only on a server, waiting at launch for what is known of their servers.
@@ -238,8 +217,14 @@ package final class AppStore {
     @ObservationIgnored var stoppedAgentWait = StoppedAgentWait()
     /// This Mac's host keeping the Mac awake while its own agents and automation runs work.
     @ObservationIgnored package let thisMacAwake: ThisMacAwake
-    /// Deleted worktrees waiting for Undo or the purge.
-    @ObservationIgnored let trash: TrashKeeper
+    /// Deleted workspaces waiting in this Mac's trash, and those whose teardown failed.
+    package let workspaceTrash: WorkspaceTrash
+    /// See ``WorkspaceTrash/trash``: Review reads it here.
+    var trash: TrashKeeper { workspaceTrash.trash }
+    /// Projects moved to the Trash or deleted on their server, and their purges.
+    package let projectTrash: ProjectTrash
+    /// The places taken from servers whose Undo still runs.
+    package let placeRemovals: PlaceRemovals
     /// What the hooks told about subagents and sessions this run, so Drakkar never removes the copy
     /// of a subagent that may still work in it.
     @ObservationIgnored var subagentActivity: SubagentActivity
@@ -290,11 +275,8 @@ package final class AppStore {
         agentPlacements = AgentPlacements(client: machines.thisMac.client)
         subagentActivity = SubagentActivity(copyNames: services.agents.subagentCopyNames)
         thisMacAwake = ThisMacAwake(client: machines.thisMac.client)
-        let trash = TrashKeeper(services: services, host: HostWorkspaceDeletes(client: machines.thisMac.client))
-        self.trash = trash
         let noticeCenter = NoticeCenter()
         self.noticeCenter = noticeCenter
-        backlogs = Backlogs(storage: services.backlog, trash: trash, noticeCenter: noticeCenter)
         flows = FlowsStore(
             store: services.flowStore,
             plugins: services.flowPlugins,
@@ -350,6 +332,26 @@ package final class AppStore {
             noticeCenter: noticeCenter,
             appSettings: appSettings
         )
+        let workspaceTrash = WorkspaceTrash(
+            services: services,
+            client: machines.thisMac.client,
+            activities: activities,
+            noticeCenter: noticeCenter,
+            appSettings: appSettings
+        )
+        self.workspaceTrash = workspaceTrash
+        backlogs = Backlogs(storage: services.backlog, trash: workspaceTrash.trash, noticeCenter: noticeCenter)
+        projectTrash = ProjectTrash(
+            services: services,
+            machines: machines,
+            activities: activities,
+            noticeCenter: noticeCenter,
+            appSettings: appSettings,
+            preferences: preferences,
+            knownProjects: knownProjects,
+            workspaceTrash: workspaceTrash
+        )
+        placeRemovals = PlaceRemovals(machines: machines, noticeCenter: noticeCenter, knownProjects: knownProjects)
         workspaceGroups = AppWorkspaceGroups(
             client: machines.thisMac.client,
             services: services,
@@ -373,7 +375,10 @@ package final class AppStore {
         agentProxy?.delegate = self
         serverCalls.app = self
         moveCleanup.delegate = self
-        trash.delegate = self
+        workspaceTrash.trash.delegate = self
+        workspaceTrash.delegate = self
+        projectTrash.delegate = self
+        placeRemovals.delegate = self
         panels.delegate = self
         setupActivities.delegate = self
         backlogs.delegate = self
@@ -463,12 +468,12 @@ package final class AppStore {
         appSettings.restartFetch()
         tellWorkspaceWork()
         setupActivities.follow()
-        trash.startSweeping { [weak self] in
+        workspaceTrash.trash.startSweeping { [weak self] in
             self?.allStores.map { ($0.project.root, $0.watch.worktreeLayout?.root) } ?? []
         }
         // Teardowns that failed in earlier runs wait in the trash: unsolved problems from the start.
-        tasks.append(Task { [weak self] in await self?.failedTeardowns() })
-        schedulePurges()
+        tasks.append(Task { [weak self] in await self?.workspaceTrash.failedTeardowns() })
+        projectTrash.schedulePurges()
         isReady = true
         // Changes made while the windows were restored were not saved yet.
         scheduleSave()
@@ -492,9 +497,9 @@ package final class AppStore {
         saveTask?.cancel()
         hostNotices.stop()
         thisMacAwake.stop()
-        trash.stop()
+        workspaceTrash.trash.stop()
         // A project's purge goes on at the next launch: its record is saved.
-        projectPurges.values.forEach { $0.cancel() }
+        projectTrash.projectPurges.values.forEach { $0.cancel() }
         flows.stop()
         automations.stop()
         connections.stop()
@@ -593,7 +598,9 @@ package final class AppStore {
             if focus { select(existing) }
             return existing
         }
-        guard !refusesOpeningWhilePurged(root, noticeIn: window.map { .project($0.id) }) else { return nil }
+        guard !projectTrash.refusesOpeningWhilePurged(root, noticeIn: window.map { .project($0.id) }) else {
+            return nil
+        }
         let store = ProjectStore(project: Project(root: root), services: services, app: self)
         let target = window ?? windows.first ?? makeWindow(frame: nil)
         target.projects.append(store)
@@ -725,7 +732,7 @@ package final class AppStore {
 
     func remember(_ project: Project) {
         knownProjects.remember(project)
-        forgetTrash(ofProjectAt: project.root, on: project.rootHost)
+        projectTrash.forgetTrash(ofProjectAt: project.root, on: project.rootHost)
     }
 
     // MARK: - Agents
@@ -1257,7 +1264,7 @@ package final class AppStore {
             },
             panels: panels.saved,
             scratch: scratch.saved,
-            trashedProjects: trashedProjects
+            trashedProjects: projectTrash.trashedProjects
         )
     }
 
@@ -1356,7 +1363,7 @@ package final class AppStore {
             return
         }
         knownProjects.restore(state.projects, groups: state.groups)
-        trashedProjects = state.trashedProjects
+        projectTrash.trashedProjects = state.trashedProjects
         panels.restore(state.panels)
         await workspaceGroups.load()
         scratch.restore(state.scratch)
@@ -1458,6 +1465,10 @@ extension AgentNotice {
 }
 
 extension AppStore: TrashKeeperDelegate {
+    func notePurge(_ result: PurgeResult) {
+        workspaceTrash.notePurge(result)
+    }
+
     func batchGone(_ batch: UUID) {
         backlogs.noteBatchPurged(batch)
         inbox.record(.batchPurged(batch))
@@ -1482,6 +1493,8 @@ extension AppStore: TrashKeeperDelegate {
 extension AppStore: MoveCleanupDelegate, ReplicaRunnerDelegate, AppPanelsDelegate, KnownProjectsDelegate {}
 
 extension AppStore: BacklogsDelegate, AppSettingsDelegate, PreferencesDelegate, AppWorkspaceGroupsDelegate {}
+
+extension AppStore: WorkspaceTrashDelegate, ProjectTrashDelegate, PlaceRemovalsDelegate {}
 
 extension AppStore: SetupActivitiesDelegate {
     var storesAndPlaces: [ProjectStore] { allStores + placeStores }

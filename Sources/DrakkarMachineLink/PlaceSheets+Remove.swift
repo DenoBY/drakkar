@@ -32,7 +32,7 @@ extension PlaceSheets {
         on server: String,
         noticeIn window: NoticeWindow? = nil
     ) async -> RemoveFromMachineModel? {
-        guard let app, let found = await app.placeRemovalFacts(ofProjectAt: root, on: server) else {
+        guard let app, let found = await app.placeRemovals.placeRemovalFacts(ofProjectAt: root, on: server) else {
             Self.log.error("Remove from: the server did not tell what its place holds", detail: server)
             return nil
         }
@@ -41,12 +41,12 @@ extension PlaceSheets {
         let shown = ShownFolder(facts: found.facts)
         return RemoveFromMachineModel(
             facts: removalFacts(of: found, root: root, on: server),
-            tabsOpen: app.hasTabsOpen(on: place)
+            tabsOpen: app.placeRemovals.hasTabsOpen(on: place)
         ) { [weak app, weak self] model in
             Task {
                 guard let app else { return }
                 do {
-                    _ = try await app.removePlace(
+                    _ = try await app.placeRemovals.removePlace(
                         place,
                         on: client,
                         fromProjectAt: root,
@@ -56,7 +56,8 @@ extension PlaceSheets {
                     model.removed()
                 } catch HostError.conflict {
                     // The folder changed since the card read it: the card shows what it holds now.
-                    guard let again = await app.placeRemovalFacts(ofProjectAt: root, on: server), let self else {
+                    guard let again = await app.placeRemovals.placeRemovalFacts(ofProjectAt: root, on: server), let self
+                    else {
                         model.failed()
                         return
                     }

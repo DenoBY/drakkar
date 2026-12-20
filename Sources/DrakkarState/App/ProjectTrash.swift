@@ -119,10 +119,84 @@ private enum PurgeOutcome {
 
 private nonisolated let projectTrashLog = DrakkarLog(.workspaces)
 
+/// What the projects' trash needs from the app: its open projects, the servers' parts and names of paths, the clock,
+/// a save once the records changed, the windows of its notices and the tokens of its agents.
+@MainActor
+protocol ProjectTrashDelegate: AnyObject {
+    var now: () -> Date { get }
+    var reviews: ReviewCenter? { get }
+    var agentTokens: Set<String> { get }
+    var appNoticeWindow: NoticeWindow? { get }
+    func scheduleSave()
+    func project(at root: URL) -> ProjectStore?
+    func closeProject(_ project: ProjectStore)
+    func busyPlaces(in project: ProjectStore) -> [BusyPlace]
+    func serverOnlyHost(ofProjectAt root: URL) -> HostID?
+    func home(of host: HostID?) -> URL?
+    func serverServices(for place: ProjectPlace) -> ServerStoreParts?
+    func shownPath(_ path: URL, on host: HostID?) -> String
+}
+
+/// The projects moved to the Trash or deleted on their server: their records wait for the end of Undo, then their
+/// purges run.
+@Observable
+package final class ProjectTrash {
+    /// Projects moved to the Trash or deleted on their server whose purge has not run yet.
+    package internal(set) var trashedProjects: [TrashedProjectRecord] = []
+    /// The purges of ``trashedProjects`` waiting for their time, or running, by record.
+    @ObservationIgnored var projectPurges: [UUID: Task<Void, Never>] = [:]
+    /// The records of ``trashedProjects`` whose purge runs now: their Undo is over.
+    @ObservationIgnored var purgingProjects: Set<UUID> = []
+    /// The corner's activities of the purges that run, by record.
+    @ObservationIgnored var purgeActivities: [UUID: ActivityHandle] = [:]
+    /// Follows the projects' purges, as tests do.
+    @ObservationIgnored package weak var purgeDelegate: (any ProjectPurgeDelegate)?
+    @ObservationIgnored let services: StoreServices
+    @ObservationIgnored let machines: MachineStore
+    @ObservationIgnored let activities: ActivityCenter
+    @ObservationIgnored let noticeCenter: NoticeCenter
+    @ObservationIgnored let appSettings: AppSettings
+    @ObservationIgnored let preferences: Preferences
+    /// The list a project leaves for the Trash and its Undo puts it back in.
+    @ObservationIgnored let knownProjects: KnownProjects
+    /// The trash of deleted workspaces: how long Undo lasts, and the notices of failed teardowns.
+    @ObservationIgnored let workspaceTrash: WorkspaceTrash
+    /// The app, which knows the open projects and the servers.
+    @ObservationIgnored weak var delegate: (any ProjectTrashDelegate)?
+
+    init(
+        services: StoreServices,
+        machines: MachineStore,
+        activities: ActivityCenter,
+        noticeCenter: NoticeCenter,
+        appSettings: AppSettings,
+        preferences: Preferences,
+        knownProjects: KnownProjects,
+        workspaceTrash: WorkspaceTrash
+    ) {
+        self.services = services
+        self.machines = machines
+        self.activities = activities
+        self.noticeCenter = noticeCenter
+        self.appSettings = appSettings
+        self.preferences = preferences
+        self.knownProjects = knownProjects
+        self.workspaceTrash = workspaceTrash
+    }
+
+    private func now() -> Date {
+        delegate?.now() ?? Date()
+    }
+
+    private func scheduleSave() {
+        delegate?.scheduleSave()
+    }
+}
+
 /// Move to Trash… and Delete on <server>…: the row leaves the list at once and the record waits for the end of Undo;
 /// nothing on disk changes before. The purge then deletes each workspace and agent's copy, teardown first, moves the
 /// folder to the Trash (off the disk on a server) and erases what Drakkar kept of the project.
-extension AppStore {
+extension ProjectTrash {
     /// How long a purge that could not reach its machine waits before it tries again.
     static let purgeRetry: Duration = .seconds(300)
 
@@ -132,14 +206,14 @@ extension AppStore {
     /// - Returns: The facts; `nil` when the list has no project at `root`.
     package func projectTrashFacts(of root: URL) async -> ProjectTrashFacts? {
         guard let known = knownProjects.knownProject(at: root) else { return nil }
-        let machine = serverOnlyHost(ofProjectAt: root)
-        var facts = ProjectTrashFacts(root: root, name: known.name, home: home(of: machine))
+        let machine = delegate?.serverOnlyHost(ofProjectAt: root)
+        var facts = ProjectTrashFacts(root: root, name: known.name, home: delegate?.home(of: machine))
         facts.server = machine.flatMap(machines.serverName(of:))
         if machine == nil, let first = known.places.first { facts.keptOn = machines.serverName(of: first.hostId) }
         guard let (services, client) = machineParts(of: root, on: machine) else { return facts }
-        if let open = project(at: root) {
+        if let open = delegate?.project(at: root) {
             facts.isOpen = true
-            facts.working = busyPlaces(in: open)
+            facts.working = delegate?.busyPlaces(in: open) ?? []
         }
         let places = HostPlaces(client: client)
         let rootRead: PlaceFacts?
@@ -173,7 +247,8 @@ extension AppStore {
 
     /// The facts with the bytes of the folder, the workspaces and the copies counted on their machine.
     package func countSizes(of facts: ProjectTrashFacts) async -> ProjectTrashFacts {
-        guard let (_, client) = machineParts(of: facts.root, on: serverOnlyHost(ofProjectAt: facts.root)) else {
+        guard let (_, client) = machineParts(of: facts.root, on: delegate?.serverOnlyHost(ofProjectAt: facts.root))
+        else {
             return facts
         }
         let files = HostProjectFiles(client: client).serving(project: facts.root)
@@ -204,9 +279,9 @@ extension AppStore {
         guard let index = knownProjects.all.firstIndex(where: { PathKey.normalized($0.root) == key }) else {
             return nil
         }
-        if let open = project(at: facts.root) { closeProject(open) }
+        if let open = delegate?.project(at: facts.root) { delegate?.closeProject(open) }
         let project = knownProjects.all[index]
-        let machine = serverOnlyHost(ofProjectAt: facts.root)
+        let machine = delegate?.serverOnlyHost(ofProjectAt: facts.root)
         var stays: Project?
         if machine == nil, let first = project.places.first, knownProjects.knownProject(at: first.path) == nil {
             stays = Project(
@@ -223,7 +298,7 @@ extension AppStore {
         let record = TrashedProjectRecord(
             project: project,
             index: index,
-            purgeAt: now().addingTimeInterval(Self.seconds(trash.undo)),
+            purgeAt: now().addingTimeInterval(Self.seconds(workspaceTrash.trash.undo)),
             machine: machine,
             stays: stays
         )
@@ -242,8 +317,8 @@ extension AppStore {
         noticeCenter.post(
             .projectRemoved(removed),
             category: nil,
-            in: window ?? appNoticeWindow,
-            actionsLastUntil: noticeCenter.clock.now() + trash.undo
+            in: window ?? delegate?.appNoticeWindow,
+            actionsLastUntil: noticeCenter.clock.now() + workspaceTrash.trash.undo
         )
         return removed
     }
@@ -372,7 +447,7 @@ extension AppStore {
 
     private func purgeOnThisMac(_ record: TrashedProjectRecord) async -> PurgeOutcome {
         let root = record.project.root
-        guard await folderExists(root) else {
+        guard await services.files.isFolder(root) == true else {
             eraseData(of: record, services: services)
             return .over
         }
@@ -438,12 +513,12 @@ extension AppStore {
         let deletes = HostWorkspaceDeletes(client: client)
         // Workspaces deleted before, whose Undo still runs, go first: their teardown needs the repository in place,
         // and the repository still counts them among its worktrees.
-        let waiting = await services.worktrees.trashedWorktrees(settings: settings, projects: [root])
+        let waiting = await services.worktrees.trashedWorktrees(settings: appSettings.settings, projects: [root])
         if !waiting.isEmpty {
             // Re-check after await: opened again meanwhile, they wait for the end of their own Undo.
             guard !isWantedAgain(record) else { return .over }
             let purged = await deletes.purge(waiting, teardown: .run(limit: TrashKeeper.teardownLimit))
-            notePurge(purged)
+            workspaceTrash.notePurge(purged)
             guard Self.erased(waiting, by: purged) else { return .over }
         }
         let layout: WorktreeLayout
@@ -475,7 +550,7 @@ extension AppStore {
                     agentFilesBaseName: nil,
                     preferences: preferences,
                     branchChoice: .keep,
-                    agentTokens: agentTokens.sorted()
+                    agentTokens: (delegate?.agentTokens ?? []).sorted()
                 )
             )
             if let stopped = await deleteNow(request, of: record, through: deletes) { return stopped }
@@ -545,7 +620,7 @@ extension AppStore {
             }
             guard !result.trashed.isEmpty else { return nil }
             let purged = await deletes.purge(result.trashed, teardown: .run(limit: TrashKeeper.teardownLimit))
-            notePurge(purged)
+            workspaceTrash.notePurge(purged)
             guard Self.erased(result.trashed, by: purged) else {
                 // A failed teardown has a notice of its own.
                 if !purged.failures.contains(where: { $0.record.failedTeardown != nil }) {
@@ -568,7 +643,7 @@ extension AppStore {
     private func eraseData(of record: TrashedProjectRecord, services: StoreServices) {
         let root = record.project.root
         _ = knownProjects.takeSavedLayout(for: root)
-        reviews?.forgetNotes(ofProject: root)
+        delegate?.reviews?.forgetNotes(ofProject: root)
         scheduleSave()
         guard record.stays == nil else { return }
         if record.machine == nil {
@@ -597,7 +672,7 @@ extension AppStore {
     /// True when the project of `record` is listed or open again: the user opened it while its Undo ran, and it is
     /// theirs again.
     private func isWantedAgain(_ record: TrashedProjectRecord) -> Bool {
-        knownProjects.knownProject(at: record.project.root) != nil || project(at: record.project.root) != nil
+        knownProjects.knownProject(at: record.project.root) != nil || delegate?.project(at: record.project.root) != nil
     }
 
     /// Drops the records, and stops the purges not started yet, of the project at `root` on `machine`, opened again: a
@@ -646,7 +721,7 @@ extension AppStore {
         noticeCenter.post(
             .message(NoticeMessage(.error, title: WelcomeStore.words(of: refusal, root))),
             category: nil,
-            in: window ?? appNoticeWindow ?? .welcome
+            in: window ?? delegate?.appNoticeWindow ?? .welcome
         )
         return true
     }
@@ -664,7 +739,7 @@ extension AppStore {
             shown = PathKey.plain(path) + " on \(server)"
         } else {
             title = "\(name) not moved to the Trash"
-            shown = shownPath(path, on: nil)
+            shown = delegate?.shownPath(path, on: nil) ?? PathKey.plain(path)
         }
         let detail =
             switch part {
@@ -677,7 +752,7 @@ extension AppStore {
             ),
             category: .app,
             from: NoticeSource(projectName: name),
-            in: appNoticeWindow ?? .welcome
+            in: delegate?.appNoticeWindow ?? .welcome
         )
     }
 
@@ -688,7 +763,7 @@ extension AppStore {
     private func machineParts(of root: URL, on machine: HostID?) -> (StoreServices, HostClient)? {
         guard let machine else { return (services, machines.thisMac.client) }
         guard let name = machines.serverName(of: machine), let link = machines.link(of: name),
-            let parts = serverServices(for: ProjectPlace(hostId: machine, path: root)), parts.isReached
+            let parts = delegate?.serverServices(for: ProjectPlace(hostId: machine, path: root)), parts.isReached
         else { return nil }
         return (parts.services, link.client)
     }
@@ -718,13 +793,13 @@ extension AppStore {
         let layout: WorktreeLayout
         let inventory: Inventory
         do {
-            layout = try await services.worktrees.layout(for: root, settings: settings)
+            layout = try await services.worktrees.layout(for: root, settings: appSettings.settings)
             inventory = try await services.inventory.workspaces(of: root, layout: layout)
         } catch {
             return .failure(error)
         }
         // The open project follows its list itself; a closed one is not followed on.
-        if project(at: root) == nil { await services.inventory.unfollow(root) }
+        if delegate?.project(at: root) == nil { await services.inventory.unfollow(root) }
         return .success((layout, inventory.entries.filter { $0.kind != .main && $0.kind != .external }))
     }
 

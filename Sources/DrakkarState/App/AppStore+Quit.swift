@@ -9,7 +9,9 @@ extension AppStore {
             ServiceGroup.Entry("background work", waits: stop) { await self.stopBackgroundWork() },
             ServiceGroup.Entry("the saved state", waits: .toEnd) { await self.save() },
             ServiceGroup.Entry("the servers' shells", waits: machineStop) { await self.endServerShells() },
-            ServiceGroup.Entry("the purges of removed places", waits: machineStop) { await self.purgeRemovedPlaces() },
+            ServiceGroup.Entry("the purges of removed places", waits: machineStop) {
+                await self.placeRemovals.purgeRemovedPlaces()
+            },
             ServiceGroup.Entry("this Mac's preferences", waits: .toEnd) { await self.services.preferences?.flush() },
             // Before the servers' clients stop: a change of a server's place waits a moment to go there.
             ServiceGroup.Entry("the servers' preferences", waits: .toEnd) {

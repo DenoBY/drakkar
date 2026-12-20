@@ -388,7 +388,9 @@ extension InboxStore {
 
     /// Why the project at `root` did not open: it is being moved to the Trash.
     private static func beingErased(_ root: URL, in app: AppStore) -> InboxActionError {
-        let refusal = app.purgeRefusal(at: root, on: nil) ?? .beingErased(project: root.lastPathComponent, server: nil)
+        let refusal =
+            app.projectTrash.purgeRefusal(at: root, on: nil)
+            ?? .beingErased(project: root.lastPathComponent, server: nil)
         return .refused(reason: WelcomeStore.words(of: refusal, root) + ".")
     }
 }

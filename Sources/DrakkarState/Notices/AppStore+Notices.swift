@@ -7,7 +7,7 @@ extension AppStore: NoticeDomain {
     package var noticeProblems: [NoticeProblem] {
         var problems: [NoticeProblem] = []
         if isHookServerDown { problems.append(.hookServerLost(agent: hookServerLostAgent)) }
-        problems += failedTeardownEntries.map { .teardownFailed($0) }
+        problems += workspaceTrash.failedTeardownEntries.map { .teardownFailed($0) }
         problems += sharedFiles.conflicts.values.sorted { $0.id < $1.id }.map { .sharedFilesConflict($0) }
         problems += connections.signIns.expired.map { .connectionSignInExpired($0) }
         return problems
@@ -36,7 +36,8 @@ extension AppStore: NoticeDomain {
         case .workspace(let notice):
             if case .agentSaved(let change) = notice.kind { canRevertWorkspaceSettings(change) } else { true }
         case .teardown(let notice):
-            notice.kind != .failed || failedTeardownEntries.contains { $0.recordFile == notice.entry.recordFile }
+            notice.kind != .failed
+                || workspaceTrash.failedTeardownEntries.contains { $0.recordFile == notice.entry.recordFile }
         case .project(.removedMerged(_, _, let undo)), .project(.removedCopies(_, _, let undo)):
             trash.holds(undo.batch)
         case .review(let notice):
@@ -60,8 +61,8 @@ extension AppStore: NoticeDomain {
         switch content {
         case .sharedFiles(let conflict): sharedFiles.conflicts[conflict.id] != nil
         case .flowDeleted(let deletion): flows.deletions.holds(deletion.id)
-        case .placeRemoved(let removed): placePurges[removed.id] != nil
-        case .projectRemoved(let removed): canUndo(removed)
+        case .placeRemoved(let removed): placeRemovals.placePurges[removed.id] != nil
+        case .projectRemoved(let removed): projectTrash.canUndo(removed)
         case .setupFailed(let notice): canRetry(notice)
         default: true
         }

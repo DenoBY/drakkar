@@ -178,7 +178,7 @@ package final class WelcomeStore {
             tell(Self.goneNotice(folder))
             return
         }
-        if let refusal = app.purgeRefusal(at: folder, on: nil) {
+        if let refusal = app.projectTrash.purgeRefusal(at: folder, on: nil) {
             tell(Self.words(of: refusal, folder))
             return
         }
@@ -203,7 +203,7 @@ package final class WelcomeStore {
             tell(Self.goneNotice(folder))
             return nil
         }
-        if let refusal = app.purgeRefusal(at: folder, on: nil) {
+        if let refusal = app.projectTrash.purgeRefusal(at: folder, on: nil) {
             tell(Self.words(of: refusal, folder))
             return nil
         }

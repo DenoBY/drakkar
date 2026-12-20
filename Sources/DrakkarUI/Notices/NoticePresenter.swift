@@ -284,7 +284,7 @@ package final class NoticePresenter {
         case .placeRemoved(let removed):
             var face = NoticeFace(mark: .dot(.done), title: removed.title)
             let undo = action("Undo", .undo, of: notice, undone: true) { [store] in
-                Task { await store.undoPlaceRemovalTellingFailure(removed) }
+                Task { await store.placeRemovals.undoPlaceRemovalTellingFailure(removed) }
             }
             face.links = links([undo], of: notice, inHistory)
             return face
@@ -294,7 +294,9 @@ package final class NoticePresenter {
                 title: removed.title,
                 text: removed.detail.isEmpty ? nil : removed.detail
             )
-            let undo = action("Undo", .undo, of: notice, undone: true) { [store] in store.undoProjectRemoval(removed) }
+            let undo = action("Undo", .undo, of: notice, undone: true) { [store] in
+                store.projectTrash.undoProjectRemoval(removed)
+            }
             face.links = links([undo], of: notice, inHistory)
             return face
         case .purgeLeftover(let leftover):
@@ -570,7 +572,7 @@ package final class NoticePresenter {
         return [
             NoticeAction("Run teardown again", role: .change) { [store] in
                 acted()
-                Task { await store.runTeardownAgain(entry) }
+                Task { await store.workspaceTrash.runTeardownAgain(entry) }
             },
             NoticeAction("Show full output", role: .open) { [weak self] in
                 acted()
@@ -579,7 +581,7 @@ package final class NoticePresenter {
             },
             NoticeAction("Erase anyway", role: .change, toolTip: FailedTeardownOutput.eraseHint) { [store] in
                 acted()
-                Task { await store.eraseWithoutTeardown(entry) }
+                Task { await store.workspaceTrash.eraseWithoutTeardown(entry) }
             },
         ]
     }

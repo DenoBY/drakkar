@@ -1,4 +1,5 @@
 import DrakkarModel
+import DrakkarProtocol
 import DrakkarServices
 import Foundation
 
@@ -86,7 +87,49 @@ extension TrashedWorktree {
     }
 }
 
-extension AppStore {
+/// What the trash of deleted workspaces needs from the app: its open projects and the windows of its notices.
+@MainActor
+protocol WorkspaceTrashDelegate: AnyObject {
+    var projects: [ProjectStore] { get }
+    var allStores: [ProjectStore] { get }
+    var appNoticeWindow: NoticeWindow? { get }
+    func projectNoticeWindow(of project: ProjectStore) -> NoticeWindow?
+}
+
+/// The deleted workspaces this Mac's trash keeps for Undo or the purge, and those whose teardown failed at the purge,
+/// which Run teardown again or Erase anyway end.
+@Observable
+package final class WorkspaceTrash {
+    /// Deleted worktrees waiting for Undo or the purge.
+    @ObservationIgnored let trash: TrashKeeper
+    /// The trashed worktrees whose teardown failed at the purge, newest first, as last read or purged.
+    package internal(set) var failedTeardownEntries: [TrashedWorktree] = []
+    /// Counts the changes of ``failedTeardownEntries`` other than a read of the trash: a read that started
+    /// before one is older than the list.
+    @ObservationIgnored var failedTeardownChanges = 0
+    /// What runs on trash entries whose teardown failed, by record file: the teardown again, or an erase.
+    package internal(set) var trashEntryWork: [URL: TrashEntryWork] = [:]
+    @ObservationIgnored let activities: ActivityCenter
+    @ObservationIgnored let noticeCenter: NoticeCenter
+    @ObservationIgnored let appSettings: AppSettings
+    /// The app, which knows the open projects.
+    @ObservationIgnored weak var delegate: (any WorkspaceTrashDelegate)?
+
+    init(
+        services: StoreServices,
+        client: HostClient,
+        activities: ActivityCenter,
+        noticeCenter: NoticeCenter,
+        appSettings: AppSettings
+    ) {
+        trash = TrashKeeper(services: services, host: HostWorkspaceDeletes(client: client))
+        self.activities = activities
+        self.noticeCenter = noticeCenter
+        self.appSettings = appSettings
+    }
+}
+
+extension WorkspaceTrash {
     /// The trashed worktrees of the project at `root` whose teardown failed, newest first, as last read.
     package func failedTeardowns(of root: URL) -> [TrashedWorktree] {
         let key = PathKey.normalized(root)
@@ -205,7 +248,10 @@ extension AppStore {
 
     /// The trashed worktrees whose teardown failed, newest first, as the trash holds them now.
     private func readFailedTeardowns() async -> [TrashedWorktree] {
-        await trash.failedTeardowns(settings: settings, projects: allStores.map(\.project.root))
+        await trash.failedTeardowns(
+            settings: appSettings.settings,
+            projects: (delegate?.allStores ?? []).map(\.project.root)
+        )
     }
 
     /// Posts `notice` in place of the entry's earlier one, in the window of its project, else the window in
@@ -214,14 +260,16 @@ extension AppStore {
     /// - Returns: The notice's id in the center.
     @discardableResult
     private func postTeardown(_ notice: TeardownNotice) -> UUID {
-        let project = projects.first { PathKey.normalized($0.project.root) == PathKey.normalized(notice.project) }
+        let project = delegate?.projects.first {
+            PathKey.normalized($0.project.root) == PathKey.normalized(notice.project)
+        }
         // A project that is not open has no group of its own in the history: Drakkar's holds it, by name.
         let source = project?.noticeSource ?? NoticeSource(projectName: notice.project.lastPathComponent)
         return noticeCenter.post(
             .teardown(notice),
             category: .app,
             from: source,
-            in: project.flatMap(projectNoticeWindow) ?? appNoticeWindow
+            in: project.flatMap { delegate?.projectNoticeWindow(of: $0) } ?? delegate?.appNoticeWindow
         )
     }
 
@@ -237,3 +285,5 @@ extension AppStore {
         failedTeardownEntries.removeAll { $0.recordFile == entry.recordFile }
     }
 }
+
+extension WorkspaceTrash: ProjectTeardownsApp {}

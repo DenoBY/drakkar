@@ -138,7 +138,7 @@ enum ProjectTrashScenario {
                 "doomed back on the list",
                 got: "not listed"
             )
-            try s.check(s.app.store.trashedProjects.isEmpty, "no purge waiting", got: "one waits")
+            try s.check(s.app.store.projectTrash.trashedProjects.isEmpty, "no purge waiting", got: "one waits")
             try s.check(s.disk.exists(workspace), "the workspace still there", got: "gone")
         }
 
@@ -200,7 +200,7 @@ enum ProjectTrashScenario {
         await s.shot("purge-in-corner", of: window)
         try await s.step("Wait for the purge", within: .seconds(60)) {
         } expect: {
-            try s.check(s.app.store.trashedProjects.isEmpty, "the purge over", got: "it waits or runs")
+            try s.check(s.app.store.projectTrash.trashedProjects.isEmpty, "the purge over", got: "it waits or runs")
             try s.check(!s.disk.exists(doomed), "the folder gone from its place", got: "still there")
             try s.check(!s.disk.exists(workspace), "the workspace erased", got: "still there")
             try s.check(s.disk.exists(marker), "the teardown ran", got: "no mark")

@@ -114,7 +114,7 @@ enum ServerPlaceDialogsScenario {
             let dialog = try s.ui.requireDialog("Move sundial to the Trash on this Mac?", in: window)
             try s.user.press(try s.ui.button("Move to Trash", in: window, inside: dialog))
         } expect: {
-            try s.check(store.trashedProjects.isEmpty, "the purge over", got: "it waits or runs")
+            try s.check(store.projectTrash.trashedProjects.isEmpty, "the purge over", got: "it waits or runs")
             try s.check(!s.disk.exists(repo), "this Mac's folder gone", got: "still there")
             let row = try s.found(
                 store.knownProjects.knownProject(at: there),
@@ -160,7 +160,7 @@ enum ServerPlaceDialogsScenario {
             try s.user.press(try s.ui.button("Delete", in: welcome, inside: dialog))
         } expect: {
             try s.check(store.knownProjects.knownProject(at: there) == nil, "sundial off the list", got: "listed")
-            try s.check(store.trashedProjects.isEmpty, "the purge over", got: "it waits or runs")
+            try s.check(store.projectTrash.trashedProjects.isEmpty, "the purge over", got: "it waits or runs")
             let left = try await server.run("test -d '\(path)' && echo there || echo gone")
             try s.check(left.contains("gone"), "the folder on \(server.name) erased", got: left)
         }

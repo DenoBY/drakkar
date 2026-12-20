@@ -174,7 +174,7 @@ final class ProjectRowMenu {
     private func moveToTrash(_ root: URL) {
         onDialog?()
         Task { [weak self] in
-            guard let self, let facts = await app.projectTrashFacts(of: root) else { return }
+            guard let self, let facts = await app.projectTrash.projectTrashFacts(of: root) else { return }
             // Re-check after await: the window may have closed meanwhile.
             guard let window else { return }
             var programs: [String] = []
@@ -198,7 +198,7 @@ final class ProjectRowMenu {
                 dialog?.close()
                 let trash: () -> Void = { [weak self] in
                     guard let self else { return }
-                    app.moveProjectToTrash(shown, noticeIn: noticeWindow)
+                    app.projectTrash.moveProjectToTrash(shown, noticeIn: noticeWindow)
                     onListChanged?()
                 }
                 // The dialog warned of its agents: it closes without asking again, its editors settled first.
@@ -212,7 +212,7 @@ final class ProjectRowMenu {
             trash.confirm.onPress = confirm
             dialog.onDefault = confirm
             dialog.show(in: window)
-            let counted = await app.countSizes(of: facts)
+            let counted = await app.projectTrash.countSizes(of: facts)
             shown = counted
             trash.update(counted)
         }

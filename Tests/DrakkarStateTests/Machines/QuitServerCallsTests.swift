@@ -29,7 +29,7 @@ struct QuitServerCallsTests {
         #expect(
             place.settings.saveWorkspaceSettings(setup: "make server", teardown: nil, copy: shown.copy, shown: shown)
         )
-        harness.store.placePurges[UUID()] = (server.client, Task {})
+        harness.store.placeRemovals.placePurges[UUID()] = (server.client, Task {})
         let storage = try #require(harness.store.preferences.serverPreferences.values.first?.storage)
         cut.stall()
         return (harness, storage)

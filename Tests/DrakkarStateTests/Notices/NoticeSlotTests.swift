@@ -134,7 +134,7 @@ struct NoticeSlotTests {
         await review.beginDelete(workspace)
         await review.runDelete(choice: try review.deleteDialog().defaultChoice)
         await disk.app.trash.purgeWaiting()
-        let failed = try #require(disk.app.failedTeardowns(of: repo).first)
+        let failed = try #require(disk.app.workspaceTrash.failedTeardowns(of: repo).first)
 
         await disk.relaunch()
         project = try #require(disk.app.project(at: repo))
@@ -146,6 +146,8 @@ struct NoticeSlotTests {
                 }
             }
         )
-        #expect(disk.app.failedTeardowns(of: project.project.root).map(\.recordFile) == [failed.recordFile])
+        #expect(
+            disk.app.workspaceTrash.failedTeardowns(of: project.project.root).map(\.recordFile) == [failed.recordFile]
+        )
     }
 }

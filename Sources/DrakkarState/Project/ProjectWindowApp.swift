@@ -4,16 +4,19 @@ import Foundation
 
 /// What the window of a project, its views and its Review, Files and Git read from the app through the project.
 @MainActor
-package protocol ProjectWindowApp: ProjectScreensApp, ProjectTeardownsApp {
+package protocol ProjectWindowApp: ProjectScreensApp {
     /// The corner of the status bar.
     var activitiesApp: any ProjectActivitiesApp { get }
     /// The sizes of the panels, the same in every project window.
     var panelsApp: any ProjectPanelsApp { get }
+    /// The deleted workspaces whose teardown failed.
+    var teardownsApp: any ProjectTeardownsApp { get }
 }
 
 extension AppStore: ProjectWindowApp {
     package var activitiesApp: any ProjectActivitiesApp { setupActivities }
     package var panelsApp: any ProjectPanelsApp { panels }
+    package var teardownsApp: any ProjectTeardownsApp { workspaceTrash }
 }
 
 extension ProjectWindowApp {
@@ -37,6 +40,31 @@ extension ProjectWindowApp {
 
     /// See ``ProjectPanelsApp/resizeGitCommitFiles(to:)``.
     package func resizeGitCommitFiles(to share: Double?) { panelsApp.resizeGitCommitFiles(to: share) }
+
+    /// See ``ProjectTeardownsApp/trashEntryWork``.
+    package var trashEntryWork: [URL: TrashEntryWork] { teardownsApp.trashEntryWork }
+
+    /// See ``ProjectTeardownsApp/failedTeardowns(of:)``.
+    package func failedTeardowns(of root: URL) -> [TrashedWorktree] { teardownsApp.failedTeardowns(of: root) }
+
+    /// See ``ProjectTeardownsApp/failedTeardowns()``.
+    @discardableResult
+    package func failedTeardowns() async -> [TrashedWorktree] { await teardownsApp.failedTeardowns() }
+
+    /// See ``ProjectTeardownsApp/isRunningTeardown(_:)``.
+    package func isRunningTeardown(_ entry: TrashedWorktree) -> Bool { teardownsApp.isRunningTeardown(entry) }
+
+    /// See ``ProjectTeardownsApp/runTeardownAgain(_:)``.
+    @discardableResult
+    package func runTeardownAgain(_ entry: TrashedWorktree) async -> PurgeResult? {
+        await teardownsApp.runTeardownAgain(entry)
+    }
+
+    /// See ``ProjectTeardownsApp/eraseWithoutTeardown(_:)``.
+    @discardableResult
+    package func eraseWithoutTeardown(_ entry: TrashedWorktree) async -> PurgeResult? {
+        await teardownsApp.eraseWithoutTeardown(entry)
+    }
 }
 
 /// The settings the project's window follows, the app's screens it opens and the shared lines it shows.
@@ -98,5 +126,3 @@ package protocol ProjectTeardownsApp: AnyObject {
     @discardableResult
     func eraseWithoutTeardown(_ entry: TrashedWorktree) async -> PurgeResult?
 }
-
-extension AppStore: ProjectTeardownsApp {}
