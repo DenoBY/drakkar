@@ -22,7 +22,7 @@ enum ServerTabSwitchScenario {
             "Sources/DrakkarUI/Tabs/TerminalPool.swift",
             "Sources/DrakkarRemote/Attach/AttachBroker.swift",
             "Sources/DrakkarRemote/Attach/AttachHelper.swift",
-            "Sources/DrakkarState/App/AppStore+Unseen.swift",
+            "Sources/DrakkarState/App/AppWindows.swift",
         ),
         summary:
             "A claude tab on a Docker server's place, hidden right after New claude tab by a click on another "

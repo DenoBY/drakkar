@@ -365,7 +365,7 @@ enum Scenarios {
     /// The notices and rings of agents that finished or wait.
     static let agentNotices =
         notices + [
-            "Sources/DrakkarState/App/AppStore+Unseen.swift",
+            "Sources/DrakkarState/App/AppWindows.swift",
             "Sources/DrakkarState/Project/ProjectStore+Unseen.swift",
         ]
 
