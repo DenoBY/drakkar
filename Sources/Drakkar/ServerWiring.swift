@@ -60,7 +60,16 @@ struct ServerWiring {
             return nil
         }
         let binaries = HostBinaries(folder: Bundle.main.resourceURL?.path(percentEncoded: false) ?? "", build: build)
-        let facts = MacSetupFacts(home: environment.home, runner: SystemProcessRunner())
+        let processes = SystemProcessRunner()
+        let claudeLocator = environment.claudeLocator(runner: processes)
+        let facts = MacSetupFacts(home: environment.home) { @MainActor [weak store] in
+            ClaudeInstallation(
+                locator: claudeLocator,
+                configuredPath: store?.settings.agentPaths[.claude],
+                runner: processes,
+                environment: ProcessInfo.processInfo.environment
+            )
+        }
         let claude = environment.claudeHome
         let places = PlaceSheets(app: store) {
             switch NSApp.keyWindow?.windowController {

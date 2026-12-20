@@ -6,8 +6,8 @@ import DrakkarState
 import DrakkarUI
 import Foundation
 
-/// What Settings › Machines says of this Mac, as its host and the user's shell tell it: what it is, its system, this
-/// Drakkar's build and the user's own claude.
+/// What Settings › Machines says of this Mac, as its host and its agents' claude tell it: what it is, its system, this
+/// Drakkar's build and the claude its agents start.
 enum ThisMacFacts {
     private static let log = DrakkarLog(.machines)
 
@@ -19,7 +19,7 @@ enum ThisMacFacts {
     /// The panel's facts but its projects, which the window counts, and what this Mac is.
     ///
     /// - Parameters:
-    ///   - facts: Finds the claude the user's shell runs.
+    ///   - facts: Finds the claude this Mac's agents start.
     ///   - host: This Mac's host, which tells its system and what it is (`host.check`).
     /// - Returns: The facts, and what this Mac is, such as `MacBook Pro`.
     static func detail(_ facts: MacSetupFacts, host: HostClient) async -> (detail: MachineDetail, model: String?) {
