@@ -896,11 +896,11 @@ struct AgentWorkspaceToolsTests {
         let child = try await child(fixture)
         let key = PathKey.normalized(child.path)
         let review = disk.center.store(for: project)
-        await review.beginDelete(child)
+        await review.finish.beginDelete(child)
         let choice = try review.deleteDialog().defaultChoice
         // Drakkar's removal holds it.
         project.removals.finishingByUser.insert(key)
-        await review.runDelete(choice: choice)
+        await review.finish.runDelete(choice: choice)
         guard case .failure(let title, _) = review.notice else {
             Issue.record("expected a refusal, got \(String(describing: review.notice))")
             return

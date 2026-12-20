@@ -229,7 +229,7 @@ final class ReviewHarness {
         case "endmenu":
             pressSplitMore()
         case "delete":
-            await reviewStore.beginDelete(fix)
+            await reviewStore.finish.beginDelete(fix)
         case "picker":
             pressTargetChip()
         case "gitlog":
@@ -373,15 +373,15 @@ final class ReviewHarness {
     {
         switch state {
         case "pushed":
-            await reviewStore.push(fix)
+            await reviewStore.finish.push(fix)
         case "merge", "mergemany":
-            await reviewStore.beginMerge(fix)
+            await reviewStore.finish.beginMerge(fix)
         case "mergemanyall":
-            await reviewStore.beginMerge(fix)
+            await reviewStore.finish.beginMerge(fix)
             await settle(0.4)
             press { $0.title == "Show all" }
         case "squash":
-            await reviewStore.beginMerge(fix)
+            await reviewStore.finish.beginMerge(fix)
             await settle(0.4)
             press { $0.title == "Squash" }
             press { $0.title == "Delete workspace after merge" }
@@ -390,8 +390,8 @@ final class ReviewHarness {
             await resolveMyself(state, store: reviewStore, fix: fix, project: project)
         case "merged", "mergeddeleted":
             guard let docs = workspace("docs-update", in: project) else { return true }
-            await reviewStore.beginMerge(docs)
-            await reviewStore.runMerge(.mergeCommit, deleteAfter: state == "mergeddeleted")
+            await reviewStore.finish.beginMerge(docs)
+            await reviewStore.finish.runMerge(.mergeCommit, deleteAfter: state == "mergeddeleted")
         default:
             return await runWorktrees(state, store: reviewStore, fix: fix, project: project)
         }
@@ -408,12 +408,12 @@ final class ReviewHarness {
     ) async -> Bool {
         switch state {
         case "deletecopy", "deletebusy":
-            await reviewStore.beginDelete(fix)
+            await reviewStore.finish.beginDelete(fix)
         case "deletedkept":
             guard let ring = workspace("ring-buffer", in: project) else { return true }
-            await reviewStore.beginDelete(ring)
+            await reviewStore.finish.beginDelete(ring)
             await settle(0.4)
-            await reviewStore.runDelete(
+            await reviewStore.finish.runDelete(
                 choice: RemovalChoice(confirmedLosingWork: true, confirmedBusy: true, deleteBranch: .ifMerged)
             )
         case "pushname", "pushtaken":
@@ -456,11 +456,11 @@ final class ReviewHarness {
             await leaveStopped(state, store: reviewStore, fix: fix, project: project)
             return
         }
-        await reviewStore.beginMerge(fix)
-        await reviewStore.runMerge(state == "conflicts-rebase" ? .rebase : .mergeCommit, deleteAfter: false)
+        await reviewStore.finish.beginMerge(fix)
+        await reviewStore.finish.runMerge(state == "conflicts-rebase" ? .rebase : .mergeCommit, deleteAfter: false)
         guard state != "conflict", state != "resolve" else { return }
         // Its claude waits for a permission here: going on anyway, as after the question.
-        await reviewStore.resolveMyself(anyway: true)
+        await reviewStore.conflicts.resolveMyself(anyway: true)
         switch state {
         case "conflicts-deleted":
             await settle(0.4)
@@ -486,15 +486,15 @@ final class ReviewHarness {
         }
         await resolve(.choose(.delete), "daemon/helper.py", store: reviewStore)
         await resolve(.choose(.accept(.branch)), "assets/Drakkar.icns", store: reviewStore)
-        await reviewStore.openMergeEditor("daemon/conn.py")
+        await reviewStore.conflicts.openMergeEditor("daemon/conn.py")
         guard case .conflicts(let facts) = reviewStore.dialog, let input = facts.editor else { return }
-        await reviewStore.applyMerge(input.left.joined(separator: "\n"))
+        await reviewStore.conflicts.applyMerge(input.left.joined(separator: "\n"))
     }
 
     /// Resolves the conflict at `path` of the open Conflicts with `resolve`, without the question it may ask.
     private func resolve(_ resolve: ConflictsResolve, _ path: String, store reviewStore: ReviewStore) async {
-        guard let choice = await reviewStore.conflictsChoice(resolve, paths: [path]) else { return }
-        await reviewStore.resolveConflicts(choice)
+        guard let choice = await reviewStore.conflicts.conflictsChoice(resolve, paths: [path]) else { return }
+        await reviewStore.conflicts.resolveConflicts(choice)
     }
 
     /// Clicks the row of Conflicts that lists `path`.
@@ -527,9 +527,9 @@ final class ReviewHarness {
         fix: WorkspaceModel,
         project: ProjectStore
     ) async {
-        await reviewStore.beginMerge(fix)
-        await reviewStore.runMerge(state == "stopped-rebase" ? .rebase : .mergeCommit, deleteAfter: false)
-        await reviewStore.resolveMyself(anyway: true)
+        await reviewStore.finish.beginMerge(fix)
+        await reviewStore.finish.runMerge(state == "stopped-rebase" ? .rebase : .mergeCommit, deleteAfter: false)
+        await reviewStore.conflicts.resolveMyself(anyway: true)
         await resolve(.choose(.delete), "daemon/helper.py", store: reviewStore)
         reviewStore.closeDialog()
         await settle(0.4)
@@ -624,7 +624,7 @@ final class ReviewHarness {
         case "rangenote": diff.askNote()
         case "rangenoted":
             if let pick = diff.pick {
-                reviewStore.addRangeNote(
+                reviewStore.notebook.addRangeNote(
                     pick.excerpt,
                     block: pick.block,
                     rowLine: 49,
@@ -651,7 +651,7 @@ final class ReviewHarness {
             path: "daemon/conn.py",
             rows: rows.enumerated().map { DiffExcerpt.Row(kind: .added, text: $1, line: 47 + $0) }
         )
-        reviewStore.addRangeNote(
+        reviewStore.notebook.addRangeNote(
             excerpt,
             block: excerpt.block(asDiff: true, newFileLines: nil),
             rowLine: 49,
@@ -680,7 +680,7 @@ final class ReviewHarness {
         let row = "    assert c.attach(\"s\") is c.attach(\"s\")"
         let place = NoteDraft.Place(line: 10, onRemovedLine: false, rowText: row)
         let text = "Check the session id too, not only that reattach returned"
-        reviewStore.keepDraft(NoteDraft(place: place, text: text), inFile: "tests/test_daemon.py")
+        reviewStore.notebook.keepDraft(NoteDraft(place: place, text: text), inFile: "tests/test_daemon.py")
         guard state == "draftback" else { return }
         // Coming back from the diff, as with a click on the file: the editor takes the keyboard.
         if let window = NSApp.windows.first(where: { $0.windowController is ProjectWindowController }) {
@@ -691,21 +691,21 @@ final class ReviewHarness {
 
     /// Three notes on fix-reattach: two in daemon/conn.py, one in tests/test_daemon.py.
     private func addBoardNotes(_ reviewStore: ReviewStore) {
-        reviewStore.addNote(
+        reviewStore.notebook.addNote(
             path: "daemon/conn.py",
             line: 47,
             onRemovedLine: false,
             code: "        argv = ['ssh', self.host, 'drakkar-daemon', '--stdio']",
             text: "Take the daemon command from settings instead of hardcoding drakkar-daemon."
         )
-        reviewStore.addNote(
+        reviewStore.notebook.addNote(
             path: "daemon/conn.py",
             line: 53,
             onRemovedLine: false,
             code: "            return self._attached[session_id]",
             text: "If the ssh master dropped, reconnect once before failing the attach."
         )
-        reviewStore.addNote(
+        reviewStore.notebook.addNote(
             path: "tests/test_daemon.py",
             line: 3,
             onRemovedLine: false,
@@ -722,7 +722,7 @@ final class ReviewHarness {
 
     /// A note on your branch's uncommitted change in daemon/__init__.py.
     private func addMainNote(_ reviewStore: ReviewStore) {
-        reviewStore.addNote(
+        reviewStore.notebook.addNote(
             path: "daemon/__init__.py",
             line: 1,
             onRemovedLine: false,

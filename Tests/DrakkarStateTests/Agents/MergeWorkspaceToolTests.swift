@@ -34,15 +34,24 @@ struct MergeWorkspaceToolTests {
         var review: ReviewStore { disk.center.store(for: project) }
     }
 
-    /// A repository opened with one workspace that has a commit of its own; `agentFiles` keeps
-    /// `.claude/` out of git with a skill on disk first.
+    /// A repository opened with one workspace that has a commit of its own.
+    ///
+    /// `agentFiles` keeps `.claude/` out of git with a skill on disk first. A `runner` runs the git of this Mac's
+    /// host, which then tells the app of no change on disk: only the test refreshes it.
     private func fixture(
         agentFiles: Bool = false,
         commit: Bool = true,
-        turns: AgentTurnTimings = AgentTurnTimings()
+        turns: AgentTurnTimings = AgentTurnTimings(),
+        runner: SteppingInRunner? = nil
     ) async throws -> Fixture {
         // This Mac's host keeps the preferences, as the app's does: it knows the names the window gives.
-        let disk = try await DiskWorkspaces(turns: turns, hostPreferences: true)
+        let disk = try await DiskWorkspaces(
+            serviceRunner: runner,
+            gitThroughHost: runner != nil,
+            turns: turns,
+            hostWatchesFolders: runner == nil,
+            hostPreferences: true
+        )
         let repo = disk.repo()
         if agentFiles {
             try disk.write(".gitignore", ".claude/\n", in: repo)
@@ -232,7 +241,7 @@ struct MergeWorkspaceToolTests {
         let review = fixture.review
         review.pick(fixture.workspace)
         _ = await eventually { review.target === fixture.workspace && !review.isLoading }
-        review.addNote(path: "work.txt", line: 1, onRemovedLine: false, code: "work", text: "Rename it")
+        review.notebook.addNote(path: "work.txt", line: 1, onRemovedLine: false, code: "work", text: "Rename it")
         let result = await merge(fixture, ["workspace": .string(fixture.name), "delete": true])
         #expect(!result.isError, "\(result.text)")
         #expect(result.text.hasPrefix("Merged"))
@@ -288,13 +297,13 @@ struct MergeWorkspaceToolTests {
         let fixture = try await fixture()
         let (files, document) = try await unsavedFile(in: fixture)
         let review = fixture.review
-        await review.beginMerge(fixture.workspace)
+        await review.finish.beginMerge(fixture.workspace)
         guard case .merge(let facts)? = review.dialog else {
             Issue.record("expected the Merge dialog, got \(String(describing: review.dialog))")
             return
         }
         #expect(facts.unsavedInWorkspace.map(\.path) == ["shared.txt"])
-        await review.runMerge(.mergeCommit, deleteAfter: true)
+        await review.finish.runMerge(.mergeCommit, deleteAfter: true)
         #expect(await eventually { !fixture.disk.exists(fixture.workspace.path) })
         #expect(!files.tabs.contains { $0 === document })
     }
@@ -432,11 +441,11 @@ struct MergeWorkspaceToolTests {
         // Longer than the turn's settle: the deletion would have run by now.
         try await Task.sleep(for: turnSettle + .milliseconds(500))
         #expect(fixture.disk.exists(fixture.workspace.path))
-        #expect(fixture.review.deferredInHost[agent] != nil)
+        #expect(fixture.review.finish.deferredInHost[agent] != nil)
 
         let wakeUp = #"<task-notification>\n<task-id>b1</task-id>\n<status>completed</status>\n</task-notification>"#
         try post(#"{"hook_event_name":"UserPromptSubmit",\#(session),"prompt":"\#(wakeUp)"}"#)
-        #expect(fixture.review.deferredInHost[agent] != nil)
+        #expect(fixture.review.finish.deferredInHost[agent] != nil)
         try post(#"{"hook_event_name":"Stop",\#(session),"stop_hook_active":false,"background_tasks":[]}"#)
         #expect(await eventually { !fixture.disk.exists(fixture.workspace.path) })
     }
@@ -451,7 +460,7 @@ struct MergeWorkspaceToolTests {
         // Longer than the turn's settle: the deletion would have run by now.
         try await Task.sleep(for: turnSettle + .milliseconds(500))
         #expect(fixture.disk.exists(fixture.workspace.path))
-        #expect(fixture.review.deferredInHost[fixture.ownAgent] != nil)
+        #expect(fixture.review.finish.deferredInHost[fixture.ownAgent] != nil)
 
         fixture.disk.app.handle(ClaudeHookEvent(name: .stop, sessionID: child.hookSession, agentID: child.agentID))
         #expect(await eventually { !fixture.disk.exists(fixture.workspace.path) })
@@ -475,7 +484,7 @@ struct MergeWorkspaceToolTests {
         let own = try #require(fixture.disk.app.place(ofAgent: fixture.ownAgent)?.pane)
         #expect(await eventually { own.displayStatus == .error })
         // This Mac's host drops it and tells how it ended.
-        #expect(await eventually { fixture.review.deferredInHost[fixture.ownAgent] == nil })
+        #expect(await eventually { fixture.review.finish.deferredInHost[fixture.ownAgent] == nil })
         #expect(
             await eventually {
                 fixture.review.notice
@@ -582,7 +591,7 @@ struct MergeWorkspaceToolTests {
         )
         let own = try #require(app.place(ofAgent: fixture.ownAgent)?.pane)
         #expect(await eventually { own.statusWord == "waiting · 1 agent" })
-        #expect(fixture.review.deferredInHost[fixture.ownAgent] != nil)
+        #expect(fixture.review.finish.deferredInHost[fixture.ownAgent] != nil)
 
         app.handle(
             ClaudeHookEvent(
@@ -593,7 +602,7 @@ struct MergeWorkspaceToolTests {
             )
         )
         #expect(await eventually { own.displayStatus == .error })
-        #expect(await eventually { fixture.review.deferredInHost[fixture.ownAgent] == nil })
+        #expect(await eventually { fixture.review.finish.deferredInHost[fixture.ownAgent] == nil })
         // Longer than the turn's settle: a deletion would have run by now.
         try await Task.sleep(for: turnSettle + .milliseconds(500))
         #expect(fixture.disk.exists(fixture.workspace.path))
@@ -655,7 +664,7 @@ struct MergeWorkspaceToolTests {
         // Longer than the turn's settle: the deletion would have run by now.
         try await Task.sleep(for: turnSettle + .milliseconds(500))
         #expect(fixture.disk.exists(fixture.workspace.path))
-        #expect(fixture.review.deferredInHost[agent] != nil)
+        #expect(fixture.review.finish.deferredInHost[agent] != nil)
 
         // The subagent ends; Claude Code wakes the agent with its result, which keeps the deletion waiting.
         try post(
@@ -664,7 +673,7 @@ struct MergeWorkspaceToolTests {
         )
         let wakeUp = #"<task-notification>\n<task-id>a1</task-id>\n<status>completed</status>\n</task-notification>"#
         try post(#"{"hook_event_name":"UserPromptSubmit",\#(session),"prompt":"\#(wakeUp)"}"#)
-        #expect(fixture.review.deferredInHost[agent] != nil)
+        #expect(fixture.review.finish.deferredInHost[agent] != nil)
         try post(#"{"hook_event_name":"Stop",\#(session),"stop_hook_active":false,"background_tasks":[]}"#)
         #expect(await eventually { !fixture.disk.exists(fixture.workspace.path) })
     }
@@ -687,7 +696,7 @@ struct MergeWorkspaceToolTests {
         try post(#"{"hook_event_name":"SubagentStop",\#(session),"agent_id":"a1","background_tasks":\#(running)}"#)
         try post(#"{"hook_event_name":"UserPromptSubmit",\#(session),"prompt":"one more thing"}"#)
         // This Mac's host drops it and tells how it ended.
-        #expect(await eventually { fixture.review.deferredInHost[agent] == nil })
+        #expect(await eventually { fixture.review.finish.deferredInHost[agent] == nil })
         try post(#"{"hook_event_name":"Stop",\#(session),"stop_hook_active":false,"background_tasks":[]}"#)
         _ = await eventually { !fixture.review.isRunning }
         #expect(fixture.disk.exists(fixture.workspace.path))
@@ -721,7 +730,7 @@ struct MergeWorkspaceToolTests {
         #expect(result.text.contains("Deleted when this turn ends."), "\(result.text)")
         // Esc, then a new prompt: that turn never sent Stop. This Mac's host drops it and tells how it ended.
         fixture.disk.app.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: workspaceSession, agentID: agent))
-        _ = await eventually { fixture.review.deferredInHost[agent] == nil }
+        _ = await eventually { fixture.review.finish.deferredInHost[agent] == nil }
         guard case .failure(let title, _)? = fixture.review.notice else {
             Issue.record("expected the kept notice, got \(String(describing: fixture.review.notice))")
             return
@@ -752,7 +761,7 @@ struct MergeWorkspaceToolTests {
         let added = fixture.project.tabState.addTab(in: fixture.workspace.path, kind: .shell, start: nil)
         fixture.disk.app.handle(ClaudeHookEvent(name: .stop, sessionID: workspaceSession, agentID: agent))
         let review = fixture.review
-        #expect(await eventually { review.deferredInHost.isEmpty && !review.isRunning })
+        #expect(await eventually { review.finish.deferredInHost.isEmpty && !review.isRunning })
         guard case .failure(let title, let detail)? = review.notice else {
             Issue.record("expected the kept notice, got \(String(describing: review.notice))")
             return
@@ -767,9 +776,9 @@ struct MergeWorkspaceToolTests {
         try await fixture.disk.commitAll("more", in: fixture.workspace.path)
         await refresh(fixture.project)
         _ = await merge(fixture, ["delete": true], by: agent)
-        await review.beginDelete(fixture.workspace)
+        await review.finish.beginDelete(fixture.workspace)
         fixture.disk.app.handle(ClaudeHookEvent(name: .stop, sessionID: workspaceSession, agentID: agent))
-        #expect(await eventually { review.deferredInHost.isEmpty && !review.isRunning })
+        #expect(await eventually { review.finish.deferredInHost.isEmpty && !review.isRunning })
         guard case .failure(_, let reason)? = review.notice else { return }
         #expect(reason == "It is open in Review's Delete dialog.")
         #expect(fixture.disk.exists(fixture.workspace.path))
@@ -792,7 +801,7 @@ struct MergeWorkspaceToolTests {
     @Test("A workspace open in Review's Merge dialog is not merged by the tool")
     func refusedUnderOpenDialog() async throws {
         let fixture = try await fixture()
-        await fixture.review.beginMerge(fixture.workspace)
+        await fixture.review.finish.beginMerge(fixture.workspace)
         let result = await merge(fixture, ["workspace": .string(fixture.name)])
         #expect(result.text == "Not merged: \(fixture.workspace.name) is open in Review's Merge dialog.")
         #expect(read("work.txt", in: fixture.repo) == nil)
@@ -886,6 +895,37 @@ struct MergeWorkspaceToolTests {
         #expect(!result.isError, "\(result.text)")
         #expect(result.text.contains("Carried 1 synced file into main."))
         #expect(read(Self.skill, in: fixture.repo) == quoted)
+    }
+
+    @Test("A refresh while the merge runs leaves its synced files to the merge, which counts them in the answer")
+    func refreshDuringMergeLeavesTheCarry() async throws {
+        let runner = SteppingInRunner(environment: DiskWorkspaces.environment)
+        let fixture = try await fixture(agentFiles: true, commit: false, runner: runner)
+        let (disk, project, repo) = (fixture.disk, fixture.project, fixture.repo)
+        let path = fixture.workspace.path
+        try disk.write(Self.skill, "one\nworkspace's\nthree\nfour\n", in: path)
+        try disk.write("work.txt", "work\n", in: path)
+        try await disk.commitAll("work", in: path)
+        await refresh(project)
+        // Right after git merged, before the host carries: the window refreshes, as when it sees main change.
+        runner.stepIn(
+            before: { request, arguments in
+                arguments.starts(with: ["merge", "--no-ff"]) && SteppingInRunner.runs(request, in: repo)
+            },
+            step: { _ in
+                runner.stepIn(
+                    before: { request, _ in SteppingInRunner.runs(request, in: repo) },
+                    step: { _ in
+                        await project.refreshGit()
+                        await project.agentCopies.agentFileCheckTask?.value
+                    }
+                )
+            }
+        )
+        let result = await merge(fixture, ["workspace": .string(fixture.name)])
+        #expect(!result.isError, "\(result.text)")
+        #expect(result.text.contains("Carried 1 synced file into main."), "\(result.text)")
+        #expect(read(Self.skill, in: repo) == "one\nworkspace's\nthree\nfour\n")
     }
 
     @Test("Merged outside Drakkar with an agent file not carried: the call marks it, and once settled only carries")

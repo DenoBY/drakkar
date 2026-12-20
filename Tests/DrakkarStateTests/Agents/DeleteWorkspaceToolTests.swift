@@ -132,7 +132,7 @@ struct DeleteWorkspaceToolTests {
         fixture.disk.preferences.holdsUntilFlush.withLock { $0 = true }
         fixture.project.tabState.rename(fixture.workspace, to: "blocks-constructor")
         #expect(fixture.disk.preferences.entry(of: root)?.workspaceNames[key] == nil)
-        _ = try await fixture.review.deleteRequest(of: fixture.workspace, caller: "")
+        _ = try await fixture.review.finish.deleteRequest(of: fixture.workspace, caller: "")
         #expect(fixture.disk.preferences.entry(of: root)?.workspaceNames[key] == "blocks-constructor")
     }
 
@@ -502,7 +502,7 @@ struct DeleteWorkspaceToolTests {
                 == .failure(title: "\(fixture.name) may be deleted", detail: HostError.outcomeUnknown.sentence)
         )
         #expect(!fixture.project.tabs.contains { $0.workspacePath == path })
-        #expect(fixture.review.deletingInHost.isEmpty)
+        #expect(fixture.review.finish.deletingInHost.isEmpty)
         #expect(!fixture.project.removals.removingWorktrees.contains(PathKey.normalized(path)))
         cut.heal()
         // The host did run it, and tells how it ended once the window is back: the notice says it went, with Undo.
@@ -512,7 +512,7 @@ struct DeleteWorkspaceToolTests {
                 if case .deleted? = fixture.review.notice { true } else { false }
             }
         )
-        #expect(fixture.review.unknownInHost.isEmpty)
+        #expect(fixture.review.finish.unknownInHost.isEmpty)
         guard case .deleted(let title, _, false, _, let undo?)? = fixture.review.notice else {
             Issue.record("expected the deleted notice with Undo, got \(String(describing: fixture.review.notice))")
             return
@@ -542,13 +542,13 @@ struct DeleteWorkspaceToolTests {
         // The host kept it for the client that left unanswered, and tells so once the window is back: its agents come
         // back and the notice says why. The window forgets the Delete before it shows the end, across an await: the end is
         // shown once its agents are back.
-        #expect(await eventually { fixture.review.unknownInHost.isEmpty })
+        #expect(await eventually { fixture.review.finish.unknownInHost.isEmpty })
         #expect(fixture.disk.exists(path))
         #expect(
             await eventually { fixture.project.tabs.contains { $0.workspacePath == path } }
         )
         let kept = ReviewNotice.failure(
-            title: ReviewStore.keptTitle(fixture.workspace.name, merged: false),
+            title: ReviewFinish.keptTitle(fixture.workspace.name, merged: false),
             detail: "Drakkar did not answer whether its tabs there may close. Delete it from Review."
         )
         #expect(await eventually { fixture.review.notice == kept })
@@ -566,13 +566,13 @@ struct DeleteWorkspaceToolTests {
         cut.stall()
         #expect(await eventually { cut.stalledSends > 0 })
         let call = Task { await deleteByName(fixture) }
-        #expect(await eventually { !fixture.review.askedInHost.isEmpty })
+        #expect(await eventually { !fixture.review.finish.askedInHost.isEmpty })
         call.cancel()
         let result = await call.value
         #expect(result.isError)
         #expect(result.text == "Not deleted: \(HostError.cancelled.sentence)")
-        #expect(fixture.review.askedInHost.isEmpty)
-        #expect(fixture.review.unknownInHost.isEmpty)
+        #expect(fixture.review.finish.askedInHost.isEmpty)
+        #expect(fixture.review.finish.unknownInHost.isEmpty)
         #expect(fixture.disk.exists(fixture.workspace.path))
         cut.heal()
         await told.value
@@ -608,11 +608,11 @@ struct DeleteWorkspaceToolTests {
             )
         )
         #expect(fixture.project.tabs(for: fixture.workspace).contains { $0.agentPane?.agentID == fixture.ownAgent })
-        #expect(fixture.review.retiredForOthers.isEmpty)
+        #expect(fixture.review.finish.retiredForOthers.isEmpty)
         #expect(
             fixture.review.notice
                 == .failure(
-                    title: ReviewStore.keptTitle(fixture.workspace.name, merged: false),
+                    title: ReviewFinish.keptTitle(fixture.workspace.name, merged: false),
                     detail: "Its merge target changed meanwhile."
                 )
         )
@@ -624,7 +624,7 @@ struct DeleteWorkspaceToolTests {
         let path = fixture.workspace.path
         fixture.disk.app.handle(ClaudeHookEvent(name: .sessionStart, sessionID: "ws", agentID: fixture.ownAgent))
         // An id the window never gave: another client asked the host for it.
-        let request = try await fixture.review.deleteRequest(of: fixture.workspace, caller: "elsewhere")
+        let request = try await fixture.review.finish.deleteRequest(of: fixture.workspace, caller: "elsewhere")
         let done = try await fixture.disk.app.deletes.hostDeletes.deleteNow(request, id: UUID(), undo: .seconds(60))
         guard case .removed = done.outcome else {
             Issue.record("expected the removal, got \(done.outcome)")
@@ -645,7 +645,7 @@ struct DeleteWorkspaceToolTests {
         let id = UUID()
         let batch = UUID()
         fixture.project.tabState.retireTabs(at: [PathKey.normalized(path)], batch: batch)
-        fixture.review.retiredForOthers[.now(id)] = (batch, [path])
+        fixture.review.finish.retiredForOthers[.now(id)] = (batch, [path])
         #expect(!fixture.project.tabs.contains { $0 === tab })
         await fixture.disk.app.deletes.take(
             DeleteEnded(
@@ -660,7 +660,7 @@ struct DeleteWorkspaceToolTests {
         )
         #expect(fixture.project.tabs(for: fixture.workspace).contains { $0.agentPane?.agentID == fixture.ownAgent })
         #expect(fixture.review.notice == nil)
-        #expect(fixture.review.retiredForOthers.isEmpty)
+        #expect(fixture.review.finish.retiredForOthers.isEmpty)
     }
 
     /// Gives Review a draft and a picked base on the workspace, and a note on it unless `note` is false.
@@ -670,13 +670,15 @@ struct DeleteWorkspaceToolTests {
         let review = fixture.review
         let key = ReviewStore.key(fixture.workspace)
         if note {
-            review.notesByCopy[key] = [
+            review.notebook.notesByCopy[key] = [
                 LineNote(note: ReviewNote(path: "shared.txt", line: 1, code: "one", text: "Why?"), onRemovedLine: false)
             ]
         }
-        review.draftPlaces[key] = ["shared.txt": NoteDraft.Place(line: 1, onRemovedLine: false, rowText: "one")]
-        review.draftTexts[key] = ["shared.txt": "Half"]
-        review.pickedBases[key] = "main"
+        review.notebook.draftPlaces[key] = [
+            "shared.txt": NoteDraft.Place(line: 1, onRemovedLine: false, rowText: "one")
+        ]
+        review.notebook.draftTexts[key] = ["shared.txt": "Half"]
+        review.memory.pickedBases[key] = "main"
         return key
     }
 
@@ -688,7 +690,7 @@ struct DeleteWorkspaceToolTests {
         let id = UUID()
         let batch = UUID()
         fixture.disk.app.deletes.retire([key], batch: batch, in: fixture.project)
-        fixture.review.retiredForOthers[.now(id)] = (batch, [path])
+        fixture.review.finish.retiredForOthers[.now(id)] = (batch, [path])
         await fixture.disk.app.deletes.take(
             DeleteEnded(
                 project: fixture.repo,
@@ -700,10 +702,10 @@ struct DeleteWorkspaceToolTests {
                 delete: id
             )
         )
-        #expect(fixture.review.notesByCopy[key]?.map(\.note.text) == ["Why?"])
-        #expect(fixture.review.draftTexts[key] == ["shared.txt": "Half"])
-        #expect(fixture.review.draftPlaces[key] != nil)
-        #expect(fixture.review.pickedBases[key] == "main")
+        #expect(fixture.review.notebook.notesByCopy[key]?.map(\.note.text) == ["Why?"])
+        #expect(fixture.review.notebook.draftTexts[key] == ["shared.txt": "Half"])
+        #expect(fixture.review.notebook.draftPlaces[key] != nil)
+        #expect(fixture.review.memory.pickedBases[key] == "main")
     }
 
     @Test("Review forgets the drafts and base of a workspace once the host's Delete removed its folder")
@@ -712,15 +714,15 @@ struct DeleteWorkspaceToolTests {
         let path = fixture.workspace.path
         // A note would keep it from another client's Delete.
         let key = reviewWork(on: fixture, note: false)
-        let request = try await fixture.review.deleteRequest(of: fixture.workspace, caller: "elsewhere")
+        let request = try await fixture.review.finish.deleteRequest(of: fixture.workspace, caller: "elsewhere")
         let done = try await fixture.disk.app.deletes.hostDeletes.deleteNow(request, id: UUID(), undo: .seconds(60))
         guard case .removed = done.outcome else {
             Issue.record("expected the removal, got \(done.outcome)")
             return
         }
-        #expect(await eventually { fixture.review.pickedBases[key] == nil })
-        #expect(fixture.review.draftTexts[key] == nil)
-        #expect(fixture.review.draftPlaces[key] == nil)
+        #expect(await eventually { fixture.review.memory.pickedBases[key] == nil })
+        #expect(fixture.review.notebook.draftTexts[key] == nil)
+        #expect(fixture.review.notebook.draftPlaces[key] == nil)
         #expect(!fixture.disk.exists(path))
     }
 
@@ -738,7 +740,7 @@ struct DeleteWorkspaceToolTests {
             "\(fixture.workspace.name) has 2 commits not merged into main. Ask the user to delete it from Review, "
                 + "confirming the loss."
         )
-        #expect(fixture.review.deferredInHost.isEmpty)
+        #expect(fixture.review.finish.deferredInHost.isEmpty)
     }
 
     @Test("The answer names what agents left running that Delete stopped, and what runs on")
@@ -774,7 +776,7 @@ struct DeleteWorkspaceToolTests {
         let fixture = try await fixture()
         let (files, document) = try await unsavedFile(in: fixture)
         let review = fixture.review
-        await review.beginDelete(fixture.workspace)
+        await review.finish.beginDelete(fixture.workspace)
         guard case .delete(let facts)? = review.dialog else {
             Issue.record("expected the Delete dialog, got \(String(describing: review.dialog))")
             return
@@ -782,7 +784,7 @@ struct DeleteWorkspaceToolTests {
         #expect(facts.unsavedFiles.map(\.path) == ["shared.txt"])
         #expect(facts.uncommitted.isEmpty)
 
-        await review.saveUnsavedFiles()
+        await review.finish.saveUnsavedFiles()
         guard case .delete(let fresh)? = review.dialog else {
             Issue.record("expected the Delete dialog again, got \(String(describing: review.dialog))")
             return
@@ -800,7 +802,7 @@ struct DeleteWorkspaceToolTests {
         let fixture = try await fixture()
         let (files, document) = try await unsavedFile(in: fixture)
         let review = fixture.review
-        await review.beginDelete(fixture.workspace)
+        await review.finish.beginDelete(fixture.workspace)
         guard case .delete(let facts)? = review.dialog else {
             Issue.record("expected the Delete dialog, got \(String(describing: review.dialog))")
             return
@@ -812,7 +814,7 @@ struct DeleteWorkspaceToolTests {
         let later = files.open("shared.txt", in: fixture.workspace.path, mode: .newTab)
         #expect(await eventually { later.content == .text })
         files.edited(later, text: "typed later\n")
-        await review.runDelete(choice: choice)
+        await review.finish.runDelete(choice: choice)
         #expect(fixture.disk.exists(fixture.workspace.path))
         #expect(
             review.notice
@@ -824,14 +826,14 @@ struct DeleteWorkspaceToolTests {
         #expect(files.tabs.contains { $0 === document })
 
         files.edited(later, text: "one\n")
-        await review.beginDelete(fixture.workspace)
+        await review.finish.beginDelete(fixture.workspace)
         guard case .delete(let again)? = review.dialog else {
             Issue.record("expected the Delete dialog, got \(String(describing: review.dialog))")
             return
         }
         var agreed = again.defaultChoice
         agreed.confirmedLosingWork = true
-        await review.runDelete(choice: agreed)
+        await review.finish.runDelete(choice: agreed)
         #expect(!fixture.disk.exists(fixture.workspace.path))
         #expect(!files.tabs.contains { $0 === document })
     }
@@ -845,7 +847,7 @@ struct DeleteWorkspaceToolTests {
         let fixture = try await fixture()
         let pids = try await fixture.disk.startLeftBehind(in: fixture.workspace.path, ["ugrep"], token: Self.token)
         let review = fixture.review
-        await review.beginDelete(fixture.workspace)
+        await review.finish.beginDelete(fixture.workspace)
         guard case .delete(let facts)? = review.dialog else {
             Issue.record("expected the Delete dialog, got \(String(describing: review.dialog))")
             return
@@ -853,7 +855,7 @@ struct DeleteWorkspaceToolTests {
         #expect(facts.outcome == .ready)
         #expect(facts.stoppedFirst.map(\.pid) == pids)
         #expect(facts.stoppedFirst.map(\.name) == ["ugrep"])
-        await review.runDelete(choice: facts.defaultChoice)
+        await review.finish.runDelete(choice: facts.defaultChoice)
         #expect(!fixture.disk.exists(fixture.workspace.path))
         #expect(!DiskWorkspaces.isRunning(pids[0]))
     }
@@ -864,7 +866,7 @@ struct DeleteWorkspaceToolTests {
         let mine = try await fixture.disk.startLeftBehind(in: fixture.workspace.path, ["ugrep"], token: nil)
         let other = try await fixture.disk.startLeftBehind(in: fixture.workspace.path, ["rg"], token: "another")
         let review = fixture.review
-        await review.beginDelete(fixture.workspace)
+        await review.finish.beginDelete(fixture.workspace)
         guard case .delete(let facts)? = review.dialog, case .needsConfirmation(let summary) = facts.outcome else {
             Issue.record("expected the Delete dialog asking, got \(String(describing: review.dialog))")
             return

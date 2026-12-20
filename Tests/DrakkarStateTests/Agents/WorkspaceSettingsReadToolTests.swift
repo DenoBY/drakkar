@@ -285,8 +285,8 @@ struct WorkspaceSettingsReadToolTests {
         #expect(fixture.project.services.workspaceRuns.lastRuns(in: key)?.setup?.output == "up")
 
         let review = fixture.disk.center.store(for: fixture.project)
-        await review.beginDelete(workspace)
-        await review.runDelete(choice: try review.deleteDialog().defaultChoice)
+        await review.finish.beginDelete(workspace)
+        await review.finish.runDelete(choice: try review.deleteDialog().defaultChoice)
         #expect(await eventually { fixture.project.workspaces.isEmpty })
         #expect(fixture.project.services.workspaceRuns.lastRuns(in: key) == nil)
         // The teardown runs when the trash is purged.
@@ -306,8 +306,8 @@ struct WorkspaceSettingsReadToolTests {
         _ = try await fixture.disk.newWorkspace(in: fixture.project, type: "feature", name: "search")
         let deleted = try await fixture.disk.newWorkspace(in: fixture.project, type: "fix", name: "billing")
         let review = fixture.disk.center.store(for: fixture.project)
-        await review.beginDelete(deleted)
-        await review.runDelete(choice: try review.deleteDialog().defaultChoice)
+        await review.finish.beginDelete(deleted)
+        await review.finish.runDelete(choice: try review.deleteDialog().defaultChoice)
         #expect(await eventually { fixture.project.workspaces.count == 1 })
         await fixture.disk.app.trash.purgeWaiting()
 
@@ -460,11 +460,11 @@ struct WorkspaceSettingsReadToolTests {
         setUp(fixture, setup: "echo ok")
         let workspace = try await fixture.disk.newWorkspace(in: fixture.project)
         let review = fixture.disk.center.store(for: fixture.project)
-        await review.beginDelete(workspace)
+        await review.finish.beginDelete(workspace)
         var choice = try review.deleteDialog().defaultChoice
         choice.confirmedBusy = true
         fixture.project.setups.running[PathKey.normalized(workspace.path)] = "echo ok"
-        await review.runDelete(choice: choice)
+        await review.finish.runDelete(choice: choice)
         #expect(fixture.disk.exists(workspace.path))
         #expect(fixture.project.workspaces.contains { $0 === workspace })
         #expect(try review.deleteDialog().removed.busy == [.setup(command: "echo ok")])
@@ -488,12 +488,12 @@ struct WorkspaceSettingsReadToolTests {
         #expect(await eventually { FileManager.default.fileExists(atPath: marker.path(percentEncoded: false)) })
 
         let review = fixture.disk.center.store(for: fixture.project)
-        await review.beginDelete(workspace)
+        await review.finish.beginDelete(workspace)
         let facts = try review.deleteDialog()
         #expect(facts.removed.busy.contains(.setup(command: "touch '\(marker.path(percentEncoded: false))'")))
         var choice = facts.defaultChoice
         choice.confirmedBusy = true
-        await review.runDelete(choice: choice)
+        await review.finish.runDelete(choice: choice)
         #expect(!fixture.disk.exists(workspace.path))
         #expect(!fixture.project.workspaces.contains { $0 === workspace })
 
@@ -558,12 +558,12 @@ struct WorkspaceSettingsReadToolTests {
         #expect(fixture.project.setups.runsFullSetup(at: workspace.path))
 
         let review = fixture.disk.center.store(for: fixture.project)
-        await review.beginDelete(workspace)
+        await review.finish.beginDelete(workspace)
         let facts = try review.deleteDialog()
         #expect(facts.removed.busy.contains(.setup(command: touch, isFull: true)))
         var choice = facts.defaultChoice
         choice.confirmedBusy = true
-        await review.runDelete(choice: choice)
+        await review.finish.runDelete(choice: choice)
         await run.value
         #expect(!fixture.disk.exists(workspace.path))
         #expect(!fixture.project.workspaces.contains { $0 === workspace })

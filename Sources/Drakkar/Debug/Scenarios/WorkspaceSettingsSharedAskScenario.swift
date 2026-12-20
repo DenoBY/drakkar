@@ -23,9 +23,10 @@ enum WorkspaceSettingsSharedAskScenario {
             "Sources/DrakkarHost/Tools/HostEngine+SettingsTools.swift",
             "Sources/DrakkarModel/MCP/WorkspaceSettingsMCPTools.swift",
             "Sources/DrakkarModel/MCP/WorkspaceSettingsWords+Shared.swift",
+            "Sources/DrakkarState/Project/WorkspaceSettings/WorkspaceSettingsForm.swift",
+            "Sources/DrakkarState/Project/WorkspaceSettings/WorkspaceCopyRows.swift",
+            "Sources/DrakkarUI/WorkspaceSettings/WorkspaceFilesPart.swift",
             "Sources/DrakkarState/Project/WorkspaceSettings/WorkspaceSettingsState+Commands.swift",
-            "Sources/DrakkarUI/WorkspaceSettings/WorkspaceSettingsForm.swift",
-            "Sources/DrakkarUI/WorkspaceSettings/WorkspaceCopyRows.swift",
             "Sources/DrakkarUI/WorkspaceSettings/WorkspaceSettingsView.swift",
         ),
         summary:

@@ -47,7 +47,7 @@ extension HostDeletes {
     /// own, kept for what only the window knows; any other by retiring the tabs of the place it is about.
     private func answerServer(_ retiring: DeleteRetiring, from deletes: HostWorkspaceDeletes, on host: HostID) async {
         let places = placeStores.filter { $0.services.server?.id == host && !$0.isClosed }
-        for place in places where place.review?.askedInHost.contains(retiring.delete ?? UUID()) == true {
+        for place in places where place.review?.finish.askedInHost.contains(retiring.delete ?? UUID()) == true {
             if await answerPlace(retiring, of: place) { return }
         }
         let key = PathKey.normalized(retiring.project)

@@ -66,13 +66,13 @@ struct GroupFinishTests {
 
     /// Opens the Merge dialog and merges `way`.
     private func merge(_ setup: Setup, way: MergeWay = .mergeCommit) async throws -> GroupMergeFacts {
-        await setup.review.beginGroupMerge(setup.model)
+        await setup.review.groupFinish.beginGroupMerge(setup.model)
         guard case .groupMerge(let facts) = setup.review.dialog else {
             Issue.record("Merge did not open: \(String(describing: setup.review.notice))")
             throw CancellationError()
         }
         #expect(facts.refusal == nil)
-        await setup.review.runGroupMerge(way, deleteAfter: false)
+        await setup.review.groupFinish.runGroupMerge(way, deleteAfter: false)
         return facts
     }
 
@@ -164,9 +164,9 @@ struct GroupFinishTests {
             _ = try await setup.disk.commitAll("More \(name)", in: setup.worktree(name))
         }
         await refresh(setup.root)
-        await setup.review.beginGroupMerge(setup.model)
+        await setup.review.groupFinish.beginGroupMerge(setup.model)
 
-        await setup.review.runGroupMerge(.squash, deleteAfter: true)
+        await setup.review.groupFinish.runGroupMerge(.squash, deleteAfter: true)
 
         guard case .groupFinished(let report)? = setup.review.notice else {
             Issue.record("No notice: \(String(describing: setup.review.notice))")
@@ -294,7 +294,7 @@ struct GroupFinishTests {
         #expect(setup.review.shownGroupConflict(of: setup.model)?.project == "web")
 
         // Resolve myself goes on in web's own review, in its worktree.
-        await setup.review.resolveMyself()
+        await setup.review.conflicts.resolveMyself()
 
         let webStore = try #require(setup.root.members.first { $0.project.name == "web" })
         let webReview = setup.disk.center.store(for: webStore)
@@ -481,7 +481,7 @@ struct GroupFinishTests {
         try await disk.git("init", "--quiet", "--bare", "--initial-branch=main", in: remote)
         try await disk.git("remote", "add", "origin", remote.path(percentEncoded: false), in: setup.api)
 
-        await setup.review.pushGroup(setup.model)
+        await setup.review.groupFinish.pushGroup(setup.model)
 
         guard case .groupFinished(let report)? = setup.review.notice else {
             Issue.record("No notice: \(String(describing: setup.review.notice))")
@@ -501,7 +501,7 @@ struct GroupFinishTests {
         try await disk.git("remote", "add", "origin", webRemote.path(percentEncoded: false), in: setup.web)
         setup.review.notice = nil
 
-        await setup.review.pushGroup(setup.model, only: ["web/"])
+        await setup.review.groupFinish.pushGroup(setup.model, only: ["web/"])
 
         guard case .groupFinished(let retried)? = setup.review.notice else {
             Issue.record("No notice: \(String(describing: setup.review.notice))")
@@ -565,7 +565,7 @@ struct GroupFinishTests {
         let block = setup.review.groupMergeBlock(of: setup.model)
 
         #expect(block?.reason == "Finish or abort the merge of main in web first")
-        await setup.review.beginGroupMerge(setup.model)
+        await setup.review.groupFinish.beginGroupMerge(setup.model)
         guard case .groupMerge(let facts) = setup.review.dialog else {
             Issue.record("Merge did not open")
             return

@@ -106,7 +106,7 @@ extension HostDeletes {
         guard let review = project.review ?? delegate?.reviews?.store(for: project) else { return }
         let told = await review.holdingNotices {
             let shown = review.notice
-            await review.show(removal, of: row, group: record, retired: asked.folders)
+            await review.groupFinish.show(removal, of: row, group: record, retired: asked.folders)
             let told = review.notice
             review.notice = shown
             return told

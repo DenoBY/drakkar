@@ -29,7 +29,7 @@ struct ReviewSendAgentsTests {
     }
 
     private func addNote(_ review: ReviewStore, _ text: String = "Note") {
-        review.addNote(path: "a.py", line: 1, onRemovedLine: false, code: "x", text: text)
+        review.notebook.addNote(path: "a.py", line: 1, onRemovedLine: false, code: "x", text: text)
     }
 
     @Test func runningAgentsAreListedInTabOrderByTheirTitles() async throws {
@@ -58,17 +58,17 @@ struct ReviewSendAgentsTests {
         review.review(project.main)
         #expect(review.targetAgent === firstPane)
         addNote(review)
-        review.sendNotes(to: secondPane)
+        review.notebook.sendNotes(to: secondPane)
         #expect(setup.harness.sent.panes.withLock { $0 } == [secondPane.id])
-        #expect(review.notes.isEmpty)
+        #expect(review.notebook.notes.isEmpty)
         #expect(project.activeTab === second)
         #expect(review.targetAgent === secondPane)
         // Send names the agent focused last: another pick, then plain Send, go to it.
         review.review(project.main)
         addNote(review)
-        review.sendNotes(to: firstPane)
+        review.notebook.sendNotes(to: firstPane)
         addNote(review)
-        review.sendNotes()
+        review.notebook.sendNotes()
         #expect(setup.harness.sent.panes.withLock { $0 } == [secondPane.id, firstPane.id, firstPane.id])
         #expect(project.activeTab === first)
     }
@@ -82,9 +82,9 @@ struct ReviewSendAgentsTests {
         review.review(project.main)
         addNote(review)
         project.panePrograms.paneExited(gone, code: 0)
-        review.sendNotes(to: gone)
+        review.notebook.sendNotes(to: gone)
         #expect(setup.harness.sent.items.withLock { $0.isEmpty })
-        #expect(review.notes.count == 1)
+        #expect(review.notebook.notes.count == 1)
         guard case .failure(let title, _) = review.notice else {
             Issue.record("expected a failure notice")
             return

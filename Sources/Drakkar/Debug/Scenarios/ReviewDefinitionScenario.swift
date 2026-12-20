@@ -53,6 +53,7 @@ enum ReviewDefinitionScenario {
             "Sources/DrakkarUI/Diff/DiffContentView.swift",
             "Sources/DrakkarUI/Diff/DiffView+Lines.swift",
             "Sources/DrakkarUI/Review/ReviewView.swift",
+            "Sources/DrakkarUI/Review/ReviewView+Definitions.swift",
             "Sources/DrakkarUI/Review/ReviewCoordinator.swift",
             "Sources/DrakkarUI/Files/FilesWorkAreaProvider.swift",
             "Sources/DrakkarUI/Files/FilesBars.swift",

@@ -48,6 +48,7 @@ enum WorkspaceSettingsScenario {
             "Sources/DrakkarState/Project/WorkspaceSettings/WorkspaceSettingsState+File.swift",
             "Sources/DrakkarState/Project/WorkspaceSettings/WorkspaceSettingsState+CopyList.swift",
             "Sources/DrakkarState/Project/WorkspaceSettings/WorkspaceSettingsDraft.swift",
+            "Sources/DrakkarState/Project/WorkspaceSettings/WorkspaceSettingsMachines+Move.swift",
             "Sources/DrakkarState/Project/Setup/WorkspaceSetups+Approval.swift",
             "Sources/DrakkarState/Project/Setup/WorkspaceSetups+SharedDatabase.swift",
             "Sources/DrakkarState/Agents/WorkspaceSettingsToolBroker.swift",

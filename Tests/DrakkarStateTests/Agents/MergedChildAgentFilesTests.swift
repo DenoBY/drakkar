@@ -212,17 +212,17 @@ struct MergedChildAgentFilesTests {
         try disk.write("form.txt", "form\n", in: child.path)
         try await disk.commitAll("form", in: child.path)
         let review = disk.center.store(for: project)
-        await review.beginDelete(fixture.parent)
+        await review.finish.beginDelete(fixture.parent)
         var choice = try review.deleteDialog().defaultChoice
         choice.confirmedLosingWork = true
-        await review.runDelete(choice: choice)
+        await review.finish.runDelete(choice: choice)
         #expect(!disk.exists(fixture.parent.path))
         #expect(project.mergeParent(of: child) == nil)
         // Gone for good only once its Undo is over.
         await disk.app.trash.purgeWaiting()
 
-        await review.beginMerge(child)
-        await review.runMerge(.mergeCommit, deleteAfter: false)
+        await review.finish.beginMerge(child)
+        await review.finish.runMerge(.mergeCommit, deleteAfter: false)
         #expect(read("form.txt", in: repo) == "form\n", "\(String(describing: review.dialog))")
         #expect(child.isMerged)
         #expect(read(Self.skill, in: repo) == "one\nchild's\nthree\nfour from main\n")
@@ -241,14 +241,14 @@ struct MergedChildAgentFilesTests {
         #expect(child.agentFileConflicts.map(\.path) == [Self.skill])
         try disk.write(Self.skill, "one\ntwo\nthree\nfour from main\n", in: repo)
         let review = disk.center.store(for: project)
-        await review.beginDelete(fixture.parent)
+        await review.finish.beginDelete(fixture.parent)
         var choice = try review.deleteDialog().defaultChoice
         choice.confirmedLosingWork = true
-        await review.runDelete(choice: choice)
+        await review.finish.runDelete(choice: choice)
         await disk.app.trash.purgeWaiting()
 
-        await review.beginMerge(child)
-        await review.runMerge(.mergeCommit, deleteAfter: false)
+        await review.finish.beginMerge(child)
+        await review.finish.runMerge(.mergeCommit, deleteAfter: false)
         #expect(child.isMerged, "\(String(describing: review.dialog))")
         #expect(read(Self.skill, in: repo) == "one\nchild's\nthree\nfour from main\n")
         #expect(child.agentFileConflicts.isEmpty)
@@ -260,10 +260,10 @@ struct MergedChildAgentFilesTests {
         let (disk, project, child) = (fixture.disk, fixture.project, fixture.child)
         try disk.write(Self.skill, Self.agreed + "from the child\n", in: child.path)
         let review = disk.center.store(for: project)
-        await review.beginDelete(fixture.parent)
+        await review.finish.beginDelete(fixture.parent)
         var choice = try review.deleteDialog().defaultChoice
         choice.confirmedLosingWork = true
-        await review.runDelete(choice: choice)
+        await review.finish.runDelete(choice: choice)
         #expect(!disk.exists(fixture.parent.path))
         await settle(project)
         guard case .deleted(_, _, _, _, let undo?) = review.notice else {
@@ -271,12 +271,12 @@ struct MergedChildAgentFilesTests {
             return
         }
 
-        await review.undoDelete(undo)
+        await review.finish.undoDelete(undo)
         #expect(disk.exists(fixture.parent.path))
         await settle(project)
         #expect(project.mergeParent(of: child) != nil)
         #expect(!child.agentFilesElsewhere)
-        await review.beginDelete(child)
+        await review.finish.beginDelete(child)
         #expect(try review.deleteDialog().lostAgentFiles.map(\.paths) == [[Self.skill]])
     }
 
@@ -285,10 +285,10 @@ struct MergedChildAgentFilesTests {
         let fixture = try await fixture()
         let (disk, project, child) = (fixture.disk, fixture.project, fixture.child)
         let review = disk.center.store(for: project)
-        await review.beginDelete(fixture.parent)
+        await review.finish.beginDelete(fixture.parent)
         var choice = try review.deleteDialog().defaultChoice
         choice.confirmedLosingWork = true
-        await review.runDelete(choice: choice)
+        await review.finish.runDelete(choice: choice)
         await settle(project)
         guard case .deleted(_, _, _, _, let undo?) = review.notice else {
             Issue.record("expected a deleted notice with Undo, got \(String(describing: review.notice))")

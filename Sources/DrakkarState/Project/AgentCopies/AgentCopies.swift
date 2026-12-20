@@ -98,6 +98,8 @@ package final class AgentCopies {
     /// Copies whose agent files to check for a merge either way, by normalized path; one task checks them in turn.
     @ObservationIgnored private var pendingAgentFileChecks: Set<String> = []
     @ObservationIgnored private(set) var agentFileCheckTask: Task<Void, Never>?
+    /// Copies whose agent-file check a Merge or removal held off, by normalized path: checked once it lets go.
+    @ObservationIgnored var heldAgentFileChecks: Set<String> = []
     /// Checks the processes that keep copies busy, while any does, for having exited.
     @ObservationIgnored private(set) var busyProcessWatch: Task<Void, Never>?
     /// Agents' copies the last quit check found Drakkar's own work in, by normalized path
@@ -139,6 +141,7 @@ package final class AgentCopies {
         self.removals = removals
         self.groups = groups
         self.app = app
+        removals.holds = self
     }
 
     /// Cancels the checks and the watch: the project stops watching.
@@ -151,6 +154,7 @@ package final class AgentCopies {
         busyProcessWatch = nil
         pendingRemovalChecks = []
         pendingAgentFileChecks = []
+        heldAgentFileChecks = []
     }
 
     // MARK: - Checks

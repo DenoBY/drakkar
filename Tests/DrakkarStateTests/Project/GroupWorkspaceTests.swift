@@ -704,8 +704,8 @@ struct GroupWorkspaceTests {
 
     /// Runs Delete of `model` as its dialog would, and returns the detail of the notice it ends with.
     private static func deleteNow(_ model: WorkspaceModel, in review: ReviewStore) async -> String? {
-        guard let facts = try? await review.groupDeleteFacts(of: model) else { return "no facts" }
-        await review.runGroupDelete(facts, choice: facts.defaultChoice)
+        guard let facts = try? await review.groupFinish.groupDeleteFacts(of: model) else { return "no facts" }
+        await review.groupFinish.runGroupDelete(facts, choice: facts.defaultChoice)
         if case .failure(_, let detail)? = review.notice { return detail }
         return nil
     }
@@ -743,11 +743,11 @@ struct GroupWorkspaceTests {
         for member in root.members { await member.refreshGit() }
         let model = try groupModel(in: root)
         let review = disk.center.store(for: root)
-        let facts = try #require(try await review.groupDeleteFacts(of: model))
+        let facts = try #require(try await review.groupFinish.groupDeleteFacts(of: model))
         #expect(facts.members.map(\.repository) == ["api", "web"])
         #expect(facts.root == nil)
         #expect(facts.keptFiles.isEmpty)
-        await review.runGroupDelete(facts, choice: facts.defaultChoice)
+        await review.groupFinish.runGroupDelete(facts, choice: facts.defaultChoice)
         #expect(!disk.exists(group.folder))
         #expect(disk.app.workspaceGroups.all.isEmpty)
         #expect(root.workspaces.isEmpty)
@@ -758,7 +758,7 @@ struct GroupWorkspaceTests {
             Issue.record("expected a Delete notice with Undo, got \(String(describing: review.notice))")
             return
         }
-        await review.undoDelete(undo)
+        await review.finish.undoDelete(undo)
         #expect(disk.app.workspaceGroups.all.first?.id == group.id)
         #expect(disk.exists(group.folder.appending(path: "compose.yml")))
         for member in group.members { #expect(disk.exists(member.worktree)) }
@@ -798,9 +798,9 @@ struct GroupWorkspaceTests {
         }
         #expect(RootLink.isLink("compose.yml", in: group.folder, root: disk.repo("ivroshe")))
         let review = disk.center.store(for: root)
-        let facts = try #require(try await review.groupDeleteFacts(of: try groupModel(in: root)))
+        let facts = try #require(try await review.groupFinish.groupDeleteFacts(of: try groupModel(in: root)))
         #expect(facts.keptFiles.isEmpty)
-        await review.runGroupDelete(facts, choice: facts.defaultChoice)
+        await review.groupFinish.runGroupDelete(facts, choice: facts.defaultChoice)
         #expect(!disk.exists(group.folder))
         #expect(disk.exists(disk.repo("ivroshe").appending(path: ".idea/workspace.xml")))
         #expect(disk.exists(disk.repo("ivroshe").appending(path: "notes/todo.md")))
@@ -809,7 +809,7 @@ struct GroupWorkspaceTests {
             Issue.record("expected a Delete notice with Undo, got \(String(describing: review.notice))")
             return
         }
-        await review.undoDelete(undo)
+        await review.finish.undoDelete(undo)
         for name in [".idea", "notes"] {
             #expect(Self.isOwnEntry(name, in: group.folder), "\(name) is not a copy of its own after Undo")
         }
@@ -828,7 +828,8 @@ struct GroupWorkspaceTests {
 
         // As this Mac's host runs the agent's Delete the window asks for.
         let hostDeletes = disk.app.deletes.hostDeletes
-        let refused = await review.deleteGroupForAgent(model, caller: "another-pane") { facts throws(HostError) in
+        let groupFinish = review.groupFinish
+        let refused = await groupFinish.deleteGroupForAgent(model, caller: "another-pane") { facts throws(HostError) in
             guard case .group(let params)? = facts.delete else { throw .internal }
             let done = try await hostDeletes.groupDelete(
                 params.request,
@@ -848,9 +849,9 @@ struct GroupWorkspaceTests {
         )
         #expect(disk.app.workspaceGroups.all.first?.id == group.id)
 
-        let facts = try #require(try await review.groupDeleteFacts(of: model))
+        let facts = try #require(try await review.groupFinish.groupDeleteFacts(of: model))
         #expect(facts.keptFiles == [".idea"])
-        await review.runGroupDelete(facts, choice: facts.defaultChoice)
+        await review.groupFinish.runGroupDelete(facts, choice: facts.defaultChoice)
         #expect(try String(contentsOf: edited, encoding: .utf8) == "<project edited/>\n")
         #expect(!disk.exists(group.folder.appending(path: "notes")))
         #expect(!disk.exists(group.folder.appending(path: "api")))
@@ -883,12 +884,12 @@ struct GroupWorkspaceTests {
         try await disk.git("branch", "-f", "develop", "feature/login", in: api)
         for member in root.members { await member.refreshGit() }
         let review = disk.center.store(for: root)
-        let facts = try #require(try await review.groupDeleteFacts(of: try groupModel(in: root)))
+        let facts = try #require(try await review.groupFinish.groupDeleteFacts(of: try groupModel(in: root)))
         let removal = try #require(facts.members.first { $0.repository == "api" })
         #expect(removal.base == "develop")
         #expect(removal.removed.mergedIntoBase)
 
-        await review.runGroupDelete(facts, choice: facts.defaultChoice)
+        await review.groupFinish.runGroupDelete(facts, choice: facts.defaultChoice)
         #expect(disk.app.workspaceGroups.all.isEmpty)
         let trash = disk.workspacesRoot.appending(path: TrashedWorktree.rootTrashFolder, directoryHint: .isDirectory)
         let record = try #require(
@@ -919,7 +920,9 @@ struct GroupWorkspaceTests {
         #expect(RootLink.isLink(".env", in: group.folder, root: disk.repo("shop")))
         await root.refreshGit()
         for member in root.members { await member.refreshGit() }
-        let facts = try #require(try await disk.center.store(for: root).groupDeleteFacts(of: try groupModel(in: root)))
+        let facts = try #require(
+            try await disk.center.store(for: root).groupFinish.groupDeleteFacts(of: try groupModel(in: root))
+        )
         #expect(facts.root?.teardown == nil)
         #expect(facts.root?.snapshot.hasTeardown == false)
     }
@@ -949,7 +952,7 @@ struct GroupWorkspaceTests {
             hook = { project in order.withLock { $0.append(project.lastPathComponent) } }
         }
         let review = disk.center.store(for: root)
-        let facts = try #require(try await review.groupDeleteFacts(of: model))
+        let facts = try #require(try await review.groupFinish.groupDeleteFacts(of: model))
         #expect(facts.members.map(\.repository) == ["web"])
         #expect(facts.root?.repository == "shop")
         // The link to the file the root ignores is Drakkar's, not work to confirm.
@@ -958,7 +961,7 @@ struct GroupWorkspaceTests {
             Issue.record("expected nothing to confirm, got \(facts.outcome(for: facts.defaultChoice))")
             return
         }
-        await review.runGroupDelete(facts, choice: facts.defaultChoice)
+        await review.groupFinish.runGroupDelete(facts, choice: facts.defaultChoice)
         #expect(order.withLock { $0 } == ["web", "shop"])
         #expect(!disk.exists(group.folder))
         #expect(disk.app.workspaceGroups.all.isEmpty)
@@ -968,7 +971,7 @@ struct GroupWorkspaceTests {
             Issue.record("expected a Delete notice with Undo, got \(String(describing: review.notice))")
             return
         }
-        await review.undoDelete(undo)
+        await review.finish.undoDelete(undo)
         #expect(disk.exists(group.folder))
         #expect(disk.exists(try #require(group.member(of: disk.repo("shop/web"))).worktree))
         #expect(disk.app.workspaceGroups.all.first?.id == group.id)

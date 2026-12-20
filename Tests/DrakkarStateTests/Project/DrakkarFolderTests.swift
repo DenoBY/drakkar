@@ -162,6 +162,42 @@ struct DrakkarFolderTests {
         #expect(fixture.exclude == Self.opened + "/.drakkar/workspace/\n")
     }
 
+    @Test("This Mac → Project asks first with scripts git does not track, naming them; without, it moves at once")
+    func moveToProjectAsks() async throws {
+        let scripts = await open(try await repository(Self.scripts)) { $0.setupCommand = "make" }
+        let asking = WorkspaceSettingsMachines(project: scripts.project, machines: [])
+        asking.startCounting()
+        defer { asking.stopCounting() }
+        await asking.firstRead()
+        let question = await asking.moveToProject()
+        #expect(question?.scripts == ["lib.sh", "serve.sh", "setup.sh", "teardown.sh"])
+        #expect(question?.sharing == .committed)
+        #expect(scripts.project.settings.snapshot().source == .drakkar)
+
+        let plain = await open(try await repository()) { $0.setupCommand = "make" }
+        let moving = WorkspaceSettingsMachines(project: plain.project, machines: [])
+        moving.startCounting()
+        defer { moving.stopCounting() }
+        await moving.firstRead()
+        #expect(await moving.moveToProject() == nil)
+        #expect(await eventually { plain.project.settings.snapshot().source == .repoFile })
+    }
+
+    @Test("This Mac → Project of a card closed while .drakkar/workspace/ was read neither asks nor moves")
+    func moveToProjectAfterClose() async throws {
+        let fixture = await open(try await repository()) { $0.setupCommand = "make" }
+        let machines = WorkspaceSettingsMachines(project: fixture.project, machines: [])
+        machines.startCounting()
+        await machines.firstRead()
+        machines.form.setup = "npm ci"
+        let moving = Task { await machines.moveToProject() }
+        machines.stopCounting()
+        #expect(await moving.value == nil)
+        // The move saves the fields before it writes the file.
+        #expect(fixture.project.settings.snapshot().setup == "make")
+        #expect(fixture.project.settings.snapshot().source == .drakkar)
+    }
+
     @Test("Back to this Mac after Committed: scripts not in git are kept out again; committed ones stay in git")
     func moveBack() async throws {
         let untracked = await open(try await repository(Self.scripts)) {
@@ -293,9 +329,9 @@ struct DrakkarFolderTests {
 
         let review = disk.center.store(for: root)
         let model = try #require(root.workspaces.first { $0.groupID != nil })
-        let facts = try #require(try await review.groupDeleteFacts(of: model))
+        let facts = try #require(try await review.groupFinish.groupDeleteFacts(of: model))
         #expect(facts.keptFiles.isEmpty)
-        await review.runGroupDelete(facts, choice: facts.defaultChoice)
+        await review.groupFinish.runGroupDelete(facts, choice: facts.defaultChoice)
         #expect(!disk.exists(group.folder))
         #expect(disk.exists(disk.repo("ivroshe").appending(path: ".drakkar/workspace/setup.sh")))
         #expect(disk.exists(disk.repo("ivroshe").appending(path: ".drakkar/own.md")))
@@ -304,7 +340,7 @@ struct DrakkarFolderTests {
             Issue.record("expected a Delete notice with Undo, got \(String(describing: review.notice))")
             return
         }
-        await review.undoDelete(undo)
+        await review.finish.undoDelete(undo)
         #expect(disk.exists(group.folder.appending(path: ".drakkar/workspace/setup.sh")))
     }
 
@@ -316,8 +352,8 @@ struct DrakkarFolderTests {
 
         let review = disk.center.store(for: root)
         let model = try #require(root.workspaces.first { $0.groupID != nil })
-        let facts = try #require(try await review.groupDeleteFacts(of: model))
-        await review.runGroupDelete(facts, choice: facts.defaultChoice)
+        let facts = try #require(try await review.groupFinish.groupDeleteFacts(of: model))
+        await review.groupFinish.runGroupDelete(facts, choice: facts.defaultChoice)
         #expect(disk.exists(group.folder.appending(path: ".drakkar/notes.md")))
         #expect(!disk.exists(group.folder.appending(path: ".drakkar/workspace")))
     }

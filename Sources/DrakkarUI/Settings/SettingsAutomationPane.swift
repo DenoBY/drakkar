@@ -105,7 +105,7 @@ private struct AutomationNameLine: View {
             keyHints: FlowsSettingsMetrics.renameHints,
             problem: { automations.nameProblem($0, renaming: entry.slug) },
             accessibilityName: "Name",
-            commit: { ui.rename(entry.slug, to: $0) }
+            commit: { ui.actions.rename(entry.slug, to: $0) }
         )
         .frame(maxWidth: .infinity, alignment: .leading)
         .onAppear(perform: takeFocusRequest)
@@ -120,10 +120,10 @@ private struct AutomationNameLine: View {
     /// `▶` with the tooltip `Run now`; `■ Stop` in its place while a run goes.
     @ViewBuilder private var runButton: some View {
         if let run {
-            SettingsIconButton(icon: .stop, name: "Stop") { ui.stop(run) }
+            SettingsIconButton(icon: .stop, name: "Stop") { ui.actions.stop(run) }
         } else {
             SettingsIconButton(icon: .play, name: "Run now", isEnabled: automations.canRunNow(entry)) {
-                ui.runNow(entry)
+                ui.actions.runNow(entry)
             }
         }
     }
@@ -198,7 +198,7 @@ private struct AutomationFilePane: View {
                             author: automations.author(of: entry),
                             home: model.app.home(ofAutomation: entry)
                         ) {
-                            ui.allow(entry, shown: request)
+                            ui.actions.allow(entry, shown: request)
                         }
                     }
                     if let problem = state.problem { AutomationProblemLine(text: problem) }
@@ -233,7 +233,7 @@ private struct AutomationEntryPane: View {
             section.zIndex(1)
             FlowFooter {
                 Spacer(minLength: 0)
-                FlowDeleteButton(title: "Delete") { ui.delete(entry) }
+                FlowDeleteButton(title: "Delete") { ui.actions.delete(entry) }
             }
         }
     }
@@ -252,7 +252,7 @@ private struct AutomationEntryPane: View {
                     author: automations.author(of: entry),
                     home: model.app.home(ofAutomation: entry)
                 ) {
-                    ui.allow(entry, shown: request)
+                    ui.actions.allow(entry, shown: request)
                 }
             }
             if let problem = state.problem { AutomationProblemLine(text: problem) }
@@ -346,7 +346,7 @@ private struct AutomationEntryPane: View {
                 }
                 .background(Theme.Color.surfaceTerminal.color)
             case .runs:
-                AutomationRunsTab(model: model, entry: entry, id: automation.id)
+                AutomationRunsTab(model: model, ui: ui, entry: entry, id: automation.id)
                     .background(Theme.Color.surfaceTerminal.color)
             }
         } else {
@@ -374,9 +374,9 @@ private struct AutomationSkillHead: View {
             about: about,
             aboutPlaceholder: "What it does, in one line",
             focusesName: state.focusesName,
-            nameProblem: { ui.skillNameProblem($0, of: skill, in: entry.slug) },
-            rename: { ui.renameSkill(skill, to: $0, in: entry.slug) },
-            describe: { about in ui.changeSkillFile(skill, in: entry.slug) { $0["about"] = about } }
+            nameProblem: { ui.actions.skillNameProblem($0, of: skill, in: entry.slug) },
+            rename: { ui.actions.renameSkill(skill, to: $0, in: entry.slug) },
+            describe: { about in ui.actions.changeSkillFile(skill, in: entry.slug) { $0["about"] = about } }
         )
         .onAppear(perform: takeFocusRequest)
         .onChange(of: state.focusesName) { _, _ in takeFocusRequest() }
@@ -386,7 +386,7 @@ private struct AutomationSkillHead: View {
                 author: model.app.automations.author(of: entry),
                 home: model.app.home(ofAutomation: entry)
             ) {
-                ui.allow(entry, shown: request)
+                ui.actions.allow(entry, shown: request)
             }
             .padding(FlowsSettingsMetrics.allowMargins)
         }
@@ -434,7 +434,7 @@ private struct AutomationSkillPane: View {
                         let placeholder = "When the agent should load the skill"
                         FlowTextBox(value: file["description"], placeholder: placeholder) { text in
                             let line = text.split(whereSeparator: \.isNewline).joined(separator: " ")
-                            ui.changeSkillFile(skill, in: entry.slug) { $0["description"] = line }
+                            ui.actions.changeSkillFile(skill, in: entry.slug) { $0["description"] = line }
                         }
                         .accessibilityLabel("Loads when")
                     }
@@ -446,10 +446,10 @@ private struct AutomationSkillPane: View {
             .zIndex(1)
             FlowFooter {
                 Spacer(minLength: 0)
-                FlowDeleteButton(title: "Delete skill") { ui.deleteSkill(skill, in: entry.slug) }
+                FlowDeleteButton(title: "Delete skill") { ui.actions.deleteSkill(skill, in: entry.slug) }
             }
         }
-        .task(id: loadKey) { await ui.loadText(path, in: entry.slug) }
+        .task(id: loadKey) { await ui.actions.loadText(path, in: entry.slug) }
     }
 }
 

@@ -16,6 +16,8 @@ enum InterfaceScaleScenario {
             "Sources/DrakkarTerminal/TerminalConfiguration.swift",
             "Sources/DrakkarTerminal/TerminalApp.swift",
             "Sources/DrakkarUI/Git/GitLogPanel.swift",
+            "Sources/DrakkarUI/Git/GitLogMetrics.swift",
+            "Sources/DrakkarUI/Git/BranchTree.swift",
         ),
         summary: "Interface font size 15 scales the window (branch tree rows 28), not the terminal's padding or font",
         interfaceFontSize: 15

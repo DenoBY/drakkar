@@ -23,7 +23,7 @@ enum ServerOfflineScenario {
     static let scenario = Scenario(
         block: .machines,
         covers: ScenarioPaths(
-            "Sources/DrakkarState/Review/ReviewStore+Offline.swift",
+            "Sources/DrakkarState/Review/Notes/ReviewNotebook+Offline.swift",
             "Sources/DrakkarState/Project/Places/TabPlaces+MachineCache.swift",
             "Sources/DrakkarServices/Persistence/MachineCacheStore.swift",
             "Sources/DrakkarUI/Machines/OfflineStrip.swift",
@@ -344,8 +344,12 @@ enum ServerOfflineScenario {
             try s.user.press(try s.ui.button("Save", in: window, inside: try editor(in: window, s: s)))
         } expect: {
             let review = try s.found(store.reviews?.store(for: place), "the place's review")
-            try s.check(review.notes.map(\.note.text) == [text], "the note in Review", got: "\(review.notes.count)")
-            try s.check(review.heldNotes != nil, "the note held on this Mac", got: "sent")
+            try s.check(
+                review.notebook.notes.map(\.note.text) == [text],
+                "the note in Review",
+                got: "\(review.notebook.notes.count)"
+            )
+            try s.check(review.notebook.heldNotes != nil, "the note held on this Mac", got: "sent")
         }
 
         try await s.step("Press ⇧⌘E (Files)") {
@@ -404,7 +408,7 @@ enum ServerOfflineScenario {
             try s.check(store.machines.reached[server.name] != nil, "\(server.name) answering", got: "not yet")
             try s.check(strip(in: window) == nil, "the strip gone", got: "still there")
             let review = try s.found(store.reviews?.store(for: place), "the place's review")
-            try s.check(review.heldNotes == nil, "the note gone to \(server.name)", got: "still held")
+            try s.check(review.notebook.heldNotes == nil, "the note gone to \(server.name)", got: "still held")
             let shown = try s.found(try s.ui.files(of: place).active, "the tab of \(other)")
             try s.check(shown.content == .text, "\(other) opened now", got: "\(shown.content)")
             try s.check(

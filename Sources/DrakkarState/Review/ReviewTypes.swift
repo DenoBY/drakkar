@@ -831,6 +831,14 @@ package nonisolated struct BaseBranch: Sendable, Hashable {
     package var isRemote: Bool
 }
 
+/// The base list under "vs": the base compared with, the found one with where it comes from, and the other
+/// branches.
+package nonisolated struct ReviewBaseList: Sendable, Hashable {
+    package var current: String
+    package var found: ReviewBase?
+    package var branches: [BaseBranch]
+}
+
 /// The name offered for a workspace branch that has none yet (`ws-N`) before its first push.
 package nonisolated struct BranchProposal: Sendable, Hashable {
     /// The branch as it is now, such as `ws-4`.

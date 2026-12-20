@@ -90,7 +90,7 @@ struct GroupCopiesTests {
         #expect(root.agentCopies.isGroupCopy(row))
         let review = fixture.disk.center.store(for: root)
 
-        let facts = try #require(await review.freshGroupCopyDeleteFacts(of: row))
+        let facts = try #require(await review.groupFinish.freshGroupCopyDeleteFacts(of: row))
 
         #expect(facts.removals.map(\.repository) == ["api", "web"])
         guard case .needsConfirmation(let summary) = facts.outcome(for: facts.defaultChoice) else {
@@ -99,13 +99,13 @@ struct GroupCopiesTests {
         }
         #expect(summary.losesWork)
         // Unconfirmed, nothing goes.
-        await review.runGroupDelete(facts, choice: facts.defaultChoice)
+        await review.groupFinish.runGroupDelete(facts, choice: facts.defaultChoice)
         #expect(fixture.disk.exists(copy.appending(path: "web/feature.txt")))
 
         var choice = facts.defaultChoice
         choice.confirmedLosingWork = true
         choice.confirmedBusy = true
-        await review.runGroupDelete(facts, choice: choice)
+        await review.groupFinish.runGroupDelete(facts, choice: choice)
 
         guard case .deleted(_, _, _, _, let undo?)? = review.notice else {
             Issue.record("expected a deleted notice with Undo, got \(String(describing: review.notice))")
@@ -114,7 +114,7 @@ struct GroupCopiesTests {
         #expect(!fixture.disk.exists(copy))
         #expect(fixture.disk.app.workspaceGroups.all.contains { $0.id == fixture.group.id })
         #expect(fixture.disk.exists(fixture.model.path.appending(path: "api")))
-        await review.undoDelete(undo)
+        await review.finish.undoDelete(undo)
         #expect(fixture.disk.exists(copy.appending(path: "api/shared.txt")))
         #expect(fixture.disk.exists(copy.appending(path: "web/feature.txt")))
     }

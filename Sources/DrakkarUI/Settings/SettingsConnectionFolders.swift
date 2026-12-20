@@ -19,8 +19,9 @@ struct ConnectionFolderRow: View {
     @Environment(\.settingsFonts) private var fonts
 
     private var state: ConnectionsPageState { model.connectionsPage }
-    private var isDropTarget: Bool { state.drag?.target == .folder(name) }
-    private var isLifted: Bool { state.drag?.item == .folder(name) }
+    private var pointer: ConnectionsPagePointer { model.connectionsPointer }
+    private var isDropTarget: Bool { pointer.drag?.target == .folder(name) }
+    private var isLifted: Bool { pointer.drag?.item == .folder(name) }
 
     var body: some View {
         let chevron = isExpanded ? Icon.chevronDown : Icon.chevronRight
@@ -85,7 +86,7 @@ struct ConnectionFolderRow: View {
             GeometryReader { geometry in
                 FlowRowMenuArea(label: "Menu for \(name)") { point in
                     let origin = geometry.frame(in: .named(SettingsConnectionsPage.space)).origin
-                    state.contextMenu = ConnectionContextMenu(
+                    pointer.contextMenu = ConnectionContextMenu(
                         target: .folder(name),
                         point: CGPoint(x: origin.x + point.x, y: origin.y + point.y)
                     )
@@ -302,7 +303,7 @@ extension SettingsModel {
     private func ask(_ question: ConnectionBindQuestion?) {
         guard let question else { return }
         // The menu stays under a dialog otherwise.
-        connectionsPage.contextMenu = nil
+        connectionsPointer.contextMenu = nil
         openMenu = nil
         if let window, let host = OverlayHost.of(window) { host.dismissMenus() }
         connectionsPage.dialog = .bind(question)

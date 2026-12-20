@@ -290,7 +290,7 @@ struct AutomationGeneralFields: View {
             width: FlowsSettingsMetrics.choiceListWidth,
             choices: { fields.projectChoices },
             onPick: { choice in
-                fields.ui.change(fields.slug) {
+                fields.ui.actions.change(fields.slug) {
                     $0.projectPath = choice.id == AutomationsPage.noProjectID ? nil : choice.id
                 }
             }
@@ -410,7 +410,7 @@ struct AutomationGeneralFields: View {
         case .mondays: schedule = .mondays(time)
         default: return false
         }
-        ui.change(slug) { $0.schedule = schedule }
+        ui.actions.change(slug) { $0.schedule = schedule }
         return true
     }
 
@@ -418,7 +418,7 @@ struct AutomationGeneralFields: View {
         do throws(AutomationCronError) {
             let cron = try AutomationCron(parsing: text)
             cronProblem = nil
-            ui.change(slug) { $0.schedule = .custom(cron) }
+            ui.actions.change(slug) { $0.schedule = .custom(cron) }
             return true
         } catch {
             cronProblem = "Cron: \(error.message)"
@@ -428,7 +428,7 @@ struct AutomationGeneralFields: View {
 
     private func setMissed(_ text: String) -> Bool {
         guard let hours = Int(text), hours > 0 else { return false }
-        ui.change(slug) { $0.missedWithinHours = hours }
+        ui.actions.change(slug) { $0.missedWithinHours = hours }
         return true
     }
 
@@ -444,7 +444,7 @@ struct AutomationGeneralFields: View {
                 ) { id in
                     guard let choice = WhenChoice(rawValue: id), let schedule = schedule(choice) else { return }
                     cronProblem = nil
-                    ui.change(slug) { $0.schedule = schedule }
+                    ui.actions.change(slug) { $0.schedule = schedule }
                 }
                 if let time {
                     AutomationShortField(
@@ -509,7 +509,7 @@ struct AutomationGeneralFields: View {
                 width: AutomationsMetrics.scriptWidth,
                 monoLabels: automation.runFirst != nil
             ) { id in
-                ui.change(slug) {
+                ui.actions.change(slug) {
                     $0.runFirst = id == Self.noScript ? nil : id
                 }
             }
@@ -530,7 +530,7 @@ struct AutomationGeneralFields: View {
                 width: AutomationsMetrics.scriptWidth,
                 monoLabels: automation.runAfter != nil
             ) { id in
-                ui.change(slug) {
+                ui.actions.change(slug) {
                     $0.runAfter = id == Self.noScript ? nil : id
                 }
             }
@@ -560,7 +560,7 @@ struct AutomationGeneralFields: View {
                 width: AutomationsMetrics.showWidth
             ) { id in
                 guard let rule = AutomationInboxRule(rawValue: id) else { return }
-                ui.change(slug) { $0.showInInbox = rule }
+                ui.actions.change(slug) { $0.showInInbox = rule }
             }
             AutomationHint(text: "Never: the result stays only in Runs. A failed run always lands in the Inbox.")
         }
@@ -596,7 +596,7 @@ struct AutomationGeneralFields: View {
                     width: AutomationsMetrics.modelWidth,
                     listWidth: AutomationsMetrics.whenWidth
                 ) { id in
-                    ui.change(slug) { $0.model = id == Self.agentDefaultModel ? nil : id }
+                    ui.actions.change(slug) { $0.model = id == Self.agentDefaultModel ? nil : id }
                 }
             }
             .frame(minHeight: DesignTokens.Size.control)
@@ -617,7 +617,7 @@ struct AutomationGeneralFields: View {
                 opensAbove: true
             ) { id in
                 guard let count = Int(id) else { return }
-                ui.change(slug) { $0.tasksAtOnce = count }
+                ui.actions.change(slug) { $0.tasksAtOnce = count }
             }
             AutomationHint(text: "Tasks this automation starts run this many at a time; the rest wait in the Inbox.")
         }

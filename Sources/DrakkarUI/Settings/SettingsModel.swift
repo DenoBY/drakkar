@@ -150,6 +150,8 @@ package final class SettingsModel {
     package let flowsPage: FlowsPageState
     /// What Settings › Connections shows: the connection picked, what was typed, the dialogs.
     package let connectionsPage = ConnectionsPageState()
+    /// What the pointer does on Settings › Connections: the menu it opened, the row it drags.
+    let connectionsPointer = ConnectionsPagePointer()
     /// What Settings › Automations shows: the selection, the section, the files read.
     package let automationsPage = AutomationsPageState()
 

@@ -1,5 +1,6 @@
 import DrakkarModel
 import DrakkarServices
+import DrakkarTestSupport
 import Foundation
 import Testing
 
@@ -203,6 +204,59 @@ struct GitOperationStoreTests {
         await store.load()
         #expect(await store.changesSinceStop(merge) == 2)
         #expect(await GitLogStore(project: project, services: .fake).changesSinceStop(merge) == 2)
+    }
+
+    private final class Asker: AskFirstDelegate {
+        var questions: [StopQuestion] = []
+        var confirms: [@MainActor () -> Void] = []
+
+        func askFirst(_ askFirst: AskFirst, ask question: StopQuestion, confirm: @escaping @MainActor () -> Void) {
+            questions.append(question)
+            confirms.append(confirm)
+        }
+    }
+
+    @Test("Abort in the Commit window counts with the bar waiting, asks once, and aborts once confirmed")
+    func commitWindowAbortAsksFirst() async throws {
+        let harness = Harness(repository: FakeRepository(operation: merge, changesSinceStop: ["x", "y"]))
+        let project = await harness.open()
+        let store = CommitStore(project: project, services: .fake, allFiles: false, message: nil)
+        await store.load()
+        let asker = Asker()
+        store.askFirst.delegate = asker
+        let calls = { harness.git.repository.withLock { $0.operationCalls } }
+
+        let ending = try #require(store.endStop(.abort))
+        #expect(store.askFirst.isReading)
+        #expect(store.endStop(.skip) == nil)
+
+        await ending.value
+        #expect(asker.questions == [.abort(merge, changes: 2)])
+        #expect(!store.askFirst.isReading)
+        #expect(calls().isEmpty)
+        asker.confirms.first?()
+        #expect(await eventually { calls() == ["abort"] && store.operation == nil })
+    }
+
+    @Test("A stop that changed while the Commit window counted its losses asks nothing")
+    func commitWindowStopMovedOn() async {
+        let harness = Harness(repository: FakeRepository(operation: merge))
+        let project = await harness.open()
+        let store = CommitStore(project: project, services: .fake, allFiles: false, message: nil)
+        await store.load()
+        var shown = merge
+        shown.incomingCommit = "def"
+
+        guard case .drop = await store.stopQuestion(.abort, of: shown) else {
+            Issue.record("A stop other than the window's asked")
+            return
+        }
+        guard case .ask(let question, let stop) = await store.stopQuestion(.skip, of: merge) else {
+            Issue.record("The stop shown asked nothing")
+            return
+        }
+        #expect(question == .skip(merge, changes: 0))
+        #expect(stop == merge)
     }
 
     @Test("Changes since the stop that git could not count read as unknown, not as none")

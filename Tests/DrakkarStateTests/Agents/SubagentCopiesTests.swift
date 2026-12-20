@@ -882,12 +882,12 @@ struct SubagentCopiesTests {
         let model = try await keptCopy(fixture, name: "agent-a20", writing: [:])
         let review = fixture.disk.center.store(for: fixture.project)
 
-        await review.beginDelete(model)
+        await review.finish.beginDelete(model)
         let unedited = try review.deleteDialog()
         #expect(unedited.lostAgentFiles.isEmpty)
         // The agent edits a skill after the dialog opened: what it showed is not what goes.
         try fixture.disk.write(Self.skill, "one\ntwo\n", in: model.path)
-        await review.runDelete(choice: unedited.defaultChoice)
+        await review.finish.runDelete(choice: unedited.defaultChoice)
         #expect(fixture.disk.exists(model.path))
         guard case .failure(let title, let detail) = review.notice else {
             Issue.record("expected a refusal, got \(String(describing: review.notice))")
@@ -901,7 +901,7 @@ struct SubagentCopiesTests {
         #expect(facts.lostAgentFiles.map(\.paths) == [[Self.skill]])
         #expect(facts.outcome == .ready)
         #expect(!facts.defaultChoice.confirmedLosingWork)
-        await review.runDelete(choice: facts.defaultChoice)
+        await review.finish.runDelete(choice: facts.defaultChoice)
         #expect(fixture.disk.exists(model.path))
         #expect(
             review.notice
@@ -913,7 +913,7 @@ struct SubagentCopiesTests {
 
         var choice = try review.deleteDialog().defaultChoice
         choice.confirmedLosingWork = true
-        await review.runDelete(choice: choice)
+        await review.finish.runDelete(choice: choice)
         #expect(!fixture.disk.exists(model.path))
         #expect(read(Self.skill, in: fixture.disk.repo()) == "one\n")
     }
@@ -928,7 +928,7 @@ struct SubagentCopiesTests {
         )
         let review = fixture.disk.center.store(for: fixture.project)
 
-        await review.beginDelete(model)
+        await review.finish.beginDelete(model)
         let facts = try review.deleteDialog()
         #expect(facts.lostAgentFiles.map(\.summary) == ["2 synced files not carried to main"])
         #expect(facts.lostAgentFiles.map(\.paths) == [[Self.skill, Self.newSkill]])
@@ -939,7 +939,7 @@ struct SubagentCopiesTests {
         #expect(summary.losesWork)
         var choice = facts.defaultChoice
         choice.confirmedLosingWork = true
-        await review.runDelete(choice: choice)
+        await review.finish.runDelete(choice: choice)
         #expect(!fixture.disk.exists(model.path))
     }
 
@@ -949,10 +949,10 @@ struct SubagentCopiesTests {
         let model = try await keptCopy(fixture, name: "agent-a27", writing: [Self.skill: "one\ntwo\n"], linked: true)
         let review = fixture.disk.center.store(for: fixture.project)
 
-        await review.beginDelete(model)
+        await review.finish.beginDelete(model)
         let facts = try review.deleteDialog()
         #expect(facts.lostAgentFiles.isEmpty)
-        await review.runDelete(choice: facts.defaultChoice)
+        await review.finish.runDelete(choice: facts.defaultChoice)
         #expect(!fixture.disk.exists(model.path))
         #expect(read(Self.skill, in: fixture.disk.repo()) == "one\ntwo\n")
     }
@@ -963,10 +963,10 @@ struct SubagentCopiesTests {
         let model = try await keptCopy(fixture, name: "agent-a22", writing: [:])
         let review = fixture.disk.center.store(for: fixture.project)
 
-        await review.beginDelete(model)
+        await review.finish.beginDelete(model)
         let facts = try review.deleteDialog()
         #expect(facts.lostAgentFiles.isEmpty)
-        await review.runDelete(choice: facts.defaultChoice)
+        await review.finish.runDelete(choice: facts.defaultChoice)
         #expect(!fixture.disk.exists(model.path))
     }
 
@@ -994,16 +994,16 @@ struct SubagentCopiesTests {
         await project.refreshGit()
         let review = disk.center.store(for: project)
 
-        await review.beginDelete(workspace)
+        await review.finish.beginDelete(workspace)
         let facts = try review.deleteDialog()
         #expect(facts.lostAgentFiles.map(\.summary) == ["1 synced file in agent-a26 not carried to \(workspace.name)"])
         #expect(facts.lostAgentFiles.map(\.paths) == [["CLAUDE.md"]])
-        await review.runDelete(choice: facts.defaultChoice)
+        await review.finish.runDelete(choice: facts.defaultChoice)
         #expect(disk.exists(workspace.path))
         var choice = try review.deleteDialog().defaultChoice
         choice.confirmedLosingWork = true
         choice.confirmedBusy = true
-        await review.runDelete(choice: choice)
+        await review.finish.runDelete(choice: choice)
         #expect(!disk.exists(workspace.path))
     }
 
@@ -1023,11 +1023,11 @@ struct SubagentCopiesTests {
         try await mergeIntoMain(fixture, model)
         let review = fixture.disk.center.store(for: fixture.project)
 
-        await review.beginDelete(model)
+        await review.finish.beginDelete(model)
         let facts = try review.deleteDialog()
         #expect(facts.lostAgentFiles.isEmpty)
         #expect(read(Self.skill, in: fixture.disk.repo()) == "one\ntwo\n")
-        await review.runDelete(choice: facts.defaultChoice)
+        await review.finish.runDelete(choice: facts.defaultChoice)
         #expect(!fixture.disk.exists(model.path))
     }
 
@@ -1040,11 +1040,11 @@ struct SubagentCopiesTests {
         try await mergeIntoMain(fixture, model)
         let review = fixture.disk.center.store(for: fixture.project)
 
-        await review.beginDelete(model)
+        await review.finish.beginDelete(model)
         let facts = try review.deleteDialog()
         #expect(facts.lostAgentFiles.map(\.paths) == [[Self.skill]])
         #expect(!facts.defaultChoice.confirmedLosingWork)
-        await review.runDelete(choice: facts.defaultChoice)
+        await review.finish.runDelete(choice: facts.defaultChoice)
         #expect(fixture.disk.exists(model.path))
         #expect(read(Self.skill, in: fixture.disk.repo()) == "one\nmain\n")
     }
@@ -1061,16 +1061,16 @@ struct SubagentCopiesTests {
         #expect(model.copyWork.exists && !model.copyWork.holdsOnlyAgentFiles)
         let review = fixture.disk.center.store(for: fixture.project)
 
-        await review.beginDelete(model)
+        await review.finish.beginDelete(model)
         let facts = try review.deleteDialog()
         #expect(facts.lostAgentFiles.map(\.summary) == ["Synced files could not be read"])
         #expect(facts.lostAgentFiles.map(\.paths) == [[]])
-        await review.runDelete(choice: facts.defaultChoice)
+        await review.finish.runDelete(choice: facts.defaultChoice)
         #expect(fixture.disk.exists(model.path))
         // Still unreadable when read again: the tick it showed is the tick that counts.
         var choice = try review.deleteDialog().defaultChoice
         choice.confirmedLosingWork = true
-        await review.runDelete(choice: choice)
+        await review.finish.runDelete(choice: choice)
         #expect(!fixture.disk.exists(model.path))
         // The folder went to the trash locked: the fixture's cleanup needs its permissions back.
         _ = try await fixture.disk.runner.run(
@@ -1595,13 +1595,13 @@ struct SubagentCopiesTests {
         await project.refreshGit()
         let review = disk.center.store(for: project)
 
-        await review.beginMerge(workspace)
+        await review.finish.beginMerge(workspace)
         guard case .merge(let facts)? = review.dialog else {
             Issue.record("expected the Merge dialog, got \(String(describing: review.dialog))")
             return
         }
         #expect(facts.refusal?.reason.contains(".claude") == true)
-        await review.runMerge(.mergeCommit, deleteAfter: false)
+        await review.finish.runMerge(.mergeCommit, deleteAfter: false)
         #expect(read(Self.skill, in: disk.repo()) == "one\n")
         let main = try FileManager.default.attributesOfItem(atPath: disk.repo().appending(path: ".claude").path)
         #expect(main[.type] as? FileAttributeType == .typeDirectory)

@@ -33,11 +33,11 @@ struct BacklogWorkspaceTests {
 
     /// Deletes `workspace` through the dialog and returns the notice's Undo.
     private func delete(_ workspace: WorkspaceModel, in review: ReviewStore) async throws -> DeleteUndo {
-        await review.beginDelete(workspace)
+        await review.finish.beginDelete(workspace)
         var choice = try review.deleteDialog().defaultChoice
         choice.confirmedLosingWork = true
         choice.deleteBranch = .force
-        await review.runDelete(choice: choice)
+        await review.finish.runDelete(choice: choice)
         guard case .deleted(_, _, _, _, let undo?) = review.notice else {
             throw CancellationError()
         }
@@ -54,8 +54,8 @@ struct BacklogWorkspaceTests {
         let backlog = try await backlog(of: project, workingIn: workspace)
         try await commit("count.txt", in: workspace.path, project, disk)
         let review = disk.center.store(for: project)
-        await review.beginMerge(workspace)
-        await review.runMerge(.mergeCommit, deleteAfter: true)
+        await review.finish.beginMerge(workspace)
+        await review.finish.runMerge(.mergeCommit, deleteAfter: true)
         let task = try #require(backlog.task(1))
         #expect(task.status == .done)
         #expect(task.commit == (try await disk.git("rev-parse", "main", in: disk.repo())))
@@ -119,8 +119,8 @@ struct BacklogWorkspaceTests {
         let backlog = try await backlog(of: project, workingIn: child)
         try await commit("child.txt", in: child.path, project, disk)
         let review = disk.center.store(for: project)
-        await review.beginMerge(child)
-        await review.runMerge(.mergeCommit, deleteAfter: false)
+        await review.finish.beginMerge(child)
+        await review.finish.runMerge(.mergeCommit, deleteAfter: false)
         let task = try #require(backlog.task(1))
         #expect(task.status == .inProgress)
         #expect(task.link?.workspace?.path == PathKey.normalized(parent.path))
@@ -143,7 +143,7 @@ struct BacklogWorkspaceTests {
         #expect(task.link == nil)
         #expect(task.deletion?.batch == undo.batch)
 
-        await review.undoDelete(undo)
+        await review.finish.undoDelete(undo)
         task = try #require(backlog.task(1))
         #expect(task.status == .inProgress)
         #expect(task.link?.workspace?.path == path)
@@ -235,8 +235,8 @@ struct BacklogWorkspaceTests {
         try await disk.commitAll("Add a", in: api)
         for member in root.members { await member.refreshGit() }
         let review = disk.center.store(for: root)
-        await review.beginGroupMerge(model)
-        await review.runGroupMerge(deleteAfter: false)
+        await review.groupFinish.beginGroupMerge(model)
+        await review.groupFinish.runGroupMerge(deleteAfter: false)
         #expect(backlog.task(1)?.status == .done)
         #expect(backlog.task(1)?.commit != nil)
     }
@@ -250,15 +250,15 @@ struct BacklogWorkspaceTests {
         let path = PathKey.normalized(model.path)
         let backlog = try await backlog(of: root, workingIn: model)
         let review = disk.center.store(for: root)
-        let facts = try #require(try await review.groupDeleteFacts(of: model))
-        await review.runGroupDelete(facts, choice: facts.defaultChoice)
+        let facts = try #require(try await review.groupFinish.groupDeleteFacts(of: model))
+        await review.groupFinish.runGroupDelete(facts, choice: facts.defaultChoice)
         guard case .deleted(_, _, _, _, let undo?) = review.notice else {
             Issue.record("expected a Delete notice with Undo, got \(String(describing: review.notice))")
             return
         }
         #expect(backlog.task(1)?.status == .todo)
         #expect(backlog.task(1)?.deletion?.batch == undo.batch)
-        await review.undoDelete(undo)
+        await review.finish.undoDelete(undo)
         #expect(backlog.task(1)?.status == .inProgress)
         #expect(backlog.task(1)?.link?.workspace?.path == path)
     }
@@ -346,7 +346,7 @@ struct BacklogWorkspaceTests {
         await disk.app.inbox.tick()
         #expect(try point(id, disk).released?.batch == undo.batch)
 
-        await review.undoDelete(undo)
+        await review.finish.undoDelete(undo)
         #expect(try point(id, disk).taken?.workspacePath == workspace.path.path(percentEncoded: false))
         #expect(try point(id, disk).taken?.status == .needsYou)
         #expect(try point(id, disk).released == nil)
@@ -368,10 +368,10 @@ struct BacklogWorkspaceTests {
         #expect(PathKey.normalized(URL(filePath: try #require(taken.workspacePath))) == PathKey.normalized(model.path))
 
         let review = disk.center.store(for: root)
-        let facts = try #require(try await review.groupDeleteFacts(of: model))
+        let facts = try #require(try await review.groupFinish.groupDeleteFacts(of: model))
         var choice = facts.defaultChoice
         choice.confirmedLosingWork = true
-        await review.runGroupDelete(facts, choice: choice)
+        await review.groupFinish.runGroupDelete(facts, choice: choice)
         guard case .deleted(_, _, _, _, let undo?) = review.notice else {
             Issue.record("expected a Delete notice with Undo, got \(String(describing: review.notice))")
             return
@@ -379,7 +379,7 @@ struct BacklogWorkspaceTests {
         #expect(try point(id, disk).taken == nil)
         #expect(try point(id, disk).released?.batch == undo.batch)
 
-        await review.undoDelete(undo)
+        await review.finish.undoDelete(undo)
         #expect(try point(id, disk).taken?.workspacePath == taken.workspacePath)
         #expect(try point(id, disk).taken?.status == .needsYou)
     }
@@ -398,7 +398,7 @@ struct BacklogWorkspaceTests {
         #expect(again.backlogTask != nil)
         #expect(try point(id, disk).released == nil)
 
-        await review.undoDelete(undo)
+        await review.finish.undoDelete(undo)
         #expect(try point(id, disk).taken == again)
 
         try await disk.app.inbox.undoAddToBacklog(id, point: 0)
@@ -535,8 +535,8 @@ struct BacklogWorkspaceTests {
         let id = try await report(takenIn: workspace.path, root: disk.repo(), disk: disk)
         try await commit("count.txt", in: workspace.path, project, disk)
         let review = disk.center.store(for: project)
-        await review.beginMerge(workspace)
-        await review.runMerge(.mergeCommit, deleteAfter: true)
+        await review.finish.beginMerge(workspace)
+        await review.finish.runMerge(.mergeCommit, deleteAfter: true)
         #expect(!FileManager.default.fileExists(atPath: workspace.path.path(percentEncoded: false)))
 
         #expect(try point(id, disk).taken?.isMerged == true)
@@ -583,8 +583,8 @@ struct BacklogWorkspaceTests {
         try await disk.commitAll("Add count", in: api)
         for member in root.members { await member.refreshGit() }
         let review = disk.center.store(for: root)
-        await review.beginGroupMerge(model)
-        await review.runGroupMerge(deleteAfter: true)
+        await review.groupFinish.beginGroupMerge(model)
+        await review.groupFinish.runGroupMerge(deleteAfter: true)
         #expect(!FileManager.default.fileExists(atPath: model.path.path(percentEncoded: false)))
         #expect(try point(id, disk).taken?.isMerged == true)
         #expect(try point(id, disk).released == nil)

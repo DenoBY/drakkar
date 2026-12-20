@@ -400,14 +400,14 @@ struct LiveClaudeTests {
         await fixture.project.refreshGit()
         let review = disk.center.store(for: fixture.project)
         try disk.write("wip.txt", "parent agent at work\n", in: parent.path)
-        await review.beginMerge(child)
+        await review.finish.beginMerge(child)
         guard case .merge(let dirty) = review.dialog else {
             Issue.record("no merge dialog")
             return
         }
         #expect(dirty.target == "feature/login-redirect")
         #expect(dirty.refusal == .parentHasUncommittedChanges)
-        await review.runMerge(.mergeCommit, deleteAfter: false)
+        await review.finish.runMerge(.mergeCommit, deleteAfter: false)
         let stashes = try await disk.git("stash", "list", in: disk.repo())
         LiveClaude.report(
             "5: dirty parent refusal \(String(describing: dirty.refusal)), stash list empty \(stashes.isEmpty)"
@@ -417,9 +417,9 @@ struct LiveClaudeTests {
 
         try FileManager.default.removeItem(at: parent.path.appending(path: "wip.txt"))
         review.dialog = nil
-        await review.beginMerge(child)
+        await review.finish.beginMerge(child)
         let message = review.mergeMessage
-        await review.runMerge(.mergeCommit, deleteAfter: false)
+        await review.finish.runMerge(.mergeCommit, deleteAfter: false)
         let body = try await disk.git("log", "-1", "--format=%B", in: parent.path)
         LiveClaude.report("5: merge commit message: \(body.replacingOccurrences(of: "\n", with: "⏎"))")
         #expect(body == message)

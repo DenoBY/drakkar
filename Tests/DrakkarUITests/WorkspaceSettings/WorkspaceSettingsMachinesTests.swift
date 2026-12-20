@@ -31,9 +31,7 @@ struct WorkspaceSettingsMachinesTests {
 
         /// The card opened on `project`, home-server offline.
         func card(showing project: ProjectStore) -> WorkspaceSettingsMachines {
-            let card = WorkspaceSettingsMachines(project: project, machines: machines)
-            card.isReachable = { $0 != "home-server" }
-            return card
+            WorkspaceSettingsMachines(project: project, machines: machines) { $0 != "home-server" }
         }
 
         /// Brings the replicas of the shared settings of every machine together.

@@ -5,7 +5,6 @@ import Foundation
 
 /// The words of Settings › Connections, worked out from what the store knows.
 package enum ConnectionsPage {
-    static let noticeOfTools = "Turn on the tools you want in an automation’s Tools tab."
     static let description =
         "What agents and scripts can reach: MCP servers as JSON config, SSH servers and plain secrets. Each one goes to "
         + "the agents of the projects it or its folder is bound to, and to Scratch; an automation gets what is on in "

@@ -259,7 +259,7 @@ struct ReviewRollbackTests {
     func footer() async throws {
         let setup = try #require(await reviewed("main"))
         #expect(!setup.review.showsFooter)
-        setup.review.addNote(path: "README.md", line: 2, onRemovedLine: false, code: "new", text: "why?")
+        setup.review.notebook.addNote(path: "README.md", line: 2, onRemovedLine: false, code: "new", text: "why?")
         #expect(setup.review.showsFooter)
         let workspace = try #require(setup.project.workspaces.first)
         setup.review.pick(workspace)

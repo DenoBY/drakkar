@@ -21,15 +21,15 @@ extension AgentWorkspaceBroker {
         guard case .workspace(let workspace) = target(of: arguments, for: info, to: .delete),
             let review = app.reviews?.presentedStore(for: project) ?? project.review
         else { return await hostAnswer(tool, arguments, agentID: agentID) }
-        let ask: ReviewStore.HostChangeAsk = { facts throws(HostError) in
+        let ask: ReviewFinish.HostChangeAsk = { facts throws(HostError) in
             let rows = app.workspaceRowsFacts(of: project)
             let context = ToolContext.pane(.change(facts, rows: rows))
             let answer = await app.runInHost(tool, arguments: arguments, agentID: agentID, context: context)
             return try answer.get()
         }
         if project.groups.workspaceGroup(of: workspace) != nil {
-            return await review.deleteGroupForAgent(workspace, caller: agentID, ask: ask)
+            return await review.groupFinish.deleteGroupForAgent(workspace, caller: agentID, ask: ask)
         }
-        return await review.deleteForAgent(workspace, caller: agentID, ask: ask)
+        return await review.finish.deleteForAgent(workspace, caller: agentID, ask: ask)
     }
 }

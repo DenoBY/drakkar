@@ -23,10 +23,7 @@ excluded:
   - Sources/DrakkarState/Automations/ConnectionsStore.swift
   - Sources/DrakkarUI/Components/PopupMenu.swift
   - Sources/DrakkarUI/Files/CodeTextView.swift
-  - Sources/DrakkarUI/Git/GitLogPanel.swift
-  - Sources/DrakkarUI/Review/ReviewView.swift
   - Sources/DrakkarUI/Window/TitleBarView.swift
-  - Sources/DrakkarUI/WorkspaceSettings/WorkspaceSettingsView.swift
   - Sources/DrakkarUI/Workspaces/WorkspacesSidebar.swift
 
 file_length:

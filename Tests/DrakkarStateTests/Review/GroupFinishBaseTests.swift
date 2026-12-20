@@ -53,7 +53,7 @@ struct GroupFinishBaseTests {
     }
 
     private func facts(_ setup: Setup) async throws -> GroupMergeFacts {
-        await setup.review.beginGroupMerge(setup.model)
+        await setup.review.groupFinish.beginGroupMerge(setup.model)
         guard case .groupMerge(let facts) = setup.review.dialog else {
             Issue.record("Merge did not open: \(String(describing: setup.review.notice))")
             throw CancellationError()
@@ -82,7 +82,7 @@ struct GroupFinishBaseTests {
         #expect(facts.refusal == nil)
         #expect(facts.projects.map { "\($0.name) → \($0.into.branch)" } == ["api → develop", "web → main"])
         #expect(facts.projects.map(\.into.checkout) == [.nowhere, .inFolder])
-        await setup.review.runGroupMerge(deleteAfter: false)
+        await setup.review.groupFinish.runGroupMerge(deleteAfter: false)
 
         #expect(try await disk.git("log", "-1", "--format=%s", "develop", in: setup.api).hasPrefix("Merge"))
         #expect(try await disk.git("show", "develop:api.txt", in: setup.api) == "api")
@@ -106,7 +106,7 @@ struct GroupFinishBaseTests {
         try refuseMerges(in: setup.web)
 
         _ = try await facts(setup)
-        await setup.review.runGroupMerge(deleteAfter: false)
+        await setup.review.groupFinish.runGroupMerge(deleteAfter: false)
 
         #expect(try await disk.git("rev-parse", "develop", in: setup.api) == developBefore)
         #expect(try await disk.git("rev-parse", "HEAD", in: setup.web) == webBefore)
@@ -142,7 +142,7 @@ struct GroupFinishBaseTests {
         )
 
         _ = try await facts(setup)
-        await setup.review.runGroupMerge(.squash, deleteAfter: false)
+        await setup.review.groupFinish.runGroupMerge(.squash, deleteAfter: false)
 
         #expect(disk.exists(disk.base.appending(path: "api-squashed")))
         #expect(try await disk.git("rev-parse", "develop", in: setup.api) == developBefore)

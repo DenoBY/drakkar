@@ -68,7 +68,7 @@ extension ProjectStore {
     func placeAnswers() async {
         if review == nil, places.cachedHeldNotes != nil { _ = app?.reviews?.store(for: self) }
         askStore?.placeAnswers()
-        await review?.placeAnswers()
+        await review?.notebook.placeAnswers()
         await files?.placeAnswers()
     }
 }

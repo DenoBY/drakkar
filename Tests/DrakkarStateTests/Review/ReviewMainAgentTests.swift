@@ -31,7 +31,7 @@ struct ReviewMainAgentTests {
     }
 
     private func addNote(_ review: ReviewStore) {
-        review.addNote(path: "a.py", line: 1, onRemovedLine: false, code: "x", text: "Note")
+        review.notebook.addNote(path: "a.py", line: 1, onRemovedLine: false, code: "x", text: "Note")
     }
 
     @Test("Without claude in the main tabs there is no agent and the notes stay")
@@ -43,8 +43,8 @@ struct ReviewMainAgentTests {
         #expect(project.mainTabs.flatMap(\.orderedPanes).allSatisfy { $0.kind == .shell })
         addNote(review)
         #expect(review.targetAgent == nil)
-        review.sendNotes()
-        #expect(review.notes.count == 1)
+        review.notebook.sendNotes()
+        #expect(review.notebook.notes.count == 1)
         #expect(harness.sent.items.withLock { $0.isEmpty })
         guard case .failure(let title, _) = review.notice else {
             Issue.record("expected a failure notice")
@@ -63,8 +63,8 @@ struct ReviewMainAgentTests {
         review.review(project.main)
         addNote(review)
         #expect(review.targetAgent === pane)
-        review.sendNotes()
-        #expect(review.notes.isEmpty)
+        review.notebook.sendNotes()
+        #expect(review.notebook.notes.isEmpty)
         #expect(harness.sent.items.withLock { $0.first?.hasPrefix("# Review comments") == true })
         #expect(harness.sent.panes.withLock { $0 } == [pane.id])
         #expect(project.activeTab === tab)
@@ -87,14 +87,14 @@ struct ReviewMainAgentTests {
         project.tabState.paneFocused(secondPane)
         project.tabState.paneFocused(split)
         addNote(review)
-        review.sendNotes()
+        review.notebook.sendNotes()
         #expect(harness.sent.panes.withLock { $0 } == [split.id])
         #expect(project.activeTab === first)
         #expect(first.focusedPaneID == split.id)
         project.tabState.paneFocused(secondPane)
         review.review(project.main)
         addNote(review)
-        review.sendNotes()
+        review.notebook.sendNotes()
         #expect(harness.sent.panes.withLock { $0 } == [split.id, secondPane.id])
     }
 
@@ -112,7 +112,7 @@ struct ReviewMainAgentTests {
         review.review(project.main)
         addNote(review)
         #expect(review.targetAgent === running)
-        review.sendNotes()
+        review.notebook.sendNotes()
         #expect(harness.sent.panes.withLock { $0 } == [running.id])
     }
 
@@ -131,7 +131,7 @@ struct ReviewMainAgentTests {
         review.review(workspace)
         addNote(review)
         #expect(review.targetAgent === pane)
-        review.sendNotes()
+        review.notebook.sendNotes()
         #expect(harness.sent.panes.withLock { $0 } == [pane.id])
     }
 }

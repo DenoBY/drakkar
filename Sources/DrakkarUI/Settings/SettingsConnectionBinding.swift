@@ -238,7 +238,7 @@ struct ConnectionBoundRow: View {
         in window: NSWindow
     ) {
         model.openMenu = nil
-        model.connectionsPage.contextMenu = nil
+        model.connectionsPointer.contextMenu = nil
         let menu = ProjectChoiceMenu(
             mode: .multiple(header: "BOUND TO"),
             width: ConnectionsMetrics.boundMenuWidth,

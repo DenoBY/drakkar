@@ -107,7 +107,9 @@ extension ReviewStore {
     /// The prefix of the project the header of a copy of several shows alone, `nil` for All projects; never while
     /// a commit, which is one project's, is shown.
     package var shownProject: String? {
-        guard let target, comparison.commit == nil, let prefix = pickedProjects[Self.key(target)] else { return nil }
+        guard let target, comparison.commit == nil, let prefix = memory.pickedProjects[Self.key(target)] else {
+            return nil
+        }
         let projects = targetProjects
         guard projects.count > 1, projects.contains(where: { $0.prefix == prefix }) else { return nil }
         return prefix
@@ -141,8 +143,8 @@ extension ReviewStore {
     package func pickProject(_ prefix: String?) {
         guard let target, comparison.commit == nil, showsProjects else { return }
         let key = Self.key(target)
-        guard pickedProjects[key] != prefix else { return }
-        pickedProjects[key] = prefix
+        guard memory.pickedProjects[key] != prefix else { return }
+        memory.pickedProjects[key] = prefix
         takeShownProject()
         keepSelectionShown()
     }
@@ -150,7 +152,7 @@ extension ReviewStore {
     /// Picks the project of `file` when the header picked another one: a file asked for shows with its project.
     func showProject(of file: ReviewFile) {
         guard let target, let shown = shownProject, file.projectPrefix != shown else { return }
-        pickedProjects[Self.key(target)] = file.projectPrefix
+        memory.pickedProjects[Self.key(target)] = file.projectPrefix
         takeShownProject()
     }
 
@@ -164,7 +166,7 @@ extension ReviewStore {
         let shown = shownSlice
         foundBase = shown?.foundBase
         commitsAhead = shown?.commitsAhead ?? projects.reduce(0) { $0 + $1.commitsAhead }
-        let wanted = comparisons[Self.key(target)] ?? .initial(kind: target.kind)
+        let wanted = memory.comparisons[Self.key(target)] ?? .initial(kind: target.kind)
         let comparison = canCompareWithBase ? wanted : .uncommitted
         if self.comparison != comparison { self.comparison = comparison }
     }
@@ -211,8 +213,8 @@ extension ReviewStore {
     package func pickBase(_ base: String, inProject prefix: String) {
         guard let target, let slice = slice(of: prefix) else { return }
         let key = Self.branchKey(of: slice.project, branch: slice.facts.branch)
-        pickedBases[key] = base == slice.foundBase?.name ? nil : base
-        comparisons[Self.key(target)] = .sinceBase
+        memory.pickedBases[key] = base == slice.foundBase?.name ? nil : base
+        memory.comparisons[Self.key(target)] = .sinceBase
         comparison = .sinceBase
         readAgain()
     }
@@ -259,9 +261,9 @@ extension ReviewStore {
     /// Reads the changes of every project of `workspace`, then shows them as one list.
     func loadProjects(_ workspace: WorkspaceModel, _ places: [CopyProject]) async {
         let key = Self.key(workspace)
-        await notesReady()
+        await notebook.notesReady()
         do {
-            let wanted = comparisons[key] ?? .initial(kind: workspace.kind)
+            let wanted = memory.comparisons[key] ?? .initial(kind: workspace.kind)
             var slices: [ReviewProjectSlice] = []
             var found: [FileDiff] = []
             var lines: [String: [String]] = [:]
@@ -274,11 +276,22 @@ extension ReviewStore {
                 lines.merge(read.lines) { first, _ in first }
             }
             let comparison = slices.contains { $0.compareBase != nil } ? wanted : .uncommitted
-            let noted = await readNotedFiles(in: workspace, found: found, read: lines, agent: nil)
+            let noted = await notebook.readNotedFiles(in: workspace, found: found, read: lines, agent: nil)
             lines.merge(noted.lines) { read, _ in read }
-            let keptForNotes = keptForNotes(of: workspace, found: found, agent: nil, unreadable: noted.unreadable)
+            let keptForNotes = notebook.keptForNotes(
+                of: workspace,
+                found: found,
+                agent: nil,
+                unreadable: noted.unreadable
+            )
             found += keptForNotes
-            let anchored = await anchoredNotes(of: workspace, found: found, lines: lines, agent: nil)
+            let anchored = await notebook.anchoredNotes(
+                of: workspace,
+                found: found,
+                lines: lines,
+                agent: nil,
+                previous: fileLines
+            )
             // Re-check after await: the target picker or View › Review may have pointed the review elsewhere.
             guard !Task.isCancelled, self.target === workspace else { return }
             projects = slices
@@ -286,7 +299,7 @@ extension ReviewStore {
             takeShownProject()
             targetMergeRefusal = nil
             if agentFiles != ReviewAgentFiles() { take(nil) }
-            take(anchored, of: workspace)
+            notebook.take(anchored, of: workspace)
             apply(found, lines: lines, facts: nil, keptForNotes: Set(keptForNotes.map(\.change.path)))
         } catch {
             guard !Task.isCancelled, self.target === workspace else { return }
@@ -321,7 +334,7 @@ extension ReviewStore {
             commits = try await git.log(LogQuery(scope: .revisions(["\(mergeBranch)..\(branch)"])), in: place.root)
         }
         let base = await findBase(of: place, isMain: workspace.isMain, branch: status.branch)
-        let compared = pickedBases[Self.branchKey(of: place, branch: status.branch)] ?? base?.name
+        let compared = memory.pickedBases[Self.branchKey(of: place, branch: status.branch)] ?? base?.name
         let diffBase = comparison == .sinceBase ? compared : nil
         let target: DiffTarget = diffBase.map { .sinceMergeBase(base: $0) } ?? .workingTree
         let nested = places.map(\.prefix).filter { !$0.isEmpty }

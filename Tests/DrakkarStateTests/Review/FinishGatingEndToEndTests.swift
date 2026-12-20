@@ -88,8 +88,8 @@ struct FinishGatingEndToEndTests {
         try await disk.commitAll("login form", in: workspace.path)
         #expect(await eventually { blocks(workspace) == [nil, nil] })
 
-        await review.beginMerge(workspace)
-        await review.runMerge(.mergeCommit, deleteAfter: false)
+        await review.finish.beginMerge(workspace)
+        await review.finish.runMerge(.mergeCommit, deleteAfter: false)
         #expect(workspace.isMerged)
         // Nothing of the branch is outside main: there is nothing to push either.
         #expect(blocks(workspace) == [.merged, .merged])
@@ -110,8 +110,8 @@ struct FinishGatingEndToEndTests {
         let workspace = try await squashable(in: project, disk: disk)
         #expect(await eventually { blocks(workspace) == [nil, nil] })
 
-        await review.beginMerge(workspace)
-        await review.runMerge(.squash, deleteAfter: false)
+        await review.finish.beginMerge(workspace)
+        await review.finish.runMerge(.squash, deleteAfter: false)
         #expect(blocks(workspace) == [.merged, nil])
         // A later refresh, as FSEvents brings after any change, keeps it.
         try disk.write("notes.txt", "n\n", in: project.project.root)
@@ -127,8 +127,8 @@ struct FinishGatingEndToEndTests {
         try disk.write("login.txt", "form\n", in: workspace.path)
         try await disk.commitAll("login form", in: workspace.path)
         #expect(await eventually { blocks(workspace) == [nil, nil] })
-        await review.beginMerge(workspace)
-        await review.runMerge(.mergeCommit, deleteAfter: false)
+        await review.finish.beginMerge(workspace)
+        await review.finish.runMerge(.mergeCommit, deleteAfter: false)
         #expect(blocks(workspace) == [.merged, .merged])
 
         try await disk.git("reset", "--hard", "--quiet", "HEAD~1", in: fixture.repo)
@@ -142,8 +142,8 @@ struct FinishGatingEndToEndTests {
         let (disk, project, review) = (fixture.disk, fixture.project, fixture.review)
         let workspace = try await squashable(in: project, disk: disk)
         #expect(await eventually { blocks(workspace) == [nil, nil] })
-        await review.beginMerge(workspace)
-        await review.runMerge(.squash, deleteAfter: false)
+        await review.finish.beginMerge(workspace)
+        await review.finish.runMerge(.squash, deleteAfter: false)
         #expect(blocks(workspace) == [.merged, nil])
 
         try await disk.git("reset", "--hard", "--quiet", "HEAD~1", in: fixture.repo)
@@ -151,7 +151,7 @@ struct FinishGatingEndToEndTests {
         #expect(!workspace.isMerged)
         // Delete no longer takes the commits for squashed into main: "when merged" keeps the branch
         // instead of `branch -D`.
-        await review.beginDelete(workspace)
+        await review.finish.beginDelete(workspace)
         let facts = try review.deleteDialog()
         #expect(!facts.isSquashedAtTip)
         #expect(!facts.removed.mergedIntoBase)
@@ -231,8 +231,8 @@ struct FinishGatingEndToEndTests {
         try await disk.commitAll("child work", in: child.path)
         #expect(await eventually { blocks(child) == [nil, nil] })
 
-        await review.beginMerge(child)
-        await review.runMerge(.mergeCommit, deleteAfter: false)
+        await review.finish.beginMerge(child)
+        await review.finish.runMerge(.mergeCommit, deleteAfter: false)
         #expect(blocks(child) == [.merged, .merged])
         // The parent got the child's commit and a merge commit: more of its own for main.
         #expect(blocks(parent) == [nil, nil])

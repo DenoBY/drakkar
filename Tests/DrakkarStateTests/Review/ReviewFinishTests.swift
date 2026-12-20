@@ -58,7 +58,7 @@ struct ReviewFinishTests {
             stash: "abcdef123456",
             deleted: DeleteDone(outcome: .kept(DeleteRefusal(reason: "New uncommitted files: new.py")))
         )
-        _ = await opened.review.finishMerged(
+        _ = await opened.review.finish.finishMerged(
             facts,
             went,
             deleteAfter: true,
@@ -80,20 +80,20 @@ struct ReviewFinishTests {
         #expect(!opened.review.canMerge(copy))
         #expect(!opened.review.canPush(copy))
         #expect(opened.review.canMerge(opened.workspace))
-        await opened.review.beginMerge(copy)
+        await opened.review.finish.beginMerge(copy)
         #expect(opened.review.dialog.map { _ in true } == nil)
-        await opened.review.push(copy)
+        await opened.review.finish.push(copy)
         #expect(opened.harness.git.state.withLock { $0.pushes.isEmpty })
     }
 
     @Test("A ws-N branch is offered a type/slug name, renamed and pushed under one name")
     func renameAndPush() async throws {
         let opened = try await open(Self.withChild { $0.branches = ["fix": "ws-4"] })
-        let proposal = try #require(opened.review.proposedBranchName(for: opened.workspace))
+        let proposal = try #require(opened.review.finish.proposedBranchName(for: opened.workspace))
         #expect(proposal.current == "ws-4")
         #expect(proposal.type == "feature")
         #expect(proposal.name == "ws-4")
-        let pushed = await opened.review.renameAndPush(opened.workspace, type: "feature", name: "Login redirect")
+        let pushed = await opened.review.finish.renameAndPush(opened.workspace, type: "feature", name: "Login redirect")
         #expect(pushed)
         let state = opened.harness.git.state.withLock { $0 }
         #expect(state.renames == ["ws-4 -> feature/login-redirect"])
@@ -103,7 +103,7 @@ struct ReviewFinishTests {
             ]
         )
         #expect(opened.workspace.branch == "feature/login-redirect")
-        #expect(opened.review.proposedBranchName(for: opened.workspace) == nil)
+        #expect(opened.review.finish.proposedBranchName(for: opened.workspace) == nil)
     }
 
     @Test("A git refresh that listed worktrees before the rename keeps the renamed branch")
@@ -119,7 +119,7 @@ struct ReviewFinishTests {
         }
         let refresh = Task { await opened.project.refreshGit() }
         for await _ in listed { break }
-        #expect(await opened.review.renameAndPush(opened.workspace, type: "feature", name: "Login redirect"))
+        #expect(await opened.review.finish.renameAndPush(opened.workspace, type: "feature", name: "Login redirect"))
         releaseSignal.yield()
         await refresh.value
         #expect(opened.workspace.branch == "feature/login-redirect")
@@ -138,17 +138,17 @@ struct ReviewFinishTests {
         )
         let review = opened.review
         #expect(
-            await review.checkBranchName("feature/login", for: opened.workspace)
+            await review.finish.checkBranchName("feature/login", for: opened.workspace)
                 == .takenLocally(suggestion: "feature/login-3")
         )
         #expect(
-            await review.checkBranchName("feature/signup", for: opened.workspace)
+            await review.finish.checkBranchName("feature/signup", for: opened.workspace)
                 == .takenOnOrigin(suggestion: "feature/signup-2")
         )
-        #expect(await review.checkBranchName("main", for: opened.workspace) == .mainBranch)
-        #expect(await review.checkBranchName("feature/free", for: opened.workspace) == .free)
-        #expect(!(await review.renameAndPush(opened.workspace, type: "feature", name: "login")))
-        #expect(!(await review.renameAndPush(opened.workspace, type: "feature", name: "signup")))
+        #expect(await review.finish.checkBranchName("main", for: opened.workspace) == .mainBranch)
+        #expect(await review.finish.checkBranchName("feature/free", for: opened.workspace) == .free)
+        #expect(!(await review.finish.renameAndPush(opened.workspace, type: "feature", name: "login")))
+        #expect(!(await review.finish.renameAndPush(opened.workspace, type: "feature", name: "signup")))
         let state = opened.harness.git.state.withLock { $0 }
         #expect(state.renames.isEmpty)
         #expect(state.pushes.isEmpty)
@@ -159,6 +159,6 @@ extension ReviewStore {
     /// Deletes with the dialog's defaults, agreeing to lose the workspace's own uncommitted files.
     func runDeleteWithOwnWork() async {
         guard case .delete(let facts) = dialog else { return }
-        await runDelete(choice: facts.confirmingOwnWork(facts.defaultChoice))
+        await finish.runDelete(choice: facts.confirmingOwnWork(facts.defaultChoice))
     }
 }

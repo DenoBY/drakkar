@@ -8,7 +8,7 @@ import Foundation
 
 let limit = 3000
 /// Types still to be split; a split type leaves the list, or the check fails.
-let notYetSplit: Set<String> = ["AppStore", "HostEngine", "ReviewStore"]
+let notYetSplit: Set<String> = ["AppStore", "HostEngine"]
 let skipped = ["Sources/Drakkar/Debug/"]
 
 let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()

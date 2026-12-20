@@ -6,7 +6,7 @@ import Testing
 @testable import DrakkarState
 
 @MainActor
-@Suite("The Git log's stop bar and branch tree", .hangGuard)
+@Suite("The Git log's stop bar, branch tree and reads", .hangGuard)
 struct GitLogPanelStateTests {
     private let merge = GitOperation(
         kind: .merge,
@@ -25,6 +25,21 @@ struct GitLogPanelStateTests {
         BranchRef(name: name, fullName: "refs/remotes/\(name)", kind: .remote, target: "abc")
     }
 
+    private final class Asker: AskFirstDelegate {
+        var questions: [StopQuestion] = []
+        var confirms: [@MainActor () -> Void] = []
+
+        func askFirst(_ askFirst: AskFirst, ask question: StopQuestion, confirm: @escaping @MainActor () -> Void) {
+            questions.append(question)
+            confirms.append(confirm)
+        }
+    }
+
+    private static func dropped(_ reading: AskFirstReading<GitOperation>) -> Bool {
+        if case .drop = reading { return true }
+        return false
+    }
+
     @Test("Abort waits from the click on; another Abort, Skip, Continue or count meanwhile does not start")
     func finishOneAtATime() async throws {
         let harness = Harness(repository: FakeRepository(operation: merge))
@@ -34,7 +49,7 @@ struct GitLogPanelStateTests {
         let abort = try #require(log.finishOperation(.abort, of: merge))
         #expect(log.isFinishingOperation)
         #expect(log.finishOperation(.continue, of: merge) == nil)
-        #expect(log.countChanges(since: merge) { _ in } == nil)
+        #expect(Self.dropped(await log.stopQuestion(.skip, of: merge)))
 
         await abort.value
         #expect(!log.isFinishingOperation)
@@ -42,28 +57,47 @@ struct GitLogPanelStateTests {
         #expect(project.gitState.inProgress == nil)
     }
 
-    @Test("The count before Abort holds the bar's buttons until it is told")
-    func countHoldsTheBar() async throws {
+    @Test("Abort counts what it loses with the bar's buttons waiting, asks, and ends the stop once confirmed")
+    func abortAsksFirst() async throws {
         let harness = Harness(repository: FakeRepository(operation: merge, changesSinceStop: ["x", "y"]))
         let project = await harness.open()
         let log = GitLogStore(project: project, services: .fake)
-        var told: [Int?] = []
-        var finishingWhenTold: Bool?
+        let state = GitLogPanelState(store: log)
+        let asker = Asker()
+        state.askFirst.delegate = asker
+        let calls = { harness.git.repository.withLock { $0.operationCalls } }
 
-        let count = try #require(
-            log.countChanges(since: merge) { changes in
-                told.append(changes)
-                finishingWhenTold = log.isFinishingOperation
-            }
-        )
-        #expect(log.isFinishingOperation)
-        #expect(log.finishOperation(.skip, of: merge) == nil)
+        let ending = try #require(state.end(.abort))
+        #expect(state.isEndingStop)
+        #expect(state.continueStop() == nil)
+        #expect(state.end(.skip) == nil)
 
-        await count.value
-        #expect(told == [2])
-        #expect(finishingWhenTold == false)
+        await ending.value
+        #expect(asker.questions == [.abort(merge, changes: 2)])
+        #expect(!state.isEndingStop)
+        #expect(calls().isEmpty)
+        asker.confirms.first?()
+        #expect(await eventually { project.gitState.inProgress == nil && !state.isEndingStop })
+        #expect(calls() == ["abort"])
+    }
+
+    @Test("A stop that changed while its losses were counted asks nothing")
+    func stopMovedOn() async {
+        let harness = Harness(repository: FakeRepository(operation: merge))
+        let project = await harness.open()
+        let log = GitLogStore(project: project, services: .fake)
+        var shown = merge
+        shown.incomingCommit = "def"
+
+        #expect(Self.dropped(await log.stopQuestion(.abort, of: shown)))
         #expect(!log.isFinishingOperation)
-        #expect(harness.git.repository.withLock { $0.operationCalls }.isEmpty)
+        guard case .ask(let question, let stop) = await log.stopQuestion(.skip, of: merge) else {
+            Issue.record("The stop shown asked nothing")
+            return
+        }
+        #expect(question == .skip(merge, changes: 0))
+        #expect(stop == merge)
+        withExtendedLifetime(harness) {}
     }
 
     @Test("Local and the folder of the current branch start open; Remote and other folders closed")
@@ -93,5 +127,40 @@ struct GitLogPanelStateTests {
         #expect(opens("Project/web/Local/feature"))
         #expect(!opens("Project/web/Local/old"))
         #expect(!opens("Project/api/Local/feature"))
+    }
+
+    @Test("The log is read again once git moves after the first look, not at the first look itself")
+    func followGit() async {
+        let harness = Harness(repository: FakeRepository())
+        let project = await harness.open()
+        let log = GitLogStore(project: project, services: .fake)
+        await log.reload()
+        let state = GitLogPanelState(store: log)
+        let reads = { harness.git.repository.withLock { $0.logLimits.count } }
+        let before = reads()
+
+        state.followGit()
+        state.followGit()
+        await Task.yield()
+        #expect(reads() == before)
+        project.gitState.refsRevision += 1
+        state.followGit()
+        #expect(await eventually { reads() == before + 1 })
+    }
+
+    @Test("HEAD holds a commit only by the branches read for it: of another commit they tell nothing")
+    func holdsHead() async {
+        var repository = FakeRepository()
+        repository.commits = [commit("a1", "First"), commit("b2", "Second")]
+        let harness = Harness(repository: repository)
+        let project = await harness.open()
+        let log = GitLogStore(project: project, services: .fake)
+        await log.reload()
+        let state = GitLogPanelState(store: log)
+        #expect(await eventually { log.selectedBranches.contains("HEAD") })
+        #expect(log.selectedHash == "a1")
+
+        #expect(state.holdsHead(commit("a1", "First")))
+        #expect(!state.holdsHead(commit("b2", "Second")))
     }
 }

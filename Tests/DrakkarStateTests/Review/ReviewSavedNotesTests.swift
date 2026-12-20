@@ -76,17 +76,17 @@ struct ReviewSavedNotesTests {
         let harness = ReviewHarness(Self.repository, notes: kept)
         let first = try await opened(harness)
         let note = try #require(
-            first.review.addNote(path: "a.py", line: 2, onRemovedLine: false, code: "new", text: "Why new?")
+            first.review.notebook.addNote(path: "a.py", line: 2, onRemovedLine: false, code: "new", text: "Why new?")
         )
         let place = NoteDraft.Place(line: 1, onRemovedLine: false, rowText: "one")
-        first.review.keepDraft(NoteDraft(place: place, text: "Half written"), inFile: "b.py")
+        first.review.notebook.keepDraft(NoteDraft(place: place, text: "Half written"), inFile: "b.py")
         #expect(kept.copies[ReviewStore.key(first.fix)]?.notes == [note])
 
         let again = ReviewHarness(Self.repository, root: harness.root, notes: kept)
         let second = try await opened(again)
-        #expect(second.review.notes(of: second.fix).map(\.id) == [note.id])
-        #expect(second.review.notes.first?.note.text == "Why new?")
-        #expect(second.review.draft(inFile: "b.py") == NoteDraft(place: place, text: "Half written"))
+        #expect(second.review.notebook.notes(of: second.fix).map(\.id) == [note.id])
+        #expect(second.review.notebook.notes.first?.note.text == "Why new?")
+        #expect(second.review.notebook.draft(inFile: "b.py") == NoteDraft(place: place, text: "Half written"))
         withExtendedLifetime((harness, again)) {}
     }
 
@@ -96,14 +96,14 @@ struct ReviewSavedNotesTests {
         let harness = ReviewHarness(Self.repository, notes: kept)
         let opened = try await opened(harness)
         let note = try #require(
-            opened.review.addNote(path: "a.py", line: 2, onRemovedLine: false, code: "new", text: "Why new?")
+            opened.review.notebook.addNote(path: "a.py", line: 2, onRemovedLine: false, code: "new", text: "Why new?")
         )
         let place = NoteDraft.Place(line: 1, onRemovedLine: false, rowText: "one")
-        opened.review.keepDraft(NoteDraft(place: place, text: "Half written"), inFile: "b.py")
+        opened.review.notebook.keepDraft(NoteDraft(place: place, text: "Half written"), inFile: "b.py")
         kept.fails.withLock { $0 = true }
-        await opened.review.reloadNotes()
-        #expect(opened.review.notes(of: opened.fix).map(\.id) == [note.id])
-        #expect(opened.review.draft(inFile: "b.py") == NoteDraft(place: place, text: "Half written"))
+        await opened.review.notebook.reloadNotes()
+        #expect(opened.review.notebook.notes(of: opened.fix).map(\.id) == [note.id])
+        #expect(opened.review.notebook.draft(inFile: "b.py") == NoteDraft(place: place, text: "Half written"))
         withExtendedLifetime(harness) {}
     }
 
@@ -113,18 +113,18 @@ struct ReviewSavedNotesTests {
         let harness = ReviewHarness(Self.repository, notes: kept)
         let opened = try await opened(harness)
         kept.reads.hold("load")
-        let reload = Task { await opened.review.reloadNotes() }
+        let reload = Task { await opened.review.notebook.reloadNotes() }
         #expect(await eventually { kept.reads.waiting == 1 })
 
         // The server stopped answering mid-read: the note waits on this Mac.
-        opened.review.holdNotes()
+        opened.review.notebook.holdNotes()
         let note = try #require(
-            opened.review.addNote(path: "a.py", line: 2, onRemovedLine: false, code: "new", text: "Why new?")
+            opened.review.notebook.addNote(path: "a.py", line: 2, onRemovedLine: false, code: "new", text: "Why new?")
         )
         kept.reads.release()
         await reload.value
 
-        #expect(opened.review.notes(of: opened.fix).map(\.id) == [note.id])
+        #expect(opened.review.notebook.notes(of: opened.fix).map(\.id) == [note.id])
         withExtendedLifetime(harness) {}
     }
 
@@ -133,15 +133,15 @@ struct ReviewSavedNotesTests {
         let kept = KeptNotes()
         let harness = ReviewHarness(Self.repository, notes: kept)
         let first = try await opened(harness)
-        first.review.addNote(path: "a.py", line: 2, onRemovedLine: false, code: "new", text: "Why new?")
+        first.review.notebook.addNote(path: "a.py", line: 2, onRemovedLine: false, code: "new", text: "Why new?")
 
         var moved = Self.repository
         moved.fileText = "zero\none\nnew\n"
         let again = ReviewHarness(moved, root: harness.root, notes: kept)
         let second = try await opened(again)
-        #expect(await eventually { second.review.notes.first?.note.line == 3 })
-        #expect(second.review.notes.first?.rowLine == 3)
-        #expect(second.review.notes.first?.isOutdated == false)
+        #expect(await eventually { second.review.notebook.notes.first?.note.line == 3 })
+        #expect(second.review.notebook.notes.first?.rowLine == 3)
+        #expect(second.review.notebook.notes.first?.isOutdated == false)
         withExtendedLifetime((harness, again)) {}
     }
 
@@ -151,26 +151,26 @@ struct ReviewSavedNotesTests {
         let harness = ReviewHarness(Self.repository, notes: kept)
         let setup = try await opened(harness)
         let (review, fix) = (setup.review, setup.fix)
-        review.addNote(path: "a.py", line: 2, onRemovedLine: false, code: "new", text: "Why new?")
+        review.notebook.addNote(path: "a.py", line: 2, onRemovedLine: false, code: "new", text: "Why new?")
 
         setFile("zero\none\nnew\n", in: harness)
         review.reload()
-        #expect(await eventually { review.notes.first?.note.line == 3 })
-        #expect(review.notes.first?.rowLine == 3)
+        #expect(await eventually { review.notebook.notes.first?.note.line == 3 })
+        #expect(review.notebook.notes.first?.rowLine == 3)
         #expect(kept.copies[ReviewStore.key(fix)]?.notes.first?.note.line == 3)
 
         setFile("zero\none\n", in: harness)
         review.reload()
-        #expect(await eventually { review.notes.first?.isOutdated == true })
-        #expect(review.notes.first?.note.line == 3)
-        #expect(review.notes.count == 1)
+        #expect(await eventually { review.notebook.notes.first?.isOutdated == true })
+        #expect(review.notebook.notes.first?.note.line == 3)
+        #expect(review.notebook.notes.count == 1)
         // Sent as it was written: its line and code.
-        #expect(review.notesMarkdown?.contains("new") == true)
+        #expect(review.notebook.notesMarkdown?.contains("new") == true)
 
         setFile("new\n", in: harness)
         review.reload()
-        #expect(await eventually { review.notes.first?.isOutdated == false })
-        #expect(review.notes.first?.note.line == 1)
+        #expect(await eventually { review.notebook.notes.first?.isOutdated == false })
+        #expect(review.notebook.notes.first?.note.line == 1)
         withExtendedLifetime(harness) {}
     }
 
@@ -178,15 +178,15 @@ struct ReviewSavedNotesTests {
     func revertedFileKeptForNotes() async throws {
         let harness = ReviewHarness(Self.repository)
         let review = try await opened(harness).review
-        review.addNote(path: "a.py", line: 2, onRemovedLine: false, code: "new", text: "Why new?")
+        review.notebook.addNote(path: "a.py", line: 2, onRemovedLine: false, code: "new", text: "Why new?")
         harness.git.state.withLock { $0.diffs = [modifiedDiff("b.py")] }
         review.reload()
         #expect(await eventually { review.files.first { $0.path == "a.py" }?.isKeptForNotes == true })
         #expect(review.changedFiles.map(\.path) == ["b.py"])
         #expect(review.files(in: .all).map(\.path) == ["b.py"])
         #expect(!review.rollbackable(review.files).contains { $0.path == "a.py" })
-        #expect(review.notes.first?.isOutdated == false)
-        review.clearNotes()
+        #expect(review.notebook.notes.first?.isOutdated == false)
+        review.notebook.clearNotes()
         review.reload()
         #expect(await eventually { !review.isLoading && review.files.map(\.path) == ["b.py"] })
         withExtendedLifetime(harness) {}
@@ -196,14 +196,14 @@ struct ReviewSavedNotesTests {
     func goneFileKeptForNotes() async throws {
         let harness = ReviewHarness(Self.repository)
         let review = try await opened(harness).review
-        review.addNote(path: "a.py", line: 2, onRemovedLine: false, code: "new", text: "Why new?")
-        review.addNote(path: "a.py", line: 1, onRemovedLine: false, code: "", text: "And the top")
+        review.notebook.addNote(path: "a.py", line: 2, onRemovedLine: false, code: "new", text: "Why new?")
+        review.notebook.addNote(path: "a.py", line: 1, onRemovedLine: false, code: "", text: "And the top")
         harness.git.state.withLock { state in
             state.diffs = [modifiedDiff("b.py")]
             state.missingFiles = ["a.py"]
         }
         review.reload()
-        #expect(await eventually { review.notes.count(where: \.isOutdated) == 2 })
+        #expect(await eventually { review.notebook.notes.count(where: \.isOutdated) == 2 })
         #expect(review.files.first { $0.path == "a.py" }?.isKeptForNotes == true)
         withExtendedLifetime(harness) {}
     }
@@ -213,16 +213,16 @@ struct ReviewSavedNotesTests {
         let harness = ReviewHarness(Self.repository)
         let review = try await opened(harness).review
         let note = try #require(
-            review.addNote(path: "a.py", line: 2, onRemovedLine: false, code: "new", text: "Why new?")
+            review.notebook.addNote(path: "a.py", line: 2, onRemovedLine: false, code: "new", text: "Why new?")
         )
-        review.addNote(path: "a.py", line: 1, onRemovedLine: false, code: "one", text: "Fine")
+        review.notebook.addNote(path: "a.py", line: 1, onRemovedLine: false, code: "one", text: "Fine")
         setFile("one\nnewer\n", in: harness)
         review.reload()
-        #expect(await eventually { review.notes.count(where: \.isOutdated) == 1 })
-        review.updateNote(note.id, text: "Why newer?")
-        #expect(review.notes.first { $0.id == note.id }?.isOutdated == true)
-        #expect(review.notes.first { $0.id == note.id }?.note.text == "Why newer?")
-        #expect(review.notesMarkdown?.contains("- **L2 (line changed; the note was on)** `new`") == true)
+        #expect(await eventually { review.notebook.notes.count(where: \.isOutdated) == 1 })
+        review.notebook.updateNote(note.id, text: "Why newer?")
+        #expect(review.notebook.notes.first { $0.id == note.id }?.isOutdated == true)
+        #expect(review.notebook.notes.first { $0.id == note.id }?.note.text == "Why newer?")
+        #expect(review.notebook.notesMarkdown?.contains("- **L2 (line changed; the note was on)** `new`") == true)
         withExtendedLifetime(harness) {}
     }
 
@@ -232,21 +232,21 @@ struct ReviewSavedNotesTests {
         let harness = ReviewHarness(Self.repository, notes: kept)
         let setup = try await opened(harness)
         let (project, review, fix) = (setup.project, setup.review, setup.fix)
-        review.addNote(path: "a.py", line: 2, onRemovedLine: false, code: "new", text: "Why new?")
-        review.keepDraft(
+        review.notebook.addNote(path: "a.py", line: 2, onRemovedLine: false, code: "new", text: "Why new?")
+        review.notebook.keepDraft(
             NoteDraft(place: NoteDraft.Place(line: 1, onRemovedLine: false, rowText: "one"), text: "Half"),
             inFile: "b.py"
         )
         review.pick(project.main)
         #expect(await eventually { !review.isLoading })
-        review.addNote(path: "a.py", line: 2, onRemovedLine: false, code: "new", text: "On main")
+        review.notebook.addNote(path: "a.py", line: 2, onRemovedLine: false, code: "new", text: "On main")
         #expect(kept.copies.count == 2)
 
         review.forget(copyAt: fix.path)
         #expect(kept.copies[ReviewStore.key(fix)] == nil)
         #expect(kept.copies[ReviewStore.key(project.main)]?.notes.count == 1)
 
-        review.clearNotes()
+        review.notebook.clearNotes()
         #expect(kept.copies.isEmpty)
         withExtendedLifetime(harness) {}
     }
@@ -264,8 +264,8 @@ struct ReviewSavedNotesTests {
         #expect(ReviewStore.key(fix) == fixPath)
         review.forget(copyAt: fix.path)
         kept.reads.release()
-        await review.notesReady()
-        #expect(review.notes(of: fix).isEmpty)
+        await review.notebook.notesReady()
+        #expect(review.notebook.notes(of: fix).isEmpty)
         #expect(kept.copies.isEmpty)
         withExtendedLifetime(harness) {}
     }
@@ -285,10 +285,10 @@ struct ReviewSavedNotesTests {
         let project = await harness.store.opened(harness.root)
         project.worktrees.forgetEarlierWorkspace(at: fixURL)
         let review = harness.center.store(for: project)
-        await review.notesReady()
+        await review.notebook.notesReady()
         #expect(kept.copies.isEmpty)
         let fix = try #require(project.workspaces.first { $0.folderName == "fix" })
-        #expect(review.notes(of: fix).isEmpty)
+        #expect(review.notebook.notes(of: fix).isEmpty)
     }
 
     @Test("A project removed from Welcome keeps its saved notes, open or not: Open folder brings them back")
@@ -310,7 +310,7 @@ struct ReviewSavedNotesTests {
     func keptFileTooLarge() async throws {
         let harness = ReviewHarness(Self.repository)
         let review = try await opened(harness).review
-        review.addNote(path: "a.py", line: 2, onRemovedLine: false, code: "new", text: "Why new?")
+        review.notebook.addNote(path: "a.py", line: 2, onRemovedLine: false, code: "new", text: "Why new?")
         harness.git.state.withLock { state in
             state.diffs = [modifiedDiff("b.py")]
             state.fileSizes["a.py"] = 3_000_000
@@ -319,7 +319,7 @@ struct ReviewSavedNotesTests {
         #expect(
             await eventually { review.files.first { $0.path == "a.py" }?.unreadable == .tooLarge(bytes: 3_000_000) }
         )
-        #expect(review.notes.first?.isOutdated == false)
+        #expect(review.notebook.notes.first?.isOutdated == false)
         withExtendedLifetime(harness) {}
     }
 }

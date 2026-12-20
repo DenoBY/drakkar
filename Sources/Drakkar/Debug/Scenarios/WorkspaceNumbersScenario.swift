@@ -100,7 +100,11 @@ enum WorkspaceNumbersScenario {
                 "no point of the report in ws-2",
                 got: "\(plan.map(\.taken))"
             )
-            try s.check(review.notes(of: second).isEmpty, "no Review note on ws-2", got: "\(review.notes(of: second))")
+            try s.check(
+                review.notebook.notes(of: second).isEmpty,
+                "no Review note on ws-2",
+                got: "\(review.notebook.notes(of: second))"
+            )
         }
         await s.shot("ws-2", of: window)
         try await openSessions(window: window, s: s)
@@ -202,7 +206,7 @@ enum WorkspaceNumbersScenario {
         try await s.prepare("A Review note on README.md of \(renamed)") {
             review.review(workspace)
             _ = try s.found(
-                review.addNote(path: "README.md", line: 1, onRemovedLine: false, code: "# shop", text: note),
+                review.notebook.addNote(path: "README.md", line: 1, onRemovedLine: false, code: "# shop", text: note),
                 "the note"
             )
         }
@@ -221,7 +225,11 @@ enum WorkspaceNumbersScenario {
                 "the point in \(renamed)",
                 got: "\(String(describing: taken))"
             )
-            try ScenarioCheckFailure.requireEqual(review.notes(of: workspace).count, 1, "the notes on \(renamed)")
+            try ScenarioCheckFailure.requireEqual(
+                review.notebook.notes(of: workspace).count,
+                1,
+                "the notes on \(renamed)"
+            )
         }
         return report
     }

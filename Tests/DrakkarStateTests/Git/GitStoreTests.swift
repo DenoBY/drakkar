@@ -7,11 +7,14 @@ import Testing
 
 /// Git details that answer from memory.
 struct FakeDetails: GitDetails {
+    /// What `trackedFiles` answers.
+    var tracked: [String] = []
+
     func commitMessage(of commit: String, in repository: URL) async throws -> String { "subject\n\nbody" }
     func branches(containing commit: String, in repository: URL) async throws -> [String] { ["HEAD", "main"] }
     func userName(in repository: URL) async throws -> String? { "me" }
     func userEmail(in repository: URL) async throws -> String? { "me@example.com" }
-    func trackedFiles(in repository: URL) async throws -> [String] { [] }
+    func trackedFiles(in repository: URL) async throws -> [String] { tracked }
     func numstat(from base: String, to tip: String, in repository: URL) async throws -> [DiffStat] { [] }
     func unpushedChangedFiles(of tip: String, in repository: URL) async throws -> [FileChange]? { [] }
     func unpushedCommits(of tip: String, in repository: URL) async throws -> [String] { [] }

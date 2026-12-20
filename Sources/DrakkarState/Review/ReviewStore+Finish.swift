@@ -139,243 +139,80 @@ extension ReviewStore {
         )
     }
 
-    // MARK: - Push
-
-    /// The branch type a `ws-N` branch is offered when Settings list it.
-    private static let defaultBranchType = "feature"
-
-    /// Where Push sends `branch` of the copy at `folder`: where the Push window would.
-    ///
-    /// That is ``PushStore/route(of:status:in:git:details:)``, while it is origin's branch the upstream already is, or
-    /// one the push makes the upstream. Any other place, such as a fork's push remote or an upstream of another name,
-    /// is refused: Push… shows where the branch goes before it sends it.
-    func pushRoute(of branch: String, status: StatusSnapshot, in folder: URL) async throws -> PushStore.Route {
-        guard let project, let details = services?.details else { throw CancellationError() }
-        let route = try await PushStore.route(
-            of: branch,
-            status: status,
-            in: folder,
-            git: project.services.git,
-            details: details
-        )
-        guard case .to(let destination, _) = route else { return route }
-        if destination.remote == ProjectStore.originRemote, destination.isUpstream || destination.setsUpstream {
-            return route
-        }
-        let goes = "\(destination.remote)/\(destination.branch)"
-        let place =
-            status.existingUpstream.map { "\(branch) tracks \($0), and git pushes it to \(goes)." }
-            ?? "git pushes \(branch) to \(goes)."
-        let push = NamedCommand.push.tip("Push…", keys: app?.commandKeys ?? { _ in nil })
-        return .refused(place + " Push it with \(push), which shows where it goes.")
-    }
-
-    /// True for a branch New workspace made without a name: `ws-N`.
-    static func isUnnamed(_ branch: String) -> Bool {
-        branch.hasPrefix("ws-") && Int(branch.dropFirst("ws-".count)) != nil
-    }
-
-    /// Returns the name offered for a `ws-N` branch before its first push: `type/slug` of the session
-    /// title, or `type/ws-N` without one; `nil` when the branch has a name.
-    package func proposedBranchName(for workspace: WorkspaceModel) -> BranchProposal? {
-        guard canPush(workspace), let branch = workspace.branch, Self.isUnnamed(branch) else { return nil }
-        let types = app?.settings.branchTypes ?? BranchName.defaultTypes
-        let type = types.contains(Self.defaultBranchType) ? Self.defaultBranchType : types.first
-        let title = project?.tabState.tab(for: workspace)?.agentPane?.sessionTitle
-        let slug = title.map { BranchName.slug(from: $0) } ?? ""
-        return BranchProposal(
-            current: branch,
-            type: type,
-            name: slug.isEmpty ? branch : slug,
-            sessionTitle: slug.isEmpty ? nil : title
-        )
-    }
-
-    /// Checks whether `name` can be the branch of `workspace` here and on origin.
-    ///
-    /// A name other than the branch's own must be free locally too, since the branch is renamed to it. In a
-    /// workspace of several repositories it must be free in every project, and a taken one names the project.
-    /// A taken name comes with a free one next to it, such as `feature/login-redirect-2`.
-    package func checkBranchName(_ name: String, for workspace: WorkspaceModel) async -> PushNameCheck {
-        guard let project else { return .free }
-        let places =
-            isGroup(workspace)
-            ? project.groupMembers(of: workspace).map { member in
-                BranchNamePlace(
-                    project: member.place.name,
-                    folder: member.place.folder,
-                    mainBranch: member.store.main.branch,
-                    checksOrigin: true
-                )
-            }
-            : [BranchNamePlace(project: nil, folder: project.project.root, mainBranch: mainBranch, checksOrigin: true)]
-        return await project.checkBranchName(name, renaming: workspace.branch, in: places)
-    }
-
-    /// Why `name` cannot be the workspace's branch for its first push, `nil` when it can.
-    func branchNameProblem(_ name: String, for workspace: WorkspaceModel) async -> String? {
-        await checkBranchName(name, for: workspace).problem(for: name)
-    }
-
-    /// Why a rename did not happen.
-    enum RenameStop {
-        /// The name cannot be used, or the workspace changed meanwhile.
-        case name(String)
-        /// The branch is in use: ``renameRefusal(of:)``.
-        case busy(String)
-
-        /// The notice of Rename and push that stopped here.
-        var notice: ReviewNotice {
-            switch self {
-            case .name(let problem): .failure(title: "Not pushed", detail: problem)
-            case .busy(let refusal): .failure(title: "Not renamed", detail: refusal)
-            }
+    /// True when an agent pane of `workspace` other than the caller's works or waits; `nil` counts all.
+    func hasWorkingAgent(in workspace: WorkspaceModel, besides caller: String?) -> Bool {
+        (project?.tabs(for: workspace) ?? []).flatMap(\.orderedPanes).contains { pane in
+            pane.agentID != caller && pane.kind.isAgent && pane.displayStatus.isBusy
         }
     }
 
-    /// Returns why the branch of `workspace` must not be renamed now, `nil` when it may
-    /// (``ProjectStore/renameRefusal(of:)``).
-    package func renameRefusal(of workspace: WorkspaceModel) -> String? {
-        project?.renameRefusal(of: workspace)?.sentence
+    /// True when an agent pane of the tabs in the folders `keys` works or waits.
+    static func hasWorkingAgent(in tabs: [TabModel], at keys: Set<String>) -> Bool {
+        tabs.filter { keys.contains(PathKey.normalized($0.workspacePath)) }.flatMap(\.orderedPanes).contains {
+            $0.kind.isAgent && $0.displayStatus.isBusy
+        }
     }
 
-    /// Renames the workspace's local branch to `name` unless it has that name, after checking the name
-    /// is free here and on origin and the branch is not in use; returns why it did not, `nil` when the
-    /// branch is called `name`.
-    private func rename(_ workspace: WorkspaceModel, from current: String, to name: String) async throws
-        -> RenameStop?
-    {
+    /// The Review dialog open about `workspace`, `Merge`, `Conflicts` or `Delete`; `nil` when none is.
+    ///
+    /// A merge under it would leave the dialog showing what is no longer so.
+    func openDialogName(of workspace: WorkspaceModel) -> String? {
+        openDialog.flatMap { $0.workspace === workspace ? $0.name : nil }
+    }
+
+    /// The workspace the open Review dialog is about, with the dialog's name; `nil` without one.
+    var openDialog: (workspace: WorkspaceModel, name: String)? {
+        dialog.flatMap(Self.subject)
+    }
+
+    /// The workspace `dialog` is about, with its name: `Merge`, `Conflicts`, `Delete`; `nil` for one about none.
+    static func subject(of dialog: ReviewDialog) -> (workspace: WorkspaceModel, name: String)? {
+        switch dialog {
+        case .merge(let facts): (facts.workspace, "Merge")
+        case .conflict(let facts): (facts.workspace, "Merge")
+        case .conflicts(let facts): (facts.workspace, "Conflicts")
+        case .delete(let facts): (facts.workspace, "Delete")
+        case .groupMerge(let facts): (facts.workspace, "Merge")
+        default: nil
+        }
+    }
+
+    /// Brings the target's lines of the text files among `paths` into the workspace between conflict
+    /// markers, as Update project does.
+    ///
+    /// - Returns: The files that got them; `nil` when the join did not run, with the project's notice of
+    ///   why when it failed.
+    func joinIntoWorkspace(_ paths: [String], of workspace: WorkspaceModel) async -> [String]? {
+        guard let project else { return nil }
+        let joinable = await project.agentCopies.joinableAgentFiles(paths, of: workspace)
+        guard let open = await project.agentCopies.joinAgentFilesIntoCopy(joinable, of: workspace) else { return nil }
+        let left = Set(open.map(\.path))
+        return joinable.filter { !left.contains($0) }
+    }
+
+    /// Uncommitted files of the folder a merge goes into, the worktrees nested in it left out; none for a
+    /// merge without a folder.
+    func uncommittedCount(in target: MergeTarget) async throws -> Int {
         guard let project else { throw CancellationError() }
-        if let problem = await branchNameProblem(name, for: workspace) { return .name(problem) }
-        guard name != current else { return nil }
-        // Re-check after await: the workspace may have been deleted or switched branches meanwhile, or
-        // its agent woken up.
-        guard isCurrent(workspace), workspace.branch == current else {
-            return .name("\(workspace.name) changed meanwhile. Try again.")
-        }
-        if let refusal = renameRefusal(of: workspace) { return .busy(refusal) }
-        try await project.worktrees.renameBranch(of: workspace, from: current, to: name)
-        return nil
+        guard target.checkout == .inFolder else { return 0 }
+        guard target.isParent else { return project.gitState.uncommittedCount }
+        let nested = project.watch.nested(in: target.folder)
+        return try await project.services.git.status(in: target.folder).excluding(nested: nested).changes.count
     }
 
-    /// Gives a not yet pushed branch its name, here and on origin, then pushes it and sets the upstream.
+    /// Returns why the merge into `target` does not run, `nil` when it does: the Merge row of Review's menu says it.
     ///
-    /// The name must be free locally and on origin; the local branch is renamed (`git branch -m`) before
-    /// the push, so the branch has one name in both places. A workspace of several repositories renames it in
-    /// every project, all or none, then pushes each project with commits.
-    ///
-    /// - Parameters:
-    ///   - workspace: The workspace whose branch is pushed.
-    ///   - type: Branch type, such as `feature`; `nil` for none.
-    ///   - name: The rest of the name; it is made a slug.
-    /// - Returns: True when the branch went to origin.
-    @discardableResult
-    package func renameAndPush(_ workspace: WorkspaceModel, type: String?, name: String) async -> Bool {
-        guard canPush(workspace), !isRunning else { return false }
-        let newName = BranchName.compose(type: type, name: name)
-        // A workspace of several repositories renames the branch in every project first.
-        if isGroup(workspace) { return await pushGroup(workspace, renamingTo: newName) }
-        if let stopped = stoppedRefusal(of: workspace, title: "Not pushed") {
-            notice = stopped
-            return false
+    /// A base checked out in another folder refuses it. A parent workspace refuses it while a merge or
+    /// rebase stopped halfway in it, as its last count read it, and while it holds uncommitted changes: its
+    /// agent may be writing there, so they are not put aside as the main checkout's are.
+    func refusal(into target: MergeTarget, uncommitted: Int) -> MergeRefusal? {
+        if case .elsewhere(let place) = target.checkout {
+            return .checkedOutElsewhere(branch: target.branch, place: place)
         }
-        isRunning = true
-        defer { isRunning = false }
-        do {
-            let facts = try await copyFacts(of: workspace, base: mainBranch)
-            guard let branch = facts.branch else {
-                notice = .failure(title: "Not pushed", detail: "\(workspace.name) has no branch checked out.")
-                return false
-            }
-            var destination: PushStore.Destination
-            switch try await pushRoute(of: branch, status: facts.status, in: workspace.path) {
-            case .to(let found, _) where found.isUpstream:
-                notice = .failure(title: "Not renamed", detail: "\(branch) is on origin as \(found.branch) already.")
-                return false
-            case .to(let found, _): destination = found
-            case .refused(let reason):
-                notice = .failure(title: "Not pushed", detail: reason)
-                return false
-            }
-            if let stop = try await rename(workspace, from: branch, to: newName) {
-                notice = stop.notice
-                return false
-            }
-            destination.branch = newName
-            try await pushBranch(newName, to: destination, in: workspace)
-            notice = .pushed(remoteBranch: newName, localBranch: newName)
-            if target === workspace { reload() }
-            return true
-        } catch {
-            notice = .failure(title: "Push failed", detail: ErrorText.of(error))
-            return false
+        guard target.isParent else { return nil }
+        if let parent = project?.workspace(at: target.folder), let stopped = parent.stoppedOperation {
+            return .parentStopped(parent: parent.name, kind: stopped.kind)
         }
-    }
-
-    /// Pushes a workspace branch to origin: to its upstream there, else under its own name, which becomes the
-    /// upstream (``pushRoute(of:status:in:)``).
-    ///
-    /// A first push of a `ws-N` branch, or under a name origin already uses, does not run: its notice says
-    /// why and where to rename the branch.
-    package func push(_ workspace: WorkspaceModel) async {
-        guard canPush(workspace), !isRunning else { return }
-        if isGroup(workspace) {
-            await pushGroup(workspace)
-            return
-        }
-        if let stopped = stoppedRefusal(of: workspace, title: "Not pushed") {
-            notice = stopped
-            return
-        }
-        isRunning = true
-        do {
-            let facts = try await copyFacts(of: workspace, base: mainBranch)
-            guard let branch = facts.branch else {
-                isRunning = false
-                notice = .failure(title: "Not pushed", detail: "\(workspace.name) has no branch checked out.")
-                return
-            }
-            let destination: PushStore.Destination
-            switch try await pushRoute(of: branch, status: facts.status, in: workspace.path) {
-            case .to(let found, _): destination = found
-            case .refused(let reason):
-                isRunning = false
-                notice = .failure(title: "Not pushed", detail: reason)
-                return
-            }
-            if !destination.isUpstream {
-                let problem =
-                    Self.isUnnamed(branch)
-                    ? "\(branch) has no name yet." : await branchNameProblem(destination.branch, for: workspace)
-                if let problem {
-                    isRunning = false
-                    notice = .failure(
-                        title: "Not pushed",
-                        detail: problem + " Rename the branch in the Git log, then push again."
-                    )
-                    return
-                }
-            }
-            try await pushBranch(branch, to: destination, in: workspace)
-            isRunning = false
-            notice = .pushed(remoteBranch: destination.branch, localBranch: branch)
-            if target === workspace { reload() }
-        } catch {
-            isRunning = false
-            notice = .failure(title: "Push failed", detail: ErrorText.of(error))
-        }
-    }
-
-    /// The notice that refuses a push while a merge or rebase stopped in the workspace;
-    /// `nil` when none did.
-    private func stoppedRefusal(of workspace: WorkspaceModel, title: String) -> ReviewNotice? {
-        workspace.stoppedOperation.map { .failure(title: title, detail: FinishBlock.stopped($0).reason + ".") }
-    }
-
-    private func pushBranch(_ branch: String, to destination: PushStore.Destination, in workspace: WorkspaceModel)
-        async throws
-    {
-        guard let project else { return }
-        try await project.services.git.push(PushRequest(branch, to: destination), in: workspace.path)
+        return uncommitted > 0 ? .parentHasUncommittedChanges : nil
     }
 }

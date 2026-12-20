@@ -349,7 +349,7 @@ extension NoticePresenter {
 
     private func undoDelete(_ undo: DeleteUndo, review: ReviewStore, of notice: Notice) -> NoticeAction {
         action("Undo", .undo, tip: ReviewCoordinator.undoHint(undo), of: notice, undone: true) {
-            Task { await review.undoDelete(undo) }
+            Task { await review.finish.undoDelete(undo) }
         }
     }
 
@@ -368,8 +368,8 @@ extension NoticePresenter {
                 action("Retry", .undo, of: notice) {
                     Task {
                         switch retry {
-                        case .merge: await review.beginGroupMerge(workspace)
-                        case .push(let prefixes): await review.pushGroup(workspace, only: prefixes)
+                        case .merge: await review.groupFinish.beginGroupMerge(workspace)
+                        case .push(let prefixes): await review.groupFinish.pushGroup(workspace, only: prefixes)
                         }
                     }
                 }

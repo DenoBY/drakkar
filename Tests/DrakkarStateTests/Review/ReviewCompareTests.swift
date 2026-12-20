@@ -318,6 +318,48 @@ struct ReviewCompareTests {
         #expect(opened.project.viewState.mode == .review)
     }
 
+    @Test("The base list names the base compared with, the found one and the other branches")
+    func baseList() async throws {
+        var repository = ReviewRepository()
+        repository.refs = [
+            BranchRef(name: "main", fullName: "refs/heads/main", kind: .local, target: "1"),
+            BranchRef(name: "release", fullName: "refs/heads/release", kind: .local, target: "2"),
+        ]
+        let opened = await open(repository)
+        let review = opened.review
+        await show(opened.project.workspaces.first, in: review)
+        let list = try #require(await review.baseList())
+        #expect(list.current == "main")
+        #expect(list.found?.name == "main")
+        #expect(list.branches.map(\.name) == ["release"])
+        review.compare(.uncommitted)
+        #expect(await review.baseList() == nil)
+    }
+
+    @Test("The base list is not shown once the review left vs or the copy while it was read")
+    func baseListMovedOn() async {
+        let opened = await open()
+        let review = opened.review
+        let refs = opened.harness.git.heldCalls
+        await show(opened.project.workspaces.first, in: review)
+
+        refs.hold("refs")
+        let leftVs = Task { await review.baseList() }
+        #expect(await eventually { refs.waiting == 1 })
+        review.compare(.uncommitted)
+        refs.release()
+        #expect(await leftVs.value == nil)
+
+        review.compare(.sinceBase)
+        #expect(await eventually { !review.isLoading && review.comparison == .sinceBase })
+        refs.hold("refs")
+        let leftCopy = Task { await review.baseList() }
+        #expect(await eventually { refs.waiting == 1 })
+        review.review(opened.project.main)
+        refs.release()
+        #expect(await leftCopy.value == nil)
+    }
+
     @Test("Without a base your branch shows only Uncommitted and cannot switch")
     func noBase() async {
         let opened = await open()

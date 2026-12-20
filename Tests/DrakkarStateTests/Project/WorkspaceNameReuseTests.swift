@@ -37,8 +37,8 @@ struct WorkspaceNameReuseTests {
         -> DeleteUndo?
     {
         let review = disk.center.store(for: root)
-        let facts = try #require(try await review.groupDeleteFacts(of: model))
-        await review.runGroupDelete(facts, choice: facts.defaultChoice)
+        let facts = try #require(try await review.groupFinish.groupDeleteFacts(of: model))
+        await review.groupFinish.runGroupDelete(facts, choice: facts.defaultChoice)
         guard case .deleted(_, _, _, _, let undo) = review.notice else {
             Issue.record("expected a Delete notice, got \(String(describing: review.notice))")
             return nil
@@ -51,8 +51,8 @@ struct WorkspaceNameReuseTests {
         -> DeleteUndo?
     {
         let review = disk.center.store(for: project)
-        await review.beginDelete(model)
-        await review.runDelete(choice: try review.deleteDialog().defaultChoice)
+        await review.finish.beginDelete(model)
+        await review.finish.runDelete(choice: try review.deleteDialog().defaultChoice)
         guard case .deleted(_, _, _, _, let undo) = review.notice else {
             Issue.record("expected a Delete notice, got \(String(describing: review.notice))")
             return nil
@@ -69,7 +69,7 @@ struct WorkspaceNameReuseTests {
         root.tabState.rename(model, to: "blocks-constructor")
         let undo = try #require(try await deleteGroup(model, in: root, disk: disk))
         await root.refreshGit()
-        await disk.center.store(for: root).undoDelete(undo)
+        await disk.center.store(for: root).finish.undoDelete(undo)
         #expect(try groupModel(in: root).name == "blocks-constructor")
         #expect(savedName(of: folder, in: disk, root: root.project.root) == "blocks-constructor")
     }
@@ -139,7 +139,7 @@ struct WorkspaceNameReuseTests {
         project.tabState.rename(model, to: "blocks-constructor")
         let undo = try #require(try await delete(model, in: project, disk: disk))
         await project.refreshGit()
-        await disk.center.store(for: project).undoDelete(undo)
+        await disk.center.store(for: project).finish.undoDelete(undo)
         let back = try #require(project.workspaces.first { PathKey.normalized($0.path) == PathKey.normalized(path) })
         #expect(back.name == "blocks-constructor")
     }

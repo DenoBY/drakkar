@@ -260,11 +260,11 @@ struct SetupApprovalEndToEndTests {
 
         let review = disk.center.store(for: project)
         let delete = { (workspace: WorkspaceModel) in
-            await review.beginDelete(workspace)
+            await review.finish.beginDelete(workspace)
             var choice = try review.deleteDialog().defaultChoice
             choice.confirmedLosingWork = true
             choice.confirmedBusy = true
-            await review.runDelete(choice: choice)
+            await review.finish.runDelete(choice: choice)
         }
         try await delete(workspace)
         #expect(!disk.exists(workspace.path))
@@ -275,7 +275,7 @@ struct SetupApprovalEndToEndTests {
         }
         #expect(detail == ".drakkar/workspace/teardown.sh moved to .drakkar.kept/.")
         // The rewrite was moved aside and went to the trash with the folder: Undo brings it back.
-        await review.undoDelete(undo)
+        await review.finish.undoDelete(undo)
         #expect(read(".drakkar.kept/teardown.sh", in: workspace.path) == "echo agent > '\(mark)'\n")
         #expect(!FileManager.default.fileExists(atPath: mark))
 

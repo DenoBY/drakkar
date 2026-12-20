@@ -29,10 +29,13 @@ enum ReviewNotesKeptScenario {
             "Sources/DrakkarModel/Storage/ListChange.swift",
             "Sources/DrakkarProtocol/Storage/",
             "Sources/DrakkarHost/Storage/",
-            "Sources/DrakkarState/Review/ReviewStore+SavedNotes.swift",
-            "Sources/DrakkarState/Review/ReviewStore+Drafts.swift",
+            "Sources/DrakkarState/Review/Notes/ReviewNotebook+Kept.swift",
+            "Sources/DrakkarState/Review/Notes/ReviewNotebook+Drafts.swift",
             "Sources/DrakkarUI/Review/ReviewView.swift",
-            "Sources/DrakkarUI/Review/NoteDraftPlacement.swift",
+            "Sources/DrakkarUI/Review/ReviewView+Notes.swift",
+            "Sources/DrakkarUI/Review/ReviewNotesLabel.swift",
+            "Sources/DrakkarUI/Review/ReviewFooter.swift",
+            "Sources/DrakkarState/Review/Notes/NoteDraftPlacement.swift",
             "Sources/DrakkarUI/Review/ReviewNoteViews.swift",
             "Sources/DrakkarUI/Review/ChangedCodeView.swift",
             "Sources/DrakkarUI/Diff/DiffGutterView.swift",
@@ -143,7 +146,7 @@ enum ReviewNotesKeptScenario {
     ) throws {
         let project = try s.ui.project(at: repo)
         let review = try s.found(s.app.store.reviews?.store(for: project), "the project's review")
-        let notes = review.notes
+        let notes = review.notebook.notes
         try s.check(
             notes.count == 1 && notes[0].isOutdated && notes[0].rowLine == line && notes[0].note.text == text,
             "one outdated note “\(text)” under line \(line)",
@@ -186,7 +189,7 @@ enum ReviewNotesKeptScenario {
     private static func requireNote(on line: Int, in window: NSWindow, repo: URL, s: ScenarioContext) throws {
         let project = try s.ui.project(at: repo)
         let review = try s.found(s.app.store.reviews?.store(for: project), "the project's review")
-        let notes = review.notes
+        let notes = review.notebook.notes
         try s.check(
             notes.count == 1 && notes[0].note.text == text && notes[0].note.line == line && !notes[0].isOutdated,
             "one note “\(text)” on line \(line)",
