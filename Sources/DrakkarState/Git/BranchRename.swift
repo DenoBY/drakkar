@@ -15,7 +15,7 @@ package struct BranchRenameError: Error, Sendable, Hashable {
 
     /// git's refusal: its line, or for a long output the command and every line.
     @MainActor init(git error: any Error, command: String) {
-        guard let long = ProjectStore.longFailure(of: error) else {
+        guard let long = ProjectGitState.longFailure(of: error) else {
             self.init(ErrorText.of(error))
             return
         }

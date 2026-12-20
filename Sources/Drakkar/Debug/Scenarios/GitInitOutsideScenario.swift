@@ -19,6 +19,7 @@ enum GitInitOutsideScenario {
             "Sources/DrakkarState/Project/Groups/ProjectStore+Members.swift",
             "Sources/DrakkarState/Project/Groups/WorkspaceGroups+Events.swift",
             "Sources/DrakkarState/Project/Git/ProjectGitState+Refresh.swift",
+            "Sources/DrakkarState/Project/Watch/ProjectStore+Watch.swift",
             "Sources/DrakkarUI/Workspaces/WorkspacesSidebar.swift",
         ),
         summary:

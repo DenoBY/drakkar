@@ -19,23 +19,23 @@ extension WorkspaceGroups {
     /// repository lists each folder as its own worktree; any other root gets a row per record here, which
     /// stays while it has tabs once its folder is gone.
     ///
-    /// - Parameter listed: The store whose list just changed: only its markers are read for records. `nil`
-    ///   reads every store's, as once the members are read.
-    func syncGroupModels(listed: ProjectStore? = nil) async {
+    /// - Parameter listed: The watch of the store whose list just changed: only its markers are read for records.
+    ///   `nil` reads every store's, as once the members are read.
+    func syncGroupModels(listed: ProjectWatch? = nil) async {
         guard owner == nil, case .multiRepo = model.repository, let app else { return }
         // While the members are read, each one's list waits for the one pass after all of them.
         if listed != nil, isLoadingMembers { return }
-        let present = await groupFolders(app, of: listed.map { [$0.watch] } ?? [watch] + members.map(\.watch))
+        let present = await groupFolders(app, of: listed.map { [$0] } ?? [watch] + members.map(\.watch))
         // Re-check after await: the project may have closed, or its members be read again.
         guard !model.isClosed else { return }
         syncGroupModels(listed: listed, present: present)
     }
 
     /// Brings the workspaces in line as ``syncGroupModels(listed:)`` does, with what ``groupFolders(_:of:)`` read.
-    func syncGroupModels(listed: ProjectStore?, present: [String: Bool]) {
+    func syncGroupModels(listed: ProjectWatch?, present: [String: Bool]) {
         guard owner == nil, case .multiRepo = model.repository, let app else { return }
         if listed != nil, isLoadingMembers { return }
-        recoverGroups(app, from: listed.map { [$0.watch] } ?? [watch] + members.map(\.watch), present: present)
+        recoverGroups(app, from: listed.map { [$0] } ?? [watch] + members.map(\.watch), present: present)
         let groups = app.workspaceGroups(of: model.project.root)
         for row in model.workspaces {
             if let group = groups.first(where: { PathKey.normalized($0.folder) == PathKey.normalized(row.path) }),

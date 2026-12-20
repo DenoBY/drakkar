@@ -53,7 +53,7 @@ struct ProjectStoreTests {
         let project = await harness.open()
         #expect(project.repository == .plainFolder)
         #expect(project.mainName == harness.root.lastPathComponent)
-        await project.initializeGit()
+        await project.gitState.initializeGit()
         #expect(project.repository == .git(hasCommits: false))
         #expect(project.notice == .gitInitialized(branch: "main"))
     }

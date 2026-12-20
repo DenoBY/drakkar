@@ -23,19 +23,12 @@ extension ProjectStore {
             parent: mergeParent(of: workspace).map {
                 MergeTargetFacts.Parent(folder: $0.path, workingBranch: $0.workingBranch)
             },
-            recordedBase: recordedBase(of: workspace),
+            recordedBase: watch.recordedBase(of: workspace),
             localBranches: gitState.localBranches
         )
         return MergeTarget.of(facts) { base in
             copies.first { $0 !== workspace && $0.workingBranch == base }.map(place(of:))
         }
-    }
-
-    /// The ref `workspace` was made from, as its marker records it, for a workspace made from the main
-    /// checkout; `nil` for any other copy, one made from a workspace, and one without a marker.
-    func recordedBase(of workspace: WorkspaceModel) -> String? {
-        guard workspace.isWorkspace, workspace.markerParent == nil else { return nil }
-        return workspaceMarker(of: workspace)?.base
     }
 
     /// What a refusal calls the copy a branch is checked out in: a workspace's name, the workspace of several
@@ -49,14 +42,6 @@ extension ProjectStore {
     /// one its target is checked out in: this Mac's host names them so.
     func mergePlaceNames() -> [String: String] {
         Dictionary(copies.map { (PathKey.normalized($0.path), place(of: $0)) }) { first, _ in first }
-    }
-
-    /// Reads the local branches again while a workspace's base is checked out nowhere, as far as the lists
-    /// know: ``mergeTarget(of:)`` merges into such a base only once a read found it a local branch.
-    func readLocalBranches() async {
-        let held = Set(([main] + copies).compactMap(\.workingBranch))
-        guard workspaces.contains(where: { recordedBase(of: $0).map { !held.contains($0) } ?? false }) else { return }
-        await gitState.readLocalBranches()
     }
 
     /// The folder of the agent that asked for `workspace`, the `X` of "Created by claude in X"; `nil`

@@ -110,7 +110,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             self.showMainMenu(of: project, at: point)
         }
         mainRow.setAccessibilityIdentifier(Self.mainRowIdentifier)
-        noGit.onInitialize = { [weak project] in Task { @MainActor in await project?.initializeGit() } }
+        noGit.onInitialize = { [weak project] in Task { @MainActor in await project?.gitState.initializeGit() } }
         externalHeader.onToggle = { [weak self] in self?.toggleExternal() }
         placeRows.wire = { [weak self] row, store, path in self?.wirePlaceRow(row, of: store, at: path) }
         [ownTitle, mainRow, workspacesTitle, workspacesCount, noWorkspaces, newWorkspace, noGit]

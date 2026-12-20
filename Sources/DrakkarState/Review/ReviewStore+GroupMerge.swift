@@ -190,7 +190,7 @@ extension ReviewStore {
         let status = try await git.status(in: member.place.folder)
         guard let branch = status.branch ?? member.worktree.branch else { return nil }
         // A base checked out nowhere is merged into only once read as a local branch.
-        await member.store.readLocalBranches()
+        await member.store.gitState.readLocalBranches()
         let into = member.store.mergeTarget(of: member.worktree)
         let commits = try await git.log(
             LogQuery(scope: .revisions(["\(into.branch)..\(branch)"])),

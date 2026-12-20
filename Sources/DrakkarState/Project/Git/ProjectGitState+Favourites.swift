@@ -50,7 +50,6 @@ extension ProjectGitState {
     ///
     /// Callers start it alongside reading the refs, so the menu waits for one process, not two.
     func refreshDefaultBranch() async {
-        guard let services = delegate?.services else { return }
         do {
             let head = try await services.git.defaultBranch(remote: Self.favouritesRemote, in: root)
             if head != defaultBranch { defaultBranch = head }

@@ -227,7 +227,7 @@ struct CopyWorkRefreshTests {
     func goneCopyFolder() async throws {
         let fixture = try await fixture()
         try FileManager.default.removeItem(at: fixture.copyPath)
-        await fixture.project.refresh(after: .unchanged)
+        await fixture.project.gitState.refresh(after: .unchanged)
         #expect(await eventually { fixture.project.agentWorktrees(of: fixture.project.main).isEmpty })
     }
 

@@ -618,14 +618,14 @@ package final class GitLogStore {
     /// `nil` when git could not.
     package func changesSinceStop(_ operation: GitOperation) async -> Int? {
         guard let stopped = repository(of: operation) else { return 0 }
-        return await stopped.changesSinceStop(operation, in: stopped.main)
+        return await stopped.gitState.changesSinceStop(operation, in: stopped.main)
     }
 
     /// Undoes the merge or rebase stopped in the main checkout, after the user confirmed it; a refusal
     /// shows as the project's notice, as the panel has no place of its own for it.
     package func abortOperation(_ operation: GitOperation) async {
         guard let project, let stopped = repository(of: operation) else { return }
-        if let failure = await stopped.abortOperation(operation, in: stopped.main) {
+        if let failure = await stopped.gitState.abortOperation(operation, in: stopped.main) {
             project.notice = .failure(
                 title: "\(OperationText.capitalized(operation.kind.noun)) not aborted",
                 detail: failure
@@ -638,7 +638,7 @@ package final class GitLogStore {
     /// shows as the project's notice.
     package func continueOperation(_ operation: GitOperation) async {
         guard let project, let stopped = repository(of: operation) else { return }
-        if let failure = await stopped.continueOperation(operation, in: stopped.main) {
+        if let failure = await stopped.gitState.continueOperation(operation, in: stopped.main) {
             project.notice = .failure(
                 title: operation.isRebase
                     ? "Rebase not continued" : "\(OperationText.capitalized(operation.kind.noun)) not finished",
@@ -652,7 +652,7 @@ package final class GitLogStore {
     /// it; a refusal shows as the project's notice.
     package func skipOperation(_ operation: GitOperation) async {
         guard let project, let stopped = repository(of: operation) else { return }
-        if let failure = await stopped.skipOperation(operation, in: stopped.main) {
+        if let failure = await stopped.gitState.skipOperation(operation, in: stopped.main) {
             project.notice = .failure(title: "Rebase not skipped", detail: failure)
         }
         await reload()

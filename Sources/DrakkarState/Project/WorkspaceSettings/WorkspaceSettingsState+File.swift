@@ -304,4 +304,19 @@ extension WorkspaceSettingsState {
             return nil
         }
     }
+
+    /// Returns whether `path` may be a file of workspace settings: a settings file, an agent's copy-list file, or
+    /// what is in or above a `.drakkar/workspace/`, whose scripts approvals hold.
+    func mayHold(_ path: String) -> Bool {
+        let folder = "/" + WorkspaceConfig.folderPath
+        return path.contains(folder + "/") || path.hasSuffix(folder) || path.hasSuffix("/" + DrakkarFolder.name)
+            || services.agents.copyListFiles.contains { path.hasSuffix("/" + $0) } || isRootEnvFile(path)
+    }
+
+    /// True for a `.env` file of the project's root, which the machine reads with the workspace settings.
+    private func isRootEnvFile(_ path: String) -> Bool {
+        let file = URL(filePath: path)
+        return SharedDatabaseWarning.isEnvFile(file.lastPathComponent)
+            && PathKey.normalized(file.deletingLastPathComponent()) == PathKey.normalized(model.project.root)
+    }
 }

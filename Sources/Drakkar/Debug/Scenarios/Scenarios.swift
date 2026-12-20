@@ -242,6 +242,7 @@ enum Scenarios {
         "Sources/DrakkarState/Project/ProjectApp.swift",
         "Sources/DrakkarState/Project/ProjectWindowApp.swift",
         "Sources/DrakkarState/Project/Git/ProjectGitState+Refresh.swift",
+        "Sources/DrakkarState/Project/Watch/ProjectStore+Watch.swift",
         "Sources/DrakkarState/Project/Watch/ProjectWatch.swift",
         "Sources/DrakkarState/Project/Worktrees/",
         "Sources/DrakkarState/Project/AgentCopies/CopyRefs.swift",

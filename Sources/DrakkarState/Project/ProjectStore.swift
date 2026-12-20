@@ -182,7 +182,12 @@ package final class ProjectStore: Identifiable {
         let preferences = app?.preferences(for: project.root)
         languageServersAllowed = preferences?.languageServersAllowed ?? false
         gitState = ProjectGitState(
-            root: project.root,
+            model: model,
+            watch: watch,
+            groups: groups,
+            removals: removals,
+            agentCopies: agentCopies,
+            worktrees: worktrees,
             branchFavourites: BranchFavourites(
                 starred: Set(preferences?.favouriteBranches ?? []),
                 unstarred: Set(preferences?.unstarredBranches ?? [])

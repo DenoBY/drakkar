@@ -2,7 +2,7 @@ import DrakkarModel
 import DrakkarServices
 import Foundation
 
-extension ProjectStore {
+extension ProjectGitState {
     /// Counts the files of `copy` changed since its stop was first read, beyond the files git stopped on.
     ///
     /// Abort loses them too: it resets the index and the work tree. `nil` when git could not tell: the question
@@ -30,7 +30,7 @@ extension ProjectStore {
         } catch {
             failure = ErrorText.of(error)
         }
-        await refreshGit()
+        await refresh()
         return failure
     }
 
@@ -49,7 +49,7 @@ extension ProjectStore {
         } catch {
             failure = ErrorText.of(error)
         }
-        await refreshGit()
+        await refresh()
         return failure
     }
 
@@ -68,7 +68,7 @@ extension ProjectStore {
         } catch {
             failure = ErrorText.of(error)
         }
-        await refreshGit()
+        await refresh()
         return failure
     }
 }

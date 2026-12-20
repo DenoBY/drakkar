@@ -939,9 +939,9 @@ final class WindowHarness {
     private func nogit(_ project: ProjectStore) async {
         switch state {
         case "nogit-init":
-            await project.initializeGit()
+            await project.gitState.initializeGit()
         case "firstcommit":
-            await project.initializeGit()
+            await project.gitState.initializeGit()
             await project.creations.newWorkspace(agent: .claude)
         default:
             break

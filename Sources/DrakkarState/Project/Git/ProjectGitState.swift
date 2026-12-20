@@ -2,19 +2,19 @@ import DrakkarModel
 import Foundation
 import Observation
 
-/// What the git state of a project needs from the project.
+/// What the git state of a project needs from the project: its notice, and what is kept about it.
 @MainActor
 protocol ProjectGitStateDelegate: AnyObject {
-    /// The services git is asked through, over the client the project's machine is reached through now.
-    var services: StoreServices { get }
-    /// Whether the project is a repository; refs are read only from one.
-    var repository: RepositoryState { get }
+    var notice: ProjectNotice? { get set }
     /// Changes what is kept about the project, starting from the saved entry.
     func updatePreferences(_ change: (inout ProjectPreferences) -> Void)
 }
 
+extension ProjectStore: ProjectGitStateDelegate {}
+
 /// The git state of a project's main checkout as last read: its branch against its upstream, its changes, a merge or
-/// rebase stopped halfway, the refs and the branches the user starred.
+/// rebase stopped halfway, the refs and the branches the user starred; the refreshes that read it and the copies
+/// again, and the git commands on a stopped merge or rebase.
 @MainActor
 @Observable
 package final class ProjectGitState {
@@ -48,13 +48,42 @@ package final class ProjectGitState {
     package internal(set) var localBranches: Set<String>?
     /// The project whose git state this is.
     @ObservationIgnored weak var delegate: (any ProjectGitStateDelegate)?
-    /// The project's main checkout.
-    let root: URL
+    /// The project's copies, tabs and services.
+    let model: ProjectModel
+    /// The watch on the project's folders: the worktree list a refresh reads and the folders it follows.
+    let watch: ProjectWatch
+    /// The workspaces of the folder of several repositories, made again from each worktree list.
+    let groups: WorkspaceGroups
+    /// The merges of the project's workspaces, which a move of the main checkout's branch may decide.
+    let removals: WorkspaceRemovals
+    /// The agents' copies, whose files a move of the main checkout's branch may carry.
+    let agentCopies: AgentCopies
+    /// The lists of the project's copies, which each worktree list brings in line, and their counts.
+    let worktrees: ProjectWorktrees
 
-    init(root: URL, branchFavourites: BranchFavourites) {
-        self.root = root
+    init(
+        model: ProjectModel,
+        watch: ProjectWatch,
+        groups: WorkspaceGroups,
+        removals: WorkspaceRemovals,
+        agentCopies: AgentCopies,
+        worktrees: ProjectWorktrees,
+        branchFavourites: BranchFavourites
+    ) {
+        self.model = model
+        self.watch = watch
+        self.groups = groups
+        self.removals = removals
+        self.agentCopies = agentCopies
+        self.worktrees = worktrees
         self.branchFavourites = branchFavourites
     }
+
+    /// The project's main checkout.
+    var root: URL { model.project.root }
+
+    /// The services git is asked through, over the client the project's machine is reached through now.
+    var services: StoreServices { model.services }
 
     /// True when the main checkout has uncommitted changes.
     package var hasUncommittedChanges: Bool { uncommittedCount > 0 }
@@ -95,10 +124,10 @@ package final class ProjectGitState {
     }
 
     private func readBranchRefs() async -> [BranchRef] {
-        guard let delegate, delegate.repository.isGit else { return [] }
+        guard model.repository.isGit else { return [] }
         async let defaultBranchRead: Void = refreshDefaultBranch()
         do {
-            let refs = try await delegate.services.git.refs(in: root)
+            let refs = try await services.git.refs(in: root)
             pruneFavourites(keeping: refs)
             await defaultBranchRead
             return refs
@@ -108,9 +137,12 @@ package final class ProjectGitState {
         }
     }
 
-    /// Reads the local branches again, for where workspaces merge.
+    /// Reads the local branches again while a workspace's base is checked out nowhere, as far as the lists
+    /// know: ``ProjectStore/mergeTarget(of:)`` merges into such a base only once a read found it a local branch.
     func readLocalBranches() async {
-        guard let services = delegate?.services else { return }
+        let held = Set(([model.main] + model.copies).compactMap(\.workingBranch))
+        let unheld = model.workspaces.contains { watch.recordedBase(of: $0).map { !held.contains($0) } ?? false }
+        guard unheld else { return }
         let refs: [BranchRef]
         do {
             refs = try await services.git.refs(in: root)

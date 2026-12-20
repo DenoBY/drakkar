@@ -234,7 +234,7 @@ package final class UpdateStore {
             await project?.refreshGit()
             return divergedSince()
         } catch {
-            errorOutput = ProjectStore.longFailure(of: error)?.lines ?? []
+            errorOutput = ProjectGitState.longFailure(of: error)?.lines ?? []
             let message = failed(with: ErrorText.of(error))
             await project?.refreshGit()
             return message

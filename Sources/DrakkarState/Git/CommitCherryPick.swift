@@ -42,7 +42,7 @@ package enum CommitCherryPick {
             }
         } catch {
             await project.refreshGit()
-            let lines = ProjectStore.longFailure(of: error)?.lines ?? []
+            let lines = ProjectGitState.longFailure(of: error)?.lines ?? []
             return .failed(
                 NoticeMessage(
                     .error,

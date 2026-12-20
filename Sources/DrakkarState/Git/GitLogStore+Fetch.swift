@@ -28,7 +28,7 @@ extension GitLogStore {
                 // A remote fetched before another failed may have moved refs.
                 outcome = .updated
             }
-            await store.refresh(after: outcome)
+            await store.gitState.refresh(after: outcome)
         }
         await reload()
         // Re-check after await: the project may have closed meanwhile.

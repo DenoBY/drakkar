@@ -35,7 +35,7 @@ extension ReviewStore {
     func mergeFacts(of workspace: WorkspaceModel) async throws -> MergeFacts? {
         guard let project, let app else { throw CancellationError() }
         // A base checked out nowhere is merged into only once read as a local branch: the menu reads the same.
-        await project.readLocalBranches()
+        await project.gitState.readLocalBranches()
         let request = try await mergeRequest(of: workspace, caller: "")
         let read: MergeDialogFacts
         switch try await app.hostDeletes(of: project).mergeFacts(request) {
