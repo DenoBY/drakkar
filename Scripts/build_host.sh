@@ -15,8 +15,8 @@
 # package versions Package.resolved pins. On macOS the script runs itself in that image in Docker: built from
 # macOS, SwiftNIO's manifest adds a resource and with it all of Foundation and ICU. The SDK is kept in the
 # volume drakkar-host-sdk, shared by every checkout; each checkout's copy of the sources and its build folders
-# in a volume of its own, drakkar-host-build-<hash of its path> (Scripts/linux_docker.sh). On Linux the script
-# needs that toolchain and installs the SDK.
+# in a volume of its own, drakkar-host-build-<hash of its path> (Scripts/linux_docker.sh), in the Mac's queue of
+# heavy runs (Scripts/machine_lock.sh). On Linux the script needs that toolchain and installs the SDK.
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -49,6 +49,9 @@ case $DRAKKAR_HOST_BUILD in
 esac
 
 if [ "$(uname -s)" = Darwin ]; then
+    # shellcheck source=Scripts/machine_lock.sh
+    . Scripts/machine_lock.sh
+    queue_heavy "Scripts/build_host.sh $arch"
     sweep_checkout_volumes
     out=${DRAKKAR_HOST_OUT:-build/host}
     mkdir -p "$out"

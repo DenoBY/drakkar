@@ -10,16 +10,24 @@
 #                                            test targets only (the ones the change touches)
 #        Scripts/check.sh --lint | --build | --tests [targets]
 #                                            one part alone, as CI's jobs run them
+#        Scripts/check.sh --force …          runs even what already passed on these files (DRAKKAR_FORCE=1 too)
+#
+# A run whose parts (lint, build, each test target) all passed on exactly these files is skipped
+# (Scripts/passed_runs.sh); one that runs waits its turn in the Mac's queue of heavy runs (Scripts/machine_lock.sh).
 set -u
 cd "$(dirname "$0")/.." || exit 1
+command="Scripts/check.sh $*"
 
+passed_force=${DRAKKAR_FORCE:-0}
 part=
-case "${1:-}" in
-    --lint | --build | --tests)
-        part=${1#--}
-        shift
-        ;;
-esac
+while [ $# -gt 0 ]; do
+    case $1 in
+        --force) passed_force=1 ;;
+        --lint | --build | --tests) part=${1#--} ;;
+        *) break ;;
+    esac
+    shift
+done
 runs() { [ -z "$part" ] || [ "$part" = "$1" ]; }
 
 # Run from a Drakkar tab, the tests would inherit its hook address and agent copies folder and reach the running app
@@ -40,6 +48,28 @@ if runs lint && [ "$swiftlint" != "$SWIFTLINT_VERSION" ]; then
     echo "Install that one: brew upgrade swiftlint, or portable_swiftlint.zip of github.com/realm/SwiftLint/releases." >&2
     exit 1
 fi
+
+# shellcheck source=Scripts/passed_runs.sh
+. Scripts/passed_runs.sh
+parts=""
+if runs lint; then parts="lint"; fi
+if runs build; then parts="$parts build"; fi
+if runs tests; then
+    for target in "$@"; do parts="$parts tests:$target"; done
+    if [ $# -eq 0 ]; then
+        for target in Tests/*/; do
+            target=${target%/}
+            parts="$parts tests:${target#Tests/}"
+        done
+    fi
+fi
+passed_basis
+# Word splitting is wanted: one part a word.
+# shellcheck disable=SC2086
+if passed_all Scripts/check.sh $parts; then exit 0; fi
+# shellcheck source=Scripts/machine_lock.sh
+. Scripts/machine_lock.sh
+queue_heavy "$command"
 
 log=.build/check.log
 mkdir -p .build
@@ -96,7 +126,16 @@ if runs lint; then
     step lengths swiftlint lint --strict --quiet --config .swiftlint-length.yml
     step format swift format lint --strict --recursive Package.swift Sources Tests Scripts
 fi
-runs tests || exit 0
+# A pass with the timed bounds skipped under load is not remembered: the next run checks them.
+bounds_skipped=0
+remember() {
+    # shellcheck disable=SC2086
+    [ "$bounds_skipped" = 1 ] || passed_remember "$command" $parts
+}
+runs tests || {
+    remember
+    exit 0
+}
 # Swift Testing starts every test of the run at once unless told a width: thousands of tests, their programs and
 # their `docker exec`s at once kept the load of an 8-core Mac near 180, and tests that only waited their turn ran out
 # their hang guards. Two tests a core keep the load near the cores and end the run sooner than more would: the
@@ -133,6 +172,7 @@ settled() {
     if busy; then
         echo "timed… load $(one_minute_load) on $cores cores, bounds skipped"
         unset DRAKKAR_TIMED_TESTS
+        bounds_skipped=1
     fi
     "$@"
 }
@@ -168,3 +208,4 @@ else
     esac
 fi
 grep -E 'Test run with [0-9]+ tests' "$log" | tail -3
+remember

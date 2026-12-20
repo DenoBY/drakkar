@@ -24,9 +24,14 @@
 # runs in, and macOS asks for it again after each rebuild of an ad-hoc signed Drakkar; its
 # prompt takes the window's key and closes the scenario's menus.
 #
+# A scenario that passed on exactly these files is skipped, unless --force, DRAKKAR_FORCE=1 or --shots
+# (Scripts/passed_runs.sh). The app's build waits its turn in the Mac's queue of heavy runs (Scripts/machine_lock.sh).
+#
 # Needs the window server: run it outside any sandbox. Exits 1 when a scenario
 # fails, 2 when the scenarios cannot run at all.
 set -u
+invocation="Scripts/scenarios.sh $*"
+passed_force=${DRAKKAR_FORCE:-0}
 # Under `git bisect run` in a linked worktree (or a git hook) GIT_DIR names this checkout's git
 # directory: every git of the app and the probes would use it, and the scenario's `git init` and
 # first commit would land in this repository instead of the scratch one.
@@ -78,6 +83,7 @@ while [ $# -gt 0 ]; do
     case $1 in
     --shots) shots=1 ;;
     --dry-run) dry_run=1 ;;
+    --force) passed_force=1 ;;
     --changed)
         mode=changed
         case ${2:-} in '' | -*) ;; *) base=$2 && shift ;; esac
@@ -149,37 +155,66 @@ if [ "$dry_run" = 1 ]; then
     exit 0
 fi
 
+# shellcheck disable=SC2086 # one name per word, none with spaces
+set -- $names
+
+rows=$(listing "$(built_binary)") || exit 2
+known=$(printf '%s\n' "$rows" | cut -f1)
+if [ $# -eq 0 ]; then
+    # Every scenario but the manual ones (site-shots): those go by name only.
+    # shellcheck disable=SC2046 # one name per line, none with spaces
+    set -- $(printf '%s\n' "$rows" | awk -F '\t' '$5 !~ /manual/ { print $1 }')
+fi
+for name in "$@"; do
+    if ! printf '%s\n' "$known" | grep -qx "$name"; then
+        echo "No scenario named $name; there are: $(echo $known)" >&2
+        exit 2
+    fi
+done
+
+# shellcheck source=Scripts/passed_runs.sh
+. Scripts/passed_runs.sh
+passed_part() {
+    echo "scenario:$1${locale:+:$locale}"
+}
+# A run with pictures is run for them.
+if [ "$shots" = 0 ]; then
+    passed_basis
+    kept=""
+    for name in "$@"; do
+        if seen=$(passed_skip "$(passed_part "$name")"); then
+            echo "skip  $name: passed on exactly these files already, $seen"
+        else
+            kept="$kept $name"
+            passed_forget "$(passed_part "$name")"
+        fi
+    done
+    [ "$kept" = " $*" ] || echo "Scripts/scenarios.sh --force runs the skipped ones again."
+    # shellcheck disable=SC2086 # one name per word, none with spaces
+    set -- $kept
+    [ $# -gt 0 ] || exit 0
+fi
+
 # One run at a time on this Mac, whichever checkout it is from: every run's app is dev.drakkar.scenarios,
 # and two of them take the front from each other (second-launch brings forward whichever Launch Services
-# finds), which closes the other's menus. A run waits for the one going; a lock whose run is gone is taken.
-# The user's own temporary folder, not TMPDIR: site_shots.sh and promo.sh run with TMPDIR=/tmp, and a lock there
-# would not see a normal run's.
-lock=$(getconf DARWIN_USER_TEMP_DIR 2>/dev/null)
-lock=${lock:-/tmp}
-lock=${lock%/}/drakkar-scenarios.lock
+# finds), which closes the other's menus. A run waits for the one going.
+# shellcheck source=Scripts/machine_lock.sh
+. Scripts/machine_lock.sh
+# The scenario lock comes before a place in the queue of heavy runs: a run holding a place that waited here for one
+# waiting for the queue would wait forever.
+if heavy_held_above; then
+    echo "Run Scripts/scenarios.sh on its own, not under a heavy run (Scripts/heavy.sh, Scripts/check.sh)." >&2
+    exit 2
+fi
+scenarios_lock=$(locks_folder)/drakkar-scenarios.lock
 release_lock() {
-    [ "$(cat "$lock/pid" 2>/dev/null)" = "$$" ] && rm -rf "$lock"
-    return 0
+    release_heavy
+    release_lock_folder "$scenarios_lock"
 }
 trap release_lock EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
-told=0
-until mkdir "$lock" 2>/dev/null; do
-    holder=$(cat "$lock/pid" 2>/dev/null)
-    # A lock still without its pid seconds after it was made lost its run between mkdir and the pid.
-    abandoned_empty=$([ -z "$holder" ] && [ -n "$(find "$lock" -maxdepth 0 -mtime +5s 2>/dev/null)" ] && echo 1)
-    if { [ -n "$holder" ] && ! kill -0 "$holder" 2>/dev/null; } || [ "$abandoned_empty" = 1 ]; then
-        rm -rf "$lock"
-        continue
-    fi
-    if [ "$told" = 0 ]; then
-        echo "Waiting for another scenario run (pid ${holder:-?}) to finish…"
-        told=1
-    fi
-    sleep 2
-done
-echo $$ >"$lock/pid"
+wait_for_lock "another scenario run" "$invocation" "$scenarios_lock"
 
 mkdir -p build "$results"
 if [ ! -x "$windows_tool" ] || [ Scripts/scenario_windows.swift -nt "$windows_tool" ]; then
@@ -210,23 +245,6 @@ fi
 # exits; a lock by hand still locks.
 caffeinate -d -u -w $$ &
 
-# shellcheck disable=SC2086 # one name per word, none with spaces
-set -- $names
-
-rows=$(listing "$(built_binary)") || exit 2
-known=$(printf '%s\n' "$rows" | cut -f1)
-if [ $# -eq 0 ]; then
-    # Every scenario but the manual ones (site-shots): those go by name only.
-    # shellcheck disable=SC2086 # one name per line, none with spaces
-    set -- $(printf '%s\n' "$rows" | awk -F '\t' '$5 !~ /manual/ { print $1 }')
-fi
-for name in "$@"; do
-    if ! printf '%s\n' "$known" | grep -qx "$name"; then
-        echo "No scenario named $name; there are: $(echo $known)" >&2
-        exit 2
-    fi
-done
-
 # What a scenario needs besides the app, the listing's fifth column, words apart: "server", "manual" (by name only).
 needs() {
     printf '%s\n' "$rows" | awk -F '\t' -v name="$1" '$1 == name { print $5 }'
@@ -236,6 +254,9 @@ needs() {
 time_limit() {
     printf '%s\n' "$rows" | awk -F '\t' -v name="$1" -v margin="$hang_margin" '$1 == name { print $6 + margin }'
 }
+
+queue_heavy "$invocation"
+trap release_lock EXIT
 
 # Without a scenario that reaches a server the app goes without drakkar-host, which takes Docker minutes to
 # build. With one, it carries the host of this build for the CPU Docker runs, the server's.
@@ -273,6 +294,7 @@ if APP_PATH=$app APP_NAME="Drakkar Scenarios" BUNDLE_ID=dev.drakkar.scenarios DR
     DRAKKAR_HOST_BINARIES=$host_binaries DRAKKAR_HOST_ARCHS=$host_archs \
     Scripts/package_app.sh debug >build/scenarios-build.log 2>&1; then
     echo ok
+    release_heavy
 else
     echo FAILED
     tail -20 build/scenarios-build.log
@@ -444,6 +466,7 @@ take_shots() {
 }
 
 failed=0
+passed=""
 summary=""
 # One "name<TAB>ok|fail<TAB>reason" a scenario, for the summary by block.
 outcomes=""
@@ -526,6 +549,7 @@ for name in "$@"; do
     fi
     if [ "$status" -eq 0 ] && [ "$outcome" = "SCENARIO $name PASS" ]; then
         line="PASS  $name (${seconds} s)"
+        passed="$passed $(passed_part "$name")"
         outcomes="$outcomes$name${tab}ok$tab
 "
     else
@@ -566,4 +590,8 @@ printf '%s' "$outcomes" | ROWS=$rows awk -F '\t' '
             printf "%s %s %d/%d%s\n", b, mark, passed[b], total[b], failures[b]
         }
     }'
+if [ "$shots" = 0 ] && [ -n "$passed" ]; then
+    # shellcheck disable=SC2086 # one part per word
+    passed_remember "$invocation" $passed
+fi
 if [ "$failed" -eq 0 ]; then exit 0; else exit 1; fi
