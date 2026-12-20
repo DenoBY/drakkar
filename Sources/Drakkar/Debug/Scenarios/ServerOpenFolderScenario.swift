@@ -18,7 +18,7 @@ enum ServerOpenFolderScenario {
     static let scenario = Scenario(
         block: .machines,
         covers: ScenarioPaths(
-            "Sources/DrakkarState/Machines/AppStore+ServerProjects.swift",
+            "Sources/DrakkarState/Machines/ServerPlaces+ServerProjects.swift",
             "Sources/DrakkarMachineLink/RemoteFolders.swift",
             "Sources/DrakkarMachineLink/ServerAnswerWait.swift",
             "Sources/DrakkarState/MachineScreens/RemoteFolderModel.swift",
