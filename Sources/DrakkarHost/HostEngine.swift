@@ -123,7 +123,7 @@ package actor HostEngine {
     /// The machine the engine serves (``Role``).
     let role: Role
     /// The files each agent starts with when `agent.run` launches it, from the daemon once its hooks listen.
-    var launchFiles: [AgentKind: AgentLaunchFileSource] = [:]
+    let launchFiles: AgentLaunchFileKeeper
     /// Tells which background shells of an agent serve, `nil` on a machine that cannot.
     let serverProbe: (any ServerProbe)?
     /// The machine's automations, which its agents' automation tools reach; `nil` for a host without them.
@@ -244,6 +244,7 @@ package actor HostEngine {
         connectionDeletes = EngineConnectionDeletes(window: connectionUndoWindow)
         let replica = role == .server ? connectionReplica : nil
         self.role = role
+        launchFiles = AgentLaunchFileKeeper(log: platform.log)
         self.adapters = adapters
         agents = HostAgents(adapters: adapters)
         let agents = adapters.registry

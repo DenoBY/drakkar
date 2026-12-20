@@ -122,20 +122,10 @@ enum HostAgentLaunch {
     static let projectFolderVariable = "CLAUDE_CODE_PROJECT_DIR_NAME"
 }
 
-/// The files an agent a host launches starts with, and what writes them again.
-struct AgentLaunchFileSource {
-    /// The files written last.
-    var files: AgentLaunchFiles
-    /// Writes ``files`` again when the variables their settings carry change; `nil` for files given as they are.
-    var writer: AgentFilesWriter?
-    /// The variables ``files`` carry in their settings.
-    var environment: [String: String] = [:]
-}
-
 extension HostEngine {
     /// Gives the engine the files the agent of `kind` starts with, written for the hook port its daemon listens on now.
-    package func useAgentFiles(_ files: AgentLaunchFiles, for kind: AgentKind) {
-        launchFiles[kind] = AgentLaunchFileSource(files: files)
+    package func useAgentFiles(_ files: AgentLaunchFiles, for kind: AgentKind) async {
+        await launchFiles.use(files, for: kind)
     }
 
     /// Writes the files the agent of `kind` starts with by `write`, the proxy the client gave in its settings, and
@@ -145,30 +135,9 @@ extension HostEngine {
     package func useAgentFiles(
         for kind: AgentKind,
         writing write: @escaping AgentFilesWriter
-    ) throws(AgentFileFailure) {
+    ) async throws(AgentFileFailure) {
         let env = adapters[kind]?.setup?.agentSettingsEnvironment() ?? [:]
-        launchFiles[kind] = AgentLaunchFileSource(files: try write(env), writer: write, environment: env)
-    }
-
-    /// The files of the agent of `kind` with the proxy the client gave now, written again when it changed since: a
-    /// proxy given to another machine of the same home, which shares its secrets, too.
-    ///
-    /// - Throws: `internal` when they cannot be written: the files before would start the agent with the proxy before.
-    private func currentAgentFiles(
-        _ source: AgentLaunchFileSource,
-        of kind: AgentKind,
-        setup: any HostAgentSetup
-    ) throws(HostError) -> AgentLaunchFiles {
-        let env = setup.agentSettingsEnvironment()
-        guard let write = source.writer, env != source.environment else { return source.files }
-        do {
-            let written = try write(env)
-            launchFiles[kind] = AgentLaunchFileSource(files: written, writer: write, environment: env)
-            return written
-        } catch {
-            platform.log.error("The agents' settings file cannot be written", detail: error.path)
-            throw .internal
-        }
+        try await launchFiles.use(writing: write, environment: env, for: kind)
     }
 
     /// The terminal of the agent `params` asks the host to launch.
@@ -182,12 +151,12 @@ extension HostEngine {
     ///   settings that could not be written for a new proxy.
     func agentTerminal(for params: AgentRunParams) async throws(HostError) -> TerminalOpenParams {
         guard let launched = adapters[params.agent], let setup = launched.setup,
-            let given = launchFiles[params.agent]
+            await launchFiles.has(params.agent)
         else {
             throw .refused(.notOnThisMachine)
         }
         guard let program = setup.program() else { throw .agentSetup(params.agent, .notInstalled) }
-        let files = try currentAgentFiles(given, of: params.agent, setup: setup)
+        let files = try await launchFiles.current(of: params.agent, environment: setup.agentSettingsEnvironment())
         if case .automationSession(let item) = params.profile {
             return try await automationTerminal(
                 for: params,
