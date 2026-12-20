@@ -85,7 +85,13 @@ step() {
         return
     fi
     echo "FAILED ($(($(date +%s) - started)) s)"
-    errors=$(grep -E 'error:|✘' "$log" | sort -u | head -40)
+    # Swift Testing's failures with the lines that give their reason, in the log's order; its progress lines are
+    # skipped, as a test's name may hold "error:" and would crowd the failures out.
+    errors=$(awk '/^✘/ { print; detail = /recorded an issue/; next }
+        detail && /^↳/ { print; next }
+        { detail = 0 }
+        /^(◇|✔|↳)/ { next }
+        /error:/ { print }' "$log" | awk '!seen[$0]++' | head -60)
     if [ -n "$errors" ]; then echo "$errors"; else tail -20 "$log"; fi
     echo "Full log: $log"
     exit 1
