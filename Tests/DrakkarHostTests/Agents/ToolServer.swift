@@ -65,6 +65,8 @@ struct ToolServer {
         var book: (any ConnectionsBook)?
         /// Its automations, `nil` for none.
         var automations: AutomationRunnerParts?
+        /// Reads its projects' workspace settings for its engine's maker in place of the disk, `nil` for the disk.
+        var settingsFiles: (any WorkspaceSettingsReading)?
     }
 
     /// Makes the server.
@@ -79,6 +81,8 @@ struct ToolServer {
     ///   - role: What the machine is.
     ///   - book: The machine's own connections, in place of `connections`.
     ///   - automations: The machine's automations; none without.
+    ///   - settingsFiles: Reads the projects' workspace settings for the engine's maker in place of the disk, such as a
+    ///     test's gate over it.
     /// - Throws: What making its folders, its repository or its engine's layout threw.
     init(
         setupFile: String? = nil,
@@ -88,9 +92,16 @@ struct ToolServer {
         connections: ConnectionStore? = nil,
         role: HostEngine.Role = .server,
         book: (any ConnectionsBook)? = nil,
-        automations: AutomationRunnerParts? = nil
+        automations: AutomationRunnerParts? = nil,
+        settingsFiles: (any WorkspaceSettingsReading)? = nil
     ) async throws {
-        let machine = Machine(role: role, connections: connections, book: book, automations: automations)
+        let machine = Machine(
+            role: role,
+            connections: connections,
+            book: book,
+            automations: automations,
+            settingsFiles: settingsFiles
+        )
         self.machine = machine
         root = try LocalDisk().makeFolder(named: "drakkar-create-tool")
         dataFolder = keepsState ? root.appending(path: "data", directoryHint: .isDirectory) : nil
@@ -216,7 +227,8 @@ struct ToolServer {
                     )
                 },
             connectionReplica: machine.connections,
-            automations: machine.automations
+            automations: machine.automations,
+            settingsFiles: machine.settingsFiles
         )
     }
 
