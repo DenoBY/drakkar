@@ -462,7 +462,7 @@ extension GitBranchRenameTests {
         #expect(try await setup.branch(of: model.path.appending(path: "api")) == "feature/login")
         #expect(try await setup.branch(of: model.path.appending(path: "web")) == "feature/login")
         #expect(model.branch == "feature/login")
-        #expect(setup.disk.app.workspaceGroups.first?.branch == "feature/login")
+        #expect(setup.disk.app.workspaceGroups.all.first?.branch == "feature/login")
         withExtendedLifetime(setup.disk) {}
     }
 
@@ -487,7 +487,7 @@ extension GitBranchRenameTests {
         #expect(try await setup.branch(of: model.path.appending(path: "api")) == old)
         #expect(try await setup.branch(of: model.path.appending(path: "web")) == old)
         #expect(model.branch == old)
-        #expect(setup.disk.app.workspaceGroups.first?.branch == old)
+        #expect(setup.disk.app.workspaceGroups.all.first?.branch == old)
         withExtendedLifetime(setup.disk) {}
     }
 

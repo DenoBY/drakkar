@@ -36,7 +36,7 @@ extension WorkspaceGroups {
         guard owner == nil, case .multiRepo = model.repository, let app else { return }
         if listed != nil, isLoadingMembers { return }
         recoverGroups(app, from: listed.map { [$0] } ?? [watch] + members.map(\.watch), present: present)
-        let groups = app.workspaceGroups(of: model.project.root)
+        let groups = app.groupsApp.workspaceGroups(of: model.project.root)
         for row in model.workspaces {
             if let group = groups.first(where: { PathKey.normalized($0.folder) == PathKey.normalized(row.path) }),
                 row.groupID != group.id
@@ -65,7 +65,7 @@ extension WorkspaceGroups {
                 entry.marker?.groupID == nil ? nil : entry.worktree.path
             }
         }
-        if !model.repository.isGit { folders += app.workspaceGroups(of: model.project.root).map(\.folder) }
+        if !model.repository.isGit { folders += app.groupsApp.workspaceGroups(of: model.project.root).map(\.folder) }
         var present: [String: Bool] = [:]
         for folder in folders {
             let key = PathKey.normalized(folder)
@@ -92,19 +92,19 @@ extension WorkspaceGroups {
                     base: found.marker.base
                 )
             }
-            if var group = app.workspaceGroups.first(where: { $0.id == id }) {
+            if var group = app.groupsApp.all.first(where: { $0.id == id }) {
                 let missing = members.filter { group.member(of: $0.project) == nil }
                 guard !missing.isEmpty else { continue }
                 // The root's own worktree comes first, whichever list named it last.
                 let missingRoot = missing.filter { PathKey.normalized($0.project) == rootKey }
                 group.members = missingRoot + group.members + missing.filter { !missingRoot.contains($0) }
-                app.keepGroup(group)
+                app.groupsApp.keepGroup(group)
                 continue
             }
             guard let first = entries.first else { continue }
             let rootMember = members.first { PathKey.normalized($0.project) == rootKey }
             let folder = rootMember?.worktree ?? first.entry.worktree.path.deletingLastPathComponent()
-            app.keepGroup(
+            app.groupsApp.keepGroup(
                 WorkspaceGroup(
                     id: id,
                     name: first.marker.name,
@@ -205,7 +205,7 @@ extension WorkspaceGroups {
         guard var group = workspaceGroups.first(where: { $0.id == id }),
             model.workspaces.contains(where: { $0 === workspace }), workspaceGroup(of: workspace)?.id == id
         else {
-            await app?.clearGroupID(of: created.workspace.path)
+            await app?.groupsApp.clearGroupID(of: created.workspace.path)
             member?.watch.scheduleRefresh()
             let folder = created.workspace.path.lastPathComponent
             return .failure(
@@ -225,7 +225,7 @@ extension WorkspaceGroups {
                 )
             )
         }
-        app?.keepGroup(group)
+        app?.groupsApp.keepGroup(group)
         delegate?.recordWorkspaceEvent(.projectAdded(name: project.name, workspace: PathKey.normalized(workspace.path)))
         if let problem = Self.setupProblem(of: created) {
             delegate?.notice = .failure(

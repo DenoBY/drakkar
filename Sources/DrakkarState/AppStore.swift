@@ -125,8 +125,8 @@ package final class AppStore {
     }
     /// The sizes the user dragged the panels and dialogs to.
     package let panels = AppPanels()
-    /// Workspaces of folders of several repositories, open or not.
-    package internal(set) var workspaceGroups: [WorkspaceGroup] = []
+    /// Workspaces of folders of several repositories, the subagents' copies of them and the names creations hold.
+    package let workspaceGroups: AppWorkspaceGroups
     /// Every notification: the windows' stacks, the history behind the bell, the missed count.
     package let noticeCenter: NoticeCenter
     /// The long work under way in the background, which the corner of every status bar shows.
@@ -214,8 +214,6 @@ package final class AppStore {
     @ObservationIgnored package weak var machineRestarts: (any MachineRestartDelegate)?
     /// The terminals of this Mac's panes, which tell who may have a pane's secrets.
     @ObservationIgnored package weak var paneTerminals: (any PaneTerminals)?
-    /// The workspaces of several repositories this Mac's host keeps: ``workspaceGroups`` is what it last told.
-    let groupRecords: HostWorkspaceGroups
 
     @ObservationIgnored let services: StoreServices
     /// The launchers of new agents; Restart listening replaces them with ones for the new port.
@@ -249,9 +247,6 @@ package final class AppStore {
     /// What the hooks told about subagents and sessions this run, so Drakkar never removes the copy
     /// of a subagent that may still work in it.
     @ObservationIgnored var subagentActivity: SubagentActivity
-    /// The folders of subagents' copies of workspaces of several repositories being checked for removal, by
-    /// normalized path: each project's store asks for its own copy, and one check takes them all.
-    @ObservationIgnored var removingGroupCopies: Set<String> = []
     /// Review of every open project, for an agent's `merge_workspace` while Review may be closed.
     ///
     /// The composition root sets it.
@@ -268,13 +263,6 @@ package final class AppStore {
     /// The windows opened before the host's lists of workspaces were followed: the start of the following reads
     /// every list again.
     @ObservationIgnored private var listsMissedFollowing = false
-    /// `ws-N` names promised to workspaces being created in any project, before their folders exist.
-    ///
-    /// One set for all projects: a workspace of a folder of several repositories takes its name in each of
-    /// its projects, so two projects creating at once could otherwise pick the same name.
-    @ObservationIgnored var reservedWorkspaceNames: Set<String> = []
-    /// How many names of ``reservedWorkspaceNames`` were given back.
-    @ObservationIgnored var releasedWorkspaceNames = 0
     /// How often the processes that keep agents' copies and external worktrees busy are checked for
     /// having exited (``ProjectStore/refreshBusy(workRead:)``).
     @ObservationIgnored var busyProcessCheckInterval = Duration.seconds(5)
@@ -304,10 +292,6 @@ package final class AppStore {
         self.activities = activities
         setupActivities = SetupActivities(activities: activities, machines: machines)
         agentPlacements = AgentPlacements(client: machines.thisMac.client)
-        let groupLog = DrakkarLog(.storage)
-        groupRecords = HostWorkspaceGroups(client: machines.thisMac.client) { method, error in
-            groupLog.error("A call of the workspace groups failed", error: error, context: method)
-        }
         subagentActivity = SubagentActivity(copyNames: services.agents.subagentCopyNames)
         thisMacAwake = ThisMacAwake(client: machines.thisMac.client)
         let trash = TrashKeeper(services: services, host: HostWorkspaceDeletes(client: machines.thisMac.client))
@@ -365,6 +349,11 @@ package final class AppStore {
             noticeCenter: noticeCenter,
             appSettings: appSettings
         )
+        workspaceGroups = AppWorkspaceGroups(
+            client: machines.thisMac.client,
+            services: services,
+            preferences: preferences
+        )
         replicas = ReplicaRunner(machines: machines)
         moveCleanup = MoveCleanupRunner(machines: machines)
         inbox.sessions = inboxPanes
@@ -389,6 +378,7 @@ package final class AppStore {
         backlogs.delegate = self
         appSettings.delegate = self
         preferences.delegate = self
+        workspaceGroups.delegate = self
         connectNoticeCenter()
     }
 
@@ -1279,21 +1269,6 @@ package final class AppStore {
         )
     }
 
-    /// Reads the workspaces of several repositories again after another client changed them.
-    func reloadGroups() async {
-        while true {
-            let before = workspaceGroups
-            let read = await groupRecords.load()
-            // Re-check after await: a change made meanwhile went out after the read began.
-            guard workspaceGroups == before else { continue }
-            guard let read else {
-                return Self.log.error("Reading the workspace groups again failed; they stay as they are")
-            }
-            workspaceGroups = read
-            return
-        }
-    }
-
     /// Follows the host's lists of workspaces: a workspace made or deleted past the app, as with `git worktree` in a
     /// terminal, shows as the host sees it.
     ///
@@ -1334,12 +1309,7 @@ package final class AppStore {
 
     /// Follows what other clients change on the host: backlogs, Review's notes and the projects' preferences.
     private func listenForStorageChanges() {
-        let groupChanges = groupRecords.changes()
-        tasks.append(
-            Task { [weak self] in
-                for await _ in groupChanges { await self?.reloadGroups() }
-            }
-        )
+        tasks.append(workspaceGroups.listen())
         if let following = preferences.listen() { tasks.append(following) }
         if let changes = services.backlog?.changes() {
             tasks.append(
@@ -1397,7 +1367,7 @@ package final class AppStore {
         trashedProjects = state.trashedProjects
         groups = state.groups
         panels.restore(state.panels)
-        workspaceGroups = await groupRecords.load() ?? []
+        await workspaceGroups.load()
         scratch.restore(state.scratch)
         // Tabs of a project removed from Welcome wait for Open folder only while its folder is
         // there; a listed project keeps them even then, its disk may just not be mounted yet.
@@ -1537,7 +1507,7 @@ extension AppStore: TrashKeeperDelegate {
 
 extension AppStore: MoveCleanupDelegate, ReplicaRunnerDelegate, ConnectionsSyncDelegate, AppPanelsDelegate {}
 
-extension AppStore: BacklogsDelegate, AppSettingsDelegate, PreferencesDelegate {}
+extension AppStore: BacklogsDelegate, AppSettingsDelegate, PreferencesDelegate, AppWorkspaceGroupsDelegate {}
 
 extension AppStore: SetupActivitiesDelegate {
     var storesAndPlaces: [ProjectStore] { allStores + placeStores }

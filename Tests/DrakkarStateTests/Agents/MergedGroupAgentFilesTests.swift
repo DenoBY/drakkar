@@ -101,7 +101,7 @@ struct MergedGroupAgentFilesTests {
         await settle(root)
         #expect(disk.exists(fixture.group.folder), "\(String(describing: root.notice))")
         #expect(read(Self.skill, in: fixture.api) == Self.agreed + "from the workspace\n")
-        #expect(disk.app.workspaceGroups.map(\.id) == [fixture.group.id])
+        #expect(disk.app.workspaceGroups.all.map(\.id) == [fixture.group.id])
 
         // The same skill as its target's: nothing of it is lost.
         try disk.write(Self.skill, Self.agreed, in: fixture.api)
@@ -116,7 +116,7 @@ struct MergedGroupAgentFilesTests {
         #expect(await eventually { !fixture.disk.exists(fixture.group.folder) })
         #expect(!fixture.disk.exists(fixture.api))
         // The record goes once the window took the host's word, after the folders.
-        #expect(await eventually { fixture.disk.app.workspaceGroups.isEmpty })
+        #expect(await eventually { fixture.disk.app.workspaceGroups.all.isEmpty })
     }
 
     @Test("The agent's Delete of a workspace whose project's skill without a record differs deletes it, as before")
@@ -134,6 +134,6 @@ struct MergedGroupAgentFilesTests {
         #expect(!deleted.isError, "\(deleted.text)")
         #expect(!disk.exists(fixture.group.folder))
         #expect(!disk.exists(fixture.api))
-        #expect(disk.app.workspaceGroups.isEmpty)
+        #expect(disk.app.workspaceGroups.all.isEmpty)
     }
 }

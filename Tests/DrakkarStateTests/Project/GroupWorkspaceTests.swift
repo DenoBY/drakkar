@@ -60,7 +60,7 @@ struct GroupWorkspaceTests {
         let (disk, root) = try await plainRoot()
         await root.creations.newWorkspace(request(disk, ["api", "web"], in: "ivroshe"))
         #expect(root.creations.error == nil)
-        let group = try #require(disk.app.workspaceGroups.first)
+        let group = try #require(disk.app.workspaceGroups.all.first)
         #expect(group.name == "ws-1")
         #expect(group.branch == "feature/login")
         #expect(group.members.map(\.project.lastPathComponent) == ["api", "web"])
@@ -90,10 +90,10 @@ struct GroupWorkspaceTests {
     func recoversFromMarkers() async throws {
         let (disk, root) = try await plainRoot()
         await root.creations.newWorkspace(request(disk, ["api", "web"], in: "ivroshe"))
-        let group = try #require(disk.app.workspaceGroups.first)
-        disk.app.forgetGroup(group.id)
+        let group = try #require(disk.app.workspaceGroups.all.first)
+        disk.app.workspaceGroups.forgetGroup(group.id)
         for member in root.members { await member.refreshGit() }
-        let found = try #require(disk.app.workspaceGroups.first)
+        let found = try #require(disk.app.workspaceGroups.all.first)
         #expect(found.id == group.id)
         #expect(found.name == "ws-1")
         #expect(Set(found.members.map(\.project.lastPathComponent)) == ["api", "web"])
@@ -108,16 +108,16 @@ struct GroupWorkspaceTests {
         let first = await disk.open(disk.repo("many"))
         await first.creations.newWorkspace(request(disk, ["p1", "p2"], in: "many"))
         #expect(first.creations.error == nil)
-        let group = try #require(disk.app.workspaceGroups.first)
+        let group = try #require(disk.app.workspaceGroups.all.first)
         // The saved list lost: the next launch makes the record again from the markers.
-        disk.app.forgetGroup(group.id)
+        disk.app.workspaceGroups.forgetGroup(group.id)
         await disk.relaunch()
 
         let root = await disk.open(disk.repo("many"))
 
         #expect(root.members.count == names.count)
         #expect(root.groups.recoveryReads <= 2 * (names.count + 1))
-        let found = try #require(disk.app.workspaceGroups.first)
+        let found = try #require(disk.app.workspaceGroups.all.first)
         #expect(found.id == group.id)
         #expect(Set(found.members.map(\.project.lastPathComponent)) == ["p1", "p2"])
         #expect(try groupModel(in: root).groupID == group.id)
@@ -133,7 +133,7 @@ struct GroupWorkspaceTests {
             return
         }
         #expect(detail == "Taken in web: branch feature/login exists")
-        #expect(disk.app.workspaceGroups.isEmpty)
+        #expect(disk.app.workspaceGroups.all.isEmpty)
         #expect(try await disk.listedWorktrees(in: disk.repo("ivroshe/api")).count == 1)
     }
 
@@ -153,11 +153,11 @@ struct GroupWorkspaceTests {
         let card = try #require(root.creations.error)
         #expect(card.cause == .other)
         #expect(card.gitMessage?.hasPrefix("web: ") == true)
-        #expect(disk.app.workspaceGroups.isEmpty)
+        #expect(disk.app.workspaceGroups.all.isEmpty)
         try FileManager.default.removeItem(at: hook)
         await root.creations.retryWorkspace()
         #expect(root.creations.error == nil)
-        #expect(disk.app.workspaceGroups.first?.branch == "feature/login")
+        #expect(disk.app.workspaceGroups.all.first?.branch == "feature/login")
     }
 
     @Test(
@@ -200,12 +200,12 @@ struct GroupWorkspaceTests {
         await creating.value
         await refreshing.value
         #expect(root.creations.error != nil)
-        #expect(disk.app.workspaceGroups.isEmpty)
+        #expect(disk.app.workspaceGroups.all.isEmpty)
 
         try FileManager.default.removeItem(at: hook)
         await root.creations.retryWorkspace()
         #expect(root.creations.error == nil)
-        #expect(disk.app.workspaceGroups.count == 1)
+        #expect(disk.app.workspaceGroups.all.count == 1)
         let group = try #require(root.groups.workspaceGroup(of: try groupModel(in: root)))
         #expect(group.members.map(\.project.lastPathComponent) == ["api", "web"])
     }
@@ -220,7 +220,7 @@ struct GroupWorkspaceTests {
             Issue.record("expected docs to be added")
             return
         }
-        let group = try #require(disk.app.workspaceGroups.first)
+        let group = try #require(disk.app.workspaceGroups.all.first)
         #expect(group.members.map(\.project.lastPathComponent) == ["api", "docs"])
         let worktree = try #require(group.member(of: docs)?.worktree)
         #expect(try await disk.git("rev-parse", "--abbrev-ref", "HEAD", in: worktree) == "feature/login")
@@ -243,7 +243,7 @@ struct GroupWorkspaceTests {
         let model = try groupModel(in: root)
         let block = try #require(model.ports)
         #expect(block.count == 30)
-        var group = try #require(disk.app.workspaceGroups.first)
+        var group = try #require(disk.app.workspaceGroups.all.first)
         let env = { (project: String) throws -> String? in
             let worktree = try #require(group.member(of: disk.repo("ivroshe/\(project)"))).worktree
             return try? String(contentsOf: worktree.appending(path: "env.txt"), encoding: .utf8)
@@ -256,7 +256,7 @@ struct GroupWorkspaceTests {
             Issue.record("expected docs to be added")
             return
         }
-        group = try #require(disk.app.workspaceGroups.first)
+        group = try #require(disk.app.workspaceGroups.all.first)
         #expect(try env("docs") == "api\ndocs\nweb|\(block.base + 10)|\(block.base)|10")
 
         let api = try #require(root.members.first { $0.project.name == "api" })
@@ -279,7 +279,7 @@ struct GroupWorkspaceTests {
         asked.agent = .claude
         await root.creations.newWorkspace(asked)
         let model = try groupModel(in: root)
-        let group = try #require(disk.app.workspaceGroups.first)
+        let group = try #require(disk.app.workspaceGroups.all.first)
         let worktree = try #require(group.member(of: disk.repo("ivroshe/web"))).worktree
         #expect(disk.exists(worktree.appending(path: "ran.txt")))
         #expect(root.setups.group(at: model.path)?.phase == .failed)
@@ -359,8 +359,8 @@ struct GroupWorkspaceTests {
         asked.agent = .claude
         let creation = Task { await root.creations.newWorkspace(asked) }
         let group = try await {
-            #expect(await eventually { disk.app.workspaceGroups.first != nil })
-            return try #require(disk.app.workspaceGroups.first)
+            #expect(await eventually { disk.app.workspaceGroups.all.first != nil })
+            return try #require(disk.app.workspaceGroups.all.first)
         }()
         let apiWorktree = try #require(group.member(of: disk.repo("ivroshe/api"))).worktree
         let webWorktree = try #require(group.member(of: disk.repo("ivroshe/web"))).worktree
@@ -628,7 +628,7 @@ struct GroupWorkspaceTests {
         let (disk, root) = try await plainRoot(serviceRunner: runner)
         await root.creations.newWorkspace(request(disk, ["api"], in: "ivroshe"))
         let model = try groupModel(in: root)
-        let group = try #require(disk.app.workspaceGroups.first)
+        let group = try #require(disk.app.workspaceGroups.all.first)
         let docs = disk.repo("ivroshe/docs")
         let api = try #require(group.member(of: disk.repo("ivroshe/api")))
         // The lists the creation scheduled, read before the Add: api's names the workspace.
@@ -642,7 +642,7 @@ struct GroupWorkspaceTests {
             },
             step: { _ in
                 _ = try? await disk.git("worktree", "remove", "--force", api.worktree.path, in: api.project)
-                await MainActor.run { app.forgetGroup(group.id) }
+                await MainActor.run { app.workspaceGroups.forgetGroup(group.id) }
                 // A list read now, as one scheduled after the creation lands, makes no record again.
                 await root.groups.syncGroupModels()
             }
@@ -654,7 +654,7 @@ struct GroupWorkspaceTests {
         }
 
         #expect(failure.message.hasSuffix("stays as an ordinary workspace of docs."))
-        #expect(!disk.app.workspaceGroups.contains { $0.member(of: docs) != nil })
+        #expect(!disk.app.workspaceGroups.all.contains { $0.member(of: docs) != nil })
         let worktree = WorkspaceGroup.memberFolder(of: docs, root: group.root, in: group.folder)
         #expect(disk.exists(worktree))
         let marker = try await WorktreeMarkerStore(git: disk.client).read(in: worktree)
@@ -688,7 +688,7 @@ struct GroupWorkspaceTests {
         }
 
         #expect(refusal.withLock { $0 } == "It is getting a project added. Try again once that is done.")
-        let group = try #require(disk.app.workspaceGroups.first)
+        let group = try #require(disk.app.workspaceGroups.all.first)
         #expect(group.members.map(\.project.lastPathComponent) == ["api", "docs"])
         #expect(disk.exists(group.folder))
 
@@ -699,7 +699,7 @@ struct GroupWorkspaceTests {
         }
         root.removals.finishingByUser.remove(PathKey.normalized(model.path))
         #expect(failure.message == "\(model.name) is being merged or deleted. Try again when that is done.")
-        #expect(disk.app.workspaceGroups.first?.member(of: disk.repo("ivroshe/web")) == nil)
+        #expect(disk.app.workspaceGroups.all.first?.member(of: disk.repo("ivroshe/web")) == nil)
     }
 
     /// Runs Delete of `model` as its dialog would, and returns the detail of the notice it ends with.
@@ -715,7 +715,7 @@ struct GroupWorkspaceTests {
         let (disk, root) = try await plainRoot()
         await root.creations.newWorkspace(request(disk, ["api", "web"], in: "ivroshe"))
         let model = try groupModel(in: root)
-        let group = try #require(disk.app.workspaceGroups.first)
+        let group = try #require(disk.app.workspaceGroups.all.first)
         let api = try #require(group.member(of: disk.repo("ivroshe/api"))?.worktree)
         let web = try #require(group.member(of: disk.repo("ivroshe/web"))?.worktree)
         try disk.write("pay.txt", "pay\n", in: api)
@@ -739,7 +739,7 @@ struct GroupWorkspaceTests {
     func deletesPlainRootGroup() async throws {
         let (disk, root) = try await plainRoot()
         await root.creations.newWorkspace(request(disk, ["api", "web"], in: "ivroshe"))
-        let group = try #require(disk.app.workspaceGroups.first)
+        let group = try #require(disk.app.workspaceGroups.all.first)
         for member in root.members { await member.refreshGit() }
         let model = try groupModel(in: root)
         let review = disk.center.store(for: root)
@@ -749,7 +749,7 @@ struct GroupWorkspaceTests {
         #expect(facts.keptFiles.isEmpty)
         await review.runGroupDelete(facts, choice: facts.defaultChoice)
         #expect(!disk.exists(group.folder))
-        #expect(disk.app.workspaceGroups.isEmpty)
+        #expect(disk.app.workspaceGroups.all.isEmpty)
         #expect(root.workspaces.isEmpty)
         // The root's file is untouched: only the link went.
         #expect(disk.exists(disk.repo("ivroshe").appending(path: "compose.yml")))
@@ -759,7 +759,7 @@ struct GroupWorkspaceTests {
             return
         }
         await review.undoDelete(undo)
-        #expect(disk.app.workspaceGroups.first?.id == group.id)
+        #expect(disk.app.workspaceGroups.all.first?.id == group.id)
         #expect(disk.exists(group.folder.appending(path: "compose.yml")))
         for member in group.members { #expect(disk.exists(member.worktree)) }
         #expect(try groupModel(in: root).groupID == group.id)
@@ -792,7 +792,7 @@ struct GroupWorkspaceTests {
     @Test("A root without git gives its workspace its own .idea and notes; Delete takes them, Undo brings them back")
     func copiesRootFilesWithUndo() async throws {
         let (disk, root) = try await rootWithCopies()
-        let group = try #require(disk.app.workspaceGroups.first)
+        let group = try #require(disk.app.workspaceGroups.all.first)
         for name in [".idea", "notes"] {
             #expect(Self.isOwnEntry(name, in: group.folder), "\(name) is not a copy of its own")
         }
@@ -820,7 +820,7 @@ struct GroupWorkspaceTests {
     @Test("An edited copy of the root's file keeps the folder: Delete names and leaves it, the agent's Delete refuses")
     func editedRootCopyStays() async throws {
         let (disk, root) = try await rootWithCopies()
-        let group = try #require(disk.app.workspaceGroups.first)
+        let group = try #require(disk.app.workspaceGroups.all.first)
         let edited = group.folder.appending(path: ".idea/workspace.xml")
         try Data("<project edited/>\n".utf8).write(to: edited)
         let model = try groupModel(in: root)
@@ -846,7 +846,7 @@ struct GroupWorkspaceTests {
                     detail: "Files no project holds are in its folder: .idea. Ask the user to delete it from Review."
                 )
         )
-        #expect(disk.app.workspaceGroups.first?.id == group.id)
+        #expect(disk.app.workspaceGroups.all.first?.id == group.id)
 
         let facts = try #require(try await review.groupDeleteFacts(of: model))
         #expect(facts.keptFiles == [".idea"])
@@ -874,7 +874,7 @@ struct GroupWorkspaceTests {
         var request = request(disk, ["api", "web"], in: "ivroshe")
         request.projects[0].base = "develop"
         await root.creations.newWorkspace(request)
-        let group = try #require(disk.app.workspaceGroups.first)
+        let group = try #require(disk.app.workspaceGroups.all.first)
         let apiKey = PathKey.normalized(api)
         let worktree = try #require(group.members.first { PathKey.normalized($0.project) == apiKey }?.worktree)
         try disk.write("login.txt", "login\n", in: worktree)
@@ -889,7 +889,7 @@ struct GroupWorkspaceTests {
         #expect(removal.removed.mergedIntoBase)
 
         await review.runGroupDelete(facts, choice: facts.defaultChoice)
-        #expect(disk.app.workspaceGroups.isEmpty)
+        #expect(disk.app.workspaceGroups.all.isEmpty)
         let trash = disk.workspacesRoot.appending(path: TrashedWorktree.rootTrashFolder, directoryHint: .isDirectory)
         let record = try #require(
             WorktreeTrash.records(in: trash).first { PathKey.normalized(URL(filePath: $0.projectRoot)) == apiKey }
@@ -912,7 +912,7 @@ struct GroupWorkspaceTests {
         )
         await root.creations.newWorkspace(request(disk, ["web"], in: "shop"))
         #expect(root.creations.error == nil)
-        let group = try #require(disk.app.workspaceGroups.first)
+        let group = try #require(disk.app.workspaceGroups.all.first)
         #expect(!disk.exists(group.folder.appending(path: "root-setup.txt")))
         // Not copied, nor linked: an untracked file of the root is its own work. What git ignores is linked.
         #expect(!disk.exists(group.folder.appending(path: "notes.txt")))
@@ -937,7 +937,7 @@ struct GroupWorkspaceTests {
         let (disk, root) = try await repositoryRoot()
         await root.creations.newWorkspace(request(disk, ["web"], in: "shop"))
         #expect(root.creations.error == nil)
-        let group = try #require(disk.app.workspaceGroups.first)
+        let group = try #require(disk.app.workspaceGroups.all.first)
         #expect(group.members.map(\.project.lastPathComponent) == ["shop", "web"])
         #expect(try await disk.git("rev-parse", "--abbrev-ref", "HEAD", in: group.folder) == "feature/login")
         await root.refreshGit()
@@ -961,7 +961,7 @@ struct GroupWorkspaceTests {
         await review.runGroupDelete(facts, choice: facts.defaultChoice)
         #expect(order.withLock { $0 } == ["web", "shop"])
         #expect(!disk.exists(group.folder))
-        #expect(disk.app.workspaceGroups.isEmpty)
+        #expect(disk.app.workspaceGroups.all.isEmpty)
         #expect(root.workspaces.isEmpty)
 
         guard case .deleted(_, _, _, _, let undo?) = review.notice else {
@@ -971,7 +971,7 @@ struct GroupWorkspaceTests {
         await review.undoDelete(undo)
         #expect(disk.exists(group.folder))
         #expect(disk.exists(try #require(group.member(of: disk.repo("shop/web"))).worktree))
-        #expect(disk.app.workspaceGroups.first?.id == group.id)
+        #expect(disk.app.workspaceGroups.all.first?.id == group.id)
         await root.refreshGit()
         #expect(root.workspaces.first?.groupID == group.id)
     }

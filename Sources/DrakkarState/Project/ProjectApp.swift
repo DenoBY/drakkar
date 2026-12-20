@@ -11,7 +11,7 @@ typealias ProjectApp = ProjectStoreApp & ProjectWindowApp & ProjectViewApp & Wor
     & ProjectWorktreesApp & WorkspaceRemovalsApp & TabPlacesApp
 
 /// What a project's store itself calls on the app it is open in.
-typealias ProjectStoreApp = ProjectPreferencesApp & ProjectGroupsApp & ProjectAgentsApp & ProjectSubagentsApp
+typealias ProjectStoreApp = ProjectPreferencesApp & ProjectAgentsApp & ProjectSubagentsApp
     & ProjectNoticesApp & ProjectStoresApp & ProjectMachinesApp & ProjectDeletesApp
 
 /// The settings and saved preferences a project reads and changes.
@@ -61,14 +61,39 @@ protocol ProjectSettingsApp: AnyObject {
     func stopAskingBeforeClosingTab()
 }
 
-/// The app's folders of several repositories and the copies their agents made.
+/// The app's workspaces of several repositories, the copies their agents made and the names creations hold in every
+/// project.
 @MainActor
 protocol ProjectGroupsApp: AnyObject {
+    var all: [WorkspaceGroup] { get }
+    func workspaceGroups(of root: URL) -> [WorkspaceGroup]
     func keepGroup(_ group: WorkspaceGroup)
+    func clearGroupID(of worktree: URL) async
     func removeGroupCopyIfClean(containing copy: WorkspaceModel, in store: ProjectStore) async
+    func groupCopyParts(
+        in folder: URL,
+        of group: WorkspaceGroup
+    ) -> [(store: any GroupCopyLister, copy: WorkspaceModel)]
+    func holdsTabs(inside folder: URL, of group: WorkspaceGroup) -> Bool
+    var removingGroupCopies: Set<String> { get set }
+    var reservedWorkspaceNames: Set<String> { get set }
+    var releasedWorkspaceNames: Int { get set }
 }
 
-extension AppStore: ProjectGroupsApp {}
+extension AppStore {
+    var groupsApp: any ProjectGroupsApp { workspaceGroups }
+
+    /// See ``AppWorkspaceGroups/removingGroupCopies``: Review reads it here.
+    var removingGroupCopies: Set<String> {
+        get { workspaceGroups.removingGroupCopies }
+        set { workspaceGroups.removingGroupCopies = newValue }
+    }
+
+    /// See ``AppWorkspaceGroups/reload()``: Review calls it here.
+    func reloadGroups() async {
+        await workspaceGroups.reload()
+    }
+}
 
 /// Starting the agents of a project's panes and following what they do.
 @MainActor
@@ -138,6 +163,8 @@ protocol ProjectStoresApp: AnyObject {
     func visibilityChanged()
     /// The backlogs of the projects.
     var backlogsApp: any ProjectBacklogsApp { get }
+    /// The workspaces of several repositories and the copies their agents made.
+    var groupsApp: any ProjectGroupsApp { get }
     var reviews: ReviewCenter? { get }
     /// Makes the hidden store of the repository at `folder` of `owner`, a folder of several, open in this app.
     func memberStore(at folder: URL, of owner: ProjectStore) -> ProjectStore

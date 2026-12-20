@@ -569,7 +569,7 @@ extension AgentCopies {
     /// the hooks' events and refreshes, does not walk them.
     ///
     /// A project's copy in a subagent's copy of a workspace of several repositories goes only with the
-    /// copies of all the other projects (``AppStore/removeGroupCopyIfClean(containing:in:)``).
+    /// copies of all the other projects (``AppWorkspaceGroups/removeGroupCopyIfClean(containing:in:)``).
     private func removeIfClean(_ copy: WorkspaceModel) async {
         if app != nil, subagentMarker(of: copy)?.groupID != nil {
             await delegate?.removeGroupCopyIfClean(containing: copy)

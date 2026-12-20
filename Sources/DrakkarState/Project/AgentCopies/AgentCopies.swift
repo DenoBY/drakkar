@@ -12,13 +12,8 @@ protocol AgentCopiesApp: AnyObject {
     var subagentRuns: Int { get }
     var liveAgentSessions: Set<String> { get }
     var busyProcessCheckInterval: Duration { get }
-    var workspaceGroups: [WorkspaceGroup] { get }
-    func groupCopyParts(
-        in folder: URL,
-        of group: WorkspaceGroup
-    ) -> [(store: any GroupCopyLister, copy: WorkspaceModel)]
-    func holdsTabs(inside folder: URL, of group: WorkspaceGroup) -> Bool
-    var removingGroupCopies: Set<String> { get set }
+    /// The app's workspaces of several repositories and their subagents' copies.
+    var groupsApp: any ProjectGroupsApp { get }
     /// What is kept about each project.
     var preferencesApp: any SavedPreferencesApp { get }
     var trash: TrashKeeper { get }
@@ -72,7 +67,7 @@ extension ProjectStore: AgentCopiesDelegate {
     }
 
     func removeGroupCopyIfClean(containing copy: WorkspaceModel) async {
-        await app?.removeGroupCopyIfClean(containing: copy, in: self)
+        await app?.groupsApp.removeGroupCopyIfClean(containing: copy, in: self)
     }
 }
 

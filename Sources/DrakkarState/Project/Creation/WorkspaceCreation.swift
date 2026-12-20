@@ -9,12 +9,11 @@ import Observation
 /// worktrees hold their branches.
 @MainActor
 protocol WorkspaceCreationApp: AnyObject {
-    var reservedWorkspaceNames: Set<String> { get set }
-    var releasedWorkspaceNames: Int { get set }
+    /// The app's workspaces of several repositories and the names creations hold in every project.
+    var groupsApp: any ProjectGroupsApp { get }
     var settings: Settings { get }
     /// What is kept about each project.
     var preferencesApp: any SavedPreferencesApp { get }
-    func keepGroup(_ group: WorkspaceGroup)
     var trash: TrashKeeper { get }
 }
 
@@ -83,7 +82,7 @@ package final class WorkspaceCreation {
     /// The card of the last creation the machine refused.
     package internal(set) var error: WorkspaceCreationError?
     /// `ws-N` names promised to workspaces being created when there is no app; with one,
-    /// ``AppStore/reservedWorkspaceNames`` holds them for every project (``reservedNames``).
+    /// ``AppWorkspaceGroups/reservedWorkspaceNames`` holds them for every project (``reservedNames``).
     @ObservationIgnored private var ownReservedNames: Set<String> = []
     @ObservationIgnored private var ownReleasedNames = 0
     /// Branches promised to workspaces being created, before git has made them.
@@ -185,21 +184,21 @@ package final class WorkspaceCreation {
 
     /// `ws-N` names promised to workspaces being created in any open project, before their folders exist.
     var reservedNames: Set<String> {
-        get { app?.reservedWorkspaceNames ?? ownReservedNames }
+        get { app?.groupsApp.reservedWorkspaceNames ?? ownReservedNames }
         set {
-            if let app { app.reservedWorkspaceNames = newValue } else { ownReservedNames = newValue }
+            if let app { app.groupsApp.reservedWorkspaceNames = newValue } else { ownReservedNames = newValue }
         }
     }
 
     /// How many reserved names were given back, in any open project.
     var releasedNames: Int {
-        app?.releasedWorkspaceNames ?? ownReleasedNames
+        app?.groupsApp.releasedWorkspaceNames ?? ownReleasedNames
     }
 
     /// Gives back a name a creation held, once its worktree is made or it failed.
     func releaseName(_ name: String) {
         reservedNames.remove(name)
-        if let app { app.releasedWorkspaceNames += 1 } else { ownReleasedNames += 1 }
+        if let app { app.groupsApp.releasedWorkspaceNames += 1 } else { ownReleasedNames += 1 }
     }
 
     /// Holds `name`, read as free when ``releasedNames`` was `releases`; false when it is held, or when a

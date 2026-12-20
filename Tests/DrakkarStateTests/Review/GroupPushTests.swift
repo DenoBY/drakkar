@@ -77,7 +77,7 @@ struct GroupPushTests {
 
         #expect(try await setup.branch(of: "api") == "feature/login")
         #expect(try await setup.branch(of: "web") == "feature/login")
-        #expect(setup.disk.app.workspaceGroups.first?.branch == "feature/login")
+        #expect(setup.disk.app.workspaceGroups.all.first?.branch == "feature/login")
         #expect(setup.model.branch == "feature/login")
         guard case .groupFinished(let report)? = setup.review.notice else {
             Issue.record("No notice: \(String(describing: setup.review.notice))")
@@ -134,7 +134,7 @@ struct GroupPushTests {
         )
         #expect(try await setup.branch(of: "api") == setup.unnamed)
         #expect(try await setup.branch(of: "web") == setup.unnamed)
-        #expect(setup.disk.app.workspaceGroups.first?.branch == setup.unnamed)
+        #expect(setup.disk.app.workspaceGroups.all.first?.branch == setup.unnamed)
         #expect(try await setup.disk.git("branch", "--list", in: remote).isEmpty)
     }
 }

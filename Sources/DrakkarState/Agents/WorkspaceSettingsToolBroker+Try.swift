@@ -114,7 +114,7 @@ extension WorkspaceSettingsToolBroker {
         }
         let place = report.place
         for store in [place] + place.members { await store.services.workspaceRuns.saved() }
-        await app.groupRecords.flush()
+        await app.workspaceGroups.records.flush()
         return await deleteTrial(workspace, report, app: app)
     }
 

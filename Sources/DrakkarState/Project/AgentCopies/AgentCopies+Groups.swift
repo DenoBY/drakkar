@@ -12,108 +12,6 @@ struct CleanCopy {
     let parentRef: String
 }
 
-/// The subagents' copies of a workspace of a folder of several repositories: one folder with a copy of each
-/// project, each listed by its project's store, which goes as one.
-extension AppStore {
-    private static let groupCopyLog = DrakkarLog(.workspaces)
-
-    /// Removes the subagent's copy of a workspace of several repositories that `copy`, one project's copy, is
-    /// in, when nothing uses it and the copy of every project holds nothing its parent lacks: the projects'
-    /// copies first, the root's own last, then a folder without git with its links.
-    ///
-    /// Each project's copy is checked as one of a single repository is (``AgentCopies/cleanForRemoval(_:)``);
-    /// one with work keeps them all, as does a tab inside the folder or a project's copy no store lists yet.
-    func removeGroupCopyIfClean(containing copy: WorkspaceModel, in store: ProjectStore) async {
-        guard let marker = store.agentCopies.subagentMarker(of: copy), let id = marker.groupID,
-            let group = workspaceGroups.first(where: { $0.id == id })
-        else { return }
-        let folder = WorkspaceGroup.copyFolder(
-            of: copy.path,
-            project: URL(filePath: marker.projectRoot, directoryHint: .isDirectory),
-            root: group.root
-        )
-        let key = PathKey.normalized(folder)
-        guard removingGroupCopies.insert(key).inserted else { return }
-        defer { removingGroupCopies.remove(key) }
-        let onDisk = await services.worktrees.groupCopyProjects(in: folder).count
-        // Re-check after await: a tab may have opened there meanwhile.
-        guard !holdsTabs(inside: folder, of: group) else {
-            copy.removalCheckedAt = nil
-            return
-        }
-        let parts = groupCopyParts(in: folder, of: group)
-        // A project's copy on disk that no store lists yet, or lists from before the hook marked it, would be
-        // left behind alone: its store reads it again, and the check its work starts takes them all.
-        guard parts.count == onDisk else {
-            let root = store.owner ?? store
-            for project in [root] + root.members where !parts.contains(where: { $0.store === project }) {
-                project.watch.scheduleRefresh()
-            }
-            return
-        }
-        await removeIfAllClean(parts, folder: folder, of: group)
-    }
-
-    /// Checks every project's copy in the copy at `folder` and removes them all when each is clean, deepest
-    /// first, as the root's own copy holds the others; then the folder, when it is no worktree itself.
-    private func removeIfAllClean(
-        _ parts: [(store: any GroupCopyLister, copy: WorkspaceModel)],
-        folder: URL,
-        of group: WorkspaceGroup
-    ) async {
-        var clean: [(store: any GroupCopyLister, copy: CleanCopy)] = []
-        for part in parts {
-            guard let ready = await part.store.agentCopies.cleanForRemoval(part.copy) else { return }
-            clean.append((part.store, ready))
-        }
-        let depth = { (part: (store: any GroupCopyLister, copy: CleanCopy)) in part.copy.copy.path.pathComponents.count }
-        var left = clean.sorted { depth($0) > depth($1) }
-        while let part = left.first {
-            // Re-check after await, right before each removal and without one in between: a project's copy
-            // checked first may have got a tab, a subagent or a process while the others were checked or went.
-            guard !holdsTabs(inside: folder, of: group), left.allSatisfy({ $0.store.agentCopies.isStillClean($0.copy) })
-            else { return }
-            guard await part.store.agentCopies.remove(part.copy) else { return }
-            left.removeFirst()
-        }
-        let key = PathKey.normalized(folder)
-        guard !clean.contains(where: { PathKey.normalized($0.copy.copy.path) == key }) else { return }
-        do {
-            _ = try await services.worktrees.removeGroupCopyFolderIfOnlyLinks(folder)
-        } catch {
-            Self.groupCopyLog.error("Removing a copy's folder failed", error: error)
-        }
-    }
-
-    /// The projects' copies in the copy of `group` at `folder`, with the store that lists each.
-    func groupCopyParts(
-        in folder: URL,
-        of group: WorkspaceGroup
-    ) -> [(store: any GroupCopyLister, copy: WorkspaceModel)] {
-        let key = PathKey.normalized(folder)
-        return allStores.flatMap { store in
-            store.agentCopies.subagentCopies().compactMap { copy, marker in
-                guard marker.groupID == group.id else { return nil }
-                let project = URL(filePath: marker.projectRoot, directoryHint: .isDirectory)
-                let holder = WorkspaceGroup.copyFolder(of: copy.path, project: project, root: group.root)
-                return PathKey.normalized(holder) == key ? (store, copy) : nil
-            }
-        }
-    }
-
-    /// True while a tab of the folder of several repositories runs in the copy at `folder` or inside it.
-    func holdsTabs(inside folder: URL, of group: WorkspaceGroup) -> Bool {
-        let key = PathKey.normalized(folder)
-        let root = PathKey.normalized(group.root)
-        return projects.filter { PathKey.normalized($0.project.root) == root }.contains { store in
-            store.tabs.contains { tab in
-                let path = PathKey.normalized(tab.workspacePath)
-                return PathKey.isWithin(path, key)
-            }
-        }
-    }
-}
-
 /// The row of a subagent's copy of a workspace of a folder of several repositories without git: the copy's
 /// folder, where the subagent works, standing for the copies of all its projects.
 struct GroupCopyRow {
@@ -187,15 +85,15 @@ extension AgentCopies {
     func groupCopy(of copy: WorkspaceModel) -> GroupCopy? {
         guard delegate?.isMember == false, case .multiRepo = model.repository, let app else { return nil }
         if let row = groupCopyRow(of: copy),
-            let group = app.workspaceGroups.first(where: { $0.id == row.group })
+            let group = app.groupsApp.all.first(where: { $0.id == row.group })
         {
-            return GroupCopy(folder: copy.path, group: group, parts: app.groupCopyParts(in: copy.path, of: group))
+            return GroupCopy(folder: copy.path, group: group, parts: app.groupsApp.groupCopyParts(in: copy.path, of: group))
         }
         guard let marker = subagentMarker(of: copy), let id = marker.groupID,
-            let group = app.workspaceGroups.first(where: { $0.id == id })
+            let group = app.groupsApp.all.first(where: { $0.id == id })
         else { return nil }
         let project = URL(filePath: marker.projectRoot, directoryHint: .isDirectory)
         let folder = WorkspaceGroup.copyFolder(of: copy.path, project: project, root: group.root)
-        return GroupCopy(folder: folder, group: group, parts: app.groupCopyParts(in: folder, of: group))
+        return GroupCopy(folder: folder, group: group, parts: app.groupsApp.groupCopyParts(in: folder, of: group))
     }
 }

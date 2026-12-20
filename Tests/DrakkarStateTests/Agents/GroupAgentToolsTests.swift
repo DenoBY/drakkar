@@ -107,7 +107,7 @@ struct GroupAgentToolsTests {
         )
         #expect(taken.isError)
         #expect(taken.text.contains("A workspace named form already exists in ivroshe"))
-        #expect(fixture.disk.app.workspaceGroups.count == 1)
+        #expect(fixture.disk.app.workspaceGroups.all.count == 1)
     }
 
     @Test("In a root that is a repository the root's own is in every workspace; its branch taken refuses the name")
@@ -546,7 +546,7 @@ struct GroupAgentToolsTests {
         )
         #expect(!fixture.disk.exists(group.folder))
         for member in group.members { #expect(!fixture.disk.exists(member.worktree)) }
-        #expect(fixture.disk.app.workspaceGroups.isEmpty)
+        #expect(fixture.disk.app.workspaceGroups.all.isEmpty)
         #expect(fixture.root.workspaces.isEmpty)
     }
 
@@ -631,7 +631,7 @@ struct GroupAgentToolsTests {
         #expect(await eventually { fixture.root.notice != nil })
         #expect(!fixture.disk.exists(group.folder))
         for member in group.members { #expect(!fixture.disk.exists(member.worktree)) }
-        #expect(fixture.disk.app.workspaceGroups.isEmpty)
+        #expect(fixture.disk.app.workspaceGroups.all.isEmpty)
         guard case .removedMerged(let title, _, let undo) = fixture.root.notice else {
             Issue.record("expected the removal notice, got \(String(describing: fixture.root.notice))")
             return
@@ -641,7 +641,7 @@ struct GroupAgentToolsTests {
         await fixture.root.removals.undoMergedRemoval(undo)
         #expect(fixture.disk.exists(group.folder))
         for member in group.members { #expect(fixture.disk.exists(member.worktree)) }
-        #expect(fixture.disk.app.workspaceGroups.map(\.id) == [group.id])
+        #expect(fixture.disk.app.workspaceGroups.all.map(\.id) == [group.id])
 
         // Merged, clean and idle as before, but the user brought it back: it stays.
         fixture.root.notice = nil
@@ -650,7 +650,7 @@ struct GroupAgentToolsTests {
         try await Task.sleep(for: .seconds(1))
         #expect(fixture.root.notice == nil)
         #expect(fixture.disk.exists(group.folder))
-        #expect(fixture.disk.app.workspaceGroups.map(\.id) == [group.id])
+        #expect(fixture.disk.app.workspaceGroups.all.map(\.id) == [group.id])
     }
 
     @Test("A workspace's agent deletes its own workspace of several repositories once its turn ends")
@@ -671,7 +671,7 @@ struct GroupAgentToolsTests {
         fixture.disk.app.handle(ClaudeHookEvent(name: .stop, sessionID: agent.hookSession, agentID: agent.agentID))
         // The folder goes before the record, which the Delete forgets last.
         #expect(
-            await eventually { !fixture.disk.exists(group.folder) && fixture.disk.app.workspaceGroups.isEmpty }
+            await eventually { !fixture.disk.exists(group.folder) && fixture.disk.app.workspaceGroups.all.isEmpty }
         )
     }
 

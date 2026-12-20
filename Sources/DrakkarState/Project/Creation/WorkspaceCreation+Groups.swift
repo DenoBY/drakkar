@@ -202,7 +202,7 @@ extension WorkspaceCreation {
             task: request.task,
             createdBy: request.createdBy
         )
-        app?.keepGroup(group)
+        app?.groupsApp.keepGroup(group)
         groups.noteSaved(options.id)
         watch.noteWorkspacesChanged()
         // Nothing kept for an earlier workspace at this path belongs to this one.

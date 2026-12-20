@@ -368,7 +368,7 @@ extension AppStore {
             return failures
         }
         defer { trash.finishUndo(batch) }
-        if let group = kept.group { await restoreGroup(group) }
+        if let group = kept.group { await workspaceGroups.restoreGroup(group) }
         // A workspace that stayed in the trash, such as when another took its folder, takes no task back.
         if failures.isEmpty {
             backlogs.noteDeletionUndone(batch)

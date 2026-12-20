@@ -130,7 +130,7 @@ struct CreationConcurrencyTests {
         #expect(other.creations.reservedNames == ["ws-1"])
         #expect(await other.creations.suggestedWorkspaceName() == "ws-2")
         project.creations.reservedNames.remove("ws-1")
-        #expect(harness.store.reservedWorkspaceNames.isEmpty)
+        #expect(harness.store.workspaceGroups.reservedWorkspaceNames.isEmpty)
     }
 
     @Test("A free name read before a creation alongside made and released it is looked up again")

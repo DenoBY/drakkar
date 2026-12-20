@@ -16,7 +16,7 @@ extension AgentWorkspaceBroker {
         let tool = DrakkarMCPTools.createWorkspaces
         guard let app, let found = info(forAgent: agentID) else { return refusal(forAgent: agentID) }
         await app.services.preferences?.flush()
-        await app.groupRecords.flush()
+        await app.workspaceGroups.records.flush()
         for store in [found.project] + found.project.members { await store.services.workspaceRuns.saved() }
         // Re-check after await: the pane may have closed or retired meanwhile, or moved to another workspace's tab.
         guard let info = info(forAgent: agentID) else { return refusal(forAgent: agentID) }

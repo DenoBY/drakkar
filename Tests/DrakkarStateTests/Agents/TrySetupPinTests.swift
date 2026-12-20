@@ -282,7 +282,7 @@ struct TrySetupPinTests {
                 + #""command":"echo web","duration_seconds":"…","exit_status":0,"output":"web","result":"succeeded","#
                 + #""started":"…"}}],"workspace":"setup-trial-1"}"#
         )
-        #expect(fixture.disk.app.workspaceGroups.isEmpty)
+        #expect(fixture.disk.app.workspaceGroups.all.isEmpty)
         #expect(fixture.project.workspaces.isEmpty && fixture.project.creations.pending.isEmpty)
         let notice = try #require(fixture.project.review).notice
         guard case .deleted(let title, _, _, _, let undo)? = notice else {

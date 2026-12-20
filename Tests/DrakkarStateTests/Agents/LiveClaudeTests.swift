@@ -1285,7 +1285,7 @@ struct LiveClaudeTests {
                 projects: ["api", "web"].map { GroupProject(projectRoot: disk.repo("ivroshe/\($0)")) }
             )
         )
-        let group = try #require(disk.app.workspaceGroups.first)
+        let group = try #require(disk.app.workspaceGroups.all.first)
         let model = try #require(root.workspaces.first { $0.groupID == group.id })
         let tab = try #require(root.tabs(for: model).first)
         let pane = try #require(tab.orderedPanes.first)
@@ -1322,7 +1322,7 @@ struct LiveClaudeTests {
         let runner = RecordingRunner(inner: SystemProcessRunner(environment: DiskWorkspaces.environment))
         let (fixture, tab) = try await groupFixture(runner: runner)
         let disk = fixture.disk
-        let group = try #require(disk.app.workspaceGroups.first)
+        let group = try #require(disk.app.workspaceGroups.all.first)
         let environment = fixture.project.worktrees.workspaceEnvironment(of: tab)
         let folder = try #require(environment[WorkspaceEnvironment.agentWorktrees])
         #expect(environment[WorkspaceEnvironment.group] == WorkspaceEnvironment.path(of: group.folder))

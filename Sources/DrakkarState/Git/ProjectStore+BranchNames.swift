@@ -240,7 +240,7 @@ extension ProjectStore {
         // A project added later takes the record's branch; the row of a root without git shows it.
         if var record = groups.workspaceGroup(of: workspace) {
             record.branch = name
-            app?.keepGroup(record)
+            app?.groupsApp.keepGroup(record)
         }
         workspace.update(branch: name)
     }

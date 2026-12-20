@@ -245,7 +245,7 @@ extension AppStore {
             if kept == nil {
                 let key = PathKey.normalized(workspace.path)
                 let target = project.mergeTarget(of: workspace)
-                let record = retiring.group.flatMap { id in workspaceGroups.first { $0.id == id } }
+                let record = retiring.group.flatMap { id in workspaceGroups.all.first { $0.id == id } }
                 // Being removed now: a Merge or Delete of it waits for the outcome.
                 project.removals.finishingByUser.insert(key)
                 project.removals.removingMerged[key] = RemovingMerged(
