@@ -1292,7 +1292,7 @@ package final class AppStore {
     ///   - asker: The tab of the agent that asked; `nil` takes the last tab of `parent`.
     func notifyCreated(_ names: [String], parent: WorkspaceModel, in project: ProjectStore, asker: TabModel? = nil) {
         let asking = asker.flatMap { tab in project.tabs.contains { $0 === tab } ? tab : nil }
-        guard !names.isEmpty, let tab = asking ?? project.tab(for: parent), !isVisible(tab, in: project) else {
+        guard !names.isEmpty, let tab = asking ?? project.tabState.tab(for: parent), !isVisible(tab, in: project) else {
             return
         }
         let body = Self.createdBody(names, by: tab.agentPane?.kind ?? .defaultAgent)

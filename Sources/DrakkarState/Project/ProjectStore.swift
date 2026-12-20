@@ -276,11 +276,6 @@ package final class ProjectStore: Identifiable {
         model.tab(id: id)
     }
 
-    /// See ``ProjectTabs/tab(for:)``.
-    package func tab(for workspace: WorkspaceModel) -> TabModel? {
-        tabState.tab(for: workspace)
-    }
-
     /// See ``ProjectModel/tab(of:)``.
     package func tab(of pane: PaneModel) -> TabModel? {
         model.tab(of: pane)
