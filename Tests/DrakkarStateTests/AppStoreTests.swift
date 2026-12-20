@@ -185,7 +185,18 @@ struct ProjectStoreTests {
         #expect(project.note(for: shell) == "shell · merged")
     }
 
-    @Test("A merged workspace's row says the synced files not carried keep it; Review's note and a busy agent do not")
+    /// What the host tells kept a merged `workspace`: edits of `paths`, or ones it could not read.
+    private func notCarried(_ paths: [String]?, of workspace: WorkspaceModel) -> LostAgentFiles {
+        LostAgentFiles(
+            worktree: workspace.path,
+            name: workspace.name,
+            isTarget: true,
+            edits: paths.map { .files($0) } ?? .unreadable,
+            base: "main"
+        )
+    }
+
+    @Test("A merged workspace's row says the synced files the host found not carried; Review and a busy agent do not")
     func mergedRowSaysFilesNotCarried() async throws {
         let harness = Harness()
         let project = await harness.open()
@@ -193,19 +204,22 @@ struct ProjectStoreTests {
         let workspace = try #require(project.workspaces.first)
         let pane = try #require(project.tabState.tab(for: workspace)?.agentPane)
         harness.store.handle(ClaudeHookEvent(name: .stop, sessionID: pane.hookSession, agentID: pane.agentID))
+        workspace.notCarried = notCarried(["CLAUDE.md"], of: workspace)
+        #expect(project.rowNote(for: workspace) == "done")
         workspace.markMerged(tip: "abc")
-        let conflict = { (path: String, direction: AgentFilesDirection) in
-            AgentFileConflict(path: path, direction: direction, reason: .bothChanged)
-        }
-        workspace.agentFileConflicts = [conflict("CLAUDE.md", .toBase), conflict(".claude/a.md", .fromBase)]
         #expect(project.rowNote(for: workspace) == "merged · 1 file not carried")
         #expect(project.rowTip(for: workspace) == "1 synced file not carried to main")
         #expect(project.note(for: workspace) == "merged")
 
-        workspace.agentFileConflicts = [conflict("CLAUDE.md", .toBase), conflict(".claude/a.md", .toBase)]
+        workspace.notCarried = notCarried(["CLAUDE.md", ".claude/a.md"], of: workspace)
         #expect(project.rowNote(for: workspace) == "merged · 2 files not carried")
         #expect(project.rowTip(for: workspace) == "2 synced files not carried to main")
 
+        workspace.notCarried = notCarried(nil, of: workspace)
+        #expect(project.rowNote(for: workspace) == "merged")
+        #expect(project.rowTip(for: workspace) == nil)
+
+        workspace.notCarried = notCarried(["CLAUDE.md"], of: workspace)
         harness.store.handle(
             ClaudeHookEvent(name: .userPromptSubmit, sessionID: pane.hookSession, agentID: pane.agentID)
         )
@@ -228,9 +242,7 @@ struct ProjectStoreTests {
         #expect(project.rowNote(for: workspace) == "merged · 2 tabs")
         #expect(project.rowTip(for: workspace) == nil)
 
-        workspace.agentFileConflicts = ["CLAUDE.md", ".claude/a.md"].map {
-            AgentFileConflict(path: $0, direction: .toBase, reason: .bothChanged)
-        }
+        workspace.notCarried = notCarried(["CLAUDE.md", ".claude/a.md"], of: workspace)
         #expect(project.rowNote(for: workspace) == "merged · 2 files not carried")
         #expect(project.rowTip(for: workspace) == "2 synced files not carried to main")
         #expect(project.note(for: workspace) == "merged · 2 tabs")

@@ -112,7 +112,7 @@ extension HostEngine {
         guard merged.isClean, merged.isOwnBranch, child.idle, entry.marker?.cameBackFromTrash != true else {
             return answer
         }
-        await removeMerged(merged)
+        if let kept = await removeMerged(merged) { answer.merged[answer.merged.count - 1].notCarried = kept }
         return answer
     }
 
@@ -128,22 +128,30 @@ extension HostEngine {
 
     /// Removes a merged child that passed every check, as Delete does: everything is read again first, and work, a
     /// busy folder, agent-file edits no carry took, an agent at work or a dialog about it keeps it.
-    private func removeMerged(_ merged: WorkspaceDeleter.MergedRead) async {
+    ///
+    /// - Returns: The agent-file edits that kept it; `nil` when it went or something else kept it.
+    private func removeMerged(_ merged: WorkspaceDeleter.MergedRead) async -> LostAgentFiles? {
         let request = merged.request
         let key = PathKey.normalized(request.workspace)
         guard dialog(at: key) == nil, busyStatuses(in: [key], besides: nil).isEmpty, claimRemoval(of: key) else {
-            return
+            return nil
         }
         defer { deletes.removing.remove(key) }
         let target = merged.destination.target
         let agents = deleteAgents
         let tabs = await deleter.tabFolders(of: request, agents: agents)
-        guard let checked = await deleter.mergedRemoval(merged, tabs: tabs) else { return }
+        guard let checked = await deleter.mergedRemoval(merged, tabs: tabs) else { return nil }
         var carried: CarriedAgentFiles?
         // Its merged agent files go to where it merges before the folder does.
-        if await deleter.agentFilesKeep(merged, carried: &carried) {
+        if let edits = await deleter.agentFilesHold(merged, carried: &carried) {
             if carried != nil { tellMergedEnd(of: request, .kept(DeleteRefusal(reason: "")), carried, into: target) }
-            return
+            return LostAgentFiles(
+                worktree: request.workspace,
+                name: request.told.name,
+                isTarget: true,
+                edits: edits,
+                base: request.told.agentFilesBaseName ?? target.name
+            )
         }
         let ran = await deleter.removeMerged(checked, of: merged, agents: agents, carried: &carried) { folders, batch in
             let retiring = DeleteRetiring(
@@ -159,6 +167,7 @@ extension HostEngine {
             return await self.mayGo(retiring, name: request.told.name)
         }
         tellMergedEnd(of: request, ran.outcome, carried, into: target, notRestored: ran.notRestored)
+        return nil
     }
 
     /// Asks the clients before the folders of a merged child go, which keep it unless their tabs there hold only idle

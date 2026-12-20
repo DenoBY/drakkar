@@ -29,12 +29,16 @@ package enum AgentFileEdits: Sendable, Hashable, Codable {
     /// Only the copy and its snapshot are read: the base has no say in what the copy would lose.
     package static func uncarried(at folder: URL, in agentFiles: any AgentFilesSyncing) async -> AgentFileEdits {
         do {
-            let paths = try await agentFiles.copyChanges(of: folder)?.map(\.path) ?? []
-            return .files(paths.sorted(by: shallowFirst))
+            return edited(try await agentFiles.copyChanges(of: folder)?.map(\.path) ?? [])
         } catch {
             // Edits may be there unread: keeping the copy loses nothing, removing it might.
             return .unreadable
         }
+    }
+
+    /// The edits of the files at `paths`, the shallow first.
+    package static func edited(_ paths: [String]) -> Self {
+        .files(Set(paths).sorted(by: shallowFirst))
     }
 
     /// `CLAUDE.md` before `.claude/skills/build/SKILL.md`: the files at the root first, then by path.
@@ -88,6 +92,12 @@ package struct LostAgentFiles: Sendable, Hashable, Codable {
         let place = isTarget ? "" : " in \(name)"
         guard let count = edits.count else { return "Synced files\(place) could not be read" }
         return plural(count, "synced file", "synced files") + "\(place) not carried to \(base)"
+    }
+
+    /// The words after `merged` in the row of a merged workspace they keep: `2 files not carried`; `nil` when they
+    /// could not be read.
+    package var shortSummary: String? {
+        edits.count.map { plural($0, "file", "files") + " not carried" }
     }
 
     /// The edited files' paths; empty when they could not be read.

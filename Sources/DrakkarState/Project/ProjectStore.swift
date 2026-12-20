@@ -401,18 +401,11 @@ package final class ProjectStore: Identifiable {
         return WorkspaceNote(agent: pane.kind, text: kept?.text ?? "merged", tip: kept?.tip)
     }
 
-    /// `merged · 2 files not carried` and its tooltip `2 synced files not carried to ws-1`: the synced files a carry
-    /// into where a merged workspace merges left open, which keep it listed; `nil` when there are none.
+    /// `merged · 2 files not carried` and its tooltip `2 synced files not carried to ws-1`: the synced-file edits the
+    /// host found kept a merged workspace; `nil` when none did or they could not be counted.
     private func keptForFiles(_ workspace: WorkspaceModel) -> WorkspaceNote? {
-        guard workspace.isMerged, !workspace.agentFilesElsewhere else { return nil }
-        let count = workspace.agentFileConflicts.count { $0.direction == .toBase }
-        guard count > 0 else { return nil }
-        let base = agentCopies.agentFilesBaseName(of: workspace) ?? mergeTarget(of: workspace).name
-        return WorkspaceNote(
-            agent: nil,
-            text: "merged · " + plural(count, "file", "files") + " not carried",
-            tip: plural(count, "synced file", "synced files") + " not carried to \(base)"
-        )
+        guard workspace.isMerged, let lost = workspace.notCarried, let short = lost.shortSummary else { return nil }
+        return WorkspaceNote(agent: nil, text: "merged · " + short, tip: lost.summary)
     }
 
     /// The second line of a workspace row while a merge or rebase stopped halfway in it waits for the user:

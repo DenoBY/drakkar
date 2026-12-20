@@ -85,11 +85,15 @@ package struct MergedChild: Codable, Hashable, Sendable {
     package var commit: String
     /// The folder of the workspace of several repositories it is a project of; `nil` for any other.
     package var group: URL?
+    /// The synced-file edits not carried to where it merges that kept it when it could have gone by itself; `nil` when
+    /// none did, or the check did not get as far as its synced files.
+    package var notCarried: LostAgentFiles?
 
-    package init(worktree: URL, tip: String, commit: String, group: URL? = nil) {
+    package init(worktree: URL, tip: String, commit: String, group: URL? = nil, notCarried: LostAgentFiles? = nil) {
         self.worktree = worktree
         self.tip = tip
         self.commit = commit
         self.group = group
+        self.notCarried = notCarried
     }
 }

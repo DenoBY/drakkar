@@ -139,31 +139,35 @@ extension WorkspaceDeleter {
         )
     }
 
-    /// Carries the merged worktree's synced agent files to where it merges, adding what went to `carried`; returns true
-    /// when edits are left that no carry took, or the check could not tell: git holds none of them, so they keep it.
+    /// Carries the merged worktree's synced agent files to where it merges, adding what went to `carried`, and returns
+    /// the edits left that no carry took, or `.unreadable` when the check could not tell: git holds none of them, so
+    /// they keep it. `nil` when nothing keeps it.
     ///
     /// Without a record, files that differ from the target's keep it: nothing tells whose edits they are.
-    func agentFilesKeep(_ merged: MergedRead, carried: inout CarriedAgentFiles?) async -> Bool {
+    func agentFilesHold(_ merged: MergedRead, carried: inout CarriedAgentFiles?) async -> AgentFileEdits? {
         let workspace = merged.request.workspace
+        var open: [AgentFileConflict] = []
         if let base = merged.destination.agentFilesBase {
             switch await agentFiles.check(workspace, base: base, mergedTip: merged.head) {
             case .failed, .elsewhere:
-                return true
+                return .unreadable
             case .unchanged(let conflicts):
-                if !conflicts.isEmpty { return true }
+                open = conflicts
             case .carried(let carry):
                 carried = CarriedAgentFiles(
                     carry: carried.map { $0.carry.followed(by: carry) } ?? carry,
                     base: base.folder
                 )
-                if !carry.conflicts.isEmpty { return true }
+                open = carry.conflicts
             case .notSynced:
-                return await differsWithoutRecord(merged.request, from: base.folder)
+                return await differsWithoutRecord(merged.request, from: base.folder) ? .unreadable : nil
             case .unreadRecord:
                 break
             }
         }
-        return await AgentFileEdits.uncarried(at: workspace, in: agentFiles).keepsCopy
+        let edits = await AgentFileEdits.uncarried(at: workspace, in: agentFiles)
+        if edits.keepsCopy { return edits }
+        return open.isEmpty ? nil : .edited(open.map(\.path))
     }
 
     /// True when a project's worktree of a merged workspace of several repositories has no synced-files record and its

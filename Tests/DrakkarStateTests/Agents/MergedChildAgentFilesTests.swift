@@ -115,6 +115,9 @@ struct MergedChildAgentFilesTests {
         #expect(disk.exists(child.path))
         #expect(child.agentFileConflicts.map(\.path) == [Self.skill])
         #expect(read(Self.skill, in: child.path) == "one\nchild's\nthree\nfour\n")
+        #expect(child.notCarried?.edits == .files([Self.skill]))
+        #expect(project.rowNote(for: child) == "merged · 1 file not carried")
+        #expect(project.rowTip(for: child) == "1 synced file not carried to \(fixture.parent.name)")
     }
 
     @Test("A merged child whose agent files cannot be read stays")
@@ -134,6 +137,9 @@ struct MergedChildAgentFilesTests {
         #expect(child.mergedTip != nil)
         #expect(isListed(child, in: project), "\(String(describing: project.notice))")
         #expect(disk.exists(child.path))
+        // Kept for files it could not count: the row says merged alone.
+        #expect(child.notCarried?.edits == .unreadable)
+        #expect(project.rowNote(for: child) == "merged")
     }
 
     @Test("A merged child whose agent files belong to a base it does not merge into stays")
