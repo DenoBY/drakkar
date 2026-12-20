@@ -202,7 +202,7 @@ extension ReviewGroupFinish {
 
     /// What became of a Delete of a workspace of several repositories asked of this Mac's host.
     enum GroupDeleteAsk {
-        /// The host finish.answered.
+        /// The host answered.
         case done(GroupDeleteDone)
         /// The host's answer was lost.
         case lost(ReviewFinish.LostDelete)

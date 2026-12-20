@@ -191,7 +191,7 @@ extension ReviewGroupFinish {
     /// Runs the merge of `facts` the Merge dialog shown as `generation` asks for in this Mac's host, with the workspace
     /// and every project's worktree taken for it.
     ///
-    /// - Returns: What the host finish.answered; `nil` when the workspace was busy, with a notice.
+    /// - Returns: What the host answered; `nil` when the workspace was busy, with a notice.
     private func mergeGroupClaimed(_ facts: GroupMergeFacts, deleteAfter: Bool, dialog generation: Int) async
         -> GroupMergeAsk?
     {
@@ -287,7 +287,7 @@ extension ReviewGroupFinish {
     ///
     /// - Parameters:
     ///   - facts: What the merge was asked by: the dialog's facts, or for an agent the workspace alone.
-    ///   - asked: What the host finish.answered.
+    ///   - asked: What the host answered.
     ///   - deleteAfter: True when a Delete after the merge was asked for.
     ///   - caller: The asking agent's pane; `nil` for the dialog.
     ///   - generation: The Merge dialog that asked, which closes once git ran; `nil` for an agent.
