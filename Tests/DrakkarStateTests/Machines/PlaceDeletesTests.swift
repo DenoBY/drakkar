@@ -89,7 +89,7 @@ struct PlaceDeletesTests {
         let server = PlaceStoresTests.Server(workspaces: ["ring-buffer"])
         let harness = Harness(servers: server.parts)
         let (place, _) = try await Self.place(server, in: harness)
-        let trash = harness.store.trash
+        let trash = harness.store.workspaceTrash.trash
         let (onServer, onMac) = (UUID(), UUID())
         trash.keepElsewhere(
             [Self.trashed(batch: onServer)],

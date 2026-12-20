@@ -138,8 +138,6 @@ package final class AppStore {
     package let appNotices: AppNotices
     /// The saved state: what is saved a moment after a change, and opened again at the launch.
     package let stateKeeper: AppStateKeeper
-    /// See ``AppSettings/commandKeys``.
-    package var commandKeys: CommandKeys { appSettings.commandKeys }
 
     @ObservationIgnored let services: StoreServices
     /// The hook server the agents report to, its launchers and tokens.
@@ -149,8 +147,6 @@ package final class AppStore {
     @ObservationIgnored package let thisMacAwake: ThisMacAwake
     /// Deleted workspaces waiting in this Mac's trash, and those whose teardown failed.
     package let workspaceTrash: WorkspaceTrash
-    /// See ``WorkspaceTrash/trash``: Review reads it here.
-    var trash: TrashKeeper { workspaceTrash.trash }
     /// Projects moved to the Trash or deleted on their server, and their purges.
     package let projectTrash: ProjectTrash
     /// The places taken from servers whose Undo still runs.

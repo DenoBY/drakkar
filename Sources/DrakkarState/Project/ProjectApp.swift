@@ -21,24 +21,12 @@ protocol ProjectPreferencesApp: AnyObject {
     var settingsApp: any ProjectSettingsApp { get }
     /// What is kept about each project.
     var preferencesApp: any SavedPreferencesApp { get }
-    /// See ``SavedPreferencesApp/preferences(for:)``: Review reads it here.
-    func preferences(for root: URL) -> ProjectPreferences
     func scheduleSave()
 }
 
 extension AppStore: ProjectPreferencesApp {
     var settingsApp: any ProjectSettingsApp { appSettings }
     var preferencesApp: any SavedPreferencesApp { preferences }
-
-    /// See ``Preferences/preferences(for:)``.
-    func preferences(for root: URL) -> ProjectPreferences {
-        preferences.preferences(for: root)
-    }
-
-    /// See ``Preferences/flushPreferences(of:)``.
-    func flushPreferences(of store: ProjectStore) async {
-        await preferences.flushPreferences(of: store)
-    }
 }
 
 /// What is kept about each project, which the project and its parts read and change.
@@ -81,17 +69,6 @@ protocol ProjectGroupsApp: AnyObject {
 
 extension AppStore {
     var groupsApp: any ProjectGroupsApp { workspaceGroups }
-
-    /// See ``AppWorkspaceGroups/removingGroupCopies``: Review reads it here.
-    var removingGroupCopies: Set<String> {
-        get { workspaceGroups.removingGroupCopies }
-        set { workspaceGroups.removingGroupCopies = newValue }
-    }
-
-    /// See ``AppWorkspaceGroups/reload()``: Review calls it here.
-    func reloadGroups() async {
-        await workspaceGroups.reload()
-    }
 }
 
 /// Starting the agents of a project's panes and following what they do.
@@ -112,7 +89,7 @@ extension AppStore: ProjectAgentsApp {
     var agentRunsApp: any ProjectAgentRunsApp { agentRuns }
     var subagentsApp: any ProjectSubagentsApp { agentRuns }
 
-    /// See ``HookListening/agentTokens``: Review reads it here.
+    /// See ``HookListening/agentTokens``.
     var agentTokens: Set<String> { hookListening.agentTokens }
 }
 

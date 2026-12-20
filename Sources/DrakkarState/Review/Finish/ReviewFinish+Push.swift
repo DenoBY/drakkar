@@ -32,7 +32,7 @@ extension ReviewFinish {
         let place =
             status.existingUpstream.map { "\(branch) tracks \($0), and git pushes it to \(goes)." }
             ?? "git pushes \(branch) to \(goes)."
-        let push = NamedCommand.push.tip("Push…", keys: app?.commandKeys ?? { _ in nil })
+        let push = NamedCommand.push.tip("Push…", keys: app?.appSettings.commandKeys ?? { _ in nil })
         return .refused(place + " Push it with \(push), which shows where it goes.")
     }
 

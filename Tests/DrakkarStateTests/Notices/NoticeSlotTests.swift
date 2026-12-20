@@ -133,7 +133,7 @@ struct NoticeSlotTests {
         let review = disk.center.store(for: project)
         await review.finish.beginDelete(workspace)
         await review.finish.runDelete(choice: try review.deleteDialog().defaultChoice)
-        await disk.app.trash.purgeWaiting()
+        await disk.app.workspaceTrash.trash.purgeWaiting()
         let failed = try #require(disk.app.workspaceTrash.failedTeardowns(of: repo).first)
 
         await disk.relaunch()

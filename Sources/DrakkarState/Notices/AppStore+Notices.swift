@@ -45,9 +45,9 @@ extension AppStore: NoticeDomain {
             notice.kind != .failed
                 || workspaceTrash.failedTeardownEntries.contains { $0.recordFile == notice.entry.recordFile }
         case .project(.removedMerged(_, _, let undo)), .project(.removedCopies(_, _, let undo)):
-            trash.holds(undo.batch)
+            workspaceTrash.trash.holds(undo.batch)
         case .review(let notice):
-            Self.trashUndo(of: notice).map(trash.holds) ?? true
+            Self.trashUndo(of: notice).map(workspaceTrash.trash.holds) ?? true
         case .flowDeleted, .placeRemoved, .projectRemoved, .setupFailed, .sharedFiles:
             isStillThere(content)
         case .branchRenamed(let result):

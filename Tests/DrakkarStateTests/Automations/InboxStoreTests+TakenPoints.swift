@@ -1034,7 +1034,7 @@ extension InboxStoreTests {
         await agent.inbox.followTakenPoints()
         #expect(agent.taken == was)
 
-        await disk.app.trash.purgeWaiting()
+        await disk.app.workspaceTrash.trash.purgeWaiting()
         await agent.inbox.tick()
         #expect(agent.taken == nil)
     }

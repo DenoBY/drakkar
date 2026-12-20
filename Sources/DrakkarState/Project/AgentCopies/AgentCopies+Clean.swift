@@ -107,7 +107,9 @@ extension AgentCopies {
     /// every project does and no tab runs in its folder, which the projects' stores do not see.
     private func looksClean(_ copy: WorkspaceModel) -> Bool {
         guard let group = groupCopy(of: copy) else { return looksOwnClean(copy) }
-        guard let app, !group.parts.isEmpty, !app.groupsApp.holdsTabs(inside: group.folder, of: group.group) else { return false }
+        guard let app, !group.parts.isEmpty, !app.groupsApp.holdsTabs(inside: group.folder, of: group.group) else {
+            return false
+        }
         return group.parts.allSatisfy { $0.store.agentCopies.looksOwnClean($0.copy) }
     }
 
@@ -201,7 +203,8 @@ extension AgentCopies {
         // Re-read after await: a project's copy may have gone, or a tab opened in the folder.
         let parts = app.groupsApp.groupCopyParts(in: group.folder, of: group.group)
         // A project's copy no store lists yet is being made: the copy is its subagent's.
-        guard !parts.isEmpty, parts.count == onDisk, !app.groupsApp.holdsTabs(inside: group.folder, of: group.group) else {
+        guard !parts.isEmpty, parts.count == onDisk, !app.groupsApp.holdsTabs(inside: group.folder, of: group.group)
+        else {
             return .staying(.inUse)
         }
         var going: [GroupCopyPart] = []
@@ -477,7 +480,7 @@ extension AgentCopies {
             ),
             projects: nil
         )
-        app.trash.keep(result.trashed, batch: batch)
+        app.workspaceTrash.trash.keep(result.trashed, batch: batch)
         guard result.stopped else { return .removed }
         return .failed(result.stopReason ?? "git stopped the removal")
     }

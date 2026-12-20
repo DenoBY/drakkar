@@ -282,7 +282,7 @@ struct SetupApprovalEndToEndTests {
         let key = PathKey.normalized(workspace.path)
         let restored = try #require(project.workspaces.first { PathKey.normalized($0.path) == key })
         try await delete(restored)
-        await disk.app.trash.purgeWaiting()
+        await disk.app.workspaceTrash.trash.purgeWaiting()
         #expect(try String(contentsOfFile: mark, encoding: .utf8) == "approved\n")
     }
 

@@ -253,7 +253,7 @@ struct ReviewDeleteDialogTests {
         }
         #expect(title == "\(opened.workspace.name) deleted")
         // The host keeps the trash: Undo brings the folder back through it.
-        #expect(opened.disk.app.trash.holds(undo.batch))
+        #expect(opened.disk.app.workspaceTrash.trash.holds(undo.batch))
         await opened.review.finish.undoDelete(undo)
         #expect(opened.disk.exists(path))
     }

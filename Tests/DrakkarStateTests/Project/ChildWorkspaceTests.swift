@@ -147,7 +147,7 @@ struct ChildWorkspaceTests {
         let left = try #require(holder.undoLeft)
         #expect(left > .zero && left <= TrashKeeper.undoWindow)
 
-        await disk.app.trash.purgeWaiting()
+        await disk.app.workspaceTrash.trash.purgeWaiting()
         #expect(try created(await project.creations.newChildWorkspaces(parent: parent, requests: [request])).count == 1)
     }
 

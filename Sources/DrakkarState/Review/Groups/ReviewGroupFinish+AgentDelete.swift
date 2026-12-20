@@ -45,7 +45,7 @@ extension ReviewGroupFinish {
         }
         if facts.hold != nil { return await askHeld(facts, of: workspace, name: name, ask: ask) }
         let answered = HostDeleteAnswer()
-        let undo = HostWorkspaceDeletes.seconds(of: app.trash.undo)
+        let undo = HostWorkspaceDeletes.seconds(of: app.workspaceTrash.trash.undo)
         let run: HostGroupDeleteRun = { request, id throws(HostError) in
             facts.delete = .group(GroupDeleteParams(request: request, id: id, undoSeconds: undo))
             let answer = try await ask(facts)

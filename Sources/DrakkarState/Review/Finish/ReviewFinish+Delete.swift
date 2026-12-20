@@ -21,7 +21,7 @@ struct RemovalContext {
     var runningFullSetups: Set<String> = []
     /// The branch work is measured against: commits not in it are lost with a deleted branch.
     var base: String
-    /// The tokens this Drakkar's agents carry (``AppStore/agentTokens``): a process outside its tabs that
+    /// The tokens this Drakkar's agents carry (``HookListening/agentTokens``): a process outside its tabs that
     /// carries one was left behind by one of them.
     var agentTokens: Set<String> = []
 
@@ -31,7 +31,7 @@ struct RemovalContext {
         services = project.services
         layout = project.watch.worktreeLayout
         settings = project.app?.settings ?? Settings()
-        preferences = project.app?.preferences(for: root) ?? ProjectPreferences(root: root)
+        preferences = project.app?.preferencesApp.preferences(for: root) ?? ProjectPreferences(root: root)
         tabPaths = Set(project.tabs.map { PathKey.normalized($0.workspacePath) })
         // A full setup never runs beside the setup: Delete stops it the same way.
         runningSetups = project.setups.running.merging(project.setups.runningFull) { setup, _ in setup }
@@ -46,10 +46,10 @@ struct RemovalContext {
         self.services = services
         layout = nil
         settings = app.settings
-        preferences = app.preferences(for: root)
+        preferences = app.preferences.preferences(for: root)
         tabPaths = []
         self.base = base
-        agentTokens = app.agentTokens
+        agentTokens = app.hookListening.agentTokens
     }
 
     /// Returns the context of the project at `root`: the open one, else one read from disk.
@@ -157,7 +157,7 @@ extension ReviewFinish {
         let running = await app.services.leftBehind.stop(
             Set(found.map(\.pid)),
             carrying: DrakkarEnvironment.token,
-            oneOf: app.agentTokens
+            oneOf: app.hookListening.agentTokens
         )
         if !running.isEmpty {
             Self.log.error("\(running.count) processes left behind did not stop before Delete")

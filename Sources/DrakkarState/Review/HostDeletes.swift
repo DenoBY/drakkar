@@ -578,35 +578,3 @@ extension HostDeletes {
 }
 
 extension HostDeletes: ProjectDeletesApp {}
-
-extension AppStore {
-    /// See ``HostDeletes/hostDeletes(of:)``: Review reads it here.
-    func hostDeletes(of store: ProjectStore?) -> HostWorkspaceDeletes {
-        deletes.hostDeletes(of: store)
-    }
-
-    /// See ``HostDeletes/serverDeletes(of:)``: Review reads it here.
-    func serverDeletes(of store: ProjectStore?) -> HostWorkspaceDeletes? {
-        deletes.serverDeletes(of: store)
-    }
-
-    /// See ``HostDeletes/tellDialogs()``: Review calls it here.
-    func tellDialogs() {
-        deletes.tellDialogs()
-    }
-
-    /// See ``HostDeletes/retire(_:batch:in:)``: Review calls it here.
-    func retire(_ keys: Set<String>, batch: UUID, in project: ProjectStore) {
-        deletes.retire(keys, batch: batch, in: project)
-    }
-
-    /// See ``HostDeletes/retireGroup(_:batch:in:)``: Review calls it here.
-    func retireGroup(_ keys: Set<String>, batch: UUID) {
-        deletes.retireGroup(keys, batch: batch)
-    }
-
-    /// See ``HostDeletes/restoreRetiredTabs(batch:in:)``: Review calls it here.
-    func restoreRetiredTabs(batch: UUID, in folders: [URL]) async {
-        await deletes.restoreRetiredTabs(batch: batch, in: folders)
-    }
-}

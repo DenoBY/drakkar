@@ -119,7 +119,7 @@ struct TrashEndToEndTests {
         #expect(project.tabs(for: model).isEmpty)
 
         // Undo ended the batch: the purge has nothing of it, a second Undo is refused.
-        await disk.app.trash.purgeWaiting()
+        await disk.app.workspaceTrash.trash.purgeWaiting()
         #expect(disk.exists(path.appending(path: "work.txt")))
         #expect(try await tip("feature/undo", in: repo, disk: disk) == head)
         let review = disk.center.store(for: project)
@@ -165,13 +165,13 @@ struct TrashEndToEndTests {
         }
         #expect(title == "\(undo.name) not restored")
         #expect(offered == undo)
-        #expect(disk.app.trash.holds(undo.batch))
+        #expect(disk.app.workspaceTrash.trash.holds(undo.batch))
         #expect(!disk.exists(path))
         #expect(records(disk).count == 1)
 
         await review.finish.undoDelete(undo)
         #expect(disk.exists(path))
-        #expect(!disk.app.trash.keeps(undo.batch))
+        #expect(!disk.app.workspaceTrash.trash.keeps(undo.batch))
         #expect(records(disk).isEmpty)
     }
 
@@ -189,7 +189,7 @@ struct TrashEndToEndTests {
         let second = try await delete(model, in: project, disk: disk)
         #expect(second != nil && second?.batch != undo.batch)
         #expect(!disk.exists(path))
-        await disk.app.trash.purgeWaiting()
+        await disk.app.workspaceTrash.trash.purgeWaiting()
         #expect(records(disk).isEmpty)
         #expect(try await disk.listedWorktrees(in: repo).count == 1)
         #expect(disk.gitdirEntries(in: repo).isEmpty)
@@ -213,7 +213,7 @@ struct TrashEndToEndTests {
         #expect(disk.exists(firstPath))
         #expect(!disk.exists(secondPath))
         #expect(records(disk).map(\.name) == [secondPath.lastPathComponent])
-        await disk.app.trash.purgeWaiting()
+        await disk.app.workspaceTrash.trash.purgeWaiting()
         #expect(records(disk).isEmpty)
         #expect(try await tip("feature/first", in: repo, disk: disk) != nil)
         #expect(try await tip("feature/second", in: repo, disk: disk) == nil)
@@ -245,7 +245,7 @@ struct TrashEndToEndTests {
         #expect(records(disk).count == 2)
         #expect(try await tip("feature/merged", in: repo, disk: disk) != nil)
 
-        await disk.app.trash.purgeWaiting()
+        await disk.app.workspaceTrash.trash.purgeWaiting()
         #expect(!disk.exists(mergedPath) && !disk.exists(keptPath))
         #expect(records(disk).isEmpty)
         #expect((try? FileManager.default.contentsOfDirectory(atPath: trashFolder(disk).path)) ?? [] == [])
@@ -287,7 +287,7 @@ struct TrashEndToEndTests {
                 $0.deleteBranch = .force
             }
             #expect(!disk.exists(copy))
-            await disk.app.trash.purgeWaiting()
+            await disk.app.workspaceTrash.trash.purgeWaiting()
             #expect((try await tip("feature/\(name)", in: repo, disk: disk) == nil) == losesBranch)
             #expect((try await tip(copyBranch, in: repo, disk: disk) == nil) == losesBranch)
         }
@@ -309,7 +309,7 @@ struct TrashEndToEndTests {
         #expect(records(disk).first?.deleteBranch == .merged)
 
         try await disk.git("reset", "--quiet", "--hard", "HEAD~1", in: repo)
-        await disk.app.trash.purgeWaiting()
+        await disk.app.workspaceTrash.trash.purgeWaiting()
         #expect(records(disk).isEmpty)
         #expect(try await tip("feature/undone", in: repo, disk: disk) == head)
     }
@@ -334,7 +334,7 @@ struct TrashEndToEndTests {
             if dropSquash {
                 try await disk.git("reset", "--quiet", "--hard", "HEAD~1", in: repo)
             }
-            await disk.app.trash.purgeWaiting()
+            await disk.app.workspaceTrash.trash.purgeWaiting()
             #expect(records(disk).isEmpty)
             // Its commits are nowhere else once main dropped the squash.
             #expect(try await tip("feature/\(name)", in: repo, disk: disk) == (dropSquash ? head : nil))
@@ -405,12 +405,12 @@ struct TrashEndToEndTests {
 
         // Another Drakkar using the same trash may still offer its Undo: the host's sweep leaves it.
         let root = project.watch.worktreeLayout?.root
-        await disk.app.trash.sweep(root: root, projects: [repo])
+        await disk.app.workspaceTrash.trash.sweep(root: root, projects: [repo])
         #expect(disk.exists(record.trashedFolder))
         // Left by an earlier run, it does not wait for the age entries of this run wait for.
         record.deletedAt -= TimeInterval(TrashKeeper.undoWindow.components.seconds)
         try WorktreeTrash.save(record)
-        await disk.app.trash.sweep(root: root, projects: [repo])
+        await disk.app.workspaceTrash.trash.sweep(root: root, projects: [repo])
         #expect(!disk.exists(record.trashedFolder))
         #expect(records(disk).isEmpty)
         #expect(disk.gitdirEntries(in: repo).count == 1)
@@ -465,7 +465,7 @@ struct TrashEndToEndTests {
             $0.confirmedLosingWork = true
             $0.deleteBranch = .force
         }
-        await disk.app.trash.purgeWaiting()
+        await disk.app.workspaceTrash.trash.purgeWaiting()
         await project.refreshGit()
         #expect(!disk.exists(parentPath))
         #expect(try await tip("feature/parent", in: repo, disk: disk) == nil)
@@ -501,7 +501,7 @@ struct TrashEndToEndTests {
         #expect(record.mergedInto == "feature/parent")
 
         try await disk.git("reset", "--quiet", "--hard", "HEAD~1", in: parent.path)
-        await disk.app.trash.purgeWaiting()
+        await disk.app.workspaceTrash.trash.purgeWaiting()
         #expect(records(disk).isEmpty)
         #expect(try await tip("feature/child", in: repo, disk: disk) == childTip)
     }
@@ -551,12 +551,12 @@ struct TrashEndToEndTests {
 
         // An entry of this run waits the longer age: its Delete may still be writing records.
         let root = project.watch.worktreeLayout?.root
-        await disk.app.trash.sweep(root: root, projects: [repo])
+        await disk.app.workspaceTrash.trash.sweep(root: root, projects: [repo])
         #expect(records(disk).count == 1)
         var older = record
         older.deletedAt -= 601
         try WorktreeTrash.save(older)
-        await disk.app.trash.sweep(root: root, projects: [repo])
+        await disk.app.workspaceTrash.trash.sweep(root: root, projects: [repo])
         #expect(records(disk).isEmpty)
         #expect(disk.gitdirEntries(in: repo).isEmpty)
         #expect(try await disk.listedWorktrees(in: repo).count == 1)

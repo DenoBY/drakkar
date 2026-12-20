@@ -151,7 +151,7 @@ struct BacklogWorkspaceTests {
 
         let again = try await delete(try #require(project.workspaces.first), in: review)
         #expect(backlog.task(1)?.deletion?.batch == again.batch)
-        await disk.app.trash.purgeWaiting()
+        await disk.app.workspaceTrash.trash.purgeWaiting()
         #expect(backlog.task(1)?.deletion == nil)
         #expect(backlog.task(1)?.status == .todo)
     }
@@ -163,7 +163,7 @@ struct BacklogWorkspaceTests {
         let workspace = try await disk.newWorkspace(in: project)
         let backlog = try await backlog(of: project, workingIn: workspace)
         _ = try await delete(workspace, in: disk.center.store(for: project))
-        await disk.app.trash.purgeWaiting()
+        await disk.app.workspaceTrash.trash.purgeWaiting()
         let next = try await disk.newWorkspace(in: project)
         #expect(next.folderName != workspace.folderName)
         #expect(backlog.task(1)?.status == .todo)
@@ -414,7 +414,7 @@ struct BacklogWorkspaceTests {
         let id = try await report(takenIn: workspace.path, root: disk.repo(), disk: disk)
         _ = try await delete(workspace, in: disk.center.store(for: project))
         #expect(try point(id, disk).released != nil)
-        await disk.app.trash.purgeWaiting()
+        await disk.app.workspaceTrash.trash.purgeWaiting()
         #expect(try point(id, disk).taken == nil)
         #expect(try point(id, disk).released == nil)
     }
@@ -427,7 +427,7 @@ struct BacklogWorkspaceTests {
         let id = try await report(takenIn: workspace.path, root: disk.repo(), disk: disk)
         _ = try await delete(workspace, in: disk.center.store(for: project))
         let batch = try #require(try point(id, disk).released?.batch)
-        disk.app.trash.finishUndo(batch)
+        disk.app.workspaceTrash.trash.finishUndo(batch)
         await disk.app.inbox.tick()
         #expect(try point(id, disk).released == nil)
     }
@@ -439,7 +439,7 @@ struct BacklogWorkspaceTests {
         let workspace = try await disk.newWorkspace(in: project, type: "feature", name: "count")
         await disk.app.inbox.reload()
         _ = try await delete(workspace, in: disk.center.store(for: project))
-        await disk.app.trash.purgeWaiting()
+        await disk.app.workspaceTrash.trash.purgeWaiting()
 
         let id = try await report(takenIn: workspace.path, root: disk.repo(), disk: disk)
         #expect(try point(id, disk).taken != nil)
@@ -498,7 +498,7 @@ struct BacklogWorkspaceTests {
         await disk.app.inbox.tick()
         #expect(try point(id, disk).taken != nil)
 
-        await disk.app.trash.purgeWaiting()
+        await disk.app.workspaceTrash.trash.purgeWaiting()
         project.removals.finishingByUser.insert(key)
         await disk.app.inbox.tick()
         #expect(try point(id, disk).taken != nil)
@@ -541,7 +541,7 @@ struct BacklogWorkspaceTests {
 
         #expect(try point(id, disk).taken?.isMerged == true)
         #expect(try point(id, disk).released == nil)
-        await disk.app.trash.purgeWaiting()
+        await disk.app.workspaceTrash.trash.purgeWaiting()
         await disk.app.inbox.tick()
         #expect(try point(id, disk).taken?.workspace == "count")
     }

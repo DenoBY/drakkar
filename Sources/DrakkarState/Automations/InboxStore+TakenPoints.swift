@@ -77,7 +77,7 @@ extension InboxStore {
     /// True while a Delete of the workspace at `folder` runs or can be undone.
     private func isBeingDeleted(_ folder: URL, root: URL?, app: AppStore) -> Bool {
         let key = PathKey.normalized(folder)
-        if app.trash.keepsWorkspace(at: key) { return true }
+        if app.workspaceTrash.trash.keepsWorkspace(at: key) { return true }
         return root.map { app.stores(at: $0).contains { $0.removals.finishingByUser.contains(key) } } ?? false
     }
 

@@ -427,7 +427,7 @@ struct NoticeHistoryRowsTests {
         let fixture = try await BellFixture()
         defer { fixture.remove() }
         let batch = UUID()
-        fixture.app.trash.keep([fixture.trashed(batch: batch)], batch: batch)
+        fixture.app.workspaceTrash.trash.keep([fixture.trashed(batch: batch)], batch: batch)
         fixture.postMerge("login", into: "main")
         fixture.postRemoval("login", into: "main", batch: batch)
         await fixture.settle()

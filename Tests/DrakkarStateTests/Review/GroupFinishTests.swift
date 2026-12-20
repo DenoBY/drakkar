@@ -176,7 +176,7 @@ struct GroupFinishTests {
         #expect(report.kept == nil)
         #expect(report.deleted)
         #expect(!setup.disk.exists(setup.worktree("api")))
-        await setup.disk.app.trash.purgeWaiting()
+        await setup.disk.app.workspaceTrash.trash.purgeWaiting()
         for repo in [setup.api, setup.web] {
             #expect(try await setup.disk.git("branch", "--list", "feature/login", in: repo) == "")
         }

@@ -50,9 +50,9 @@ final class GitLogPanel: FlippedView {
         bar = GitLogFilterBar(store: store, menu: state.filterMenu)
         let app = project.windowApp
         columns = GitLogColumns(
-            wantedTree: app?.gitTreeWidth,
-            wantedDetails: app?.gitDetailsWidth,
-            treeHidden: app?.gitTreeHidden ?? false
+            wantedTree: app?.panelsApp.gitTreeWidth,
+            wantedDetails: app?.panelsApp.gitDetailsWidth,
+            treeHidden: app?.panelsApp.gitTreeHidden ?? false
         )
         commitLink.textFont = Typography.row
         empty = EmptyStateView(
@@ -63,17 +63,17 @@ final class GitLogPanel: FlippedView {
         super.init(frame: .zero)
         commitLink.onPress = { [weak self] in self?.commitFirst() }
         setUp()
-        details.filesShare = app?.gitCommitFilesShare
+        details.filesShare = app?.panelsApp.gitCommitFilesShare
         showTreeToggle()
         loop = ObservationLoop { [weak self] in self?.render() }
         // Apart from `render`: the sizes change alone, when a drag in any window ends.
         sizeLoop = ObservationLoop { [weak self] in
             guard let self else { return }
-            columns.wantedTree = self.project?.windowApp?.gitTreeWidth
-            columns.wantedDetails = self.project?.windowApp?.gitDetailsWidth
-            details.filesShare = self.project?.windowApp?.gitCommitFilesShare
+            columns.wantedTree = self.project?.windowApp?.panelsApp.gitTreeWidth
+            columns.wantedDetails = self.project?.windowApp?.panelsApp.gitDetailsWidth
+            details.filesShare = self.project?.windowApp?.panelsApp.gitCommitFilesShare
             // Hidden or shown in another window: this one follows, sliding too, out of this loop's tracking.
-            let hidden = self.project?.windowApp?.gitTreeHidden ?? false
+            let hidden = self.project?.windowApp?.panelsApp.gitTreeHidden ?? false
             if hidden != columns.isTreeHidden { Task { [weak self] in self?.hideTree(hidden) } }
             needsLayout = true
         }
@@ -138,9 +138,9 @@ final class GitLogPanel: FlippedView {
         // Other windows and the saved state follow once, when the drag ends.
         treeHandle.onEnd = { [weak self] in
             guard let self else { return }
-            project?.windowApp?.resizeGitTree(to: Double(columnWidths.tree))
+            project?.windowApp?.panelsApp.resizeGitTree(to: Double(columnWidths.tree))
         }
-        treeHandle.onReset = { [weak self] in self?.project?.windowApp?.resizeGitTree(to: nil) }
+        treeHandle.onReset = { [weak self] in self?.project?.windowApp?.panelsApp.resizeGitTree(to: nil) }
         detailsHandle.onBegin = { [weak self] in
             guard let self else { return }
             dragStart = columnWidths.details
@@ -152,9 +152,9 @@ final class GitLogPanel: FlippedView {
         }
         detailsHandle.onEnd = { [weak self] in
             guard let self else { return }
-            project?.windowApp?.resizeGitDetails(to: Double(columnWidths.details))
+            project?.windowApp?.panelsApp.resizeGitDetails(to: Double(columnWidths.details))
         }
-        detailsHandle.onReset = { [weak self] in self?.project?.windowApp?.resizeGitDetails(to: nil) }
+        detailsHandle.onReset = { [weak self] in self?.project?.windowApp?.panelsApp.resizeGitDetails(to: nil) }
         setUpFilesHandle()
     }
 
@@ -174,11 +174,11 @@ final class GitLogPanel: FlippedView {
             let height = details.bounds.height
             guard height > 0 else { return }
             let files = PanelLimits.gitCommitFiles(share: details.filesShare, height: height)
-            project?.windowApp?.resizeGitCommitFiles(to: Double(files / height))
+            project?.windowApp?.panelsApp.resizeGitCommitFiles(to: Double(files / height))
         }
         handle.onReset = { [weak self] in
             self?.details.filesShare = nil
-            self?.project?.windowApp?.resizeGitCommitFiles(to: nil)
+            self?.project?.windowApp?.panelsApp.resizeGitCommitFiles(to: nil)
         }
     }
 
@@ -472,7 +472,7 @@ extension GitLogPanel: GitLogFilterBarDelegate {
     func filterBarTogglesBranches(_ bar: GitLogFilterBar) {
         let hidden = !columns.isTreeHidden
         hideTree(hidden)
-        project?.windowApp?.hideGitTree(hidden)
+        project?.windowApp?.panelsApp.hideGitTree(hidden)
     }
 }
 

@@ -709,7 +709,7 @@ struct AgentWorkspaceToolsTests {
             Issue.record("expected the removal notice, got \(String(describing: project.notice))")
             return
         }
-        await fixture.disk.app.trash.purgeWaiting()
+        await fixture.disk.app.workspaceTrash.trash.purgeWaiting()
         #expect(try await fixture.disk.git("branch", "--list", "feature/form", in: fixture.disk.repo()) == "")
         #expect(try await fixture.disk.git("branch", "--list", "feature/login-redirect", in: fixture.disk.repo()) != "")
     }
@@ -833,7 +833,7 @@ struct AgentWorkspaceToolsTests {
         #expect(await eventually { project.removals.mergeCheckTask == nil })
         #expect(project.workspaces.contains { $0 === child })
         #expect(project.notice == nil)
-        await disk.app.trash.purgeWaiting()
+        await disk.app.workspaceTrash.trash.purgeWaiting()
         #expect(try await disk.git("branch", "--list", "develop", in: disk.repo()) != "")
     }
 
@@ -935,7 +935,7 @@ struct AgentWorkspaceToolsTests {
             return
         }
         try await disk.git("reset", "--quiet", "--hard", "HEAD~1", in: fixture.parent.path)
-        await disk.app.trash.purgeWaiting()
+        await disk.app.workspaceTrash.trash.purgeWaiting()
         #expect(try await disk.git("branch", "--list", "feature/form", in: disk.repo()) != "")
     }
 
@@ -955,7 +955,7 @@ struct AgentWorkspaceToolsTests {
             return
         }
         #expect(!project.workspaces.contains { $0 === child })
-        await disk.app.trash.purgeWaiting()
+        await disk.app.workspaceTrash.trash.purgeWaiting()
         #expect(try await disk.git("branch", "--list", "feature/form", in: disk.repo()) == "")
     }
 }

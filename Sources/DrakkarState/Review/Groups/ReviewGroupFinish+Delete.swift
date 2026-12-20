@@ -71,7 +71,7 @@ extension ReviewGroupFinish {
             return nil
         }
         let request = try await groupDeleteRequest(of: workspace, group: group, caller: "")
-        let answer = try await app.hostDeletes(of: project).groupFacts(request)
+        let answer = try await app.deletes.hostDeletes(of: project).groupFacts(request)
         // Re-check after await: the workspace may have gone meanwhile.
         guard isCurrent(workspace) else { return nil }
         switch answer {
@@ -116,7 +116,7 @@ extension ReviewGroupFinish {
     {
         guard let project, let app else { throw CancellationError() }
         // The host names a deleted workspace to its creator by the names it keeps: a rename a moment ago goes first.
-        await app.flushPreferences(of: project)
+        await app.preferences.flushPreferences(of: project)
         var members: [GroupDeleteTold.Member] = []
         for member in group.members {
             let store = groupStore(at: member.project)
@@ -149,10 +149,10 @@ extension ReviewGroupFinish {
         let told = GroupDeleteTold(
             name: workspace.name,
             branchChoice: app.settings.defaultBranchChoice,
-            agentTokens: app.agentTokens.sorted(),
+            agentTokens: app.hookListening.agentTokens.sorted(),
             rootIsRepository: project.repository.isGit,
             rootProjects: project.repository.projects.map(\.path),
-            rootPreferences: app.preferences(for: group.root),
+            rootPreferences: app.preferences.preferences(for: group.root),
             members: members
         )
         return GroupDeleteRequest(group: group.id, caller: caller, told: told)
@@ -240,10 +240,10 @@ extension ReviewGroupFinish {
         notice = nil
         let ask: HostGroupDeleteRun =
             run ?? { request, id throws(HostError) in
-                try await app.hostDeletes(of: project).groupDelete(
+                try await app.deletes.hostDeletes(of: project).groupDelete(
                     request,
                     id: id,
-                    undo: app.trash.undo,
+                    undo: app.workspaceTrash.trash.undo,
                     confirmed: confirmed
                 )
             }
@@ -260,7 +260,7 @@ extension ReviewGroupFinish {
         let retired = finish.answered(id)
         switch done.outcome {
         case .kept(let refusal):
-            if let retired { await app.restoreRetiredTabs(batch: retired.batch, in: retired.folders) }
+            if let retired { await app.deletes.restoreRetiredTabs(batch: retired.batch, in: retired.folders) }
             if let approval = done.approval {
                 notice = .failure(title: "\(workspace.name) not deleted: it changed", detail: approval.change)
             } else {
@@ -289,11 +289,11 @@ extension ReviewGroupFinish {
         let worktrees = retired ?? removal.combined.folders + [group.folder]
         let keys = Set(worktrees.map(PathKey.normalized))
         // The host asked no one before the folders went: a window that follows no news retires the tabs now.
-        if retired == nil { app.retireGroup(keys, batch: batch) }
+        if retired == nil { app.deletes.retireGroup(keys, batch: batch) }
         let wasMerged = workspace.isMerged
         let firstProblem = report(removal, of: workspace, group: group)
         if !removal.folderStays {
-            let undo = app.trash.holds(batch) ? batch : nil
+            let undo = app.workspaceTrash.trash.holds(batch) ? batch : nil
             project.noteWorkspaceDeleted(at: PathKey.normalized(workspace.path), batch: undo, wasMerged: wasMerged)
             for copy in project.copies where keys.contains(PathKey.normalized(copy.path)) {
                 if target === copy { delegate?.pick(project.main) }
@@ -301,13 +301,13 @@ extension ReviewGroupFinish {
             }
         }
         // The host keeps the record of what stayed, or forgot it.
-        await app.reloadGroups()
+        await app.workspaceGroups.reload()
         // The members first: the root makes records from the markers they list.
         for store in project.members + [project] { await store.refreshGit() }
         await project.groups.syncGroupModels()
         notice = notice ?? firstProblem ?? deletedNotice(removal, of: workspace, app: app)
         // A folder that stayed keeps its agents, stopped.
-        await app.restoreRetiredTabs(batch: batch, in: worktrees)
+        await app.deletes.restoreRetiredTabs(batch: batch, in: worktrees)
     }
 
     /// Shows what this Mac's host removed of a workspace of several repositories its agent left to the end of its
@@ -338,7 +338,7 @@ extension ReviewGroupFinish {
             detail: removal.keptFiles.isEmpty ? "" : "Not deleted: " + removal.keptFiles.joined(separator: ", "),
             teardownFailed: false,
             output: nil,
-            undo: app.trash.holds(batch) ? DeleteUndo(batch: batch, name: name) : nil
+            undo: app.workspaceTrash.trash.holds(batch) ? DeleteUndo(batch: batch, name: name) : nil
         )
     }
 
@@ -350,12 +350,12 @@ extension ReviewGroupFinish {
         guard let app else { return nil }
         var firstProblem: ReviewNotice?
         for part in removal.parts {
-            app.trash.keepElsewhere(
+            app.workspaceTrash.trash.keepElsewhere(
                 part.result.trashed,
                 batch: removal.batch,
-                undo: app.trash.undo,
+                undo: app.workspaceTrash.trash.undo,
                 group: group,
-                on: app.serverDeletes(of: project)
+                on: app.deletes.serverDeletes(of: project)
             )
             groupStore(at: part.projectRoot)?.removals.noteRemoval(part.result)
             notice = nil

@@ -5,7 +5,7 @@ import Foundation
 // The user's Delete of a workspace reads and runs on this Mac's host: the dialog shows what the host reads, adding
 // what only the window knows, and the Delete the user confirms runs only while what it removes got no riskier since
 // the dialog showed it. The window retires the tabs when the host asks before the folders go
-// (``AppStore/listenForHostDeletes()``) and shows how it ended, with Undo. An agent's copy and an external worktree go
+// (``HostDeletes/listen()``) and shows how it ended, with Undo. An agent's copy and an external worktree go
 // the same way.
 extension ReviewFinish {
     /// Why the window keeps a workspace from a Delete the user confirmed whose dialog closed before the host asked.
@@ -31,7 +31,7 @@ extension ReviewFinish {
         let answer: DeleteFactsAnswer
         do {
             let request = try await deleteRequest(of: workspace, caller: "")
-            answer = try await app.hostDeletes(of: project).facts(request)
+            answer = try await app.deletes.hostDeletes(of: project).facts(request)
         } catch {
             notice = .failure(title: "\(workspace.name) not deleted", detail: ErrorText.of(error))
             return
@@ -99,10 +99,10 @@ extension ReviewFinish {
         )
         let done: DeleteDone
         do {
-            done = try await app.hostDeletes(of: project).deleteNow(
+            done = try await app.deletes.hostDeletes(of: project).deleteNow(
                 request,
                 id: id,
-                undo: app.trash.undo,
+                undo: app.workspaceTrash.trash.undo,
                 confirmed: confirmed
             )
         } catch {
@@ -135,7 +135,7 @@ extension ReviewFinish {
         switch done.outcome {
         case .kept(let refusal):
             _ = closeDialog(ifStill: generation)
-            if let retired { await app.restoreRetiredTabs(batch: retired.batch, in: retired.folders) }
+            if let retired { await app.deletes.restoreRetiredTabs(batch: retired.batch, in: retired.folders) }
             // The dialog closed meanwhile, or the workspace went: nothing of it is shown any more.
             guard refusal.reason != Self.dialogClosed, isCurrent(workspace) else { return }
             notice = .failure(title: "\(workspace.name) not deleted", detail: refusal.notice)

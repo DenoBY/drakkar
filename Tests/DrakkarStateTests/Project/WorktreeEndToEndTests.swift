@@ -53,7 +53,7 @@ struct WorktreeEndToEndTests {
         choice.confirmedBusy = true
         await review.finish.runDelete(choice: choice)
         #expect(!disk.exists(copy) && !disk.exists(workspace.path))
-        await disk.app.trash.purgeWaiting()
+        await disk.app.workspaceTrash.trash.purgeWaiting()
         #expect(try await disk.listedWorktrees(in: repo).count == 1)
         #expect(disk.gitdirEntries(in: repo).isEmpty)
         #expect(try await disk.git("worktree", "prune", "--dry-run", "-v", in: repo).isEmpty)
@@ -146,7 +146,7 @@ struct WorktreeEndToEndTests {
             await review.finish.runDelete(choice: choice)
             #expect(!disk.exists(model.path))
         }
-        await disk.app.trash.purgeWaiting()
+        await disk.app.workspaceTrash.trash.purgeWaiting()
         #expect(try await disk.listedWorktrees(in: repo).count == 1)
     }
 
@@ -215,7 +215,7 @@ struct WorktreeEndToEndTests {
         await review.finish.runDelete(choice: facts.defaultChoice)
         #expect(!disk.exists(workspace.path))
         #expect(!disk.exists(teardownFile))
-        await disk.app.trash.purgeWaiting()
+        await disk.app.workspaceTrash.trash.purgeWaiting()
         #expect(try String(contentsOf: teardownFile, encoding: .utf8) == "ws-1")
         #expect(try await disk.git("branch", "--list", "feature/x", in: repo).isEmpty)
     }
@@ -349,7 +349,7 @@ struct WorktreeEndToEndTests {
         await review.finish.beginDelete(legacy)
         await review.finish.runDelete(choice: try review.deleteDialog().defaultChoice)
         #expect(!disk.exists(old))
-        await disk.app.trash.purgeWaiting()
+        await disk.app.workspaceTrash.trash.purgeWaiting()
         #expect(try await disk.git("branch", "--list", "worktree-ws-1", in: repo).isEmpty)
     }
 

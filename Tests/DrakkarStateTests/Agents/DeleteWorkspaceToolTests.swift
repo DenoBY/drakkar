@@ -518,7 +518,7 @@ struct DeleteWorkspaceToolTests {
             return
         }
         #expect(title == "\(fixture.workspace.name) deleted")
-        #expect(fixture.disk.app.trash.holds(undo.batch))
+        #expect(fixture.disk.app.workspaceTrash.trash.holds(undo.batch))
     }
 
     @Test("A window cut off before it answers the host's ask keeps the workspace: an answer that did not come is no")

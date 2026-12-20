@@ -318,17 +318,17 @@ package final class WorkspaceSettingsForm {
     /// they stay in the trash until it runs.
     package var failedTeardowns: [TrashedWorktree] {
         guard let project, let app = project.windowApp else { return [] }
-        return app.failedTeardowns(of: project.project.root)
+        return app.teardownsApp.failedTeardowns(of: project.project.root)
     }
 
     /// True while Run teardown again or Erase anyway works on `entry`.
     package func isRunningTeardown(_ entry: TrashedWorktree) -> Bool {
-        project?.windowApp?.isRunningTeardown(entry) ?? false
+        project?.windowApp?.teardownsApp.isRunningTeardown(entry) ?? false
     }
 
     /// `running` while the teardown of `entry` runs again, `erasing` while Erase anyway erases it.
     package func workWord(_ entry: TrashedWorktree) -> String? {
-        switch project?.windowApp?.trashEntryWork[entry.recordFile] {
+        switch project?.windowApp?.teardownsApp.trashEntryWork[entry.recordFile] {
         case .teardown: "running"
         case .erase: "erasing"
         case nil: nil
@@ -337,16 +337,16 @@ package final class WorkspaceSettingsForm {
 
     package func runTeardownAgain(_ entry: TrashedWorktree) {
         guard let app = project?.windowApp else { return }
-        Task { await app.runTeardownAgain(entry) }
+        Task { await app.teardownsApp.runTeardownAgain(entry) }
     }
 
     package func eraseWithoutTeardown(_ entry: TrashedWorktree) {
         guard let app = project?.windowApp else { return }
-        Task { await app.eraseWithoutTeardown(entry) }
+        Task { await app.teardownsApp.eraseWithoutTeardown(entry) }
     }
 
     private func readFailedTeardowns() async {
-        await project?.windowApp?.failedTeardowns()
+        await project?.windowApp?.teardownsApp.failedTeardowns()
     }
 
     private func load() async {

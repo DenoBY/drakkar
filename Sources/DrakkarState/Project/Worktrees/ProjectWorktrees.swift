@@ -10,7 +10,8 @@ import Observation
 protocol ProjectWorktreesApp: AnyObject {
     var settings: Settings { get }
     var inbox: InboxStore { get }
-    var trash: TrashKeeper { get }
+    /// Deleted workspaces waiting in this Mac's trash.
+    var workspaceTrash: WorkspaceTrash { get }
     /// What is kept about each project.
     var preferencesApp: any SavedPreferencesApp { get }
 }
@@ -435,7 +436,7 @@ extension ProjectWorktrees {
             .map(PathKey.normalized)
             isCandidate = { key in folders.contains { PathKey.isStrictlyInside(key, $0) } }
         }
-        let trash = app?.trash
+        let trash = app?.workspaceTrash.trash
         let gone = savedNames.keys.filter { key in
             isCandidate(key) && !present.contains(key) && trash?.keepsWorkspace(at: key) != true
         }

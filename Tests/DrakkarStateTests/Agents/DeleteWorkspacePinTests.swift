@@ -299,7 +299,7 @@ struct DeleteWorkspacePinTests {
         }
         #expect(title == "\(fixture.workspace.name) deleted")
         #expect(detail.isEmpty)
-        #expect(fixture.disk.app.trash.holds(undo.batch))
+        #expect(fixture.disk.app.workspaceTrash.trash.holds(undo.batch))
     }
 
     @Test("Its own workspace kept for the turn's end names the branch that stays")

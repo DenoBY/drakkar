@@ -897,7 +897,7 @@ struct GroupWorkspaceTests {
         )
         #expect(record.deleteBranch == .force)
         #expect(record.mergedInto == "develop")
-        await disk.app.trash.purgeWaiting()
+        await disk.app.workspaceTrash.trash.purgeWaiting()
         #expect(try await disk.git("branch", "--list", "feature/login", in: api).isEmpty)
     }
 

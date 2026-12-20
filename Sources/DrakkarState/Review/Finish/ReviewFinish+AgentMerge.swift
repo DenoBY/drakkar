@@ -166,7 +166,7 @@ extension ReviewFinish {
             facts.hold = .held(.gone)
             return facts
         }
-        let undo = HostWorkspaceDeletes.seconds(of: app.trash.undo)
+        let undo = HostWorkspaceDeletes.seconds(of: app.workspaceTrash.trash.undo)
         facts.merge = WorkspaceChangeFacts.Merge(request: .workspace(request), delete: call.id, undoSeconds: undo)
         if call.deleteAfter {
             askedInHost.insert(call.id)

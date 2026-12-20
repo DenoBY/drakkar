@@ -94,7 +94,7 @@ struct WorktreeEdgeCaseTests {
         #expect(facts.defaultChoice.deleteBranch == .ifMerged)
         await review.finish.runDelete(choice: facts.defaultChoice)
         #expect(!disk.exists(copy))
-        await disk.app.trash.purgeWaiting()
+        await disk.app.workspaceTrash.trash.purgeWaiting()
         #expect(try await disk.git("branch", "--list", "drakkar/agent-d1", in: repo).isEmpty)
     }
 
@@ -112,7 +112,7 @@ struct WorktreeEdgeCaseTests {
         await review.finish.beginMerge(workspace)
         await review.finish.runMerge(.squash, deleteAfter: true)
         #expect(!disk.exists(workspace.path))
-        await disk.app.trash.purgeWaiting()
+        await disk.app.workspaceTrash.trash.purgeWaiting()
         #expect(try await disk.git("branch", "--list", "feature/squash", in: repo).isEmpty)
         #expect(try await disk.git("log", "--format=%s", "-1", in: repo) != "initial")
     }
@@ -140,7 +140,7 @@ struct WorktreeEdgeCaseTests {
         #expect(!disk.exists(runs))
         #expect(disk.app.teardownNotices.isEmpty)
 
-        await disk.app.trash.purgeWaiting()
+        await disk.app.workspaceTrash.trash.purgeWaiting()
         // The purge's failure shows in the project's window, and Workspace settings lists it.
         let window = try #require(disk.app.windows.first)
         let notice = try #require(disk.app.teardownNotices(in: window).first)
@@ -158,7 +158,7 @@ struct WorktreeEdgeCaseTests {
 
         // The sweep neither erases it nor runs its teardown again, however old it is.
         try age(failed, by: 3600)
-        await disk.app.trash.sweep(root: project.watch.worktreeLayout?.root, projects: [repo])
+        await disk.app.workspaceTrash.trash.sweep(root: project.watch.worktreeLayout?.root, projects: [repo])
         #expect(disk.exists(failed.trashedFolder))
         #expect(try String(contentsOf: runs, encoding: .utf8) == "ran\n")
 
@@ -202,7 +202,7 @@ struct WorktreeEdgeCaseTests {
         let review = disk.center.store(for: project)
         await review.finish.beginDelete(workspace)
         await review.finish.runDelete(choice: try review.deleteDialog().defaultChoice)
-        await disk.app.trash.purgeWaiting()
+        await disk.app.workspaceTrash.trash.purgeWaiting()
         let failed = try #require(await disk.app.workspaceTrash.failedTeardowns().first)
 
         // Still broken: the same notice with the new run, the entry stays.
@@ -263,7 +263,7 @@ struct WorktreeEdgeCaseTests {
         let review = disk.center.store(for: project)
         await review.finish.beginDelete(workspace)
         await review.finish.runDelete(choice: try review.deleteDialog().defaultChoice)
-        await disk.app.trash.purgeWaiting()
+        await disk.app.workspaceTrash.trash.purgeWaiting()
         #expect(disk.app.teardownNotices(in: first).map(\.kind) == [.failed])
         #expect(disk.app.teardownNotices(in: second).isEmpty)
 
@@ -285,7 +285,7 @@ struct WorktreeEdgeCaseTests {
         let review = disk.center.store(for: project)
         await review.finish.beginDelete(workspace)
         await review.finish.runDelete(choice: try review.deleteDialog().defaultChoice)
-        await disk.app.trash.purgeWaiting()
+        await disk.app.workspaceTrash.trash.purgeWaiting()
         let failed = try #require(disk.app.workspaceTrash.failedTeardowns(of: repo).first)
 
         let (reached, reach) = AsyncStream<Void>.makeStream()
@@ -323,7 +323,7 @@ struct WorktreeEdgeCaseTests {
             return
         }
         await review.finish.undoDelete(try #require(undo))
-        await disk.app.trash.purgeWaiting()
+        await disk.app.workspaceTrash.trash.purgeWaiting()
         #expect(disk.exists(workspace.path))
         #expect(!disk.exists(mark))
         #expect(project.services.workspaceRuns.lastRemoved(in: PathKey.normalized(repo)) == nil)
@@ -353,7 +353,7 @@ struct WorktreeEdgeCaseTests {
         choice.confirmedBusy = true
         await review.finish.runDelete(choice: choice)
         #expect(!disk.exists(workspace.path))
-        await disk.app.trash.purgeWaiting()
+        await disk.app.workspaceTrash.trash.purgeWaiting()
         #expect(try await disk.listedWorktrees(in: repo).count == 1)
     }
 
@@ -441,7 +441,7 @@ struct WorktreeEdgeCaseTests {
         #expect(facts.outcome == .ready)
         await review.finish.runDelete(choice: facts.defaultChoice)
         #expect(!disk.exists(workspace.path))
-        await disk.app.trash.purgeWaiting()
+        await disk.app.workspaceTrash.trash.purgeWaiting()
         #expect(try await disk.listedWorktrees(in: repo).count == 1)
         #expect(disk.gitdirEntries(in: repo).isEmpty)
     }
@@ -509,7 +509,7 @@ struct WorktreeEdgeCaseTests {
         #expect(facts.outcome == .ready)
         await review.finish.runDelete(choice: facts.defaultChoice)
         #expect(!disk.exists(workspace.path))
-        await disk.app.trash.purgeWaiting()
+        await disk.app.workspaceTrash.trash.purgeWaiting()
         #expect(try await disk.listedWorktrees(in: repo).count == 1)
         #expect(disk.gitdirEntries(in: repo).isEmpty)
     }
@@ -577,7 +577,7 @@ struct WorktreeEdgeCaseTests {
         choice.confirmedLosingWork = true
         await review.finish.runDelete(choice: choice)
         #expect(!disk.exists(workspace.path) && !disk.exists(copy))
-        await disk.app.trash.purgeWaiting()
+        await disk.app.workspaceTrash.trash.purgeWaiting()
         #expect(disk.gitdirEntries(in: repo).isEmpty)
     }
 
@@ -609,7 +609,7 @@ struct WorktreeEdgeCaseTests {
         await project.refreshGit()
         #expect(second.availability == .missing)
         await project.worktrees.forgetMissing(second)
-        await disk.app.trash.purgeWaiting()
+        await disk.app.workspaceTrash.trash.purgeWaiting()
         #expect(disk.gitdirEntries(in: disk.repo()) == ["agent-s"])
     }
 

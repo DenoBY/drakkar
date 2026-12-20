@@ -250,7 +250,7 @@ struct MergeIntoParentTests {
         let body = try await disk.git("log", "-1", "--format=%B", in: family.parent.path)
         #expect(body == "child work\n\nTask: Build the login form")
         #expect(!disk.exists(family.child.path))
-        await disk.app.trash.purgeWaiting()
+        await disk.app.workspaceTrash.trash.purgeWaiting()
         #expect(try await disk.git("branch", "--list", "feature/child", in: family.repo).isEmpty)
     }
 
@@ -269,7 +269,7 @@ struct MergeIntoParentTests {
         }
         #expect(target == "parent")
         #expect(deleted)
-        await disk.app.trash.purgeWaiting()
+        await disk.app.workspaceTrash.trash.purgeWaiting()
         #expect(try await disk.git("branch", "--list", "feature/child", in: family.repo).isEmpty)
         #expect(!(try await disk.git("branch", "--list", "feature/parent", in: family.repo)).isEmpty)
     }

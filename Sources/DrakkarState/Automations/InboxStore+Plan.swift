@@ -248,7 +248,7 @@ extension InboxStore {
     func reconcileTakenPoints() async {
         guard let app else { return }
         for point in items.flatMap(\.planPoints) {
-            if let batch = point.released?.batch, !app.trash.keeps(batch) { record(.batchPurged(batch)) }
+            if let batch = point.released?.batch, !app.workspaceTrash.trash.keeps(batch) { record(.batchPurged(batch)) }
             if let taken = point.taken, let path = taken.workspacePath, await isWorkspaceGone(of: taken, app: app) {
                 record(.deleted(workspace: Self.pathKey(path), batch: nil))
             }
@@ -271,7 +271,7 @@ extension InboxStore {
         let key = PathKey.normalized(folder)
         // Its Delete tells of itself when it ends; Undo can still bring the folder back; a row with a missing
         // folder stays until the user forgets it.
-        if app.trash.keepsWorkspace(at: key) { return false }
+        if app.workspaceTrash.trash.keepsWorkspace(at: key) { return false }
         return !app.stores(at: rootURL).contains { store in
             store.removals.finishingByUser.contains(key) || store.copies.contains { PathKey.normalized($0.path) == key }
         }

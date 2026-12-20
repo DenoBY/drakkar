@@ -51,7 +51,7 @@ extension ReviewGroupFinish {
         await delegate?.notebook.notesReady()
         let request = try await groupMergeRequest(of: workspace, group: group, caller: "")
         let read: GroupMergeDialogFacts
-        switch try await app.hostDeletes(of: project).groupMergeFacts(request) {
+        switch try await app.deletes.hostDeletes(of: project).groupMergeFacts(request) {
         case .facts(let facts): read = facts
         case .refused(let reason): throw HostReadFailure(description: reason)
         case .failed(let failure): throw failure.git ?? HostReadFailure(description: failure.reason)
@@ -272,7 +272,10 @@ extension ReviewGroupFinish {
         defer { if finish.mergingInHost?.id == id { finish.mergingInHost = nil } }
         do {
             return GroupMergeAsk(
-                done: try await app.hostDeletes(of: project).groupMerge(params, undo: app.trash.undo),
+                done: try await app.deletes.hostDeletes(of: project).groupMerge(
+                    params,
+                    undo: app.workspaceTrash.trash.undo
+                ),
                 delete: delete
             )
         } catch {
@@ -512,7 +515,7 @@ extension ReviewGroupFinish {
             }
         case .kept(let refusal):
             if let retired, let app {
-                await app.restoreRetiredTabs(batch: retired.batch, in: retired.folders)
+                await app.deletes.restoreRetiredTabs(batch: retired.batch, in: retired.folders)
             }
             report.kept = refusal.reason
         case .removed(let removal):
@@ -646,7 +649,7 @@ extension ReviewGroupFinish {
             change.hold = .held(.gone)
             return change
         }
-        let undo = HostWorkspaceDeletes.seconds(of: app.trash.undo)
+        let undo = HostWorkspaceDeletes.seconds(of: app.workspaceTrash.trash.undo)
         change.merge = WorkspaceChangeFacts.Merge(request: .group(request), delete: id, undoSeconds: undo)
         return change
     }
