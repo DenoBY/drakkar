@@ -129,6 +129,12 @@ package final class WorkspaceSettingsForm {
     /// What `.drakkar/workspace/` holds and whether git tracks it, as last read.
     package private(set) var drakkarFolder = DrakkarFolderFiles()
     package private(set) var sharing: WorkspaceFileSharing = .committed
+    /// Committed or Kept local as `info/exclude` says it, as last read or written.
+    @ObservationIgnored private var keptSharing: WorkspaceFileSharing = .committed
+    /// The last write of Committed / Kept local: each one waits for the one before, as the user picked them.
+    @ObservationIgnored private var sharingWrite: Task<Void, Never>?
+    /// Counts the picks of Committed / Kept local: only a failed write of the latest one puts back what is kept.
+    @ObservationIgnored private var sharingPicks = 0
     /// The open dropdown, as `SettingsSelect` wants it.
     package var isSharingMenuOpen = false
     /// The record file of the Teardown failed row whose menu is open: the row stays lit.
@@ -352,6 +358,7 @@ package final class WorkspaceSettingsForm {
         _ = await teardowns
         // All in one turn: the card changes height once, not once per read.
         self.sharing = sharing
+        keptSharing = sharing
         drakkarFolder = folder
         order = nil
         guard let facts else { return }
@@ -390,16 +397,26 @@ package final class WorkspaceSettingsForm {
 
     /// Committed or Kept local, for `.drakkar/workspace/workspace.json`; Kept local is not offered while git
     /// tracks files in `.drakkar/workspace/`.
-    package func setSharing(_ sharing: WorkspaceFileSharing) {
-        guard sharing != .keptLocal || drakkarFolder.isTracked != true else { return }
-        let previous = self.sharing
+    ///
+    /// The writes go one after another; when the last one fails, the card shows what `info/exclude` says.
+    ///
+    /// - Returns: The write, done once it is.
+    @discardableResult
+    package func setSharing(_ sharing: WorkspaceFileSharing) -> Task<Void, Never>? {
+        guard sharing != .keptLocal || drakkarFolder.isTracked != true else { return nil }
         self.sharing = sharing
-        Task {
-            guard let project, await project.setWorkspaceFileSharing(sharing) else {
-                self.sharing = previous
-                return
-            }
+        sharingPicks += 1
+        let pick = sharingPicks
+        let previous = sharingWrite
+        let write = Task {
+            await previous?.value
+            let written = await project?.setWorkspaceFileSharing(sharing) ?? false
+            if written { keptSharing = sharing }
+            // Re-check after await: a later pick has the last word.
+            if !written, pick == sharingPicks { self.sharing = keptSharing }
         }
+        sharingWrite = write
+        return write
     }
 
     /// Gives a line of the copy list the mode `mode`; synced only for a line that may be synced.
@@ -618,6 +635,7 @@ package final class WorkspaceSettingsForm {
             // Edits made meanwhile stay in view (``WorkspaceSettingsDraft/diskChanged(to:)``).
             draft.diskChanged(to: project.settings.snapshot())
             self.sharing = await project.workspaceFileSharing()
+            keptSharing = self.sharing
             drakkarFolder = await project.drakkarFolder()
         }
     }
