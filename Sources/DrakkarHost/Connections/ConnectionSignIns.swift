@@ -207,7 +207,7 @@ package actor ConnectionSignIns {
             let renewed = read.refreshed(with: tokens, at: now())
             return writeRenewal(renewed, readAs: read, of: connection) ? renewed.authorization : nil
         } catch {
-            log.notice("A sign-in was not renewed", detail: "\(connection): \(error)")
+            log.notice("A sign-in was not renewed", error: error, context: connection)
             if let after = read.afterFailedRefresh(error) {
                 writeRenewal(after, readAs: read, of: connection)
                 return nil
