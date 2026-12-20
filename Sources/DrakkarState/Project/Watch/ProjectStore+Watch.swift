@@ -73,11 +73,6 @@ extension ProjectStore: ProjectWatchDelegate {
         await gitState.refresh()
     }
 
-    /// See ``ProjectGitState/refresh(after:)``.
-    func refresh(after outcome: FetchOutcome) async {
-        await gitState.refresh(after: outcome)
-    }
-
     func refreshGit(_ scope: GitRefreshScope) async {
         await gitState.refresh(scope)
     }

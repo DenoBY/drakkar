@@ -8,10 +8,10 @@ extension WorkspaceSettingsToolBroker {
     /// workspace's row as Run again and Run full setup do, waits for it as long as the host says, and has the host word
     /// how it went.
     ///
-    /// Every start marks the workspace running before any await (``ProjectStore/startSetupAgain(in:)``,
-    /// ``ProjectStore/runGroupSetup(at:projects:)``): a second call or a Delete alongside is refused. A lost answer
-    /// of the host before the start starts nothing; a lost report is sent once more under the same id, which the host
-    /// answers as the first.
+    /// Every start marks the workspace running before any await (``WorkspaceSetups/startSetupAgain(in:)``,
+    /// ``WorkspaceSetups/runGroupSetup(at:projects:waiter:)``): a second call or a Delete alongside is refused. A
+    /// lost answer of the host before the start starts nothing; a lost report is sent once more under the same id,
+    /// which the host answers as the first.
     func runSetup(_ arguments: [String: JSONValue], for caller: Caller, agentID: String, app: AppStore) async
         -> MCPToolResult
     {
@@ -59,8 +59,9 @@ extension WorkspaceSettingsToolBroker {
         if place.setups.runsFullSetup(at: workspace.path) { return .alreadyRunning(full: true) }
         if place.setups.runsCommand(at: workspace.path) { return .alreadyRunning(full: false) }
         guard let names = run.projects else {
+            let setups = place.setups
             let started =
-                run.full ? place.setups.startFullSetup(in: workspace.path) : place.startSetupAgain(in: workspace.path)
+                run.full ? setups.startFullSetup(in: workspace.path) : setups.startSetupAgain(in: workspace.path)
             switch await wait(for: started, within: run.wait) {
             case .ended(let ran): return .setupRan(ran)
             case .stillRunning: return .stillRuns
@@ -77,7 +78,7 @@ extension WorkspaceSettingsToolBroker {
         in workspace: WorkspaceModel,
         of place: ProjectStore
     ) async -> WorkspaceToolApplied.Outcome {
-        guard let group = place.workspaceGroup(of: workspace) else { return .setupRan(nil) }
+        guard let group = place.groups.workspaceGroup(of: workspace) else { return .setupRan(nil) }
         let targets = names.compactMap { name -> GroupSetupTarget? in
             guard let root = place.repository.projects.first(where: { $0.name == name }),
                 let store = place.projectStore(at: root.path), let member = group.member(of: root.path)
@@ -87,8 +88,8 @@ extension WorkspaceSettingsToolBroker {
         guard !targets.isEmpty else { return .setupRan(nil) }
         let started =
             run.full
-            ? place.runGroupFullSetup(at: workspace.path, projects: targets)
-            : place.runGroupSetup(at: workspace.path, projects: targets)
+            ? place.setups.runGroupFullSetup(at: workspace.path, projects: targets)
+            : place.setups.runGroupSetup(at: workspace.path, projects: targets)
         guard let started else { return .alreadyRunning(full: false) }
         switch await wait(for: started, within: run.wait) {
         case .ended(let runs):

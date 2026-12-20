@@ -57,18 +57,6 @@ extension ProjectStore: ProjectWorktreesDelegate {
     }
 }
 
-extension ProjectStore {
-    /// See ``ProjectWorktrees/additionalDirectories(of:)``.
-    func additionalDirectories(of tab: TabModel) -> [URL] {
-        worktrees.additionalDirectories(of: tab)
-    }
-
-    /// See ``ProjectWorktrees/forgetGoneNames(_:keeping:purged:)``.
-    func forgetGoneNames(_ savedNames: [String: String], keeping present: Set<String>, purged: Set<String>? = nil) {
-        worktrees.forgetGoneNames(savedNames, keeping: present, purged: purged)
-    }
-}
-
 /// The lists of a project's working copies: the workspaces, their tree of children, the agents' copies and the
 /// external worktrees, brought in line with each worktree list; their line counts and the work and processes that
 /// keep them busy; the Forget of a missing one, the variables and ports of their panes.

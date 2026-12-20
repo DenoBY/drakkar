@@ -53,11 +53,6 @@ extension ProjectStore: WorkspaceRemovalsDelegate {
     var machineStores: (all: [ProjectStore], tabbed: [ProjectStore]) {
         app?.machineStores(of: self) ?? (all: [self], tabbed: [self])
     }
-
-    /// See ``WorkspaceRemovals/scheduleMergeChecks(after:)``.
-    func scheduleMergeChecks(after refreshed: [WorkspaceModel]) {
-        removals.scheduleMergeChecks(after: refreshed)
-    }
 }
 
 /// The merges and removals of a project's workspaces under way: the workspaces the user's Merge or Delete or

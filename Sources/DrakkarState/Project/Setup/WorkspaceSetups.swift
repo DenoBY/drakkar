@@ -62,23 +62,6 @@ extension ProjectStore: WorkspaceSetupsDelegate {
     }
 }
 
-extension ProjectStore {
-    /// See ``WorkspaceSetups/startSetupAgain(in:)``.
-    func startSetupAgain(in path: URL) -> Task<WorkspaceCommandRun?, Never> {
-        setups.startSetupAgain(in: path)
-    }
-
-    /// See ``WorkspaceSetups/runGroupSetup(at:projects:waiter:)``.
-    func runGroupSetup(at folder: URL, projects: [GroupSetupTarget]) -> Task<[GroupSetupRun], Never>? {
-        setups.runGroupSetup(at: folder, projects: projects)
-    }
-
-    /// See ``WorkspaceSetups/runGroupFullSetup(at:projects:)``.
-    func runGroupFullSetup(at folder: URL, projects: [GroupSetupTarget]) -> Task<[GroupSetupRun], Never>? {
-        setups.runGroupFullSetup(at: folder, projects: projects)
-    }
-}
-
 /// The setups and full setups of a project's workspaces: what runs, what waits for "Run this setup?" and the strips
 /// that show how they ended, by the workspace's normalized path.
 @MainActor

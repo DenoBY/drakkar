@@ -40,21 +40,6 @@ extension ProjectStore: WorkspaceGroupsDelegate {
     }
 }
 
-extension ProjectStore {
-    /// See ``WorkspaceGroups/workspaceGroups``.
-    package var workspaceGroups: [WorkspaceGroup] { groups.workspaceGroups }
-
-    /// See ``WorkspaceGroups/workspaceGroup(of:)``.
-    package func workspaceGroup(of workspace: WorkspaceModel) -> WorkspaceGroup? {
-        groups.workspaceGroup(of: workspace)
-    }
-
-    /// See ``WorkspaceGroups/addProject(_:to:)``.
-    package func addProject(_ root: URL, to workspace: WorkspaceModel) async -> GroupProjectResult {
-        await groups.addProject(root, to: workspace)
-    }
-}
-
 /// The workspaces of a folder of several repositories: their records, made again from the markers of the projects'
 /// worktrees, the Adds of projects to them and the events of the projects' folders, which go to the members; and
 /// what they hold meanwhile: the creations not saved yet, the Adds under way, and the reads of the members their

@@ -294,7 +294,7 @@ extension ProjectStore {
     /// works out the agents' edit scope from, a gone workspace's too, and the folders its agents read beside it, whose
     /// files a flow's check on changed files compares.
     func agentWorkspace(of tab: TabModel) -> AgentWorkspace {
-        let added = additionalDirectories(of: tab).map { $0.path(percentEncoded: false) }
+        let added = worktrees.additionalDirectories(of: tab).map { $0.path(percentEncoded: false) }
         return AgentWorkspace(
             project: project.root.path(percentEncoded: false),
             folder: tab.workspacePath.path(percentEncoded: false),

@@ -67,23 +67,6 @@ extension ProjectStore: ProjectTabsDelegate {
     }
 }
 
-extension ProjectStore {
-    /// See ``ProjectTabs/activate(_:)``.
-    package func activate(_ tab: TabModel) {
-        tabState.activate(tab)
-    }
-
-    /// See ``PanePrograms/restart(_:)``.
-    package func restart(_ pane: PaneModel) {
-        panePrograms.restart(pane)
-    }
-
-    /// See ``PanePrograms/readSessionTitle(of:after:)``.
-    func readSessionTitle(of pane: PaneModel, after event: AgentEvent) {
-        panePrograms.readSessionTitle(of: pane, after: event)
-    }
-}
-
 /// The tabs of a project: their opening, closing with the questions before it, order, moves of panes and titles; and
 /// what the project keeps about them besides the tabs themselves: the one each copy showed last, the closed ones
 /// ⇧⌘T and a removal's Undo open again, the saved ones still to place, and whether they are placed yet.

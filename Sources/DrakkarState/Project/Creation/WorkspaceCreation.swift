@@ -65,18 +65,6 @@ extension ProjectStore: WorkspaceCreationDelegate {
     }
 }
 
-extension ProjectStore {
-    /// See ``WorkspaceCreation/createWorkspace(_:onAdded:)``.
-    package func createWorkspace(_ request: NewWorkspaceRequest) async -> WorkspaceCreationResult {
-        await creations.createWorkspace(request)
-    }
-
-    /// See ``WorkspaceCreation/createGroupWorkspace(_:onAdded:)``.
-    package func createGroupWorkspace(_ request: NewWorkspaceRequest) async -> WorkspaceCreationResult {
-        await creations.createGroupWorkspace(request)
-    }
-}
-
 /// The creations of a project's workspaces, of one repository or of several, asked by the user or by an agent: the
 /// New workspace form and the questions before it; and what they hold meanwhile: their "creating…" rows and the
 /// worktree service's part of each, the names and branches promised to them, the card of a creation that failed,

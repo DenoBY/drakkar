@@ -893,7 +893,7 @@ package final class AppStore {
         await services.adapters[kind]?.locator.forget()
         for project in projects {
             for pane in project.tabs.flatMap(\.orderedPanes) where pane.kind == kind && pane.agentMissing != nil {
-                project.restart(pane)
+                project.panePrograms.restart(pane)
             }
         }
         if let pane = scratch.pane, pane.kind == kind, pane.agentMissing != nil { scratch.retry() }
@@ -1129,9 +1129,11 @@ package final class AppStore {
     /// What an agent's `event` means for the project it runs in.
     private func followInProject(_ event: AgentEvent, of place: AgentPlace) {
         let project = place.project
-        project.readSessionTitle(of: place.pane, after: event)
+        project.panePrograms.readSessionTitle(of: place.pane, after: event)
         // An agent's child that stopped working may be merged into its parent already.
-        if case .turnEnded = event.kind { project.scheduleMergeChecks(after: [project.workspace(of: place.tab)]) }
+        if case .turnEnded = event.kind {
+            project.removals.scheduleMergeChecks(after: [project.workspace(of: place.tab)])
+        }
         // A turn a host told of before the window followed it is old news, as its ring is.
         if event.subagentID == nil, event.endsTurn, !takesEarlierNotice, !isVisible(place.tab, in: project) {
             place.pane.answeredSinceSeen = true
@@ -1386,7 +1388,7 @@ package final class AppStore {
                 guard let tab = project.tabs.first(where: { $0.panes[paneID] != nil }) else { continue }
                 select(project)
                 project.viewState.closeInbox()
-                project.activate(tab)
+                project.tabState.activate(tab)
                 tab.focusedPaneID = paneID
                 return
             }
@@ -1395,7 +1397,7 @@ package final class AppStore {
             guard let tab = project.tabs.first(where: { $0.id.uuidString == id }) else { continue }
             select(project)
             project.viewState.closeInbox()
-            project.activate(tab)
+            project.tabState.activate(tab)
             return
         }
         // A tab of a project's place on a server: its tab shows that place.
@@ -1405,7 +1407,7 @@ package final class AppStore {
             select(home)
             home.showPlace(place)
             place.viewState.closeInbox()
-            place.activate(tab)
+            place.tabState.activate(tab)
             return
         }
     }
@@ -1458,7 +1460,7 @@ package final class AppStore {
         fetchTask = Task { [weak self] in
             for await report in reports {
                 for store in self?.stores(at: report.repository) ?? [] {
-                    await store.refresh(after: report.outcome)
+                    await store.gitState.refresh(after: report.outcome)
                 }
             }
         }
@@ -1468,7 +1470,7 @@ package final class AppStore {
     ///
     /// Skipped when background fetch is off or the repository was fetched less than a minute ago.
     /// A failure is only logged, like in the interval fetch; a fetch that moved no ref reads only the
-    /// copies no folder watch follows (``ProjectStore/refresh(after:)``).
+    /// copies no folder watch follows (``ProjectGitState/refresh(after:)``).
     ///
     /// - Returns: The task that fetches and refreshes; `nil` when no fetch starts.
     @discardableResult
@@ -1487,7 +1489,7 @@ package final class AppStore {
                     continue
                 }
                 for store in self?.stores(at: root) ?? [] {
-                    await store.refresh(after: outcome)
+                    await store.gitState.refresh(after: outcome)
                 }
             }
         }
@@ -1888,7 +1890,7 @@ extension AppStore: TrashKeeperDelegate {
         let purged = Set(folders.map(PathKey.normalized))
         var seen: Set<ObjectIdentifier> = []
         for store in allStores + placeStores where seen.insert(ObjectIdentifier(store)).inserted {
-            store.forgetGoneNames(
+            store.worktrees.forgetGoneNames(
                 preferences(for: store.project.root).workspaceNames,
                 keeping: Set(store.workspaces.map { PathKey.normalized($0.path) }),
                 purged: purged

@@ -52,24 +52,6 @@ extension ProjectStore: WorkspaceSettingsStateDelegate {
     }
 }
 
-extension ProjectStore {
-    /// See ``WorkspaceSettingsState/workspaceFileSharing()``.
-    package func workspaceFileSharing() async -> WorkspaceFileSharing {
-        await settings.workspaceFileSharing()
-    }
-
-    /// See ``WorkspaceSettingsState/drakkarFolder()``.
-    package func drakkarFolder() async -> DrakkarFolderFiles {
-        await settings.drakkarFolder()
-    }
-
-    /// See ``WorkspaceSettingsState/keepDrakkarFolderOutOfGit()``.
-    @discardableResult
-    package func keepDrakkarFolderOutOfGit() async -> DrakkarFolderFiles {
-        await settings.keepDrakkarFolderOutOfGit()
-    }
-}
-
 /// The workspace settings of a project as its machine last told them: the files that hold them, the settings they
 /// and the project's preferences make, and the count of their changes open Workspace settings reload on.
 @MainActor

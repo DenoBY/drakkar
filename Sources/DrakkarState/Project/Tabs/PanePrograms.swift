@@ -49,6 +49,10 @@ extension ProjectStore: PaneProgramsDelegate {
         worktrees.workspaceEnvironment(of: tab)
     }
 
+    func additionalDirectories(of tab: TabModel) -> [URL] {
+        worktrees.additionalDirectories(of: tab)
+    }
+
     var askedSessionIDs: Set<String> {
         askStore?.sessionIDs ?? []
     }

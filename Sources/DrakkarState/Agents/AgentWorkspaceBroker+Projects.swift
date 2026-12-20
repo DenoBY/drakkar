@@ -34,15 +34,15 @@ extension AgentWorkspaceBroker {
         -> WorkspaceToolApplied.Outcome
     {
         guard let workspace = project.workspaces.first(where: { PathKey.normalized($0.path) == add.workspace }),
-            let group = project.workspaceGroup(of: workspace)
+            let group = project.groups.workspaceGroup(of: workspace)
         else { return .projectAdded(nil) }
         let key = PathKey.normalized(add.project)
         let root = project.repository.projects.first { PathKey.normalized($0.path) == key }?.path ?? add.project
-        switch await project.addProject(root, to: workspace) {
+        switch await project.groups.addProject(root, to: workspace) {
         case .failure(let failure):
             return .addFailed(failure.message)
         case .success:
-            let member = project.workspaceGroup(of: workspace)?.member(of: root)
+            let member = project.groups.workspaceGroup(of: workspace)?.member(of: root)
             let worktree = member?.worktree ?? WorkspaceGroup.memberFolder(of: root, root: group.root, in: group.folder)
             return .projectAdded(
                 WorkspaceToolApplied.AddedProject(
