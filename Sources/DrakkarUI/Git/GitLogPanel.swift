@@ -9,23 +9,7 @@ final class GitLogPanel: FlippedView {
     private weak var feature: GitFeature?
     private let tree = BranchTree()
     private let treeScroll = ChromeScrollView()
-    private let bar = Surface()
-    private let search = SearchBox(
-        placeholder: "Text or hash",
-        font: DesignTokens.Text.small.nsFont,
-        iconSize: LogPanelMetrics.searchIcon,
-        padding: DesignTokens.Space.s8
-    )
-    /// First in the bar, in a folder of several repositories only.
-    private let projectChip = FilterChip(name: "Project")
-    private let branchChip = FilterChip(name: "Branch")
-    private let userChip = FilterChip(name: "User")
-    private let dateChip = FilterChip(name: "Date")
-    private let pathsChip = FilterChip(name: "Paths")
-    /// Fetch and refresh, flush right on the bar's first line.
-    private let fetchButton = FetchRefreshButton()
-    /// Hide branches / Show branches, first in the bar: lit while the branches column shows.
-    private let treeToggle = ChromeButton(icon: .branch, style: .statusIcon)
+    private let bar: GitLogFilterBar
     private let table = GitLogTable()
     private let tableScroll = ChromeScrollView()
     private let noMatch = FlippedView()
@@ -39,7 +23,7 @@ final class GitLogPanel: FlippedView {
     private let empty: EmptyStateView
     /// Commit… of the empty state, before the first commit.
     private let commitLink = ChromeButton("Commit…", style: .link)
-    private var openChip: FilterChip?
+    private var openChip: GitLogChip?
     private var popover: FilterPopover?
     private var rangeOpen = false
     private var openDirs: Set<String> = []
@@ -82,6 +66,7 @@ final class GitLogPanel: FlippedView {
         self.store = store
         self.project = project
         self.feature = feature
+        bar = GitLogFilterBar(store: store)
         commitLink.textFont = Typography.row
         empty = EmptyStateView(
             title: "No commits yet",
@@ -138,35 +123,7 @@ final class GitLogPanel: FlippedView {
         table.onOpen = { [weak self] commit in self?.openInReview(commit) }
         table.onMenu = { [weak self] commit, point in self?.showMenu(of: commit, at: point) }
         setUpFiles()
-        bar.dividers = [.bottom]
-        search.field.delegate = self
-        for chip in [projectChip, branchChip, userChip, dateChip, pathsChip] {
-            chip.onClick = { [weak self, weak chip] in
-                guard let self, let chip else { return }
-                self.toggle(chip)
-            }
-            bar.addSubview(chip)
-        }
-        projectChip.onClear = { [weak self] in self?.store.filters.projects = [] }
-        branchChip.onClear = { [weak self] in self?.store.filters.branches = [] }
-        userChip.onClear = { [weak self] in self?.store.filters.author = nil }
-        dateChip.onClear = { [weak self] in self?.store.filters.date = nil }
-        pathsChip.onClear = { [weak self] in self?.store.filters.paths = [] }
-        bar.addSubview(treeToggle)
-        treeToggle.iconSize = TreeControlsMetrics.icon
-        treeToggle.onPress = { [weak self] in
-            guard let self else { return }
-            let hidden = !isTreeHidden
-            hideTree(hidden)
-            project?.windowApp?.hideGitTree(hidden)
-        }
-        bar.addSubview(search)
-        bar.addSubview(fetchButton)
-        fetchButton.onPress = { [weak self] in
-            guard let store = self?.store else { return }
-            // Not tied to the panel: the fetch finishes when the panel closes.
-            Task { await store.fetchAndRefresh() }
-        }
+        bar.delegate = self
         clearFilters.textFont = DesignTokens.Text.small.nsFont
         clearFilters.onPress = { [weak self] in self?.store.clearFilters() }
         noMatch.addSubview(noMatchText)
@@ -322,12 +279,8 @@ final class GitLogPanel: FlippedView {
         }
     }
 
-    /// Lights the toggle while the branches show; its tooltip says what a click does.
     private func showTreeToggle() {
-        treeToggle.isOn = !isTreeHidden
-        let tip = isTreeHidden ? "Show branches" : "Hide branches"
-        treeToggle.toolTip = tip
-        treeToggle.setAccessibilityLabel(tip)
+        bar.showTreeToggle(branchesHidden: isTreeHidden)
     }
 
     // MARK: - Render
@@ -350,18 +303,15 @@ final class GitLogPanel: FlippedView {
         let isMultiRepo = store.isMultiRepo
         updateSelection()
         tree.show(rows: isMultiRepo ? projectTreeRows() : treeRows(), selection: selection)
-        projectChip.isHidden = !isMultiRepo
-        projectChip.show(value: Self.projectsName(filters.projects), isOpen: openChip === projectChip)
-        branchChip.show(value: Self.branchesName(filters.branches), isOpen: openChip === branchChip)
-        userChip.show(value: filters.author, isOpen: openChip === userChip)
-        dateChip.show(value: filters.date.map(Self.dateName), isOpen: openChip === dateChip)
         let paths = filters.paths
-        pathsChip.show(
-            value: paths.isEmpty ? nil : (paths.count == 1 ? paths[0] : "\(paths[0]) +\(paths.count - 1)"),
-            isOpen: openChip === pathsChip
-        )
-        if search.field.stringValue != filters.text { search.field.stringValue = filters.text }
-        fetchButton.isFetching = store.isFetching
+        let values: [GitLogChip: String?] = [
+            .project: Self.projectsName(filters.projects),
+            .branch: Self.branchesName(filters.branches),
+            .user: filters.author,
+            .date: filters.date.map(Self.dateName),
+            .paths: paths.isEmpty ? nil : (paths.count == 1 ? paths[0] : "\(paths[0]) +\(paths.count - 1)"),
+        ]
+        bar.show(values: values.compactMapValues(\.self), open: openChip, showsProjects: isMultiRepo)
         table.show(
             commits: store.commits,
             graph: store.graph,
@@ -707,18 +657,19 @@ final class GitLogPanel: FlippedView {
 
     // MARK: - Filters
 
-    private func toggle(_ chip: FilterChip) {
-        let reopen = openChip !== chip
+    private func toggle(_ chip: GitLogChip) {
+        let reopen = openChip != chip
         popover?.close()
         guard reopen else { return }
-        if chip === pathsChip { Task { await store.loadTrackedFiles() } }
-        let width = FilterPopover.width(paths: chip === pathsChip)
-        let made = FilterPopover(width: width, label: chip.name) { [weak self] query in
+        if chip == .paths { Task { await store.loadTrackedFiles() } }
+        let width = FilterPopover.width(paths: chip == .paths)
+        let view = bar.chip(chip)
+        let made = FilterPopover(width: width, label: view.name) { [weak self] query in
             self?.content(for: chip, query: query) ?? PopoverContent(rows: [])
         }
         popover = made
         openChip = chip
-        made.show(under: chip) { [weak self, weak made] in
+        made.show(under: view) { [weak self, weak made] in
             guard let self, self.popover === made else { return }
             self.popover = nil
             self.openChip = nil
@@ -728,14 +679,14 @@ final class GitLogPanel: FlippedView {
         render()
     }
 
-    private func content(for chip: FilterChip, query: String) -> PopoverContent {
+    private func content(for chip: GitLogChip, query: String) -> PopoverContent {
         switch chip {
-        case projectChip: projectContent()
-        case branchChip where store.isMultiRepo: projectBranchContent(query)
-        case branchChip: branchContent(query)
-        case userChip: userContent(query)
-        case dateChip: dateContent()
-        default: pathContent(query)
+        case .project: projectContent()
+        case .branch where store.isMultiRepo: projectBranchContent(query)
+        case .branch: branchContent(query)
+        case .user: userContent(query)
+        case .date: dateContent()
+        case .paths: pathContent(query)
         }
     }
 
@@ -1206,7 +1157,7 @@ final class GitLogPanel: FlippedView {
         // Closing, the branches keep their width and the column cuts them off, as it slides. Opening, they take the
         // width it slides to: the column's frame and `contentSize` grow with the slide, from none.
         if !isTreeHidden { tree.resize(width: Self.treeScrollWidth(column: treeWidth)) }
-        let barHeight = layoutBar(width: logWidth)
+        let barHeight = bar.fit(width: logWidth)
         bar.frame = NSRect(x: logX, y: top, width: logWidth, height: barHeight)
         let tableY = top + barHeight + Dims.tableTop
         tableScroll.frame = NSRect(x: logX, y: tableY, width: logWidth, height: max(0, bounds.height - tableY))
@@ -1239,116 +1190,16 @@ final class GitLogPanel: FlippedView {
     private static func treeScrollWidth(column width: CGFloat) -> CGFloat {
         max(0, width - 1)
     }
-
-    /// Places Hide branches, the search, the chips and Fetch and refresh in the bar; returns the bar's height.
-    private func layoutBar(width: CGFloat) -> CGFloat {
-        let chips = (projectChip.isHidden ? [] : [projectChip]) + [branchChip, userChip, dateChip, pathsChip]
-        let frames = Self.filterBar(
-            width: width,
-            chips: chips.map(\.fittingWidth),
-            toggle: TreeControlsMetrics.button,
-            button: FetchRefreshButton.side
-        )
-        treeToggle.frame = frames.toggle ?? .zero
-        search.frame = frames.search
-        for (chip, frame) in zip(chips, frames.chips) { chip.frame = frame }
-        fetchButton.frame = frames.button ?? .zero
-        return frames.height
-    }
-
-    /// Frames of the filter bar's parts in a log `width` wide, and the bar's height.
-    struct FilterBarFrames: Equatable {
-        /// Hide branches, first on the first line; `nil` without it.
-        var toggle: NSRect?
-        var search: NSRect
-        var chips: [NSRect]
-        /// Fetch and refresh, flush right on the first line; `nil` without one.
-        var button: NSRect?
-        var height: CGFloat
-    }
-
-    /// Lays out the filter bar as a wrapping row.
-    ///
-    /// The search gives up room down to its least width, then the chips that still do not fit move to lines below,
-    /// so none reaches the details. The toggle starts the first line, 4 before the search; the button keeps its right
-    /// end, 8 from what stands before it.
-    ///
-    /// - Parameters:
-    ///   - width: The log column's width.
-    ///   - chips: The chips' fitting widths, in order.
-    ///   - toggle: The side of Hide branches, `0` without it.
-    ///   - button: The side of Fetch and refresh, `0` without it.
-    /// - Returns: Frames in the bar's flipped coordinates and its height, 34 per line.
-    static func filterBar(
-        width: CGFloat,
-        chips: [CGFloat],
-        toggle: CGFloat = 0,
-        button: CGFloat = 0
-    ) -> FilterBarFrames {
-        typealias Dims = LogPanelMetrics
-        let pad = DesignTokens.Space.s8
-        let inner = max(0, width - pad * 2)
-        // The first line starts after the toggle and ends before the button, each with its gap; it never wraps.
-        let lead = toggle > 0 ? min(toggle + Dims.filterGap, inner) : 0
-        let reserved = button > 0 ? min(button + Dims.buttonGap, max(0, inner - lead)) : 0
-        let firstInner = inner - lead - reserved
-        let searchLeast = min(Dims.searchMinimum, firstInner)
-        let gap = Dims.filterGap
-        let widths = chips.map { min($0, inner) }
-        // The line of each chip, with the search at its least width on line 0.
-        var lineOf: [Int] = []
-        var line = 0
-        var used = searchLeast
-        for chip in widths {
-            if used + gap + chip > (line == 0 ? firstInner : inner) {
-                line += 1
-                used = chip
-            } else {
-                used += gap + chip
-            }
-            lineOf.append(line)
-        }
-        // The search takes back what its line has left, up to its widest.
-        let firstLine = zip(widths, lineOf).filter { $0.1 == 0 }.reduce(searchLeast) { $0 + gap + $1.0 }
-        let searchWidth = min(Dims.searchMaximum, searchLeast + max(0, firstInner - firstLine))
-        let margin = (Dims.filterBar - Dims.chipHeight) / 2
-        let pitch = Dims.chipHeight + Dims.filterGap
-        var frames = FilterBarFrames(
-            toggle: toggle > 0
-                ? NSRect(x: pad, y: (Dims.filterBar - toggle) / 2, width: toggle, height: toggle) : nil,
-            search: NSRect(x: pad + lead, y: margin, width: searchWidth, height: Dims.searchHeight),
-            chips: [],
-            button: button > 0
-                ? NSRect(x: width - pad - button, y: (Dims.filterBar - button) / 2, width: button, height: button)
-                : nil,
-            height: Dims.filterBar + CGFloat(line) * pitch
-        )
-        var x = pad + lead + searchWidth
-        for (index, chip) in widths.enumerated() {
-            let isFirst = lineOf[index] > 0 && (index == 0 || lineOf[index - 1] != lineOf[index])
-            x = isFirst ? pad : x + gap
-            let y = margin + CGFloat(lineOf[index]) * pitch
-            frames.chips.append(NSRect(x: x, y: y, width: chip, height: Dims.chipHeight))
-            x += chip
-        }
-        return frames
-    }
 }
 
-extension GitLogPanel: NSTextFieldDelegate {
-    func controlTextDidChange(_ notification: Notification) {
-        store.filters.text = search.field.stringValue
+extension GitLogPanel: GitLogFilterBarDelegate {
+    func filterBar(_ bar: GitLogFilterBar, toggle chip: GitLogChip) {
+        toggle(chip)
     }
 
-    /// Esc clears the search, and once it is empty leaves it.
-    func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
-        guard selector == #selector(NSResponder.cancelOperation(_:)) else { return false }
-        if search.field.stringValue.isEmpty {
-            window?.makeFirstResponder(nil)
-        } else {
-            search.field.stringValue = ""
-            store.filters.text = ""
-        }
-        return true
+    func filterBarTogglesBranches(_ bar: GitLogFilterBar) {
+        let hidden = !isTreeHidden
+        hideTree(hidden)
+        project?.windowApp?.hideGitTree(hidden)
     }
 }

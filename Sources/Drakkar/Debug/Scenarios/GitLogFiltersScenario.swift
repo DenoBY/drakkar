@@ -16,6 +16,8 @@ enum GitLogFiltersScenario {
         covers: ScenarioPaths(
             "Sources/DrakkarUI/Git/GitLogFilters.swift",
             "Sources/DrakkarUI/Git/GitLogPanel.swift",
+            "Sources/DrakkarState/Git/GitLogChip.swift",
+            "Sources/DrakkarUI/Git/GitLogFilterBar.swift",
             "Sources/DrakkarState/Git/BranchTreeSelection.swift",
             "Sources/DrakkarUI/Git/GitLogMetrics.swift",
             "Sources/DrakkarUI/Git/BranchTree.swift",

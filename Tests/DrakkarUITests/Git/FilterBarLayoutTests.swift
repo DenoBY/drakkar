@@ -11,7 +11,7 @@ struct FilterBarLayoutTests {
 
     @Test("A wide log keeps one 34-point line, the search at its widest")
     func wide() {
-        let frames = GitLogPanel.filterBar(width: 900, chips: chips)
+        let frames = GitLogFilterBar.frames(width: 900, chips: chips)
         #expect(frames.height == 34)
         #expect(frames.search == NSRect(x: 8, y: 4, width: 220, height: 26))
         #expect(frames.chips.map(\.minX) == [232, 308, 370, 432])
@@ -20,7 +20,7 @@ struct FilterBarLayoutTests {
 
     @Test("The search gives up room down to 110 before any chip moves to a line below")
     func searchShrinksFirst() {
-        let frames = GitLogPanel.filterBar(width: 420, chips: chips)
+        let frames = GitLogFilterBar.frames(width: 420, chips: chips)
         #expect(frames.height == 34)
         // 404 inside the padding, less the four chips and their gaps.
         #expect(frames.search.width == 136)
@@ -29,7 +29,7 @@ struct FilterBarLayoutTests {
 
     @Test("Chips that do not fit wrap to lines below, 30 apart, from the bar's padding; the search fills its line")
     func wraps() {
-        let frames = GitLogPanel.filterBar(width: 260, chips: chips)
+        let frames = GitLogFilterBar.frames(width: 260, chips: chips)
         #expect(frames.search == NSRect(x: 8, y: 4, width: 168, height: 26))
         #expect(frames.chips[0] == NSRect(x: 180, y: 4, width: 72, height: 26))
         #expect(frames.chips[1] == NSRect(x: 8, y: 34, width: 58, height: 26))
@@ -41,7 +41,7 @@ struct FilterBarLayoutTests {
     @Test("At any log width, nothing leaves the bar's padding or overlaps, even a chip wider than the log")
     func staysInside() {
         for width in stride(from: CGFloat(120), through: 1200, by: 10) {
-            let frames = GitLogPanel.filterBar(width: width, chips: chips + [230])
+            let frames = GitLogFilterBar.frames(width: width, chips: chips + [230])
             let all = [frames.search] + frames.chips
             for (index, frame) in all.enumerated() {
                 #expect(frame.minX >= 8 && frame.maxX <= width - 8, "width \(width), part \(index): \(frame)")
@@ -55,17 +55,17 @@ struct FilterBarLayoutTests {
 
     @Test("Fetch and refresh keeps the right end of the first line, 8 after the chips before it")
     func fetchButton() {
-        let wide = GitLogPanel.filterBar(width: 900, chips: chips, button: 24)
+        let wide = GitLogFilterBar.frames(width: 900, chips: chips, button: 24)
         #expect(wide.height == 34)
         #expect(wide.button == NSRect(x: 868, y: 5, width: 24, height: 24))
 
-        let narrow = GitLogPanel.filterBar(width: 400, chips: chips, button: 24)
+        let narrow = GitLogFilterBar.frames(width: 400, chips: chips, button: 24)
         #expect(narrow.button == NSRect(x: 368, y: 5, width: 24, height: 24))
         #expect(narrow.chips[2].maxX == 360)
         #expect(narrow.chips[3] == NSRect(x: 8, y: 34, width: 64, height: 26))
 
         for width in stride(from: CGFloat(120), through: 1200, by: 10) {
-            let frames = GitLogPanel.filterBar(width: width, chips: chips + [230], button: 24)
+            let frames = GitLogFilterBar.frames(width: width, chips: chips + [230], button: 24)
             let all = [frames.search] + frames.chips + [frames.button].compactMap { $0 }
             for (index, frame) in all.enumerated() {
                 #expect(frame.minX >= 8 && frame.maxX <= width - 8, "width \(width), part \(index): \(frame)")
@@ -78,8 +78,8 @@ struct FilterBarLayoutTests {
 
     @Test("Hide branches starts the first line, 4 before the search, the rest after it as before")
     func treeToggle() {
-        let plain = GitLogPanel.filterBar(width: 900, chips: chips, button: 24)
-        let frames = GitLogPanel.filterBar(width: 900, chips: chips, toggle: 24, button: 24)
+        let plain = GitLogFilterBar.frames(width: 900, chips: chips, button: 24)
+        let frames = GitLogFilterBar.frames(width: 900, chips: chips, toggle: 24, button: 24)
         #expect(plain.toggle == nil)
         #expect(frames.toggle == NSRect(x: 8, y: 5, width: 24, height: 24))
         #expect(frames.search.minX == 36)
@@ -87,7 +87,7 @@ struct FilterBarLayoutTests {
         #expect(frames.button == plain.button)
 
         for width in stride(from: CGFloat(120), through: 1200, by: 10) {
-            let frames = GitLogPanel.filterBar(width: width, chips: chips + [230], toggle: 24, button: 24)
+            let frames = GitLogFilterBar.frames(width: width, chips: chips + [230], toggle: 24, button: 24)
             let all =
                 [frames.toggle, frames.search].compactMap { $0 } + frames.chips + [frames.button].compactMap { $0 }
             for (index, frame) in all.enumerated() {
