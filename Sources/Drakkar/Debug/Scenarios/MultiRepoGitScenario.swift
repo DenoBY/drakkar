@@ -37,6 +37,7 @@ enum MultiRepoGitScenario {
             "Sources/DrakkarUI/Git/UpdateDialog.swift",
             "Sources/DrakkarUI/Git/NewBranchDialog.swift",
             "Sources/DrakkarUI/Git/GitLogPanel.swift",
+            "Sources/DrakkarUI/Git/BranchTree.swift",
             "Sources/DrakkarUI/Git/GitViews.swift",
             "Sources/DrakkarUI/Components/PopupMenu.swift",
             "Sources/DrakkarUI/Components/SubmenuPanel.swift",

@@ -73,6 +73,7 @@ enum MultiRepoScenario {
             "Sources/DrakkarState/Git/GitLogStore.swift",
             "Sources/DrakkarState/Git/GitLogStore+Projects.swift",
             "Sources/DrakkarUI/Git/GitLogPanel.swift",
+            "Sources/DrakkarUI/Git/BranchTree.swift",
             "Sources/DrakkarUI/Git/GitLogFilters.swift",
             "Sources/DrakkarUI/Git/GitLogTable.swift",
             "Scripts/fake-claude.sh",

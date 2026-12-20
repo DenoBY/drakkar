@@ -39,6 +39,7 @@ enum GitLogBranchRenameScenario {
             "Sources/DrakkarUI/Review/BranchNameProblemLine.swift",
             "Sources/DrakkarUI/Git/GitFeature.swift",
             "Sources/DrakkarUI/Git/GitLogPanel.swift",
+            "Sources/DrakkarUI/Git/BranchTree.swift",
             "Sources/DrakkarUI/Components/PopupMenu.swift",
             "Sources/DrakkarUI/Components/SubmenuPanel.swift",
             "Sources/DrakkarUI/Components/Dialog.swift",

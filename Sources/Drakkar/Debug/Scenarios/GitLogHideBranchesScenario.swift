@@ -15,6 +15,8 @@ enum GitLogHideBranchesScenario {
         block: .git,
         covers: ScenarioPaths(
             "Sources/DrakkarUI/Git/GitLogPanel.swift",
+            "Sources/DrakkarUI/Git/GitLogMetrics.swift",
+            "Sources/DrakkarUI/Git/BranchTree.swift",
             "Sources/DrakkarState/AppStore.swift",
             "Sources/DrakkarServices/Persistence/AppState.swift",
         ),

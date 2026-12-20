@@ -26,6 +26,7 @@ enum GitLogBranchDeleteScenario {
         block: .git,
         covers: ScenarioPaths(
             "Sources/DrakkarUI/Git/GitLogPanel.swift",
+            "Sources/DrakkarUI/Git/BranchTree.swift",
             "Sources/DrakkarUI/Git/GitLogTable.swift",
             "Sources/DrakkarUI/Git/GitViews.swift",
             "Sources/DrakkarUI/Git/GitFeature.swift",

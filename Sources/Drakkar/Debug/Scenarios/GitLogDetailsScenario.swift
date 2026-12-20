@@ -34,6 +34,7 @@ enum GitLogDetailsScenario {
         covers: ScenarioPaths(
             "Sources/DrakkarModel/Git/",
             "Sources/DrakkarUI/Git/GitLogPanel.swift",
+            "Sources/DrakkarUI/Git/GitLogMetrics.swift",
             "Sources/DrakkarUI/Git/GitLogTable.swift",
             "Sources/DrakkarUI/Git/GitViews.swift",
             "Sources/DrakkarUI/Components/DrawnRowElement.swift",
