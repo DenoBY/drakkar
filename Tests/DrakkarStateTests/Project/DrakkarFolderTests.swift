@@ -69,7 +69,7 @@ struct DrakkarFolderTests {
         }
         #expect(await eventually { fixture.exclude == Self.opened + "/.drakkar/workspace/\n" }, "\(fixture.exclude)")
         #expect(fixture.project.settings.snapshot().copy == [".env*", "vendor/"])
-        let folder = await fixture.project.drakkarFolder()
+        let folder = await fixture.project.settings.drakkarFolder()
         #expect(folder.scripts == ["lib.sh", "serve.sh", "setup.sh", "teardown.sh"] && folder.isUntracked)
     }
 
@@ -83,17 +83,17 @@ struct DrakkarFolderTests {
                 committed: [".drakkar/workspace/old.sh": "old\n"]
             )
         )
-        await tracked.project.keepDrakkarFolderOutOfGit()
+        await tracked.project.settings.keepDrakkarFolderOutOfGit()
         #expect(tracked.exclude == Self.opened)
 
         let missing = await open(try await repository())
-        await missing.project.keepDrakkarFolderOutOfGit()
+        await missing.project.settings.keepDrakkarFolderOutOfGit()
         #expect(missing.exclude == Self.opened)
 
         var files = Self.scripts
         files[WorkspaceConfig.relativePath] = #"{"setup": ".drakkar/workspace/setup.sh"}"#
         let inProject = await open(try await repository(files))
-        await inProject.project.keepDrakkarFolderOutOfGit()
+        await inProject.project.settings.keepDrakkarFolderOutOfGit()
         #expect(inProject.exclude == Self.opened)
     }
 
@@ -108,7 +108,7 @@ struct DrakkarFolderTests {
             )
         )
         try write(".git/info/exclude", Self.opened + "/.drakkar/workspace/\n.drakkar\n", in: fixture.root)
-        await fixture.project.keepDrakkarFolderOutOfGit()
+        await fixture.project.settings.keepDrakkarFolderOutOfGit()
         #expect(fixture.exclude == Self.opened + ".drakkar\n")
     }
 
@@ -118,43 +118,47 @@ struct DrakkarFolderTests {
     func movingStartsWhereItWas() async throws {
         let fixture = await open(try await repository(Self.scripts)) { $0.setupCommand = ".drakkar/workspace/setup.sh" }
         #expect(await eventually { fixture.exclude.contains("/.drakkar/workspace/") })
-        #expect(await fixture.project.movingFolderSharing() == .committed)
+        #expect(await fixture.project.settings.movingFolderSharing() == .committed)
 
-        #expect(await fixture.project.saveWorkspaceFile(sharing: .keptLocal))
-        #expect(await fixture.project.moveWorkspaceSettingsToThisMac())
-        #expect(await fixture.project.movingFolderSharing() == .keptLocal)
-        #expect(await fixture.project.saveWorkspaceFile(sharing: await fixture.project.movingFolderSharing()))
+        #expect(await fixture.project.settings.saveWorkspaceFile(sharing: .keptLocal))
+        #expect(await fixture.project.settings.moveWorkspaceSettingsToThisMac())
+        #expect(await fixture.project.settings.movingFolderSharing() == .keptLocal)
+        #expect(
+            await fixture.project.settings.saveWorkspaceFile(
+                sharing: await fixture.project.settings.movingFolderSharing()
+            )
+        )
         #expect(fixture.exclude == Self.opened + "/.drakkar/workspace/\n")
 
-        #expect(await fixture.project.setWorkspaceFileSharing(.committed))
-        #expect(await fixture.project.movingFolderSharing() == .committed)
+        #expect(await fixture.project.settings.setWorkspaceFileSharing(.committed))
+        #expect(await fixture.project.settings.movingFolderSharing() == .committed)
     }
 
     @Test("A .drakkar line of the user's own makes the move start on Kept local")
     func ownLineStartsKeptLocal() async throws {
         let fixture = await open(try await repository(Self.scripts))
         try write(".git/info/exclude", Self.opened + ".drakkar/workspace/\n", in: fixture.root)
-        #expect(await fixture.project.movingFolderSharing() == .keptLocal)
+        #expect(await fixture.project.settings.movingFolderSharing() == .keptLocal)
     }
 
     @Test("Move to the project, Committed: the line Drakkar added goes, so workspace.json and the scripts show")
     func moveCommitted() async throws {
         let fixture = await open(try await repository(Self.scripts)) { $0.setupCommand = ".drakkar/workspace/setup.sh" }
         #expect(await eventually { fixture.exclude.contains("/.drakkar/workspace/") })
-        #expect(await fixture.project.saveWorkspaceFile(sharing: .committed))
+        #expect(await fixture.project.settings.saveWorkspaceFile(sharing: .committed))
         #expect(fixture.exclude == Self.opened)
-        #expect(await fixture.project.workspaceFileSharing() == .committed)
+        #expect(await fixture.project.settings.workspaceFileSharing() == .committed)
         #expect(fixture.project.settings.snapshot().source == .repoFile)
     }
 
     @Test("Move to the project, Kept local: all of .drakkar/workspace/ stays out of git; back to this Mac it stays out")
     func moveKeptLocalAndBack() async throws {
         let fixture = await open(try await repository(Self.scripts)) { $0.setupCommand = ".drakkar/workspace/setup.sh" }
-        #expect(await fixture.project.saveWorkspaceFile(sharing: .keptLocal))
+        #expect(await fixture.project.settings.saveWorkspaceFile(sharing: .keptLocal))
         #expect(fixture.exclude == Self.opened + "/.drakkar/workspace/\n")
-        #expect(await fixture.project.workspaceFileSharing() == .keptLocal)
+        #expect(await fixture.project.settings.workspaceFileSharing() == .keptLocal)
 
-        #expect(await fixture.project.moveWorkspaceSettingsToThisMac())
+        #expect(await fixture.project.settings.moveWorkspaceSettingsToThisMac())
         #expect(fixture.exclude == Self.opened + "/.drakkar/workspace/\n")
     }
 
@@ -163,9 +167,9 @@ struct DrakkarFolderTests {
         let untracked = await open(try await repository(Self.scripts)) {
             $0.setupCommand = ".drakkar/workspace/setup.sh"
         }
-        #expect(await untracked.project.saveWorkspaceFile(sharing: .committed))
+        #expect(await untracked.project.settings.saveWorkspaceFile(sharing: .committed))
         #expect(untracked.exclude == Self.opened)
-        #expect(await untracked.project.moveWorkspaceSettingsToThisMac())
+        #expect(await untracked.project.settings.moveWorkspaceSettingsToThisMac())
         #expect(untracked.exclude == Self.opened + "/.drakkar/workspace/\n")
         #expect(untracked.project.settings.snapshot().source == .drakkar)
 
@@ -174,9 +178,9 @@ struct DrakkarFolderTests {
             WorkspaceConfig.relativePath: #"{"setup": ".drakkar/workspace/setup.sh"}"#,
         ]
         let tracked = await open(try await repository(committed: committed))
-        let folder = await tracked.project.drakkarFolder()
+        let folder = await tracked.project.settings.drakkarFolder()
         #expect(folder.isTracked == true && folder.isConfigTracked)
-        #expect(await tracked.project.moveWorkspaceSettingsToThisMac())
+        #expect(await tracked.project.settings.moveWorkspaceSettingsToThisMac())
         #expect(tracked.exclude == Self.opened)
         #expect(
             FileManager.default.fileExists(atPath: tracked.root.appending(path: ".drakkar/workspace/setup.sh").path)
@@ -192,13 +196,13 @@ struct DrakkarFolderTests {
             WorkspaceConfig.relativePath: #"{"setup": ".drakkar/workspace/setup.sh"}"#,
         ]
         let fixture = await open(try await repository(committed: committed))
-        #expect(!(await fixture.project.setWorkspaceFileSharing(.keptLocal)))
+        #expect(!(await fixture.project.settings.setWorkspaceFileSharing(.keptLocal)))
         #expect(fixture.exclude == Self.opened)
         #expect(fixture.project.notice != nil)
 
         try write(".git/info/exclude", Self.opened + "/.drakkar/workspace/\n", in: fixture.root)
-        #expect(await fixture.project.workspaceFileSharing() == .keptLocal)
-        #expect(await fixture.project.setWorkspaceFileSharing(.committed))
+        #expect(await fixture.project.settings.workspaceFileSharing() == .keptLocal)
+        #expect(await fixture.project.settings.setWorkspaceFileSharing(.committed))
         #expect(fixture.exclude == Self.opened)
     }
 
@@ -234,7 +238,7 @@ struct DrakkarFolderTests {
                 + "to git with workspace.json (Committed). Do not commit them unless the user asks."
         )
 
-        #expect(await fixture.project.setWorkspaceFileSharing(.keptLocal))
+        #expect(await fixture.project.settings.setWorkspaceFileSharing(.keptLocal))
         let kept = try decode(await save(["copy": [".env", "vendor/"]], in: fixture))
         #expect(
             kept["note"]?.stringValue?.hasSuffix(

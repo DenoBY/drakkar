@@ -221,7 +221,7 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
         [warningAsk, warningHide].forEach { $0.textFont = DesignTokens.Text.small.nsFont }
         warningAsk.onPress = { [weak self] in self?.onAskAgent?() }
         warningHide.onPress = { [weak self] in
-            self?.project?.dismissSharedDatabaseWarning()
+            self?.project?.setups.dismissSharedDatabaseWarning()
             self?.refreshWarning()
         }
         agents.onChange = { [weak self] index in

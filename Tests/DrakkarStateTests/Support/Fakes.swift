@@ -1522,11 +1522,11 @@ nonisolated final class FakeRegistry: Sendable {
     }
 }
 
-extension ProjectStore {
+extension WorkspaceSettingsState {
     /// Done in a Workspace settings card that read the settings just now.
     @discardableResult
     func saveWorkspaceSettings(setup: String?, teardown: String?, copy: [String]) -> Bool {
-        saveWorkspaceSettings(setup: setup, teardown: teardown, copy: copy, shown: settings.snapshot())
+        saveWorkspaceSettings(setup: setup, teardown: teardown, copy: copy, shown: snapshot())
     }
 }
 

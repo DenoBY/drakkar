@@ -94,9 +94,10 @@ extension ProjectStore {
     /// branch is reserved before the first await and the folder name as soon as it is chosen, so two
     /// never take the same one. Setup, teardown and the copied files are the project's
     /// ``WorkspaceSettingsState/snapshot()``. A setup from the repository that is not approved yet waits in
-    /// ``WorkspaceSetups/approvals``: the agent starts once ``approveSetup(hash:)`` or ``skipSetup(hash:)`` answers. A
-    /// failed setup keeps the agent from starting: a shell tab opens with the Setup failed strip
-    /// (``WorkspaceSetups/status(at:)``). Nothing is shown for a failure; the caller decides.
+    /// ``WorkspaceSetups/approvals``: the agent starts once ``WorkspaceSetups/approveSetup(hash:)`` or
+    /// ``WorkspaceSetups/skipSetup(hash:)`` answers. A failed setup keeps the agent from starting: a shell tab opens
+    /// with the Setup failed strip (``WorkspaceSetups/status(at:)``). Nothing is shown for a failure; the caller
+    /// decides.
     ///
     /// - Parameters:
     ///   - request: Branch, base, task and what starts in the new tab.
@@ -202,8 +203,14 @@ extension ProjectStore {
             return model
         }
         creations.holdTask(of: request, for: model)
-        setups.finishSetup(created.setup, run: created.setupRun, in: created.workspace.path, agent: agent, agentRuns: false)
-        noteSharedDatabase(in: created.workspace.path, agent: agent)
+        setups.finishSetup(
+            created.setup,
+            run: created.setupRun,
+            in: created.workspace.path,
+            agent: agent,
+            agentRuns: false
+        )
+        setups.noteSharedDatabase(in: created.workspace.path, agent: agent)
         watch.scheduleRefresh()
         return model
     }

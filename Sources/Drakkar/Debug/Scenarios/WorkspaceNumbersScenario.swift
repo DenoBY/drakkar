@@ -46,7 +46,7 @@ enum WorkspaceNumbersScenario {
         let window = try await s.openProject(repo)
         let project = try s.ui.project(at: repo)
         try await s.prepare("shop's workspaces are set up; Undo lasts 3 s") {
-            project.markWorkspaceSetupAnswered()
+            project.settings.markWorkspaceSetupAnswered()
             s.app.store.trashUndoWindow = .seconds(3)
         }
 

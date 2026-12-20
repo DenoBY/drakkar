@@ -138,7 +138,7 @@ struct TrySetupToolTests {
         )
         #expect(!saved.isError, "\(saved.text)")
         let waiting = try #require(fixture.project.settings.snapshot().pending)
-        #expect(await fixture.project.allowWorkspaceCommands(shown: waiting.commands))
+        #expect(await fixture.project.settings.allowWorkspaceCommands(shown: waiting.commands))
         #expect(fixture.project.settings.snapshot().runsWithoutAsking)
 
         try fixture.disk.write(".drakkar/workspace/setup.sh", "echo two\n", in: repo)

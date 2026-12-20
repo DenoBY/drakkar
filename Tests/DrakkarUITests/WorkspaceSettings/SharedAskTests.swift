@@ -226,7 +226,7 @@ struct SharedAskTests {
     func cannotRemove() async throws {
         let fixture = try fixture()
         defer { fixture.remove() }
-        fixture.mac.saveSharedCopyList(SharedCopyList(sync: [".claude/skills"]))
+        fixture.mac.settings.saveSharedCopyList(SharedCopyList(sync: [".claude/skills"]))
         let result = await fixture.save(["copy": [".env"], "shared": [Self.skills]])
         #expect(!result.isError, "\(result.text)")
         #expect(try Self.json(result)["already_shared"] == [".claude/skills"])
@@ -250,7 +250,7 @@ struct SharedAskTests {
         let fixture = try fixture()
         defer { fixture.remove() }
         _ = await fixture.save(["shared": [Self.skills]])
-        fixture.mac.dismissSharedLine(CopyRow(path: ".claude/skills", mode: .sync))
+        fixture.mac.settings.dismissSharedLine(CopyRow(path: ".claude/skills", mode: .sync))
         let result = await fixture.save(["setup": "npm ci"])
         #expect(!result.isError, "\(result.text)")
         #expect(fixture.preferences.pendingSharedList == nil)
@@ -261,7 +261,7 @@ struct SharedAskTests {
         let fixture = try fixture()
         defer { fixture.remove() }
         _ = await fixture.save(["shared": [Self.skills, "notes.md"]])
-        fixture.mac.allowSharedLine(CopyRow(path: ".claude/skills", mode: .sync))
+        fixture.mac.settings.allowSharedLine(CopyRow(path: ".claude/skills", mode: .sync))
         let notice = try #require(fixture.notices.first)
         await fixture.app.undoWorkspaceSettings(notice)
         #expect(fixture.preferences.pendingSharedList == nil)

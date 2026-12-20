@@ -49,11 +49,11 @@ enum SetupStopScenario {
         try await s.prepare("Set up shop with a setup that starts a server and never ends") {
             let shown = project.settings.snapshot()
             try s.check(
-                project.saveWorkspaceSettings(setup: command, teardown: nil, copy: shown.copy, shown: shown),
+                project.settings.saveWorkspaceSettings(setup: command, teardown: nil, copy: shown.copy, shown: shown),
                 "the setup saved",
                 got: "refused"
             )
-            project.markWorkspaceSetupAnswered()
+            project.settings.markWorkspaceSetupAnswered()
         }
 
         try await s.step("Press ⌘N (claude in a new workspace)", within: .seconds(30)) {
@@ -189,7 +189,11 @@ enum SetupStopScenario {
         } expect: {
             try s.check(!s.disk.exists(workspace.path), "the worktree folder gone", got: "it is still there")
             _ = try s.ui.label("\(name) deleted", in: window)
-            try s.check(project.setups.runningSetup(at: workspace.path) == nil, "no setup running", got: "still running")
+            try s.check(
+                project.setups.runningSetup(at: workspace.path) == nil,
+                "no setup running",
+                got: "still running"
+            )
         }
         try await askToFix(repo: repo, project: project, window: window, s: s)
     }
@@ -200,7 +204,7 @@ enum SetupStopScenario {
         try await s.prepare("shop's setup now fails: \(failing)") {
             let shown = project.settings.snapshot()
             try s.check(
-                project.saveWorkspaceSettings(setup: failing, teardown: nil, copy: shown.copy, shown: shown),
+                project.settings.saveWorkspaceSettings(setup: failing, teardown: nil, copy: shown.copy, shown: shown),
                 "the setup saved",
                 got: "refused"
             )

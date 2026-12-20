@@ -28,11 +28,19 @@ struct SharedDatabaseWarningStateTests {
         let harness = Harness(root: try folder())
         let project = await harness.open()
         #expect(project.settings.sharedDatabaseWarning)
-        project.saveWorkspaceSettings(setup: "npm i", teardown: nil, copy: AgentDefinitions.known.registry.defaultCopy)
+        project.settings.saveWorkspaceSettings(
+            setup: "npm i",
+            teardown: nil,
+            copy: AgentDefinitions.known.registry.defaultCopy
+        )
         #expect(!project.settings.sharedDatabaseWarning)
-        project.saveWorkspaceSettings(setup: nil, teardown: nil, copy: [".claude/settings.local.json"])
+        project.settings.saveWorkspaceSettings(setup: nil, teardown: nil, copy: [".claude/settings.local.json"])
         #expect(!project.settings.sharedDatabaseWarning)
-        project.saveWorkspaceSettings(setup: nil, teardown: nil, copy: AgentDefinitions.known.registry.defaultCopy)
+        project.settings.saveWorkspaceSettings(
+            setup: nil,
+            teardown: nil,
+            copy: AgentDefinitions.known.registry.defaultCopy
+        )
         #expect(project.settings.sharedDatabaseWarning)
     }
 
@@ -40,7 +48,7 @@ struct SharedDatabaseWarningStateTests {
     func dismissal() async throws {
         let harness = Harness(root: try folder())
         let project = await harness.open()
-        project.dismissSharedDatabaseWarning()
+        project.setups.dismissSharedDatabaseWarning()
         #expect(!project.settings.sharedDatabaseWarning)
         let saved = harness.store.preferences(for: project.project.root)
         #expect(saved.hideSharedDatabaseWarning)
@@ -60,7 +68,7 @@ struct SharedDatabaseWarningStateTests {
         project.setups.dismissSetupStatus(at: path)
         #expect(project.setups.status(at: path) == nil)
         project.setups.setStatus(.sharedDatabase, at: path)
-        project.dismissSharedDatabaseWarning()
+        project.setups.dismissSharedDatabaseWarning()
         #expect(project.setups.status(at: path) == nil)
         await project.newWorkspace(agent: .claude)
         #expect(project.setups.status(at: project.workspaces[1].path) == nil)
@@ -83,12 +91,12 @@ struct SharedDatabaseWarningStateTests {
         let project = await harness.open()
         await project.newWorkspace(agent: .claude)
         let path = project.workspaces[0].path
-        project.promoteSharedDatabaseStrips()
+        project.setups.promoteSharedDatabaseStrips()
         #expect(project.setups.status(at: path) == .sharedDatabase)
 
         try writeConfig(#"{"setup": "make up"}"#, in: root)
         await project.settings.reload()
-        project.promoteSharedDatabaseStrips()
+        project.setups.promoteSharedDatabaseStrips()
         guard case .setupReady(let ready) = project.setups.status(at: path) else {
             Issue.record("expected Setup ready")
             return
@@ -98,7 +106,7 @@ struct SharedDatabaseWarningStateTests {
         await project.setups.runSkippedSetup(in: path)
         let question = try #require(project.setups.approval)
         #expect(!question.startsAgent)
-        await project.approveSetup(hash: question.hash)
+        await project.setups.approveSetup(hash: question.hash)
         #expect(harness.worktrees.setupRuns.withLock { $0 } == [path])
         #expect(project.setups.status(at: path) == nil)
         #expect(project.tabs(for: project.workspaces[0]).count == 1)

@@ -50,7 +50,7 @@ struct WorkspaceWorkToldTests {
         let folder = child.workspace.path.path(percentEncoded: false)
         #expect(await eventually { setups(of: folder, in: log) == [.preparing] })
 
-        await project.approveSetup(hash: try #require(project.setups.approval).hash)
+        await project.setups.approveSetup(hash: try #require(project.setups.approval).hash)
         let tab = try #require(project.tab(for: child.workspace))
         #expect(await eventually { tab.agentPane?.command != nil })
         #expect(await eventually { setups(of: folder, in: log) == [.preparing, nil] })

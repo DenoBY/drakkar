@@ -40,7 +40,7 @@ package struct WorkspaceSettingsDraft: Sendable, Hashable {
     }
 
     /// The machine's own copy list as edited, what Done saves
-    /// (``ProjectStore/saveWorkspaceSettings(setup:fullSetup:teardown:list:shared:shown:)``).
+    /// (``WorkspaceSettingsState/saveWorkspaceSettings(setup:fullSetup:teardown:list:shared:shown:)``).
     package var list: WorkspaceCopyList {
         WorkspaceCopyList(rows: rows, removedPresets: removedPresets, presets: snapshot.presets)
     }

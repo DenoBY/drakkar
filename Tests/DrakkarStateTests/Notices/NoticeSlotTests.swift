@@ -128,7 +128,7 @@ struct NoticeSlotTests {
         let disk = try await DiskWorkspaces()
         let repo = disk.repo()
         var project = await disk.open(repo)
-        #expect(project.saveWorkspaceSettings(setup: nil, teardown: "exit 1", copy: []))
+        #expect(project.settings.saveWorkspaceSettings(setup: nil, teardown: "exit 1", copy: []))
         let workspace = try await disk.newWorkspace(in: project)
         let review = disk.center.store(for: project)
         await review.beginDelete(workspace)

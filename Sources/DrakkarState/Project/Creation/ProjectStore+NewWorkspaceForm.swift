@@ -52,4 +52,31 @@ extension ProjectStore {
 
     /// How many numbered names "Use …" tries before it gives up.
     private static let freeNameAttempts = 100
+
+    /// What is wrong with the branch a New workspace form would make, `nil` when it can be used.
+    ///
+    /// A blank name is fine: the branch is then `ws-N`. Taken means a local branch of that name exists.
+    ///
+    /// - Parameters:
+    ///   - type: The branch type chosen in the form, `nil` for none.
+    ///   - name: What the user typed.
+    /// - Returns: The problem.
+    package func branchNameProblem(type: String?, name: String?) async -> BranchNameProblem? {
+        guard let name, !name.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
+        let branch = BranchName.compose(type: type, name: name)
+        return BranchNameProblem.check(branch, existing: await takenBranches(in: project.root))
+    }
+
+    /// Local branches of the project at `root` and the branches its known copies have checked out.
+    func takenBranches(in root: URL) async -> Set<String> {
+        let store = projectStore(at: root)
+        var taken = Set(store?.copies.compactMap(\.branch) ?? [])
+        do {
+            taken.formUnion(try await services.git.refs(in: root).filter { $0.kind == .local }.map(\.name))
+        } catch {
+            // The manager refuses an existing branch itself; the form just cannot say so early.
+            Self.log.error("Branch list failed", error: error)
+        }
+        return taken
+    }
 }

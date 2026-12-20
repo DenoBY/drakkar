@@ -40,7 +40,7 @@ extension ProjectStore: ProjectWatchDelegate {
                 return
             }
             // Agents put their own copies in a folder of the checkout; keep those out of git status.
-            if let exclude = await excludeFile() {
+            if let exclude = await settings.excludeFile() {
                 // The repositories inside are projects of their own, not untracked folders of the root's;
                 // their worktrees sit in the root's workspaces the same way.
                 for folder in services.agents.copyFolders + nested.map(\.lastPathComponent) {
@@ -54,7 +54,7 @@ extension ProjectStore: ProjectWatchDelegate {
             }
             // A project whose scripts sat in .drakkar/workspace/ before Drakkar kept them out of git, such as one set
             // up by an earlier version, gets the line now.
-            await keepDrakkarFolderOutOfGit()
+            await settings.keepDrakkarFolderOutOfGit()
         } catch {
             // Not a plain folder: git failed (an unaccepted Xcode license, a timeout). A repository
             // stays one, an unchecked folder offers no git init, and git is asked again.
@@ -265,7 +265,7 @@ extension ProjectStore: ProjectWatchDelegate {
         if events.isEmpty || events.contains(where: { holdsWorkspaceSettings($0.path) }) {
             Task {
                 await settings.reload()
-                promoteSharedDatabaseStrips()
+                setups.promoteSharedDatabaseStrips()
             }
         }
         watch.scheduleRefresh(for: events)

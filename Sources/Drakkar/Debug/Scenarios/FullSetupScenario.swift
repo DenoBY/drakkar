@@ -49,11 +49,11 @@ enum FullSetupScenario {
         try await s.prepare("Set up shop with a light setup of the user's own") {
             let shown = project.settings.snapshot()
             try s.check(
-                project.saveWorkspaceSettings(setup: setup, teardown: nil, copy: shown.copy, shown: shown),
+                project.settings.saveWorkspaceSettings(setup: setup, teardown: nil, copy: shown.copy, shown: shown),
                 "the setup saved",
                 got: "refused"
             )
-            project.markWorkspaceSetupAnswered()
+            project.settings.markWorkspaceSetupAnswered()
             s.ui.exposeSwiftUIAccessibility()
         }
 

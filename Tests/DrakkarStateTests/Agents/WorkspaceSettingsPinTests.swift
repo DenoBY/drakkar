@@ -175,7 +175,7 @@ struct WorkspaceSettingsPinTests {
             )
             try disk.write(".drakkar/workspace/setup.sh", "echo set\n", in: disk.repo())
         }
-        #expect(await fixture.project.setWorkspaceFileSharing(.keptLocal))
+        #expect(await fixture.project.settings.setWorkspaceFileSharing(.keptLocal))
 
         pin(
             await fixture.read(),

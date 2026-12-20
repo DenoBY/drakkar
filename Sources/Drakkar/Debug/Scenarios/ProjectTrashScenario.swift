@@ -43,7 +43,7 @@ enum ProjectTrashScenario {
         try await s.prepare("Give doomed a teardown that leaves a mark; Undo lasts a minute") {
             let shown = project.settings.snapshot()
             try s.check(
-                project.saveWorkspaceSettings(
+                project.settings.saveWorkspaceSettings(
                     setup: nil,
                     teardown: "sleep 4; touch '\(marker.path(percentEncoded: false))'",
                     copy: shown.copy,
@@ -52,7 +52,7 @@ enum ProjectTrashScenario {
                 "the teardown saved",
                 got: "refused"
             )
-            project.markWorkspaceSetupAnswered()
+            project.settings.markWorkspaceSetupAnswered()
             s.app.store.trashUndoWindow = .seconds(60)
         }
         var made: URL?

@@ -132,7 +132,7 @@ enum WorkspaceSettingsScenario {
 
         try await s.prepare("Add vendor/ with Add file or folder: the system's open panel is beyond a scenario") {
             let shown = project.settings.snapshot()
-            let saved = project.saveWorkspaceSettings(
+            let saved = project.settings.saveWorkspaceSettings(
                 setup: shown.setup,
                 teardown: shown.teardown,
                 copy: shown.copy + ["vendor/"],
@@ -679,7 +679,7 @@ enum WorkspaceSettingsScenario {
         ) {
             try s.disk.write("#!/bin/sh\necho serve\n", to: ".drakkar/workspace/serve.sh", in: repo)
             let shown = project.settings.snapshot()
-            let saved = project.saveWorkspaceSettings(
+            let saved = project.settings.saveWorkspaceSettings(
                 setup: shown.setup,
                 teardown: shown.teardown,
                 copy: shown.copy + [".drakkar/workspace/"],

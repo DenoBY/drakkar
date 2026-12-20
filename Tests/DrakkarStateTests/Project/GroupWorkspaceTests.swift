@@ -418,7 +418,7 @@ struct GroupWorkspaceTests {
         await root.setups.runFailedSetupAgain(in: model.path)
         let shown = try #require(root.setups.groupApproval?.projects.first).commands
 
-        #expect(await api.allowWorkspaceCommands(shown: shown, edited: [.setup: "true # mine"]))
+        #expect(await api.settings.allowWorkspaceCommands(shown: shown, edited: [.setup: "true # mine"]))
         await root.setups.approveGroupSetup(try #require(root.setups.groupApproval))
         #expect(!disk.app.preferences(for: disk.repo("ivroshe/api")).approvedCommands.contains(shown))
     }
@@ -902,7 +902,11 @@ struct GroupWorkspaceTests {
     func rootSettingsStayTheRoots() async throws {
         let (disk, root) = try await repositoryRoot()
         #expect(
-            root.saveWorkspaceSettings(setup: "touch root-setup.txt", teardown: "touch gone.txt", copy: ["notes.txt"])
+            root.settings.saveWorkspaceSettings(
+                setup: "touch root-setup.txt",
+                teardown: "touch gone.txt",
+                copy: ["notes.txt"]
+            )
         )
         await root.newWorkspace(request(disk, ["web"], in: "shop"))
         #expect(root.creations.error == nil)

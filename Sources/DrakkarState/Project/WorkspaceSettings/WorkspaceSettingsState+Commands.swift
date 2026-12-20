@@ -83,7 +83,7 @@ package struct WorkspaceSettingsSnapshot: Sendable, Hashable {
     }
 }
 
-extension ProjectStore {
+extension WorkspaceSettingsState {
     /// Done in Workspace settings: keeps the commands and the copy list in Drakkar.
     ///
     /// Each command on its own: a setup, full setup or teardown that differs from what the card showed
@@ -166,14 +166,14 @@ extension ProjectStore {
     ///
     /// - Parameter shared: The shared lines as edited.
     package func saveSharedCopyList(_ shared: SharedCopyList) {
-        let current = settings.snapshot()
+        let current = snapshot()
         guard shared != current.shared else { return }
         updatePreferences { entry in
             entry.sharedCopyList = shared.isEmpty ? nil : shared
             Self.dropShared(shared, fromOwnOf: &entry, defaultCopy: services.agents.defaultCopy)
         }
-        settings.revision += 1
-        app?.sharedFiles.settingsChanged(of: self)
+        revision += 1
+        delegate?.sharedCopyListChanged()
     }
 
     /// Allow of the line `row` an agent asked every machine to keep the same: it joins the shared lines, the machine's
@@ -182,8 +182,8 @@ extension ProjectStore {
     /// - Returns: False when the line no longer waits: the user or Undo took it away meanwhile.
     @discardableResult
     package func allowSharedLine(_ row: CopyRow) -> Bool {
-        guard let entry = app?.preferences(for: project.root),
-            settings.snapshot().pendingShared.rows.contains(row)
+        guard let entry = app?.preferences(for: root),
+            snapshot().pendingShared.rows.contains(row)
         else { return false }
         let kept = entry.sharedCopyList ?? SharedCopyList()
         let shared = SharedCopyList(
@@ -197,16 +197,16 @@ extension ProjectStore {
             entry.pendingSharedList = Self.proposals(entry.pendingSharedList, without: row)
             Self.dropShared(shared, fromOwnOf: &entry, defaultCopy: services.agents.defaultCopy)
         }
-        settings.revision += 1
-        app?.sharedFiles.settingsChanged(of: self)
+        revision += 1
+        delegate?.sharedCopyListChanged()
         return true
     }
 
     /// × of a line an agent asked every machine to keep the same: it no longer waits, and nothing is shared.
     package func dismissSharedLine(_ row: CopyRow) {
-        guard app?.preferences(for: project.root).pendingSharedList?.rows.contains(row) == true else { return }
+        guard app?.preferences(for: root).pendingSharedList?.rows.contains(row) == true else { return }
         updatePreferences { $0.pendingSharedList = Self.proposals($0.pendingSharedList, without: row) }
-        settings.revision += 1
+        revision += 1
     }
 
     /// The lines an agent asked to share, `proposals`, without `row`; `nil` when none is left.
@@ -256,7 +256,7 @@ extension ProjectStore {
         shared: SharedCopyList? = nil,
         shown: WorkspaceSettingsSnapshot
     ) -> Bool {
-        let current = settings.snapshot()
+        let current = snapshot()
         guard current.source == .drakkar else { return false }
         let setup = WorkspaceConfig.normalizedCommand(setup)
         let teardown = WorkspaceConfig.normalizedCommand(teardown)
@@ -305,13 +305,11 @@ extension ProjectStore {
             let lists = CopyListsEdit(copy: copy, sync: sync, removedPresets: removedPresets, shared: shared)
             Self.keep(lists, in: &entry, current: current, agents: services.agents)
         }
-        settings.revision += 1
-        if (shared ?? current.shared) != current.shared { app?.sharedFiles.settingsChanged(of: self) }
+        revision += 1
+        if (shared ?? current.shared) != current.shared { delegate?.sharedCopyListChanged() }
         // A setup typed here is the project's setup as much as one from the file: strips offer it.
-        promoteSharedDatabaseStrips()
-        let waiters = takeSettledSetupQuestions()
-        // Done returns at once: the setups it lets go may take long.
-        if !waiters.isEmpty { Task { await startWaiters(waiters) } }
+        delegate?.promoteSharedDatabaseStrips()
+        delegate?.settleSetupQuestionsSoon()
         return true
     }
 
@@ -335,7 +333,7 @@ extension ProjectStore {
 
     /// Done in Workspace settings with nothing edited: the question about setting up workspaces is answered.
     package func markWorkspaceSetupAnswered() {
-        guard app?.preferences(for: project.root).workspaceSetupAnswered == false else { return }
+        guard app?.preferences(for: root).workspaceSetupAnswered == false else { return }
         updatePreferences { $0.workspaceSetupAnswered = true }
     }
 
@@ -350,7 +348,7 @@ extension ProjectStore {
     /// not show, neither approved before nor the user's own, is not approved by it, and neither is a set whose
     /// scripts changed since the user last approved commands, as the box does not show that: the set then asks
     /// "Run this setup?", which shows them all with the scripts changed. Open questions then follow what Allow
-    /// left (``settleSetupQuestions()``).
+    /// left (``WorkspaceSetups/settleSetupQuestions()``).
     ///
     /// - Parameter shown: ``WorkspaceSettingsSnapshot/pending`` as the card showed it.
     /// - Returns: False, nothing allowed, when the commands or the scripts changed since they were shown,
@@ -358,8 +356,8 @@ extension ProjectStore {
     @discardableResult
     package func allowWorkspaceCommands(shown: WorkspaceCommands) async -> Bool {
         // What is allowed is compared with the files as they are now, not as last read.
-        guard await settings.reload() else { return false }
-        let settings = settings.snapshot()
+        guard await reload() else { return false }
+        let settings = snapshot()
         guard let pending = settings.pending, Self.normalized(pending.commands) == Self.normalized(shown) else {
             return false
         }
@@ -367,7 +365,7 @@ extension ProjectStore {
         let keptInDrakkar = settings.source == .drakkar
         let approvesNewText =
             pending.hasNewText && (keptInDrakkar || !hasCommandUnseen(by: pending))
-            && self.settings.changedFiles(of: pending.commands).isEmpty
+            && changedFiles(of: pending.commands).isEmpty
         if !keptInDrakkar, !pending.removals.isEmpty {
             guard let running else { return false }
             return await allowRemovalsInFile(
@@ -393,15 +391,15 @@ extension ProjectStore {
             entry.skippedCommands.removeAll { $0 == commands }
             if !entry.approvedCommands.contains(commands) { entry.approvedCommands.append(commands) }
         }
-        self.settings.revision += 1
-        await settleSetupQuestions()
+        revision += 1
+        await delegate?.settleSetupQuestions()
         return true
     }
 
     /// True when `.drakkar/workspace/workspace.json` holds a command the box over `pending` does not show that the user
     /// has not seen as such: not approved in any set and not their own text on this Mac.
     private func hasCommandUnseen(by pending: WorkspaceCommandsAwaitingAllow) -> Bool {
-        let kept = app?.preferences(for: project.root) ?? ProjectPreferences(root: project.root)
+        let kept = preferences
         return PendingWorkspaceCommands.Command.allCases.contains { command in
             guard !pending.waiting.contains(command),
                 let text = WorkspaceConfig.normalizedCommand(Self.text(of: command, in: pending.commands))
@@ -428,8 +426,8 @@ extension ProjectStore {
             pending.removals.contains(command) ? .clear : .unchanged
         }
         do {
-            guard let bytes = try await settings.readFiles().configToChange() else {
-                settings.revision += 1
+            guard let bytes = try await readFiles().configToChange() else {
+                revision += 1
                 return false
             }
             let config = try WorkspaceConfig.decode(bytes)
@@ -437,10 +435,10 @@ extension ProjectStore {
                 config.fullSetup == running.fullSetup
             else {
                 // The card shows what the refused Allow did not apply.
-                settings.revision += 1
+                revision += 1
                 return false
             }
-            try await settings.writeConfig(
+            try await writeConfig(
                 .replace(
                     WorkspaceConfigEdit(
                         setup: change(.setup),
@@ -451,8 +449,8 @@ extension ProjectStore {
                 )
             )
         } catch {
-            notice = .failure(title: "Not allowed", detail: Self.fileMessage(of: error))
-            settings.revision += 1
+            delegate?.notice = .failure(title: "Not allowed", detail: Self.fileMessage(of: error))
+            revision += 1
             return false
         }
         let approves = approvesNewText || isApproved
@@ -464,28 +462,9 @@ extension ProjectStore {
             entry.skippedCommands.removeAll { $0 == commands }
             if !entry.approvedCommands.contains(commands) { entry.approvedCommands.append(commands) }
         }
-        settings.revision += 1
-        await settleSetupQuestions()
+        revision += 1
+        await delegate?.settleSetupQuestions()
         return true
-    }
-
-    /// Closes each "Run this setup?" a change of the commands left behind and starts the workspaces that waited on it.
-    private func settleSetupQuestions() async {
-        await startWaiters(takeSettledSetupQuestions())
-    }
-
-    /// Takes out of line every "Run this setup?" when the commands now run without asking, else those about any
-    /// other set than the one that now needs approval: a question about that set stays.
-    ///
-    /// Nothing is approved here. The workspaces returned go through the check every start goes through, so an
-    /// unapproved set asks again about what would really run, and without a command they go on as without a setup.
-    ///
-    /// - Returns: The workspaces that waited on the questions taken.
-    private func takeSettledSetupQuestions() -> [SetupWaiter] {
-        let settings = settings.snapshot()
-        let settled = setups.approvals.filter { settings.runsWithoutAsking || $0.commands != settings.approvable }
-        setups.approvals.removeAll(where: settled.contains)
-        return settled.flatMap(\.waiting)
     }
 
     /// Allow in Workspace settings after the scripts of `.drakkar/workspace/` changed: approves the commands exactly
@@ -497,18 +476,16 @@ extension ProjectStore {
     /// - Returns: False, nothing allowed, when the commands or the scripts changed since they were shown.
     @discardableResult
     package func allowChangedScripts(shown: WorkspaceCommands) async -> Bool {
-        guard await settings.reload() else { return false }
-        let settings = settings.snapshot()
+        guard await reload() else { return false }
+        let settings = snapshot()
         guard !settings.changedScripts.isEmpty, settings.approvable == shown else {
             // The card shows what the refused Allow did not approve.
-            self.settings.revision += 1
+            revision += 1
             return false
         }
         updatePreferences { $0.approvedCommands.append(shown) }
-        self.settings.revision += 1
-        if let question = setups.approvals.first(where: { $0.commands == shown }) {
-            await approveSetup(hash: question.hash)
-        }
+        revision += 1
+        await delegate?.approveSetup(asking: shown)
         return true
     }
 
@@ -521,8 +498,8 @@ extension ProjectStore {
     /// asks "Run this setup?". With no new text left unedited nothing new is approved: Allow only saves them, and takes
     /// away what waits to go; what is left stays approved if what ran was. An edit of a command that does not wait, or
     /// one that matches the shown text, as a cleared field over a removal does, is not the box's and is left to Done.
-    /// Open questions then follow what Allow left (``settleSetupQuestions()``), which approves nothing: not the text
-    /// the user replaced.
+    /// Open questions then follow what Allow left (``WorkspaceSetups/settleSetupQuestions()``), which approves
+    /// nothing: not the text the user replaced.
     ///
     /// - Parameters:
     ///   - shown: ``WorkspaceSettingsSnapshot/pending`` as the card showed it.
@@ -535,14 +512,14 @@ extension ProjectStore {
         edited: [PendingWorkspaceCommands.Command: String]
     ) async -> Bool {
         // What is allowed is compared with the files as they are now, not as last read.
-        guard await settings.reload() else { return false }
+        guard await reload() else { return false }
         return await allowEdited(shown: shown, edited: edited)
     }
 
     /// ``allowWorkspaceCommands(shown:edited:)`` once the files were read again.
     private func allowEdited(shown: WorkspaceCommands, edited: [PendingWorkspaceCommands.Command: String]) async -> Bool
     {
-        let settings = settings.snapshot()
+        let settings = snapshot()
         guard let pending = settings.pending, Self.normalized(pending.commands) == Self.normalized(shown) else {
             return false
         }
@@ -562,7 +539,7 @@ extension ProjectStore {
             files: pending.commands.files
         )
         let keepsNewText = !pending.waiting.subtracting(typed.keys).subtracting(pending.removals).isEmpty
-        let approves = keepsNewText && self.settings.changedFiles(of: commands).isEmpty
+        let approves = keepsNewText && changedFiles(of: commands).isEmpty
         // As in Done: with no new text waiting, an approval carries over to the new set.
         let carries = !pending.hasNewText && settings.approvable != nil && settings.isApproved
         updatePreferences { entry in
@@ -585,9 +562,9 @@ extension ProjectStore {
             entry.skippedCommands.removeAll { $0 == commands }
             if !entry.approvedCommands.contains(commands) { entry.approvedCommands.append(commands) }
         }
-        self.settings.revision += 1
-        if typed[.setup] != nil { promoteSharedDatabaseStrips() }
-        await settleSetupQuestions()
+        revision += 1
+        if typed[.setup] != nil { delegate?.promoteSharedDatabaseStrips() }
+        await delegate?.settleSetupQuestions()
         return true
     }
 
@@ -613,111 +590,5 @@ extension ProjectStore {
             fullSetup: WorkspaceConfig.normalizedCommand(commands.fullSetup),
             files: commands.files
         )
-    }
-
-    /// Answers "Run this setup?" with Run: approves the exact commands that question showed.
-    ///
-    /// The setup runs now in every workspace waiting on the question, side by side, and each one's
-    /// agent starts once its setup passed; a workspace that asked with Run full setup runs its full
-    /// setup instead, unless one may not run there now (``WorkspaceSetups/fullSetupBlock(at:)``). A workspace whose
-    /// removal began or whose setup started another way while the question waited runs nothing
-    /// (``WorkspaceSetups/markRunning(at:)``). The teardown of the same file may run from now on. An answer to a
-    /// question no longer pending approves nothing, nor does one about a text replaced since it was asked
-    /// (``WorkspaceSettingsState/holdsTexts(of:)``).
-    ///
-    /// - Parameter hash: ``SetupApproval/hash`` of the question answered.
-    package func approveSetup(hash: String) async {
-        // Whether the question still holds is told by the files as they are now.
-        await settings.reload()
-        guard let index = setups.approvals.firstIndex(where: { $0.hash == hash }) else { return }
-        let pending = setups.approvals.remove(at: index)
-        let commands = pending.commands
-        if settings.holdsTexts(of: commands) {
-            updatePreferences { entry in
-                entry.skippedCommands.removeAll { $0 == commands }
-                if !entry.approvedCommands.contains(commands) { entry.approvedCommands.append(commands) }
-            }
-        }
-        await startWaiters(pending.waiting)
-    }
-
-    /// Starts what each workspace that waited on a "Run this setup?" asked for, side by side.
-    private func startWaiters(_ waiters: [SetupWaiter]) async {
-        await withTaskGroup(of: Void.self) { group in
-            // The machine of a workspace whose agent it starts itself goes on once the Mac's settings reach it.
-            for waiter in waiters where !waiter.startsOnHost {
-                // Marked before the task starts: a removal or a second run may have begun while the question waited.
-                let marked =
-                    waiter.runs == .fullSetup
-                    ? setups.markFullSetupRunning(at: waiter.workspace) : setups.markRunning(at: waiter.workspace)
-                guard marked else { continue }
-                group.addTask { [self] in
-                    if waiter.runs == .fullSetup {
-                        await setups.runFullSetup(in: waiter.workspace, asksApproval: true)
-                    } else {
-                        await setups.runSetup(in: waiter.workspace, agent: waiter.agent, agentRuns: !waiter.startsAgent)
-                    }
-                }
-            }
-        }
-    }
-
-    /// Answers "Run this setup?" with Skip: skips the exact commands that question showed.
-    ///
-    /// Every workspace waiting on it starts its agent without the setup, and the teardown from the same
-    /// file does not run either until the commands are approved. New workspaces skip the same commands
-    /// without asking until they change; Run setup now asks again. A workspace that asked with Run full
-    /// setup stays as it is; a question only such workspaces asked is not remembered as skipped. An answer
-    /// to a question no longer pending skips nothing.
-    ///
-    /// - Parameter hash: ``SetupApproval/hash`` of the question answered.
-    package func skipSetup(hash: String) {
-        guard let index = setups.approvals.firstIndex(where: { $0.hash == hash }) else { return }
-        let pending = setups.approvals.remove(at: index)
-        let skipped = pending.waiting.filter { $0.runs == .setup }
-        guard !skipped.isEmpty else { return }
-        updatePreferences { entry in
-            if !entry.skippedCommands.contains(pending.commands) { entry.skippedCommands.append(pending.commands) }
-        }
-        for waiter in skipped {
-            setups.setStatus(.skipped(SkippedSetup(command: pending.command)), at: waiter.workspace)
-            if waiter.startsAgent, !waiter.startsOnHost { startAgent(in: waiter.workspace, agent: waiter.agent) }
-        }
-    }
-
-    // MARK: - Branch name
-
-    /// What is wrong with the branch a New workspace form would make, `nil` when it can be used.
-    ///
-    /// A blank name is fine: the branch is then `ws-N`. Taken means a local branch of that name exists.
-    ///
-    /// - Parameters:
-    ///   - type: The branch type chosen in the form, `nil` for none.
-    ///   - name: What the user typed.
-    /// - Returns: The problem.
-    package func branchNameProblem(type: String?, name: String?) async -> BranchNameProblem? {
-        guard let name, !name.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
-        let branch = BranchName.compose(type: type, name: name)
-        return BranchNameProblem.check(branch, existing: await takenBranches(in: project.root))
-    }
-
-    /// Local branches of the project at `root` and the branches its known copies have checked out.
-    func takenBranches(in root: URL) async -> Set<String> {
-        let store = projectStore(at: root)
-        var taken = Set(store?.copies.compactMap(\.branch) ?? [])
-        do {
-            taken.formUnion(try await services.git.refs(in: root).filter { $0.kind == .local }.map(\.name))
-        } catch {
-            // The manager refuses an existing branch itself; the form just cannot say so early.
-            Self.log.error("Branch list failed", error: error)
-        }
-        return taken
-    }
-}
-
-extension ProjectStore: WorkspaceSettingsStateDelegate {
-    /// The project's saved preferences; the defaults for a store without an app.
-    var preferences: ProjectPreferences {
-        app?.preferences(for: project.root) ?? ProjectPreferences(root: project.root)
     }
 }

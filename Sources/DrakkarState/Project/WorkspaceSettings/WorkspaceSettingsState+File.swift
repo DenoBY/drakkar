@@ -3,7 +3,7 @@ import DrakkarProtocol
 import DrakkarServices
 import Foundation
 
-extension ProjectStore {
+extension WorkspaceSettingsState {
     /// Reads whether `.drakkar/workspace/` is kept out of git.
     package func workspaceFileSharing() async -> WorkspaceFileSharing {
         guard let exclude = await excludeFile() else { return .committed }
@@ -19,11 +19,12 @@ extension ProjectStore {
     @discardableResult
     package func setWorkspaceFileSharing(_ sharing: WorkspaceFileSharing) async -> Bool {
         guard let exclude = await excludeFile() else {
-            notice = .failure(title: "Not changed", detail: "The git folder of \(project.name) was not found.")
+            let detail = "The git folder of \(model.project.name) was not found."
+            delegate?.notice = .failure(title: "Not changed", detail: detail)
             return false
         }
         if sharing == .keptLocal, await drakkarFolder().isTracked == true {
-            notice = .failure(title: "Not changed", detail: Self.trackedFolderReason)
+            delegate?.notice = .failure(title: "Not changed", detail: Self.trackedFolderReason)
             return false
         }
         do {
@@ -34,7 +35,7 @@ extension ProjectStore {
             updatePreferences { $0.drakkarFolderKeptLocal = sharing == .keptLocal }
             return true
         } catch {
-            notice = .failure(title: "Not changed", detail: Self.fileMessage(of: error))
+            delegate?.notice = .failure(title: "Not changed", detail: Self.fileMessage(of: error))
             return false
         }
     }
@@ -45,7 +46,7 @@ extension ProjectStore {
 
     /// What the project's `.drakkar/workspace/` holds, and whether git tracks any of it.
     package func drakkarFolder() async -> DrakkarFolderFiles {
-        await services.workspaceFiles.drakkarFolder(in: project.root)
+        await services.workspaceFiles.drakkarFolder(in: root)
     }
 
     /// Keeps `.drakkar/workspace/` out of git while the settings are stored on this Mac.
@@ -83,7 +84,7 @@ extension ProjectStore {
     /// Where "Move settings to the project?" starts: Kept local when the user last chose it, or keeps
     /// `.drakkar/workspace/` out of git with a line of their own; Committed otherwise.
     package func movingFolderSharing() async -> WorkspaceFileSharing {
-        if app?.preferences(for: project.root).drakkarFolderKeptLocal == true { return .keptLocal }
+        if app?.preferences(for: root).drakkarFolderKeptLocal == true { return .keptLocal }
         guard let exclude = await excludeFile() else { return .committed }
         let excluded = try? await services.workspaceSettings.excludedDrakkarFolder(excludeFile: exclude)
         return excluded?.byOwnLine == true ? .keptLocal : .committed
@@ -105,7 +106,7 @@ extension ProjectStore {
     /// - Returns: False, with a notice, when the file exists or could not be written.
     @discardableResult
     package func saveWorkspaceFile(sharing: WorkspaceFileSharing? = nil) async -> Bool {
-        let settings = settings.snapshot()
+        let settings = snapshot()
         guard settings.source == .drakkar else { return false }
         let config = WorkspaceConfig(
             setup: settings.setup,
@@ -117,15 +118,15 @@ extension ProjectStore {
             removedPresets: settings.own.removedPresets.isEmpty ? nil : settings.own.removedPresets
         )
         do {
-            try await self.settings.writeConfig(.create(config))
+            try await writeConfig(.create(config))
         } catch WorkspaceFilesError.configExists {
-            notice = .failure(
+            delegate?.notice = .failure(
                 title: "Not saved",
                 detail: "\(WorkspaceConfig.relativePath) already exists; Drakkar does not overwrite it."
             )
             return false
         } catch {
-            notice = .failure(title: "Not saved", detail: Self.fileMessage(of: error))
+            delegate?.notice = .failure(title: "Not saved", detail: Self.fileMessage(of: error))
             return false
         }
         // The file is written either way; a failure here leaves a notice and the line as it was.
@@ -141,7 +142,7 @@ extension ProjectStore {
         updatePreferences { $0.pendingCommands = $0.pendingCommands?.holdingRemovedTexts(written) }
         guard !settings.waitsForNewText, settings.isApproved else { return true }
         // The scripts are read again after the write: allowed commands must still be what runs.
-        guard let scripts = try? await self.settings.readFiles().scripts else { return true }
+        guard let scripts = try? await readFiles().scripts else { return true }
         let commands = WorkspaceCommands(
             setup: config.setup,
             teardown: config.teardown,
@@ -173,19 +174,19 @@ extension ProjectStore {
         let config: WorkspaceConfig
         let files: [String: String]
         do {
-            let read = try await settings.readFiles()
+            let read = try await readFiles()
             guard let held = try read.configToChange() else { return false }
             bytes = held
             files = read.scripts
             config = try WorkspaceConfig.decode(bytes)
         } catch {
-            notice = .failure(title: "Not moved", detail: Self.fileMessage(of: error))
+            delegate?.notice = .failure(title: "Not moved", detail: Self.fileMessage(of: error))
             return false
         }
         // Kept local is remembered, so moving to the project again starts on it.
         let wasKeptLocal = await workspaceFileSharing() == .keptLocal
-        let before = app?.preferences(for: project.root) ?? ProjectPreferences(root: project.root)
-        let removals = settings.snapshot().pending?.removals ?? []
+        let before = preferences
+        let removals = snapshot().pending?.removals ?? []
         let setup = WorkspaceConfig.normalizedCommand(config.setup)
         let teardown = WorkspaceConfig.normalizedCommand(config.teardown)
         let fullSetup = WorkspaceConfig.normalizedCommand(config.fullSetup)
@@ -251,7 +252,7 @@ extension ProjectStore {
             }
         }
         do {
-            try await settings.writeConfig(.remove(expecting: bytes))
+            try await writeConfig(.remove(expecting: bytes))
         } catch {
             updatePreferences { entry in
                 entry.copyPaths = before.copyPaths
@@ -264,13 +265,13 @@ extension ProjectStore {
                 entry.commandsCheckScripts = before.commandsCheckScripts
                 entry.approvedCommands = before.approvedCommands
             }
-            notice = .failure(title: "Not moved", detail: Self.fileMessage(of: error))
+            delegate?.notice = .failure(title: "Not moved", detail: Self.fileMessage(of: error))
             return false
         }
         if wasKeptLocal { updatePreferences { $0.drakkarFolderKeptLocal = true } }
         // Scripts git does not track stay on this Mac, out of git again; tracked ones stay in git.
         await keepDrakkarFolderOutOfGit()
-        settings.revision += 1
+        revision += 1
         return true
     }
 
@@ -287,275 +288,6 @@ extension ProjectStore {
         }
     }
 
-    /// Reads which of `paths`, lines of the copy list, may be synced, which presets the main checkout
-    /// has and git ignores, which of both git sees, and which files git sees of each of `copied`, for the
-    /// copy list of Workspace settings.
-    ///
-    /// In a folder of several repositories that is no repository itself, every line naming one path may be
-    /// synced and every preset counts as ignored: a workspace takes them as its own copies, and no git sees them.
-    ///
-    /// - Parameters:
-    ///   - paths: Lines of the copy list of both modes, as the list keeps them.
-    ///   - copied: The copied lines of the list, in order: their files are found as a workspace's copy
-    ///     finds them (``WorkspaceFileTools/visibleCopyPaths(_:in:)``).
-    /// - Returns: The facts; when git cannot tell what it ignores, no line may be synced, no preset is
-    ///   ignored and none is visible to git.
-    package func copyListFacts(for paths: [String], copied: [String] = []) async -> CopyListFacts {
-        let root = project.root
-        let lines = paths.filter(WorkspaceCopyList.namesOnePath)
-        let allPresets = services.agents.presets
-        let presets = allPresets.map(\.path)
-        let asked = lines.map(WorkspaceCopyList.normalizedPath) + presets
-        let plain = isPlainRoot
-        let files = services.workspaceFiles
-        let settingsFiles = services.workspaceSettings
-        async let askedIgnored = plain ? Set(asked) : files.ignoredPaths(asked, in: root)
-        async let askedVisible = plain ? [] : files.visibleToGit(asked, in: root)
-        async let copiedVisible = plain || copied.isEmpty ? [:] : files.visibleCopyPaths(copied, in: root) ?? [:]
-        // A machine that cannot be asked finds nothing: the presets show no count.
-        async let presetMatches = (try? settingsFiles.copyMatches(presets, in: root)) ?? [:]
-        let (ignored, visible, copyVisible, found) = await (askedIgnored, askedVisible, copiedVisible, presetMatches)
-        // Read after the awaits: the marks are those of the settings now.
-        let settings = settings.snapshot()
-        return CopyListFacts(
-            syncable: Set(lines.filter { ignored.contains(WorkspaceCopyList.normalizedPath($0)) }),
-            presets: allPresets.map { preset in
-                PresetFacts(
-                    preset: preset,
-                    exists: found[preset.path].map { $0 != .notFound } ?? false,
-                    isIgnored: ignored.contains(preset.path)
-                )
-            },
-            visibleToGit: visible,
-            copyVisibleToGit: copyVisible,
-            awaitingAllow: visible.intersection(settings.pendingSync),
-            copyAwaitingAllow: Set(settings.pendingCopy.filter { copyVisible[$0] != nil })
-        )
-    }
-
-    /// Reads the synced lines an agent saved that still wait for the user's Allow: marked
-    /// (``WorkspaceSettingsSnapshot/pendingSync``), and git still sees them.
-    ///
-    /// - Returns: The paths in the order of the copy list; none when git cannot tell.
-    package func syncAwaitingAllow() async -> [String] {
-        let marked = settings.snapshot().pendingSync
-        guard !marked.isEmpty, !isPlainRoot else { return [] }
-        let visible = await services.workspaceFiles.visibleToGit(marked, in: project.root)
-        // Re-read after await: the settings may have changed meanwhile.
-        return settings.snapshot().pendingSync.filter(visible.contains)
-    }
-
-    /// Reads the copied lines an agent saved that still wait for the user's Allow, with the files of each
-    /// git sees: marked (``WorkspaceSettingsSnapshot/pendingCopy``), and git still sees any.
-    ///
-    /// - Returns: The lines in the order of the copy list; none when git cannot tell.
-    package func copyAwaitingAllow() async -> [CopyLinePaths] {
-        var settings = settings.snapshot()
-        guard !settings.pendingCopy.isEmpty, !isPlainRoot else { return [] }
-        var copied = settings.copy
-        var visible = await services.workspaceFiles.visibleCopyPaths(copied, in: project.root) ?? [:]
-        // Re-read after await: each line's files depend on the whole list, which may have changed meanwhile.
-        settings = self.settings.snapshot()
-        while settings.copy != copied {
-            copied = settings.copy
-            visible = await services.workspaceFiles.visibleCopyPaths(copied, in: project.root) ?? [:]
-            settings = self.settings.snapshot()
-        }
-        return settings.pendingCopy.compactMap { line in visible[line].map { CopyLinePaths(line: line, paths: $0) } }
-    }
-
-    /// Allow of a project's box: applies its commands waiting for Allow and keeps its lines that wait out
-    /// of git on this Mac (``ignoreOnThisMac(_:)``, ``ignoreOnThisMac(copyLine:paths:)``), each exactly as
-    /// the box showed them.
-    ///
-    /// A command the user edited and did not save yet is saved as theirs, the others are approved
-    /// (``allowWorkspaceCommands(shown:edited:)``). A line that waits now but was not shown, such as one an
-    /// agent saved since, stays waiting. A copied line hides the files the box named, not those found now:
-    /// one that appeared since is the user's to see.
-    ///
-    /// - Parameters:
-    ///   - commands: ``WorkspaceSettingsSnapshot/pending`` as the box showed it; `nil` when it showed none.
-    ///   - edited: The text the box showed in place of each waiting command the user edited.
-    ///   - sync: The paths the box showed as waiting (``syncAwaitingAllow()``).
-    ///   - copy: The copied lines the box showed as waiting, with their files (``copyAwaitingAllow()``).
-    /// - Returns: False when the commands changed since they were shown, nothing done then, or a path
-    ///   could not be written to `info/exclude`, with a notice.
-    @discardableResult
-    package func allowWaitingSettings(
-        commands: WorkspaceCommands?,
-        edited: [PendingWorkspaceCommands.Command: String] = [:],
-        sync: [String],
-        copy: [CopyLinePaths] = []
-    ) async -> Bool {
-        if let commands {
-            guard await allowWorkspaceCommands(shown: commands, edited: edited) else { return false }
-        }
-        var ignored = true
-        if !sync.isEmpty {
-            let waiting = Set(await syncAwaitingAllow())
-            for path in sync.map(WorkspaceCopyList.normalizedPath) where waiting.contains(path) {
-                if await !ignoreOnThisMac(path) { ignored = false }
-            }
-        }
-        for shown in copy where settings.snapshot().pendingCopy.contains(shown.line) {
-            if await !ignoreOnThisMac(copyLine: shown.line, paths: shown.paths) { ignored = false }
-        }
-        return ignored
-    }
-
-    /// Ignore on this Mac: adds `/<path>` to the repository's `info/exclude`, so git ignores the synced
-    /// root and new workspaces get it; nothing is committed and `.gitignore` stays as it is.
-    ///
-    /// Drakkar writes such a line only here, when the user asks: the file is shared by every worktree,
-    /// so the line hides the path in the main checkout too. A path an agent saved no longer waits for Allow.
-    ///
-    /// - Parameter path: A synced root of the copy list, such as `CLAUDE.local.md`.
-    /// - Returns: False, with a notice, when the file could not be written.
-    @discardableResult
-    package func ignoreOnThisMac(_ path: String) async -> Bool {
-        let path = WorkspaceCopyList.normalizedPath(path)
-        do {
-            try await services.workspaceFiles.ignoreOnThisMac(path, in: project.root)
-        } catch {
-            notice = .failure(title: "Not ignored", detail: Self.fileMessage(of: error))
-            return false
-        }
-        if app?.preferences(for: project.root).pendingLines.contains(path) == true {
-            updatePreferences { $0.pendingLines.removeAll { $0 == path } }
-        }
-        settings.revision += 1
-        return true
-    }
-
-    /// Ignore on this Mac of a copied line: hides the files git sees of it.
-    ///
-    /// Adds `/<path>` for each of them to the repository's `info/exclude`, as ``ignoreOnThisMac(_:)`` does for a synced
-    /// root. The line itself is not written: for `.env*` a tracked `.env.example` stays in git, and a file it finds
-    /// later is seen again.
-    ///
-    /// The line, if an agent saved it, no longer waits for Allow once every path is written.
-    ///
-    /// - Parameters:
-    ///   - line: The copied line, as the list keeps it.
-    ///   - paths: Its files git sees as the list showed them (``CopyListFacts/visiblePaths(copyLine:)``).
-    /// - Returns: False, with a notice, when a path could not be written; those before it stay written.
-    @discardableResult
-    package func ignoreOnThisMac(copyLine line: String, paths: [String]) async -> Bool {
-        for path in paths {
-            do {
-                try await services.workspaceFiles.ignoreOnThisMac(path, in: project.root)
-            } catch {
-                notice = .failure(title: "Not ignored", detail: Self.fileMessage(of: error))
-                settings.revision += 1
-                return false
-            }
-        }
-        if app?.preferences(for: project.root).pendingLines.contains(line) == true {
-            updatePreferences { $0.pendingLines.removeAll { $0 == line } }
-        }
-        settings.revision += 1
-        return true
-    }
-
-    /// Ignore everywhere on this place's machine: hides the shared line `line` from git there, as
-    /// ``ignoreOnThisMac(_:)`` does for a synced line and ``ignoreOnThisMac(copyLine:paths:)`` for the files of a
-    /// copied one git sees on this machine, which may differ from those of the machine the list showed.
-    ///
-    /// - Parameters:
-    ///   - line: The shared line, as the list keeps it.
-    ///   - mode: Its mode.
-    /// - Returns: False, with a notice, when git could not tell the files of a copied line or a path could not be
-    ///   written.
-    @discardableResult
-    package func ignoreSharedLine(_ line: String, mode: CopyMode) async -> Bool {
-        switch mode {
-        case .sync:
-            return await ignoreOnThisMac(line)
-        case .copy:
-            let copied = settings.snapshot().copy
-            guard let visible = await services.workspaceFiles.visibleCopyPaths(copied, in: project.root) else {
-                notice = .failure(title: "Not ignored", detail: "Git could not tell which files \(line) brings.")
-                return false
-            }
-            return await ignoreOnThisMac(copyLine: line, paths: visible[line] ?? [])
-        }
-    }
-
-    /// What each copy pattern finds in the main checkout, for the list of Workspace settings.
-    package func copyMatches(_ patterns: [String]) async -> [String: CopyMatch] {
-        // A machine that cannot be asked finds nothing: the list shows no counts.
-        (try? await services.workspaceSettings.copyMatches(patterns, in: project.root)) ?? [:]
-    }
-
-    /// What the copy pattern `pattern`, a glob in its last step such as `.env*`, finds in the main checkout, by path
-    /// from its root, as ``copyMatches(_:)`` counts it; none when the folder it looks in is not there.
-    ///
-    /// - Throws: What the machine threw when it could not list the folder: `HostError`, `ProjectFilesError`.
-    package func copyPatternPaths(_ pattern: String) async throws -> [String] {
-        var steps = WorkspaceCopyList.normalizedPath(pattern).split(separator: "/").map(String.init)
-        guard let name = steps.popLast() else { return [] }
-        guard let client = placeClient else { throw HostError.offline }
-        let folder = steps.joined(separator: "/")
-        let url = folder.isEmpty ? project.root : project.root.appending(path: folder, directoryHint: .isDirectory)
-        let entries: [FolderEntry]
-        do {
-            entries = try await HostProjectFiles(client: client).entries(of: url)
-        } catch ProjectFilesError.notFound {
-            return []
-        }
-        return entries.filter { fnmatch(name, $0.name, 0) == 0 }.map {
-            folder.isEmpty ? $0.name : "\(folder)/\($0.name)"
-        }
-        .sorted()
-    }
-
-    /// What lies directly in the folder `folder` of the main checkout, such as `.claude`, by name, true for a folder:
-    /// git's own folder and a git worktree in it, such as an agent's copy, left out; empty when the folder is not
-    /// there.
-    ///
-    /// - Returns: `nil` when the machine could not tell.
-    package func entries(inSettingsFolder folder: String) async -> [String: Bool]? {
-        guard let client = placeClient else { return nil }
-        let files = HostProjectFiles(client: client)
-        let url = project.root.appending(path: folder, directoryHint: .isDirectory)
-        let entries: [FolderEntry]
-        do {
-            entries = try await files.entries(of: url)
-        } catch ProjectFilesError.notFound {
-            return [:]
-        } catch {
-            return nil
-        }
-        var found: [String: Bool] = [:]
-        for entry in entries where entry.name != ".git" && !entry.isLoop {
-            if entry.isFolder {
-                // A worktree's `.git` is a file: an agent's copy is never one of the files every machine shares.
-                let git = url.appending(path: entry.name, directoryHint: .isDirectory).appending(path: ".git")
-                let kind: FileKind?
-                do {
-                    kind = try await files.kind(of: git)
-                } catch {
-                    return nil
-                }
-                if kind == .file { continue }
-            }
-            found[entry.name] = entry.isFolder
-        }
-        return found
-    }
-
-    /// Opens a new tab of the default agent in the main checkout that starts with `prompt` already sent.
-    ///
-    /// - Returns: The pane of the new tab.
-    @discardableResult
-    package func startSetupAssistant(prompt: String) -> PaneModel {
-        viewState.mode = .workspaces
-        let tab = addTab(in: main.path, kind: .defaultAgent, start: .request(sessionID: UUID(), prompt: prompt))
-        tab.rename("workspace setup")
-        // `addTab` always puts one pane in the new tab.
-        return tab.orderedPanes[0]
-    }
-
     static func fileMessage(of error: any Error) -> String {
         if error is DecodingError {
             return "\(WorkspaceConfig.relativePath) is not a JSON object, so it was left as it is."
@@ -566,7 +298,7 @@ extension ProjectStore {
     /// The repository's `info/exclude`; `nil` when git does not give it.
     func excludeFile() async -> URL? {
         do {
-            return try await services.git.gitPath("info/exclude", in: project.root)
+            return try await services.git.gitPath("info/exclude", in: root)
         } catch {
             Self.log.error("No git folder", error: error)
             return nil

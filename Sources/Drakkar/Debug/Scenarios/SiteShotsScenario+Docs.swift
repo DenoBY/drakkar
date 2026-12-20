@@ -258,11 +258,11 @@ extension SiteShotsScenario {
         try await s.prepare("Workspace settings of bookmarks: a teardown that stops the dev server; Undo lasts 5 s") {
             let shown = project.settings.snapshot()
             try s.check(
-                project.saveWorkspaceSettings(setup: nil, teardown: teardown, copy: shown.copy, shown: shown),
+                project.settings.saveWorkspaceSettings(setup: nil, teardown: teardown, copy: shown.copy, shown: shown),
                 "the teardown saved",
                 got: "refused"
             )
-            project.markWorkspaceSetupAnswered()
+            project.settings.markWorkspaceSetupAnswered()
             undoWindow = s.app.store.trashUndoWindow
             s.app.store.trashUndoWindow = .seconds(5)
             project.showPlace(project)

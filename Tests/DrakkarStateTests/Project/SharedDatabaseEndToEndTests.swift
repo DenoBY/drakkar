@@ -61,7 +61,7 @@ struct SharedDatabaseEndToEndTests {
         try disk.write(".env", "DB_DATABASE=shop\n", in: disk.repo("drakkar"))
         let drakkar = await disk.open(disk.repo("drakkar"))
         #expect(
-            drakkar.saveWorkspaceSettings(
+            drakkar.settings.saveWorkspaceSettings(
                 setup: "touch ready",
                 teardown: nil,
                 copy: AgentDefinitions.known.registry.defaultCopy
@@ -109,7 +109,7 @@ struct SharedDatabaseEndToEndTests {
         let question = try #require(project.setups.approval)
         #expect(!question.startsAgent)
         #expect(!disk.exists(workspace.path.appending(path: "set-up")))
-        await project.approveSetup(hash: question.hash)
+        await project.setups.approveSetup(hash: question.hash)
         #expect(disk.exists(workspace.path.appending(path: "set-up")))
         #expect(project.setups.status(at: workspace.path) == nil)
     }
@@ -124,7 +124,7 @@ struct SharedDatabaseEndToEndTests {
         #expect(project.setups.status(at: workspace.path) == .sharedDatabase)
 
         #expect(
-            project.saveWorkspaceSettings(
+            project.settings.saveWorkspaceSettings(
                 setup: "touch set-up",
                 teardown: nil,
                 copy: AgentDefinitions.known.registry.defaultCopy
@@ -161,13 +161,13 @@ struct SharedDatabaseEndToEndTests {
         #expect(project.setups.status(at: workspace.path) == nil)
 
         #expect(
-            project.saveWorkspaceSettings(
+            project.settings.saveWorkspaceSettings(
                 setup: "touch x",
                 teardown: nil,
                 copy: AgentDefinitions.known.registry.defaultCopy
             )
         )
-        project.promoteSharedDatabaseStrips()
+        project.setups.promoteSharedDatabaseStrips()
         #expect(project.setups.status(at: workspace.path) == nil)
     }
 
@@ -183,7 +183,7 @@ struct SharedDatabaseEndToEndTests {
         let secondWorkspace = try await newClaudeWorkspace(in: second, disk: disk)
         #expect(first.setups.status(at: firstWorkspace.path) == .sharedDatabase)
 
-        first.dismissSharedDatabaseWarning()
+        first.setups.dismissSharedDatabaseWarning()
         #expect(!first.settings.sharedDatabaseWarning)
         #expect(first.setups.status(at: firstWorkspace.path) == nil)
         #expect(second.settings.sharedDatabaseWarning)

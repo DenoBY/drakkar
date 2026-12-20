@@ -29,7 +29,7 @@ extension WorkspaceSettingsMachines {
             var entries: [String: [String: Bool]] = [:]
             for folder in folders {
                 // A machine that could not tell has nothing to offer there.
-                if let read = await store.entries(inSettingsFolder: folder) { entries[folder] = read }
+                if let read = await store.settings.entries(inSettingsFolder: folder) { entries[folder] = read }
             }
             found.append((name, entries))
         }

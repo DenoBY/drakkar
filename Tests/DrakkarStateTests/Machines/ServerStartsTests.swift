@@ -106,7 +106,7 @@ struct ServerStartsTests {
         #expect(question.startsOnHost)
         #expect(place.setups.waitsForApproval(workspace.path))
         let tabs = place.tabs.count
-        place.skipSetup(hash: try #require(place.setups.approval).hash)
+        place.setups.skipSetup(hash: try #require(place.setups.approval).hash)
         // Skip is remembered in the preferences the server goes by; no agent starts here.
         #expect(harness.store.preferences(for: place.project.root).skippedCommands == [commands])
         #expect(place.tabs.count == tabs)

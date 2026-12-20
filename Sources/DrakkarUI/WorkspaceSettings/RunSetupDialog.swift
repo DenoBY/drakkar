@@ -123,12 +123,12 @@ enum RunSetupDialog {
         let hash = approval.hash
         let approve = { [weak project] in
             guard let project else { return }
-            Task { await project.approveSetup(hash: hash) }
+            Task { await project.setups.approveSetup(hash: hash) }
         }
         run.onPress = approve
         dialog.onDefault = approve
-        skip.onPress = { [weak project] in project?.skipSetup(hash: hash) }
-        dialog.onCancel = { [weak project] in project?.skipSetup(hash: hash) }
+        skip.onPress = { [weak project] in project?.setups.skipSetup(hash: hash) }
+        dialog.onCancel = { [weak project] in project?.setups.skipSetup(hash: hash) }
         return RunSetupSheet(
             dialog: dialog,
             approval: approval,

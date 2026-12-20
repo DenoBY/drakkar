@@ -88,7 +88,7 @@ struct SetupApprovalPinTests {
         #expect(first.status == "waiting_for_setup_approval")
         let hash = try #require(fixture.project.setups.approval).hash
         let second = try await fixture.create("second") {
-            await fixture.project.approveSetup(hash: hash)
+            await fixture.project.setups.approveSetup(hash: hash)
         }
         #expect(await eventually { fixture.harness.worktrees.setupRuns.withLock { $0.count } == 2 })
         #expect(fixture.project.setups.approvals.isEmpty)
@@ -110,7 +110,7 @@ struct SetupApprovalPinTests {
         let fixture = try await fixture()
         let (status, first) = try await fixture.create("first")
         #expect(status == "waiting_for_setup_approval")
-        fixture.project.skipSetup(hash: try #require(fixture.project.setups.approval).hash)
+        fixture.project.setups.skipSetup(hash: try #require(fixture.project.setups.approval).hash)
         #expect(fixture.project.setups.approvals.isEmpty)
         await fixture.project.setups.runSkippedSetup(in: first.path)
         #expect(fixture.project.setups.approvals.count == 1)

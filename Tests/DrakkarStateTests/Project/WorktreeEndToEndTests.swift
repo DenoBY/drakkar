@@ -184,7 +184,7 @@ struct WorktreeEndToEndTests {
         let project = await disk.open(repo)
         let setupFile = disk.base.appending(path: "setup.txt")
         let teardownFile = disk.base.appending(path: "teardown.txt")
-        let saved = project.saveWorkspaceSettings(
+        let saved = project.settings.saveWorkspaceSettings(
             setup:
                 #"printf '%s %s' "$DRAKKAR_WORKSPACE" "$DRAKKAR_WORKSPACE_INDEX" > '\#(setupFile.path(percentEncoded: false))'"#,
             teardown: #"printf '%s' "$DRAKKAR_WORKSPACE" > '\#(teardownFile.path(percentEncoded: false))'"#,
@@ -236,7 +236,7 @@ struct WorktreeEndToEndTests {
         _ = try await disk.newWorkspace(in: project)
         let first = try #require(project.setups.approval)
         #expect(!disk.exists(marker))
-        await project.approveSetup(hash: first.hash)
+        await project.setups.approveSetup(hash: first.hash)
         #expect(try String(contentsOf: marker, encoding: .utf8) == "one\n")
 
         _ = try await disk.newWorkspace(in: project)
@@ -248,7 +248,7 @@ struct WorktreeEndToEndTests {
         _ = try await disk.newWorkspace(in: project)
         let changed = try #require(project.setups.approval)
         #expect(changed.hash != first.hash)
-        project.skipSetup(hash: changed.hash)
+        project.setups.skipSetup(hash: changed.hash)
         #expect(project.settings.snapshot().isSkipped)
 
         await disk.relaunch()

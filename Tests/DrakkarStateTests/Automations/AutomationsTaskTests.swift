@@ -448,7 +448,7 @@ struct AutomationsTaskTests {
         #expect(project.setups.approvals.isEmpty)
 
         // An answer sent from the question as it was shown.
-        await project.approveSetup(hash: hash)
+        await project.setups.approveSetup(hash: hash)
         #expect(project.tab(for: workspace) == nil)
         let key = PathKey.normalized(workspace.path)
         #expect(!fixture.harness.worktrees.setupRuns.withLock { $0.map(PathKey.normalized) }.contains(key))

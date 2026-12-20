@@ -186,7 +186,7 @@ enum PromoScenario {
             let origin = NSPoint(x: screen.midX - size.width / 2, y: screen.midY - size.height / 2)
             window.setFrame(NSRect(origin: origin, size: size), display: true)
             window.contentView?.layoutSubtreeIfNeeded()
-            project.markWorkspaceSetupAnswered()
+            project.settings.markWorkspaceSetupAnswered()
         }
         let workspaces = try await startAgents(project, s: s)
         let (api, apiTab) = try await openApi(window, s: s)

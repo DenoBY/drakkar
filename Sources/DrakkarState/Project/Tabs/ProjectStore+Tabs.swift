@@ -743,6 +743,18 @@ extension ProjectStore {
         let path = tab.workspacePath
         return path == main.path || workspaces.contains(where: { $0.path == path }) ? path : nil
     }
+
+    /// Opens a new tab of the default agent in the main checkout that starts with `prompt` already sent.
+    ///
+    /// - Returns: The pane of the new tab.
+    @discardableResult
+    package func startSetupAssistant(prompt: String) -> PaneModel {
+        viewState.mode = .workspaces
+        let tab = addTab(in: main.path, kind: .defaultAgent, start: .request(sessionID: UUID(), prompt: prompt))
+        tab.rename("workspace setup")
+        // `addTab` always puts one pane in the new tab.
+        return tab.orderedPanes[0]
+    }
 }
 
 /// A program in front of a shell, as a close dialog names it.

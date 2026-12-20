@@ -76,7 +76,12 @@ enum ServerMoveScenario {
         try await s.prepare("\(server.name) sets workspaces up with a command of its own") {
             let place = try s.found(project.places.stores.first, "the store of the place on \(server.name)")
             let shown = place.settings.snapshot()
-            place.saveWorkspaceSettings(setup: "touch setup-ran", teardown: nil, copy: shown.copy, shown: shown)
+            place.settings.saveWorkspaceSettings(
+                setup: "touch setup-ran",
+                teardown: nil,
+                copy: shown.copy,
+                shown: shown
+            )
         }
         try await s.prepare("A workspace of this Mac with a shell tab") {
             await project.newWorkspace(NewWorkspaceRequest(branchName: "notes", agent: .shell))

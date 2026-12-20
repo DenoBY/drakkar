@@ -1064,7 +1064,7 @@ final class WindowHarness {
                 let setup =
                     state == "wssettings-oneline"
                     ? "composer install" : "cp .env.example .env\ncomposer install\n./vendor/bin/sail up -d"
-                drakkar.saveWorkspaceSettings(
+                drakkar.settings.saveWorkspaceSettings(
                     setup: setup,
                     teardown: "./vendor/bin/sail down -v",
                     copy: AgentDefinitions.known.registry.defaultCopy + ["node_modules/"],
@@ -1078,7 +1078,7 @@ final class WindowHarness {
             await demo.setCreateSetup(.needsApproval(command: "uv sync\ncp .env.example .env", commands: commands))
             await drakkar.newWorkspace(agent: .claude)
             if state == "setupskipped", let approval = drakkar.setups.approval {
-                drakkar.skipSetup(hash: approval.hash)
+                drakkar.setups.skipSetup(hash: approval.hash)
                 await settle()
             }
         case "setupfailed":
@@ -1114,7 +1114,7 @@ final class WindowHarness {
     /// settings, a workspace's row menu or the strip after a failed full setup; false for other states.
     private func showFullSetup(_ drakkar: ProjectStore) async -> Bool {
         guard Self.fullSetupStates.contains(state) else { return false }
-        drakkar.saveWorkspaceSettings(
+        drakkar.settings.saveWorkspaceSettings(
             setup: "cp .env.example .env\ncomposer install\n./vendor/bin/sail up -d",
             teardown: "./vendor/bin/sail down -v",
             fullSetup: .set(Self.fullSetup),
@@ -1230,7 +1230,7 @@ final class WindowHarness {
     private func showSyncedFiles(_ drakkar: ProjectStore) async -> Bool {
         guard let copy = Self.syncedFilesStates[state] else { return false }
         if state != "synced-project" {
-            drakkar.saveWorkspaceSettings(
+            drakkar.settings.saveWorkspaceSettings(
                 setup: nil,
                 fullSetup: nil,
                 teardown: nil,
@@ -1332,7 +1332,7 @@ final class WindowHarness {
         )
         try? Data("KEY\n".utf8).write(to: dev.project.root.appending(path: key))
         try? Data("APP_ENV=testing\n".utf8).write(to: mac.project.root.appending(path: ".env.testing"))
-        drakkar.saveWorkspaceSettings(
+        drakkar.settings.saveWorkspaceSettings(
             setup: "cp .env.example .env\ncomposer install",
             teardown: "./vendor/bin/sail down -v",
             copy: AgentDefinitions.known.registry.defaultCopy + ["node_modules/", ".env.testing", key],
@@ -1593,7 +1593,7 @@ final class WindowHarness {
                 withIntermediateDirectories: true
             )
         }
-        ivroshe.saveWorkspaceSettings(
+        ivroshe.settings.saveWorkspaceSettings(
             setup: nil,
             teardown: nil,
             copy: [".idea/"],
@@ -1602,7 +1602,7 @@ final class WindowHarness {
         )
         for member in ivroshe.members {
             let setup = Self.memberSetups[member.project.name]
-            member.saveWorkspaceSettings(
+            member.settings.saveWorkspaceSettings(
                 setup: setup?.setup,
                 teardown: nil,
                 fullSetup: setup?.fullSetup.map { .set($0) } ?? .clear,

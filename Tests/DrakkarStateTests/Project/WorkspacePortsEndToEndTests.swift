@@ -202,7 +202,7 @@ struct WorkspacePortsEndToEndTests {
         let setupFile = disk.base.appending(path: "setup.txt")
         let teardownFile = disk.base.appending(path: "teardown.txt")
         #expect(
-            alpha.saveWorkspaceSettings(
+            alpha.settings.saveWorkspaceSettings(
                 setup: Self.record(into: setupFile),
                 teardown: Self.record(into: teardownFile),
                 copy: []
@@ -251,7 +251,7 @@ struct WorkspacePortsEndToEndTests {
         let disk = try await disk(["alpha"], allocator: PortBlockAllocator(range: 41000...41019, blockSize: 10))
         let alpha = await disk.open(disk.repo("alpha"))
         let setupFile = disk.base.appending(path: "setup.txt")
-        #expect(alpha.saveWorkspaceSettings(setup: Self.record(into: setupFile), teardown: nil, copy: []))
+        #expect(alpha.settings.saveWorkspaceSettings(setup: Self.record(into: setupFile), teardown: nil, copy: []))
         let first = try await disk.newWorkspace(in: alpha)
         let second = try await disk.newWorkspace(in: alpha)
         #expect([first.ports?.base, second.ports?.base] == [41000, 41010])

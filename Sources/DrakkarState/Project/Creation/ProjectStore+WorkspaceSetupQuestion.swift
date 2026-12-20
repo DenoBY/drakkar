@@ -39,7 +39,7 @@ extension ProjectStore {
         dialog = nil
         switch answer {
         case .nothing:
-            markWorkspaceSetupAnswered()
+            settings.markWorkspaceSetupAnswered()
             await newWorkspace(question.request)
         case .setUp, .askAgent:
             break

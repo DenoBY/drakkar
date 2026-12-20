@@ -252,7 +252,7 @@ struct WorkspaceSettingsSelectionTests {
             )
         }
         let allowed = try #require(fixture.backend.settings.snapshot().pending).commands
-        #expect(await fixture.backend.allowWorkspaceCommands(shown: allowed))
+        #expect(await fixture.backend.settings.allowWorkspaceCommands(shown: allowed))
         let selection = fixture.selection(showing: fixture.folder)
         await selection.readWaits(of: 1)
         #expect(selection.mark(of: 1) == "setup")

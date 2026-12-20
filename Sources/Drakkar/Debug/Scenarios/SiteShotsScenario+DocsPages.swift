@@ -44,7 +44,7 @@ extension SiteShotsScenario {
         }
         try await s.prepare("The user types the setup and clears the teardown in Workspace settings") {
             let shown = project.settings.snapshot()
-            let saved = project.saveWorkspaceSettings(
+            let saved = project.settings.saveWorkspaceSettings(
                 setup: workspaceSetup,
                 teardown: nil,
                 copy: shown.copy,

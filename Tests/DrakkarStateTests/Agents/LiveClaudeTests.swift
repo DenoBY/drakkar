@@ -340,7 +340,7 @@ struct LiveClaudeTests {
         )
         #expect(project.setups.approvals.count == 1)
         #expect(project.setups.approval.map { 1 + $0.alsoWaiting.count } == 3)
-        await project.approveSetup(hash: try #require(project.setups.approval).hash)
+        await project.setups.approveSetup(hash: try #require(project.setups.approval).hash)
         #expect(project.activeTabID == activeBefore)
         for child in children {
             let tab = try #require(project.tab(for: child))

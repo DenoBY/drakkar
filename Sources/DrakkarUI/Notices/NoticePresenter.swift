@@ -529,7 +529,7 @@ package final class NoticePresenter {
                 actions.append(open("Set up…", of: notice) { [weak self] in self?.openWorkspaceSettings?(project) })
                 actions.append(
                     action("Nothing to set up", .change, tip: "Drakkar will not ask again for \(name)", of: notice) {
-                        project.markWorkspaceSetupAnswered()
+                        project.settings.markWorkspaceSetupAnswered()
                     }
                 )
             }

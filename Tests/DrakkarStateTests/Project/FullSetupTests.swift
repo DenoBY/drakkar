@@ -144,7 +144,7 @@ struct FullSetupTests {
         // The agent runs on: the row is not "creating…" and the agent that made it is not held.
         #expect(!project.setups.waitsForApproval(path) && !project.isPreparing(workspace))
 
-        project.skipSetup(hash: try #require(project.setups.approval).hash)
+        project.setups.skipSetup(hash: try #require(project.setups.approval).hash)
         #expect(project.setups.approvals.isEmpty)
         #expect(project.setups.status(at: path) == nil)
         #expect(harness.store.preferences(for: project.project.root).skippedCommands.isEmpty)
@@ -153,7 +153,7 @@ struct FullSetupTests {
         harness.worktrees.fullSetupResult.withLock { $0 = .finished(ProcessResult(status: 0)) }
         await project.setups.runFullSetup(in: path)
         question = try #require(project.setups.approval)
-        await project.approveSetup(hash: question.hash)
+        await project.setups.approveSetup(hash: question.hash)
         #expect(harness.worktrees.fullSetupRuns.withLock { $0 } == [path])
         #expect(harness.worktrees.setupRuns.withLock { $0 }.isEmpty)
         #expect(harness.store.preferences(for: project.project.root).approvedCommands.contains(question.commands))
@@ -170,7 +170,7 @@ struct FullSetupTests {
         // A full setup waiting for the answer does not hold a Delete back.
         #expect(!project.setups.runsCommand(at: path))
         project.removals.removingWorktrees.insert(PathKey.normalized(path))
-        await project.approveSetup(hash: question.hash)
+        await project.setups.approveSetup(hash: question.hash)
         #expect(harness.worktrees.fullSetupRuns.withLock { $0 }.isEmpty)
         #expect(!project.setups.runsFullSetup(at: path) && project.setups.tasks.isEmpty)
         #expect(project.setups.approvals.isEmpty)
@@ -185,7 +185,7 @@ struct FullSetupTests {
         askFirst(project)
         await project.setups.runFullSetup(in: path)
         let question = try #require(project.setups.approval)
-        let run = Task { await project.approveSetup(hash: question.hash) }
+        let run = Task { await project.setups.approveSetup(hash: question.hash) }
         // Checked as soon as Run is taken, before its task had a turn to start the full setup.
         for _ in 0..<1000 where !project.setups.approvals.isEmpty { await Task.yield() }
         #expect(project.setups.approvals.isEmpty)

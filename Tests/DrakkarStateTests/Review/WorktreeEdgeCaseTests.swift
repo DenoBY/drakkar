@@ -124,7 +124,7 @@ struct WorktreeEdgeCaseTests {
         let project = await disk.open(repo)
         let runs = disk.base.appending(path: "runs.txt")
         let teardown = "echo ran >> '\(runs.path(percentEncoded: false))'; echo broken >&2; exit 3"
-        #expect(project.saveWorkspaceSettings(setup: nil, teardown: teardown, copy: []))
+        #expect(project.settings.saveWorkspaceSettings(setup: nil, teardown: teardown, copy: []))
         let workspace = try await disk.newWorkspace(in: project)
         let review = disk.center.store(for: project)
         await review.beginDelete(workspace)
@@ -197,7 +197,7 @@ struct WorktreeEdgeCaseTests {
         let project = await disk.open(repo)
         let fixed = disk.base.appending(path: "fixed")
         let teardown = "test -e '\(fixed.path(percentEncoded: false))'"
-        #expect(project.saveWorkspaceSettings(setup: nil, teardown: teardown, copy: []))
+        #expect(project.settings.saveWorkspaceSettings(setup: nil, teardown: teardown, copy: []))
         let workspace = try await disk.newWorkspace(in: project)
         let review = disk.center.store(for: project)
         await review.beginDelete(workspace)
@@ -232,7 +232,7 @@ struct WorktreeEdgeCaseTests {
         await disk.app.start(launchDirectory: nil)
         let repo = disk.repo()
         let project = await disk.open(repo)
-        #expect(project.saveWorkspaceSettings(setup: nil, teardown: "echo gone >&2; exit 1", copy: []))
+        #expect(project.settings.saveWorkspaceSettings(setup: nil, teardown: "echo gone >&2; exit 1", copy: []))
         let workspace = try await disk.newWorkspace(in: project)
         let review = disk.center.store(for: project)
         // No Undo waits for it: the host's keeper of the trash purges it at once, by itself.
@@ -258,7 +258,7 @@ struct WorktreeEdgeCaseTests {
         let second = WindowModel(frame: nil)
         disk.app.windows.append(second)
         await disk.app.open(disk.repo("other"), in: second)
-        #expect(project.saveWorkspaceSettings(setup: nil, teardown: "exit 1", copy: []))
+        #expect(project.settings.saveWorkspaceSettings(setup: nil, teardown: "exit 1", copy: []))
         let workspace = try await disk.newWorkspace(in: project)
         let review = disk.center.store(for: project)
         await review.beginDelete(workspace)
@@ -280,7 +280,7 @@ struct WorktreeEdgeCaseTests {
         let disk = try await DiskWorkspaces()
         let repo = disk.repo()
         let project = await disk.open(repo)
-        #expect(project.saveWorkspaceSettings(setup: nil, teardown: "exit 1", copy: []))
+        #expect(project.settings.saveWorkspaceSettings(setup: nil, teardown: "exit 1", copy: []))
         let workspace = try await disk.newWorkspace(in: project)
         let review = disk.center.store(for: project)
         await review.beginDelete(workspace)
@@ -313,7 +313,7 @@ struct WorktreeEdgeCaseTests {
         let project = await disk.open(repo)
         let mark = disk.base.appending(path: "teardown.txt")
         let teardown = "touch '\(mark.path(percentEncoded: false))'"
-        #expect(project.saveWorkspaceSettings(setup: nil, teardown: teardown, copy: []))
+        #expect(project.settings.saveWorkspaceSettings(setup: nil, teardown: teardown, copy: []))
         let workspace = try await disk.newWorkspace(in: project)
         let review = disk.center.store(for: project)
         await review.beginDelete(workspace)

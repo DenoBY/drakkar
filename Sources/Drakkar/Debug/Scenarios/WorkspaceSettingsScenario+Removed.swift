@@ -31,11 +31,11 @@ extension WorkspaceSettingsScenario {
         try await s.prepare("Set up halt with a teardown; Undo lasts 3 s") {
             let shown = project.settings.snapshot()
             try s.check(
-                project.saveWorkspaceSettings(setup: nil, teardown: teardown, copy: shown.copy, shown: shown),
+                project.settings.saveWorkspaceSettings(setup: nil, teardown: teardown, copy: shown.copy, shown: shown),
                 "the teardown saved",
                 got: "refused"
             )
-            project.markWorkspaceSetupAnswered()
+            project.settings.markWorkspaceSetupAnswered()
             s.app.store.trashUndoWindow = .seconds(3)
             s.ui.exposeSwiftUIAccessibility()
         }
@@ -204,7 +204,7 @@ extension WorkspaceSettingsScenario {
         let project = try s.ui.project(at: repo)
         let agentSetup = "touch agent-ran"
         try await s.prepare("Nothing to set up yet; the accessibility tree a screen reader would use") {
-            project.markWorkspaceSetupAnswered()
+            project.settings.markWorkspaceSetupAnswered()
             s.ui.exposeSwiftUIAccessibility()
         }
         let first = try await newWorkspace(project: project, window: window, s: s)

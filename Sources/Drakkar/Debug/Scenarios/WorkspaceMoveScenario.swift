@@ -111,7 +111,7 @@ enum WorkspaceMoveScenario {
         try await s.prepare("Both machines copy .env into a workspace") {
             for place in project.placeGroup {
                 let shown = place.settings.snapshot()
-                place.saveWorkspaceSettings(setup: shown.setup, teardown: nil, copy: [".env"], shown: shown)
+                place.settings.saveWorkspaceSettings(setup: shown.setup, teardown: nil, copy: [".env"], shown: shown)
             }
         }
         let place = try s.found(project.places.stores.first, "the store of the place on \(server.name)")

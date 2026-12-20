@@ -305,7 +305,7 @@ struct RunSetupPinTests {
         )
 
         let shown = try #require(project.settings.snapshot().pending)
-        #expect(await project.allowWorkspaceCommands(shown: shown.commands))
+        #expect(await project.settings.allowWorkspaceCommands(shown: shown.commands))
         try disk.write(".drakkar/workspace/s.sh", "echo two\n", in: disk.repo())
         refusal(
             await fixture.run(["workspace": "search"]),

@@ -242,7 +242,7 @@ struct AgentWorkspaceToolsTests {
         #expect(app.workspaceNotices.isEmpty)
         await created(fixture)
 
-        fixture.project.markWorkspaceSetupAnswered()
+        fixture.project.settings.markWorkspaceSetupAnswered()
         let third = await call(fixture, DrakkarMCPTools.createWorkspaces, ["tasks": [Self.task("sidebar")]])
         #expect(!third.isError)
         #expect(!third.text.contains("aren't set up"))
@@ -300,7 +300,7 @@ struct AgentWorkspaceToolsTests {
     func uncommittedParent() async throws {
         let fixture = try await parentOnDisk(hostKeeps: true)
         // Set up, so no line about it follows.
-        fixture.project.markWorkspaceSetupAnswered()
+        fixture.project.settings.markWorkspaceSetupAnswered()
         try fixture.disk.write("a.txt", "a\n", in: fixture.parent.path)
         try fixture.disk.write("redirect.txt", "changed\n", in: fixture.parent.path)
         let head = try await fixture.disk.git("rev-parse", "--short=7", "HEAD", in: fixture.parent.path)

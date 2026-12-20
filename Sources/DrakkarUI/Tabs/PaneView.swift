@@ -294,7 +294,7 @@ package final class PaneView: Surface {
                 guard let project = self?.project, let path = path() else { return }
                 SetupAssistant.askToFix(in: project, workspace: path)
             },
-            dontShowAgain: { [weak self] in self?.project?.dismissSharedDatabaseWarning() }
+            dontShowAgain: { [weak self] in self?.project?.setups.dismissSharedDatabaseWarning() }
         )
     }
 

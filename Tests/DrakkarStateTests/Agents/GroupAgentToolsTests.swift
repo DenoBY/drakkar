@@ -431,7 +431,7 @@ struct GroupAgentToolsTests {
         #expect(titles() == ["Workspaces of web aren’t set up", "Workspaces set up · api"])
 
         let web = try #require(fixture.root.members.first { $0.project.name == "web" })
-        web.markWorkspaceSetupAnswered()
+        web.settings.markWorkspaceSetupAnswered()
         #expect(titles() == ["Workspaces set up · api"])
     }
 

@@ -136,7 +136,7 @@ package final class ProjectStore: Identifiable {
         model = ProjectModel(project: project, services: services)
         self.app = app
         self.owner = owner
-        settings = WorkspaceSettingsState(root: project.root)
+        settings = WorkspaceSettingsState(model: model, app: app)
         setups = WorkspaceSetups(model: model, settings: settings, app: app)
         watch = ProjectWatch(root: project.root)
         agentCopies = AgentCopies(model: model, watch: watch, removals: removals, app: app)

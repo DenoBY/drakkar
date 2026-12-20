@@ -193,7 +193,7 @@ struct WorkspaceSettingsReadToolTests {
         let line = settings["copy"]?.arrayValue?.first { $0["path"] == ".env" }
         #expect(line?["note"]?.stringValue?.hasPrefix("waits for the user's Allow") == true)
 
-        #expect(await fixture.project.ignoreOnThisMac(".env"))
+        #expect(await fixture.project.settings.ignoreOnThisMac(".env"))
         let after = try #require(try await fixture.read()["settings"])
         #expect(after["waiting_for_allow"]?["sync"] == nil)
         #expect(after["waiting_for_allow"]?["commands"] == ["setup"])
@@ -209,7 +209,7 @@ struct WorkspaceSettingsReadToolTests {
             )
             try disk.write(".drakkar/workspace/setup.sh", "echo set\n", in: disk.repo())
         }
-        #expect(await fixture.project.setWorkspaceFileSharing(.keptLocal))
+        #expect(await fixture.project.settings.setWorkspaceFileSharing(.keptLocal))
         let settings = try #require(try await fixture.read()["settings"])
         #expect(
             settings["stored_in"]
@@ -415,7 +415,7 @@ struct WorkspaceSettingsReadToolTests {
         setUp(fixture, setup: nil)
         let workspace = try await fixture.disk.newWorkspace(in: fixture.project)
         #expect(!fixture.project.setups.approvals.isEmpty)
-        fixture.project.skipSetup(hash: try #require(fixture.project.setups.approval).hash)
+        fixture.project.setups.skipSetup(hash: try #require(fixture.project.setups.approval).hash)
         let result = await fixture.run(workspace.name)
         #expect(result.isError && result.text.contains("skipped: the user answered"), "\(result.text)")
         #expect(fixture.project.setups.approvals.isEmpty)
