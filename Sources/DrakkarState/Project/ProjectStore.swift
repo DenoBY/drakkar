@@ -4,10 +4,10 @@ import DrakkarServices
 import Foundation
 import Observation
 
-/// One open project: its working copies, tabs, panes and git state.
+/// One open project: its model and its parts, made and linked together.
 ///
-/// Views read it and call its methods; it calls git and worktree services and asks the
-/// ``AppStore`` to start agents.
+/// The parts hold the project's state and logic, and views call them (``tabState``, ``setups``…); the store
+/// answers what a part asks of the project as a whole, and of the app.
 @MainActor
 @Observable
 package final class ProjectStore: Identifiable {
