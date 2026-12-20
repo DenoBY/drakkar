@@ -128,7 +128,7 @@ package struct ClaudeInstallation: Sendable {
     }
 
     /// The claude the agents start, `nil` without one.
-    package func program() async -> URL? {
+    func program() async -> URL? {
         guard case .found(let program) = await locator.locate(configuredPath: configuredPath) else { return nil }
         return program
     }

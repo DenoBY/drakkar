@@ -276,8 +276,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         thisMacEngine = thisMacHooks.engine
         let thisMacGit = HostGitClient(client: thisMac.client)
         let thisMacFiles = HostProjectFiles(client: thisMac.client, failed: ThisMacHost.failed)
+        let thisMacClaude = ThisMacClaude(environment: environment)
         var services = Self.makeServices(
             environment: environment,
+            claude: thisMacClaude,
             settings: settingsStore,
             sounds: sounds,
             appState: appState,
@@ -316,6 +318,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             store: store,
             build: build,
             environment: environment,
+            thisMacClaude: thisMacClaude,
             git: thisMacGit
         ) { form in
             let card = MachineCard.of(form)
@@ -772,6 +775,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private static func makeServices(  // swiftlint:disable:this function_parameter_count - parts made once in launch
         environment: LaunchEnvironment,
+        claude thisMacClaude: ThisMacClaude,
         settings: FileSettingsStore,
         sounds: NotificationSoundPlayer,
         appState: FileAppStateStore,
@@ -784,7 +788,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let home = environment.home
         // A scenario's claude typed in a shell is its stand-in, whatever claude is on PATH.
         let shellClaude = environment.fakeClaude
-        let runner = SystemProcessRunner()
+        let runner = thisMacClaude.runner
         let watcher = SystemFileWatcher(folders: FSEventsWatcher())
         let integration = ShellIntegration(folder: folder)
         let integrationReady: Bool
@@ -799,7 +803,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let playSound: @Sendable (NotificationSound) -> Void = { sound in
             Task { @MainActor in play(sound) }
         }
-        let claudeLocator = environment.claudeLocator(runner: runner)
+        let claudeLocator = thisMacClaude.locator
         let adapters = AgentAdapterSet([
             ClaudeAdapter(
                 locator: claudeLocator,
@@ -848,6 +852,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             folderWatcher: HostFolderWatcher(client: client),
             files: ThisMacHost.fileProbe(of: client),
             agentFiles: HostAgentFiles(client: client),
+            environment: thisMacClaude.agentEnvironment,
             playSound: playSound,
             // Without its .zshenv, a zsh pointed at the folder would skip the user's rc files.
             shellIntegration: integrationReady ? integration : nil,
@@ -876,20 +881,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             check: { await MacAgentProxy.check($0, probe: .claude, runner: runner) },
             environment: services.environment
         )
-        // A move to or from this Mac checks and updates the claude its agents start, in their environment, its
-        // download through This Mac's proxy.
-        let agentEnvironment = services.environment
+        // A move to or from this Mac checks and updates the claude its agents start, its download through This Mac's
+        // proxy.
         services.thisMacMoveAgent = { kind, path, proxy in
             guard kind == .claude else { return nil }
-            return LocalClaude(
-                ClaudeInstallation(
-                    locator: claudeLocator,
-                    configuredPath: path,
-                    runner: runner,
-                    environment: agentEnvironment,
-                    proxy: proxy
-                )
-            )
+            return LocalClaude(thisMacClaude.installation(configuredPath: path, proxy: proxy))
         }
         return services
     }
