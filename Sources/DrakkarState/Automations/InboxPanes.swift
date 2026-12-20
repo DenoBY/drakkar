@@ -63,7 +63,7 @@ package final class InboxPanes: InboxSessions {
 
     /// The home folder of the machine the pane's session runs on; `nil` when not known.
     func machineHome(of pane: PaneModel) -> URL? {
-        app?.home(of: servers[pane.id]?.host)
+        app?.machines.home(of: servers[pane.id]?.host)
     }
 
     /// True when the item shows its terminal in place of the card.

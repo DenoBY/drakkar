@@ -123,7 +123,7 @@ extension WelcomeStore {
     /// - Returns: False when its folder is gone, and nothing opened.
     @discardableResult
     package func openRecent(_ root: URL, in window: WindowModel) async -> Bool {
-        if app.serverOnlyHost(ofProjectAt: root) != nil {
+        if app.knownProjects.serverOnlyHost(ofProjectAt: root) != nil {
             switch app.openListedOnServer(root, in: window) {
             case .success: return true
             case .failure(let refusal):

@@ -254,7 +254,7 @@ final class RemoteFolders: RemoteFolderBrowsing {
     /// Opens the project rooted at `root` and shows its place on the machine `hostId` in its tab.
     private static func show(_ root: URL, on hostId: HostID, in app: AppStore) async {
         let tab: ProjectStore
-        if app.serverOnlyHost(ofProjectAt: root) != nil {
+        if app.knownProjects.serverOnlyHost(ofProjectAt: root) != nil {
             guard case .success(let store) = app.openListedOnServer(root) else { return }
             tab = store
         } else {

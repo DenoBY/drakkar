@@ -10,7 +10,7 @@ extension InboxStore {
         if let chosen { return chosen }
         guard let path = item.projectPath else { throw .needsProject }
         guard let host = itemMachines[item.id] else { return URL(filePath: path, directoryHint: .isDirectory) }
-        guard let root = app?.projectRoot(ofPlaceAt: path, on: host) else {
+        guard let root = app?.knownProjects.projectRoot(ofPlaceAt: path, on: host) else {
             throw .refused(reason: "\((path as NSString).lastPathComponent) isn't a project Drakkar knows here.")
         }
         return root
@@ -24,7 +24,7 @@ extension InboxStore {
     private func store(for id: UUID, in project: ProjectStore) async throws(InboxActionError) -> ProjectStore {
         guard let host = itemMachines[id] else { return project }
         let machine = app?.machines.serverName(of: host) ?? "the server"
-        guard app?.placePath(ofProjectAt: project.project.root, on: host) != nil else {
+        guard app?.knownProjects.placePath(ofProjectAt: project.project.root, on: host) != nil else {
             throw .refused(reason: "\(project.project.name) isn't on \(machine).")
         }
         guard let place = await livePlace(of: project, on: host) else {

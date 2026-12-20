@@ -119,8 +119,8 @@ private enum PurgeOutcome {
 
 private nonisolated let projectTrashLog = DrakkarLog(.workspaces)
 
-/// What the projects' trash needs from the app: its open projects, the servers' parts and names of paths, the clock,
-/// a save once the records changed and the windows of its notices.
+/// What the projects' trash needs from the app: its open projects, the servers' parts, the clock, a save once the
+/// records changed and the windows of its notices.
 @MainActor
 protocol ProjectTrashDelegate: AnyObject {
     var now: () -> Date { get }
@@ -130,10 +130,7 @@ protocol ProjectTrashDelegate: AnyObject {
     func project(at root: URL) -> ProjectStore?
     func closeProject(_ project: ProjectStore)
     func busyPlaces(in project: ProjectStore) -> [BusyPlace]
-    func serverOnlyHost(ofProjectAt root: URL) -> HostID?
-    func home(of host: HostID?) -> URL?
     func serverServices(for place: ProjectPlace) -> ServerStoreParts?
-    func shownPath(_ path: URL, on host: HostID?) -> String
 }
 
 /// The projects moved to the Trash or deleted on their server: their records wait for the end of Undo, then their
@@ -209,8 +206,8 @@ extension ProjectTrash {
     /// - Returns: The facts; `nil` when the list has no project at `root`.
     package func projectTrashFacts(of root: URL) async -> ProjectTrashFacts? {
         guard let known = knownProjects.knownProject(at: root) else { return nil }
-        let machine = delegate?.serverOnlyHost(ofProjectAt: root)
-        var facts = ProjectTrashFacts(root: root, name: known.name, home: delegate?.home(of: machine))
+        let machine = knownProjects.serverOnlyHost(ofProjectAt: root)
+        var facts = ProjectTrashFacts(root: root, name: known.name, home: machines.home(of: machine))
         facts.server = machine.flatMap(machines.serverName(of:))
         if machine == nil, let first = known.places.first { facts.keptOn = machines.serverName(of: first.hostId) }
         guard let (services, client) = machineParts(of: root, on: machine) else { return facts }
@@ -250,7 +247,7 @@ extension ProjectTrash {
 
     /// The facts with the bytes of the folder, the workspaces and the copies counted on their machine.
     package func countSizes(of facts: ProjectTrashFacts) async -> ProjectTrashFacts {
-        guard let (_, client) = machineParts(of: facts.root, on: delegate?.serverOnlyHost(ofProjectAt: facts.root))
+        guard let (_, client) = machineParts(of: facts.root, on: knownProjects.serverOnlyHost(ofProjectAt: facts.root))
         else {
             return facts
         }
@@ -284,7 +281,7 @@ extension ProjectTrash {
         }
         if let open = delegate?.project(at: facts.root) { delegate?.closeProject(open) }
         let project = knownProjects.all[index]
-        let machine = delegate?.serverOnlyHost(ofProjectAt: facts.root)
+        let machine = knownProjects.serverOnlyHost(ofProjectAt: facts.root)
         var stays: Project?
         if machine == nil, let first = project.places.first, knownProjects.knownProject(at: first.path) == nil {
             stays = Project(
@@ -742,7 +739,7 @@ extension ProjectTrash {
             shown = PathKey.plain(path) + " on \(server)"
         } else {
             title = "\(name) not moved to the Trash"
-            shown = delegate?.shownPath(path, on: nil) ?? PathKey.plain(path)
+            shown = machines.shownPath(path, on: nil)
         }
         let detail =
             switch part {

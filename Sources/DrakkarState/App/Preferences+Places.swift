@@ -67,7 +67,7 @@ extension Preferences {
     private func preferencesStorage(of place: ProjectStore) -> (any ProjectPreferencesStorage)? {
         guard let (id, client) = place.services.server else { return nil }
         // A place made before its server's link was replaced keeps an old client: it goes through the kept storage.
-        if let kept = serverPreferences[id], kept.client === client || delegate?.currentClient(of: id) !== client {
+        if let kept = serverPreferences[id], kept.client === client || machines.currentClient(of: id) !== client {
             return kept.storage
         }
         guard let storage = place.services.preferences else { return nil }

@@ -49,7 +49,7 @@ extension AppStore {
     /// The home folder of the machine the agent runs on; `nil` when not known.
     func home(of agent: RunningAgent) -> URL? {
         if let project = agent.place?.project { return project.machineHome }
-        if agent.pane === scratch.pane { return home(of: scratch.machine) }
+        if agent.pane === scratch.pane { return machines.home(of: scratch.machine) }
         return inboxPanes.machineHome(of: agent.pane)
     }
 

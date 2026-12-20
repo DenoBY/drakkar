@@ -170,7 +170,7 @@ package final class WelcomeStore {
     /// Opens a project or found folder in a window.
     package func open(_ folder: URL) async {
         // A project that lives only on a server opens there, as its server last told it while it does not answer.
-        if app.serverOnlyHost(ofProjectAt: folder) != nil {
+        if app.knownProjects.serverOnlyHost(ofProjectAt: folder) != nil {
             if case .failure(let refusal) = app.openListedOnServer(folder) { tell(Self.words(of: refusal, folder)) }
             return
         }
@@ -191,7 +191,7 @@ package final class WelcomeStore {
     ///   for Open.
     package func projectForSettings(_ folder: URL) async -> ProjectStore? {
         if let open = app.project(at: folder) { return open }
-        if app.serverOnlyHost(ofProjectAt: folder) != nil {
+        if app.knownProjects.serverOnlyHost(ofProjectAt: folder) != nil {
             switch app.openListedOnServer(folder) {
             case .success(let store): return store
             case .failure(let refusal):
@@ -314,7 +314,7 @@ package final class WelcomeStore {
     /// project that lives only there.
     func shownPath(of project: Project) -> String {
         guard let host = project.rootHost else { return displayPath(PathKey.normalized(project.root)) }
-        return app.shownPath(project.root, on: host)
+        return app.machines.shownPath(project.root, on: host)
     }
 
     /// `~/Projects/drakkar` for a folder in the home folder.

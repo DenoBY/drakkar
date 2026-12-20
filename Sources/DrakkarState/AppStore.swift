@@ -1342,7 +1342,7 @@ package final class AppStore {
             let window = makeWindow(frame: windowLayout.frame.map(WindowGeometry.init))
             for projectLayout in windowLayout.projects {
                 // A project that lives only on a server opens once its server is known (``restoreServerTabs()``).
-                if serverOnlyHost(ofProjectAt: projectLayout.root) != nil {
+                if knownProjects.serverOnlyHost(ofProjectAt: projectLayout.root) != nil {
                     // Its tabs wait on Welcome until then: a save meanwhile keeps them.
                     knownProjects.keepLayouts([projectLayout])
                     serverTabsToRestore.append(

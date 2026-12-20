@@ -217,14 +217,14 @@ extension AppStore {
     func moveServerPanesToCurrentClients() {
         var moved = false
         if let server = scratch.server, let pane = scratch.pane,
-            let client = currentClient(of: server.host), client !== server.client
+            let client = machines.currentClient(of: server.host), client !== server.client
         {
             scratch.serverMoved(to: client)
             move(pane, from: server.client, to: client, of: server.host)
             moved = true
         }
         for server in inboxPanes.serverPanes {
-            guard let client = currentClient(of: server.host), client !== server.client else { continue }
+            guard let client = machines.currentClient(of: server.host), client !== server.client else { continue }
             inboxPanes.move(server.pane, to: client)
             move(server.pane, from: server.client, to: client, of: server.host)
             moved = true

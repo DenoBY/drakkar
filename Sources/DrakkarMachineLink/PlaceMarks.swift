@@ -50,7 +50,7 @@ package final class PlaceMarks {
                 guard let name = app.machines.serverName(of: place.hostId) else { return nil }
                 return ServerPlaceName(
                     server: name,
-                    path: app.shownPath(place.path, on: place.hostId)
+                    path: app.machines.shownPath(place.path, on: place.hostId)
                 )
             }
             if !named.isEmpty { places[project.root.standardizedFileURL] = named }
@@ -80,7 +80,7 @@ package final class PlaceMarks {
                 projects[name, default: []].append(
                     MachineProject(
                         name: known.name,
-                        path: app.shownPath(place.path, on: place.hostId),
+                        path: app.machines.shownPath(place.path, on: place.hostId),
                         workspaces: open.map { _ in store?.workspaces.count { !$0.isMain } ?? 0 },
                         // The root of a project that lives only on servers is not removed from its server.
                         root: known.rootHost == place.hostId ? nil : known.root

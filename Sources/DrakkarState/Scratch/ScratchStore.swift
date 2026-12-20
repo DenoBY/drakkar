@@ -564,7 +564,7 @@ package final class ScratchStore {
         guard folderIsReady == true else {
             startFailure =
                 folderIsReady == nil
-                ? .notConnected : .folderNotFound(target.folder, home: app?.home(of: target.server?.host))
+                ? .notConnected : .folderNotFound(target.folder, home: app?.machines.home(of: target.server?.host))
             // The agent it replaced may have left a session nothing can resume.
             app?.scheduleSave()
             return

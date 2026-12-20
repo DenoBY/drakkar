@@ -314,7 +314,7 @@ extension InboxStore {
     /// work; `nil` when the place does not come up in time, as its server does not answer, or the project does not
     /// open, as it is being moved to the Trash.
     private func openPlace(at root: String, on server: HostID, in app: AppStore) async -> ProjectStore? {
-        guard let projectRoot = app.projectRoot(ofPlaceAt: root, on: server),
+        guard let projectRoot = app.knownProjects.projectRoot(ofPlaceAt: root, on: server),
             let project = await app.open(projectRoot, focus: false)
         else { return nil }
         return await livePlace(of: project, on: server)
@@ -324,7 +324,7 @@ extension InboxStore {
     /// its server did not come up.
     private func whyNotOpened(_ root: String, on server: HostID?, in app: AppStore) -> String {
         let local =
-            server.map { app.projectRoot(ofPlaceAt: root, on: $0) } ?? URL(filePath: root, directoryHint: .isDirectory)
+            server.map { app.knownProjects.projectRoot(ofPlaceAt: root, on: $0) } ?? URL(filePath: root, directoryHint: .isDirectory)
         guard let local, let refusal = app.projectTrash.purgeRefusal(at: local, on: nil) else {
             return Self.offlineBlock.reason
         }

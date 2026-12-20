@@ -48,7 +48,7 @@ struct ServerOnlyProjectTests {
         #expect(known.projectId == id)
         #expect(known.livesOnServers)
         #expect(known.allPlaces(thisMac: harness.store.services.thisMacId).map(\.hostId) == [result.hostId])
-        #expect(harness.store.serverOnlyHost(ofProjectAt: server.root) == result.hostId)
+        #expect(harness.store.knownProjects.serverOnlyHost(ofProjectAt: server.root) == result.hostId)
 
         // Opening it again shows the same tab; another server's folder of the same path is another project's.
         #expect(try harness.store.openOnServer(server.root, on: result.hostId, project: ProjectID()).get() === store)

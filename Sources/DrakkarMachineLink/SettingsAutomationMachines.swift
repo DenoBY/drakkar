@@ -100,7 +100,7 @@ package final class SettingsAutomationMachines: AutomationMachinesDelegate, Mach
         let sourceName = source.flatMap(app.machines.serverName(of:)) ?? thisMac
         guard let sourceClient = client(of: source, app), let to = machine(named: target, thisMac: thisMac, app)
         else { return nil }
-        let project = automation.projectPath.flatMap { app.projectRoot(ofPlaceAt: $0, on: source) }
+        let project = automation.projectPath.flatMap { app.knownProjects.projectRoot(ofPlaceAt: $0, on: source) }
         let route = AutomationMoveRunner.Route(
             row: row,
             slug: app.automations.folderName(ofRow: row),
@@ -114,7 +114,7 @@ package final class SettingsAutomationMachines: AutomationMachinesDelegate, Mach
             project: project
         )
         var facts = AutomationMoveFacts(automation: name, from: sourceName, to: target)
-        if let project, app.placePath(ofProjectAt: project, on: to.host) == nil {
+        if let project, app.knownProjects.placePath(ofProjectAt: project, on: to.host) == nil {
             facts.cloneProject = project.lastPathComponent
         }
         facts.targetWithoutSystemd = machines.model.details[target]?.noSystemd == true

@@ -212,7 +212,7 @@ package final class HostNoticeRelay {
         guard let app, let agentID = notice.agentID else { return }
         let key = Key(host: host, id: notice.id)
         guard shown[key] == nil else { return }
-        let project = notice.folder.flatMap { app.projectRoot(containing: $0, on: host) }
+        let project = notice.folder.flatMap { app.knownProjects.projectRoot(containing: $0, on: host) }
         let projectName = project.flatMap { app.knownProjects.knownProject(at: $0)?.name }
         let folder = notice.folder.map { ($0 as NSString).lastPathComponent }
         let tab = UUID()

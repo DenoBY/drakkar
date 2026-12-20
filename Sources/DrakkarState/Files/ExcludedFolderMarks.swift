@@ -69,7 +69,7 @@ extension Preferences {
             guard !marks.isEmpty, seen.insert(PathKey.normalized(entry.root)).inserted else { return nil }
             return ExcludedFolderProject(
                 root: entry.root,
-                shownRoot: delegate?.shownPath(entry.root, on: host) ?? entry.root.path(percentEncoded: false),
+                shownRoot: machines.shownPath(entry.root, on: host),
                 name: projectName(at: entry.root),
                 marks: marks
             )

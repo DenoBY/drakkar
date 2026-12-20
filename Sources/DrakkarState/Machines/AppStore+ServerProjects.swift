@@ -41,13 +41,6 @@ struct ServerTabToRestore {
 /// The projects that live only on a server: the store of their tab reads their folder there, as the store of a
 /// server's place of a project of this Mac does, and follows the server's answers the same way.
 extension AppStore {
-    /// The machine of the root of the project Welcome lists at `root` when it is a server: the project lives only
-    /// there; `nil` for a project of this Mac.
-    package func serverOnlyHost(ofProjectAt root: URL) -> HostID? {
-        guard let host = knownProjects.knownProject(at: root)?.rootHost, host != services.thisMacId else { return nil }
-        return host
-    }
-
     /// Opens the folder `path` of the server `host` as a project of its own, or the project already open there.
     ///
     /// - Parameters:
@@ -130,7 +123,7 @@ extension AppStore {
         for tab in waiting {
             // The layout kept on Welcome meanwhile, else the saved one; a project opened since keeps its own.
             let layout = knownProjects.takeSavedLayout(for: tab.layout.root) ?? tab.layout
-            guard serverOnlyHost(ofProjectAt: tab.layout.root) != nil,
+            guard knownProjects.serverOnlyHost(ofProjectAt: tab.layout.root) != nil,
                 let known = knownProjects.knownProject(at: tab.layout.root),
                 project(at: tab.layout.root) == nil, let store = makeServerTab(known, layout: layout)
             else {
@@ -171,29 +164,9 @@ extension AppStore {
         return ServerStoreParts(services: services, cached: cached, isReached: reached != nil)
     }
 
-    /// The server's home folder, as its host told it or this Mac last kept it; `nil` when not known.
-    package func serverHome(of host: HostID) -> String? {
-        if let name = machines.serverName(of: host), let reach = machines.reached[name], reach.hostId == host {
-            return reach.home.path(percentEncoded: false)
-        }
-        return machines.caches[host]?.places.first?.home
-    }
-
-    /// The home folder of the machine `host` names, this Mac for `nil`; `nil` when a server's is not known.
-    package func home(of host: HostID?) -> URL? {
-        guard let host, host != services.thisMacId else { return .homeDirectory }
-        return serverHome(of: host).map { URL(filePath: $0, directoryHint: .isDirectory) }
-    }
-
-    /// `path` as people read it on the machine `host` names, this Mac for `nil`: `~` for that machine's home, in full
-    /// when its home is not known.
-    package func shownPath(_ path: URL, on host: HostID?) -> String {
-        PathKey.tilde(path, home: home(of: host))
-    }
-
     /// The home folder of the machine the automation of `entry` runs on; `nil` when a server's is not known.
     package func home(ofAutomation entry: AutomationEntry) -> URL? {
-        home(of: automations.machine(ofRow: entry.slug))
+        machines.home(of: automations.machine(ofRow: entry.slug))
     }
 
     /// The folder of the automation of `entry` as people read it on its machine, `~` for that machine's home.

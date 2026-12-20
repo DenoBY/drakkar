@@ -14,7 +14,7 @@ extension PlaceSheets {
     ///   - window: Where the notice with Undo shows: the project's window when `nil`.
     package func removeFrom(projectAt root: URL, on server: String, noticeIn window: NoticeWindow? = nil) {
         // The root of a project that lives only on servers stays: the project is that folder.
-        if let host = app?.serverOnlyHost(ofProjectAt: root), app?.machines.serverName(of: host) == server {
+        if let host = app?.knownProjects.serverOnlyHost(ofProjectAt: root), app?.machines.serverName(of: host) == server {
             Self.log.notice("Remove from: the root of a project that lives only on a server stays")
             return
         }
@@ -78,7 +78,7 @@ extension PlaceSheets {
         var facts = PlaceRemovalFacts(
             project: app?.knownProjects.knownProject(at: root)?.name ?? root.lastPathComponent,
             machine: server,
-            path: app?.shownPath(found.place.path, on: found.place.hostId) ?? PathKey.plain(found.place.path)
+            path: app?.machines.shownPath(found.place.path, on: found.place.hostId) ?? PathKey.plain(found.place.path)
         )
         facts.workspaces = found.facts.repository?.worktrees ?? 0
         facts.uncommitted = found.facts.repository?.uncommitted ?? 0

@@ -41,7 +41,7 @@ final class ProjectRowMenu {
     /// The menu's entries for the project listed at `root`.
     func entries(for root: URL) -> [MenuEntry] {
         let open = app.project(at: root)
-        let host = app.serverOnlyHost(ofProjectAt: root)
+        let host = app.knownProjects.serverOnlyHost(ofProjectAt: root)
         let server = host.flatMap(app.machines.serverName(of:))
         var first: [MenuEntry] = []
         if let open {
@@ -50,7 +50,7 @@ final class ProjectRowMenu {
             first.append(.item(MenuItem("Open") { [weak self] in self?.onOpen?(root) }))
         }
         let path = root.path(percentEncoded: false)
-        let shown = app.shownPath(root, on: host)
+        let shown = app.machines.shownPath(root, on: host)
         // A project that lives only on a server has no folder in the Finder.
         if server == nil {
             first.append(

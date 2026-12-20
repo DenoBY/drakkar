@@ -193,7 +193,7 @@ final class AutomationMoveRunner: AutomationMoving {
     private func makePlan(_ app: AppStore) -> AutomationMovePlan {
         var plan = AutomationMovePlan(slug: route.slug)
         guard let project = route.project else { return plan }
-        if let path = app.placePath(ofProjectAt: project, on: route.target) {
+        if let path = app.knownProjects.placePath(ofProjectAt: project, on: route.target) {
             plan.projectPath = path
             return plan
         }

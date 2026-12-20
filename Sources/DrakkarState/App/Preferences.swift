@@ -5,8 +5,8 @@ import DrakkarServices
 import Foundation
 import Observation
 
-/// What the projects' preferences need from the app: its stores and places, the clients of the servers, and the
-/// names it shows projects and paths by.
+/// What the projects' preferences need from the app: its stores and places, and the projects Welcome lists, whose
+/// names it shows.
 @MainActor
 protocol PreferencesDelegate: AnyObject {
     var allStores: [ProjectStore] { get }
@@ -14,8 +14,6 @@ protocol PreferencesDelegate: AnyObject {
     var knownProjects: KnownProjects { get }
     func serverPlace(at root: String) -> (id: HostID, store: ProjectStore)?
     func projectOrMember(at root: URL) -> ProjectStore?
-    func currentClient(of host: HostID) -> HostClient?
-    func shownPath(_ path: URL, on host: HostID?) -> String
 }
 
 /// What is kept about each project, this Mac's and its places' on servers: read at the start, followed as other
