@@ -19,7 +19,7 @@ enum DeleteUnsavedFilesScenario {
         block: .workspaces,
         covers: ScenarioPaths(
             "Sources/DrakkarUI/Review/ReviewDialogs.swift",
-            "Sources/DrakkarState/Review/AppStore+HostDeletes.swift",
+            "Sources/DrakkarState/Review/HostDeletes.swift",
             "Sources/DrakkarState/Review/ReviewStore+HostDelete.swift",
             "Sources/DrakkarState/Review/ReviewStore+Merge.swift",
             "Sources/DrakkarState/Files/FilesStore+Documents.swift",
