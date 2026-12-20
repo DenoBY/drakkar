@@ -15,7 +15,7 @@ enum ProjectTrashScenario {
         block: .workspaces,
         covers: ScenarioPaths(
             "Sources/DrakkarState/App/AppStore+ProjectTrash.swift",
-            "Sources/DrakkarState/App/AppStore+ProjectRemoval.swift",
+            "Sources/DrakkarState/App/KnownProjects+Removal.swift",
             "Sources/DrakkarServices/Persistence/TrashedProjectRecord.swift",
             "Sources/DrakkarUI/Welcome/ProjectRowMenu.swift",
             "Sources/DrakkarUI/Welcome/ProjectTrashDialog.swift",

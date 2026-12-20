@@ -19,7 +19,7 @@ enum WelcomeRecentScenario {
             "Sources/DrakkarModel/Project/Project.swift",
             "Sources/DrakkarState/App/WelcomeStore.swift",
             "Sources/DrakkarState/App/AppStore+Welcome.swift",
-            "Sources/DrakkarState/App/AppStore+ProjectRemoval.swift",
+            "Sources/DrakkarState/App/KnownProjects+Removal.swift",
             "Sources/DrakkarUI/Welcome/",
         ),
         summary:

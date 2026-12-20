@@ -30,7 +30,7 @@ enum ServerReinstalledScenario {
             "Sources/DrakkarRemote/Connection/RemoteHostClient.swift",
             "Sources/DrakkarRemote/Install/InstalledHost.swift",
             "Sources/DrakkarState/Machines/MachineStore.swift",
-            "Sources/DrakkarState/Machines/AppStore+Places.swift",
+            "Sources/DrakkarState/Machines/KnownProjects+Places.swift",
         ),
         summary:
             "Drakkar installed again on a Docker server: Settings › Machines says New Drakkar install with its box "
