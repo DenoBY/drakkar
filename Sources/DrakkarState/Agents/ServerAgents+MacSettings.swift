@@ -109,7 +109,7 @@ extension ServerAgents {
         withObservationTracking {
             _ = appSettings.settings.agentsCanCreateWorkspaces
             _ = appSettings.settings.branchTypes
-            _ = preferences
+            _ = preferences.revision
             // A place found to hold several repositories tells its projects' preferences too.
             for place in placeStores { _ = place.repository }
         } onChange: { [weak self] in

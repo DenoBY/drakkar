@@ -141,6 +141,50 @@ struct ServerStartsTests {
         await server.client.disconnect()
     }
 
+    @Test("A followed server is told the place's preferences again when the user skips its waiting setup")
+    func skippedSetupReachesTheServer() async throws {
+        let server = PlaceStoresTests.Server(workspaces: ["ring-buffer"])
+        let log = HostCallLog()
+        server.log = log
+        let harness = Harness(servers: server.parts)
+        let project = await harness.open()
+        let result = try await server.add(to: harness, project: project)
+        server.answers(harness, result)
+        let place = try #require(project.places.stores.first)
+        #expect(await eventually { !place.workspaces.isEmpty })
+        let workspace = try #require(place.workspaces.first)
+        let host = result.hostId
+        let root = place.project.root
+        let told = {
+            log.sent.compactMap { call in
+                call.method == RPCMethod.agentSettings.name
+                    ? try? call.params.decode(MacAgentSettings.self) : nil
+            }
+        }
+        #expect(await eventually { place.places.listFollowing != nil })
+        #expect(
+            await eventually {
+                guard let followed = harness.store.serverAgents.settingsFollowing[host] else { return false }
+                return followed.connection > 0 && followed.sent != nil
+            }
+        )
+        #expect(told().last?.preferences(of: root)?.skippedCommands == [])
+        let commands = WorkspaceCommands(setup: "npm ci", teardown: nil, fullSetup: nil, files: [:])
+        let wait = HostSetupWait(
+            workspace: workspace.path.path(percentEncoded: false),
+            project: root.path(percentEncoded: false),
+            commands: commands,
+            origin: .repository
+        )
+        harness.store.serverAgents.takeStarts(
+            try Self.event(.setupWaiting(wait), key: wait.workspace, on: host),
+            from: host
+        )
+        place.setups.skipSetup(hash: try #require(place.setups.approval).hash)
+        #expect(await eventually { told().last?.preferences(of: root)?.skippedCommands == [commands] })
+        await server.client.disconnect()
+    }
+
     @Test("A server agent's save is made for a pane of that server's place, never for another machine's")
     func savesForTheServersPane() async throws {
         let server = PlaceStoresTests.Server(workspaces: ["ring-buffer"])
