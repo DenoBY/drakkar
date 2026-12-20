@@ -87,6 +87,9 @@ package final class GitLogBranchTree {
     private var folds: [String: Bool] = [:]
     /// The Branch filter the selection last followed: a filter set anywhere picks its branch in the tree.
     @ObservationIgnored private var followedFilter: [LogBranch] = []
+    /// The branches of the rows ``rows()`` last gave, top to bottom: what a ⇧-click's range runs over, as the column
+    /// shows them.
+    @ObservationIgnored private var shownBranches: [BranchKey] = []
     @ObservationIgnored private let store: GitLogStore
 
     package init(store: GitLogStore) {
@@ -113,7 +116,7 @@ package final class GitLogBranchTree {
         }
         guard let key = row.key else { return }
         if click.contains(.range), selection.anchor != nil {
-            selection.extend(to: key, shown: rows().compactMap(\.key))
+            selection.extend(to: key, shown: shownBranches)
         } else if click.contains(.toggle) {
             selection.toggle(key)
         } else {
@@ -179,9 +182,11 @@ package final class GitLogBranchTree {
         for key in filtered.dropFirst() { next.toggle(key) }
     }
 
-    /// The rows of the column, top to bottom.
+    /// The rows of the column, top to bottom; a ⇧-click picks its range among the last ones given.
     package func rows() -> [BranchTreeRow] {
-        store.isMultiRepo ? projectTreeRows() : treeRows()
+        let rows = store.isMultiRepo ? projectTreeRows() : treeRows()
+        shownBranches = rows.compactMap(\.key)
+        return rows
     }
 
     /// The branch tree of a folder of several repositories: each project with its branch, opening to its

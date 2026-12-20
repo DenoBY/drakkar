@@ -118,6 +118,19 @@ struct GitLogBranchTreeTests {
         withExtendedLifetime(harness) {}
     }
 
+    @Test("⇧ picks among the rows shown: a branch read after they showed stays out of the range")
+    func rangeOverShownRows() async throws {
+        let (log, harness) = await openLog(refs: ["a", "c"].map { Self.local($0) })
+        let tree = GitLogBranchTree(store: log)
+        let rows = tree.rows()
+
+        tree.click(try Self.row(rows, "a"))
+        log.refs = ["a", "b", "c"].map { Self.local($0) }
+        tree.click(try Self.row(rows, "c"), .range)
+        #expect(tree.selection.keys == [Self.key("a"), Self.key("c")])
+        withExtendedLifetime(harness) {}
+    }
+
     @Test("A double-click adds the branch to the filter and picks it alone; HEAD's adds HEAD")
     func doubleClick() async throws {
         let (log, harness) = await openLog(refs: ["a", "b"].map { Self.local($0) })
