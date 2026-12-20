@@ -120,11 +120,11 @@ struct AgentWorkspaceSettingsChange: Sendable, Hashable {
     /// Root of the project.
     let project: URL
     let undo: WorkspaceSettingsUndo
-    /// When the agent saved, by the notice center's clock: Undo lasts ``AppStore/workspaceUndoWindow`` from then.
+    /// When the agent saved, by the notice center's clock: Undo lasts ``AppNotices/workspaceUndoWindow`` from then.
     let madeAt: ContinuousClock.Instant
 }
 
-extension AppStore {
+extension AppNotices {
     /// How long Undo of an agent's save lasts, as Undo of every notice.
     static let workspaceUndoWindow = Notice.actionWindow
 
@@ -298,7 +298,7 @@ extension AppStore {
             if entry != kept { preferences.remember(entry) }
         }
         workspaceSettingsChanges.removeAll { $0.id == id }
-        if let project = project(at: root) {
+        if let project = delegate?.project(at: root) {
             let revision = project.settings.revision
             await project.settings.reload()
             // Settings read again only when the file changed; the preferences changed either way.

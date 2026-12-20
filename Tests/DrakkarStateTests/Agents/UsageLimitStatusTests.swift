@@ -240,8 +240,8 @@ struct UsageLimitStatusTests {
 
     @Test("The notice's words: Usage limit and when it resets, at a time today, on a day within a week")
     func noticeWords() throws {
-        #expect(AppStore.notificationBody(.limit, detail: "resets at 20:20") == "Usage limit · resets at 20:20")
-        #expect(AppStore.notificationBody(.limit, detail: nil) == "Usage limit")
+        #expect(AppNotices.notificationBody(.limit, detail: "resets at 20:20") == "Usage limit · resets at 20:20")
+        #expect(AppNotices.notificationBody(.limit, detail: nil) == "Usage limit")
         let now = try date(18)
         #expect(UsageText.resetPhrase(try date(20, 20), now: now) == "resets at 20:20")
         #expect(UsageText.resetPhrase(try date(day: 9, 9), now: now) == "resets Mon 09:00")

@@ -11,7 +11,7 @@ typealias ProjectApp = ProjectStoreApp & ProjectWindowApp & ProjectViewApp & Wor
     & ProjectWorktreesApp & WorkspaceRemovalsApp & TabPlacesApp
 
 /// What a project's store itself calls on the app it is open in.
-typealias ProjectStoreApp = ProjectPreferencesApp & ProjectAgentsApp & ProjectNoticesApp & ProjectStoresApp
+typealias ProjectStoreApp = ProjectPreferencesApp & ProjectAgentsApp & ProjectStoresApp
 
 /// The settings and saved preferences a project reads and changes.
 @MainActor
@@ -103,8 +103,6 @@ protocol ProjectAgentsApp: AnyObject {
     var agentRunsApp: any ProjectAgentRunsApp { get }
     /// The subagents of the app's agents.
     var subagentsApp: any ProjectSubagentsApp { get }
-    func commandFinished(in pane: PaneModel, of project: ProjectStore, exitCode: Int?, duration: Duration)
-    func sessionEndedWithMachine(_ pane: PaneModel, of store: ProjectStore, at date: Date)
     /// The tokens the agents of this Drakkar carry: a process outside its tabs that carries one is theirs.
     var agentTokens: Set<String> { get }
 }
@@ -177,10 +175,12 @@ protocol ProjectNoticesApp: AnyObject {
     func forgetNotifications(of tab: TabModel)
     func notifyCreated(_ names: [String], parent: WorkspaceModel, in project: ProjectStore, asker: TabModel?)
     func tellSetupFailed(_ failure: SetupFailure, at path: URL, in project: ProjectStore)
+    func commandFinished(in pane: PaneModel, of project: ProjectStore, exitCode: Int?, duration: Duration)
+    func sessionEndedWithMachine(_ pane: PaneModel, of store: ProjectStore, at date: Date)
     var inbox: InboxStore { get }
 }
 
-extension AppStore: ProjectNoticesApp {
+extension AppNotices: ProjectNoticesApp {
     func postNotice(
         _ content: NoticeContent,
         category: NoticeCategory?,
@@ -206,6 +206,8 @@ protocol ProjectStoresApp: AnyObject {
     var groupsApp: any ProjectGroupsApp { get }
     /// The hosts a project's Merges and Deletes are asked of.
     var deletesApp: any ProjectDeletesApp { get }
+    /// The notices, notifications and Inbox records a project leaves.
+    var noticesApp: any ProjectNoticesApp { get }
     var reviews: ReviewCenter? { get }
     /// Makes the hidden store of the repository at `folder` of `owner`, a folder of several, open in this app.
     func memberStore(at folder: URL, of owner: ProjectStore) -> ProjectStore
@@ -214,6 +216,7 @@ protocol ProjectStoresApp: AnyObject {
 extension AppStore: ProjectStoresApp {
     var machinesApp: any ProjectMachinesApp { serverPlaces }
     var backlogsApp: any ProjectBacklogsApp { backlogs }
+    var noticesApp: any ProjectNoticesApp { appNotices }
 
     func memberStore(at folder: URL, of owner: ProjectStore) -> ProjectStore {
         ProjectStore(project: Project(root: folder), services: owner.services, app: self, owner: owner)

@@ -141,7 +141,7 @@ package final class SettingsWindowController: NSWindowController, NSWindowDelega
     // A server installed in a terminal meanwhile turns its row green when Settings comes back.
     package func windowDidBecomeKey(_ notification: Notification) {
         if model.page == .languages { model.languages.check() }
-        if model.page == .notifications { model.app.refreshNotificationPermission() }
+        if model.page == .notifications { model.app.appNotices.refreshNotificationPermission() }
         model.app.isSettingsInFront = true
     }
 

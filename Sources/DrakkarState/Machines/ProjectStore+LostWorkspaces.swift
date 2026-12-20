@@ -18,7 +18,7 @@ extension ProjectStore {
             guard !removals.finishingByUser.contains(key), !removals.removingWorktrees.contains(key),
                 let tab = tabs(for: workspace).first
             else { continue }
-            app.post(.workspaceLost(workspace: workspace.name, machine: machine), showing: tab, of: self)
+            app.noticesApp.post(.workspaceLost(workspace: workspace.name, machine: machine), showing: tab, of: self)
         }
     }
 }

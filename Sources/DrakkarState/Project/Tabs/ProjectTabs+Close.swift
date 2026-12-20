@@ -251,7 +251,7 @@ extension ProjectTabs {
         forget(tab)
         if viewState.renaming == .tab(tab.id) || viewState.renaming == .tabRow(tab.id) { viewState.renaming = nil }
         delegate?.markSeen(tab)
-        app?.forgetNotifications(of: tab)
+        app?.noticesApp.forgetNotifications(of: tab)
         app?.scheduleSave()
         // Its last tab may have been all that kept a subagent's copy.
         let key = PathKey.normalized(tab.workspacePath)

@@ -436,7 +436,7 @@ package final class SharedFilesRunner {
             conflicts[conflict.id] = nil
         } else if conflicts[conflict.id] == nil {
             conflicts[conflict.id] = conflict
-            app?.tellSharedFilesConflict(conflict, of: tab)
+            app?.appNotices.tellSharedFilesConflict(conflict, of: tab)
         } else if conflicts[conflict.id] != conflict {
             conflicts[conflict.id] = conflict
         }

@@ -14,7 +14,7 @@ package enum MachineNews {
         switch row.kind {
         case .problem:
             guard row.request == .signIn(row.machine) else { return nil }
-            return app.post(.signInExpired(machine: row.machine, agents: agents(on: row.machine, in: app)))
+            return app.appNotices.post(.signInExpired(machine: row.machine, agents: agents(on: row.machine, in: app)))
         case .attention:
             let fix: MachineConcern.Fix =
                 switch row.request {
@@ -29,7 +29,7 @@ package enum MachineNews {
                 link: row.link,
                 fix: fix
             )
-            return app.post(.attention(concern))
+            return app.appNotices.post(.attention(concern))
         }
     }
 
@@ -37,7 +37,7 @@ package enum MachineNews {
     private static func agents(on name: String, in app: AppStore) -> [String] {
         guard let id = app.machines.server(named: name)?.hostId else { return [] }
         var names: [String] = []
-        for (store, tab) in app.agentTabs(on: HostID(rawValue: id)) {
+        for (store, tab) in app.appNotices.agentTabs(on: HostID(rawValue: id)) {
             let workspace = store.workspace(of: tab).name
             if !names.contains(workspace) { names.append(workspace) }
         }
@@ -57,7 +57,7 @@ package enum MachineNews {
     ) -> UUID? {
         guard let name = app.machines.serverName(of: host), let first = panes.first else { return nil }
         let time = MachineTime.words(at, now: Date(), calendar: .current)
-        return app.post(
+        return app.appNotices.post(
             .restarted(machine: name, sessions: panes.count, at: time),
             showing: first.tab,
             of: first.store

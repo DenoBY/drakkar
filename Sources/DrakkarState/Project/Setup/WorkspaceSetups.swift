@@ -58,7 +58,7 @@ extension ProjectStore: WorkspaceSetupsDelegate {
     }
 
     func tellSetupFailed(_ failure: SetupFailure, at path: URL) {
-        app?.tellSetupFailed(failure, at: path, in: self)
+        app?.noticesApp.tellSetupFailed(failure, at: path, in: self)
     }
 }
 

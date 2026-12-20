@@ -19,7 +19,7 @@ extension ProjectStore {
     /// Hands an event of a workspace or a Delete to the backlog of this project's root and to the Inbox.
     func recordWorkspaceEvent(_ event: BacklogEvent) {
         rootBacklog?.record(event)
-        (owner ?? self).app?.inbox.record(event)
+        (owner ?? self).app?.noticesApp.inbox.record(event)
     }
 
     /// Tells the backlog and the Inbox the workspace at the normalized `path` was deleted.
@@ -30,7 +30,7 @@ extension ProjectStore {
     ///   - wasMerged: The workspace was merged before: a point it works on is done, whenever that merge was told.
     func noteWorkspaceDeleted(at path: String, batch: UUID?, wasMerged: Bool) {
         if wasMerged {
-            (owner ?? self).app?.inbox.record(.merged(workspace: path, commit: nil, at: Date()))
+            (owner ?? self).app?.noticesApp.inbox.record(.merged(workspace: path, commit: nil, at: Date()))
         }
         recordWorkspaceEvent(.deleted(workspace: path, batch: batch))
     }
@@ -41,7 +41,7 @@ extension ProjectStore {
     package func noteWorkspaceMoved(from old: URL, to new: URL, branch: String?, placeRoot root: URL) {
         let moved = BacklogWorkspace(path: PathKey.normalized(new), branch: branch)
         rootBacklog?.record(.moved(workspace: PathKey.normalized(old), to: moved))
-        (owner ?? self).app?.inbox.workspaceMoved(from: old, to: new, projectRoot: root)
+        (owner ?? self).app?.noticesApp.inbox.workspaceMoved(from: old, to: new, projectRoot: root)
     }
 
     /// Puts the backlog task a new workspace was made for in progress there.

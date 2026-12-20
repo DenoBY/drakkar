@@ -358,7 +358,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let thisMacServers = HostLanguageServers(client: thisMac.client)
         installFiles(locator: locator, files: thisMacFiles, machine: thisMacServers)
         machines?.windows = self
-        store.machineRestarts = self
+        store.appNotices.machineRestarts = self
         store.agentRuns.paneTerminals = pool
         let reviews = ReviewCenter(services: Self.makeReviewServices(thisMac: thisMac.client), app: store)
         store.reviews = reviews
@@ -491,7 +491,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.activatesAppOnceActive = nil
         }
         store?.isActive = true
-        store?.refreshNotifications()
+        store?.appNotices.refreshNotifications()
     }
 
     func applicationDidResignActive(_ notification: Notification) {
@@ -1073,7 +1073,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func followDockBadge(_ store: AppStore) {
         badge = ObservationLoop {
-            let count = store.pendingNotifications
+            let count = store.appNotices.pendingNotifications
             NSApp.dockTile.badgeLabel = store.settings.dockBadge && count > 0 ? "\(count)" : nil
         }
     }

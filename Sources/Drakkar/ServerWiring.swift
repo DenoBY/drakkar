@@ -106,10 +106,10 @@ struct ServerWiring {
                 )
             },
             show: show,
-            notify: { [weak store] summary in store?.tellAway(summary) },
-            tell: { [weak store] notice in store?.post(notice) },
+            notify: { [weak store] summary in store?.appNotices.tellAway(summary) },
+            tell: { [weak store] notice in store?.appNotices.post(notice) },
             tellBellRow: { [weak store] row in store.flatMap { MachineNews.tell(row, in: $0) } },
-            withdrawBellRow: { [weak store] id in store?.withdrawMachineNotice(id) },
+            withdrawBellRow: { [weak store] id in store?.appNotices.withdrawMachineNotice(id) },
             activities: store.activities,
             macClaudeVersion: { await facts.claudeVersion() },
             placedOrigins: { [weak store] host in await store?.serverPlaces.placedOrigins(on: host) ?? [] }

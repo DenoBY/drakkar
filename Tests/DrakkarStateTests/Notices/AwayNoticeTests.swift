@@ -51,13 +51,13 @@ struct AwayNoticeTests {
     @Test("An agent that waits makes it needs-you: a toast with its sound in front, a banner with it only behind")
     func waitingNeedsYou() async throws {
         let window = try await window()
-        let shown = harness.store.tellAway(Self.waiting)
+        let shown = harness.store.appNotices.tellAway(Self.waiting)
         #expect(center.stack(in: window).map(\.id) == [shown])
         #expect(center.notice(shown)?.category == .needsYou)
         #expect(effects.all == [.sound(.system("Glass"))])
 
         harness.store.isActive = false
-        let behind = harness.store.tellAway(Self.waiting)
+        let behind = harness.store.appNotices.tellAway(Self.waiting)
         #expect(center.stack(in: window).map(\.id) == [shown])
         // The banner plays the sound: the center asks for no sound of its own.
         #expect(effects.all.count == 2)
@@ -75,7 +75,7 @@ struct AwayNoticeTests {
     @Test("With no agent waiting it goes by finished's switches and sound")
     func quietFinished() async throws {
         let window = try await window()
-        let shown = harness.store.tellAway(Self.quiet)
+        let shown = harness.store.appNotices.tellAway(Self.quiet)
         #expect(center.stack(in: window).map(\.id) == [shown])
         #expect(center.notice(shown)?.category == .finished)
         #expect(effects.all == [.sound(.system("Pop"))])
@@ -85,12 +85,12 @@ struct AwayNoticeTests {
     func noSound() async throws {
         let window = try await window()
         harness.store.appSettings.settings.notifications[.finished].sound = .none
-        let shown = harness.store.tellAway(Self.quiet)
+        let shown = harness.store.appNotices.tellAway(Self.quiet)
         #expect(center.stack(in: window).map(\.id) == [shown])
         #expect(effects.all.isEmpty)
 
         harness.store.isActive = false
-        harness.store.tellAway(Self.quiet)
+        harness.store.appNotices.tellAway(Self.quiet)
         #expect(await eventually { banners.count == 1 })
         #expect(banners.first?.sound == NotificationSound.none)
         #expect(!effects.all.contains { $0 == .sound(.none) })
@@ -100,7 +100,7 @@ struct AwayNoticeTests {
     func outOfTheWindow() async throws {
         let window = try await window()
         harness.store.appSettings.settings.notifications[.needsYou].inWindow = false
-        let told = harness.store.tellAway(Self.waiting)
+        let told = harness.store.appNotices.tellAway(Self.waiting)
         #expect(center.stack(in: window).isEmpty)
         #expect(center.history.map(\.id) == [told])
         // The bell's own row of the summary counts it until the history is opened.

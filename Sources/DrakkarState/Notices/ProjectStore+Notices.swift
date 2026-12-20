@@ -19,7 +19,7 @@ extension ProjectStore {
     /// through its folder's store.
     func post(_ content: NoticeContent, category: NoticeCategory?) {
         guard owner == nil, let app else { return }
-        app.postNotice(content, category: category, from: noticeSource, of: self)
+        app.noticesApp.postNotice(content, category: category, from: noticeSource, of: self)
     }
 
     /// Runs `body` with the outcomes of this project held: what it leaves in ``notice`` and

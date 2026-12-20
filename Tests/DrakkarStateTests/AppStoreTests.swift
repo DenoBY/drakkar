@@ -232,17 +232,17 @@ struct ProjectStoreTests {
     func notificationPermission() async {
         let harness = Harness()
         _ = await harness.open()
-        #expect(await eventually { harness.store.notificationPermission == .allowed })
+        #expect(await eventually { harness.store.appNotices.notificationPermission == .allowed })
         harness.notifier.permissionNow.withLock { $0 = .denied }
-        harness.store.refreshNotifications()
-        #expect(await eventually { harness.store.notificationPermission == .denied })
+        harness.store.appNotices.refreshNotifications()
+        #expect(await eventually { harness.store.appNotices.notificationPermission == .denied })
     }
 
     @Test("Notification bodies are plain text")
     func bodyText() {
-        #expect(AppStore.notificationBody(.finished, detail: nil) == "Finished")
-        #expect(AppStore.notificationBody(.needsYou, detail: "Asks to run · make") == "Asks to run · make")
-        #expect(AppStore.notificationBody(.needsYou, detail: nil) == "Waiting for your confirmation")
+        #expect(AppNotices.notificationBody(.finished, detail: nil) == "Finished")
+        #expect(AppNotices.notificationBody(.needsYou, detail: "Asks to run · make") == "Asks to run · make")
+        #expect(AppNotices.notificationBody(.needsYou, detail: nil) == "Waiting for your confirmation")
     }
 
     @Test("A finished agent is notified; a click focuses its pane")

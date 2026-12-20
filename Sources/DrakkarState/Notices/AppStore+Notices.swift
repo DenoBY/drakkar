@@ -36,7 +36,11 @@ extension AppStore: NoticeDomain {
             notices.allSatisfy { $0.change == nil && !$0.awaitsAllow }
                 || notices.contains { $0.awaitsAllow || $0.change.map(flows.canRevert) == true }
         case .workspace(let notice):
-            if case .agentSaved(let change) = notice.kind { canRevertWorkspaceSettings(change) } else { true }
+            if case .agentSaved(let change) = notice.kind {
+                appNotices.canRevertWorkspaceSettings(change)
+            } else {
+                true
+            }
         case .teardown(let notice):
             notice.kind != .failed
                 || workspaceTrash.failedTeardownEntries.contains { $0.recordFile == notice.entry.recordFile }
@@ -65,7 +69,7 @@ extension AppStore: NoticeDomain {
         case .flowDeleted(let deletion): flows.deletions.holds(deletion.id)
         case .placeRemoved(let removed): placeRemovals.placePurges[removed.id] != nil
         case .projectRemoved(let removed): projectTrash.canUndo(removed)
-        case .setupFailed(let notice): canRetry(notice)
+        case .setupFailed(let notice): appNotices.canRetry(notice)
         default: true
         }
     }
@@ -233,22 +237,5 @@ extension AppStore {
             if let tab = project.tab(id: tabID) { project.markSeen(tab) }
         }
         showTab(id: tabID.uuidString)
-    }
-}
-
-extension AppStore {
-    /// Tells that a shared line changed on several machines: Choose… leads to the project's Workspace settings.
-    func tellSharedFilesConflict(_ conflict: SharedFilesConflict, of tab: ProjectStore) {
-        let project =
-            projects.first { $0 === tab }
-            ?? projects.first {
-                PathKey.normalized($0.project.root) == PathKey.normalized(conflict.project)
-            }
-        noticeCenter.post(
-            .sharedFiles(conflict),
-            category: .app,
-            from: project?.noticeSource ?? NoticeSource(projectName: conflict.projectName),
-            in: project.flatMap(projectNoticeWindow) ?? appNoticeWindow
-        )
     }
 }

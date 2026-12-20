@@ -294,7 +294,7 @@ final class RemoteScreensHarness {
         // Show goes to a tab of drakkar, as the move's and the restart's go to the tab of their pane.
         let project = store.projects.first
         let shows = news.isMoved || state == "remote-notice-restarted"
-        store.post(news, showing: shows ? project?.tabs.first : nil, of: project)
+        store.appNotices.post(news, showing: shows ? project?.tabs.first : nil, of: project)
     }
 
     // MARK: - Move

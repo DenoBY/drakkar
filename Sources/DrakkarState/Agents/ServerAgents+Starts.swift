@@ -179,7 +179,7 @@ extension ServerAgents {
                 batch.store.tabs.first { $0.panes[id] != nil }
             }
             let parent = asker.map(batch.store.workspace(of:)) ?? batch.store.main
-            delegate?.notifyCreated(batch.names, parent: parent, in: batch.store, asker: asker)
+            delegate?.noticesApp.notifyCreated(batch.names, parent: parent, in: batch.store, asker: asker)
         }
         for store in waiting { showWhenListed(host, in: store) }
     }

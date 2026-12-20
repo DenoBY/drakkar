@@ -60,7 +60,7 @@ extension ProjectStore: WorkspaceCreationDelegate {
     }
 
     func notifyCreated(_ names: [String], parent: WorkspaceModel, asker: TabModel?) {
-        app?.notifyCreated(names, parent: parent, in: self, asker: asker)
+        app?.noticesApp.notifyCreated(names, parent: parent, in: self, asker: asker)
     }
 }
 

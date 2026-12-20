@@ -277,7 +277,7 @@ package final class TerminalPool: PaneTerminals {
         case .focusChanged(true):
             project.tabState.paneFocused(pane)
         case .desktopNotification(let title, let body):
-            store.terminalNotified(pane: pane, in: project, title: title, body: body)
+            store.appNotices.terminalNotified(pane: pane, in: project, title: title, body: body)
         default:
             handleScreenEvent(event, pane: pane)
         }
@@ -329,7 +329,7 @@ package final class TerminalPool: PaneTerminals {
                 NSWorkspace.shared.open(url)
             }
         case .bell:
-            store.terminalRang(in: pane)
+            store.appNotices.terminalRang(in: pane)
         default:
             // Payloads such as paths are user data; only the kind is public.
             let kind = String(describing: event).prefix { $0 != "(" }

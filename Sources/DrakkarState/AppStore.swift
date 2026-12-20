@@ -81,21 +81,10 @@ package final class AppStore {
     package let knownProjects: KnownProjects
     /// True once settings and the saved state are loaded.
     package internal(set) var isReady = false
-    /// Tabs with a macOS notification, for the Dock badge.
-    package internal(set) var pendingNotifications = 0
-    /// Whether macOS lets Drakkar show banners, as last read: at launch, when Drakkar becomes active, and when
-    /// Settings › Notifications shows.
-    package internal(set) var notificationPermission = NotificationPermission.notDetermined
-    /// Reads of ``notificationPermission`` started, so one that ends after a later one does not undo it.
-    @ObservationIgnored private var permissionReads = 0
     /// A window the UI should bring to the front, such as after a click on a notification.
     package internal(set) var windowToFocus: UUID?
     /// A window whose history of notices the UI should open, as after a click on a macOS notification.
     package internal(set) var historyToOpen: UUID?
-    /// Agents' saves of workspace settings Undo can still revert, oldest first.
-    @ObservationIgnored var workspaceSettingsChanges: [AgentWorkspaceSettingsChange] = []
-    /// Tab identifier → the pane that raised its latest notification, focused on a click.
-    @ObservationIgnored private var notifiedPanes: [String: UUID] = [:]
     /// Whether Drakkar is the active app; the UI keeps it current.
     package var isActive = true {
         didSet {
@@ -149,13 +138,10 @@ package final class AppStore {
     package let serverAgents: ServerAgents
     /// This Mac's agents, Scratch's and the Inbox's: their starts, turns and usage, and their subagents.
     package let agentRuns: AgentRuns
+    /// What the app tells the user of agents, terminals, setups, machines and workspace settings.
+    package let appNotices: AppNotices
     /// See ``AppSettings/commandKeys``.
     package var commandKeys: CommandKeys { appSettings.commandKeys }
-    /// The panes whose sessions ended with their server lately, by host, gathered into one notice
-    /// (``sessionEndedWithMachine(_:of:at:)``).
-    @ObservationIgnored var endedSessions: [HostID: EndedSessions] = [:]
-    /// Tells that a server's host started anew under the sessions of panes.
-    @ObservationIgnored package weak var machineRestarts: (any MachineRestartDelegate)?
 
     @ObservationIgnored let services: StoreServices
     /// The hook server the agents report to, its launchers and tokens.
@@ -350,6 +336,15 @@ package final class AppStore {
             serverAgents: serverAgents,
             agentPlacements: agentPlacements
         )
+        appNotices = AppNotices(
+            services: services,
+            noticeCenter: noticeCenter,
+            preferences: preferences,
+            scratch: scratch,
+            inbox: inbox,
+            inboxPanes: inboxPanes,
+            agentRuns: agentRuns
+        )
         inbox.sessions = inboxPanes
         flows.app = self
         scratch.app = self
@@ -382,6 +377,7 @@ package final class AppStore {
         serverAgents.delegate = self
         serverAgents.runs = agentRuns
         agentRuns.delegate = self
+        appNotices.delegate = self
         connectNoticeCenter()
     }
 
@@ -461,7 +457,7 @@ package final class AppStore {
         tasks.append(hookListening.listenForOutages())
         tasks.append(hookListening.listenForUnexpandedHeaders())
         tasks.append(appSettings.listen())
-        listenForNotifications()
+        tasks += appNotices.listen()
         listenForStorageChanges()
         tasks.append(deletes.listen())
         // The projects open, and read their lists, once the host's word on them is followed.
@@ -776,123 +772,11 @@ package final class AppStore {
         return project.activeTabID == tab.id
     }
 
-    /// Tells the user that the agent of `pane` needs them, finished or failed, as its host told, unless they look at
-    /// it: in its tab, Scratch or the Inbox.
-    ///
-    /// The category's settings say where: the window, a macOS banner while Drakkar is in the background, or
-    /// only the history.
-    ///
-    /// - Returns: The notice; `nil` when none was posted, as the user sees the agent or it is a restored session's
-    ///   old news.
-    func notifyAgent(_ kind: AgentStateNotice.Kind, of pane: PaneModel) -> UUID? {
-        guard let agent = agentRuns.runningAgent(pane.agentID) else { return nil }
-        if let place = agent.place {
-            return notify(kind, project: place.project, tab: place.tab, pane: place.pane)
-        } else if inboxPanes.item(of: pane) != nil {
-            return inboxPanes.notify(kind, pane: pane)
-        }
-        return notifyScratch(kind, pane: pane)
-    }
-
-    private func notify(
-        _ kind: AgentStateNotice.Kind,
-        project: ProjectStore,
-        tab: TabModel,
-        pane: PaneModel
-    ) -> UUID? {
-        guard !pane.isQuietAfterRestore, !isVisible(tab, in: project) else { return nil }
-        notifiedPanes[tab.id.uuidString] = pane.id
-        return post(
-            kind,
-            of: pane,
-            place: project.noticeTitle(of: tab),
-            from: project.noticeSource(of: tab, agent: pane.kind),
-            in: noticeWindow(for: project)
-        )
-    }
-
-    /// Tells the user that the Scratch agent needs them, finished or failed, unless they can see the window.
-    private func notifyScratch(_ kind: AgentStateNotice.Kind, pane: PaneModel) -> UUID? {
-        guard !pane.isQuietAfterRestore, !scratch.isVisible else { return nil }
-        return post(kind, of: pane, place: ScratchStore.name, from: .scratch(agent: pane.kind), in: appNoticeWindow)
-    }
-
-    private func post(
-        _ kind: AgentStateNotice.Kind,
-        of pane: PaneModel,
-        place: String,
-        from source: NoticeSource,
-        in window: NoticeWindow?
-    ) -> UUID {
-        let ask = kind == .needsYou ? pane.ask : nil
-        let detail =
-            switch kind {
-            case .needsYou: ask?.line
-            case .limit: pane.status.limitResetsAt.map { UsageText.resetPhrase($0, now: now()) }
-            case .finished, .failed, .workspacesCreated: pane.statusDetail
-            }
-        let body = Self.notificationBody(kind, detail: detail)
-        return noticeCenter.post(
-            .agent(AgentStateNotice(kind: kind, place: place, body: body, ask: ask)),
-            category: kind.category,
-            from: source,
-            in: window
-        )
-    }
-
     /// True when the user looks at a tab of `workspace`: Drakkar in front, its window key, the project
     /// shown in Workspaces, a tab of the workspace in front.
     package func isWatching(_ workspace: WorkspaceModel, in project: ProjectStore) -> Bool {
         guard let tab = project.activeTab, isVisible(tab, in: project) else { return false }
         return project.workspace(of: tab) === workspace
-    }
-
-    /// Tells the user that the agent of `parent` created child workspaces, unless they look at its tab.
-    ///
-    /// The category's settings say where it shows; Show opens the tab of the agent that asked. The main checkout holds several tabs, so another one of its tabs
-    /// in front does not count as watching.
-    ///
-    /// - Parameters:
-    ///   - names: The names the children got, in the order asked.
-    ///   - parent: The workspace whose agent asked, or the main checkout.
-    ///   - project: The project of `parent`.
-    ///   - asker: The tab of the agent that asked; `nil` takes the last tab of `parent`.
-    func notifyCreated(_ names: [String], parent: WorkspaceModel, in project: ProjectStore, asker: TabModel? = nil) {
-        let asking = asker.flatMap { tab in project.tabs.contains { $0 === tab } ? tab : nil }
-        guard !names.isEmpty, let tab = asking ?? project.tabState.tab(for: parent), !isVisible(tab, in: project) else {
-            return
-        }
-        let body = Self.createdBody(names, by: tab.agentPane?.kind ?? .defaultAgent)
-        let notice = AgentStateNotice(kind: .workspacesCreated, place: project.noticeTitle(of: tab), body: body)
-        noticeCenter.post(
-            .agent(notice),
-            category: notice.kind.category,
-            from: project.noticeSource(of: tab),
-            in: noticeWindow(for: project)
-        )
-    }
-
-    /// `claude created 3 workspaces · login-form, token-refresh, api-auth`.
-    static func createdBody(_ names: [String], by agent: AgentKind) -> String {
-        let count = plural(names.count, "workspace")
-        return "\(agent.name) created \(count) · " + names.joined(separator: ", ")
-    }
-
-    /// The second line of a notification.
-    package static func notificationBody(_ kind: AgentStateNotice.Kind, detail: String?) -> String {
-        switch kind {
-        case .needsYou: detail ?? AgentAsk.waitingLine
-        case .finished: "Finished"
-        case .failed: "Failed" + (detail.flatMap(failureReason).map { " · \($0)" } ?? "")
-        case .limit: "Usage limit" + (detail.map { " · \($0)" } ?? "")
-        case .workspacesCreated: detail ?? ""
-        }
-    }
-
-    /// The error class of a failed turn in words: `server_error` → `server error`; `nil` for `unknown`.
-    package static func failureReason(_ error: String) -> String? {
-        let words = error.replacingOccurrences(of: "_", with: " ").trimmingCharacters(in: .whitespaces)
-        return words.isEmpty || words == "unknown" ? nil : words
     }
 
     /// Clears the notification, the notices and the unseen rings of what the user now sees.
@@ -906,40 +790,8 @@ package final class AppStore {
         }
         if scratch.isVisible {
             scratch.markSeen()
-            forgetNotifications(ofTab: NoticeSource.scratchTab)
+            appNotices.forgetNotifications(ofTab: NoticeSource.scratchTab)
         }
-    }
-
-    /// Takes back the notification and the notices of a tab the user can no longer go to: it closed, or
-    /// its agent was retired and has no row for a ring.
-    func forgetNotifications(of tab: TabModel) {
-        forgetNotifications(ofTab: tab.id)
-    }
-
-    private func forgetNotifications(ofTab tab: UUID) {
-        noticeCenter.tabSeen(tab)
-        let id = tab.uuidString
-        Task { [services] in await services.notifier.clear(tabID: id) }
-    }
-
-    private func listenForNotifications() {
-        let notifier = services.notifier
-        tasks.append(
-            Task { [weak self] in
-                _ = await notifier.requestAuthorization()
-                self?.refreshNotificationPermission()
-                for await activation in notifier.activations {
-                    self?.open(activation)
-                }
-            }
-        )
-        tasks.append(
-            Task { [weak self] in
-                for await count in await notifier.pendingCounts() {
-                    self?.pendingNotifications = count
-                }
-            }
-        )
     }
 
     /// Brings a tab forward, as after a click on its notification.
@@ -950,7 +802,7 @@ package final class AppStore {
             scratch.show()
             return
         }
-        if let paneID = notifiedPanes[id] {
+        if let paneID = appNotices.notifiedPanes[id] {
             for project in projects {
                 guard let tab = project.tabs.first(where: { $0.panes[paneID] != nil }) else { continue }
                 select(project)
@@ -976,24 +828,6 @@ package final class AppStore {
             place.viewState.closeInbox()
             place.tabState.activate(tab)
             return
-        }
-    }
-
-    /// Re-reads which notifications are still in Notification Center, once Drakkar is in front.
-    package func refreshNotifications() {
-        Task { [services] in await services.notifier.refreshPending() }
-        refreshNotificationPermission()
-    }
-
-    /// Re-reads whether macOS lets Drakkar show banners: the user may have changed it in System Settings.
-    package func refreshNotificationPermission() {
-        permissionReads += 1
-        let read = permissionReads
-        Task { [weak self, services] in
-            let permission = await services.notifier.permission()
-            // Re-check after await: a read started later has the newer answer.
-            guard let self, read == self.permissionReads else { return }
-            self.notificationPermission = permission
         }
     }
 
@@ -1224,7 +1058,7 @@ extension AppStore: BacklogsDelegate, AppSettingsDelegate, PreferencesDelegate, 
 
 extension AppStore: WorkspaceTrashDelegate, ProjectTrashDelegate, PlaceRemovalsDelegate, HostDeletesDelegate {}
 
-extension AppStore: HookListeningDelegate, AgentRunsDelegate {}
+extension AppStore: HookListeningDelegate, AgentRunsDelegate, AppNoticesDelegate {}
 
 extension AppStore: SetupActivitiesDelegate {
     var storesAndPlaces: [ProjectStore] { allStores + placeStores }

@@ -69,11 +69,11 @@ extension ProjectStore: PaneProgramsDelegate {
     }
 
     func tellCommandFinished(in pane: PaneModel, exitCode: Int?, duration: Duration) {
-        app?.commandFinished(in: pane, of: self, exitCode: exitCode, duration: duration)
+        app?.noticesApp.commandFinished(in: pane, of: self, exitCode: exitCode, duration: duration)
     }
 
     func tellSessionEndedWithMachine(_ pane: PaneModel, at date: Date) {
-        app?.sessionEndedWithMachine(pane, of: self, at: date)
+        app?.noticesApp.sessionEndedWithMachine(pane, of: self, at: date)
     }
 }
 
@@ -216,7 +216,7 @@ package final class PanePrograms {
 
     /// A command in the pane's shell finished: an agent typed there is gone even if it never said
     /// goodbye (killed, crashed), so the pane is a shell again; any other command that ran long is told
-    /// (``AppStore/commandFinished(in:of:exitCode:duration:)``).
+    /// (``AppNotices/commandFinished(in:of:exitCode:duration:)``).
     ///
     /// - Parameters:
     ///   - pane: The pane whose shell told the end.

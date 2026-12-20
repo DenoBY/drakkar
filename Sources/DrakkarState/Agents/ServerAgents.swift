@@ -12,7 +12,8 @@ protocol ServerAgentsDelegate: AnyObject {
     var allStores: [ProjectStore] { get }
     var placeStores: [ProjectStore] { get }
     func owner(of pane: PaneModel) -> (ProjectStore, TabModel)?
-    func notifyCreated(_ names: [String], parent: WorkspaceModel, in project: ProjectStore, asker: TabModel?)
+    /// The notices of created workspaces.
+    var noticesApp: any ProjectNoticesApp { get }
     /// Saves the workspace settings an agent of the server `host` asked to save; `nil` when the window shows no such
     /// agent there.
     func saveWorkspaceSettings(_ save: AgentSettingsSave, of host: HostID) async -> AgentToolAnswer?

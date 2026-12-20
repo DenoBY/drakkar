@@ -240,7 +240,7 @@ struct SharedAskTests {
         defer { fixture.remove() }
         _ = await fixture.save(["shared": [Self.skills]])
         let notice = try #require(fixture.notices.first)
-        await fixture.app.undoWorkspaceSettings(notice)
+        await fixture.app.appNotices.undoWorkspaceSettings(notice)
         #expect(fixture.preferences.pendingSharedList == nil)
         #expect(fixture.mac.settings.snapshot().shared.isEmpty)
     }
@@ -263,7 +263,7 @@ struct SharedAskTests {
         _ = await fixture.save(["shared": [Self.skills, "notes.md"]])
         fixture.mac.settings.allowSharedLine(CopyRow(path: ".claude/skills", mode: .sync))
         let notice = try #require(fixture.notices.first)
-        await fixture.app.undoWorkspaceSettings(notice)
+        await fixture.app.appNotices.undoWorkspaceSettings(notice)
         #expect(fixture.preferences.pendingSharedList == nil)
         #expect(fixture.mac.settings.snapshot().shared.sync == [".claude/skills"])
     }

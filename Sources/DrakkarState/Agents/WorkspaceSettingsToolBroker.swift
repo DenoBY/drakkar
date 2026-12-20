@@ -237,7 +237,7 @@ final class WorkspaceSettingsToolBroker {
         }
         if let undo = saved.undo {
             caller.project.settings.revision += 1
-            let change = app.rememberWorkspaceSettings(undo, in: caller.root)
+            let change = app.appNotices.rememberWorkspaceSettings(undo, in: caller.root)
             notify(change, app: app, for: caller)
         }
         let answer = Self.answer(saved, waiting: waiting, dropped: dropped, synced: synced, folderNote: folderNote)
@@ -590,7 +590,7 @@ final class WorkspaceSettingsToolBroker {
         let workspace = caller.place.workspace(of: caller.tab)
         let name = workspace.isMain ? caller.place.mainName : workspace.name
         let project = caller.project.project.name
-        app.showWorkspaceNotice(
+        app.appNotices.showWorkspaceNotice(
             WorkspaceNotice(
                 windowID: window,
                 project: caller.root,

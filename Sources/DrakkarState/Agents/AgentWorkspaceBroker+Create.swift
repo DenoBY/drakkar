@@ -150,7 +150,7 @@ extension AgentWorkspaceBroker {
                 PathKey.normalized(item.project) == PathKey.normalized(window.project.root)
                 ? window : window.projectStore(at: item.project)
             guard let store else { continue }
-            app.showNotSetUp(store, in: window, agent: agent, made: item.made, notCopied: item.notCopied)
+            app.appNotices.showNotSetUp(store, in: window, agent: agent, made: item.made, notCopied: item.notCopied)
         }
     }
 

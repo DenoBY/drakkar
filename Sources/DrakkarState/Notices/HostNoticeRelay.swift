@@ -189,7 +189,7 @@ package final class HostNoticeRelay {
 
     private func show(_ kind: AgentStateNotice.Kind, of pane: PaneModel, key: Key) {
         guard let app else { return }
-        guard let local = app.notifyAgent(kind, of: pane) else {
+        guard let local = app.appNotices.notifyAgent(kind, of: pane) else {
             // Not shown: the user looks at the agent, or it is a restored session's old news. Over on every client.
             feeds[key.host]?.dismiss([key.id])
             return
@@ -225,7 +225,7 @@ package final class HostNoticeRelay {
                 AgentStateNotice(
                     kind: kind,
                     place: place.isEmpty ? (notice.agent ?? .defaultAgent).name : place,
-                    body: AppStore.notificationBody(kind, detail: notice.body)
+                    body: AppNotices.notificationBody(kind, detail: notice.body)
                 )
             ),
             category: kind.category,

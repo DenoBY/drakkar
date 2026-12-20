@@ -601,7 +601,7 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
             return spelled
         }
         let tab = target.tabs.first { spelled($0.workspacePath) == spelled(path) }
-        app.post(.moved(moved), showing: tab, of: target)
+        app.appNotices.post(.moved(moved), showing: tab, of: target)
     }
 
     /// Shows over the moved workspace's steps how its setup ended.

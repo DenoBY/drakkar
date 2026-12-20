@@ -2,7 +2,7 @@ import Foundation
 
 /// A workspace's setup that failed, told as an agent's finish is: the command, its exit and the last line it printed,
 /// with Show setup and Retry.
-extension AppStore {
+extension AppNotices {
     /// Tells the user that the setup of the workspace at `path` of `project` failed; the notice of a tab the user
     /// looks at, whose strip says it, goes only to the history.
     ///

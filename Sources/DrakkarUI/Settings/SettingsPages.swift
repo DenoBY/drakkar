@@ -240,7 +240,7 @@ struct SettingsPageView: View {
                         .foregroundStyle(Theme.Color.textMuted.color)
                         .frame(maxWidth: SettingsMetrics.leadWidth, alignment: .leading)
                 }
-                if model.page == .notifications, model.app.notificationPermission == .denied {
+                if model.page == .notifications, model.app.appNotices.notificationPermission == .denied {
                     notificationsDenied
                 }
             }

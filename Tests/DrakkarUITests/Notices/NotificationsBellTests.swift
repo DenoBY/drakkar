@@ -231,7 +231,7 @@ struct NotificationsBellTests {
         defer { fixture.remove() }
         fixture.app.keyWindowID = fixture.model.id
         let summary = AwaySummary(since: "12:03", events: 1, waiting: 1, machines: ["HardBox"])
-        let id = fixture.app.tellAway(summary)
+        let id = fixture.app.appNotices.tellAway(summary)
         let notice = try #require(fixture.center.stack(in: .project(fixture.model.id)).first { $0.id == id })
         let presenter = NoticePresenter(store: fixture.app, hooks: fixture.hooks, window: fixture.window)
         let face = presenter.face(of: notice)
@@ -244,7 +244,7 @@ struct NotificationsBellTests {
         #expect(fixture.app.historyToOpen == fixture.model.id)
         #expect(fixture.center.stack(in: .project(fixture.model.id)).isEmpty)
         let quiet = AwaySummary(since: "12:03", events: 1, waiting: 0, machines: ["HardBox"])
-        let done = try #require(fixture.center.notice(fixture.app.tellAway(quiet)))
+        let done = try #require(fixture.center.notice(fixture.app.appNotices.tellAway(quiet)))
         #expect(presenter.face(of: done).mark == .dot(.done))
     }
 
@@ -262,7 +262,7 @@ struct NotificationsBellTests {
         fixture.app.appSettings.settings.notifications[.needsYou].inWindow = false
         let summary = AwaySummary(since: "12:03", events: 1, waiting: 1, machines: ["HardBox"])
         bell.cameBack(summary)
-        fixture.app.tellAway(summary)
+        fixture.app.appNotices.tellAway(summary)
         #expect(fixture.center.stack(in: .project(fixture.model.id)).isEmpty)
         await fixture.settle()
         fixture.titleBar.showNotifications()

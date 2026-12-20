@@ -1,7 +1,7 @@
 import Foundation
 
 /// What programs in terminals tell: OSC 9 and 777 notifications, the bell, the end of a long command.
-extension AppStore {
+extension AppNotices {
     /// How many characters of a terminal notification's title or text a notice shows; the rest is cut.
     static let terminalNoticeLimit = 200
 

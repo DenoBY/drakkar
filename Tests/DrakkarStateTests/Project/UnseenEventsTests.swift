@@ -501,9 +501,9 @@ struct UnseenRingTests {
         #expect(notice.kind == .failed)
         #expect(notice.tabID == agents.first.id)
         #expect(notice.body == "Failed · server error")
-        #expect(AppStore.notificationBody(.failed, detail: "unknown") == "Failed")
-        #expect(AppStore.notificationBody(.failed, detail: nil) == "Failed")
-        #expect(AppStore.failureReason("server_error") == "server error")
+        #expect(AppNotices.notificationBody(.failed, detail: "unknown") == "Failed")
+        #expect(AppNotices.notificationBody(.failed, detail: nil) == "Failed")
+        #expect(AppNotices.failureReason("server_error") == "server error")
     }
 
     @Test("Turned off, “When an agent finishes” leaves a failure without a notice but rings it")

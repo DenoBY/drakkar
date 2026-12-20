@@ -30,7 +30,7 @@ struct WorkspacesCreatedNoticeTests {
         let opened = await open()
         let (harness, project, parent) = (opened.harness, opened.project, opened.parent)
         #expect(harness.store.isWatching(parent, in: project))
-        harness.store.notifyCreated(["form", "api"], parent: parent, in: project)
+        harness.store.appNotices.notifyCreated(["form", "api"], parent: parent, in: project)
         #expect(harness.store.notices.isEmpty)
     }
 
@@ -41,7 +41,7 @@ struct WorkspacesCreatedNoticeTests {
         let tab = opened.tab
         project.tabState.newTab(.shell)
         #expect(!harness.store.isWatching(parent, in: project))
-        harness.store.notifyCreated(["form", "api", "docs"], parent: parent, in: project)
+        harness.store.appNotices.notifyCreated(["form", "api", "docs"], parent: parent, in: project)
         let notice = try #require(harness.store.notices.first)
         #expect(notice.kind == .workspacesCreated)
         #expect(notice.tabID == tab.id)
@@ -57,13 +57,13 @@ struct WorkspacesCreatedNoticeTests {
         let asker = project.tabState.newTab(.shell)
         let front = project.tabState.newTab(.shell)
         #expect(project.activeTabID == front.id)
-        harness.store.notifyCreated(["form"], parent: project.main, in: project, asker: asker)
+        harness.store.appNotices.notifyCreated(["form"], parent: project.main, in: project, asker: asker)
         let notice = try #require(harness.store.notices.first)
         #expect(notice.tabID == asker.id)
 
         project.tabState.activate(asker)
         let count = harness.store.notices.count
-        harness.store.notifyCreated(["api"], parent: project.main, in: project, asker: asker)
+        harness.store.appNotices.notifyCreated(["api"], parent: project.main, in: project, asker: asker)
         #expect(harness.store.notices.count == count)
     }
 
@@ -72,13 +72,13 @@ struct WorkspacesCreatedNoticeTests {
         let opened = await open()
         let (harness, project, parent) = (opened.harness, opened.project, opened.parent)
         harness.store.isActive = false
-        harness.store.notifyCreated(["form"], parent: parent, in: project)
+        harness.store.appNotices.notifyCreated(["form"], parent: parent, in: project)
         #expect(harness.store.notices.isEmpty)
         #expect(harness.store.noticeCenter.missedCount == 1)
 
         // The banner of this notice is the first to come: the one before posted none.
         harness.store.noticeCenter.settings[.projectChanged].macOS = true
-        harness.store.notifyCreated(["api"], parent: parent, in: project)
+        harness.store.appNotices.notifyCreated(["api"], parent: parent, in: project)
         #expect(await eventually { harness.notifier.posted.withLock { $0.count } == 1 })
         let banner = try #require(harness.notifier.posted.withLock { $0.first })
         #expect(banner.category == .projectChanged)

@@ -571,9 +571,9 @@ package final class ProjectStore: Identifiable {
         // Closed while it loaded: the layout went back to Welcome and must not open here.
         tabState.dropSavedTabs()
         // Their notifications and notices would open nothing: the tabs come back with new ids.
-        for tab in tabs { app?.forgetNotifications(of: tab) }
+        for tab in tabs { app?.noticesApp.forgetNotifications(of: tab) }
         tabs.removeAll()
-        app?.inbox.noteAgentStatusChanged()
+        app?.noticesApp.inbox.noteAgentStatusChanged()
     }
 
     /// Goes on over `services`, made over the client that took the place of the one this store's server was reached

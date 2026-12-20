@@ -42,7 +42,7 @@ struct TerminalNoticeTests {
         throws
     {
         let pane = try #require(tab.orderedPanes.first)
-        harness.store.terminalNotified(pane: pane, in: project, title: title, body: body)
+        harness.store.appNotices.terminalNotified(pane: pane, in: project, title: title, body: body)
     }
 
     private var center: NoticeCenter {
@@ -82,7 +82,12 @@ struct TerminalNoticeTests {
         let agent = shells.project.tabState.newTab(AgentKind.claude)
         shells.project.tabState.activate(shells.shown)
         let pane = try #require(agent.agentPane)
-        harness.store.terminalNotified(pane: pane, in: shells.project, title: "Claude Code", body: "Needs you")
+        harness.store.appNotices.terminalNotified(
+            pane: pane,
+            in: shells.project,
+            title: "Claude Code",
+            body: "Needs you"
+        )
         #expect(center.stacks.values.joined().isEmpty)
         #expect(center.history.isEmpty)
         #expect(effects.all.isEmpty)
@@ -127,7 +132,7 @@ struct TerminalNoticeTests {
             Issue.record("No terminal notice")
             return
         }
-        #expect(title.count == AppStore.terminalNoticeLimit)
+        #expect(title.count == AppNotices.terminalNoticeLimit)
         #expect(title.hasSuffix("…"))
         #expect(body == title)
     }

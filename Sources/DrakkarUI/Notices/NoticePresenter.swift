@@ -523,7 +523,7 @@ package final class NoticePresenter {
             if let settings { actions.append(settings) }
             actions.append(
                 action("Undo", .undo, of: notice, undone: true) { [store] in
-                    Task { await store.undoWorkspaceSettings(shown) }
+                    Task { await store.appNotices.undoWorkspaceSettings(shown) }
                 }
             )
         case .notSetUp(let notCopied):

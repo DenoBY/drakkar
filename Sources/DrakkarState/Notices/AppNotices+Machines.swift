@@ -11,7 +11,7 @@ package protocol MachineRestartDelegate: AnyObject {
 
 /// The news of machines in the window: a workspace moved, a host that started anew under open sessions, Claude's
 /// sign-in, a concern of a machine, what the servers did while this Mac was away.
-extension AppStore {
+extension AppNotices {
     /// Posts news of a machine in the window in front, in the server category; Show goes to `tab` of `store`, when
     /// given.
     ///

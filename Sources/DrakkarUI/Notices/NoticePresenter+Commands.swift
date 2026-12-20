@@ -35,14 +35,14 @@ extension NoticePresenter {
         // The project alone: the workspace is in the title.
         face.tab = ""
         var actions: [NoticeAction] = []
-        if store.store(failedSetupOf: failed) != nil {
+        if store.appNotices.store(failedSetupOf: failed) != nil {
             actions.append(
                 open("Show setup", of: notice) { [weak self] in self?.showSetupOutput(of: failed) }
             )
         }
         actions.append(
             action("Retry", running: "Retrying…", .undo, of: notice) { [store] in
-                guard let project = store.store(failedSetupOf: failed) else { return false }
+                guard let project = store.appNotices.store(failedSetupOf: failed) else { return false }
                 await project.setups.runFailedSetupAgain(in: failed.path)
                 return true
             }
@@ -53,7 +53,7 @@ extension NoticePresenter {
 
     /// The output of the setup `failed` tells, as Show output of its strip shows it, over this window.
     private func showSetupOutput(of failed: SetupFailedNotice) {
-        guard let window, let project = store.store(failedSetupOf: failed),
+        guard let window, let project = store.appNotices.store(failedSetupOf: failed),
             case .failed(let failure) = project.setups.status(at: failed.path)
         else { return }
         RunSetupDialog.output(failure, of: .setup, workspace: failed.workspace).show(in: window)
