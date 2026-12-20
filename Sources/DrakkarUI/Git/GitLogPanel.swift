@@ -40,15 +40,7 @@ final class GitLogPanel: FlippedView {
     private let detailsHandle = DividerHandle(.horizontal)
     /// Width of the dragged column, or height of the commit's files, when the current drag began.
     private var dragStart: CGFloat = 0
-    /// Widths the user dragged the columns to, `nil` for the default; the layout keeps them in limits.
-    ///
-    /// Come from the app state, and from the edge itself while it is dragged.
-    private var wantedTreeWidth: Double?
-    private var wantedDetailsWidth: Double?
-    /// True while the branches column is hidden or closing; its width stays in ``wantedTreeWidth``.
-    private var isTreeHidden = false
-    /// True once the branches column finished closing: it and its edge are off screen.
-    private var isTreeClosed = false
+    private var columns: GitLogColumns
     /// The edge right of the branches column.
     private let treeEdge = Surface()
 
@@ -59,6 +51,12 @@ final class GitLogPanel: FlippedView {
         bar = GitLogFilterBar(store: store)
         branches = GitLogBranchTree(store: store)
         filterMenu = GitLogFilterMenu(store: store)
+        let app = project.windowApp
+        columns = GitLogColumns(
+            wantedTree: app?.gitTreeWidth,
+            wantedDetails: app?.gitDetailsWidth,
+            treeHidden: app?.gitTreeHidden ?? false
+        )
         commitLink.textFont = Typography.row
         empty = EmptyStateView(
             title: "No commits yet",
@@ -68,22 +66,18 @@ final class GitLogPanel: FlippedView {
         super.init(frame: .zero)
         commitLink.onPress = { [weak self] in self?.commitFirst() }
         setUp()
-        wantedTreeWidth = project.windowApp?.gitTreeWidth
-        wantedDetailsWidth = project.windowApp?.gitDetailsWidth
-        details.filesShare = project.windowApp?.gitCommitFilesShare
-        isTreeHidden = project.windowApp?.gitTreeHidden ?? false
-        isTreeClosed = isTreeHidden
+        details.filesShare = app?.gitCommitFilesShare
         showTreeToggle()
         loop = ObservationLoop { [weak self] in self?.render() }
         // Apart from `render`: the sizes change alone, when a drag in any window ends.
         sizeLoop = ObservationLoop { [weak self] in
             guard let self else { return }
-            wantedTreeWidth = self.project?.windowApp?.gitTreeWidth
-            wantedDetailsWidth = self.project?.windowApp?.gitDetailsWidth
+            columns.wantedTree = self.project?.windowApp?.gitTreeWidth
+            columns.wantedDetails = self.project?.windowApp?.gitDetailsWidth
             details.filesShare = self.project?.windowApp?.gitCommitFilesShare
             // Hidden or shown in another window: this one follows, sliding too, out of this loop's tracking.
             let hidden = self.project?.windowApp?.gitTreeHidden ?? false
-            if hidden != isTreeHidden { Task { [weak self] in self?.hideTree(hidden) } }
+            if hidden != columns.isTreeHidden { Task { [weak self] in self?.hideTree(hidden) } }
             needsLayout = true
         }
         Task { await store.reload() }
@@ -147,7 +141,7 @@ final class GitLogPanel: FlippedView {
         }
         treeHandle.onDrag = { [weak self] offset in
             guard let self else { return }
-            wantedTreeWidth = Double(dragStart + offset)
+            columns.wantedTree = Double(dragStart + offset)
             needsLayout = true
         }
         // Other windows and the saved state follow once, when the drag ends.
@@ -162,7 +156,7 @@ final class GitLogPanel: FlippedView {
         }
         detailsHandle.onDrag = { [weak self] offset in
             guard let self else { return }
-            wantedDetailsWidth = Double(dragStart - offset)
+            columns.wantedDetails = Double(dragStart - offset)
             needsLayout = true
         }
         detailsHandle.onEnd = { [weak self] in
@@ -234,24 +228,18 @@ final class GitLogPanel: FlippedView {
     }
 
     private var columnWidths: (tree: CGFloat, details: CGFloat) {
-        PanelLimits.gitColumns(tree: wantedTreeWidth, details: wantedDetailsWidth, totalWidth: bounds.width)
+        PanelLimits.gitColumns(tree: columns.wantedTree, details: columns.wantedDetails, totalWidth: bounds.width)
     }
 
     // MARK: - Hide branches
 
     /// Closes or opens the branches column, sliding when the window shows it; the log takes or gives back its width.
     private func hideTree(_ hidden: Bool) {
-        guard hidden != isTreeHidden else { return }
-        isTreeHidden = hidden
-        showTreeToggle()
-        if !hidden { isTreeClosed = false }
-        render()
         let slides = window?.isVisible == true && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        guard slides else {
-            isTreeClosed = hidden
-            render()
-            return
-        }
+        guard columns.hideTree(hidden, slides: slides) else { return }
+        showTreeToggle()
+        render()
+        guard slides else { return }
         // The column shows from no width: lay it out closed, then let the layout open it.
         if !hidden {
             layoutTree(width: 0)
@@ -263,16 +251,14 @@ final class GitLogPanel: FlippedView {
             layoutSubtreeIfNeeded()
         } completionHandler: { [weak self] in
             Task { @MainActor in
-                // Re-check: shown again while it slid.
-                guard let self, self.isTreeHidden == hidden, hidden else { return }
-                self.isTreeClosed = true
+                guard let self, self.columns.slideEnded(hiding: hidden) else { return }
                 self.render()
             }
         }
     }
 
     private func showTreeToggle() {
-        bar.showTreeToggle(branchesHidden: isTreeHidden)
+        bar.showTreeToggle(branchesHidden: columns.isTreeHidden)
     }
 
     // MARK: - Render
@@ -282,12 +268,12 @@ final class GitLogPanel: FlippedView {
         let hasCommits = store.hasCommits
         empty.isHidden = hasCommits
         commitLink.toolTip = Keymap.tip("Commit…", command: "commit", in: project?.windowApp?.settings.keymap ?? [:])
-        treeHandle.isHidden = !hasCommits || isTreeHidden
+        treeHandle.isHidden = !hasCommits || columns.isTreeHidden
         detailsHandle.isHidden = !hasCommits
         [bar, tableScroll].forEach { $0.isHidden = !hasCommits }
         subviews.filter { $0.identifier != nil }.forEach { $0.isHidden = !hasCommits }
-        treeScroll.isHidden = !hasCommits || isTreeClosed
-        if isTreeClosed { treeEdge.isHidden = true }
+        treeScroll.isHidden = !hasCommits || columns.isTreeClosed
+        if columns.isTreeClosed { treeEdge.isHidden = true }
         let stop = hasCommits ? project?.mainStop : nil
         if let stop { operationBar.show(stop.operation, isBusy: store.isFinishingOperation, project: stop.project) }
         operationBar.isHidden = stop == nil
@@ -537,7 +523,7 @@ final class GitLogPanel: FlippedView {
         let height = bounds.height - top
         empty.frame = bounds
         let (shownTreeWidth, detailsWidth) = columnWidths
-        let treeWidth = isTreeHidden ? 0 : shownTreeWidth
+        let treeWidth = columns.isTreeHidden ? 0 : shownTreeWidth
         let thickness = Metrics.resizeHandleThickness
         treeHandle.frame = NSRect(x: treeWidth - (thickness + 1) / 2, y: top, width: thickness, height: height)
         detailsHandle.frame = NSRect(
@@ -555,7 +541,7 @@ final class GitLogPanel: FlippedView {
         layoutTree(width: treeWidth)
         // Closing, the branches keep their width and the column cuts them off, as it slides. Opening, they take the
         // width it slides to: the column's frame and `contentSize` grow with the slide, from none.
-        if !isTreeHidden { tree.resize(width: Self.treeScrollWidth(column: treeWidth)) }
+        if !columns.isTreeHidden { tree.resize(width: Self.treeScrollWidth(column: treeWidth)) }
         let barHeight = bar.fit(width: logWidth)
         bar.frame = NSRect(x: logX, y: top, width: logWidth, height: barHeight)
         let tableY = top + barHeight + Dims.tableTop
@@ -597,7 +583,7 @@ extension GitLogPanel: GitLogFilterBarDelegate {
     }
 
     func filterBarTogglesBranches(_ bar: GitLogFilterBar) {
-        let hidden = !isTreeHidden
+        let hidden = !columns.isTreeHidden
         hideTree(hidden)
         project?.windowApp?.hideGitTree(hidden)
     }
