@@ -31,16 +31,17 @@ actor AgentLaunchFileKeeper {
         sources[kind] = Source(files: files)
     }
 
-    /// Writes the files of the agent of `kind` by `write` with the variables `environment`, and keeps `write` to write
-    /// them again.
+    /// Writes the files of the agent of `kind` by `write` with the variables `environment` gives now, and keeps
+    /// `write` to write them again.
     ///
     /// - Throws: ``AgentFileFailure`` when the settings file cannot be written.
     func use(
         writing write: @escaping AgentFilesWriter,
-        environment: [String: String],
+        environment: @Sendable () -> [String: String],
         for kind: AgentKind
     ) throws(AgentFileFailure) {
-        sources[kind] = Source(files: try write(environment), writer: write, environment: environment)
+        let env = environment()
+        sources[kind] = Source(files: try write(env), writer: write, environment: env)
     }
 
     /// Whether the agent of `kind` has files to start with.
@@ -48,20 +49,27 @@ actor AgentLaunchFileKeeper {
         sources[kind] != nil
     }
 
-    /// The files of the agent of `kind` with the variables `environment` of its settings now, written again when they
-    /// changed since: a proxy given to another machine of the same home, which shares its secrets, too.
+    /// The files of the agent of `kind` with the variables of its settings `environment` gives now, written again when
+    /// they changed since: a proxy given to another machine of the same home, which shares its secrets, too.
+    ///
+    /// The variables are read in the step that writes them: a launch that read them earlier would write a proxy that
+    /// is no longer current over a newer one.
     ///
     /// - Throws: `refused(.notOnThisMachine)` for an agent without files; `internal` when they cannot be written: the
     ///   files before would start the agent with the proxy before.
-    func current(of kind: AgentKind, environment: [String: String]) throws(HostError) -> AgentLaunchFiles {
+    func current(
+        of kind: AgentKind,
+        environment: @Sendable () -> [String: String]
+    ) throws(HostError) -> AgentLaunchFiles {
         guard let source = sources[kind] else { throw .refused(.notOnThisMachine) }
-        guard let write = source.writer, environment != source.environment else { return source.files }
+        let env = environment()
+        guard let write = source.writer, env != source.environment else { return source.files }
         do {
-            let written = try write(environment)
-            sources[kind] = Source(files: written, writer: write, environment: environment)
+            let written = try write(env)
+            sources[kind] = Source(files: written, writer: write, environment: env)
             return written
         } catch {
-            log.error("The agents' settings file cannot be written", detail: error.path)
+            log.error("The agents' settings file cannot be written", error: error, context: error.path)
             throw .internal
         }
     }

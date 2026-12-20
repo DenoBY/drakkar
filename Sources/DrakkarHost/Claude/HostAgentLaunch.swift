@@ -136,8 +136,8 @@ extension HostEngine {
         for kind: AgentKind,
         writing write: @escaping AgentFilesWriter
     ) async throws(AgentFileFailure) {
-        let env = adapters[kind]?.setup?.agentSettingsEnvironment() ?? [:]
-        try await launchFiles.use(writing: write, environment: env, for: kind)
+        let setup = adapters[kind]?.setup
+        try await launchFiles.use(writing: write, environment: { setup?.agentSettingsEnvironment() ?? [:] }, for: kind)
     }
 
     /// The terminal of the agent `params` asks the host to launch.
@@ -156,7 +156,7 @@ extension HostEngine {
             throw .refused(.notOnThisMachine)
         }
         guard let program = setup.program() else { throw .agentSetup(params.agent, .notInstalled) }
-        let files = try await launchFiles.current(of: params.agent, environment: setup.agentSettingsEnvironment())
+        let files = try await launchFiles.current(of: params.agent, environment: { setup.agentSettingsEnvironment() })
         if case .automationSession(let item) = params.profile {
             return try await automationTerminal(
                 for: params,
