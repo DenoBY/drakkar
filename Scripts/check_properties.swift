@@ -8,7 +8,7 @@ import Foundation
 let limit = 40
 /// Types still to be split; a split type leaves the list, or the check fails.
 let notYetSplit: Set<String> = [
-    "AppStore", "ConnectionAddBody", "DiffView", "EditorDocument", "GitLogPanel", "HostEngine", "MenuItem",
+    "AppStore", "ConnectionAddBody", "DiffView", "EditorDocument", "HostEngine", "MenuItem",
     "NewWorkspaceBody", "PaneModel", "ServerMachines", "WorkspaceModel",
 ]
 
