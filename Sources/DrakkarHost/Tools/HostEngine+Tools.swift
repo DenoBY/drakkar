@@ -13,9 +13,6 @@ import DrakkarProtocol
 // `save_workspace_settings` itself. The caller is only the pane `X-Drakkar-Agent` names, as the engine placed it, or the
 // Scratch of the window that asks for an automation, flow, backlog or connection tool.
 extension HostEngine {
-    /// The tools the engine answers.
-    static let engineToolNames = EngineTools.names
-
     /// The tools the engine answers only for an agent's own call to `/mcp`: the workspace settings tool that saves the
     /// settings, which the Mac owns.
     static let agentOnlyToolNames = workspaceToolNames.union(settingsToolNames).subtracting(clientToolNames)

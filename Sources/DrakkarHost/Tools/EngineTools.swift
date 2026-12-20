@@ -8,10 +8,6 @@ import DrakkarProtocol
 /// deleted connection), so their families answer through the engine's own methods; the backlog and automation tools
 /// keep nothing of the engine's and answer by themselves.
 struct EngineTools: Sendable {
-    /// Every tool the engine answers.
-    static let names = BacklogTools.names.union(AutomationTools.names).union(WorkspaceTools.names)
-        .union(SettingsTools.names).union(FlowTools.names).union(ConnectionTools.names)
-
     let backlog: BacklogTools
     let automations: AutomationTools
     private let families: [String: any ToolService]
