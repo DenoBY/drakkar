@@ -12,6 +12,10 @@
 # SWIFT_VERSION, a user other than root whom the password database knows, with a home of its own, and an init that
 # reaps; with --docker it runs in Docker as on macOS (a CI runner, which has Docker but not that Swift). The manifest
 # on Linux leaves out the app, so no Vendor or GhosttyKit is needed.
+#
+# Usage: Scripts/check_shared_linux.sh [--docker] [--force]
+# Through Docker, a run on exactly the files of one that passed is skipped unless --force or DRAKKAR_FORCE=1
+# (Scripts/passed_runs.sh), and one that runs waits its turn in the Mac's queue of heavy runs (Scripts/machine_lock.sh).
 set -eu
 cd "$(dirname "$0")/.."
 # shellcheck source=Scripts/pins.env
@@ -19,17 +23,36 @@ cd "$(dirname "$0")/.."
 # shellcheck source=Scripts/linux_docker.sh
 . Scripts/linux_docker.sh
 
-if [ "$(uname -s)" = Darwin ] || [ "${1:-}" = --docker ]; then
+passed_force=${DRAKKAR_FORCE:-0}
+docker=0
+[ "$(uname -s)" = Darwin ] && docker=1
+for option in "$@"; do
+    case $option in
+        --docker) docker=1 ;;
+        --force) passed_force=1 ;;
+    esac
+done
+
+if [ "$docker" = 1 ]; then
     case $(uname -m) in
         arm64 | aarch64) arch=aarch64 ;;
         *) arch=x86_64 ;;
     esac
+    # shellcheck source=Scripts/passed_runs.sh
+    . Scripts/passed_runs.sh
+    # What the run copies into Docker, all it reads.
+    passed_basis Package.swift Package.resolved Sources Tests Scripts
+    if passed_all Scripts/check_shared_linux.sh shared-linux; then exit 0; fi
+    # shellcheck source=Scripts/machine_lock.sh
+    . Scripts/machine_lock.sh
+    queue_heavy "Scripts/check_shared_linux.sh $*"
     sweep_checkout_volumes
     sh Scripts/build_ghostty_vt.sh "$arch" gnu >&2
     swift_docker --init -e DRAKKAR_SHARED_WORK=/work -e DRAKKAR_GHOSTTY_VT=/ghostty-vt \
         -v "$PWD":/repo:ro -v "$(checkout_volume drakkar-shared-linux)":/work \
         -v "$PWD/.build/ghostty-vt/$arch-gnu":/ghostty-vt:ro \
         "$SWIFT_IMAGE" sh /repo/Scripts/check_shared_linux.sh
+    passed_remember "Scripts/check_shared_linux.sh $*" shared-linux
     exit
 fi
 if [ "$(uname -s)" != Linux ]; then
