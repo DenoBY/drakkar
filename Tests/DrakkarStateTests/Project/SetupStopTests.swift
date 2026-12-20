@@ -28,7 +28,7 @@ struct SetupStopTests {
         }
         #expect(stop.code == nil && !stop.agentRuns && !stop.isRunning)
         #expect(stop.output == "ready on :3000")
-        let tab = try #require(project.tab(for: workspace))
+        let tab = try #require(project.tabState.tab(for: workspace))
         #expect(tab.orderedPanes.map(\.kind) == [.shell])
         #expect(project.setups.setupStrip(in: tab)?.pane.id == stop.shellPaneID)
 
@@ -52,7 +52,7 @@ struct SetupStopTests {
         await project.creations.newWorkspace(agent: .claude)
         let workspace = try #require(project.workspaces.first)
         #expect(project.setups.status(at: workspace.path) == nil)
-        #expect(project.tab(for: workspace)?.orderedPanes.map(\.kind) == [.claude])
+        #expect(project.tabState.tab(for: workspace)?.orderedPanes.map(\.kind) == [.claude])
     }
 
     @Test("Stop during Run again keeps claude waiting; Run again from Setup stopped runs as from Setup failed")
@@ -63,7 +63,7 @@ struct SetupStopTests {
         harness.worktrees.createSetup.withLock { $0 = .finished(ProcessResult(status: 1)) }
         await project.creations.newWorkspace(agent: .claude)
         let workspace = try #require(project.workspaces.first)
-        let tab = try #require(project.tab(for: workspace))
+        let tab = try #require(project.tabState.tab(for: workspace))
 
         harness.worktrees.setupRunsUntilStopped.withLock { $0 = ("npm run dev", "") }
         let again = Task { await project.setups.runFailedSetupAgain(in: workspace.path) }
@@ -118,7 +118,7 @@ struct SetupStopTests {
         project.updatePreferences { $0.setupCommand = "docker compose up" }
         await project.creations.newWorkspace(agent: .claude)
         let workspace = try #require(project.workspaces.first)
-        let tab = try #require(project.tab(for: workspace))
+        let tab = try #require(project.tabState.tab(for: workspace))
 
         harness.worktrees.setupRunsUntilStopped.withLock { $0 = ("docker compose up", "") }
         let run = project.setups.startSetupAgain(in: workspace.path)
@@ -162,7 +162,7 @@ struct SetupStopTests {
         #expect(fix.projects.first?.output == "npm: not found")
         #expect(fix.projects.first?.settings?.setup == "npm run dev")
         // The agent still waits in the shell: the fix runs in a tab of its own.
-        #expect(project.tab(for: workspace)?.orderedPanes.map(\.kind) == [.shell])
+        #expect(project.tabState.tab(for: workspace)?.orderedPanes.map(\.kind) == [.shell])
     }
 
     @Test("Stop setup with none running does nothing")

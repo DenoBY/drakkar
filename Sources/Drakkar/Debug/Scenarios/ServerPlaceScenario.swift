@@ -366,7 +366,7 @@ enum ServerPlaceScenario {
         try ScenarioCheckFailure.requireEqual(
             shown.map { $0.accessibilityLabel() ?? "" },
             strip.map { entry in
-                let title = entry.store.title(of: entry.tab)
+                let title = entry.store.tabState.title(of: entry.tab)
                 guard entry.store.isServerPlace, let name = machines.serverName(of: entry.store.place.hostId) else {
                     return title
                 }
@@ -468,7 +468,7 @@ enum ServerPlaceScenario {
             try s.check(tail == "1", "the host's log --follow there", got: tail)
             let tab = try s.found(place.tabs.last, "the Logs tab")
             try ScenarioCheckFailure.requireEqual(
-                place.title(of: tab),
+                place.tabState.title(of: tab),
                 HostLogPanes.title(of: server.name),
                 "the Logs tab's name"
             )

@@ -245,11 +245,11 @@ final class GitHarness {
     /// Opens a file of the newest commit in a tab of its own, as a click on it in the commit's files does; with
     /// `gone`, a file of a commit the repository does not have, the Git log closed.
     private func openCommitFile(_ project: ProjectStore, log: GitLogStore, gone: Bool) async {
-        project.newTab(.shell)
+        project.tabState.newTab(.shell)
         guard !gone else {
             project.viewState.toggleGitLog()
             let hash = "a41c9e2" + String(repeating: "0", count: 33)
-            project.openCommitFile(
+            project.tabState.openCommitFile(
                 CommitFileTab(hash: hash, path: "daemon/session.py", subject: "feat(daemon): ring buffer per session")
             )
             return

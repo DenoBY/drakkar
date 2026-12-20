@@ -47,7 +47,7 @@ extension ReviewStore {
             read: windowSpelling(read),
             of: workspace,
             unsentNotes: notes(of: workspace).count,
-            unsaved: project.unsavedFiles(at: [PathKey.normalized(workspace.path)], nested: true)
+            unsaved: project.tabState.unsavedFiles(at: [PathKey.normalized(workspace.path)], nested: true)
         )
     }
 
@@ -68,7 +68,7 @@ extension ReviewStore {
             workspace: delete.workspace,
             caller: caller,
             told: delete.told,
-            sessionTitle: project?.tab(for: workspace)?.agentPane?.sessionTitle,
+            sessionTitle: project?.tabState.tab(for: workspace)?.agentPane?.sessionTitle,
             names: project?.mergePlaceNames() ?? [:],
             parentName: project?.mergeParent(of: workspace)?.name
         )

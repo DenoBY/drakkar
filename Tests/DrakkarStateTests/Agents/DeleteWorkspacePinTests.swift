@@ -53,7 +53,7 @@ struct DeleteWorkspacePinTests {
         _ = await disk.app.launcher?.value
         let project = await disk.open(repo)
         let workspace = try await disk.newWorkspace(in: project)
-        let main = try #require(project.addTab(in: repo, kind: .shell, start: nil).orderedPanes.first)
+        let main = try #require(project.tabState.addTab(in: repo, kind: .shell, start: nil).orderedPanes.first)
         let own = try #require(project.tabs(for: workspace).first?.orderedPanes.first)
         return Fixture(
             disk: disk,
@@ -111,7 +111,7 @@ struct DeleteWorkspacePinTests {
             await fixture.delete(["workspace": "main"]),
             "main is the project's main checkout: it cannot be deleted. Name a workspace."
         )
-        fixture.project.rename(other, to: fixture.name)
+        fixture.project.tabState.rename(other, to: fixture.name)
         let paths = [fixture.workspace, other].map { WorkspaceEnvironment.path(of: $0.path) }
         let branches = [fixture.workspace, other].map { $0.branch ?? "none" }
         error(
@@ -133,7 +133,7 @@ struct DeleteWorkspacePinTests {
         let model = try #require(
             fixture.project.copies.first { PathKey.normalized($0.path) == PathKey.normalized(copy) }
         )
-        let agent = try #require(fixture.project.addTab(in: model.path, kind: .shell, start: nil).orderedPanes.first)
+        let agent = try #require(fixture.project.tabState.addTab(in: model.path, kind: .shell, start: nil).orderedPanes.first)
         let result = await fixture.delete(by: agent.agentID)
         let reason = "agent-a1 is not a workspace: only workspaces are deleted here."
         error(result, "Not deleted: \(reason)")
@@ -163,7 +163,7 @@ struct DeleteWorkspacePinTests {
         let fixture = try await fixture()
         let app = fixture.disk.app
         let second = try #require(
-            fixture.project.addTab(in: fixture.workspace.path, kind: .shell, start: nil).orderedPanes.first
+            fixture.project.tabState.addTab(in: fixture.workspace.path, kind: .shell, start: nil).orderedPanes.first
         )
         app.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: "own", agentID: fixture.ownAgent))
         app.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: "second", agentID: second.agentID))

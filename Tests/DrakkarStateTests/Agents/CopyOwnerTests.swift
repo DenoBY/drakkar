@@ -32,8 +32,8 @@ struct CopyOwnerTests {
         let disk = try await DiskWorkspaces()
         await disk.app.start(launchDirectory: nil)
         let project = await disk.open(disk.repo())
-        let first = project.addTab(in: project.main.path, kind: .shell, start: nil)
-        let second = project.addTab(in: project.main.path, kind: .shell, start: nil)
+        let first = project.tabState.addTab(in: project.main.path, kind: .shell, start: nil)
+        let second = project.tabState.addTab(in: project.main.path, kind: .shell, start: nil)
         let scripts = try WorktreeHooks.write(
             in: disk.base.appending(path: "support", directoryHint: .isDirectory)
         )
@@ -222,13 +222,13 @@ struct CopyOwnerTests {
     @Test("Once its tab closes, the copy goes back to the workspace's row; with one tab there is no tab row")
     func closedTab() async throws {
         let fixture = try await fixture()
-        let third = fixture.project.addTab(in: fixture.project.main.path, kind: .shell, start: nil)
+        let third = fixture.project.tabState.addTab(in: fixture.project.main.path, kind: .shell, start: nil)
         let thirdSession = "8b8b8b8b-0000-4000-8000-000000000008"
         try start(thirdSession, in: third, fixture)
         _ = try await makeCopy(fixture, name: "feat-closed", session: thirdSession, pane: try fixture.pane(of: third))
         #expect(names(under: third, fixture) == ["feat-closed"])
 
-        fixture.project.close(third, answer: .stop)
+        fixture.project.tabState.close(third, answer: .stop)
         #expect(names(under: nil, fixture) == ["feat-closed"])
 
         // One tab left with a copy of its own: no tab rows, so the copy is in the main row too.
@@ -238,7 +238,7 @@ struct CopyOwnerTests {
             session: Self.firstSession,
             pane: try fixture.pane(of: fixture.first)
         )
-        fixture.project.close(fixture.second, answer: .stop)
+        fixture.project.tabState.close(fixture.second, answer: .stop)
         #expect(!fixture.project.listsTabRows(at: fixture.project.main.path))
         #expect(Set(names(under: nil, fixture)) == ["feat-closed", "feat-one"])
         #expect(names(under: fixture.first, fixture).isEmpty)

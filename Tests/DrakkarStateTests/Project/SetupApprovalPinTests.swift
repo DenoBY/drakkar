@@ -54,7 +54,7 @@ struct SetupApprovalPinTests {
         let project = await harness.open()
         let commands = try #require(project.settings.snapshot().repositoryCommands)
         harness.worktrees.createSetup.withLock { $0 = .needsApproval(command: "make up", commands: commands) }
-        let pane = try #require(project.addTab(in: project.main.path, kind: .shell, start: nil).orderedPanes.first)
+        let pane = try #require(project.tabState.addTab(in: project.main.path, kind: .shell, start: nil).orderedPanes.first)
         return Fixture(
             folder: folder,
             harness: harness,

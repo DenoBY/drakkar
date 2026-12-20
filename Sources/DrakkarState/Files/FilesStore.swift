@@ -286,7 +286,7 @@ package final class FilesStore {
                 mode == .replacingActive && !active.isDirty && active.conflict == nil ? active : nil
             }
             // A new tab goes to the end of the strip; one in place of the active file next to it.
-            project?.addFileTab(id: document.id, copy: copy, title: document.name, after: replaced?.id)
+            project?.tabState.addFileTab(id: document.id, copy: copy, title: document.name, after: replaced?.id)
             if let replaced { removeTab(replaced) }
             Task { await load(document) }
         }
@@ -332,7 +332,7 @@ package final class FilesStore {
         }
         let view = project.viewState
         if view.mode != .workspaces || view.isInboxOpen { view.show(.workspaces) }
-        project.activate(tab)
+        project.tabState.activate(tab)
         // The project's tab may be in front already.
         if activeID != document.id { show(document) }
     }
@@ -411,7 +411,7 @@ package final class FilesStore {
         tabs.remove(at: index)
         if activeID == document.id { activeID = nil }
         close(document)
-        project?.removeFileTab(id: document.id)
+        project?.tabState.removeFileTab(id: document.id)
     }
 
     /// Lets go of the file of a tab the project took away, such as with its copy, without saving it.

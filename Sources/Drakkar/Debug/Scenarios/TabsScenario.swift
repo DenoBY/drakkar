@@ -121,7 +121,7 @@ enum TabsScenario {
         try await s.step("Type \(renamed) and press Return") {
             s.user.type("\(renamed)\n", in: window)
         } expect: {
-            try ScenarioCheckFailure.requireEqual(project.title(of: middle), renamed, "the middle tab's title")
+            try ScenarioCheckFailure.requireEqual(project.tabState.title(of: middle), renamed, "the middle tab's title")
             let strip = try s.ui.tabStrip(in: window)
             try ScenarioCheckFailure.requireEqual(
                 strip.tabs.map(s.ui.title),
@@ -143,7 +143,7 @@ enum TabsScenario {
             try s.check(
                 project.openTabs.map(\.id) == [first.id, third.id],
                 "the first and the third tab left",
-                got: project.openTabs.map(project.title).joined(separator: ", ")
+                got: project.openTabs.map(project.tabState.title).joined(separator: ", ")
             )
             let strip = try s.ui.tabStrip(in: window)
             try ScenarioCheckFailure.requireEqual(strip.tabs.map(s.ui.title), ["sleep 300", "shell"], "the tabs")
@@ -154,9 +154,9 @@ enum TabsScenario {
             try s.user.press("T", .command, in: window)
         } expect: {
             let tab = try s.found(
-                project.openTabs.first { project.title(of: $0) == renamed },
+                project.openTabs.first { project.tabState.title(of: $0) == renamed },
                 "a tab named \(renamed)",
-                got: project.openTabs.map(project.title).joined(separator: ", ")
+                got: project.openTabs.map(project.tabState.title).joined(separator: ", ")
             )
             try ScenarioCheckFailure.requireEqual(project.openTabs.count, 3, "the open tabs")
             try s.check(tab.primaryKind == .shell, "a shell tab", got: "a \(tab.primaryKind) tab")
@@ -169,7 +169,7 @@ enum TabsScenario {
             try s.check(
                 project.openTabs.map(\.id) == [first.id, tab.id, third.id],
                 "\(renamed) back between the first and the third tab",
-                got: project.openTabs.map(project.title).joined(separator: ", ")
+                got: project.openTabs.map(project.tabState.title).joined(separator: ", ")
             )
             let titles = try s.ui.tabStrip(in: window).tabs.map(s.ui.title)
             try ScenarioCheckFailure.requireEqual(titles, ["sleep 300", renamed, "shell"], "the tabs")
@@ -192,7 +192,7 @@ enum TabsScenario {
             try s.check(
                 open.isSuperset(of: [first.id, notes.id]) && open.isSubset(of: [first.id, notes.id, third.id]),
                 "\(renamed) and the tab running sleep still open, waiting for the answer",
-                got: project.openTabs.map(project.title).joined(separator: ", ")
+                got: project.openTabs.map(project.tabState.title).joined(separator: ", ")
             )
             try s.check(s.disk.isRunning(sleep), "sleep still running", got: "it ended")
         }
@@ -206,7 +206,7 @@ enum TabsScenario {
             try s.check(
                 project.openTabs.map(\.id) == [notes.id],
                 "only \(renamed) left",
-                got: project.openTabs.map(project.title).joined(separator: ", ")
+                got: project.openTabs.map(project.tabState.title).joined(separator: ", ")
             )
             try s.check(!s.disk.isRunning(sleep), "sleep ended", got: "pid \(sleep) still running")
             try ScenarioCheckFailure.requireEqual(try s.ui.tabStrip(in: window).tabs.count, 1, "the tabs in the strip")
@@ -227,7 +227,7 @@ enum TabsScenario {
                 try ScenarioCheckFailure.requireEqual(project.openTabs.count, count, "the open tabs")
                 let strip = try s.ui.tabStrip(in: window)
                 try ScenarioCheckFailure.requireEqual(strip.tabs.count, count, "the tabs in the strip")
-                let title = try s.found(project.activeTab.map(project.title), "the new tab")
+                let title = try s.found(project.activeTab.map(project.tabState.title), "the new tab")
                 try ScenarioCheckFailure.requireEqual(title, count == 2 ? "shell" : "shell \(count - 1)", "its title")
                 let new = try s.found(strip.tabs.last, "the new tab in the strip")
                 widths[title] = new.frame.width
@@ -357,7 +357,7 @@ enum TabsScenario {
         s: ScenarioContext
     ) async throws {
         let pane = try s.found(source.orderedPanes.first, "the pane of \(renamed)")
-        let target = try s.found(project.moveTargets(for: pane).first, "a tab to move the pane to")
+        let target = try s.found(project.tabState.moveTargets(for: pane).first, "a tab to move the pane to")
         let tabs = project.openTabs.count
         try await s.step("Press ⇧⌃⌘T (Move Pane to Tab…)") {
             try s.user.press("T", [.command, .control], in: window)
@@ -389,7 +389,7 @@ enum TabsScenario {
             try ScenarioCheckFailure.requireEqual(strip.tabs.count, tabs - 1, "the tabs in the strip")
             try ScenarioCheckFailure.requireEqual(
                 strip.tabs.first.map(s.ui.title),
-                project.title(of: target),
+                project.tabState.title(of: target),
                 "the strip's first tab"
             )
         }

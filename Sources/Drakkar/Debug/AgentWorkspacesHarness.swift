@@ -168,7 +168,7 @@ final class AgentWorkspacesHarness {
             await settle()
             hooks.perform(.deleteWorkspace(backend, parent))
         } else {
-            backend.open(parent)
+            backend.tabState.open(parent)
         }
     }
 

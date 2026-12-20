@@ -35,7 +35,7 @@ struct SubagentCopiesTests {
         let disk = try await DiskWorkspaces(serviceRunner: runner, hostWatchesFolders: hostWatchesFolders)
         await disk.app.start(launchDirectory: nil)
         let project = await disk.open(disk.repo())
-        let tab = project.addTab(in: project.main.path, kind: .shell, start: nil)
+        let tab = project.tabState.addTab(in: project.main.path, kind: .shell, start: nil)
         let pane = try #require(tab.orderedPanes.first)
         let scripts = try WorktreeHooks.write(
             in: disk.base.appending(path: "support", directoryHint: .isDirectory)
@@ -285,7 +285,7 @@ struct SubagentCopiesTests {
         let fixture = try await fixture()
         let (disk, project) = (fixture.disk, fixture.project)
         let workspace = try await disk.newWorkspace(in: project, type: "feature", name: "login-redirect")
-        let tab = project.addTab(in: workspace.path, kind: .shell, start: nil)
+        let tab = project.tabState.addTab(in: workspace.path, kind: .shell, start: nil)
         var paths: [String] = []
         for (id, file) in [("b1", "alpha.txt"), ("b2", "beta.txt")] {
             send(fixture, .subagentStart, subagent: id)
@@ -703,14 +703,14 @@ struct SubagentCopiesTests {
         let path = try await makeCopy(fixture, name: "deleting")
         await project.refreshGit()
         let model = try #require(copy(fixture, at: path))
-        let copyTab = project.addTab(in: model.path, kind: .shell, start: nil)
+        let copyTab = project.tabState.addTab(in: model.path, kind: .shell, start: nil)
         // Its claude ends: only the copy's tab keeps it.
-        project.removeTab(fixture.tab)
+        project.tabState.removeTab(fixture.tab)
         #expect(await settled(fixture))
         #expect(fixture.disk.exists(URL(filePath: path)))
 
         project.removals.removingWorktrees.insert(PathKey.normalized(model.path))
-        project.removeTab(copyTab)
+        project.tabState.removeTab(copyTab)
         #expect(await settled(fixture))
         #expect(fixture.disk.exists(URL(filePath: path)))
         #expect(copy(fixture, at: path) != nil)
@@ -1313,10 +1313,10 @@ struct SubagentCopiesTests {
         await fixture.project.refreshGit()
         #expect(await settled(fixture))
         #expect(fixture.disk.exists(URL(filePath: closed)))
-        fixture.project.removeTab(fixture.tab)
+        fixture.project.tabState.removeTab(fixture.tab)
         #expect(await eventually { !fixture.disk.exists(URL(filePath: closed)) })
 
-        let tab = fixture.project.addTab(in: fixture.project.main.path, kind: .shell, start: nil)
+        let tab = fixture.project.tabState.addTab(in: fixture.project.main.path, kind: .shell, start: nil)
         let pane = try #require(tab.orderedPanes.first)
         let session = "6c2b8e1d-0000-4a5b-9c8d-000000000004"
         fixture.disk.app.handle(ClaudeHookEvent(name: .sessionStart, sessionID: session, agentID: pane.agentID))
@@ -1325,7 +1325,7 @@ struct SubagentCopiesTests {
         #expect(await settled(fixture))
         #expect(fixture.disk.exists(URL(filePath: died)))
         // The claude typed in the shell was killed: the shell's command finished.
-        fixture.project.commandFinished(in: pane)
+        fixture.project.panePrograms.commandFinished(in: pane)
         #expect(await eventually { !fixture.disk.exists(URL(filePath: died)) })
     }
 
@@ -1354,7 +1354,7 @@ struct SubagentCopiesTests {
     @Test("A claude -w copy goes at the SessionEnd of Drakkar's own claude, before its pane reports the exit")
     func sessionEndOfOwnClaudeFreesCopy() async throws {
         let fixture = try await fixture()
-        let tab = fixture.project.newTab(.claude)
+        let tab = fixture.project.tabState.newTab(.claude)
         let pane = try #require(tab.agentPane)
         #expect(await eventually { pane.command != nil })
         let session = try #require(pane.sessionID)
@@ -1373,7 +1373,7 @@ struct SubagentCopiesTests {
     @Test("A claude -w copy that SessionEnd's check kept is checked again when its pane reports the exit")
     func exitChecksAgainAfterSessionEnd() async throws {
         let fixture = try await fixture()
-        let tab = fixture.project.newTab(.claude)
+        let tab = fixture.project.tabState.newTab(.claude)
         let pane = try #require(tab.agentPane)
         #expect(await eventually { pane.command != nil })
         let session = try #require(pane.sessionID)
@@ -1388,14 +1388,14 @@ struct SubagentCopiesTests {
         #expect(await settled(fixture))
         #expect(fixture.disk.exists(URL(filePath: entered)))
         try FileManager.default.removeItem(at: URL(filePath: entered).appending(path: "notes.txt"))
-        fixture.project.paneExited(pane, code: 0)
+        fixture.project.panePrograms.paneExited(pane, code: 0)
         #expect(await eventually { !fixture.disk.exists(URL(filePath: entered)) })
     }
 
     @Test("A claude -w copy kept at its claude's exit stays once Restart resumes its session, before SessionStart")
     func restartedSessionKeepsCopy() async throws {
         let fixture = try await fixture()
-        let tab = fixture.project.newTab(.claude)
+        let tab = fixture.project.tabState.newTab(.claude)
         let pane = try #require(tab.agentPane)
         #expect(await eventually { pane.command != nil })
         let session = try #require(pane.sessionID)
@@ -1406,11 +1406,11 @@ struct SubagentCopiesTests {
         // Uncommitted work keeps it when its claude dies.
         let notes = URL(filePath: entered).appending(path: "notes.txt")
         try fixture.disk.write("notes.txt", "wip\n", in: URL(filePath: entered))
-        fixture.project.paneExited(pane, code: 1)
+        fixture.project.panePrograms.paneExited(pane, code: 1)
         #expect(await settled(fixture))
         #expect(fixture.disk.exists(URL(filePath: entered)))
 
-        fixture.project.restart(pane)
+        fixture.project.panePrograms.restart(pane)
         #expect(pane.sessionID == session)
         try FileManager.default.removeItem(at: notes)
         fixture.project.agentCopies.scheduleSubagentCopyChecks(
@@ -1460,7 +1460,7 @@ struct SubagentCopiesTests {
     func sharedSessionCopiesGoWithLastPane() async throws {
         let fixture = try await fixture()
         let shell = try #require(fixture.tab.orderedPanes.first)
-        let tab = fixture.project.newTab(.claude)
+        let tab = fixture.project.tabState.newTab(.claude)
         let pane = try #require(tab.agentPane)
         #expect(await eventually { pane.command != nil })
         // `claude -r` of the shell's session in Drakkar's own pane.
@@ -1474,12 +1474,12 @@ struct SubagentCopiesTests {
         let copies = [running, unheard, entered].map { URL(filePath: $0) }
         await fixture.project.refreshGit()
 
-        fixture.project.paneExited(pane, code: 1)
+        fixture.project.panePrograms.paneExited(pane, code: 1)
         #expect(await settled(fixture))
         #expect(copies.allSatisfy(fixture.disk.exists))
         #expect(fixture.disk.app.subagentActivity.running.contains("a63"))
         // The shell's claude still runs the session: Restart forks it.
-        fixture.project.restart(pane)
+        fixture.project.panePrograms.restart(pane)
         #expect(await eventually { pane.sessionID != Self.session })
         fixture.project.agentCopies.scheduleSubagentCopyChecks(
             of: fixture.project.agentCopies.subagentCopies().map(\.copy)
@@ -1487,7 +1487,7 @@ struct SubagentCopiesTests {
         #expect(await settled(fixture))
         #expect(copies.allSatisfy(fixture.disk.exists))
 
-        fixture.project.commandFinished(in: shell)
+        fixture.project.panePrograms.commandFinished(in: shell)
         #expect(await eventually { !copies.contains(where: fixture.disk.exists) })
     }
 
@@ -1498,7 +1498,7 @@ struct SubagentCopiesTests {
         let fixture = try await fixture()
         let (disk, project) = (fixture.disk, fixture.project)
         let workspace = try await disk.newWorkspace(in: project, type: "feature", name: "nested")
-        let tab = project.addTab(in: workspace.path, kind: .shell, start: nil)
+        let tab = project.tabState.addTab(in: workspace.path, kind: .shell, start: nil)
         send(fixture, .subagentStart, subagent: "a31")
         let outer = try await makeCopy(fixture, name: "agent-a31", in: workspace.path, tab: tab)
         send(fixture, .subagentStart, subagent: "a32")
@@ -1523,12 +1523,12 @@ struct SubagentCopiesTests {
         let fixture = try await fixture()
         let (disk, project) = (fixture.disk, fixture.project)
         let workspace = try await disk.newWorkspace(in: project, type: "feature", name: "scoped")
-        let workspaceTab = project.addTab(in: workspace.path, kind: .shell, start: nil)
+        let workspaceTab = project.tabState.addTab(in: workspace.path, kind: .shell, start: nil)
         let agents = try #require(project.workspaceEnvironment(of: workspaceTab)[WorkspaceEnvironment.agentWorktrees])
         let path = try await makeCopy(fixture, name: "agent-a33", in: workspace.path, tab: workspaceTab)
         await project.refreshGit()
         let model = try #require(copy(fixture, at: path))
-        let tab = project.addTab(in: model.path, kind: .shell, start: nil)
+        let tab = project.tabState.addTab(in: model.path, kind: .shell, start: nil)
 
         #expect(project.workspaceEnvironment(of: tab)[WorkspaceEnvironment.agentWorktrees] == agents)
     }
@@ -1619,7 +1619,7 @@ struct SubagentCopiesTests {
             scripts: other
         )
         let first = try await makeCopy(foreign, name: "again")
-        let tab = fixture.project.addTab(in: fixture.project.main.path, kind: .shell, start: nil)
+        let tab = fixture.project.tabState.addTab(in: fixture.project.main.path, kind: .shell, start: nil)
         let pane = try #require(tab.orderedPanes.first)
         let session = "9a8b7c6d-0000-4e5f-8a9b-000000000006"
         var environment = fixture.project.workspaceEnvironment(of: tab)

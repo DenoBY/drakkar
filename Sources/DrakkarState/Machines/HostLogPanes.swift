@@ -138,18 +138,18 @@ package final class HostLogPanes {
             }
             // Re-check after await: the window may have closed meanwhile.
             guard let self, let pane, self.panes[server] === pane else {
-                ProjectStore.close(session, on: client)
+                PanePrograms.close(session, on: client)
                 return
             }
             guard let command = await terminals.attach(pane: pane.id, to: session, on: client, size: size) else {
-                ProjectStore.close(session, on: client)
+                PanePrograms.close(session, on: client)
                 // A terminal not attached here says only that it did not start, as a pane's own does.
                 if self.panes[server] === pane { self.failed(pane, nil) }
                 return
             }
             guard self.panes[server] === pane else {
                 await terminals.release(pane: pane.id)
-                ProjectStore.close(session, on: client)
+                PanePrograms.close(session, on: client)
                 return
             }
             pane.serverSession = ServerSession(id: session, client: client)

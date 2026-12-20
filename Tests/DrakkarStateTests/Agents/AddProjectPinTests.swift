@@ -29,7 +29,7 @@ struct AddProjectPinTests {
 
         /// The pane of a shell tab opened in `folder`.
         func agent(in folder: URL) throws -> String {
-            try #require(root.addTab(in: folder, kind: .shell, start: nil).orderedPanes.first).agentID
+            try #require(root.tabState.addTab(in: folder, kind: .shell, start: nil).orderedPanes.first).agentID
         }
 
         func repo(_ name: String) -> URL {
@@ -56,7 +56,7 @@ struct AddProjectPinTests {
         }
         await disk.app.start(launchDirectory: nil)
         let root = await disk.open(disk.repo(folder))
-        let pane = try #require(root.addTab(in: root.main.path, kind: .shell, start: nil).orderedPanes.first)
+        let pane = try #require(root.tabState.addTab(in: root.main.path, kind: .shell, start: nil).orderedPanes.first)
         return Fixture(disk: disk, root: root, broker: AgentWorkspaceBroker(app: disk.app), agent: pane.agentID)
     }
 
@@ -114,7 +114,7 @@ struct AddProjectPinTests {
         let disk = try await DiskWorkspaces(repositories: ["repo"], hostPreferences: true, hostRunLog: true)
         await disk.app.start(launchDirectory: nil)
         let project = await disk.open(disk.repo())
-        let pane = try #require(project.addTab(in: project.main.path, kind: .shell, start: nil).orderedPanes.first)
+        let pane = try #require(project.tabState.addTab(in: project.main.path, kind: .shell, start: nil).orderedPanes.first)
         let fixture = Fixture(
             disk: disk,
             root: project,

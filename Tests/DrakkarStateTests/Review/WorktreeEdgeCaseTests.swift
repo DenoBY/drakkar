@@ -335,7 +335,7 @@ struct WorktreeEdgeCaseTests {
         let repo = disk.repo()
         let project = await disk.open(repo)
         let workspace = try await disk.newWorkspace(in: project)
-        for tab in project.tabs(for: workspace) { project.removeTab(tab) }
+        for tab in project.tabs(for: workspace) { project.tabState.removeTab(tab) }
         let sleeper = try await disk.startProcess(in: workspace.path)
         defer { disk.stopProcess(sleeper) }
         let review = disk.center.store(for: project)
@@ -363,7 +363,7 @@ struct WorktreeEdgeCaseTests {
         let project = await disk.open(disk.repo())
         let workspace = try await disk.newWorkspace(in: project)
         // Without a tab nothing tells the process apart but its parent.
-        for tab in project.tabs(for: workspace) { project.removeTab(tab) }
+        for tab in project.tabs(for: workspace) { project.tabState.removeTab(tab) }
         let child = Process()
         child.executableURL = URL(filePath: "/bin/sleep")
         child.arguments = ["300"]
@@ -604,7 +604,7 @@ struct WorktreeEdgeCaseTests {
         await review.runDelete(choice: try review.deleteDialog().defaultChoice)
         #expect(!disk.exists(workspace.path))
         #expect(disk.exists(copy))
-        project.open(second)
+        project.tabState.open(second)
         try FileManager.default.removeItem(at: second.path)
         await project.refreshGit()
         #expect(second.availability == .missing)

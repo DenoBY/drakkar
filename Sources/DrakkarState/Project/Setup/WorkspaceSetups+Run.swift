@@ -120,7 +120,7 @@ extension WorkspaceSetups {
         case .finished, .cancelled, .couldNotStart, .keptChanges, .timedOut, nil:
             setStatus(nil, at: path)
             guard !agentRuns else { return }
-            delegate?.startAgent(at: path, agent: agent, replacing: shellPaneID)
+            agentTabs?.startAgent(at: path, agent: agent, replacing: shellPaneID)
         }
     }
 
@@ -142,7 +142,7 @@ extension WorkspaceSetups {
         case .skips:
             setStatus(.skipped(SkippedSetup(command: command)), at: path)
             guard !agentRuns else { return }
-            delegate?.startAgent(at: path, agent: waiter.agent, replacing: shellPaneID)
+            agentTabs?.startAgent(at: path, agent: waiter.agent, replacing: shellPaneID)
         case .waits:
             askApproval(command, commands: commands, origin: origin, for: waiter)
             if agentRuns { setStatus(.skipped(SkippedSetup(command: command)), at: path) }
@@ -176,7 +176,7 @@ extension WorkspaceSetups {
         if !agentRuns, shellPane(shellPaneID) == nil {
             let key = PathKey.normalized(path)
             guard let workspace = model.workspaces.first(where: { PathKey.normalized($0.path) == key }) else { return }
-            shellPaneID = delegate?.openShell(inPlaceOfAgentIn: workspace.path)
+            shellPaneID = agentTabs?.openShell(inPlaceOfAgentIn: workspace.path)
         }
         let failure = SetupFailure(
             code: code,
@@ -402,7 +402,7 @@ extension WorkspaceSetups {
         let key = PathKey.normalized(path)
         if groups[key]?.phase == .failed { groups[key] = nil }
         guard !failure.agentRuns else { return }
-        delegate?.startAgent(at: path, agent: failure.agent, replacing: failure.shellPaneID)
+        agentTabs?.startAgent(at: path, agent: failure.agent, replacing: failure.shellPaneID)
     }
 
     /// Stop setup in a workspace row's menu: stops the running setup with its process group and returns

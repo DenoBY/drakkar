@@ -10,7 +10,7 @@ package enum RowClick: Sendable, Equatable {
     case opensMenu
 }
 
-extension ProjectStore {
+extension ProjectTabs {
     /// A single click on the row of `workspace` in the sidebar, of whichever place is shown.
     ///
     /// A row with tabs shows its last one, and this place with it. A row without them starts nothing by
@@ -18,7 +18,7 @@ extension ProjectStore {
     /// that shows this place.
     package func clickRow(_ workspace: WorkspaceModel) -> RowClick {
         guard let tab = lastTab(of: workspace) else { return .opensMenu }
-        tabStore.showPlace(self)
+        delegate?.showThisPlace()
         activate(tab)
         return .showedTab
     }
@@ -33,7 +33,7 @@ extension ProjectStore {
     package func sessionToResume(in workspace: WorkspaceModel) async -> String? {
         guard !workspace.isMain else { return nil }
         if let session = workspace.lastSessionID { return session }
-        guard case .resume(let session) = await latestSession(in: workspace.path) else { return nil }
+        guard case .resume(let session) = await programs.latestSession(in: workspace.path) else { return nil }
         return session
     }
 
@@ -52,15 +52,15 @@ extension ProjectStore {
     /// A tab that appeared meanwhile gets the pane as a split, since a workspace has one tab.
     private func openTab(_ kind: AgentKind, start: AgentStart?, in workspace: WorkspaceModel) {
         if !workspace.isMain, let tab = tab(for: workspace) {
-            tabStore.showPlace(self)
+            delegate?.showThisPlace()
             let pane = PaneModel(kind: kind, directory: workspace.path)
             tab.add(pane, beside: tab.focusedPane?.id, axis: .sideBySide)
-            launch(pane, start: start)
+            programs.launch(pane, start: start)
             activate(tab)
             return
         }
-        guard workspace.isMain || self.workspace(at: workspace.path) === workspace else { return }
-        tabStore.showPlace(self)
+        guard workspace.isMain || delegate?.workspace(at: workspace.path) === workspace else { return }
+        delegate?.showThisPlace()
         addTab(in: workspace.path, kind: kind, start: start)
     }
 
@@ -68,7 +68,7 @@ extension ProjectStore {
     /// last tab.
     private func lastTab(of workspace: WorkspaceModel) -> TabModel? {
         guard workspace.isMain else { return tab(for: workspace) }
-        return tabState.lastTabID(of: main.path).flatMap(tab(id:)) ?? mainTabs.last
+        return lastTabID(of: model.main.path).flatMap(model.tab(id:)) ?? model.mainTabs.last
     }
 }
 
@@ -91,10 +91,10 @@ package final class RowClicks {
         openMenu: @escaping (String?) -> Void
     ) -> Task<Void, Never>? {
         cancel()
-        guard project.clickRow(workspace) == .opensMenu else { return nil }
+        guard project.tabState.clickRow(workspace) == .opensMenu else { return nil }
         let reading = Task { [weak project] in
             guard let project else { return }
-            let session = await project.sessionToResume(in: workspace)
+            let session = await project.tabState.sessionToResume(in: workspace)
             // Re-check after await: a later click owns the menu.
             guard !Task.isCancelled else { return }
             openMenu(session)

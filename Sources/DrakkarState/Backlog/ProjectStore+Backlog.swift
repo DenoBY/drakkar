@@ -107,8 +107,8 @@ extension ProjectStore {
     package func goToBacklogWorkspace(of task: BacklogTask) {
         guard let place = backlogPlace(of: task), let workspace = backlogWorkspace(of: task) else { return }
         tabStore.showPlace(place)
-        if let tab = place.tab(for: workspace) {
-            place.activate(tab)
+        if let tab = place.tabState.tab(for: workspace) {
+            place.tabState.activate(tab)
         } else {
             place.viewState.show(.workspaces)
         }
@@ -121,7 +121,7 @@ extension ProjectStore {
         else { return }
         tabStore.showPlace(place)
         tab.focusedPaneID = pane.id
-        place.activate(tab)
+        place.tabState.activate(tab)
     }
 
     // MARK: - Merge

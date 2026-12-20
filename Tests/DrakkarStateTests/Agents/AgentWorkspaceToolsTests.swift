@@ -31,7 +31,7 @@ struct AgentWorkspaceToolsTests {
         let parent = try await disk.newWorkspace(in: project, type: "feature", name: "login-redirect")
         try disk.write("redirect.txt", "parent work\n", in: parent.path)
         try await disk.commitAll("parent work", in: parent.path)
-        let pane = try #require(project.addTab(in: parent.path, kind: .shell, start: nil).orderedPanes.first)
+        let pane = try #require(project.tabState.addTab(in: parent.path, kind: .shell, start: nil).orderedPanes.first)
         return Fixture(
             disk: disk,
             project: project,
@@ -126,7 +126,7 @@ struct AgentWorkspaceToolsTests {
         let (disk, project) = (fixture.disk, fixture.project)
         try await disk.git("branch", "fix/token-refresh", in: disk.repo())
         let renamed = try await disk.newWorkspace(in: project)
-        project.rename(renamed, to: "Billing")
+        project.tabState.rename(renamed, to: "Billing")
         let branchesBefore = try await disk.git("branch", "--list", in: disk.repo())
         let result = await call(
             fixture,
@@ -199,7 +199,7 @@ struct AgentWorkspaceToolsTests {
         #expect(fixture.project.children(of: fixture.parent).count == 2)
         // Another agent asking the same is no retry: its names are taken.
         let other = try #require(
-            fixture.project.addTab(in: fixture.parent.path, kind: .shell, start: nil).orderedPanes.first
+            fixture.project.tabState.addTab(in: fixture.parent.path, kind: .shell, start: nil).orderedPanes.first
         )
         let refused = await call(fixture, DrakkarMCPTools.createWorkspaces, tasks, agent: other.agentID)
         #expect(refused.isError)
@@ -360,7 +360,7 @@ struct AgentWorkspaceToolsTests {
         let project = await disk.open(root)
         try disk.write("wip.txt", "wip\n", in: disk.repo("ivroshe/web"))
         await project.members[1].refreshGit()
-        let pane = try #require(project.addTab(in: project.main.path, kind: .shell, start: nil).orderedPanes.first)
+        let pane = try #require(project.tabState.addTab(in: project.main.path, kind: .shell, start: nil).orderedPanes.first)
         let broker = AgentWorkspaceBroker(app: disk.app)
         func call(_ tool: String, _ arguments: [String: JSONValue] = [:]) async -> MCPToolResult {
             await broker.call(tool: tool, arguments: arguments, agentID: pane.agentID)
@@ -505,7 +505,7 @@ struct AgentWorkspaceToolsTests {
         let feature = try await disk.newWorkspace(in: project, type: "feature", name: "login")
         let fix = try await disk.newWorkspace(in: project, type: "fix", name: "login")
         let renamed = try await disk.newWorkspace(in: project)
-        project.rename(renamed, to: "Login-Redirect")
+        project.tabState.rename(renamed, to: "Login-Redirect")
 
         let result = await call(fixture, DrakkarMCPTools.workspaceStatus, ["workspace": "login"])
         #expect(result.isError)
@@ -558,13 +558,13 @@ struct AgentWorkspaceToolsTests {
         let childAgent = try #require(project.tabs(for: child).first?.agentPane).agentID
         let other = try await disk.newWorkspace(in: project)
         let otherName = project.toolName(of: other)
-        let otherAgent = try #require(project.addTab(in: other.path, kind: .shell, start: nil).orderedPanes.first)
+        let otherAgent = try #require(project.tabState.addTab(in: other.path, kind: .shell, start: nil).orderedPanes.first)
         let branch = try #require(fixture.parent.branch)
         let copy = try await disk.addClaudeCopy("agent-a1", base: branch, in: fixture.parent.path)
         try disk.write("draft.txt", "draft\n", in: copy)
         await project.refreshGit()
         let copyModel = try #require(project.copies.first { PathKey.normalized($0.path) == PathKey.normalized(copy) })
-        let copyAgent = try #require(project.addTab(in: copyModel.path, kind: .shell, start: nil).orderedPanes.first)
+        let copyAgent = try #require(project.tabState.addTab(in: copyModel.path, kind: .shell, start: nil).orderedPanes.first)
 
         for (tool, verbs, verb) in [
             (DrakkarMCPTools.mergeWorkspace, "merges", "merge"), (DrakkarMCPTools.deleteWorkspace, "deletes", "delete"),
@@ -644,7 +644,7 @@ struct AgentWorkspaceToolsTests {
         let path = child.path
         let tab = try #require(project.tabs(for: child).first)
         let first = try #require(tab.agentPane)
-        let second = try #require(project.split(.sideBySide, kind: .claude, in: tab))
+        let second = try #require(project.tabState.split(.sideBySide, kind: .claude, in: tab))
         #expect(await eventually { second.command != nil })
         fixture.disk.app.handle(ClaudeHookEvent(name: .stop, sessionID: second.hookSession, agentID: second.agentID))
         try await commitAndMerge(child, into: fixture)
@@ -795,7 +795,7 @@ struct AgentWorkspaceToolsTests {
         #expect(child.createdBy == .user)
         // Without its shell, which would keep any child, only who made it keeps it.
         for tab in project.tabs(for: child) {
-            project.removeTab(tab)
+            project.tabState.removeTab(tab)
         }
         // A count sees the branch ahead before the merge, as a background refresh may anyway: the
         // merge is then one from a terminal, and the row says "merged".
@@ -873,7 +873,7 @@ struct AgentWorkspaceToolsTests {
         let fixture = try await parentOnDisk()
         let project = fixture.project
         let child = try await child(fixture)
-        let shell = project.addTab(in: child.path, kind: .shell, start: nil)
+        let shell = project.tabState.addTab(in: child.path, kind: .shell, start: nil)
         try await commitAndMerge(child, into: fixture)
         try await stopAgent(of: child, in: fixture)
         #expect(await eventually { child.isMerged })

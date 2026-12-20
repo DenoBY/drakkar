@@ -40,7 +40,7 @@ struct WorkspaceSettingsReadToolTests {
 
         /// A shell pane in `workspace`, standing for its agent.
         func agent(in workspace: WorkspaceModel) throws -> String {
-            try #require(project.addTab(in: workspace.path, kind: .shell, start: nil).orderedPanes.first).agentID
+            try #require(project.tabState.addTab(in: workspace.path, kind: .shell, start: nil).orderedPanes.first).agentID
         }
     }
 
@@ -49,7 +49,7 @@ struct WorkspaceSettingsReadToolTests {
         try await prepare(disk)
         await disk.app.start(launchDirectory: nil)
         let project = await disk.open(disk.repo())
-        let pane = try #require(project.addTab(in: project.main.path, kind: .shell, start: nil).orderedPanes.first)
+        let pane = try #require(project.tabState.addTab(in: project.main.path, kind: .shell, start: nil).orderedPanes.first)
         return Fixture(disk: disk, project: project, tools: DrakkarTools(app: disk.app), mainAgent: pane.agentID)
     }
 
@@ -597,7 +597,7 @@ struct WorkspaceSettingsReadToolTests {
         let workspace = try await fixture.disk.newWorkspace(in: fixture.project)
         let elsewhere = fixture.disk.base.appending(path: "elsewhere", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: elsewhere, withIntermediateDirectories: true)
-        let tab = fixture.project.addTab(in: elsewhere, kind: .shell, start: nil)
+        let tab = fixture.project.tabState.addTab(in: elsewhere, kind: .shell, start: nil)
         let agent = try #require(tab.orderedPanes.first).agentID
         #expect(fixture.project.workspace(of: tab).isMain)
 

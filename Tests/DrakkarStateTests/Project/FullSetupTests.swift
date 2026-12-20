@@ -90,7 +90,7 @@ struct FullSetupTests {
             output: ""
         )
         project.services.workspaceRuns.record(failed, as: .setup, in: key)
-        let agent = try #require(project.tab(for: workspace)?.agentPane).agentID
+        let agent = try #require(project.tabState.tab(for: workspace)?.agentPane).agentID
         let instructions = try #require(
             await AgentWorkspaceBroker(app: fixture.harness.store).instructions(forAgent: agent)
         )
@@ -104,7 +104,7 @@ struct FullSetupTests {
         let fixture = try await workspaceWithFullSetup()
         let (harness, project, workspace) = (fixture.harness, fixture.project, fixture.workspace)
         let path = workspace.path
-        let tab = try #require(project.tab(for: workspace))
+        let tab = try #require(project.tabState.tab(for: workspace))
         harness.worktrees.fullSetupResult.withLock {
             $0 = .finished(ProcessResult(status: 3, stderr: Data("no dump\n".utf8)))
         }
@@ -223,7 +223,7 @@ struct FullSetupTests {
         let fixture = try await workspaceWithFullSetup()
         let (harness, project, workspace) = (fixture.harness, fixture.project, fixture.workspace)
         let path = workspace.path
-        let tab = try #require(project.tab(for: workspace))
+        let tab = try #require(project.tabState.tab(for: workspace))
         harness.worktrees.fullSetupRunsUntilStopped.withLock { $0 = "copying\n" }
         let run = Task { await project.setups.runFullSetup(in: path) }
         #expect(await eventually { project.setups.tasks[PathKey.normalized(path)] != nil })
@@ -289,7 +289,7 @@ struct FullSetupTests {
         project.updatePreferences { $0.fullSetupCommand = "make full" }
         await project.creations.newWorkspace(agent: .claude)
         let workspace = try #require(project.workspaces.first)
-        #expect(project.tab(for: workspace)?.orderedPanes.map(\.kind) == [.claude])
+        #expect(project.tabState.tab(for: workspace)?.orderedPanes.map(\.kind) == [.claude])
         return Fixture(harness: harness, project: project, workspace: workspace)
     }
 }

@@ -335,7 +335,7 @@ struct BacklogWorkspaceTests {
         let disk = try await DiskWorkspaces(hasInbox: true)
         let project = await disk.open(disk.repo())
         let workspace = try await disk.newWorkspace(in: project, type: "feature", name: "count")
-        project.addTab(in: workspace.path, kind: .claude, start: .new(sessionID: UUID()), activating: false)
+        project.tabState.addTab(in: workspace.path, kind: .claude, start: .new(sessionID: UUID()), activating: false)
         let id = try await report(takenIn: workspace.path, root: disk.repo(), disk: disk)
         let review = disk.center.store(for: project)
 

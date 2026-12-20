@@ -37,7 +37,7 @@ package final class ProjectModel {
     /// Worktrees of the repository that are neither the project's nor its agents', for the EXTERNAL group.
     package internal(set) var externalWorktrees: [WorkspaceModel] = []
     /// Every tab, open or running in the background, in creation order as the user reordered it
-    /// (``ProjectStore/moveTab(_:to:)``).
+    /// (``ProjectTabs/moveTab(_:to:)``).
     package internal(set) var tabs: [TabModel] = []
     package internal(set) var activeTabID: UUID? {
         didSet { if activeTabID != oldValue { delegate?.activeTabChanged() } }
@@ -97,6 +97,16 @@ package final class ProjectModel {
     /// The tab with `id`, open or in the background.
     package func tab(id: UUID) -> TabModel? {
         tabs.first { $0.id == id }
+    }
+
+    /// The tab a pane belongs to, open or in the background.
+    package func tab(of pane: PaneModel) -> TabModel? {
+        tabs.first { $0.panes[pane.id] === pane }
+    }
+
+    /// True for the model of a place on a server.
+    var isServerPlace: Bool {
+        services.server != nil
     }
 
     /// The terminal tabs of a copy in strip order, open or in the background.

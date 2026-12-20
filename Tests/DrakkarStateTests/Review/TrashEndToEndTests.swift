@@ -78,7 +78,7 @@ struct TrashEndToEndTests {
         let head = try await disk.commitAll("work", in: path)
         try disk.write(".env", "SECRET=1\n", in: path)
         let marker = try #require(try await WorktreeMarkerStore(git: disk.client).read(in: path))
-        project.addTab(in: path, kind: .shell, start: nil)
+        project.tabState.addTab(in: path, kind: .shell, start: nil)
         #expect(project.tabs(for: workspace).count == 2)
 
         let undo = try await delete(workspace, in: project, disk: disk) {

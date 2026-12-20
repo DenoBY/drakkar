@@ -362,7 +362,7 @@ struct WorktreeEndToEndTests {
         let project = await disk.open(repo)
         let gone = try await disk.newWorkspace(in: project)
         let kept = try await disk.newWorkspace(in: project)
-        project.open(gone)
+        project.tabState.open(gone)
         let entriesBefore = disk.gitdirEntries(in: repo)
         #expect(entriesBefore.count == 2)
 

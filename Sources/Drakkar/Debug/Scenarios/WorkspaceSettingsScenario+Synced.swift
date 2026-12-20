@@ -223,7 +223,7 @@ extension WorkspaceSettingsScenario {
         let agentFile = "agent.env"
         let ownWarning = "Visible to git: new workspaces don’t get it"
         let agentWarning = "Waits for you: git sees it"
-        let pane = try s.found(project.tab(for: workspace)?.agentPane, "the workspace's claude pane")
+        let pane = try s.found(project.tabState.tab(for: workspace)?.agentPane, "the workspace's claude pane")
         try await s.prepare(
             "shop has \(ownFile) and \(agentFile), neither ignored nor tracked; the user syncs \(ownFile) (Add file or "
                 + "folder's open panel is beyond a scenario)"

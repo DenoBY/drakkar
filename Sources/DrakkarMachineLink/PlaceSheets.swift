@@ -80,7 +80,7 @@ package final class PlaceSheets {
         let tab = place.tabStore
         tab.showPlace(place)
         app.select(tab)
-        place.openServerProgram(program, title: HostLogPanes.title(of: server))
+        place.tabState.openServerProgram(program, title: HostLogPanes.title(of: server))
         return true
     }
 
@@ -113,7 +113,7 @@ package final class PlaceSheets {
         let tab = store.tabStore
         tab.showPlace(store)
         app.select(tab)
-        store.openShell(in: main)
+        store.tabState.openShell(in: main)
         return true
     }
 

@@ -146,7 +146,7 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
     package func runningPrograms(of project: ProjectStore) -> [String] {
         let tabs = project.tabs
         let foregrounds = pool.foregrounds(in: tabs)
-        return tabs.compactMap { project.runningPrograms(in: $0, foregrounds: foregrounds) }.flatMap(\.names)
+        return tabs.compactMap { project.tabState.runningPrograms(in: $0, foregrounds: foregrounds) }.flatMap(\.names)
     }
 
     /// Puts `project` in front in this window: its tab selected, showing its place; a hidden repository of a folder of
@@ -240,7 +240,7 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         guard let dialog else {
             // None of its tabs is left to draw: answering Cancel clears it, so ⌘W does not wait on
             // it, and asks the busy-agent question that follows it.
-            if case .closeTabs = wanted { project.answerCloseTabs(close: false) }
+            if case .closeTabs = wanted { project.tabState.answerCloseTabs(close: false) }
             return
         }
         dialog.show(in: window)
@@ -501,12 +501,12 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
 
     /// Opens a shell tab in the main checkout.
     @objc package func newShellTab(_ sender: Any?) {
-        project?.newTab(.shell)
+        project?.tabState.newTab(.shell)
     }
 
     /// Opens a tab of the default agent in the main checkout.
     @objc package func newAgentTab(_ sender: Any?) {
-        project?.newTab(.defaultAgent)
+        project?.tabState.newTab(.defaultAgent)
     }
 
     /// Creates a workspace with the default agent (⌘N); in a folder of several repositories, opens the form to check
@@ -540,7 +540,7 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
 
     /// Opens the last closed tab again (⇧⌘T).
     @objc package func reopenClosedTab(_ sender: Any?) {
-        project?.reopenClosedTab()
+        project?.tabState.reopenClosedTab()
     }
 
     /// Shows or hides the side panel (⌘B); Sessions and Backlog have none.
@@ -622,7 +622,7 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         else {
             return
         }
-        project.move(pane, to: .newTabAfter(tab.id))
+        project.tabState.move(pane, to: .newTabAfter(tab.id))
     }
 
     /// Opens the Move to tab list under the focused pane's header (⇧⌃⌘T).
@@ -763,10 +763,10 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
             return project.viewState.mode == .workspaces
         case #selector(movePaneToNewTab(_:)):
             guard project.viewState.mode == .workspaces, let pane = project.activeTab?.focusedPane else { return false }
-            return project.canMoveToNewTab(pane)
+            return project.tabState.canMoveToNewTab(pane)
         case #selector(movePaneToTab(_:)):
             guard project.viewState.mode == .workspaces, let pane = project.activeTab?.focusedPane else { return false }
-            return !project.moveTargets(for: pane).isEmpty
+            return !project.tabState.moveTargets(for: pane).isEmpty
         case #selector(focusPaneLeft(_:)), #selector(focusPaneRight(_:)),
             #selector(focusPaneUp(_:)), #selector(focusPaneDown(_:)),
             #selector(swapPaneLeft(_:)), #selector(swapPaneRight(_:)),

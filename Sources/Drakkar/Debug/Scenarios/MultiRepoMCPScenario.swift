@@ -166,7 +166,7 @@ enum MultiRepoMCPScenario {
                     got: listed.map { $0.path.path(percentEncoded: false) }.joined(separator: ", ")
                 )
             }
-            try s.check(project.tab(for: workspace)?.agentPane != nil, "an agent of \(name)", got: "none")
+            try s.check(project.tabState.tab(for: workspace)?.agentPane != nil, "an agent of \(name)", got: "none")
             let notSetUp = s.app.store.workspaceNotices.map(\.title)
             try s.check(
                 notSetUp.contains("Workspaces of api aren’t set up"),
@@ -176,7 +176,7 @@ enum MultiRepoMCPScenario {
             made = workspace
         }
         let workspace = try s.found(made, "the workspace \(name)")
-        let agent = try s.found(project.tab(for: workspace)?.agentPane, "the agent of \(name)")
+        let agent = try s.found(project.tabState.tab(for: workspace)?.agentPane, "the agent of \(name)")
 
         try await s.step("Click the \(workspace.name) row") {
             try s.user.press(try s.ui.workspaceRow(workspace.name, in: window))
@@ -288,7 +288,7 @@ enum MultiRepoMCPScenario {
         s: ScenarioContext
     ) async throws {
         let group = try s.found(project.groups.workspaceGroup(of: workspace), "the record of \(name)")
-        let agent = try s.found(project.tab(for: workspace)?.agentPane, "the agent of \(name)")
+        let agent = try s.found(project.tabState.tab(for: workspace)?.agentPane, "the agent of \(name)")
         func member(_ name: String) throws -> URL {
             try s.found(
                 group.members.first { $0.project.lastPathComponent == name }?.worktree,

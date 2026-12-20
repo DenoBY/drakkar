@@ -972,7 +972,7 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         footer.delete.onPress = { [weak self] in self?.beginDelete() }
         footer.openTerminal.onPress = { [weak self] in
             guard let self, let target = self.store.target else { return }
-            self.project?.openShell(in: target)
+            self.project?.tabState.openShell(in: target)
         }
         footer.deleteMerged.onPress = { [weak self] in self?.beginDelete() }
         footer.more.onPress = { [weak self] in self?.showNoteMenu() }
@@ -1351,7 +1351,7 @@ private final class ReviewHeader: Surface {
 
     func show(store: ReviewStore, project: ProjectStore, target: WorkspaceModel, offline: OfflineMachine?) {
         let agentStatus = target.isMain ? project.mainStatus : project.status(of: target)
-        dot.style = target.isMain || project.tab(for: target) != nil ? agentStatus.dotStyle : .idle
+        dot.style = target.isMain || project.tabState.tab(for: target) != nil ? agentStatus.dotStyle : .idle
         if target.isMerged, agentStatus == .done { dot.style = .done }
         dot.isHidden = dot.style == .idle || dot.style == .hidden
         dot.showsHalo = dot.style == .working

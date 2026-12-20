@@ -187,7 +187,7 @@ extension AppStore {
             if let saved = store.tabState.layoutToRestore {
                 store.restore(saved)
             } else {
-                store.startWaitingPanes()
+                store.tabState.startWaitingPanes()
             }
             store.followPlaceList()
             await store.placeAnswers()

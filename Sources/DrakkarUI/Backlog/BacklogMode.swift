@@ -161,7 +161,7 @@ final class BacklogController {
             return project.backlogPane(of: task)?.displayStatus ?? .idle
         case .workspace?:
             guard let place = project.backlogPlace(of: task), let workspace = project.backlogWorkspace(of: task),
-                place.tab(for: workspace) != nil
+                place.tabState.tab(for: workspace) != nil
             else { return .idle }
             return place.status(of: workspace)
         case nil:

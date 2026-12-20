@@ -214,7 +214,7 @@ extension SiteShotsScenario {
                     "a workspace \(name)",
                     got: "workspaces: \(site.project.workspaces.map { $0.branch ?? $0.folderName })"
                 )
-                _ = try s.found(site.project.tab(for: workspace), "a tab of \(name)")
+                _ = try s.found(site.project.tabState.tab(for: workspace), "a tab of \(name)")
             }
         }
     }
@@ -226,7 +226,7 @@ extension SiteShotsScenario {
             try await s.step("Wait for the workspaces' reports to the lead", within: .seconds(420)) {
             } expect: {
                 let statuses = handedOut.map { name in
-                    (name, handedOutWorkspace(name, site).flatMap { site.project.tab(for: $0)?.status })
+                    (name, handedOutWorkspace(name, site).flatMap { site.project.tabState.tab(for: $0)?.status })
                 }
                 let shown = statuses.map { "\($0.0): \($0.1.map { "\($0)" } ?? "no tab")" }.joined(separator: ", ")
                 // Done turns idle once the user saw it.
@@ -244,7 +244,7 @@ extension SiteShotsScenario {
         try await s.prepare("The user looks at the lead") {
             site.project.showPlace(site.project)
             site.project.viewState.show(.workspaces)
-            site.project.activate(lead)
+            site.project.tabState.activate(lead)
         }
     }
 
@@ -265,16 +265,16 @@ extension SiteShotsScenario {
         try await s.prepare("The user looks at the lead") {
             site.project.showPlace(site.project)
             site.project.viewState.show(.workspaces)
-            site.project.activate(lead)
+            site.project.tabState.activate(lead)
         }
         try await showInWindow([.needsYou, .finished], s: s)
         var asks: [(PaneModel, String)] = []
         for (name, ask) in attentionAsks {
             let workspace = try s.found(handedOutWorkspace(name, site), "the workspace \(name)")
-            asks.append((try s.found(site.project.tab(for: workspace)?.agentPane, "the claude of \(name)"), ask))
+            asks.append((try s.found(site.project.tabState.tab(for: workspace)?.agentPane, "the claude of \(name)"), ask))
         }
         let health = try s.found(site.workspaces[.health], "the workspace of \(Agent.health.name)")
-        let asking = try s.found(site.project.tab(for: health)?.agentPane, "the claude of health-endpoint")
+        let asking = try s.found(site.project.tabState.tab(for: health)?.agentPane, "the claude of health-endpoint")
         asks.append((asking, questionAsk))
         // The user asked them before turning to the lead; their answers come while it is in front.
         try await s.prepare("Three agents behind the lead have a short ask each") {
@@ -320,7 +320,7 @@ extension SiteShotsScenario {
             let notices = center.stack(in: place).filter { if case .agent = $0.content { true } else { false } }
             try s.check(notices.count >= 2, "two notices of agents or more", got: "\(notices.count)")
             // The notice and the sidebar tell the same: the agent that asks needs you there too.
-            let health = site.workspaces[.health].flatMap { site.project.tab(for: $0)?.status }
+            let health = site.workspaces[.health].flatMap { site.project.tabState.tab(for: $0)?.status }
             let words = health.map { "\($0)" } ?? "no tab"
             try s.check(health == .needsYou, "health-endpoint needs you", got: words)
             let views = s.ui.views(in: site.window).compactMap { $0 as? NoticeView }

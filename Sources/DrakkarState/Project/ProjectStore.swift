@@ -103,8 +103,10 @@ package final class ProjectStore: Identifiable {
     @ObservationIgnored package let places: TabPlaces
     /// The workspaces of a folder of several repositories: their records, the Adds of projects and the members' events.
     @ObservationIgnored package let groups: WorkspaceGroups
-    /// What the project keeps about its tabs besides them: the last shown, the closed, the saved still to place.
-    @ObservationIgnored let tabState = ProjectTabs()
+    /// The project's tabs: their opening, closing, order and titles, and what is kept about them besides.
+    @ObservationIgnored package let tabState: ProjectTabs
+    /// The programs of the project's panes: their starts, exits and sessions on a server.
+    @ObservationIgnored package let panePrograms: PanePrograms
     /// How the window shows the project: its mode and panels, the name being renamed, the saved positions.
     @ObservationIgnored package let viewState: ProjectViewState
 
@@ -152,6 +154,16 @@ package final class ProjectStore: Identifiable {
         )
         places = TabPlaces(root: project.root, home: home, watch: watch)
         viewState = ProjectViewState(home: home?.viewState, app: app)
+        panePrograms = PanePrograms(model: model, app: app)
+        tabState = ProjectTabs(
+            model: model,
+            programs: panePrograms,
+            viewState: viewState,
+            agentCopies: agentCopies,
+            setups: setups,
+            creations: creations,
+            app: app
+        )
         let preferences = app?.preferences(for: project.root)
         languageServersAllowed = preferences?.languageServersAllowed ?? false
         gitState = ProjectGitState(
@@ -164,6 +176,7 @@ package final class ProjectStore: Identifiable {
         model.delegate = self
         groups.delegate = self
         setups.delegate = self
+        setups.agentTabs = tabState
         agentCopies.delegate = self
         removals.delegate = self
         settings.delegate = self
@@ -171,6 +184,8 @@ package final class ProjectStore: Identifiable {
         gitState.delegate = self
         watch.delegate = self
         viewState.delegate = self
+        tabState.delegate = self
+        panePrograms.delegate = self
     }
 
     /// Takes what was saved about the project again, as its start does: a server's place once its server's word is
@@ -222,12 +237,14 @@ package final class ProjectStore: Identifiable {
         model.tab(id: id)
     }
 
-    /// The terminal tab of a workspace that was shown last, or its first one.
-    ///
-    /// A workspace has one tab until a pane moves out of it into a tab of its own.
+    /// See ``ProjectTabs/tab(for:)``.
     package func tab(for workspace: WorkspaceModel) -> TabModel? {
-        let own = tabs(for: workspace)
-        return own.first { $0.id == tabState.lastTabID(of: workspace.path) } ?? own.first
+        tabState.tab(for: workspace)
+    }
+
+    /// See ``ProjectModel/tab(of:)``.
+    package func tab(of pane: PaneModel) -> TabModel? {
+        model.tab(of: pane)
     }
 
     /// See ``ProjectModel/tabs(for:)``.
@@ -408,6 +425,48 @@ package final class ProjectStore: Identifiable {
         if count == 1 { return state ?? "" }
         let tabsText = count == 0 ? "no tabs open" : "\(count) tabs"
         return [state, tabsText].compactMap(\.self).joined(separator: " · ")
+    }
+
+    // MARK: - Layout
+
+    /// The tabs and panes to restore on the next launch.
+    func layout() -> ProjectLayout {
+        if let saved = tabState.layoutToRestore { return saved }
+        let commitFiles = tabState.commitFileLayouts
+        return ProjectLayout(
+            root: project.root,
+            workspaces: tabState.workspaceLayouts(),
+            selectedWorkspace: activeTab.map(\.workspacePath),
+            mode: viewState.mode.rawValue,
+            review: viewState.reviewPosition,
+            backlogCardWidth: viewState.backlogCardWidth,
+            places: places.savedLayouts(),
+            shownPlace: places.savedShown?.rawValue,
+            commitDiffs: commitFiles.tabs.isEmpty ? nil : commitFiles.tabs,
+            selectedCommitDiff: commitFiles.selected
+        )
+    }
+
+    /// Opens the saved tabs again, agents resuming their sessions, and the saved mode; a project
+    /// left without tabs shows the empty state, where the user picks a shell or an agent himself.
+    ///
+    /// Only terminal tabs were ever saved, so a Review tab of an older Drakkar never comes back:
+    /// Review is a mode now, restored from `mode` and `review`.
+    ///
+    /// - Parameters:
+    ///   - layout: The saved tabs and mode.
+    ///   - startingPanes: Whether the panes start now; a place whose server does not answer shows its tabs, and its
+    ///     panes start once the server answers (``ProjectTabs/startWaitingPanes()``).
+    func restore(_ layout: ProjectLayout, startingPanes: Bool = true) {
+        tabState.layoutToRestore = nil
+        places.restore(layout)
+        tabState.restoreTabs(layout, startingPanes: startingPanes)
+        viewState.reviewPosition = layout.review
+        viewState.backlogCardWidth = layout.backlogCardWidth
+        // After the tabs: activating one switches to Workspaces.
+        viewState.show(layout.mode.flatMap(WorkMode.init(rawValue:)) ?? .workspaces)
+        // In that mode: the place takes the mode of the one on show.
+        app?.showWaitingPlace(of: self)
     }
 
     // MARK: - Lifecycle

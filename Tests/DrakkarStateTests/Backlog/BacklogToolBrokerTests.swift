@@ -36,8 +36,8 @@ struct BacklogToolBrokerTests {
         await disk.app.start(launchDirectory: nil)
         let project = await disk.open(disk.repo())
         let workspace = try await disk.newWorkspace(in: project, type: "feature", name: "count")
-        let main = try #require(project.addTab(in: project.main.path, kind: .shell, start: nil).orderedPanes.first)
-        let own = try #require(project.addTab(in: workspace.path, kind: .shell, start: nil).orderedPanes.first)
+        let main = try #require(project.tabState.addTab(in: project.main.path, kind: .shell, start: nil).orderedPanes.first)
+        let own = try #require(project.tabState.addTab(in: workspace.path, kind: .shell, start: nil).orderedPanes.first)
         return Fixture(
             disk: disk,
             project: project,
@@ -319,7 +319,7 @@ struct BacklogToolBrokerTests {
         let app = fixture.disk.app
         let window = try #require(app.window(of: fixture.project))
         let tab = try #require(fixture.project.tabs.first { $0.panes[fixture.mainPane.id] != nil })
-        fixture.project.activate(tab)
+        fixture.project.tabState.activate(tab)
         app.keyWindowID = window.id
         #expect(app.isVisible(tab, in: fixture.project))
         await add(fixture)

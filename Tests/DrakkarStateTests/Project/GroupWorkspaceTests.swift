@@ -294,7 +294,7 @@ struct GroupWorkspaceTests {
         #expect(failure.output == "no database")
         #expect(root.notice == nil)
         #expect(root.creations.agentStage(of: model) == .setupFailed)
-        let tab = try #require(root.tab(for: model))
+        let tab = try #require(root.tabState.tab(for: model))
         #expect(tab.orderedPanes.map(\.kind) == [.shell])
         #expect(root.setups.setupStrip(in: tab)?.pane.id == failure.shellPaneID)
 
@@ -342,7 +342,7 @@ struct GroupWorkspaceTests {
         #expect(left.projects == ["web"])
         #expect(left.code == 4)
         #expect(!left.agentRuns)
-        #expect(root.tab(for: model)?.orderedPanes.map(\.kind) == [.shell])
+        #expect(root.tabState.tab(for: model)?.orderedPanes.map(\.kind) == [.shell])
     }
 
     @Test(
@@ -384,7 +384,7 @@ struct GroupWorkspaceTests {
         }
         #expect(stop.projects == ["api", "web"])
         #expect(!stop.agentRuns && !stop.isRunning)
-        let tab = try #require(root.tab(for: model))
+        let tab = try #require(root.tabState.tab(for: model))
         #expect(tab.orderedPanes.map(\.kind) == [.shell])
         #expect(root.setups.setupStrip(in: tab)?.pane.id == stop.shellPaneID)
         #expect(
@@ -511,7 +511,7 @@ struct GroupWorkspaceTests {
         #expect(question.runs == ["api"])
         #expect(api.setups.approvals.isEmpty)
         #expect(root.creations.agentStage(of: model) == .waitingForSetupApproval)
-        let tab = try #require(root.tab(for: model))
+        let tab = try #require(root.tabState.tab(for: model))
         #expect(tab.orderedPanes.map(\.kind) == [.shell])
 
         await root.setups.approveGroupSetup(try #require(root.setups.groupApproval))
@@ -555,7 +555,7 @@ struct GroupWorkspaceTests {
         #expect(failure.projects == ["api"])
         #expect(!failure.agentRuns)
         #expect(failure.output.contains("did not start"), "\(failure.output)")
-        let tab = try #require(root.tab(for: model))
+        let tab = try #require(root.tabState.tab(for: model))
         #expect(tab.orderedPanes.map(\.kind) == [.shell])
         guard case .couldNotStart = api.services.workspaceRuns.lastRuns(in: key)?.setup?.result else {
             Issue.record("expected a setup that could not start in api's run log")
@@ -584,7 +584,7 @@ struct GroupWorkspaceTests {
         #expect(root.setups.status(at: model.path) == nil)
         #expect(root.setups.group(at: model.path) == nil)
         #expect(root.creations.agentStage(of: model) == .agentStarted)
-        #expect(root.tab(for: model)?.orderedPanes.map(\.kind) == [.claude])
+        #expect(root.tabState.tab(for: model)?.orderedPanes.map(\.kind) == [.claude])
         #expect(
             AgentWorkspaceBroker.failedSetupLines(of: model, in: root)
                 == ["Setup of api failed — it can't be run in this workspace."]

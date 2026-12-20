@@ -231,7 +231,7 @@ enum SetupStopScenario {
             try s.user.press(try s.ui.button("Ask ✻ claude to fix", in: window))
         } expect: {
             let tab = try s.found(project.activeTab, "an active tab")
-            try ScenarioCheckFailure.requireEqual(project.title(of: tab), "workspace setup", "the new tab's title")
+            try ScenarioCheckFailure.requireEqual(project.tabState.title(of: tab), "workspace setup", "the new tab's title")
             try s.check(
                 project.workspace(of: tab).isMain,
                 "the tab in the main checkout",
@@ -250,7 +250,7 @@ enum SetupStopScenario {
                 got: command
             )
             try s.check(
-                project.tab(for: workspace)?.agentPane == nil,
+                project.tabState.tab(for: workspace)?.agentPane == nil,
                 "\(workspace.name)'s own tab still without claude",
                 got: "a claude there"
             )

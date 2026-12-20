@@ -8,6 +8,6 @@ package struct SendAgent {
 
     /// ``label`` cut to 20 characters, for Send's title.
     package var shortLabel: String {
-        ProjectStore.shortened(label)
+        ProjectTabs.shortened(label)
     }
 }

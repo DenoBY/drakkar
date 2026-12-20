@@ -145,7 +145,7 @@ extension MultiRepoMCPScenario {
         window: NSWindow,
         s: ScenarioContext
     ) async throws {
-        let agent = try s.found(project.tab(for: workspace)?.agentPane, "the agent of \(name)")
+        let agent = try s.found(project.tabState.tab(for: workspace)?.agentPane, "the agent of \(name)")
         let group = try s.found(project.groups.workspaceGroup(of: workspace), "the record of \(name)")
         let api = try s.found(group.members.first { $0.project.lastPathComponent == "api" }, "api in \(name)")
         try await s.step("Click the \(workspace.name) row") {

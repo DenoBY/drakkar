@@ -107,7 +107,7 @@ struct OfflinePlaceTests {
         let place = opened.place
         let workspace = place.workspaces[0]
         let pane = try #require(
-            place.addTab(in: workspace.path, kind: .defaultAgent, start: .new(sessionID: UUID())).orderedPanes.first
+            place.tabState.addTab(in: workspace.path, kind: .defaultAgent, start: .new(sessionID: UUID())).orderedPanes.first
         )
         #expect(await eventually { pane.status == .error })
         pane.command = PaneCommand(command: "attach s-9", directory: URL(filePath: "/"))
@@ -189,7 +189,7 @@ struct OfflinePlaceTests {
         let workspace = place.workspaces[0]
         let key = PathKey.normalized(workspace.path)
         let pane = try #require(
-            place.addTab(in: workspace.path, kind: .defaultAgent, start: .new(sessionID: UUID())).orderedPanes.first
+            place.tabState.addTab(in: workspace.path, kind: .defaultAgent, start: .new(sessionID: UUID())).orderedPanes.first
         )
         let note = LineNote(
             note: ReviewNote(path: "a.py", line: 1, code: "one", text: "Sent last run", isOnRemovedLine: false),
@@ -223,7 +223,7 @@ struct OfflinePlaceTests {
         let workspace = place.workspaces[0]
         let key = PathKey.normalized(workspace.path)
         let pane = try #require(
-            place.addTab(in: workspace.path, kind: .defaultAgent, start: .new(sessionID: UUID())).orderedPanes.first
+            place.tabState.addTab(in: workspace.path, kind: .defaultAgent, start: .new(sessionID: UUID())).orderedPanes.first
         )
         #expect(await eventually { pane.status == .error })
         pane.command = PaneCommand(command: "attach s-9", directory: URL(filePath: "/"))

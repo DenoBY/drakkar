@@ -194,7 +194,7 @@ extension InboxStoreTests {
         let fixture = try AutomationsFixture()
         let id = try await report(fixture)
         let project = try #require(fixture.app.project(at: fixture.harness.root))
-        let shown = project.newTab(.shell)
+        let shown = project.tabState.newTab(.shell)
         let held = Latch()
         fixture.harness.locator.pause.withLock { $0 = { await held.wait() } }
 
@@ -343,7 +343,7 @@ extension InboxStoreTests {
         #expect(agent.taken != nil)
 
         fixture.harness.locator.missing.withLock { $0 = false }
-        agent.project.restart(agent.pane)
+        agent.project.panePrograms.restart(agent.pane)
         #expect(await agent.arrives(at: .working))
         #expect(await eventually { agent.pane.command?.command?.contains("Fix the 500") == true })
     }
@@ -380,7 +380,7 @@ extension InboxStoreTests {
         let tab = try #require(agent.tab)
         let other = PaneModel(kind: .claude, directory: agent.project.main.path)
         tab.insert(other, at: .left, of: agent.pane.id)
-        agent.project.launch(other, start: .new(sessionID: UUID()))
+        agent.project.panePrograms.launch(other, start: .new(sessionID: UUID()))
         #expect(await eventually { other.command != nil })
         #expect(tab.agentPane === other)
         agent.send(.sessionStart, to: other, session: other.hookSession, source: "startup")
@@ -400,7 +400,7 @@ extension InboxStoreTests {
         #expect(agent.taken?.paneID == agent.pane.id)
         #expect(await agent.followedStatus() == .finished)
         let tab = try #require(agent.tab)
-        agent.project.close(tab, answer: .stop)
+        agent.project.tabState.close(tab, answer: .stop)
         await agent.inbox.writesEnded()
         #expect(await agent.followedStatus() == .finished)
         #expect(agent.taken?.sessionID == "cleared")
@@ -412,9 +412,9 @@ extension InboxStoreTests {
         let agent = try await agent(in: .mainCheckout, fixture)
         agent.starts()
         let session = try #require(agent.taken?.sessionID)
-        agent.project.paneExited(agent.pane, code: 0)
+        agent.project.panePrograms.paneExited(agent.pane, code: 0)
         fixture.harness.sessions.live.withLock { $0 = [AgentPresence(pid: 99, sessionID: session)] }
-        agent.project.restart(agent.pane)
+        agent.project.panePrograms.restart(agent.pane)
         #expect(await eventually { agent.pane.command?.command?.contains("--fork-session") == true })
         #expect(agent.pane.sessionID != session)
         #expect(agent.taken?.sessionID == agent.pane.sessionID)
@@ -454,11 +454,11 @@ extension InboxStoreTests {
         let agent = try await agent(in: .mainCheckout, try AutomationsFixture())
         agent.starts()
         #expect(await agent.arrives(at: .working))
-        agent.project.paneExited(agent.pane, code: 0)
+        agent.project.panePrograms.paneExited(agent.pane, code: 0)
         #expect(await agent.arrives(at: .needsYou))
         #expect(agent.taken != nil)
 
-        agent.project.restart(agent.pane)
+        agent.project.panePrograms.restart(agent.pane)
         #expect(await eventually { agent.pane.command?.command?.contains("--resume") == true })
         #expect(await agent.followedStatus() == .needsYou)
         agent.send(.sessionStart, source: "resume")
@@ -467,9 +467,9 @@ extension InboxStoreTests {
         #expect(await agent.arrives(at: .working))
         agent.send(.permissionRequest)
         #expect(await agent.arrives(at: .needsYou))
-        agent.project.paneExited(agent.pane, code: 1)
+        agent.project.panePrograms.paneExited(agent.pane, code: 1)
         #expect(await agent.followedStatus() == .needsYou)
-        agent.project.restart(agent.pane)
+        agent.project.panePrograms.restart(agent.pane)
         agent.send(.sessionStart, source: "resume")
         agent.send(.userPromptSubmit)
         agent.send(.stop)
@@ -480,10 +480,10 @@ extension InboxStoreTests {
     func finishedThenExitAndRestart() async throws {
         let agent = try await agent(in: .mainCheckout, try AutomationsFixture())
         #expect(await agent.finishes())
-        agent.project.paneExited(agent.pane, code: 0)
+        agent.project.panePrograms.paneExited(agent.pane, code: 0)
         #expect(await agent.followedStatus() == .finished)
 
-        agent.project.restart(agent.pane)
+        agent.project.panePrograms.restart(agent.pane)
         // Starting shows as working, and then it idles: neither is work.
         #expect(agent.pane.isStarting)
         #expect(agent.pane.displayStatus == .working)
@@ -502,7 +502,7 @@ extension InboxStoreTests {
         agent.starts()
         #expect(await agent.arrives(at: .working))
         let session = try #require(agent.taken?.sessionID)
-        agent.project.launch(agent.pane, start: .resume(sessionID: session))
+        agent.project.panePrograms.launch(agent.pane, start: .resume(sessionID: session))
         #expect(agent.pane.displayStatus == .working)
         #expect(await agent.arrives(at: .needsYou))
     }
@@ -552,7 +552,7 @@ extension InboxStoreTests {
         fixture.harness.files.add(fixture.harness.root, .file)
         #expect(await agent.followedStatus() == .needsYou)
         let tab = try #require(agent.tab)
-        agent.project.close(tab, answer: .stop)
+        agent.project.tabState.close(tab, answer: .stop)
         #expect(await agent.followedStatus() == .needsYou)
 
         fixture.harness.files.add(fixture.harness.root, .folder)
@@ -662,7 +662,7 @@ extension InboxStoreTests {
         agent.starts()
         #expect(await agent.settles())
         let tab = try #require(agent.tab)
-        agent.project.close(tab, answer: .stop)
+        agent.project.tabState.close(tab, answer: .stop)
         #expect(await agent.isFreed())
     }
 
@@ -672,7 +672,7 @@ extension InboxStoreTests {
         agent.starts()
         #expect(await agent.settles())
         let tab = try #require(agent.tab)
-        agent.project.close(tab, answer: .stop)
+        agent.project.tabState.close(tab, answer: .stop)
         #expect(await agent.isFreed())
         #expect(agent.project.workspaces.count == 1)
     }
@@ -686,7 +686,7 @@ extension InboxStoreTests {
         #expect(await agent.settles())
         let tab = try #require(agent.tab)
         tab.addRight(PaneModel(kind: .shell, directory: agent.project.main.path))
-        agent.project.removePane(agent.pane, from: tab)
+        agent.project.tabState.removePane(agent.pane, from: tab)
         #expect(await agent.isFreed())
         #expect(agent.project.tab(id: tab.id) != nil)
     }
@@ -697,7 +697,7 @@ extension InboxStoreTests {
         #expect(await agent.finishes())
         let was = agent.taken
         let tab = try #require(agent.tab)
-        agent.project.close(tab, answer: .stop)
+        agent.project.tabState.close(tab, answer: .stop)
         #expect(await agent.followedStatus() == .finished)
         #expect(agent.taken == was)
     }
@@ -707,7 +707,7 @@ extension InboxStoreTests {
         let agent = try await agent(in: .mainCheckout, try AutomationsFixture())
         agent.starts()
         let tab = try #require(agent.tab)
-        agent.project.close(tab, answer: .keepRunning)
+        agent.project.tabState.close(tab, answer: .keepRunning)
         #expect(!tab.isOpen)
         #expect(await agent.followedStatus() == .working)
         agent.send(.stop)
@@ -719,8 +719,8 @@ extension InboxStoreTests {
         let agent = try await agent(in: .mainCheckout, try AutomationsFixture())
         agent.starts()
         let source = try #require(agent.tab)
-        let target = agent.project.newTab(.shell)
-        #expect(agent.project.move(agent.pane, to: .tab(target.id)) === target)
+        let target = agent.project.tabState.newTab(.shell)
+        #expect(agent.project.tabState.move(agent.pane, to: .tab(target.id)) === target)
         #expect(agent.project.tab(id: source.id) == nil)
         #expect(agent.taken != nil)
         #expect(await agent.followedStatus() == .working)
@@ -730,9 +730,9 @@ extension InboxStoreTests {
     func shellInPlaceOfAgent() async throws {
         let agent = try await agent(in: .mainCheckout, try AutomationsFixture())
         agent.starts()
-        agent.project.paneExited(agent.pane, code: 0)
+        agent.project.panePrograms.paneExited(agent.pane, code: 0)
         #expect(await agent.arrives(at: .needsYou))
-        agent.project.openShell(in: agent.pane)
+        agent.project.panePrograms.openShell(in: agent.pane)
         #expect(await agent.isFreed())
     }
 
@@ -751,10 +751,10 @@ extension InboxStoreTests {
         #expect(taken.status == .needsYou)
         #expect(taken.paneID == nil)
         let workspace = try #require(project.workspaces.first)
-        #expect(project.tab(for: workspace) == nil)
+        #expect(project.tabState.tab(for: workspace) == nil)
 
         await project.setups.approveSetup(hash: try #require(project.setups.approval).hash)
-        let pane = try #require(project.tab(for: workspace)?.agentPane)
+        let pane = try #require(project.tabState.tab(for: workspace)?.agentPane)
         let followed = await eventually {
             let taken = fixture.inbox.item(id)?.planPoints.first?.taken
             return taken?.status == .working && taken?.paneID == pane.id
@@ -784,7 +784,7 @@ extension InboxStoreTests {
         )
         #expect(project.setups.runningSetup(at: workspace.path) != nil)
         #expect(project.creations.agentStage(of: workspace) == .agentStarted)
-        #expect(project.tab(for: workspace) == nil)
+        #expect(project.tabState.tab(for: workspace) == nil)
 
         await fixture.inbox.followTakenPoints()
         #expect(fixture.inbox.item(id)?.planPoints.first?.taken?.status == .needsYou)
@@ -803,11 +803,11 @@ extension InboxStoreTests {
         try await fixture.inbox.startAgent(id, point: 0, in: .newWorkspace)
         let project = try #require(fixture.app.project(at: fixture.harness.root))
         let workspace = try #require(project.workspaces.first)
-        let tab = try #require(project.tab(for: workspace))
+        let tab = try #require(project.tabState.tab(for: workspace))
         var taken = try #require(fixture.inbox.item(id)?.planPoints.first?.taken)
         taken.paneID = nil
         taken.sessionID = nil
-        project.close(tab, answer: .stop)
+        project.tabState.close(tab, answer: .stop)
         fixture.inbox.setTaken(taken, point: 0, of: id)
         project.creations.agentTasks[PathKey.normalized(workspace.path)] = AgentTask(
             prompt: "Fix the 500",
@@ -834,10 +834,10 @@ extension InboxStoreTests {
         let workspace = try #require(project.workspaces.first)
         #expect(project.creations.agentStage(of: workspace) == .setupFailed)
         #expect(fixture.inbox.item(id)?.planPoints.first?.taken?.status == .needsYou)
-        let shell = try #require(project.tab(for: workspace))
+        let shell = try #require(project.tabState.tab(for: workspace))
         #expect(shell.agentPane == nil)
 
-        project.close(shell, answer: .stop)
+        project.tabState.close(shell, answer: .stop)
         await fixture.inbox.followTakenPoints()
         #expect(fixture.inbox.item(id)?.planPoints.first?.taken?.status == .needsYou)
     }
@@ -860,7 +860,7 @@ extension InboxStoreTests {
         let was = try #require(agent.taken)
         #expect(was.isMerged)
         let tab = try #require(agent.tab)
-        agent.project.close(tab, answer: .stop)
+        agent.project.tabState.close(tab, answer: .stop)
         await agent.inbox.followTakenPoints()
         #expect(agent.taken == was)
         fixture.app.closeProject(agent.project)
@@ -875,7 +875,7 @@ extension InboxStoreTests {
         let workspace = try #require(agent.project.workspaces.first)
         workspace.markMerged(tip: "abc")
         let tab = try #require(agent.tab)
-        agent.project.close(tab, answer: .stop)
+        agent.project.tabState.close(tab, answer: .stop)
         #expect(await eventually { agent.taken?.isMerged == true })
         #expect(agent.taken != nil)
     }
@@ -896,7 +896,7 @@ extension InboxStoreTests {
         #expect(workspace.availability == .missing)
         #expect(await agent.followedStatus() == .working)
 
-        agent.project.close(try #require(agent.tab), answer: .stop)
+        agent.project.tabState.close(try #require(agent.tab), answer: .stop)
         #expect(await agent.followedStatus() == .needsYou)
         // Without a tab the row is kept for its point: Forget is what lets the point go.
         await project.refreshGit()
@@ -916,7 +916,7 @@ extension InboxStoreTests {
         let key = PathKey.normalized(workspace.path)
         agent.project.removals.finishingByUser.insert(key)
         let tab = try #require(agent.tab)
-        agent.project.close(tab, answer: .stop)
+        agent.project.tabState.close(tab, answer: .stop)
         #expect(await agent.followedStatus() == .working)
 
         agent.project.removals.finishingByUser.remove(key)
@@ -930,22 +930,22 @@ extension InboxStoreTests {
         working.starts()
         let key = PathKey.normalized(try #require(working.project.workspaces.first?.path))
         let batch = UUID()
-        working.project.retireTabs(at: [key], batch: batch)
+        working.project.tabState.retireTabs(at: [key], batch: batch)
         #expect(working.tab == nil)
         #expect(await working.followedStatus() == .working)
-        working.project.restoreRetiredTabs(batch: batch, at: [key])
+        working.project.tabState.restoreRetiredTabs(batch: batch, at: [key])
         let back = try reopened(working)
         #expect(back.pane.status == .stopped)
         #expect(await back.arrives(at: .needsYou))
 
-        back.project.restart(back.pane)
+        back.project.panePrograms.restart(back.pane)
         back.send(.sessionStart, source: "resume")
         back.send(.userPromptSubmit)
         back.send(.stop)
         #expect(await back.arrives(at: .finished))
         let again = UUID()
-        back.project.retireTabs(at: [key], batch: again)
-        back.project.restoreRetiredTabs(batch: again, at: [key])
+        back.project.tabState.retireTabs(at: [key], batch: again)
+        back.project.tabState.restoreRetiredTabs(batch: again, at: [key])
         let last = try reopened(back)
         #expect(last.pane.status == .stopped)
         #expect(await last.followedStatus() == .finished)
@@ -964,7 +964,7 @@ extension InboxStoreTests {
         agent.send(.userPromptSubmit)
         agent.send(.permissionRequest)
         #expect(await eventually { agent.taken?.status == .needsYou })
-        agent.project.paneExited(agent.pane, code: 0)
+        agent.project.panePrograms.paneExited(agent.pane, code: 0)
         let was = try #require(agent.taken)
         let workspace = try #require(project.workspaces.first)
 
@@ -1025,7 +1025,7 @@ extension InboxStoreTests {
         let agent = try await agentOnDisk(disk, project: project, report: id)
         let was = try #require(agent.taken)
         let review = disk.center.store(for: project)
-        agent.project.paneExited(agent.pane, code: 0)
+        agent.project.panePrograms.paneExited(agent.pane, code: 0)
         _ = try await delete(try #require(project.workspaces.first), in: review)
         #expect(agent.taken == nil)
 
@@ -1099,7 +1099,7 @@ extension InboxStoreTests {
         }
         let closedFolder = try folder(taken(0))
         let openFolder = try folder(taken(1))
-        project.close(try #require(project.tabs.first { $0.workspacePath == closedFolder }), answer: .stop)
+        project.tabState.close(try #require(project.tabs.first { $0.workspacePath == closedFolder }), answer: .stop)
         let started = try #require(project.tabs.first { $0.workspacePath == openFolder }?.agentPane)
         #expect(await eventually { started.command != nil })
         let kept = try #require(started.sessionID)
@@ -1137,7 +1137,7 @@ extension InboxStoreTests {
         let agent = try await agent(in: .newWorkspace, fixture)
         let was = try #require(agent.taken)
         let workspace = try #require(agent.project.workspaces.first)
-        agent.project.close(try #require(agent.tab), answer: .stop)
+        agent.project.tabState.close(try #require(agent.tab), answer: .stop)
         workspace.markMerged(tip: "abc")
         let old = Taken(
             project: was.project,
@@ -1157,7 +1157,7 @@ extension InboxStoreTests {
         let workspace = try #require(agent.project.workspaces.first)
         #expect(await eventually { agent.project.removals.mergeCheckTask == nil })
         agent.project.removals.mergeCheckTask = Task {}
-        agent.project.close(try #require(agent.tab), answer: .stop)
+        agent.project.tabState.close(try #require(agent.tab), answer: .stop)
         await agent.inbox.followTakenPoints()
         #expect(agent.taken != nil)
         agent.project.removals.mergeCheckTask = nil
@@ -1174,7 +1174,7 @@ extension InboxStoreTests {
         #expect(await eventually { agent.project.removals.mergeCheckTask == nil })
         // The check asks this Mac's host, which this harness lacks, and would end at once: one under way stands in.
         agent.project.removals.mergeCheckTask = Task {}
-        agent.project.close(try #require(agent.tab), answer: .stop)
+        agent.project.tabState.close(try #require(agent.tab), answer: .stop)
         await agent.inbox.followTakenPoints()
         #expect(agent.taken != nil)
         // As a check's end does.

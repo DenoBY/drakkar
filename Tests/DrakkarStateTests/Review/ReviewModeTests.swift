@@ -48,7 +48,7 @@ struct ReviewModeTests {
         let harness = ReviewHarness(Self.twoFiles)
         let (project, review) = await harness.open()
         let fix = try #require(project.workspaces.first)
-        project.open(fix)
+        project.tabState.open(fix)
         review.review(fix)
         #expect(await loaded(review))
         review.select("b.py")

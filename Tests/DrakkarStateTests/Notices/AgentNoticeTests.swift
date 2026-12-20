@@ -19,10 +19,10 @@ struct AgentNoticeTests {
     /// Opens a project with a claude tab whose agent has started, and a shell tab in front of it.
     private func hiddenAgent(_ harness: Harness) async -> HiddenAgent? {
         let project = await harness.open()
-        let tab = project.newTab(.claude)
+        let tab = project.tabState.newTab(.claude)
         guard let pane = tab.agentPane, await eventually({ pane.command != nil }) else { return nil }
         harness.store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: pane.hookSession, agentID: pane.agentID))
-        project.newTab(.shell)
+        project.tabState.newTab(.shell)
         return HiddenAgent(project: project, tab: tab, pane: pane)
     }
 
@@ -134,10 +134,10 @@ struct AgentNoticeTests {
         askPermission(harness, pane)
         await harness.noticesTold()
         #expect(harness.store.notices.count == 1)
-        project.activate(tab)
+        project.tabState.activate(tab)
         #expect(harness.store.notices.isEmpty)
 
-        project.activate(shell)
+        project.tabState.activate(shell)
         harness.store.handle(
             ClaudeHookEvent(name: .userPromptSubmit, sessionID: pane.hookSession, agentID: pane.agentID)
         )
@@ -152,7 +152,7 @@ struct AgentNoticeTests {
         #expect(project.activeTabID == tab.id)
         #expect(tab.focusedPaneID == pane.id)
 
-        project.activate(shell)
+        project.tabState.activate(shell)
         askPermission(harness, pane)
         await harness.noticesTold()
         let other = try #require(harness.store.notices.first)
@@ -179,8 +179,8 @@ struct AgentNoticeTests {
     func quietAfterRestore() async throws {
         let harness = Harness()
         let project = await harness.open()
-        let tab = project.newTab(.claude)
-        project.newTab(.shell)
+        let tab = project.tabState.newTab(.claude)
+        project.tabState.newTab(.shell)
         let pane = try #require(tab.agentPane)
         #expect(await eventually { pane.command != nil })
         let kept = try #require(pane.sessionID)
@@ -198,7 +198,7 @@ struct AgentNoticeTests {
         let restored = try #require(again.store.projects.first)
         let agentTab = try #require(restored.tabs.first { $0.agentPane != nil })
         let agent = try #require(agentTab.agentPane)
-        restored.activate(try #require(restored.tabs.first { $0.agentPane == nil }))
+        restored.tabState.activate(try #require(restored.tabs.first { $0.agentPane == nil }))
         again.store.isActive = false
 
         again.store.handle(

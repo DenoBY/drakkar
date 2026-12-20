@@ -173,7 +173,7 @@ extension ReviewStore {
         return GroupMergeRequest(
             delete: try await groupDeleteRequest(of: workspace, group: group, caller: caller),
             names: names,
-            sessionTitle: project.tab(for: workspace)?.agentPane?.sessionTitle,
+            sessionTitle: project.tabState.tab(for: workspace)?.agentPane?.sessionTitle,
             projects: project.projects(of: workspace).map {
                 GroupMergeRequest.NamedProject(project: $0.root, name: $0.name)
             }

@@ -60,7 +60,7 @@ struct CreateWorkspacesPinTests {
         let parent = try await disk.newWorkspace(in: project, type: "feature", name: "login-redirect")
         try disk.write("redirect.txt", "parent work\n", in: parent.path)
         try await disk.commitAll("parent work", in: parent.path)
-        let pane = try #require(project.addTab(in: parent.path, kind: .shell, start: nil).orderedPanes.first)
+        let pane = try #require(project.tabState.addTab(in: parent.path, kind: .shell, start: nil).orderedPanes.first)
         return Fixture(
             disk: disk,
             project: project,
@@ -80,7 +80,7 @@ struct CreateWorkspacesPinTests {
         )
         await disk.app.start(launchDirectory: nil)
         let project = await disk.open(disk.repo("ivroshe"))
-        let pane = try #require(project.addTab(in: project.main.path, kind: .shell, start: nil).orderedPanes.first)
+        let pane = try #require(project.tabState.addTab(in: project.main.path, kind: .shell, start: nil).orderedPanes.first)
         return Fixture(
             disk: disk,
             project: project,

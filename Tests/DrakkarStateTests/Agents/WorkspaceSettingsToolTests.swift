@@ -31,7 +31,7 @@ struct WorkspaceSettingsToolTests {
     private func fixture(root: URL) async throws -> Fixture {
         let harness = Harness(root: root, hostPreferences: true, hostRunLog: true)
         let project = await harness.open()
-        let pane = try #require(project.newTab(.claude).orderedPanes.first)
+        let pane = try #require(project.tabState.newTab(.claude).orderedPanes.first)
         return Fixture(harness: harness, project: project, tools: DrakkarTools(app: harness.store), agent: pane.agentID)
     }
 
@@ -1007,7 +1007,7 @@ struct WorkspaceSettingsToolTests {
         )
         await disk.app.start(launchDirectory: nil)
         let root = await disk.open(disk.repo("ivroshe"))
-        let pane = try #require(root.addTab(in: root.main.path, kind: .shell, start: nil).orderedPanes.first)
+        let pane = try #require(root.tabState.addTab(in: root.main.path, kind: .shell, start: nil).orderedPanes.first)
         return Folder(disk: disk, root: root, tools: DrakkarTools(app: disk.app), agent: pane.agentID)
     }
 

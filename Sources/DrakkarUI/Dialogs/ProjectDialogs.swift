@@ -44,7 +44,7 @@ enum ProjectDialogs {
         let tab = entry.tab
         let pane = request.paneID.flatMap { tab.panes[$0] } ?? tab.statusPane
         let agent = pane?.kind ?? .defaultAgent
-        let name = entry.store.title(of: tab)
+        let name = entry.store.tabState.title(of: tab)
         let isWorkspace = !entry.store.workspace(of: tab).isMain
         let status = pane?.displayStatus ?? .working
         let others = request.tabIDs.count - 1
@@ -103,16 +103,16 @@ enum ProjectDialogs {
             hint: [.confirm(canKeep ? "keep running" : "stop"), .cancel],
             buttons: canKeep ? [cancel, stop, keep] : [cancel, stop]
         )
-        cancel.onPress = { [weak project] in project?.answerClose(.cancel) }
+        cancel.onPress = { [weak project] in project?.tabState.answerClose(.cancel) }
         stop.onPress = { [weak project, weak dontAsk] in
-            project?.answerClose(.stop, dontAskAgain: dontAsk?.isOn ?? false)
+            project?.tabState.answerClose(.stop, dontAskAgain: dontAsk?.isOn ?? false)
         }
         keep.onPress = { [weak project, weak dontAsk] in
-            project?.answerClose(.keepRunning, dontAskAgain: dontAsk?.isOn ?? false)
+            project?.tabState.answerClose(.keepRunning, dontAskAgain: dontAsk?.isOn ?? false)
         }
-        dialog.onCancel = { [weak project] in project?.answerClose(.cancel) }
+        dialog.onCancel = { [weak project] in project?.tabState.answerClose(.cancel) }
         dialog.onDefault = { [weak project, weak dontAsk] in
-            project?.answerClose(canKeep ? .keepRunning : .stop, dontAskAgain: dontAsk?.isOn ?? false)
+            project?.tabState.answerClose(canKeep ? .keepRunning : .stop, dontAskAgain: dontAsk?.isOn ?? false)
         }
         return dialog
     }
@@ -144,11 +144,11 @@ enum ProjectDialogs {
             buttons: [cancel, close]
         )
         let confirm: () -> Void = { [weak project, weak dontAsk] in
-            project?.answerClosePane(close: true, dontAskAgain: dontAsk?.isOn ?? false)
+            project?.tabState.answerClosePane(close: true, dontAskAgain: dontAsk?.isOn ?? false)
         }
-        cancel.onPress = { [weak project] in project?.answerClosePane(close: false) }
+        cancel.onPress = { [weak project] in project?.tabState.answerClosePane(close: false) }
         close.onPress = confirm
-        dialog.onCancel = { [weak project] in project?.answerClosePane(close: false) }
+        dialog.onCancel = { [weak project] in project?.tabState.answerClosePane(close: false) }
         dialog.onDefault = confirm
         return dialog
     }
@@ -186,7 +186,7 @@ enum ProjectDialogs {
             let shown = listed.prefix(ProjectDialogMetrics.listedTabs).map { entry, programs in
                 TabProgramsLine(
                     glyph: entry.tab.primaryKind,
-                    name: entry.store.title(of: entry.tab),
+                    name: entry.store.tabState.title(of: entry.tab),
                     programs: programs
                 )
             }
@@ -217,11 +217,11 @@ enum ProjectDialogs {
             buttons: [cancel, close]
         )
         let confirm: () -> Void = { [weak project, weak dontAsk] in
-            project?.answerCloseTabs(close: true, dontAskAgain: dontAsk?.isOn ?? false)
+            project?.tabState.answerCloseTabs(close: true, dontAskAgain: dontAsk?.isOn ?? false)
         }
-        cancel.onPress = { [weak project] in project?.answerCloseTabs(close: false) }
+        cancel.onPress = { [weak project] in project?.tabState.answerCloseTabs(close: false) }
         close.onPress = confirm
-        dialog.onCancel = { [weak project] in project?.answerCloseTabs(close: false) }
+        dialog.onCancel = { [weak project] in project?.tabState.answerCloseTabs(close: false) }
         dialog.onDefault = confirm
         return dialog
     }

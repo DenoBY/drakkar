@@ -28,13 +28,13 @@ struct WorkspaceMoveTabsTests {
         let project = await harness.open()
         let workspace = try #require(project.workspaces.first { $0.folderName == "fix" })
         let other = try #require(project.workspaces.first { $0.folderName == "other" })
-        project.addTab(in: workspace.path, kind: .shell, start: nil)
-        let claude = project.addTab(in: workspace.path, kind: .claude, start: .resume(sessionID: Self.session))
+        project.tabState.addTab(in: workspace.path, kind: .shell, start: nil)
+        let claude = project.tabState.addTab(in: workspace.path, kind: .claude, start: .resume(sessionID: Self.session))
         claude.rename("review")
-        let shell = try #require(project.split(.stacked, kind: .shell, in: claude))
+        let shell = try #require(project.tabState.split(.stacked, kind: .shell, in: claude))
         shell.directory = workspace.path.appending(path: "src", directoryHint: .isDirectory)
-        project.addTab(in: workspace.path, kind: .claude, start: nil)
-        let kept = project.addTab(in: other.path, kind: .shell, start: nil)
+        project.tabState.addTab(in: workspace.path, kind: .claude, start: nil)
+        let kept = project.tabState.addTab(in: other.path, kind: .shell, start: nil)
 
         let moved = project.closeTabsForMove(of: workspace)
 
@@ -78,7 +78,7 @@ struct WorkspaceMoveTabsTests {
         let project = await harness.open()
         let workspace = try #require(project.workspaces.first)
         #expect(!project.agentWorks(in: workspace))
-        let tab = project.addTab(in: workspace.path, kind: .claude, start: .resume(sessionID: Self.session))
+        let tab = project.tabState.addTab(in: workspace.path, kind: .claude, start: .resume(sessionID: Self.session))
         let pane = try #require(tab.agentPane)
         pane.status = .working
         #expect(project.agentWorks(in: workspace))

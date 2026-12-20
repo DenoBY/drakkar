@@ -134,7 +134,7 @@ struct CleanCopiesTests {
         let repo = disk.repo()
         let project = await disk.open(repo)
         // A claude pane that works: its subagent counts while it runs it.
-        let tab = project.addTab(in: project.main.path, kind: .claude, start: nil)
+        let tab = project.tabState.addTab(in: project.main.path, kind: .claude, start: nil)
         let agent = try #require(tab.orderedPanes.first).agentID
         func send(_ name: ClaudeHookEvent.Name, subagent: String? = nil) {
             disk.app.handle(ClaudeHookEvent(name: name, sessionID: Self.session, agentID: agent, subagentID: subagent))
@@ -462,7 +462,7 @@ struct CleanCopiesTests {
         let copy = try await disk.addClaudeCopy("wf_busy-1", base: base, in: repo)
         try disk.write("b.txt", "b\n", in: copy)
         try await disk.commitAll("copy work", in: copy)
-        let tab = project.addTab(in: project.main.path, kind: .shell, start: nil)
+        let tab = project.tabState.addTab(in: project.main.path, kind: .shell, start: nil)
         let agent = try #require(tab.orderedPanes.first).agentID
         func send(_ name: ClaudeHookEvent.Name) {
             disk.app.handle(
@@ -492,7 +492,7 @@ struct CleanCopiesTests {
         let base = try await head(of: repo, disk: disk)
         let copy = try await disk.addClaudeCopy("wf_out-1", base: base, in: repo)
         // Its pane is no working claude: Quit's live check says no, the subagent never stopped.
-        let tab = project.addTab(in: project.main.path, kind: .shell, start: nil)
+        let tab = project.tabState.addTab(in: project.main.path, kind: .shell, start: nil)
         let agent = try #require(tab.orderedPanes.first).agentID
         disk.app.handle(
             ClaudeHookEvent(name: .subagentStart, sessionID: Self.session, agentID: agent, subagentID: "w1", cwd: copy)

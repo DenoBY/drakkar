@@ -1,0 +1,250 @@
+import DrakkarCore
+import DrakkarModel
+import DrakkarProtocol
+import DrakkarServices
+import Foundation
+import Observation
+
+/// What the programs of a project's panes take from the app: its shell and flows, the launchers of its agents and what
+/// follows them.
+@MainActor
+protocol PaneProgramsApp: AnyObject {
+    var settings: Settings { get }
+    var inbox: InboxStore { get }
+    func scheduleSave()
+    /// The plugin folder of the flows the agents of the project at `root` start with.
+    func flowPluginFolder(forProject root: URL) -> URL?
+    func launchAgent(in pane: PaneModel, start: AgentStart?)
+    func agentExited(_ pane: PaneModel, code: Int32)
+    func tellTurn(_ fact: AgentTurnFact, of pane: PaneModel)
+    func endSubagentSessions(of panes: [PaneModel])
+    func endServerSessions(of panes: [PaneModel])
+}
+
+extension AppStore: PaneProgramsApp {
+    func flowPluginFolder(forProject root: URL) -> URL? {
+        flows.pluginFolder(forProject: root)
+    }
+}
+
+/// What the programs of a project's panes need from the project: what a pane's copy adds to its start, the sessions
+/// its conversations run, and the app's calls that name the project.
+@MainActor
+protocol PaneProgramsDelegate: AnyObject {
+    /// The sessions the conversations about the place's code run, which no tab resumes.
+    var askedSessionIDs: Set<String> { get }
+    func workspaceEnvironment(of tab: TabModel) -> [String: String]
+    func additionalDirectories(of tab: TabModel) -> [URL]
+    /// Has the server's host launch the agent of `pane` with its own program and files.
+    func launchServerAgent(in pane: PaneModel, start: AgentStart?)
+    /// Attaches `pane` again to its agent's session on the server, or starts it on `start` when that session is gone.
+    func reattachServerAgent(in pane: PaneModel, to session: TerminalSessionID, or start: AgentStart?)
+    func tellStatusChanged(of pane: PaneModel, in tab: TabModel, from before: AgentStatus)
+    func tellCommandFinished(in pane: PaneModel, exitCode: Int?, duration: Duration)
+    func tellSessionEndedWithMachine(_ pane: PaneModel, at date: Date)
+}
+
+extension ProjectStore: PaneProgramsDelegate {
+    var askedSessionIDs: Set<String> {
+        askStore?.sessionIDs ?? []
+    }
+
+    func launchServerAgent(in pane: PaneModel, start: AgentStart?) {
+        app?.launchServerAgent(in: pane, start: start, of: self)
+    }
+
+    func reattachServerAgent(in pane: PaneModel, to session: TerminalSessionID, or start: AgentStart?) {
+        app?.reattachServerAgent(in: pane, to: session, or: start, of: self)
+    }
+
+    func tellStatusChanged(of pane: PaneModel, in tab: TabModel, from before: AgentStatus) {
+        app?.statusChanged(of: pane, in: tab, of: self, from: before)
+    }
+
+    func tellCommandFinished(in pane: PaneModel, exitCode: Int?, duration: Duration) {
+        app?.commandFinished(in: pane, of: self, exitCode: exitCode, duration: duration)
+    }
+
+    func tellSessionEndedWithMachine(_ pane: PaneModel, at date: Date) {
+        app?.sessionEndedWithMachine(pane, of: self, at: date)
+    }
+}
+
+/// The programs of a project's panes: a shell starts at once, an agent through the app's launchers, on this Mac or on
+/// the place's server; what they tell when they end, and their starts again.
+@MainActor
+@Observable
+package final class PanePrograms {
+    /// The project whose panes these are.
+    @ObservationIgnored weak var delegate: (any PaneProgramsDelegate)?
+    /// The project's copies, tabs and services.
+    let model: ProjectModel
+    @ObservationIgnored weak let app: (any PaneProgramsApp)?
+
+    init(model: ProjectModel, app: (any PaneProgramsApp)?) {
+        self.model = model
+        self.app = app
+    }
+
+    /// The services the panes start through, over the client the project's machine is reached through now.
+    var services: StoreServices { model.services }
+
+    // MARK: - Starting
+
+    /// Starts the program of a pane: a shell at once, an agent through the app's launchers.
+    func launch(_ pane: PaneModel, start: AgentStart?) {
+        pane.prepareForStart()
+        if !pane.kind.isAgent {
+            pane.isStarting = false
+            pane.status = .idle
+            let shell = app?.settings.shell
+            let tab = model.tab(of: pane)
+            let integration =
+                services.shellIntegration?.environment(
+                    paneID: pane.agentID,
+                    shell: shell,
+                    inherited: services.environment,
+                    additionalDirectories: tab.flatMap { delegate?.additionalDirectories(of: $0) } ?? [],
+                    flowPlugins: app?.flowPluginFolder(forProject: model.project.root)
+                ) ?? [:]
+            let workspace = tab.flatMap { delegate?.workspaceEnvironment(of: $0) } ?? [:]
+            let environment = integration.merging(workspace) { _, own in own }
+            if model.isServerPlace {
+                openServerShell(in: pane, environment: environment)
+            } else {
+                pane.command = PaneCommand(command: shell, directory: pane.directory, environment: environment)
+                pane.generation += 1
+            }
+        } else if model.isServerPlace {
+            // The server's host launches it with its own program and files.
+            delegate?.launchServerAgent(in: pane, start: start)
+        } else {
+            app?.launchAgent(in: pane, start: start)
+        }
+        app?.inbox.noteAgentStatusChanged()
+        app?.scheduleSave()
+    }
+
+    /// The newest session in `directory` that runs nowhere, to continue it.
+    func latestSession(in directory: URL) async -> AgentStart? {
+        let sessions = await services.sessions.sessions(in: [directory])
+        let live = await services.sessions.liveSessions()
+        let open = Set(model.tabs.flatMap(\.orderedPanes).compactMap(\.sessionID))
+        return AgentStart.latestResumable(
+            in: directory,
+            sessions: sessions,
+            live: live,
+            open: open,
+            asked: delegate?.askedSessionIDs ?? []
+        )
+    }
+
+    /// Starts `pane` as it was saved: an agent of a server's session attaches to it again, any other resumes its
+    /// session or starts anew.
+    func startRestored(_ pane: PaneModel, as state: PaneState) {
+        let resume = pane.kind.isAgent ? state.sessionID.map { AgentStart.resume(sessionID: $0) } : nil
+        if model.isServerPlace, pane.kind.isAgent, let session = state.serverSession, app != nil, let delegate {
+            delegate.reattachServerAgent(in: pane, to: TerminalSessionID(rawValue: session), or: resume)
+        } else {
+            launch(pane, start: resume)
+        }
+    }
+
+    // MARK: - Agents in panes
+
+    /// The agent ended; its last screen stays with Restart and Open shell here under it.
+    package func paneExited(_ pane: PaneModel, code: Int32) {
+        if pane.isInShell {
+            commandFinished(in: pane)
+            return
+        }
+        // The meter of an agent that is gone would only mislead.
+        pane.usage = nil
+        guard pane.kind.isAgent, pane.command != nil, pane.exit == nil else { return }
+        guard model.isServerPlace, let terminals = services.serverTerminals else {
+            noteExit(of: pane, code: code)
+            return
+        }
+        // A server's session may have ended with its machine: the pane tells Lost rather than an exit, and one
+        // notice tells the restart for all its panes.
+        let (generation, id) = (pane.generation, pane.id)
+        Task { [weak self, weak pane] in
+            let ended = await terminals.endedWithMachine(pane: id)
+            // Re-check after await: the pane may have closed or started again meanwhile.
+            guard let self, let pane, pane.generation == generation, pane.exit == nil else { return }
+            pane.endedWithMachine = ended
+            if let ended { self.delegate?.tellSessionEndedWithMachine(pane, at: ended) }
+            self.noteExit(of: pane, code: code)
+        }
+    }
+
+    private func noteExit(of pane: PaneModel, code: Int32) {
+        app?.endSubagentSessions(of: [pane])
+        let before = pane.displayStatus
+        // A session that ended with its machine is no exit of its agent: the host that started anew knows nothing of
+        // it, and the restart's one notice tells it, not a notice of each agent.
+        if let app, pane.endedWithMachine == nil {
+            app.agentExited(pane, code: code)
+        } else {
+            pane.noteExit(code: code)
+        }
+        if let tab = model.tab(of: pane) { delegate?.tellStatusChanged(of: pane, in: tab, from: before) }
+        app?.scheduleSave()
+    }
+
+    /// The pane's terminal could not be created: the strip under it offers Retry, with the time of
+    /// this attempt.
+    package func paneDidNotStart(_ pane: PaneModel, at date: Date = Date(), onServer failure: ServerStartFailure? = nil)
+    {
+        pane.startFailure = date
+        pane.serverStartFailure = failure
+        app?.inbox.noteAgentStatusChanged()
+    }
+
+    /// The pane's terminal is up, at once or after Retry.
+    package func paneStarted(_ pane: PaneModel) {
+        // Every new terminal reports here, from inside layout; a write would wake the pane's view for nothing.
+        if pane.startFailure != nil { pane.startFailure = nil }
+    }
+
+    /// A command in the pane's shell finished: an agent typed there is gone even if it never said
+    /// goodbye (killed, crashed), so the pane is a shell again; any other command that ran long is told
+    /// (``AppStore/commandFinished(in:of:exitCode:duration:)``).
+    ///
+    /// - Parameters:
+    ///   - pane: The pane whose shell told the end.
+    ///   - exitCode: The command's exit status; `nil` when the shell did not tell it.
+    ///   - duration: How long the command ran; `nil` when it is not known, as for an agent that exited.
+    package func commandFinished(in pane: PaneModel, exitCode: Int? = nil, duration: Duration? = nil) {
+        pane.commandEnded()
+        guard pane.isInShell else {
+            if let duration { delegate?.tellCommandFinished(in: pane, exitCode: exitCode, duration: duration) }
+            return
+        }
+        app?.endSubagentSessions(of: [pane])
+        pane.leaveShell()
+        app?.tellTurn(.shellLeft, of: pane)
+        app?.scheduleSave()
+    }
+
+    /// Starts the agent again in the pane, the default one in a shell: the start that could not run, the same session when it has
+    /// one, a new one otherwise.
+    package func restart(_ pane: PaneModel) {
+        if !pane.kind.isAgent { pane.kind = .defaultAgent }
+        let start: AgentStart =
+            if let unlaunched = pane.unlaunchedStart {
+                unlaunched
+            } else if pane.hasTranscript, let session = pane.sessionID {
+                .resume(sessionID: session)
+            } else {
+                .new(sessionID: UUID())
+            }
+        launch(pane, start: start)
+    }
+
+    /// Replaces the exited agent with a shell in the same folder.
+    package func openShell(in pane: PaneModel) {
+        pane.kind = .shell
+        launch(pane, start: nil)
+    }
+}

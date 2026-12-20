@@ -269,7 +269,7 @@ extension AppStore {
     /// project before they go, under the trash batch `batch`: its agent runs in the folder and writes into every
     /// project; Review forgets the copies there once the folder is gone.
     func retireGroup(_ keys: Set<String>, batch: UUID, in stores: [ProjectStore]? = nil) {
-        for store in stores ?? projects { store.retireTabs(at: keys, batch: batch) }
+        for store in stores ?? projects { store.tabState.retireTabs(at: keys, batch: batch) }
     }
 
     /// The stores of the machine `project` is on, which a Delete there touches: every store that reads its projects,
@@ -324,7 +324,7 @@ extension AppStore {
     /// Review forgets the copies there once their folders are gone, as the host may yet keep them.
     func retire(_ keys: Set<String>, batch: UUID, in project: ProjectStore) {
         // Agents must not keep running in folders that are about to disappear.
-        project.retireTabs(at: keys, batch: batch)
+        project.tabState.retireTabs(at: keys, batch: batch)
         if let review = project.review, let target = review.target, keys.contains(PathKey.normalized(target.path)) {
             review.pick(project.main)
         }

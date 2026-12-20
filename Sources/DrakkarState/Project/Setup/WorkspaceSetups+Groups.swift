@@ -244,7 +244,7 @@ extension WorkspaceSetups {
             guard !asked else { return }
             let held = currentFailure(at: folder)
             if held != nil { setStatus(nil, at: folder) }
-            if !runs { delegate?.startAgent(at: folder, agent: agent, replacing: held?.shellPaneID) }
+            if !runs { agentTabs?.startAgent(at: folder, agent: agent, replacing: held?.shellPaneID) }
             return
         }
         let codes = failures.map { entry -> Int32? in

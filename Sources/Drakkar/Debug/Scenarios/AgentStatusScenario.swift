@@ -234,7 +234,7 @@ enum AgentStatusScenario {
             try s.check(
                 project.activeTab === first,
                 "tab 1 in front",
-                got: project.activeTab.map { project.title(of: $0) } ?? "none"
+                got: project.activeTab.map { project.tabState.title(of: $0) } ?? "none"
             )
             try s.check(
                 project.unseenEvent == nil,
@@ -302,7 +302,7 @@ enum AgentStatusScenario {
             try s.check(
                 project.activeTab === second,
                 "tab 2 in front",
-                got: project.activeTab.map { project.title(of: $0) } ?? "none"
+                got: project.activeTab.map { project.tabState.title(of: $0) } ?? "none"
             )
             try s.check(
                 project.unseenEvent == nil,
@@ -390,7 +390,7 @@ enum AgentStatusScenario {
             try s.check(
                 project.activeTab === first,
                 "tab 1 in front",
-                got: project.activeTab.map { project.title(of: $0) } ?? "none"
+                got: project.activeTab.map { project.tabState.title(of: $0) } ?? "none"
             )
         }
 
@@ -432,7 +432,7 @@ enum AgentStatusScenario {
             try s.check(
                 project.activeTab === second,
                 "tab 2 in front",
-                got: project.activeTab.map { project.title(of: $0) } ?? "none"
+                got: project.activeTab.map { project.tabState.title(of: $0) } ?? "none"
             )
         }
         try await s.prepare(

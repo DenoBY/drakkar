@@ -681,7 +681,7 @@ enum AgentFilesScenario {
             try s.check(
                 tab.agentPane === pane,
                 "the tab of \(made.name)'s claude in front",
-                got: project.title(of: tab)
+                got: project.tabState.title(of: tab)
             )
             let screen = try s.ui.screen(of: pane).replacingOccurrences(of: "\n", with: "")
             let task =

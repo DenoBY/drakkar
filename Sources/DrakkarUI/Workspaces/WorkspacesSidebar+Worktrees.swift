@@ -384,7 +384,7 @@ extension WorkspacesSidebar {
     /// The agent pane of a copy's tabs: the last used tab's first, then any other.
     private func agentPane(in copy: WorkspaceModel, project: ProjectStore) -> (TabModel, PaneModel)? {
         let tabs = project.tabs(for: copy)
-        let preferred = project.tab(for: copy).map { [$0] } ?? []
+        let preferred = project.tabState.tab(for: copy).map { [$0] } ?? []
         for tab in preferred + tabs {
             if let pane = tab.agentPane { return (tab, pane) }
         }
@@ -395,7 +395,7 @@ extension WorkspacesSidebar {
     /// prompt, without sending it.
     private func sendToAgent(_ copy: WorkspaceModel, parent: WorkspaceModel) {
         guard let project, let (tab, pane) = agentPane(in: parent, project: project) else { return }
-        project.activate(tab)
+        project.tabState.activate(tab)
         tab.focusedPaneID = pane.id
         let request = Self.pickUpRequest(for: copy, parent: parent, home: project.machineHome)
         hooks.perform(.typeInAgent(project, pane, text: request))
@@ -541,7 +541,7 @@ extension WorkspacesSidebar {
         var terminal = MenuItem(
             "Open terminal here",
             icon: .terminal,
-            action: act { project, copy in project.openShell(in: copy) }
+            action: act { project, copy in project.tabState.openShell(in: copy) }
         )
         terminal.isEnabled = !isMissing
         var entries: [MenuEntry] = [

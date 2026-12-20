@@ -45,7 +45,7 @@ struct MergedChildAgentFilesTests {
             try FileManager.default.moveItem(atPath: claude, toPath: elsewhere)
             try FileManager.default.createSymbolicLink(atPath: claude, withDestinationPath: elsewhere)
         }
-        let pane = try #require(project.addTab(in: parent.path, kind: .shell, start: nil).orderedPanes.first)
+        let pane = try #require(project.tabState.addTab(in: parent.path, kind: .shell, start: nil).orderedPanes.first)
         let task: JSONValue = ["task": "Do form", "name": "form", "type": "feature"]
         let result = await AgentWorkspaceBroker(app: disk.app)
             .call(tool: DrakkarMCPTools.createWorkspaces, arguments: ["tasks": [task]], agentID: pane.agentID)

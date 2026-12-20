@@ -173,9 +173,9 @@ struct RefreshBenchmarks {
         await project.refreshGit(.paths([saved]))
         await runner.settle()
         benchMark("a file saved in a workspace, \(label)")
-        let tab = project.addTab(in: workspace.path, kind: .shell, start: nil)
+        let tab = project.tabState.addTab(in: workspace.path, kind: .shell, start: nil)
         benchMark("a shell tab added in a workspace, \(label)")
-        project.close(tab, answer: .stop)
+        project.tabState.close(tab, answer: .stop)
         benchMark("the tab closed, \(label)")
     }
 

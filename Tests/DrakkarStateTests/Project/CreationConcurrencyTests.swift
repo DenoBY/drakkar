@@ -48,7 +48,7 @@ struct CreationConcurrencyTests {
         harness.worktrees.createSetup.withLock { $0 = nil }
         let fresh = try await project.creations.createWorkspace(NewWorkspaceRequest(agent: .claude)).get()
         #expect(fresh.path == old.path)
-        let tab = try #require(project.tab(for: fresh))
+        let tab = try #require(project.tabState.tab(for: fresh))
         #expect(tab.customTitle != "old")
         #expect(project.setups.status(at: fresh.path) == nil)
     }
@@ -68,12 +68,12 @@ struct CreationConcurrencyTests {
 
         let fresh = try await project.creations.createWorkspace(NewWorkspaceRequest(agent: .claude)).get()
         #expect(fresh.path == path)
-        #expect(project.tab(for: fresh)?.customTitle != "old")
+        #expect(project.tabState.tab(for: fresh)?.customTitle != "old")
         #expect(project.setups.status(at: path) == nil)
 
         // A task held for another workspace object at the path is not taken either.
         project.creations.agentTasks[key] = AgentTask(prompt: "Old task", title: "old", workspace: gone)
-        project.startAgent(in: path, agent: .claude)
+        project.tabState.startAgent(in: path, agent: .claude)
         #expect(project.tabs(for: fresh).allSatisfy { $0.customTitle != "old" })
     }
 
@@ -152,7 +152,7 @@ struct CreationConcurrencyTests {
     // MARK: - create_workspaces
 
     private func broker(_ harness: Harness, _ project: ProjectStore) -> (AgentWorkspaceBroker, String) {
-        let pane = project.addTab(in: project.main.path, kind: .shell, start: nil).orderedPanes.first
+        let pane = project.tabState.addTab(in: project.main.path, kind: .shell, start: nil).orderedPanes.first
         return (AgentWorkspaceBroker(app: harness.store), pane?.agentID ?? "")
     }
 
@@ -196,7 +196,7 @@ struct CreationConcurrencyTests {
         latch.open()
         #expect(await eventually { project.creations.pending.isEmpty })
         let child = try #require(project.workspaces.first)
-        #expect(project.tab(for: child)?.customTitle == "form")
+        #expect(project.tabState.tab(for: child)?.customTitle == "form")
         let later = await broker.call(tool: DrakkarMCPTools.createWorkspaces, arguments: tasks, agentID: agent)
         #expect(try entries(later).first?["status"] == "created")
         #expect(harness.worktrees.createdOptions.withLock { $0.count } == 1)

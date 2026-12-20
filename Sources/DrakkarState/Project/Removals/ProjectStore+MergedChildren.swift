@@ -252,7 +252,7 @@ extension AppStore {
                     group: record.map { ($0, workspace) }
                 )
                 if retiring.group == nil {
-                    project.retireTabs(at: [key], batch: retiring.batch)
+                    project.tabState.retireTabs(at: [key], batch: retiring.batch)
                 } else {
                     retireGroup(Set(retiring.folders.map(PathKey.normalized)), batch: retiring.batch)
                 }

@@ -8,7 +8,7 @@ import Foundation
 typealias ProjectApp = ProjectPreferencesApp & ProjectGroupsApp & ProjectAgentsApp & ProjectSubagentsApp
     & ProjectNoticesApp & ProjectStoresApp & ProjectMachinesApp & ProjectDeletesApp
     & ProjectWindowApp & ProjectViewApp & WorkspaceCreationApp & WorkspaceSetupsApp & AgentCopiesApp
-    & WorkspaceSettingsApp & WorkspaceGroupsApp
+    & WorkspaceSettingsApp & WorkspaceGroupsApp & ProjectTabsApp & PaneProgramsApp
 
 /// The settings and saved preferences a project reads and changes.
 @MainActor
@@ -18,21 +18,13 @@ protocol ProjectPreferencesApp: AnyObject {
     func preferences(for root: URL) -> ProjectPreferences
     func remember(_ entry: ProjectPreferences)
     func scheduleSave()
-    func stopAskingBeforeClosingPane()
-    func stopAskingBeforeClosingTab()
     var postponedLanguageServers: Set<String> { get set }
     func excludedFolders(of root: URL) -> ExcludedFolders
     func excludedFolderMarks(of root: URL) -> ExcludedFolderMarks
     func setExcludedFolderMarks(_ marks: ExcludedFolderMarks, of root: URL)
-    /// The plugin folder of the flows the agents of the project at `root` start with.
-    func flowPluginFolder(forProject root: URL) -> URL?
 }
 
-extension AppStore: ProjectPreferencesApp {
-    func flowPluginFolder(forProject root: URL) -> URL? {
-        flows.pluginFolder(forProject: root)
-    }
-}
+extension AppStore: ProjectPreferencesApp {}
 
 /// The app's folders of several repositories and the copies their agents made.
 @MainActor
@@ -46,7 +38,6 @@ extension AppStore: ProjectGroupsApp {}
 /// Starting the agents of a project's panes and following what they do.
 @MainActor
 protocol ProjectAgentsApp: AnyObject {
-    func launchAgent(in pane: PaneModel, start: AgentStart?)
     func launchServerAgent(in pane: PaneModel, start: AgentStart?, of store: ProjectStore)
     func reattachServerAgent(
         in pane: PaneModel,
@@ -55,12 +46,9 @@ protocol ProjectAgentsApp: AnyObject {
         of store: ProjectStore
     )
     func agentsStopped(_ panes: [PaneModel])
-    func agentExited(_ pane: PaneModel, code: Int32)
     func statusChanged(of pane: PaneModel, in tab: TabModel, of project: ProjectStore, from before: AgentStatus)
     func commandFinished(in pane: PaneModel, of project: ProjectStore, exitCode: Int?, duration: Duration)
-    func tellTurn(_ fact: AgentTurnFact, of pane: PaneModel)
     func sessionEndedWithMachine(_ pane: PaneModel, of store: ProjectStore, at date: Date)
-    func endServerSessions(of panes: [PaneModel])
     /// The tokens the agents of this Drakkar carry: a process outside its tabs that carries one is theirs.
     var agentTokens: Set<String> { get }
 }
@@ -72,7 +60,6 @@ extension AppStore: ProjectAgentsApp {}
 protocol ProjectSubagentsApp: AnyObject {
     var subagentActivity: SubagentActivity { get set }
     func isAlive(_ runner: SubagentRunner) -> Bool
-    func endSubagentSessions(of panes: [PaneModel])
 }
 
 extension AppStore: ProjectSubagentsApp {}

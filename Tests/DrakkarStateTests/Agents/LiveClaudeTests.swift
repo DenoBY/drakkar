@@ -229,7 +229,7 @@ struct LiveClaudeTests {
         let parent = try await disk.newWorkspace(in: project, type: "feature", name: "login-redirect")
         try disk.write("redirect.txt", "parent work\n", in: parent.path)
         try await disk.commitAll("parent work", in: parent.path)
-        let pane = try #require(project.addTab(in: parent.path, kind: .shell, start: nil).orderedPanes.first)
+        let pane = try #require(project.tabState.addTab(in: parent.path, kind: .shell, start: nil).orderedPanes.first)
         return Fixture(
             disk: disk,
             hooks: hooks,
@@ -343,7 +343,7 @@ struct LiveClaudeTests {
         await project.setups.approveSetup(hash: try #require(project.setups.approval).hash)
         #expect(project.activeTabID == activeBefore)
         for child in children {
-            let tab = try #require(project.tab(for: child))
+            let tab = try #require(project.tabState.tab(for: child))
             let task = child.task ?? ""
             #expect(!task.isEmpty)
             #expect(tab.customTitle == child.branch?.split(separator: "/").last.map(String.init))
@@ -366,7 +366,7 @@ struct LiveClaudeTests {
             try #require(merged.branch),
             in: parent.path
         )
-        let childPane = try #require(project.tab(for: merged)?.agentPane)
+        let childPane = try #require(project.tabState.tab(for: merged)?.agentPane)
         #expect(await eventually { childPane.command != nil })
         let childAgent = childPane.agentID
         #expect(

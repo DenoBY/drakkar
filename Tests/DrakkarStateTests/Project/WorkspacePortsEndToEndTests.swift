@@ -39,7 +39,7 @@ struct WorkspacePortsEndToEndTests {
 
     /// The variables a new shell pane in `folder` starts with.
     private func paneEnvironment(in folder: URL, of project: ProjectStore) -> [String: String] {
-        project.addTab(in: folder, kind: .shell, start: nil).orderedPanes.first?.command?.environment ?? [:]
+        project.tabState.addTab(in: folder, kind: .shell, start: nil).orderedPanes.first?.command?.environment ?? [:]
     }
 
     /// A shell command that writes the workspace's name and ports into `file`.
@@ -223,13 +223,13 @@ struct WorkspacePortsEndToEndTests {
 
         let broker = AgentWorkspaceBroker(app: disk.app)
         let agent = try #require(
-            alpha.addTab(in: workspace.path, kind: .shell, start: nil).orderedPanes.first?.agentID
+            alpha.tabState.addTab(in: workspace.path, kind: .shell, start: nil).orderedPanes.first?.agentID
         )
         let info = try decode(await broker.call(tool: DrakkarMCPTools.workspaceInfo, arguments: [:], agentID: agent))
         #expect(info["ports"]?["base"]?.intValue == 41010)
         #expect(info["ports"]?["count"]?.intValue == 10)
         #expect(await broker.instructions(forAgent: agent)?.contains("Its ports are 41010–41019") == true)
-        let mainAgent = try #require(alpha.newTab(.shell).orderedPanes.first?.agentID)
+        let mainAgent = try #require(alpha.tabState.newTab(.shell).orderedPanes.first?.agentID)
         let mainInfo = try decode(
             await broker.call(tool: DrakkarMCPTools.workspaceInfo, arguments: [:], agentID: mainAgent)
         )
@@ -264,7 +264,7 @@ struct WorkspacePortsEndToEndTests {
         #expect(paneEnvironment(in: portless.path, of: alpha)["PORT"] == nil)
         let broker = AgentWorkspaceBroker(app: disk.app)
         let agent = try #require(
-            alpha.addTab(in: portless.path, kind: .shell, start: nil).orderedPanes.first?.agentID
+            alpha.tabState.addTab(in: portless.path, kind: .shell, start: nil).orderedPanes.first?.agentID
         )
         let info = try decode(await broker.call(tool: DrakkarMCPTools.workspaceInfo, arguments: [:], agentID: agent))
         #expect(info["ports"] == nil)

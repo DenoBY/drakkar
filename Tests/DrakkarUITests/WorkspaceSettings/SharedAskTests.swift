@@ -102,7 +102,7 @@ struct SharedAskTests {
         let file = benches[0].root.appending(path: Self.skill)
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Data("Build it.\n".utf8).write(to: file)
-        let pane = try #require(benches[0].store.newTab(.claude).orderedPanes.first)
+        let pane = try #require(benches[0].store.tabState.newTab(.claude).orderedPanes.first)
         return Fixture(benches: benches, app: app, tools: DrakkarTools(app: app), agent: pane.agentID)
     }
 

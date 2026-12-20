@@ -189,7 +189,7 @@ enum ServerReviewSendScenario {
         in window: NSWindow,
         s: ScenarioContext
     ) async throws {
-        let title = ProjectStore.shortened(try s.found(review.project, "the place").title(of: pane))
+        let title = ProjectTabs.shortened(try s.found(review.project, "the place").tabState.title(of: pane))
         try await s.step("Click Send to \(AgentKind.claude.mark) \(title)") {
             let send = try sendButton(in: window, s: s)
             try ScenarioCheckFailure.requireEqual(send.main.title, "Send to \(AgentKind.claude.mark) \(title)", "Send")

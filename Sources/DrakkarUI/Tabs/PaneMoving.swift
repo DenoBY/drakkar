@@ -271,12 +271,12 @@ extension WorkspacesArea: PaneHeaderDelegate {
             key: keys("movePaneToNewTab"),
             action: newTabAction(pane, after: tab, in: project)
         )
-        toNewTab.isEnabled = project.canMoveToNewTab(pane)
+        toNewTab.isEnabled = project.tabState.canMoveToNewTab(pane)
         var toTab = MenuItem("Move to tab…", icon: .moveToTab, key: keys("movePaneToTab")) { [weak self, weak pane] in
             guard let self, let pane else { return }
             self.showMoveList(for: pane)
         }
-        toTab.isEnabled = !project.moveTargets(for: pane).isEmpty
+        toTab.isEnabled = !project.tabState.moveTargets(for: pane).isEmpty
         let close = MenuItem("Close pane", icon: .close, key: keys("closep")) { [weak self, weak project] in
             guard let self, let project else { return }
             self.pool.closeFocusedPane(in: project)
@@ -299,21 +299,21 @@ extension WorkspacesArea: PaneHeaderDelegate {
             key: keys("movePaneToNewTab"),
             action: newTabAction(pane, after: tab, in: project)
         )
-        newTab.isEnabled = project.canMoveToNewTab(pane)
+        newTab.isEnabled = project.tabState.canMoveToNewTab(pane)
         var entries: [MenuEntry] = [header("MOVE TO", for: pane, in: project), .item(newTab)]
-        let targets = project.moveTargets(for: pane)
+        let targets = project.tabState.moveTargets(for: pane)
         if !targets.isEmpty { entries.append(.divider) }
         for (index, target) in targets.enumerated() {
             let names = names(of: target.orderedPanes, in: project).joined(separator: ", ")
             let key = index < 9 ? String(index + 1) : nil
-            let title = "\(project.title(of: target)) · \(names)"
+            let title = "\(project.tabState.title(of: target)) · \(names)"
             var item = MenuItem(title, key: key) { [weak project, weak pane, weak target] in
                 guard let project, let pane, let target else { return }
-                project.move(pane, to: .tab(target.id))
+                project.tabState.move(pane, to: .tab(target.id))
             }
             item.shiftAction = { [weak project, weak pane, weak target] in
                 guard let project, let pane, let target else { return }
-                project.move(pane, to: .tabBottom(target.id))
+                project.tabState.move(pane, to: .tabBottom(target.id))
             }
             if target.primaryKind.isAgent {
                 item.glyph = target.primaryKind.mark
@@ -339,7 +339,7 @@ extension WorkspacesArea: PaneHeaderDelegate {
     private func newTabAction(_ pane: PaneModel, after tab: TabModel, in project: ProjectStore) -> () -> Void {
         { [weak project, weak pane, weak tab] in
             guard let project, let pane, let tab else { return }
-            project.move(pane, to: .newTabAfter(tab.id))
+            project.tabState.move(pane, to: .newTabAfter(tab.id))
         }
     }
 
@@ -451,7 +451,7 @@ extension WorkspacesArea: PaneHeaderDelegate {
         }
         var drop = paneDrop(at: point, moving: pane)
         if let id = drag.rest(on: drop, shownTabID: project.activeTabID), let tab = project.tab(id: id) {
-            project.activate(tab)
+            project.tabState.activate(tab)
             drop = paneDrop(at: point, moving: pane)
         }
         drag.move(to: point, drop: drop, hint: hint(for: drop, moving: pane))
@@ -464,9 +464,9 @@ extension WorkspacesArea: PaneHeaderDelegate {
         finish(drag)
         guard let project else { return }
         if case .pane(let id, .middle) = drop, let other = shownTabView?.tab.panes[id] {
-            project.swap(pane, with: other)
+            project.tabState.swap(pane, with: other)
         } else if let destination = drop.destination {
-            project.move(pane, to: destination)
+            project.tabState.move(pane, to: destination)
         } else {
             showOrigin(of: drag)
         }
@@ -481,7 +481,7 @@ extension WorkspacesArea: PaneHeaderDelegate {
     private func showOrigin(of drag: PaneDragSession) {
         guard let project, let id = drag.originTabID, project.activeTabID != id, let tab = project.tab(id: id)
         else { return }
-        project.activate(tab)
+        project.tabState.activate(tab)
     }
 
     /// Where the dragged pane would go if dropped at `windowPoint`: a gap or tab of the strip, or a
@@ -493,14 +493,14 @@ extension WorkspacesArea: PaneHeaderDelegate {
         if target.pane === pane { return .own }
         let frame = dropOverlay.convert(target.bounds, from: target)
         guard var zone = PaneDropZone.at(dropOverlay.convert(windowPoint, from: nil), in: frame) else { return .none }
-        if let edge = zone.edge, project.isNoOp(pane, to: .pane(target.pane.id, edge)) { return .own }
+        if let edge = zone.edge, project.tabState.isNoOp(pane, to: .pane(target.pane.id, edge)) { return .own }
         // An edge that only trades the two places duplicates the middle.
-        if let edge = zone.edge, project.isSwap(pane, to: .pane(target.pane.id, edge)) {
+        if let edge = zone.edge, project.tabState.isSwap(pane, to: .pane(target.pane.id, edge)) {
             zone = .middle
         }
         let allowed =
-            zone.edge.map { project.canMove(pane, to: .pane(target.pane.id, $0)) }
-            ?? project.canSwap(pane, with: target.pane)
+            zone.edge.map { project.tabState.canMove(pane, to: .pane(target.pane.id, $0)) }
+            ?? project.tabState.canSwap(pane, with: target.pane)
         return allowed ? .pane(target.pane.id, zone) : .none
     }
 
@@ -596,7 +596,7 @@ extension WorkspacesArea: PaneHeaderDelegate {
             guard let tab = project.tab(id: id) else { return nil }
             if id != project.activeTabID { return "Drop: right half · hold: open the tab" }
             let closes = project.tab(of: pane)?.orderedPanes.count == 1
-            return "Into \(project.title(of: tab)) · right half" + (closes ? " · this tab closes" : "")
+            return "Into \(project.tabState.title(of: tab)) · right half" + (closes ? " · this tab closes" : "")
         case .refused(let id):
             guard let tab = project.tab(id: id), tab.content == .panes else { return nil }
             let copy = project.workspace(of: tab)
@@ -623,7 +623,7 @@ extension WorkspacesArea: PaneHeaderDelegate {
             }
         // A lone pane leaving for a pane of another tab closes its own tab; a swap fills it again.
         guard zone != .middle, let source = project.tab(of: pane), source.orderedPanes.count == 1 else { return nil }
-        return "\(text) · \(source.primaryKind.mark) \(project.title(of: source)) closes"
+        return "\(text) · \(source.primaryKind.mark) \(project.tabState.title(of: source)) closes"
     }
 }
 

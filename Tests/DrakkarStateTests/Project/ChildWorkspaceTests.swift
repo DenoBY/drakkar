@@ -132,7 +132,7 @@ struct ChildWorkspaceTests {
         let request = ChildWorkspaceRequest(task: "Blocks", name: "blocks", type: "feature")
         let made = await project.creations.newChildWorkspaces(parent: parent, requests: [request])
         let first = try #require(try created(made).first)
-        project.rename(first.workspace, to: "blocks-constructor")
+        project.tabState.rename(first.workspace, to: "blocks-constructor")
         let review = disk.center.store(for: project)
         await review.beginDelete(first.workspace)
         await review.runDelete(choice: try review.deleteDialog().defaultChoice)
@@ -280,7 +280,7 @@ struct ChildWorkspaceTests {
         let project = await harness.open()
         let commands = try #require(project.settings.snapshot().repositoryCommands)
         harness.worktrees.createSetup.withLock { $0 = .needsApproval(command: "make up", commands: commands) }
-        let shell = project.addTab(in: project.main.path, kind: .shell, start: nil)
+        let shell = project.tabState.addTab(in: project.main.path, kind: .shell, start: nil)
         let results = await project.creations.newChildWorkspaces(
             parent: project.main,
             requests: [
@@ -291,13 +291,13 @@ struct ChildWorkspaceTests {
         let children = try created(results)
         #expect(children.allSatisfy { $0.stage == .waitingForSetupApproval })
         #expect(project.setups.approvals.count == 1)
-        #expect(project.workspaces.allSatisfy { project.tab(for: $0) == nil })
+        #expect(project.workspaces.allSatisfy { project.tabState.tab(for: $0) == nil })
         #expect(project.topLevelWorkspaces.count == 2)
 
         await project.setups.approveSetup(hash: try #require(project.setups.approval).hash)
         #expect(project.activeTabID == shell.id)
         for (child, task) in zip(children, ["One", "Two"]) {
-            let tab = try #require(project.tab(for: child.workspace))
+            let tab = try #require(project.tabState.tab(for: child.workspace))
             #expect(tab.customTitle == child.name)
             #expect(await eventually { tab.agentPane?.command?.command?.hasSuffix(" -- \(task)") == true })
         }

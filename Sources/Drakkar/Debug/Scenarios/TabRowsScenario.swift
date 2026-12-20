@@ -245,7 +245,7 @@ enum TabRowsScenario {
             try s.check(
                 project.openTabs.count == 1,
                 "one tab left",
-                got: project.openTabs.map(project.title).joined(separator: ", ")
+                got: project.openTabs.map(project.tabState.title).joined(separator: ", ")
             )
             let rows = tabRows(in: window, s: s)
             try s.check(rows.isEmpty, "no tab rows with one tab", got: "\(rows.count)")
@@ -305,7 +305,7 @@ enum TabRowsScenario {
             } expect: {
                 let names = back ? automatic : [automatic[0], rowName]
                 try ScenarioCheckFailure.requireEqual(rowNames(in: window, s: s), names, "the tab rows")
-                try ScenarioCheckFailure.requireEqual(project.openTabs.map(project.title), names, "the tabs")
+                try ScenarioCheckFailure.requireEqual(project.openTabs.map(project.tabState.title), names, "the tabs")
                 try s.check(
                     sidebarViews(in: window, s: s).allSatisfy { !($0 is TabRenameRow) },
                     "no name field in the sidebar",

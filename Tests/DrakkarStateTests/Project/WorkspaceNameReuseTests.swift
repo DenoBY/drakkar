@@ -66,7 +66,7 @@ struct WorkspaceNameReuseTests {
         await root.creations.newWorkspace(groupRequest(disk, name: "blocks"))
         let model = try groupModel(in: root)
         let folder = model.path
-        root.rename(model, to: "blocks-constructor")
+        root.tabState.rename(model, to: "blocks-constructor")
         let undo = try #require(try await deleteGroup(model, in: root, disk: disk))
         await root.refreshGit()
         await disk.center.store(for: root).undoDelete(undo)
@@ -80,7 +80,7 @@ struct WorkspaceNameReuseTests {
         await root.creations.newWorkspace(groupRequest(disk, name: "blocks"))
         let old = try groupModel(in: root)
         let folder = old.path
-        root.rename(old, to: "blocks-constructor")
+        root.tabState.rename(old, to: "blocks-constructor")
         try await deleteGroup(old, in: root, disk: disk)
         await disk.app.trash.purgeWaiting()
         await root.groups.syncGroupModels()
@@ -119,7 +119,7 @@ struct WorkspaceNameReuseTests {
         await root.creations.newWorkspace(groupRequest(disk, name: "blocks"))
         let model = try groupModel(in: root)
         let folder = model.path
-        root.rename(model, to: "blocks-constructor")
+        root.tabState.rename(model, to: "blocks-constructor")
         try await deleteGroup(model, in: root, disk: disk)
         await root.refreshGit()
         await root.groups.syncGroupModels()
@@ -136,7 +136,7 @@ struct WorkspaceNameReuseTests {
         let project = await disk.open(disk.repo())
         let model = try await disk.newWorkspace(in: project, type: "feature", name: "blocks")
         let path = model.path
-        project.rename(model, to: "blocks-constructor")
+        project.tabState.rename(model, to: "blocks-constructor")
         let undo = try #require(try await delete(model, in: project, disk: disk))
         await project.refreshGit()
         await disk.center.store(for: project).undoDelete(undo)
@@ -150,7 +150,7 @@ struct WorkspaceNameReuseTests {
         let project = await disk.open(disk.repo())
         let old = try await disk.newWorkspace(in: project, type: "feature", name: "blocks")
         let path = old.path
-        project.rename(old, to: "blocks-constructor")
+        project.tabState.rename(old, to: "blocks-constructor")
         try await delete(old, in: project, disk: disk)
         await disk.app.trash.purgeWaiting()
         project.updatePreferences { $0.workspaceNames[PathKey.normalized(path)] = "blocks-constructor" }

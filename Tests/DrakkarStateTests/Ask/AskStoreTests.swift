@@ -639,6 +639,6 @@ struct AskStoreTests {
             )
         }
         harness.sessions.summaries.withLock { $0 = [summary("older", updated: 100), summary(asked, updated: 200)] }
-        #expect(await project.latestSession(in: main) == .resume(sessionID: "older"))
+        #expect(await project.panePrograms.latestSession(in: main) == .resume(sessionID: "older"))
     }
 }

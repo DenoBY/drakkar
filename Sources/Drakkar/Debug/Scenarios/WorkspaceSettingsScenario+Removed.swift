@@ -40,7 +40,7 @@ extension WorkspaceSettingsScenario {
             s.ui.exposeSwiftUIAccessibility()
         }
         let kept = try await newWorkspace(project: project, window: window, s: s)
-        let pane = try s.found(project.tab(for: kept)?.agentPane, "the workspace's claude pane")
+        let pane = try s.found(project.tabState.tab(for: kept)?.agentPane, "the workspace's claude pane")
         try await s.step("Wait for that claude to start", within: .seconds(30)) {
         } expect: {
             _ = try s.found(pane.command?.environment, "the claude pane's environment")
@@ -208,7 +208,7 @@ extension WorkspaceSettingsScenario {
             s.ui.exposeSwiftUIAccessibility()
         }
         let first = try await newWorkspace(project: project, window: window, s: s)
-        let pane = try s.found(project.tab(for: first)?.agentPane, "the workspace's claude pane")
+        let pane = try s.found(project.tabState.tab(for: first)?.agentPane, "the workspace's claude pane")
         try await s.step("Wait for that claude to start", within: .seconds(30)) {
         } expect: {
             _ = try s.found(pane.command?.environment, "the claude pane's environment")

@@ -75,7 +75,7 @@ extension ProjectStore {
         lists.workspaces = keepingOrder(lists.workspaces)
         publish(lists)
         agentCopies.recheckCopiesHolding(goneFrom: before, listed: listed)
-        placeUnplacedLayouts(listed: listed)
+        tabState.placeUnplacedLayouts(listed: listed)
         forgetGoneNames(savedNames, keeping: Set(workspaces.map { PathKey.normalized($0.path) }))
     }
 
@@ -660,7 +660,7 @@ extension ProjectStore {
             }
         }
         for tab in tabs.filter({ $0.workspacePath == copy.path }) {
-            close(tab, answer: .stop)
+            tabState.close(tab, answer: .stop)
         }
         if workspaces.contains(where: { $0 === copy }) {
             noteWorkspaceDeleted(at: key, batch: nil, wasMerged: copy.isMerged)
@@ -691,11 +691,6 @@ extension ProjectStore {
     }
 
     // MARK: - External actions
-
-    /// Opens a shell tab in a copy's folder: Open terminal here on an agent's copy or external worktree.
-    package func openShell(in copy: WorkspaceModel) {
-        addTab(in: copy.path, kind: .shell, start: nil)
-    }
 
     /// Removes git's lock from a worktree (Unlock…), then lists the copies again.
     ///

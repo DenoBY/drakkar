@@ -122,7 +122,7 @@ struct BacklogToolBrokerScratchTests {
     @Test("A project's agent keeps to its own backlog: naming another is refused")
     func projectAgentKeepsToItsOwn() async throws {
         let fixture = try await fixture()
-        let pane = try #require(fixture.project.newTab(.claude).orderedPanes.first)
+        let pane = try #require(fixture.project.tabState.newTab(.claude).orderedPanes.first)
         let result = await fixture.tools.call(
             tool: BacklogMCPTools.backlogList,
             arguments: ["backlog_of": "elsewhere"],

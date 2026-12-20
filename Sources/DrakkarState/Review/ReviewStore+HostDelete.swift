@@ -186,7 +186,7 @@ extension ReviewStore {
             uncommitted: removed.uncommitted,
             unmergedCommits: read.unmergedCommits,
             target: read.target,
-            agent: project.tab(for: workspace).map(\.primaryKind),
+            agent: project.tabState.tab(for: workspace).map(\.primaryKind),
             agentBusy: project.tabs(for: workspace).contains(where: \.isBusy),
             isMerged: workspace.isMerged,
             tip: read.tip,
@@ -196,7 +196,7 @@ extension ReviewStore {
             defaultChoice: read.defaultChoice,
             snapshot: snapshot,
             lostAgentFiles: read.lostAgentFiles,
-            unsavedFiles: project.unsavedFiles(at: Set(snapshot.members.map { PathKey.normalized($0.path) })),
+            unsavedFiles: project.tabState.unsavedFiles(at: Set(snapshot.members.map { PathKey.normalized($0.path) })),
             hostKey: read.key
         )
     }

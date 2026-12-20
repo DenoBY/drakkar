@@ -237,7 +237,7 @@ extension SiteShotsScenario {
         s: ScenarioContext
     ) async throws {
         let workspace = try s.found(handedOutWorkspace(name, site), "the workspace \(name)")
-        let tab = try s.found(site.project.tab(for: workspace), "the tab of \(name)")
+        let tab = try s.found(site.project.tabState.tab(for: workspace), "the tab of \(name)")
         let pane = try s.found(tab.agentPane, "the claude of \(name)")
         try await s.step("Ask \(name)’s claude: “\(ask)”", within: .seconds(60)) {
             try s.ui.terminal(of: pane).sendText(ask, submit: true)

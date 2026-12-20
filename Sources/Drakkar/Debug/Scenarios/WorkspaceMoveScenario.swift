@@ -238,8 +238,8 @@ enum WorkspaceMoveScenario {
             try writeTranscript(session, cwd: path, version: version, s: s)
         }
         try await s.step("Split \(name)'s shell tab") {
-            let tab = try s.found(project.tab(for: workspace), "the shell tab of \(name)")
-            _ = try s.found(project.split(.sideBySide, kind: .shell, in: tab), "the split")
+            let tab = try s.found(project.tabState.tab(for: workspace), "the shell tab of \(name)")
+            _ = try s.found(project.tabState.split(.sideBySide, kind: .shell, in: tab), "the split")
         } expect: {
             try requireSplitTab(of: path, in: project, s: s)
         }

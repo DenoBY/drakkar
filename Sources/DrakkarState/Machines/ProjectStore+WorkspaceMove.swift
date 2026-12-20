@@ -152,7 +152,7 @@ extension ProjectStore {
             if let saved = tab.savedLayout {
                 moved.append(MovedTab(title: saved.title, content: saved.content, workspace: workspace.path))
             }
-            close(tab, answer: .stop)
+            tabState.close(tab, answer: .stop)
         }
         return moved
     }
@@ -175,13 +175,13 @@ extension ProjectStore {
             tabs.append(tab)
             for (pane, session) in panes {
                 guard pane.kind.isAgent else {
-                    launch(pane, start: nil)
+                    panePrograms.launch(pane, start: nil)
                     continue
                 }
                 pane.isStarting = true
-                launch(pane, start: session.map { .resume(sessionID: $0) } ?? .new(sessionID: UUID()))
+                panePrograms.launch(pane, start: session.map { .resume(sessionID: $0) } ?? .new(sessionID: UUID()))
             }
-            if index == 0 { activate(tab) }
+            if index == 0 { tabState.activate(tab) }
         }
         if let last = moved.last, let workspace = workspace(at: path), !workspace.isMain {
             workspace.lastAgent = last.kind

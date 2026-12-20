@@ -355,14 +355,14 @@ struct WorkspaceSettingsTests {
         #expect(pending.command == "make up")
         #expect(pending.hash == hash)
         #expect(project.workspaces.map(\.folderName) == ["ws-1"])
-        #expect(project.tab(for: project.workspaces[0]) == nil)
+        #expect(project.tabState.tab(for: project.workspaces[0]) == nil)
         #expect(project.creations.pending.isEmpty)
 
         await project.setups.approveSetup(hash: hash)
         #expect(project.setups.approval == nil)
         #expect(harness.store.preferences(for: project.project.root).approvedCommands == [commands])
         #expect(harness.worktrees.setupRuns.withLock { $0 } == [pending.workspace])
-        #expect(project.tab(for: project.workspaces[0]) != nil)
+        #expect(project.tabState.tab(for: project.workspaces[0]) != nil)
         #expect(project.settings.snapshot().isApproved)
     }
 
@@ -386,7 +386,7 @@ struct WorkspaceSettingsTests {
         #expect(failure.code == 2)
         #expect(failure.output == "one\ntwo\nbad")
         #expect(!failure.agentRuns)
-        let tab = try #require(project.tab(for: workspace))
+        let tab = try #require(project.tabState.tab(for: workspace))
         #expect(tab.orderedPanes.map(\.kind) == [.shell])
         #expect(project.setups.setupStrip(in: tab)?.pane.id == failure.shellPaneID)
 
@@ -412,7 +412,7 @@ struct WorkspaceSettingsTests {
         #expect(failure.output == "no shell")
         project.setups.startAgentDespiteSetup(in: workspace.path)
         #expect(project.setups.status(at: workspace.path) == nil)
-        #expect(project.tab(for: workspace)?.orderedPanes.map(\.kind) == [.claude])
+        #expect(project.tabState.tab(for: workspace)?.orderedPanes.map(\.kind) == [.claude])
     }
 
     @Test("Setup output keeps its last 200 lines")
@@ -436,7 +436,7 @@ struct WorkspaceSettingsTests {
         project.setups.skipSetup(hash: try #require(project.setups.approval).hash)
         #expect(project.setups.approval == nil)
         #expect(harness.worktrees.setupRuns.withLock { $0.isEmpty })
-        #expect(project.tab(for: project.workspaces[0]) != nil)
+        #expect(project.tabState.tab(for: project.workspaces[0]) != nil)
         #expect(harness.store.preferences(for: project.project.root).approvedCommands.isEmpty)
         let settings = project.settings.snapshot()
         #expect(settings.isSkipped)
@@ -475,7 +475,7 @@ struct WorkspaceSettingsTests {
         #expect(harness.worktrees.setupRuns.withLock { $0.isEmpty })
         #expect(harness.store.preferences(for: project.project.root).approvedCommands.isEmpty)
         let second = try #require(project.workspaces.first { $0 !== first })
-        #expect(project.tab(for: second)?.agentPane != nil)
+        #expect(project.tabState.tab(for: second)?.agentPane != nil)
         guard case .skipped(let skipped) = project.setups.status(at: second.path) else {
             Issue.record("expected a skipped setup")
             return
@@ -506,11 +506,11 @@ struct WorkspaceSettingsTests {
         #expect(project.setups.approvals.count == 1)
         #expect(project.setups.waitsForApproval(second.path))
         #expect(project.setups.status(at: second.path) == nil)
-        #expect(project.tab(for: second) == nil)
+        #expect(project.tabState.tab(for: second) == nil)
 
         await project.setups.approveSetup(hash: try #require(project.setups.approval).hash)
         #expect(Set(harness.worktrees.setupRuns.withLock { $0 }) == [first.path, second.path])
-        #expect(project.tab(for: second)?.agentPane != nil)
+        #expect(project.tabState.tab(for: second)?.agentPane != nil)
     }
 
     @Test("Run on the question Run setup now asked starts no setup in a workspace whose removal began meanwhile")
@@ -591,7 +591,7 @@ struct QuitCopiesTests {
             $0[tabbed] = [.process(pid: 43, name: "zsh")]
         }
         let project = await harness.open()
-        project.addTab(in: tabbed, kind: .shell, start: nil)
+        project.tabState.addTab(in: tabbed, kind: .shell, start: nil)
         #expect(harness.store.hasAgentCopies)
         // The sidebar's check sees agent-a busy, but that is not work quitting stops.
         #expect(project.agentWorktrees.values.joined().first { $0.path == outside }?.copyState == .working)
@@ -660,7 +660,7 @@ struct QuitCopiesTests {
         let (project, pane) = try #require(await subagentCopy(harness, id: "a2"))
         start(harness, "a2", in: pane)
         #expect(harness.store.workingCopies.map(\.name) == ["agent-a2"])
-        project.paneExited(pane, code: 1)
+        project.panePrograms.paneExited(pane, code: 1)
         #expect(harness.store.workingCopies.isEmpty)
 
         let other = Harness()

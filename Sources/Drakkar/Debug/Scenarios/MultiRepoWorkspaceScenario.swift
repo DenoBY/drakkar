@@ -278,7 +278,7 @@ enum MultiRepoWorkspaceScenario {
         window: NSWindow,
         s: ScenarioContext
     ) async throws -> PaneModel {
-        let pane = try s.found(project.tab(for: workspace)?.agentPane, "the claude of \(workspace.name)")
+        let pane = try s.found(project.tabState.tab(for: workspace)?.agentPane, "the claude of \(workspace.name)")
         try await s.step("The claude of \(workspace.name) starts its session: SessionStart", within: .seconds(30)) {
             s.user.type("start\n", in: window)
         } expect: {

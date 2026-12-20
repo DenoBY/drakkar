@@ -337,7 +337,7 @@ package final class ReviewStore {
     /// The running agents the target's notes can go to, in tab order, each by its title.
     package var sendAgents: [SendAgent] {
         guard let target, let project else { return [] }
-        return runningAgents(of: target).map { SendAgent(pane: $0, label: project.title(of: $0)) }
+        return runningAgents(of: target).map { SendAgent(pane: $0, label: project.tabState.title(of: $0)) }
     }
 
     static func key(_ workspace: WorkspaceModel) -> String {
@@ -546,11 +546,11 @@ package final class ReviewStore {
     package func openAgentTab() {
         guard let project, let target else { return }
         guard target.isMain, let pane = targetAgent, let tab = project.tab(of: pane) else {
-            project.open(target)
+            project.tabState.open(target)
             return
         }
         tab.focusedPaneID = pane.id
-        project.activate(tab)
+        project.tabState.activate(tab)
     }
 
     private func load(_ workspace: WorkspaceModel) async {
@@ -978,8 +978,8 @@ package final class ReviewStore {
         }
         if activating {
             // Focus makes it the agent Send picks next.
-            project.paneFocused(pane)
-            project.activate(tab)
+            project.tabState.paneFocused(pane)
+            project.tabState.activate(tab)
         }
         guard center?.delegate?.sendToAgent(markdown, in: pane, of: project) == true else {
             refuseNotReady(in: copy)

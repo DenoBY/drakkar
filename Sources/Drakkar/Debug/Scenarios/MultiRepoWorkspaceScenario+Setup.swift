@@ -169,7 +169,7 @@ extension MultiRepoWorkspaceScenario {
         } expect: {
             try s.check(s.ui.dialog(question, in: window) == nil, "the question closed", got: "still open")
             try s.check(project.setups.group(at: workspace.path) == nil, "the setups passed", got: "not yet")
-            let pane = try s.found(project.tab(for: workspace)?.agentPane, "the claude of \(askedName)")
+            let pane = try s.found(project.tabState.tab(for: workspace)?.agentPane, "the claude of \(askedName)")
             let screen = try s.ui.screen(of: pane)
             try s.check(screen.contains(FakeClaude.banner), "claude started", got: s.tail(screen))
             try requireOwnCopies(in: group.folder, s: s)
@@ -276,7 +276,7 @@ extension MultiRepoWorkspaceScenario {
         } expect: {
             try s.check(project.setups.status(at: workspace.path) == nil, "the strip gone", got: "still there")
             try s.check(s.ui.labels("Setup failed", in: window).isEmpty, "no Setup failed", got: "still shown")
-            let pane = try s.found(project.tab(for: workspace)?.agentPane, "the claude of \(failedName)")
+            let pane = try s.found(project.tabState.tab(for: workspace)?.agentPane, "the claude of \(failedName)")
             let screen = try s.ui.screen(of: pane)
             try s.check(screen.contains(FakeClaude.banner), "claude started", got: s.tail(screen))
             let web = try s.found(group.members.first { $0.project.lastPathComponent == "web" }, "web in it")

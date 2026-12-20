@@ -175,7 +175,7 @@ extension SiteShotsScenario {
     static func showAgentWorktrees(_ site: Site, s: ScenarioContext) async throws {
         try await closeWorkspaceSettings(site, s: s)
         let workspace = try s.found(site.workspaces[.health], "health-endpoint")
-        let pane = try s.found(site.project.tab(for: workspace)?.agentPane, "health-endpoint's claude")
+        let pane = try s.found(site.project.tabState.tab(for: workspace)?.agentPane, "health-endpoint's claude")
         let session = try s.found(pane.sessionID, "the session of health-endpoint's claude")
         let folder = workspace.path
         let event = { (name: ClaudeHookEvent.Name, id: String) in
@@ -357,12 +357,12 @@ extension SiteShotsScenario {
     /// Clicks the claude pane in the tab of `agent`, as the user does.
     private static func focusAgent(of agent: Agent, _ site: Site, s: ScenarioContext) async throws {
         let workspace = try s.found(site.workspaces[agent], "the workspace of \(agent.name)")
-        let tab = try s.found(site.project.tab(for: workspace), "the tab of \(agent.name)")
+        let tab = try s.found(site.project.tabState.tab(for: workspace), "the tab of \(agent.name)")
         let pane = try s.found(tab.agentPane, "the claude of \(agent.name)")
         try await s.step("Click the claude of \(agent.name)") {
             site.project.showPlace(site.project)
             site.project.viewState.show(.workspaces)
-            site.project.activate(tab)
+            site.project.tabState.activate(tab)
             site.window.makeFirstResponder(try s.ui.terminal(of: pane))
         } expect: {
             try s.check(site.project.activeTab === tab, "\(agent.name) in front", got: "another tab")

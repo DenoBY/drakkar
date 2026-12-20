@@ -23,7 +23,7 @@ struct ReviewTargetLook: Equatable {
             let status = project.status(of: workspace)
             name = workspace.name
             note = project.note(for: workspace)
-            dot = project.tab(for: workspace) == nil ? .idle : status.dotStyle
+            dot = project.tabState.tab(for: workspace) == nil ? .idle : status.dotStyle
             if workspace.isMerged, status == .done { dot = .done }
             noteColor = status == .needsYou ? Theme.Color.statusWaiting : Theme.Color.textMuted
         }

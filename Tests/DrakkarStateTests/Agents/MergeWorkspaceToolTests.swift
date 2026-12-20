@@ -57,7 +57,7 @@ struct MergeWorkspaceToolTests {
             try await disk.commitAll("work", in: workspace.path)
             await refresh(project)
         }
-        let main = try #require(project.addTab(in: repo, kind: .shell, start: nil).orderedPanes.first)
+        let main = try #require(project.tabState.addTab(in: repo, kind: .shell, start: nil).orderedPanes.first)
         let own = try #require(project.tabs(for: workspace).first?.orderedPanes.first)
         return Fixture(
             disk: disk,
@@ -176,7 +176,7 @@ struct MergeWorkspaceToolTests {
         fixture.disk.app.handle(
             ClaudeHookEvent(name: .sessionStart, sessionID: workspaceSession, agentID: fixture.ownAgent)
         )
-        let shell = fixture.project.addTab(in: fixture.workspace.path, kind: .shell, start: nil)
+        let shell = fixture.project.tabState.addTab(in: fixture.workspace.path, kind: .shell, start: nil)
         let result = await merge(fixture, ["workspace": .string(fixture.name), "delete": true])
         #expect(!result.isError, "\(result.text)")
         #expect(
@@ -329,7 +329,7 @@ struct MergeWorkspaceToolTests {
     func refusedWhileAnotherOwnAgentWorks() async throws {
         let fixture = try await fixture()
         let second = try #require(
-            fixture.project.addTab(in: fixture.workspace.path, kind: .shell, start: nil).orderedPanes.first
+            fixture.project.tabState.addTab(in: fixture.workspace.path, kind: .shell, start: nil).orderedPanes.first
         )
         fixture.disk.app.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: "own", agentID: fixture.ownAgent))
         fixture.disk.app.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: "second", agentID: second.agentID))
@@ -606,9 +606,9 @@ struct MergeWorkspaceToolTests {
         let fixture = try await fixture()
         let project = fixture.project
         let tab = try #require(project.tabs(for: fixture.workspace).first)
-        let otherTab = project.addTab(in: fixture.workspace.path, kind: .shell, start: nil)
-        project.activate(tab)
-        _ = try #require(project.openShellOnTheRight())
+        let otherTab = project.tabState.addTab(in: fixture.workspace.path, kind: .shell, start: nil)
+        project.tabState.activate(tab)
+        _ = try #require(project.tabState.openShellOnTheRight())
         fixture.disk.app.handle(
             ClaudeHookEvent(name: .userPromptSubmit, sessionID: workspaceSession, agentID: fixture.ownAgent)
         )
@@ -749,7 +749,7 @@ struct MergeWorkspaceToolTests {
         let fixture = try await fixture()
         let agent = fixture.ownAgent
         _ = await merge(fixture, ["delete": true], by: agent)
-        let added = fixture.project.addTab(in: fixture.workspace.path, kind: .shell, start: nil)
+        let added = fixture.project.tabState.addTab(in: fixture.workspace.path, kind: .shell, start: nil)
         fixture.disk.app.handle(ClaudeHookEvent(name: .stop, sessionID: workspaceSession, agentID: agent))
         let review = fixture.review
         #expect(await eventually { review.deferredInHost.isEmpty && !review.isRunning })
@@ -762,7 +762,7 @@ struct MergeWorkspaceToolTests {
         #expect(fixture.project.tabs.contains { $0 === added })
         #expect(fixture.disk.exists(fixture.workspace.path))
 
-        fixture.project.removeTab(added)
+        fixture.project.tabState.removeTab(added)
         try fixture.disk.write("more.txt", "more\n", in: fixture.workspace.path)
         try await fixture.disk.commitAll("more", in: fixture.workspace.path)
         await refresh(fixture.project)
@@ -1027,7 +1027,7 @@ struct MergeWorkspaceToolTests {
             )
             try await disk.commitAll("work", in: workspace.path)
         }
-        project.rename(fixture.workspace, to: "login")
+        project.tabState.rename(fixture.workspace, to: "login")
         await refresh(project)
         let mainHead = try await head(fixture.repo, disk)
 

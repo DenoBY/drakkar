@@ -100,7 +100,7 @@ package final class PaneView: Surface {
             strip.onPrimary = { [weak self] in self?.fixServerStart() }
             strip.onSecondary = { [weak self] in
                 guard let self else { return }
-                self.project?.restart(self.pane)
+                self.project?.panePrograms.restart(self.pane)
             }
             addSubview(strip)
         }
@@ -110,7 +110,7 @@ package final class PaneView: Surface {
         }
         linkStrips[.linkLost]?.onSecondary = { [weak self] in
             guard let self else { return }
-            self.project?.openShell(in: self.pane)
+            self.project?.panePrograms.openShell(in: self.pane)
         }
         addSubview(setupStrip)
         setupStrip.isHidden = true
@@ -130,11 +130,11 @@ package final class PaneView: Surface {
         }
         exitStrip.onPrimary = { [weak self] in
             guard let self else { return }
-            self.project?.restart(self.pane)
+            self.project?.panePrograms.restart(self.pane)
         }
         exitStrip.onSecondary = { [weak self] in
             guard let self else { return }
-            self.project?.openShell(in: self.pane)
+            self.project?.panePrograms.openShell(in: self.pane)
         }
         startStrip.onPrimary = { [weak self] in self?.terminal?.retryStart() }
         setUpFind()
@@ -566,7 +566,7 @@ extension PaneView {
         guard pane.serverStartFailure == .agentNotInstalled,
             let machine = hooks.machines?.machine(of: .branch(project.project.root.path))
         else {
-            project.restart(pane)
+            project.panePrograms.restart(pane)
             return
         }
         hooks.machines?.machines.perform(.installAgent(machine.name))
@@ -635,7 +635,7 @@ extension PaneView {
             if case .signInExpired = link {
                 marks?.machines.perform(.signIn(machine.name))
             } else {
-                self.project?.restart(self.pane)
+                self.project?.panePrograms.restart(self.pane)
             }
         }
     }

@@ -94,12 +94,12 @@ struct ParallelWorkspaceTests {
         #expect(project.setups.approvals.count == 1)
         let question = try #require(project.setups.approval)
         #expect(question.workspaceCount == 2)
-        #expect(project.workspaces.allSatisfy { project.tab(for: $0) == nil })
+        #expect(project.workspaces.allSatisfy { project.tabState.tab(for: $0) == nil })
 
         await project.setups.approveSetup(hash: question.hash)
         #expect(project.setups.approvals.isEmpty)
         #expect(Set(harness.worktrees.setupRuns.withLock { $0 }) == Set(question.waiting.map(\.workspace)))
-        #expect(project.workspaces.allSatisfy { project.tab(for: $0) != nil })
+        #expect(project.workspaces.allSatisfy { project.tabState.tab(for: $0) != nil })
     }
 
     @Test("Skip covers every workspace waiting on the question: each agent starts without the setup")
@@ -114,7 +114,7 @@ struct ParallelWorkspaceTests {
         #expect(project.setups.approvals.isEmpty)
         #expect(harness.worktrees.setupRuns.withLock { $0 }.isEmpty)
         for workspace in project.workspaces {
-            #expect(project.tab(for: workspace) != nil)
+            #expect(project.tabState.tab(for: workspace) != nil)
             #expect(project.setups.status(at: workspace.path) == .skipped(SkippedSetup(command: "make up")))
         }
     }
@@ -134,8 +134,8 @@ struct ParallelWorkspaceTests {
         #expect(project.setups.approvals.map(\.workspaceCount) == [1, 1])
         project.setups.skipSetup(hash: try #require(project.setups.approval).hash)
         #expect(project.setups.approval?.commands == second)
-        #expect(project.tab(for: project.workspaces[0]) != nil)
-        #expect(project.tab(for: project.workspaces[1]) == nil)
+        #expect(project.tabState.tab(for: project.workspaces[0]) != nil)
+        #expect(project.tabState.tab(for: project.workspaces[1]) == nil)
         await project.setups.approveSetup(hash: second.hash)
         #expect(project.setups.approvals.isEmpty)
         #expect(harness.worktrees.setupRuns.withLock { $0 } == [project.workspaces[1].path])
@@ -156,7 +156,7 @@ struct ParallelWorkspaceTests {
         await project.setups.approveSetup(hash: shown.hash)
         project.setups.skipSetup(hash: shown.hash)
         #expect(project.setups.approvals.map(\.commands) == [second])
-        #expect(project.tab(for: project.workspaces[1]) == nil)
+        #expect(project.tabState.tab(for: project.workspaces[1]) == nil)
         #expect(project.setups.status(at: project.workspaces[1].path) != .skipped(SkippedSetup(command: "make other")))
     }
 }

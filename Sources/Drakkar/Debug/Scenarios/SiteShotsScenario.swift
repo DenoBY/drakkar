@@ -834,14 +834,14 @@ enum SiteShotsScenario {
     /// Gives the server's main a shell serving the API, which a client there calls.
     private static func fillServer(_ site: Site, s: ScenarioContext) async throws {
         let place = site.server.place
-        let agentTab = try s.found(place.tab(for: site.server.workspace), "the tab of \(serverWorkspace)")
+        let agentTab = try s.found(place.tabState.tab(for: site.server.workspace), "the tab of \(serverWorkspace)")
         let agent = try s.found(agentTab.agentPane, "the claude of \(serverWorkspace)")
         try await trustFolder(of: agent, named: serverWorkspace, in: site.window, s: s) {
             site.project.viewState.show(.workspaces)
             site.project.showPlace(place)
-            place.activate(agentTab)
+            place.tabState.activate(agentTab)
         }
-        let serving = try await openServerShell("main", site, s: s) { place.newTab(.shell) }
+        let serving = try await openServerShell("main", site, s: s) { place.tabState.newTab(.shell) }
         try await runInServerShell("python3 -m bookmarks.app", in: serving, s: s) { $0.contains("bookmarks.app") }
         try await s.prepare("A client on \(site.server.place.mainName) adds a bookmark") {
             _ = try await ScenarioServer.ofThisRun().run(
@@ -854,7 +854,7 @@ enum SiteShotsScenario {
             try s.check(screen.contains("POST /bookmarks"), "the API's log of the POST", got: s.tail(screen))
         }
         try await s.prepare("The user clicks the claude of \(serverWorkspace)") {
-            place.activate(agentTab)
+            place.tabState.activate(agentTab)
         }
     }
 
@@ -903,7 +903,7 @@ enum SiteShotsScenario {
     /// Waits until the claude of `agent` shows its question on the screen, drawn a moment after its tab comes in front.
     private static func waitForQuestion(of agent: Agent, _ site: Site, s: ScenarioContext) async throws {
         let workspace = try s.found(site.workspaces[agent], "the workspace of \(agent.name)")
-        let pane = try s.found(site.project.tab(for: workspace)?.agentPane, "the claude of \(agent.name)")
+        let pane = try s.found(site.project.tabState.tab(for: workspace)?.agentPane, "the claude of \(agent.name)")
         try await s.step("Look at \(agent.name)'s question") {
         } expect: {
             let screen = try s.ui.screen(of: pane)
@@ -919,7 +919,7 @@ enum SiteShotsScenario {
             try s.user.press(try s.ui.workspaceRow(agent.name, in: site.window))
         } expect: {
             let tab = try s.found(site.project.activeTab, "an active tab")
-            try s.check(tab === site.project.tab(for: workspace), "\(agent.name) in front", got: "another tab")
+            try s.check(tab === site.project.tabState.tab(for: workspace), "\(agent.name) in front", got: "another tab")
         }
     }
 
@@ -931,7 +931,7 @@ enum SiteShotsScenario {
         } expect: {
             try s.check(site.project.shownStore === place, "the place on the server shown", got: "this Mac's")
             let tab = try s.found(place.activeTab, "an active tab on the server")
-            let agent = place.tab(for: site.server.workspace)
+            let agent = place.tabState.tab(for: site.server.workspace)
             try s.check(tab === agent, "the claude of \(serverWorkspace) in front", got: "another tab")
         }
     }
@@ -957,7 +957,7 @@ enum SiteShotsScenario {
         try await s.prepare("The user clicks the claude of \(serverWorkspace)") {
             site.project.showPlace(site.server.place)
             site.project.viewState.show(.workspaces)
-            site.server.place.activate(tab)
+            site.server.place.tabState.activate(tab)
         }
         try await s.step("Give the claude on the server its task", within: .seconds(60)) {
             try s.ui.terminal(of: pane).sendText(serverTask, submit: true)
@@ -1219,7 +1219,7 @@ enum SiteShotsScenario {
                     "a workspace on \(agent.branch)",
                     got: "workspaces: \(project.workspaces.map { $0.branch ?? $0.folderName })"
                 )
-                _ = try s.found(project.tab(for: workspace), "a tab of \(agent.branch)")
+                _ = try s.found(project.tabState.tab(for: workspace), "a tab of \(agent.branch)")
                 found[agent] = workspace
             }
         }
@@ -1231,9 +1231,9 @@ enum SiteShotsScenario {
     /// A new folder asks once; Claude Code keeps the answer in the user's `~/.claude.json`.
     private static func trustFolder(of agent: Agent, _ site: Site, s: ScenarioContext) async throws {
         let workspace = try s.found(site.workspaces[agent], "the workspace of \(agent.name)")
-        let tab = try s.found(site.project.tab(for: workspace), "the tab of \(agent.name)")
+        let tab = try s.found(site.project.tabState.tab(for: workspace), "the tab of \(agent.name)")
         let pane = try s.found(tab.agentPane, "the agent pane of \(agent.name)")
-        try await trustFolder(of: pane, named: agent.name, in: site.window, s: s) { site.project.activate(tab) }
+        try await trustFolder(of: pane, named: agent.name, in: site.window, s: s) { site.project.tabState.activate(tab) }
     }
 
     /// Answers the trust question of the claude in `pane` in `window`, when it asks, once `show` brought it in front.
@@ -1279,7 +1279,7 @@ enum SiteShotsScenario {
         try await s.step("Wait for the agents: one done, one needing you", within: .seconds(420)) {
         } expect: {
             let statuses = Agent.allCases.map { agent in
-                (agent, site.workspaces[agent].flatMap { site.project.tab(for: $0)?.status })
+                (agent, site.workspaces[agent].flatMap { site.project.tabState.tab(for: $0)?.status })
             }
             // The pagination agent is working by then as a rule: its slow suite runs twice. Done is no failure.
             let wanted: [Agent: AgentStatus] = [.health: .done, .validation: .needsYou]
@@ -1296,7 +1296,7 @@ enum SiteShotsScenario {
 
     /// The last lines in the terminal of `agent`, for a failure message.
     private static func screen(of agent: Agent, _ site: Site, s: ScenarioContext) -> String {
-        guard let workspace = site.workspaces[agent], let pane = site.project.tab(for: workspace)?.agentPane,
+        guard let workspace = site.workspaces[agent], let pane = site.project.tabState.tab(for: workspace)?.agentPane,
             let screen = try? s.ui.screen(of: pane)
         else { return "no terminal" }
         return screen.split(separator: "\n", omittingEmptySubsequences: true).suffix(12).joined(separator: " ⏎ ")
@@ -1438,7 +1438,7 @@ enum SiteShotsScenario {
         try await s.prepare("The user clicks main in the sidebar") {
             project.showPlace(project)
             project.viewState.show(.workspaces)
-            project.activate(main)
+            project.tabState.activate(main)
         }
         var made: TabModel?
         try await s.step("Choose File › New Claude Tab in main", within: .seconds(30)) {
@@ -1450,7 +1450,7 @@ enum SiteShotsScenario {
         }
         let tab = try s.found(made, "the new tab")
         let pane = try s.found(tab.agentPane, "its claude")
-        try await trustFolder(of: pane, named: "main", in: site.window, s: s) { project.activate(tab) }
+        try await trustFolder(of: pane, named: "main", in: site.window, s: s) { project.tabState.activate(tab) }
         try await s.step("Wait for claude's prompt in main", within: .seconds(60)) {
         } expect: {
             let screen = try s.ui.screen(of: pane)
@@ -1576,7 +1576,7 @@ enum SiteShotsScenario {
             if site.project.viewState.isGitLogOpen { site.project.viewState.toggleGitLog() }
             site.project.showPlace(site.project)
             site.project.viewState.show(.workspaces)
-            site.project.activate(tab)
+            site.project.tabState.activate(tab)
         }
         // Files has a shot of its own: the terminals here take the width.
         try await setFilesPanel(shown: false, site, s: s)
@@ -1612,7 +1612,7 @@ enum SiteShotsScenario {
     /// Types `line` into the shell beside `agent`, as the user does, and runs it.
     private static func typeInShell(of agent: Agent, _ line: String, _ site: Site, s: ScenarioContext) async throws {
         let workspace = try s.found(site.workspaces[agent], "the workspace of \(agent.name)")
-        let tab = try s.found(site.project.tab(for: workspace), "the tab of \(agent.name)")
+        let tab = try s.found(site.project.tabState.tab(for: workspace), "the tab of \(agent.name)")
         let shell = try s.found(tab.orderedPanes.first { $0.kind == .shell }, "the shell of \(agent.name)")
         let terminal = try s.ui.terminal(of: shell)
         for character in line {
@@ -1625,7 +1625,7 @@ enum SiteShotsScenario {
     /// Answers Yes to the edit `agent` asks for, with Return in its terminal, as the user does.
     static func allowEdit(of agent: Agent, _ site: Site, s: ScenarioContext) async throws {
         let workspace = try s.found(site.workspaces[agent], "the workspace of \(agent.name)")
-        let pane = try s.found(site.project.tab(for: workspace)?.agentPane, "the agent pane of \(agent.name)")
+        let pane = try s.found(site.project.tabState.tab(for: workspace)?.agentPane, "the agent pane of \(agent.name)")
         try await s.step("Press Return in \(agent.name)'s terminal: Yes") {
             site.window.makeFirstResponder(try s.ui.terminal(of: pane))
             try? await Task.sleep(for: .milliseconds(200))
@@ -1768,11 +1768,11 @@ enum SiteShotsScenario {
     /// Shows the Workspaces mode with the tab of the workspace of `agent` in front.
     static func showTab(of agent: Agent, _ site: Site, s: ScenarioContext) async throws {
         let workspace = try s.found(site.workspaces[agent], "the workspace of \(agent.name)")
-        let tab = try s.found(site.project.tab(for: workspace), "the tab of \(agent.name)")
+        let tab = try s.found(site.project.tabState.tab(for: workspace), "the tab of \(agent.name)")
         try await s.prepare("The user clicks \(agent.name) in the sidebar") {
             site.project.showPlace(site.project)
             site.project.viewState.show(.workspaces)
-            site.project.activate(tab)
+            site.project.tabState.activate(tab)
         }
         try await s.step("Look at \(agent.name)") {
         } expect: {
@@ -1895,7 +1895,7 @@ enum SiteShotsScenario {
         let window = site.window
         let project = site.project
         let health = try s.found(site.workspaces[.health], "health-endpoint")
-        let tab = try s.found(project.tab(for: health), "the tab of health-endpoint")
+        let tab = try s.found(project.tabState.tab(for: health), "the tab of health-endpoint")
         let pane = try s.found(tab.agentPane, "its claude")
         try await s.step("Click Send to ✻ health-endpoint", within: .seconds(20)) {
             let send = s.ui.views(in: window).compactMap { $0 as? ChromeButton }
@@ -1913,7 +1913,7 @@ enum SiteShotsScenario {
     /// Waits for health-endpoint's claude to answer the notes Send gave it.
     private static func waitForNotesAnswered(_ site: Site, s: ScenarioContext) async throws {
         let health = try s.found(site.workspaces[.health], "health-endpoint")
-        let tab = try s.found(site.project.tab(for: health), "the tab of health-endpoint")
+        let tab = try s.found(site.project.tabState.tab(for: health), "the tab of health-endpoint")
         let pane = try s.found(tab.agentPane, "its claude")
         try await s.step("Wait for its claude to answer the notes", within: .seconds(20)) {
         } expect: {
@@ -2033,7 +2033,7 @@ enum SiteShotsScenario {
     /// The title the Sessions list gives the session in the tab of `agent`, read as Drakkar reads it.
     private static func sessionTitle(of agent: Agent, _ site: Site, s: ScenarioContext) throws -> String {
         let workspace = try s.found(site.workspaces[agent], "the workspace of \(agent.name)")
-        let id = try s.found(site.project.tab(for: workspace)?.agentPane?.sessionID, "the session of \(agent.name)")
+        let id = try s.found(site.project.tabState.tab(for: workspace)?.agentPane?.sessionID, "the session of \(agent.name)")
         let projects = s.root.home.appending(path: "claude/projects", directoryHint: .isDirectory)
         let folders =
             (try? FileManager.default.contentsOfDirectory(at: projects, includingPropertiesForKeys: nil)) ?? []

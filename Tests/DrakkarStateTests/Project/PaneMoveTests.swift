@@ -20,12 +20,12 @@ struct PaneMoveTests {
     private func splitWorkspace() async throws -> Setup {
         let harness = Harness(repository: FakeRepository(workspaces: ["fix"]))
         let project = await harness.open()
-        project.newTab(.shell)
+        project.tabState.newTab(.shell)
         let workspace = try #require(project.workspaces.first)
-        project.open(workspace)
-        let tab = try #require(project.tab(for: workspace))
-        project.split(.sideBySide, kind: .shell, in: tab)
-        project.split(.stacked, kind: .shell, in: tab)
+        project.tabState.open(workspace)
+        let tab = try #require(project.tabState.tab(for: workspace))
+        project.tabState.split(.sideBySide, kind: .shell, in: tab)
+        project.tabState.split(.stacked, kind: .shell, in: tab)
         return Setup(harness: harness, project: project, workspace: workspace, tab: tab)
     }
 
@@ -37,9 +37,9 @@ struct PaneMoveTests {
         let command = pane.command
         let generation = pane.generation
         let others = tab.orderedPanes.dropLast().map(\.id)
-        #expect(project.canMoveToNewTab(pane))
+        #expect(project.tabState.canMoveToNewTab(pane))
 
-        let moved = try #require(project.move(pane, to: .newTabAfter(tab.id)))
+        let moved = try #require(project.tabState.move(pane, to: .newTabAfter(tab.id)))
         #expect(project.tabs(for: workspace).map(\.id) == [tab.id, moved.id])
         #expect(project.activeTabID == moved.id)
         #expect(moved.panes[pane.id] === pane)
@@ -49,8 +49,8 @@ struct PaneMoveTests {
         // The pane keeps its terminal: nothing asks for a new process.
         #expect(pane.generation == generation)
         #expect(pane.command == command)
-        #expect(!project.canMoveToNewTab(pane))
-        #expect(project.move(pane, to: .newTabAfter(moved.id)) == nil)
+        #expect(!project.tabState.canMoveToNewTab(pane))
+        #expect(project.tabState.move(pane, to: .newTabAfter(moved.id)) == nil)
     }
 
     @Test("A new tab opens next to the main tab it was put by, not after the workspaces' tabs")
@@ -58,11 +58,11 @@ struct PaneMoveTests {
         let setup = try await splitWorkspace()
         let (project, fix) = (setup.project, setup.tab)
         let main = try #require(project.mainTabs.first)
-        project.activate(main)
-        let shell = try #require(project.split(.sideBySide, kind: .shell, in: main))
-        let second = project.newTab(.shell)
+        project.tabState.activate(main)
+        let shell = try #require(project.tabState.split(.sideBySide, kind: .shell, in: main))
+        let second = project.tabState.newTab(.shell)
 
-        let moved = try #require(project.move(shell, to: .newTabBefore(second.id)))
+        let moved = try #require(project.tabState.move(shell, to: .newTabBefore(second.id)))
         #expect(project.openTabs.map(\.id) == [main.id, moved.id, second.id, fix.id])
         #expect(project.mainNote.hasSuffix("3 tabs"))
     }
@@ -72,11 +72,11 @@ struct PaneMoveTests {
         let setup = try await splitWorkspace()
         let (project, workspace, tab) = (setup.project, setup.workspace, setup.tab)
         let pane = try #require(tab.orderedPanes.last)
-        let moved = try #require(project.move(pane, to: .newTabAfter(tab.id)))
-        #expect(project.moveTargets(for: pane).map(\.id) == [tab.id])
+        let moved = try #require(project.tabState.move(pane, to: .newTabAfter(tab.id)))
+        #expect(project.tabState.moveTargets(for: pane).map(\.id) == [tab.id])
         let before = try #require(tab.tree)
 
-        let back = try #require(project.move(pane, to: .tab(tab.id)))
+        let back = try #require(project.tabState.move(pane, to: .tab(tab.id)))
         #expect(back === tab)
         #expect(tab.tree == .split(.sideBySide, ratio: 0.5, before, .pane(pane.id)))
         #expect(tab.focusedPaneID == pane.id)
@@ -91,13 +91,13 @@ struct PaneMoveTests {
         let (project, fix) = (setup.project, setup.tab)
         let main = try #require(project.mainTabs.first)
         let pane = try #require(fix.orderedPanes.last)
-        #expect(project.moveTargets(for: pane).isEmpty)
-        #expect(!project.canMove(pane, to: .tab(main.id)))
-        #expect(!project.canMove(pane, to: .newTabAfter(main.id)))
-        #expect(!project.canMove(pane, to: .tab(fix.id)))
-        let diff = project.openCustomTab(CustomTabContent(kind: "commit-diff", key: "abc", title: "abc"))
-        #expect(!project.canMove(pane, to: .newTabAfter(diff.id)))
-        #expect(project.move(pane, to: .tab(main.id)) == nil)
+        #expect(project.tabState.moveTargets(for: pane).isEmpty)
+        #expect(!project.tabState.canMove(pane, to: .tab(main.id)))
+        #expect(!project.tabState.canMove(pane, to: .newTabAfter(main.id)))
+        #expect(!project.tabState.canMove(pane, to: .tab(fix.id)))
+        let diff = project.tabState.openCustomTab(CustomTabContent(kind: "commit-diff", key: "abc", title: "abc"))
+        #expect(!project.tabState.canMove(pane, to: .newTabAfter(diff.id)))
+        #expect(project.tabState.move(pane, to: .tab(main.id)) == nil)
         #expect(fix.panes[pane.id] === pane)
     }
 
@@ -106,7 +106,7 @@ struct PaneMoveTests {
         let setup = try await splitWorkspace()
         let (harness, project, tab) = (setup.harness, setup.project, setup.tab)
         let first = try #require(tab.agentPane)
-        project.split(.sideBySide, kind: .claude, in: tab)
+        project.tabState.split(.sideBySide, kind: .claude, in: tab)
         let second = try #require(tab.orderedPanes.last { $0.kind == .claude })
         #expect(first !== second)
         #expect(await eventually { second.command != nil })
@@ -126,7 +126,7 @@ struct PaneMoveTests {
         let (harness, project, workspace, tab) = (setup.harness, setup.project, setup.workspace, setup.tab)
         let agent = try #require(tab.agentPane)
         let shell = try #require(tab.orderedPanes.last)
-        let moved = try #require(project.move(shell, to: .newTabAfter(tab.id)))
+        let moved = try #require(project.tabState.move(shell, to: .newTabAfter(tab.id)))
         #expect(await eventually { agent.command != nil })
         harness.store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: agent.hookSession, agentID: agent.agentID))
         harness.store.handle(
@@ -134,14 +134,14 @@ struct PaneMoveTests {
         )
         #expect(project.note(for: workspace) == "needs you · 2 tabs")
         #expect(project.status(of: workspace) == .needsYou)
-        #expect(project.tab(for: workspace) === moved)
+        #expect(project.tabState.tab(for: workspace) === moved)
 
-        project.openMain()
-        project.open(workspace)
+        project.tabState.openMain()
+        project.tabState.open(workspace)
         #expect(project.activeTabID == moved.id)
-        project.activate(tab)
-        project.openMain()
-        project.open(workspace)
+        project.tabState.activate(tab)
+        project.tabState.openMain()
+        project.tabState.open(workspace)
         #expect(project.activeTabID == tab.id)
     }
 
@@ -150,7 +150,7 @@ struct PaneMoveTests {
         let setup = try await splitWorkspace()
         let (harness, project, workspace, tab) = (setup.harness, setup.project, setup.workspace, setup.tab)
         let pane = try #require(tab.orderedPanes.last)
-        project.move(pane, to: .newTabAfter(tab.id))
+        project.tabState.move(pane, to: .newTabAfter(tab.id))
         let state = harness.store.snapshot()
         let saved = try #require(state.windows.first?.projects.first?.workspaces.first { $0.path == workspace.path })
         #expect(saved.tabs.map(\.content.panes.count) == [2, 1])
@@ -196,8 +196,8 @@ struct PaneMoveTests {
             ClaudeHookEvent(name: .permissionRequest, sessionID: agent.hookSession, agentID: agent.agentID)
         )
         #expect(await eventually { harness.notifier.posted.withLock { $0.count } == 1 })
-        let moved = try #require(project.move(agent, to: .newTabAfter(tab.id)))
-        project.openMain()
+        let moved = try #require(project.tabState.move(agent, to: .newTabAfter(tab.id)))
+        project.tabState.openMain()
 
         harness.store.showTab(id: tab.id.uuidString)
         #expect(project.activeTabID == moved.id)

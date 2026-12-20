@@ -18,7 +18,7 @@ struct PaneStatusTests {
         tool: String? = nil,
         resuming resumed: String? = nil
     ) async -> PaneModel? {
-        let tab = project.newTab(.claude)
+        let tab = project.tabState.newTab(.claude)
         guard let pane = tab.agentPane, await eventually({ pane.command != nil }),
             let session = resumed ?? pane.sessionID
         else { return nil }
@@ -111,7 +111,7 @@ struct PaneStatusTests {
         let project = await harness.open()
         let pane = try #require(await agent(harness, in: project))
         let session = try #require(pane.sessionID)
-        project.paneExited(pane, code: 0)
+        project.panePrograms.paneExited(pane, code: 0)
         harness.store.handle(
             ClaudeHookEvent(name: .permissionRequest, sessionID: session, agentID: pane.agentID, toolName: "Bash")
         )
@@ -124,7 +124,7 @@ struct PaneStatusTests {
         let project = await harness.open()
         let pane = try #require(await agent(harness, in: project, after: .stop))
         let tab = try #require(project.tab(of: pane))
-        project.paneExited(pane, code: 0)
+        project.panePrograms.paneExited(pane, code: 0)
         #expect(pane.status == .exited(code: 0))
         #expect(pane.displayStatus == .idle)
         #expect(pane.statusWord == "exited")
@@ -140,7 +140,7 @@ struct PaneStatusTests {
         let harness = Harness()
         let project = await harness.open()
         let pane = try #require(await agent(harness, in: project))
-        project.paneExited(pane, code: 0)
+        project.panePrograms.paneExited(pane, code: 0)
         #expect(InboxStore.status(of: project.main, in: project, was: .working) == .needsYou)
     }
 
@@ -150,7 +150,7 @@ struct PaneStatusTests {
         let project = await harness.open()
         let pane = try #require(await agent(harness, in: project, after: .stop))
         let tab = try #require(project.tab(of: pane))
-        project.paneExited(pane, code: 1)
+        project.panePrograms.paneExited(pane, code: 1)
         #expect(pane.displayStatus == .exited(code: 1))
         #expect(pane.displayStatus.isFailure)
         #expect(pane.statusWord == "exited")
@@ -166,8 +166,8 @@ struct PaneStatusTests {
         let session = try #require(running.sessionID)
         // The other agent's `/resume` takes up the session the first one runs.
         let exited = try #require(await agent(harness, in: project, resuming: session))
-        project.paneExited(exited, code: 0)
-        project.restart(exited)
+        project.panePrograms.paneExited(exited, code: 0)
+        project.panePrograms.restart(exited)
         #expect(await eventually { exited.command?.command?.contains("--fork-session") == true })
         #expect(exited.command?.command?.contains("--resume \(session)") == true)
         #expect(exited.sessionID != running.sessionID)
@@ -178,10 +178,10 @@ struct PaneStatusTests {
         let harness = Harness()
         let project = await harness.open()
         let pane = try #require(await agent(harness, in: project))
-        project.paneExited(pane, code: 0)
+        project.panePrograms.paneExited(pane, code: 0)
         let session = try #require(pane.sessionID)
         harness.sessions.live.withLock { $0 = [AgentPresence(pid: 99, sessionID: session)] }
-        project.restart(pane)
+        project.panePrograms.restart(pane)
         #expect(await eventually { pane.command?.command?.contains("--fork-session") == true })
     }
 
@@ -197,8 +197,8 @@ struct PaneStatusTests {
         #expect(await eventually { pane.processID == 4242 })
         harness.sessions.live.withLock { $0 = [dying] }
         harness.store.stoppedAgentWait = Self.patientWait
-        project.close(tab, answer: .stop)
-        project.reopenClosedTab()
+        project.tabState.close(tab, answer: .stop)
+        project.tabState.reopenClosedTab()
         let reopened = try #require(project.activeTab?.agentPane)
         #expect(reopened !== pane)
         try await expectResumeAfterExit(of: dying, in: reopened, harness)
@@ -217,12 +217,12 @@ struct PaneStatusTests {
         harness.store.stoppedAgentWait = Self.patientWait
         let batch = UUID()
         let folder = PathKey.normalized(tab.workspacePath)
-        project.retireTabs(at: [folder], batch: batch)
-        project.restoreRetiredTabs(batch: batch, at: [folder])
+        project.tabState.retireTabs(at: [folder], batch: batch)
+        project.tabState.restoreRetiredTabs(batch: batch, at: [folder])
         let restored = try #require(project.tabs.last?.agentPane)
         #expect(restored.id == pane.id)
 
-        project.restart(restored)
+        project.panePrograms.restart(restored)
         try await expectResumeAfterExit(of: dying, in: restored, harness)
     }
 
@@ -245,13 +245,13 @@ struct PaneStatusTests {
     func startingPaneKeepsNoForeignPID() async throws {
         let harness = Harness()
         let project = await harness.open()
-        let tab = project.newTab(.claude)
+        let tab = project.tabState.newTab(.claude)
         let pane = try #require(tab.agentPane)
         #expect(await eventually { pane.command != nil })
         let session = try #require(pane.sessionID)
         #expect(pane.isStarting)
         #expect(await harness.list([AgentPresence(pid: 77, sessionID: session)]))
-        project.close(tab, answer: .stop)
+        project.tabState.close(tab, answer: .stop)
         #expect(harness.store.stoppedAgents.isEmpty)
     }
 
@@ -272,11 +272,11 @@ struct PaneStatusTests {
         let project = await harness.open()
         let one = try #require(await agent(harness, in: project))
         let other = try #require(await agent(harness, in: project, resuming: one.sessionID))
-        project.paneExited(one, code: 0)
-        project.paneExited(other, code: 0)
+        project.panePrograms.paneExited(one, code: 0)
+        project.panePrograms.paneExited(other, code: 0)
         let generations = (one.generation, other.generation)
-        project.restart(one)
-        project.restart(other)
+        project.panePrograms.restart(one)
+        project.panePrograms.restart(other)
         #expect(await eventually { one.generation > generations.0 && other.generation > generations.1 })
         let forks = [one, other].filter { $0.command?.command?.contains("--fork-session") == true }
         #expect(forks.count == 1)
@@ -288,9 +288,9 @@ struct PaneStatusTests {
         let project = await harness.open()
         let pane = try #require(await agent(harness, in: project))
         let session = try #require(pane.sessionID)
-        project.paneExited(pane, code: 0)
+        project.panePrograms.paneExited(pane, code: 0)
         let generation = pane.generation
-        project.restart(pane)
+        project.panePrograms.restart(pane)
         #expect(await eventually { pane.generation > generation })
         #expect(pane.command?.command?.contains("--resume \(session)") == true)
         #expect(pane.command?.command?.contains("--fork-session") == false)
@@ -304,11 +304,11 @@ struct TabCloseStatusTests {
     func keepRunningShowsNeighbour() async {
         let harness = Harness()
         let project = await harness.open()
-        _ = project.newTab(.shell)
-        let middle = project.newTab(.shell)
-        let last = project.newTab(.shell)
-        project.activate(middle)
-        project.close(middle, answer: .keepRunning)
+        _ = project.tabState.newTab(.shell)
+        let middle = project.tabState.newTab(.shell)
+        let last = project.tabState.newTab(.shell)
+        project.tabState.activate(middle)
+        project.tabState.close(middle, answer: .keepRunning)
         #expect(!middle.isOpen)
         #expect(project.activeTabID == last.id)
     }
@@ -317,17 +317,17 @@ struct TabCloseStatusTests {
     func busySplitFollowsSetting() async throws {
         let harness = Harness()
         let project = await harness.open()
-        let tab = project.newTab(.shell)
-        let agent = try #require(project.split(.sideBySide, kind: .claude, in: tab))
+        let tab = project.tabState.newTab(.shell)
+        let agent = try #require(project.tabState.split(.sideBySide, kind: .claude, in: tab))
         #expect(await eventually { agent.command != nil })
         let session = try #require(agent.sessionID)
         harness.store.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: session, agentID: agent.agentID))
-        project.requestCloseFocusedPane(.prompt)
+        project.tabState.requestCloseFocusedPane(.prompt)
         #expect(project.dialog == .close(CloseRequest(tabIDs: [tab.id], paneID: agent.id)))
-        project.answerClose(.cancel)
+        project.tabState.answerClose(.cancel)
         harness.store.stopAskingBeforeClosingTab()
         #expect(await eventually { !harness.store.settings.askBeforeClosingWorkingAgent })
-        project.requestCloseFocusedPane(.prompt)
+        project.tabState.requestCloseFocusedPane(.prompt)
         #expect(project.dialog == nil)
         #expect(tab.panes[agent.id] == nil)
     }
@@ -338,9 +338,9 @@ struct TabCloseStatusTests {
         let project = await harness.open()
         await project.creations.newWorkspace(agent: .claude)
         let workspace = try #require(project.workspaces.first)
-        let tab = try #require(project.tab(for: workspace))
+        let tab = try #require(project.tabState.tab(for: workspace))
         let first = try #require(tab.agentPane)
-        let second = try #require(project.split(.sideBySide, kind: .claude, in: tab))
+        let second = try #require(project.tabState.split(.sideBySide, kind: .claude, in: tab))
         #expect(await eventually { first.command != nil && second.command != nil })
         let (one, other) = (try #require(first.sessionID), try #require(second.sessionID))
         harness.store.handle(ClaudeHookEvent(name: .stop, sessionID: one, agentID: first.agentID))

@@ -32,7 +32,7 @@ struct GroupAgentToolsTests {
         try disk.write("compose.yml", "services: {}\n", in: disk.repo("ivroshe"))
         await disk.app.start(launchDirectory: nil)
         let root = await disk.open(disk.repo("ivroshe"))
-        let pane = try #require(root.addTab(in: root.main.path, kind: .shell, start: nil).orderedPanes.first)
+        let pane = try #require(root.tabState.addTab(in: root.main.path, kind: .shell, start: nil).orderedPanes.first)
         return Fixture(disk: disk, root: root, broker: AgentWorkspaceBroker(app: disk.app), agent: pane.agentID)
     }
 
@@ -117,7 +117,7 @@ struct GroupAgentToolsTests {
         try await disk.commitAll("Ignore the projects", in: disk.repo("shop"))
         await disk.app.start(launchDirectory: nil)
         let root = await disk.open(disk.repo("shop"))
-        let pane = try #require(root.addTab(in: root.main.path, kind: .shell, start: nil).orderedPanes.first)
+        let pane = try #require(root.tabState.addTab(in: root.main.path, kind: .shell, start: nil).orderedPanes.first)
         let fixture = Fixture(disk: disk, root: root, broker: AgentWorkspaceBroker(app: disk.app), agent: pane.agentID)
         let (_, group) = try await group(fixture, "form", projects: ["web"])
         #expect(group.members.map(\.project.lastPathComponent) == ["shop", "web"])
@@ -182,7 +182,7 @@ struct GroupAgentToolsTests {
         let (model, group) = try await group(fixture, "form", projects: ["api", "web"])
         #expect(try runs(of: "api", in: group, fixture) == ["ran"])
         let tools = DrakkarTools(app: fixture.disk.app)
-        let own = try #require(fixture.root.addTab(in: model.path, kind: .shell, start: nil).orderedPanes.first)
+        let own = try #require(fixture.root.tabState.addTab(in: model.path, kind: .shell, start: nil).orderedPanes.first)
 
         let all = await tools.call(
             tool: WorkspaceSettingsMCPTools.runWorkspaceSetup,
@@ -233,7 +233,7 @@ struct GroupAgentToolsTests {
         let tools = DrakkarTools(app: fixture.disk.app)
         // Its agent waits behind the Setup failed strip.
         #expect(fixture.root.creations.agentStage(of: model) == .setupFailed)
-        #expect(fixture.root.tab(for: model)?.orderedPanes.map(\.kind) == [.shell])
+        #expect(fixture.root.tabState.tab(for: model)?.orderedPanes.map(\.kind) == [.shell])
 
         let result = await tools.call(
             tool: WorkspaceSettingsMCPTools.runWorkspaceSetup,
@@ -260,7 +260,7 @@ struct GroupAgentToolsTests {
         #expect(fixture.root.setups.group(at: model.path) == nil)
         // The run that passed from the main checkout, as Ask claude to fix makes it, starts the waiting agent.
         #expect(fixture.root.setups.status(at: model.path) == nil)
-        #expect(fixture.root.tab(for: model)?.orderedPanes.map(\.kind) == [.claude])
+        #expect(fixture.root.tabState.tab(for: model)?.orderedPanes.map(\.kind) == [.claude])
     }
 
     @Test("A full setup the agent runs in a workspace of several shows on the folder's row; Stop full setup stops it")
@@ -440,7 +440,7 @@ struct GroupAgentToolsTests {
         let fixture = try await rootOnDisk()
         let tab = try #require(fixture.root.mainTabs.first)
         #expect(fixture.root.noticeTitle(of: tab) == "ivroshe")
-        fixture.root.rename(tab, to: "Refunds")
+        fixture.root.tabState.rename(tab, to: "Refunds")
         #expect(fixture.root.noticeTitle(of: tab) == "ivroshe · Refunds")
     }
 
@@ -454,7 +454,7 @@ struct GroupAgentToolsTests {
         try await fixture.disk.commitAll("a", in: api.worktree)
         try fixture.disk.write("wip.txt", "wip\n", in: web.worktree)
         for member in fixture.root.members { await member.refreshGit() }
-        let pane = try #require(fixture.root.addTab(in: model.path, kind: .shell, start: nil).orderedPanes.first)
+        let pane = try #require(fixture.root.tabState.addTab(in: model.path, kind: .shell, start: nil).orderedPanes.first)
 
         let apiPath = WorkspaceEnvironment.path(of: api.worktree)
         let webPath = WorkspaceEnvironment.path(of: web.worktree)
@@ -496,7 +496,7 @@ struct GroupAgentToolsTests {
     func childOfGroup() async throws {
         let fixture = try await rootOnDisk()
         let (parent, _) = try await group(fixture, "form", projects: ["api"])
-        let pane = try #require(fixture.root.addTab(in: parent.path, kind: .shell, start: nil).orderedPanes.first)
+        let pane = try #require(fixture.root.tabState.addTab(in: parent.path, kind: .shell, start: nil).orderedPanes.first)
         let (child, group) = try await group(fixture, "form-fields", projects: ["api", "web"], agent: pane.agentID)
         #expect(group.members.map(\.base) == ["feature/form", "feature/form"])
         #expect(PathKey.normalized(try #require(group.parent)) == PathKey.normalized(parent.path))

@@ -366,7 +366,7 @@ struct GitBranchRenameTests {
         let branch = try #require(workspace.branch)
         await fixture.log.reload()
         let key = Self.local(branch)
-        let tab = project.addTab(in: workspace.path, kind: .claude, start: nil, activating: false)
+        let tab = project.tabState.addTab(in: workspace.path, kind: .claude, start: nil, activating: false)
         let pane = try #require(tab.agentPane)
         #expect(fixture.log.renameRefusal(of: key) == .agent(workspace: workspace.name, needsYou: false))
         #expect(fixture.log.renameRefusal(of: key)?.note == "agent is working")
@@ -501,7 +501,7 @@ extension GitBranchRenameTests {
         let key = BranchKey(project: "api", ref: "refs/heads/dev")
         #expect(setup.log.renameRefusal(of: key) == nil)
 
-        let tab = setup.root.addTab(in: setup.root.main.path, kind: .claude, start: nil, activating: false)
+        let tab = setup.root.tabState.addTab(in: setup.root.main.path, kind: .claude, start: nil, activating: false)
         #expect(setup.log.renameRefusal(of: key) == .agent(workspace: setup.root.main.name, needsYou: false))
         await #expect(throws: BranchRenameError.self) {
             try await setup.log.renameBranch(key, to: "dev-2", onOrigin: false)

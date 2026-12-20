@@ -63,13 +63,13 @@ enum FullSetupScenario {
         } expect: {
             let workspace = try s.found(project.workspaces.first, "the new workspace")
             try s.check(!project.isPreparing(workspace), "its setup ended", got: "still preparing")
-            let pane = try s.found(project.tab(for: workspace)?.agentPane, "its claude pane")
+            let pane = try s.found(project.tabState.tab(for: workspace)?.agentPane, "its claude pane")
             let screen = try s.ui.screen(of: pane)
             try s.check(screen.contains(FakeClaude.banner), "claude ready", got: s.tail(screen))
             made = workspace
         }
         let workspace = try s.found(made, "the new workspace")
-        let pane = try s.found(project.tab(for: workspace)?.agentPane, "the workspace's claude pane")
+        let pane = try s.found(project.tabState.tab(for: workspace)?.agentPane, "the workspace's claude pane")
 
         try await claudeSetsFullSetup(project: project, pane: pane, window: window, s: s)
         try await allow(project: project, window: window, s: s)

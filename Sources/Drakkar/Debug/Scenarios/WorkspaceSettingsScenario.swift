@@ -442,7 +442,7 @@ enum WorkspaceSettingsScenario {
         window: NSWindow,
         s: ScenarioContext
     ) async throws {
-        let pane = try s.found(project.tab(for: workspace)?.agentPane, "the workspace's claude pane")
+        let pane = try s.found(project.tabState.tab(for: workspace)?.agentPane, "the workspace's claude pane")
         try await s.prepare("That claude calls save_workspace_settings with the setup \(agentSetup)") {
             let reply = try await callTool(
                 WorkspaceSettingsMCPTools.saveWorkspaceSettings,
@@ -503,7 +503,7 @@ enum WorkspaceSettingsScenario {
         window: NSWindow,
         s: ScenarioContext
     ) async throws {
-        let pane = try s.found(project.tab(for: workspace)?.agentPane, "the workspace's claude pane")
+        let pane = try s.found(project.tabState.tab(for: workspace)?.agentPane, "the workspace's claude pane")
         try await s.step("Click the \(workspace.name) row") {
             try s.user.press(try s.ui.workspaceRow(workspace.name, in: window))
         } expect: {

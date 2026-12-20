@@ -366,7 +366,7 @@ extension ReviewStore {
         if tabs.contains(where: { !asked.contains($0.id) }) { return .tabOpenedSinceAsked }
         let others = tabs.filter { tab in !tab.orderedPanes.contains { $0.agentID == paneID } }
         let foregrounds = center?.delegate?.foregrounds(in: others) ?? [:]
-        let programs = others.compactMap { project.runningPrograms(in: $0, foregrounds: foregrounds) }
+        let programs = others.compactMap { project.tabState.runningPrograms(in: $0, foregrounds: foregrounds) }
         guard !programs.isEmpty else { return nil }
         return .programRunning(programs.flatMap(\.names))
     }

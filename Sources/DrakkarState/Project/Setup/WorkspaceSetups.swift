@@ -27,13 +27,19 @@ protocol WorkspaceSetupsDelegate: AnyObject {
     /// The setups of the project at `root`: this one, a member of its folder or another open project.
     func setups(at root: URL) -> WorkspaceSetups?
     func refreshGit() async
+    func tellSetupFailed(_ failure: SetupFailure, at path: URL)
+}
+
+/// What the setups of a project's workspaces need from its tabs: the shell that waits in an agent's place, and the
+/// agent once its setup let it start.
+@MainActor
+protocol WorkspaceSetupsTabs: AnyObject {
     /// Opens a shell tab in the workspace at `path` to wait in its agent's place.
     ///
     /// - Returns: The shell's pane.
     func openShell(inPlaceOfAgentIn path: URL) -> UUID?
     /// Starts the agent in the shell pane that waited for it, or in a new tab.
     func startAgent(at path: URL, agent: AgentKind, replacing shellPaneID: UUID?)
-    func tellSetupFailed(_ failure: SetupFailure, at path: URL)
 }
 
 extension ProjectStore: WorkspaceSetupsDelegate {
@@ -49,12 +55,6 @@ extension ProjectStore: WorkspaceSetupsDelegate {
 
     func setups(at root: URL) -> WorkspaceSetups? {
         projectStore(at: root)?.setups
-    }
-
-    func openShell(inPlaceOfAgentIn path: URL) -> UUID? {
-        // A child workspace's tabs open in the background, this one too.
-        let child = creations.agentTasks[PathKey.normalized(path)] != nil
-        return addTab(in: path, kind: .shell, start: nil, activating: !child).orderedPanes.first?.id
     }
 
     func tellSetupFailed(_ failure: SetupFailure, at path: URL) {
@@ -114,6 +114,8 @@ package final class WorkspaceSetups {
     @ObservationIgnored var groupTasks: [String: Task<[GroupSetupRun], Never>] = [:]
     /// The project whose workspaces these are.
     @ObservationIgnored weak var delegate: (any WorkspaceSetupsDelegate)?
+    /// The project's tabs, which the agents of new workspaces start in.
+    @ObservationIgnored weak var agentTabs: (any WorkspaceSetupsTabs)?
     /// The project's copies, tabs and services.
     let model: ProjectModel
     /// The project's workspace settings, which the setups run.

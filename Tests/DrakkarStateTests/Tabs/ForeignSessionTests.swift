@@ -13,7 +13,7 @@ struct ForeignSessionTests {
 
     /// A claude tab whose agent started the session Drakkar gave it and works on a prompt.
     private func workingAgent(_ harness: Harness, in project: ProjectStore) async throws -> (PaneModel, String) {
-        let tab = project.newTab(.claude)
+        let tab = project.tabState.newTab(.claude)
         let pane = try #require(tab.agentPane)
         #expect(await eventually { pane.command != nil })
         let own = try #require(pane.sessionID)
@@ -93,7 +93,7 @@ struct ForeignSessionTests {
     func shellAgentTakesItsSession() async throws {
         let harness = Harness()
         let project = await harness.open()
-        let tab = project.newTab(.shell)
+        let tab = project.tabState.newTab(.shell)
         let pane = try #require(tab.focusedPane)
         let typed = "1c4e7a9b-2d5f-4a8c-9e1b-3f6d8a0c2e4b"
         harness.store.handle(

@@ -106,7 +106,7 @@ struct SetupApprovalEndToEndTests {
         #expect(project.setups.approvals.isEmpty)
         for workspace in made {
             #expect(read("ran.txt", in: workspace.path) != nil)
-            #expect(project.tab(for: workspace) != nil)
+            #expect(project.tabState.tab(for: workspace) != nil)
         }
 
         let later = try await disk.newWorkspace(in: project)

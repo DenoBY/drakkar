@@ -136,9 +136,9 @@ struct AutomationToolBrokerTests {
     private func setup() async throws -> Setup {
         let fixture = try AutomationsFixture(repository: FakeRepository(workspaces: ["ws-3"]))
         let project = await fixture.harness.open()
-        let main = try #require(project.addTab(in: project.main.path, kind: .claude, start: nil).orderedPanes.first)
+        let main = try #require(project.tabState.addTab(in: project.main.path, kind: .claude, start: nil).orderedPanes.first)
         let workspace = try #require(project.workspaces.first { !$0.isMain })
-        let own = try #require(project.addTab(in: workspace.path, kind: .claude, start: nil).orderedPanes.first)
+        let own = try #require(project.tabState.addTab(in: workspace.path, kind: .claude, start: nil).orderedPanes.first)
         let scratch = try #require(await fixture.harness.scratchAgent())
         return Setup(
             fixture: fixture,

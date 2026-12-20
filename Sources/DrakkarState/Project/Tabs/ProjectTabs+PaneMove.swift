@@ -16,10 +16,10 @@ package enum PaneDestination: Sendable, Hashable {
     case pane(UUID, PaneEdge)
 }
 
-extension ProjectStore {
+extension ProjectTabs {
     /// True when the pane can leave its split for a new tab (⌃⌘T): its tab has other panes.
     package func canMoveToNewTab(_ pane: PaneModel) -> Bool {
-        guard let source = tab(of: pane), source.content == .panes else { return false }
+        guard let source = model.tab(of: pane), source.content == .panes else { return false }
         return source.orderedPanes.count > 1
     }
 
@@ -28,19 +28,19 @@ extension ProjectStore {
     /// A tab belongs to one copy (its sidebar row, Review and the status bar path follow it), so
     /// tabs of other copies never take the pane.
     package func moveTargets(for pane: PaneModel) -> [TabModel] {
-        guard let source = tab(of: pane) else { return [] }
-        return openTabs.filter { isMoveTarget($0, from: source) }
+        guard let source = model.tab(of: pane) else { return [] }
+        return model.openTabs.filter { isMoveTarget($0, from: source) }
     }
 
     /// True when `pane` can go to `destination`.
     package func canMove(_ pane: PaneModel, to destination: PaneDestination) -> Bool {
-        guard let source = tab(of: pane), source.content == .panes else { return false }
+        guard let source = model.tab(of: pane), source.content == .panes else { return false }
         switch destination {
         case .newTabAfter(let anchorID), .newTabBefore(let anchorID):
-            guard source.orderedPanes.count > 1, let anchor = tab(id: anchorID) else { return false }
+            guard source.orderedPanes.count > 1, let anchor = model.tab(id: anchorID) else { return false }
             return anchor.content == .panes && anchor.workspacePath == source.workspacePath
         case .tab(let targetID), .tabBottom(let targetID):
-            return tab(id: targetID).map { isMoveTarget($0, from: source) } ?? false
+            return model.tab(id: targetID).map { isMoveTarget($0, from: source) } ?? false
         case .pane(let targetID, _):
             guard targetID != pane.id, let target = tab(ofPane: targetID) else { return false }
             return target === source || isMoveTarget(target, from: source)
@@ -52,7 +52,7 @@ extension ProjectStore {
     /// Split sizes aside: a drop beside a neighbour on the side the pane already takes. The drag
     /// treats such a place like the pane's own.
     package func isNoOp(_ pane: PaneModel, to destination: PaneDestination) -> Bool {
-        guard case .pane(let targetID, let edge) = destination, let source = tab(of: pane),
+        guard case .pane(let targetID, let edge) = destination, let source = model.tab(of: pane),
             source.panes[targetID] != nil, let tree = source.tree, let rest = tree.removing(pane.id)
         else { return false }
         return rest.inserting(pane.id, at: edge, of: targetID).hasSameShape(as: tree)
@@ -64,7 +64,7 @@ extension ProjectStore {
     /// Two panes side by side: the target's far edge. The drag treats such an edge like the
     /// target's middle and swaps, so the sizes stay with the places.
     package func isSwap(_ pane: PaneModel, to destination: PaneDestination) -> Bool {
-        guard case .pane(let targetID, let edge) = destination, let source = tab(of: pane),
+        guard case .pane(let targetID, let edge) = destination, let source = model.tab(of: pane),
             source.panes[targetID] != nil, let tree = source.tree, let rest = tree.removing(pane.id)
         else { return false }
         return rest.inserting(pane.id, at: edge, of: targetID).hasSameShape(as: tree.swapping(pane.id, targetID))
@@ -79,7 +79,7 @@ extension ProjectStore {
     /// - Returns: The tab the pane is in now, `nil` when the move is not possible.
     @discardableResult
     package func move(_ pane: PaneModel, to destination: PaneDestination) -> TabModel? {
-        guard canMove(pane, to: destination), let source = tab(of: pane),
+        guard canMove(pane, to: destination), let source = model.tab(of: pane),
             let target = place(pane, from: source, at: destination)
         else { return nil }
         if target !== source { dropQuestions(aboutPane: pane.id) }
@@ -93,11 +93,12 @@ extension ProjectStore {
     private func place(_ pane: PaneModel, from source: TabModel, at destination: PaneDestination) -> TabModel? {
         switch destination {
         case .newTabAfter(let anchorID):
-            return newTab(with: pane, from: source, at: (tabs.firstIndex { $0.id == anchorID } ?? tabs.count - 1) + 1)
+            let anchor = model.tabs.firstIndex { $0.id == anchorID } ?? model.tabs.count - 1
+            return newTab(with: pane, from: source, at: anchor + 1)
         case .newTabBefore(let anchorID):
-            return newTab(with: pane, from: source, at: tabs.firstIndex { $0.id == anchorID } ?? tabs.count)
+            return newTab(with: pane, from: source, at: model.tabs.firstIndex { $0.id == anchorID } ?? model.tabs.count)
         case .tab(let targetID), .tabBottom(let targetID):
-            guard let target = tab(id: targetID) else { return nil }
+            guard let target = model.tab(id: targetID) else { return nil }
             if !source.remove(pane.id) { removeTab(source) }
             if case .tab = destination { target.addRight(pane) } else { target.addBelow(pane) }
             return target
@@ -113,7 +114,8 @@ extension ProjectStore {
     /// True when `pane` and `other` can trade places: two panes of one tab, or of two terminal tabs
     /// of the same copy.
     package func canSwap(_ pane: PaneModel, with other: PaneModel) -> Bool {
-        guard pane !== other, let source = tab(of: pane), source.content == .panes, let target = tab(of: other)
+        guard pane !== other, let source = model.tab(of: pane), source.content == .panes,
+            let target = model.tab(of: other)
         else { return false }
         return target === source || isMoveTarget(target, from: source)
     }
@@ -126,7 +128,9 @@ extension ProjectStore {
     /// - Returns: The tab `pane` is in now, `nil` when the swap is not possible.
     @discardableResult
     package func swap(_ pane: PaneModel, with other: PaneModel) -> TabModel? {
-        guard canSwap(pane, with: other), let source = tab(of: pane), let target = tab(of: other) else { return nil }
+        guard canSwap(pane, with: other), let source = model.tab(of: pane), let target = model.tab(of: other) else {
+            return nil
+        }
         if source === target {
             source.swap(pane.id, other.id)
         } else {
@@ -140,20 +144,20 @@ extension ProjectStore {
         return target
     }
 
-    /// Takes the pane out of `source` into a new tab of the same copy at `index` of ``tabs``.
+    /// Takes the pane out of `source` into a new tab of the same copy at `index` of ``ProjectModel/tabs``.
     ///
-    /// The strip groups tabs by copy in the order of ``tabs``, so a place next to a tab of the same
+    /// The strip groups tabs by copy in the order of ``ProjectModel/tabs``, so a place next to a tab of the same
     /// copy here is the same place in the strip.
     private func newTab(with pane: PaneModel, from source: TabModel, at index: Int) -> TabModel {
         let tab = TabModel(workspacePath: source.workspacePath)
         _ = source.remove(pane.id)
         tab.add(pane, beside: nil, axis: .sideBySide)
-        tabs.insert(tab, at: index)
+        model.tabs.insert(tab, at: index)
         return tab
     }
 
     private func tab(ofPane id: UUID) -> TabModel? {
-        tabs.first { $0.panes[id] != nil }
+        model.tabs.first { $0.panes[id] != nil }
     }
 
     private func isMoveTarget(_ candidate: TabModel, from source: TabModel) -> Bool {

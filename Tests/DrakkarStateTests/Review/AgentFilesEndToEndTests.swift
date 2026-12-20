@@ -151,7 +151,7 @@ struct AgentFilesEndToEndTests {
         try disk.write(Self.skill, "one\nmain's\nthree\nfour\n", in: disk.repo())
         try disk.write(Self.skill, "one\nworkspace's\nthree\nfour\n", in: path)
         try await commitWork(fixture)
-        let agent = try #require(project.addTab(in: path, kind: .claude, start: .new(sessionID: UUID())).agentPane)
+        let agent = try #require(project.tabState.addTab(in: path, kind: .claude, start: .new(sessionID: UUID())).agentPane)
         #expect(await eventually { agent.command != nil })
         let review = disk.center.store(for: project)
         await review.beginMerge(workspace)
@@ -339,7 +339,7 @@ struct AgentFilesEndToEndTests {
     {
         let pane =
             workspace.isMain
-            ? project.addTab(in: workspace.path, kind: .shell, start: nil).orderedPanes.first
+            ? project.tabState.addTab(in: workspace.path, kind: .shell, start: nil).orderedPanes.first
             : project.tabs(for: workspace).flatMap(\.orderedPanes).first
         let agent = try #require(pane?.agentID)
         let broker = AgentWorkspaceBroker(app: disk.app)

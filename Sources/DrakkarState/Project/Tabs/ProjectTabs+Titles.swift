@@ -6,7 +6,7 @@ import Foundation
 /// A tab goes by the name the user gave it; a workspace's first agent tab by the workspace; any other by what its pane
 /// runs: an agent's session (its rename, the title the agent gave it, its first prompt, else `New session`), a shell's
 /// command while one runs, else `shell`. Two automatic titles of one copy that would read the same are numbered.
-extension ProjectStore {
+extension ProjectTabs {
     /// The title of an agent's session that has nothing to call it by yet.
     package static let newSessionTitle = "New session"
 
@@ -17,9 +17,11 @@ extension ProjectStore {
 
     /// The title of a tab without the name the user gave it: the one an empty Rename tab… gives back.
     package func automaticTitle(of tab: TabModel) -> String {
-        if case .custom(let content) = tab.content { return files?.document(id: tab.id)?.name ?? content.title }
+        if case .custom(let content) = tab.content {
+            return delegate?.files?.document(id: tab.id)?.name ?? content.title
+        }
         let workspace = workspace(of: tab)
-        let own = tabs(for: workspace)
+        let own = model.tabs(for: workspace)
         if !workspace.isMain, tab === Self.workspaceTab(among: own) { return workspace.name }
         let title = paneTitle(of: tab)
         let before = own.prefix { $0 !== tab }.filter { isNumbered($0, among: own, of: workspace) }
@@ -40,14 +42,14 @@ extension ProjectStore {
     package func titleTip(of tab: TabModel) -> String? {
         guard tab.customTitle == nil, let name = tab.titlePane?.sessionName else { return nil }
         let workspace = workspace(of: tab)
-        guard !workspace.isMain, tab === Self.workspaceTab(among: tabs(for: workspace)) else { return nil }
+        guard !workspace.isMain, tab === Self.workspaceTab(among: model.tabs(for: workspace)) else { return nil }
         return "\(workspace.name) · \(name)"
     }
 
     /// The title of an agent's pane, as Send and its menu name it: its tab's when the tab is named after it, else its
     /// session's.
     package func title(of pane: PaneModel) -> String {
-        if let tab = tab(of: pane), tab.titlePane === pane { return title(of: tab) }
+        if let tab = model.tab(of: pane), tab.titlePane === pane { return title(of: tab) }
         return pane.sessionName ?? Self.newSessionTitle
     }
 
@@ -68,7 +70,9 @@ extension ProjectStore {
     private func isNumbered(_ tab: TabModel, among tabs: [TabModel], of workspace: WorkspaceModel) -> Bool {
         tab.customTitle == nil && (workspace.isMain || tab !== Self.workspaceTab(among: tabs))
     }
+}
 
+extension PanePrograms {
     // MARK: - Reading the transcript
 
     /// Reads the title of the session of `pane` from its transcript after `event`, while the session has none: once its

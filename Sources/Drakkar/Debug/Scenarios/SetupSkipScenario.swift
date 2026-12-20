@@ -79,7 +79,7 @@ enum SetupSkipScenario {
         s: ScenarioContext
     ) throws {
         try s.check(
-            project.activeTab === project.tab(for: workspace),
+            project.activeTab === project.tabState.tab(for: workspace),
             "\(workspace.name)'s tab shown",
             got: "another tab"
         )

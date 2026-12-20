@@ -80,7 +80,7 @@ struct ProjectStoreTests {
         let project = await harness.open()
         await project.creations.newWorkspace(agent: .claude)
         let workspace = try #require(project.workspaces.first)
-        guard let tab = project.tab(for: workspace) else {
+        guard let tab = project.tabState.tab(for: workspace) else {
             Issue.record("expected a workspace tab")
             return
         }
@@ -114,7 +114,7 @@ struct ProjectStoreTests {
         let harness = Harness()
         let project = await harness.open()
         await project.creations.newWorkspace(agent: .claude)
-        guard let workspace = project.workspaces.first, let tab = project.tab(for: workspace),
+        guard let workspace = project.workspaces.first, let tab = project.tabState.tab(for: workspace),
             let pane = tab.agentPane
         else {
             Issue.record("expected a workspace tab")
@@ -124,14 +124,14 @@ struct ProjectStoreTests {
             ClaudeHookEvent(name: .userPromptSubmit, sessionID: pane.hookSession, agentID: pane.agentID)
         )
         #expect(tab.isBusy)
-        project.requestClose(tab)
+        project.tabState.requestClose(tab)
         #expect(project.dialog == .close(CloseRequest(tabIDs: [tab.id])))
-        project.answerClose(.keepRunning)
+        project.tabState.answerClose(.keepRunning)
         #expect(!tab.isOpen)
         #expect(project.tabs.contains { $0 === tab })
         #expect(project.note(for: workspace) == "No tab open · click to open")
         #expect(project.status(of: workspace) == .working)
-        project.open(workspace)
+        project.tabState.open(workspace)
         #expect(tab.isOpen)
         #expect(project.activeTabID == tab.id)
     }
@@ -142,7 +142,7 @@ struct ProjectStoreTests {
         let project = await harness.open()
         await project.creations.newWorkspace(agent: .claude)
         let workspace = try #require(project.workspaces.first)
-        let tab = try #require(project.tab(for: workspace))
+        let tab = try #require(project.tabState.tab(for: workspace))
         let pane = try #require(tab.agentPane)
         harness.store.handle(
             ClaudeHookEvent(
@@ -153,9 +153,9 @@ struct ProjectStoreTests {
             )
         )
         #expect(pane.displayStatus == .needsYou)
-        project.requestClose(tab)
-        project.answerClose(.stop, dontAskAgain: true)
-        #expect(project.tab(for: workspace) == nil)
+        project.tabState.requestClose(tab)
+        project.tabState.answerClose(.stop, dontAskAgain: true)
+        #expect(project.tabState.tab(for: workspace) == nil)
         #expect(project.note(for: workspace) == "stopped")
         #expect(await eventually { harness.settings.current.withLock { !$0.askBeforeClosingWorkingAgent } })
         #expect(harness.settings.current.withLock { $0.askBeforeClosingRunningPane })
@@ -167,7 +167,7 @@ struct ProjectStoreTests {
         let project = await harness.open()
         await project.creations.newWorkspace(agent: .claude)
         let workspace = try #require(project.workspaces.first)
-        let pane = try #require(project.tab(for: workspace)?.agentPane)
+        let pane = try #require(project.tabState.tab(for: workspace)?.agentPane)
         harness.store.handle(
             ClaudeHookEvent(name: .userPromptSubmit, sessionID: pane.hookSession, agentID: pane.agentID)
         )
@@ -189,15 +189,15 @@ struct ProjectStoreTests {
     func closeOthers() async {
         let harness = Harness()
         let project = await harness.open()
-        let keep = project.newTab(.shell)
-        let busy = project.newTab(.claude)
+        let keep = project.tabState.newTab(.shell)
+        let busy = project.tabState.newTab(.claude)
         #expect(await eventually { busy.agentPane?.command != nil })
         if let pane = busy.agentPane {
             harness.store.handle(
                 ClaudeHookEvent(name: .userPromptSubmit, sessionID: pane.hookSession, agentID: pane.agentID)
             )
         }
-        project.closeOtherTabs(than: keep)
+        project.tabState.closeOtherTabs(than: keep)
         #expect(project.tabs.count == 2)
         #expect(project.dialog == .close(CloseRequest(tabIDs: [busy.id])))
         #expect(project.activeTabID == keep.id)
@@ -207,7 +207,7 @@ struct ProjectStoreTests {
     func notifications() async throws {
         let harness = Harness()
         let project = await harness.open()
-        let tab = project.newTab(.claude)
+        let tab = project.tabState.newTab(.claude)
         let pane = try #require(tab.agentPane)
         // A real agent's hooks come once its program started: the host tells of them only then.
         #expect(await eventually { pane.command != nil })
@@ -249,7 +249,7 @@ struct ProjectStoreTests {
     func finishedAndClick() async throws {
         let harness = Harness()
         let project = await harness.open()
-        let tab = project.newTab(.claude)
+        let tab = project.tabState.newTab(.claude)
         let pane = try #require(tab.agentPane)
         // A real agent's hooks come once its program started: the host tells of them only then.
         #expect(await eventually { pane.command != nil })
@@ -275,7 +275,7 @@ struct ProjectStoreTests {
         let harness = Harness()
         let project = await harness.open()
         harness.locator.missing.withLock { $0 = true }
-        let tab = project.newTab(.claude)
+        let tab = project.tabState.newTab(.claude)
         #expect(await eventually { tab.agentPane?.agentMissing != nil })
         #expect(tab.agentPane?.statusWord == "not found")
         #expect(tab.agentPane?.displayStatus.isFailure == true)
@@ -289,16 +289,16 @@ struct ProjectStoreTests {
     func exitAndRestart() async throws {
         let harness = Harness()
         let project = await harness.open()
-        let tab = project.newTab(.claude)
+        let tab = project.tabState.newTab(.claude)
         let pane = try #require(tab.agentPane)
         #expect(await eventually { pane.command != nil })
         let session = try #require(pane.sessionID)
         harness.store.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: session, agentID: pane.agentID))
-        project.paneExited(pane, code: 1)
+        project.panePrograms.paneExited(pane, code: 1)
         #expect(pane.status == .exited(code: 1))
         #expect(pane.exit?.code == 1)
         let generation = pane.generation
-        project.paneRequestedClose(pane)
+        project.tabState.paneRequestedClose(pane)
         #expect(await eventually { pane.generation > generation })
         #expect(pane.exit == nil)
         #expect(pane.command?.command?.contains("--resume \(session)") == true)
@@ -309,14 +309,14 @@ struct ProjectStoreTests {
         let harness = Harness()
         let project = await harness.open()
         // A project opens without a tab.
-        let tab = project.newTab(.shell)
+        let tab = project.tabState.newTab(.shell)
         let first = try #require(tab.focusedPane)
-        let right = project.split(.sideBySide, kind: .shell)
-        let below = project.split(.stacked, kind: .shell)
+        let right = project.tabState.split(.sideBySide, kind: .shell)
+        let below = project.tabState.split(.stacked, kind: .shell)
         #expect(tab.orderedPanes.map(\.id) == [first.id, right?.id, below?.id].compactMap(\.self))
-        project.requestCloseFocusedPane(.prompt)
-        project.requestCloseFocusedPane(.prompt)
-        project.requestCloseFocusedPane(.prompt)
+        project.tabState.requestCloseFocusedPane(.prompt)
+        project.tabState.requestCloseFocusedPane(.prompt)
+        project.tabState.requestCloseFocusedPane(.prompt)
         #expect(project.tabs.isEmpty)
         #expect(project.activeTabID == nil)
     }
@@ -327,7 +327,7 @@ struct ProjectStoreTests {
         let project = await harness.open()
         let workspace = try #require(project.workspaces.first)
         project.viewState.beginRename(.workspace(workspace.path))
-        project.rename(workspace, to: "  reattach  ")
+        project.tabState.rename(workspace, to: "  reattach  ")
         #expect(workspace.name == "reattach")
         #expect(workspace.folderName == "ws-1")
         #expect(project.viewState.renaming == nil)
@@ -352,11 +352,11 @@ struct ProjectStoreTests {
     func customTabsNotMain() async {
         let harness = Harness()
         let project = await harness.open()
-        let shell = project.newTab(.shell)
-        project.openCustomTab(CustomTabContent(kind: "commit-diff", key: "k", title: "a.swift"))
+        let shell = project.tabState.newTab(.shell)
+        project.tabState.openCustomTab(CustomTabContent(kind: "commit-diff", key: "k", title: "a.swift"))
         #expect(project.mainTabs.count == 1)
         #expect(project.mainNote == "uncommitted")
-        project.openMain()
+        project.tabState.openMain()
         #expect(project.activeTab === shell)
     }
 
@@ -374,9 +374,9 @@ struct ProjectStoreTests {
     func mainNoteByTabs(repository: FakeRepository, notes: [String]) async {
         let project = await Harness(repository: repository).open()
         var seen = [project.mainNote]
-        project.newTab(.shell)
+        project.tabState.newTab(.shell)
         seen.append(project.mainNote)
-        project.newTab(.shell)
+        project.tabState.newTab(.shell)
         seen.append(project.mainNote)
         #expect(seen == notes)
     }
@@ -385,10 +385,10 @@ struct ProjectStoreTests {
     func customTabsLast() async {
         let harness = Harness(repository: FakeRepository(workspaces: ["ws-1"]))
         let project = await harness.open()
-        project.newTab(.shell)
-        let diff = project.openCustomTab(CustomTabContent(kind: "commit-diff", key: "k", title: "a.swift"))
-        let claude = project.newTab(.claude)
-        project.open(project.workspaces[0])
+        project.tabState.newTab(.shell)
+        let diff = project.tabState.openCustomTab(CustomTabContent(kind: "commit-diff", key: "k", title: "a.swift"))
+        let claude = project.tabState.newTab(.claude)
+        project.tabState.open(project.workspaces[0])
         #expect(project.openTabs.last === diff)
         #expect(project.openTabs.count == 4)
         #expect(project.openTabs[1] === claude)
@@ -398,8 +398,8 @@ struct ProjectStoreTests {
     func preferences() async throws {
         let harness = Harness(repository: FakeRepository(workspaces: ["ws-1", "ws-2"]))
         let project = await harness.open()
-        project.rename(project.workspaces[0], to: "reattach")
-        project.rename(project.workspaces[1], to: "docs")
+        project.tabState.rename(project.workspaces[0], to: "reattach")
+        project.tabState.rename(project.workspaces[1], to: "docs")
         project.settings.saveWorkspaceSettings(
             setup: "uv sync",
             teardown: nil,
@@ -475,10 +475,10 @@ struct ProjectStoreTests {
     func restore() async throws {
         let harness = Harness()
         let project = await harness.open()
-        project.newTab(.shell)
-        let tab = project.newTab(.claude)
-        project.split(.sideBySide, kind: .shell, in: tab)
-        project.setSplitRatios([0.3], in: tab)
+        project.tabState.newTab(.shell)
+        let tab = project.tabState.newTab(.claude)
+        project.tabState.split(.sideBySide, kind: .shell, in: tab)
+        project.tabState.setSplitRatios([0.3], in: tab)
         let pane = try #require(tab.agentPane)
         #expect(await eventually { pane.command != nil })
         let session = try #require(pane.sessionID)
@@ -682,7 +682,7 @@ struct WorkspaceRaceTests {
         }
         await project.refreshGit()
         #expect(project.workspaces.map(\.folderName) == ["ws-1"])
-        #expect(project.tab(for: project.workspaces[0]) != nil)
+        #expect(project.tabState.tab(for: project.workspaces[0]) != nil)
     }
 
     @Test("A git refresh that read the list before a workspace was removed does not bring it back")

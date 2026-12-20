@@ -6,7 +6,7 @@ private nonisolated let serverTerminalLog = DrakkarLog(.terminal)
 
 /// The terminals of a server's place: the shell runs in a session of the server's host, and the pane's surface
 /// runs the helper that attaches to it.
-extension ProjectStore {
+extension PanePrograms {
     /// Opens the login shell of the place's server in a session there and gives `pane` the command that shows it.
     ///
     /// - Parameters:
@@ -35,7 +35,7 @@ extension ProjectStore {
                 return
             }
             // Re-check after await: the pane may have closed, or started another process, meanwhile.
-            guard let self, let pane, pane.generation == generation, self.tab(of: pane) != nil else {
+            guard let self, let pane, pane.generation == generation, self.model.tab(of: pane) != nil else {
                 Self.close(session, on: client)
                 return
             }
@@ -43,7 +43,7 @@ extension ProjectStore {
                 Self.close(session, on: client)
                 return
             }
-            guard pane.generation == generation, self.tab(of: pane) != nil else {
+            guard pane.generation == generation, self.model.tab(of: pane) != nil else {
                 await terminals.release(pane: pane.id)
                 Self.close(session, on: client)
                 return
@@ -54,6 +54,18 @@ extension ProjectStore {
         }
     }
 
+    nonisolated static func close(_ session: TerminalSessionID, on client: HostClient) {
+        Task {
+            do {
+                _ = try await client.call(.terminalClose, TerminalCloseParams(sessionId: session))
+            } catch {
+                serverTerminalLog.error("The server did not end a session", error: error)
+            }
+        }
+    }
+}
+
+extension ProjectTabs {
     /// Opens a tab in the place's main checkout whose session on the server runs `program`, such as the host's log for
     /// Logs of Settings › Machines; once the program ends, Enter starts the login shell there as in any shell tab.
     ///
@@ -63,28 +75,18 @@ extension ProjectStore {
     /// - Returns: The tab; `nil` for a place on this Mac.
     @discardableResult
     package func openServerProgram(_ program: [String], title: String? = nil) -> TabModel? {
-        guard isServerPlace else { return nil }
-        let tab = TabModel(workspacePath: main.path)
+        guard model.isServerPlace else { return nil }
+        let tab = TabModel(workspacePath: model.main.path)
         tab.rename(title)
-        let pane = PaneModel(kind: .shell, directory: main.path)
+        let pane = PaneModel(kind: .shell, directory: model.main.path)
         tab.add(pane, beside: nil, axis: .sideBySide)
-        tabs.append(tab)
+        model.tabs.append(tab)
         pane.prepareForStart()
         pane.isStarting = false
         pane.status = .idle
-        openServerShell(in: pane, environment: [:], program: program)
+        programs.openServerShell(in: pane, environment: [:], program: program)
         activate(tab)
         return tab
-    }
-
-    nonisolated static func close(_ session: TerminalSessionID, on client: HostClient) {
-        Task {
-            do {
-                _ = try await client.call(.terminalClose, TerminalCloseParams(sessionId: session))
-            } catch {
-                serverTerminalLog.error("The server did not end a session", error: error)
-            }
-        }
     }
 }
 
@@ -137,7 +139,7 @@ extension AppStore {
             let id = pane.id
             Task {
                 await terminals?.release(pane: id)
-                ProjectStore.close(session.id, on: session.client)
+                PanePrograms.close(session.id, on: session.client)
             }
         }
     }

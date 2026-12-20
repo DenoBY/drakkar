@@ -43,7 +43,7 @@ struct MergedGroupAgentFilesTests {
         try disk.write(Self.skill, Self.agreed, in: api)
         await disk.app.start(launchDirectory: nil)
         let root = await disk.open(disk.repo("ivroshe"))
-        let pane = try #require(root.addTab(in: root.main.path, kind: .shell, start: nil).orderedPanes.first)
+        let pane = try #require(root.tabState.addTab(in: root.main.path, kind: .shell, start: nil).orderedPanes.first)
         let task: JSONValue = ["task": "Do form", "name": "form", "type": "feature", "projects": ["api", "web"]]
         let result = await AgentWorkspaceBroker(app: disk.app)
             .call(tool: DrakkarMCPTools.createWorkspaces, arguments: ["tasks": [task]], agentID: pane.agentID)

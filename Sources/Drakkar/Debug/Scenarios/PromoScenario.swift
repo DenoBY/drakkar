@@ -211,7 +211,7 @@ enum PromoScenario {
         try await s.prepare("The user clicks pagination in the sidebar") {
             project.showPlace(project)
             project.viewState.show(.workspaces)
-            if let workspace = workspaces[.pagination], let tab = project.tab(for: workspace) { project.activate(tab) }
+            if let workspace = workspaces[.pagination], let tab = project.tabState.tab(for: workspace) { project.tabState.activate(tab) }
         }
         try await SiteShotsScenario.waitForQuiet(window, s: s)
         try await holdNotices(in: window, s: s)
@@ -291,7 +291,7 @@ enum PromoScenario {
                     "the workspace \(agent.name)",
                     got: "\(project.workspaces.map { $0.branch ?? $0.folderName })"
                 )
-                let tab = try s.found(project.tab(for: workspace), "a tab of \(agent.name)")
+                let tab = try s.found(project.tabState.tab(for: workspace), "a tab of \(agent.name)")
                 try s.check(tab.status == .working, "\(agent.name) at work", got: "\(tab.status)")
                 found[agent] = workspace
             }
@@ -307,7 +307,7 @@ enum PromoScenario {
         // health-endpoint ends and validate-urls asks in the film, at their cues.
         try await s.step("Wait for the agents to come to their cues, all at work", within: .seconds(60)) {
         } expect: {
-            let tab = { (agent: Agent) in found[agent].flatMap { project.tab(for: $0) } }
+            let tab = { (agent: Agent) in found[agent].flatMap { project.tabState.tab(for: $0) } }
             let reached = [(Agent.health, "Wrote 27 lines"), (.validation, "Read 36 lines"), (.pagination, "Running")]
             for (agent, words) in reached {
                 let pane = try s.found(tab(agent)?.agentPane, "the claude of \(agent.name)")
@@ -444,9 +444,9 @@ enum PromoScenario {
     /// Opens Review of health-endpoint once, so what it asks the first time is answered before the film.
     private static func visitReview(_ site: Site, s: ScenarioContext) async throws {
         let health = try s.found(site.workspaces[.health], "health-endpoint")
-        let tab = try s.found(site.project.tab(for: health), "the tab of health-endpoint")
+        let tab = try s.found(site.project.tabState.tab(for: health), "the tab of health-endpoint")
         try await s.prepare("The user clicks health-endpoint in the sidebar") {
-            site.project.activate(tab)
+            site.project.tabState.activate(tab)
         }
         try await s.step("Choose View › Review", within: .seconds(30)) {
             try s.user.choose("View", "Review", in: site.window)

@@ -24,7 +24,7 @@ struct UsageLimitStatusTests {
 
     /// A claude tab whose agent works on the session Drakkar started it with.
     private func working(_ harness: Harness, in project: ProjectStore) async throws -> PaneModel {
-        try await working(harness, in: project, tab: project.newTab(.claude))
+        try await working(harness, in: project, tab: project.tabState.newTab(.claude))
     }
 
     private func working(_ harness: Harness, in project: ProjectStore, tab: TabModel) async throws -> PaneModel {
@@ -114,9 +114,9 @@ struct UsageLimitStatusTests {
         let harness = Harness(turns: .harness(checkInterval: .milliseconds(20)))
         let project = await harness.open()
         let clock = harness.clock.stop()
-        let tab = project.newTab(.claude)
+        let tab = project.tabState.newTab(.claude)
         let pane = try await working(harness, in: project, tab: tab)
-        project.newTab(.shell)
+        project.tabState.newTab(.shell)
         harness.store.isActive = false
         let reset = clock.date.addingTimeInterval(3600)
         harness.store.playUsage(usage(fiveHour: 100, resetsAt: reset), ofAgent: pane.agentID)
@@ -214,8 +214,8 @@ struct UsageLimitStatusTests {
     func notice() async throws {
         let harness = Harness()
         let project = await harness.open()
-        let pane = try await working(harness, in: project, tab: project.newTab(.claude))
-        project.newTab(.shell)
+        let pane = try await working(harness, in: project, tab: project.tabState.newTab(.claude))
+        project.tabState.newTab(.shell)
         harness.store.isActive = false
         let reset = Date().addingTimeInterval(7200)
         harness.store.playUsage(usage(fiveHour: 100, resetsAt: reset), ofAgent: pane.agentID)
@@ -231,8 +231,8 @@ struct UsageLimitStatusTests {
     func noticeWithoutTime() async throws {
         let harness = Harness()
         let project = await harness.open()
-        let pane = try await working(harness, in: project, tab: project.newTab(.claude))
-        project.newTab(.shell)
+        let pane = try await working(harness, in: project, tab: project.tabState.newTab(.claude))
+        project.tabState.newTab(.shell)
         harness.store.isActive = false
         limit(harness, pane)
         #expect(await eventually { harness.notifier.posted.withLock { $0.map(\.body) } == ["Usage limit"] })

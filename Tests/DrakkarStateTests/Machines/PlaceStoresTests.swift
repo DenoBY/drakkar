@@ -268,7 +268,7 @@ struct PlaceStoresTests {
         let place = try #require(project.places.stores.first)
         #expect(await eventually { !place.workspaces.isEmpty })
 
-        let tab = place.addTab(in: place.workspaces[0].path, kind: .shell, start: nil)
+        let tab = place.tabState.addTab(in: place.workspaces[0].path, kind: .shell, start: nil)
         let pane = try #require(tab.orderedPanes.first)
         #expect(await eventually { pane.command != nil })
         #expect(pane.command?.command == "attach s-1")
@@ -276,13 +276,13 @@ struct PlaceStoresTests {
         #expect(server.terminals.opened.withLock { $0 } == [place.workspaces[0].path.path(percentEncoded: false)])
 
         // Closing the tab ends the session there and lets go of its attach.
-        place.close(tab, answer: .stop)
+        place.tabState.close(tab, answer: .stop)
         #expect(await eventually { server.terminals.closed.withLock { $0 } == [TerminalSessionID(rawValue: "s-1")] })
         #expect(await eventually { await server.attached.released == [pane.id] })
 
         // An agent there starts only as its server's host launches it (`agent.run`), never on this Mac in the server's
         // folder: this host launches none, so its start fails and nothing opens there.
-        let agentTab = place.addTab(in: place.workspaces[0].path, kind: .defaultAgent, start: .new(sessionID: UUID()))
+        let agentTab = place.tabState.addTab(in: place.workspaces[0].path, kind: .defaultAgent, start: .new(sessionID: UUID()))
         let agent = try #require(agentTab.orderedPanes.first)
         #expect(await eventually { agent.status == .error })
         #expect(agent.command == nil)
@@ -301,7 +301,7 @@ struct PlaceStoresTests {
         server.answers(harness, result)
         let place = try #require(project.places.stores.first)
         #expect(await eventually { !place.workspaces.isEmpty })
-        let tab = place.addTab(in: place.workspaces[0].path, kind: .shell, start: nil)
+        let tab = place.tabState.addTab(in: place.workspaces[0].path, kind: .shell, start: nil)
         let pane = try #require(tab.orderedPanes.first)
         #expect(await eventually { pane.serverSession != nil })
         #expect(await eventually { place.places.listFollowing?.client === server.client })
@@ -348,7 +348,7 @@ struct PlaceStoresTests {
         #expect(
             await eventually { await server.attached.moved.contains { $0.pane == pane.id && $0.client === client } }
         )
-        let next = try #require(place.addTab(in: place.workspaces[0].path, kind: .shell, start: nil).orderedPanes.first)
+        let next = try #require(place.tabState.addTab(in: place.workspaces[0].path, kind: .shell, start: nil).orderedPanes.first)
         #expect(await eventually { next.serverSession != nil })
         #expect(next.serverSession?.client === client)
         let onServer = HostProjectPreferences(client: client, delay: .zero)
@@ -396,10 +396,10 @@ struct PlaceStoresTests {
         let place = try #require(project.places.stores.first)
         #expect(await eventually { place.places.isLive })
         // This Mac's own place has none.
-        #expect(project.openServerProgram(["tail", "-F", "log"]) == nil)
+        #expect(project.tabState.openServerProgram(["tail", "-F", "log"]) == nil)
 
         // Logs of Settings › Machines: the host's log in a tab of its own, the active one.
-        let tab = try #require(place.openServerProgram(["tail", "-F", "log"]))
+        let tab = try #require(place.tabState.openServerProgram(["tail", "-F", "log"]))
         let pane = try #require(tab.orderedPanes.first)
         #expect(await eventually { pane.command != nil })
         #expect(place.activeTabID == tab.id)
@@ -417,10 +417,10 @@ struct PlaceStoresTests {
         let place = try #require(project.places.stores.first)
         #expect(await eventually { !place.workspaces.isEmpty })
         let path = place.workspaces[0].path
-        let shell = try #require(place.addTab(in: path, kind: .shell, start: nil).orderedPanes.first)
+        let shell = try #require(place.tabState.addTab(in: path, kind: .shell, start: nil).orderedPanes.first)
         #expect(await eventually { shell.serverSession != nil })
         // An agent the server launched in its session `s-2`, as its start would have left the pane.
-        let agent = try #require(place.addTab(in: path, kind: .defaultAgent, start: nil).orderedPanes.first)
+        let agent = try #require(place.tabState.addTab(in: path, kind: .defaultAgent, start: nil).orderedPanes.first)
         _ = try await server.client.call(
             .terminalOpen,
             TerminalOpenParams(cwd: nil, command: ["claude"], environment: [:], size: TerminalSize(cols: 80, rows: 24))
@@ -468,8 +468,8 @@ struct PlaceStoresTests {
         #expect(await eventually { !place.workspaces.isEmpty })
         let first = CommitFileTab(hash: "a41c9e2f00", path: "daemon/session.py", subject: "Ring buffer")
         let merge = CommitFileTab(hash: "9b4f310e00", path: "README.md", parent: "77aa", subject: "Merge")
-        place.openCommitFile(first)
-        place.openCommitFile(merge)
+        place.tabState.openCommitFile(first)
+        place.tabState.openCommitFile(merge)
 
         // The place has no terminal tabs: its diff tabs alone keep its layout.
         let saved = try #require(project.layout().places?.first)
@@ -555,15 +555,15 @@ struct PlaceStoresTests {
         #expect(await eventually { !place.workspaces.isEmpty })
         let path = place.workspaces[0].path
         let restart = Date(timeIntervalSince1970: 1_800_000_000)
-        let lost = try #require(place.addTab(in: path, kind: .defaultAgent, start: nil).orderedPanes.first)
-        let ended = try #require(place.addTab(in: path, kind: .defaultAgent, start: nil).orderedPanes.first)
+        let lost = try #require(place.tabState.addTab(in: path, kind: .defaultAgent, start: nil).orderedPanes.first)
+        let ended = try #require(place.tabState.addTab(in: path, kind: .defaultAgent, start: nil).orderedPanes.first)
         for pane in [lost, ended] {
             pane.command = PaneCommand(command: "attach s-9", directory: URL(filePath: "/"))
         }
         await server.attached.endWithMachine(lost.id, at: restart)
 
-        place.paneExited(lost, code: 1)
-        place.paneExited(ended, code: 0)
+        place.panePrograms.paneExited(lost, code: 1)
+        place.panePrograms.paneExited(ended, code: 0)
         #expect(await eventually { lost.exit != nil && ended.exit != nil })
         #expect(lost.endedWithMachine == restart)
         #expect(ended.endedWithMachine == nil)
@@ -582,7 +582,7 @@ struct PlaceStoresTests {
         let place = try #require(project.places.stores.first)
         #expect(await eventually { !place.workspaces.isEmpty })
         let shell = try #require(
-            place.addTab(in: place.workspaces[0].path, kind: .shell, start: nil).orderedPanes.first
+            place.tabState.addTab(in: place.workspaces[0].path, kind: .shell, start: nil).orderedPanes.first
         )
         #expect(await eventually { shell.serverSession != nil })
         let saved = try #require(project.layout().places?.first)

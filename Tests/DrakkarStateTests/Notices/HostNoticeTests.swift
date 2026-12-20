@@ -214,11 +214,11 @@ struct HostNoticeRelayTests {
     /// A claude tab whose agent started, behind a shell tab in front of it.
     private func hiddenAgent(_ harness: Harness) async throws -> Hidden {
         let project = await harness.open()
-        let tab = project.newTab(.claude)
+        let tab = project.tabState.newTab(.claude)
         let pane = try #require(tab.agentPane)
         try #require(await eventually { pane.command != nil })
         harness.store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: pane.hookSession, agentID: pane.agentID))
-        project.newTab(.shell)
+        project.tabState.newTab(.shell)
         harness.store.keyWindowID = harness.store.window(of: project)?.id
         return Hidden(project: project, tab: tab, pane: pane)
     }
@@ -263,7 +263,7 @@ struct HostNoticeRelayTests {
         harness.store.handle(ClaudeHookEvent(name: .stop, sessionID: pane.hookSession, agentID: pane.agentID))
         await harness.noticesTold()
         #expect(harness.store.notices.map(\.kind) == [.finished])
-        project.activate(tab)
+        project.tabState.activate(tab)
         #expect(await eventually { (try? await HostNotices(client: other).list(after: nil))?.notices.isEmpty == true })
         await other.disconnect()
     }
@@ -276,7 +276,7 @@ struct HostNoticeRelayTests {
         let tab = hidden.tab
         let pane = hidden.pane
         let other = try await otherClient(of: harness)
-        project.activate(tab)
+        project.tabState.activate(tab)
         ask(harness, pane)
         await harness.noticesTold()
         #expect(harness.store.notices.isEmpty)

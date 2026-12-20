@@ -43,8 +43,8 @@ extension ReviewStore {
         guard let pane = sendingAgent(agent, of: copy), let tab = project.tab(of: pane) else {
             return refuseNotRunning(in: copy)
         }
-        project.paneFocused(pane)
-        project.activate(tab)
+        project.tabState.paneFocused(pane)
+        project.tabState.activate(tab)
         holdNotes()
         let key = Self.key(copy)
         if let index = waitingNotes.firstIndex(where: { $0.copy == key && $0.pane == pane.id }) {

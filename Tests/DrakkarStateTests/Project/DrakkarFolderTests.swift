@@ -325,7 +325,7 @@ struct DrakkarFolderTests {
     // MARK: - Helpers
 
     private func save(_ arguments: [String: JSONValue], in fixture: Fixture) async -> MCPToolResult {
-        let pane = fixture.project.newTab(.claude).orderedPanes[0]
+        let pane = fixture.project.tabState.newTab(.claude).orderedPanes[0]
         return await DrakkarTools(app: fixture.app).call(
             tool: WorkspaceSettingsMCPTools.saveWorkspaceSettings,
             arguments: arguments,

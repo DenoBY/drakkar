@@ -169,7 +169,7 @@ final class WindowHarness {
         await store.open(path("meridian"), in: window)
         if state.hasPrefix("nogit") || state == "firstcommit" {
             guard let notes = await store.open(path("notes"), in: window) else { return }
-            notes.newTab(.claude)
+            notes.tabState.newTab(.claude)
             store.select(notes)
             await settle()
             injectStatus(notes)
@@ -186,7 +186,7 @@ final class WindowHarness {
         store.select(drakkar)
         await fillDrakkar(drakkar)
         await settle()
-        if state == "notices", let main = drakkar.tabs.first { drakkar.activate(main) }
+        if state == "notices", let main = drakkar.tabs.first { drakkar.tabState.activate(main) }
         injectStatus(drakkar)
         await settle()
         if state.hasPrefix("picker") {
@@ -252,32 +252,32 @@ final class WindowHarness {
     private func fillDrakkar(_ project: ProjectStore) async {
         let shell = project.tabs.first
         if state.hasPrefix("onetab") {
-            let claude = project.mainTabs.first { $0.agentPane != nil } ?? project.newTab(.claude)
-            for tab in project.mainTabs where tab !== claude { project.requestClose(tab) }
+            let claude = project.mainTabs.first { $0.agentPane != nil } ?? project.tabState.newTab(.claude)
+            for tab in project.mainTabs where tab !== claude { project.tabState.requestClose(tab) }
         } else if manyCopies {
-            let tab = shell ?? project.newTab(.claude)
-            project.split(.sideBySide, kind: tab.agentPane == nil ? .claude : .shell, in: tab)
+            let tab = shell ?? project.tabState.newTab(.claude)
+            project.tabState.split(.sideBySide, kind: tab.agentPane == nil ? .claude : .shell, in: tab)
         } else {
-            if let shell { project.split(.sideBySide, kind: .shell, in: shell) }
-            project.newTab(.claude)
+            if let shell { project.tabState.split(.sideBySide, kind: .shell, in: shell) }
+            project.tabState.newTab(.claude)
         }
         for name in ["fix-reattach", "ring-buffer", "docs-update"] {
             guard let workspace = project.workspaces.first(where: { $0.folderName == name }) else { continue }
-            project.open(workspace)
+            project.tabState.open(workspace)
             await settle(0.4)
         }
         // A workspace gets a second tab only by moving a pane out of its first.
         if manyCopies, let docs = project.workspaces.first(where: { $0.folderName == "docs-update" }),
-            let tab = project.tab(for: docs), let pane = project.split(.sideBySide, kind: .shell, in: tab)
+            let tab = project.tabState.tab(for: docs), let pane = project.tabState.split(.sideBySide, kind: .shell, in: tab)
         {
-            project.move(pane, to: .newTabAfter(tab.id))
+            project.tabState.move(pane, to: .newTabAfter(tab.id))
         }
         if let fix = project.workspaces.first(where: { $0.folderName == "fix-reattach" }),
-            let tab = project.tab(for: fix)
+            let tab = project.tabState.tab(for: fix)
         {
-            project.activate(tab)
-            project.split(.sideBySide, kind: .shell, in: tab)
-            project.split(.stacked, kind: .shell, in: tab)
+            project.tabState.activate(tab)
+            project.tabState.split(.sideBySide, kind: .shell, in: tab)
+            project.tabState.split(.stacked, kind: .shell, in: tab)
             if let first = tab.orderedPanes.first { tab.focusedPaneID = first.id }
         }
     }
@@ -350,8 +350,8 @@ final class WindowHarness {
             return
         }
         if state == "closepane" {
-            project.newTab(.shell)
-            project.requestCloseFocusedPane(.program(pid: 1))
+            project.tabState.newTab(.shell)
+            project.tabState.requestCloseFocusedPane(.program(pid: 1))
             return
         }
         if state.hasPrefix("closetab") || state == "closeothers" {
@@ -382,38 +382,38 @@ final class WindowHarness {
     private func askToCloseTabs(_ project: ProjectStore) {
         switch state {
         case "closetab":
-            let tab = project.newTab(.shell)
+            let tab = project.tabState.newTab(.shell)
             guard let pane = tab.focusedPane else { return }
-            project.requestClose(tab, foregrounds: [pane.id: .program(pid: DemoCommandLines.npm)])
+            project.tabState.requestClose(tab, foregrounds: [pane.id: .program(pid: DemoCommandLines.npm)])
         case "closetab-two":
-            let tab = project.newTab(.shell)
-            guard let left = tab.focusedPane, let right = project.split(.sideBySide, kind: .shell, in: tab) else {
+            let tab = project.tabState.newTab(.shell)
+            guard let left = tab.focusedPane, let right = project.tabState.split(.sideBySide, kind: .shell, in: tab) else {
                 return
             }
             let foregrounds: [UUID: PaneForeground] = [
                 left.id: .program(pid: DemoCommandLines.npm), right.id: .program(pid: DemoCommandLines.vim),
             ]
-            project.requestClose(tab, foregrounds: foregrounds)
+            project.tabState.requestClose(tab, foregrounds: foregrounds)
         default:
             let tab = { (name: String) in
-                project.workspaces.first { $0.folderName == name }.flatMap(project.tab(for:))
+                project.workspaces.first { $0.folderName == name }.flatMap(project.tabState.tab(for:))
             }
             guard let fix = tab("fix-reattach"), let docs = tab("docs-update"),
-                let shell = project.newTab(.shell).focusedPane,
-                let vim = project.split(.sideBySide, kind: .shell, in: docs)
+                let shell = project.tabState.newTab(.shell).focusedPane,
+                let vim = project.tabState.split(.sideBySide, kind: .shell, in: docs)
             else { return }
             let foregrounds: [UUID: PaneForeground] = [
                 shell.id: .program(pid: DemoCommandLines.npm), vim.id: .program(pid: DemoCommandLines.vim),
             ]
-            project.closeOtherTabs(than: fix, foregrounds: foregrounds)
+            project.tabState.closeOtherTabs(than: fix, foregrounds: foregrounds)
         }
     }
 
     /// The main checkout's claude tab dragged most of the way over a shell tab, which slid aside.
     private func dragTab(_ project: ProjectStore) async {
-        if project.mainTabs.count < 2 { project.newTab(.shell) }
+        if project.mainTabs.count < 2 { project.tabState.newTab(.shell) }
         guard let claude = project.mainTabs.first else { return }
-        project.activate(claude)
+        project.tabState.activate(claude)
         await settle()
         for window in NSApp.windows {
             for area in views(of: WorkspacesArea.self, in: window.contentView) where !area.isHiddenOrHasHiddenAncestor {
@@ -445,10 +445,10 @@ final class WindowHarness {
             )
         }
         let waiting = project.tabs.first { project.workspace(of: $0).isMain && $0.agentPane != nil }
-        if let waiting { project.activate(waiting) }
-        let working = project.newTab(.claude)
-        _ = project.newTab(.shell)
-        let mixed = state == "tabrows-mixed" ? [project.newTab(.claude), project.newTab(.claude)] : []
+        if let waiting { project.tabState.activate(waiting) }
+        let working = project.tabState.newTab(.claude)
+        _ = project.tabState.newTab(.shell)
+        let mixed = state == "tabrows-mixed" ? [project.tabState.newTab(.claude), project.tabState.newTab(.claude)] : []
         try? await Task.sleep(for: .seconds(1))
         for (index, tab) in mixed.enumerated() {
             guard let pane = tab.agentPane else { continue }
@@ -477,7 +477,7 @@ final class WindowHarness {
             send(pane, .userPromptSubmit)
             report(53, for: pane)
         }
-        if let waiting { project.activate(waiting) }
+        if let waiting { project.tabState.activate(waiting) }
         project.markAllSeen()
         guard state == "tabrows-copies" else { return }
         await project.refreshGit()
@@ -505,13 +505,13 @@ final class WindowHarness {
             )
         }
         let renamed = project.tabs.first { project.workspace(of: $0).isMain && $0.agentPane != nil }
-        let titled = project.newTab(.claude)
-        let prompted = project.newTab(.claude)
-        _ = (project.newTab(.claude), project.newTab(.claude))
-        let running = project.newTab(.shell)
-        _ = project.newTab(.shell)
+        let titled = project.tabState.newTab(.claude)
+        let prompted = project.tabState.newTab(.claude)
+        _ = (project.tabState.newTab(.claude), project.tabState.newTab(.claude))
+        let running = project.tabState.newTab(.shell)
+        _ = project.tabState.newTab(.shell)
         try? await Task.sleep(for: .seconds(1.5))
-        if let renamed { project.rename(renamed, to: "api docs") }
+        if let renamed { project.tabState.rename(renamed, to: "api docs") }
         prompt(titled.agentPane, "Fix the replay", title: "Fix reattach replay after daemon refactor")
         prompt(
             prompted.agentPane,
@@ -519,7 +519,7 @@ final class WindowHarness {
         )
         // As zsh titles the tab with the command it runs, past its prompt's own title.
         running.focusedPane?.terminalTitle = "npm run dev"
-        project.activate(prompted)
+        project.tabState.activate(prompted)
         project.markAllSeen()
         let controller = NSApp.windows.lazy.compactMap { $0.windowController as? ProjectWindowController }.first
         guard state != "tabtitles", let window = controller?.window else { return }
@@ -528,7 +528,7 @@ final class WindowHarness {
             project.viewState.beginRename(.tabRow(prompted.id))
             return
         }
-        let title = project.title(of: prompted)
+        let title = project.tabState.title(of: prompted)
         let row = views(of: TabRowView.self, in: window.contentView).first { row in
             views(of: NSTextField.self, in: row).contains { $0.stringValue == title }
         }
@@ -552,7 +552,7 @@ final class WindowHarness {
     /// workspaces and projects after meridian until neither fits, fix-reattach active.
     private func showManyTabs(_ project: ProjectStore) async {
         for name in ["tests", "build", "logs", "server", "preview", "lint"] {
-            project.rename(project.newTab(.shell), to: name)
+            project.tabState.rename(project.tabState.newTab(.shell), to: name)
         }
         guard let window = store.window(of: project) else { return }
         for name in ["mobile-app", "infra", "docs-site", "payments", "analytics", "design-system"] {
@@ -561,9 +561,9 @@ final class WindowHarness {
         }
         store.select(project)
         if let fix = project.workspaces.first(where: { $0.folderName == "fix-reattach" }),
-            let tab = project.tab(for: fix)
+            let tab = project.tabState.tab(for: fix)
         {
-            project.activate(tab)
+            project.tabState.activate(tab)
         }
         await settle()
         guard state != "tabs-many-closed" else { return }
@@ -621,7 +621,7 @@ final class WindowHarness {
         ]
         guard states.contains(state),
             let fix = project.workspaces.first(where: { $0.folderName == "fix-reattach" }),
-            let tab = project.tab(for: fix), tab.orderedPanes.count > 2,
+            let tab = project.tabState.tab(for: fix), tab.orderedPanes.count > 2,
             let area = views(of: WorkspacesArea.self, in: window.contentView).first(where: {
                 !$0.isHiddenOrHasHiddenAncestor
             })
@@ -632,7 +632,7 @@ final class WindowHarness {
         case "ctxpane":
             area.showHeaderMenu(of: pane)
         case "movetab", "moveto", "dragtab", "drophover", "dropopened":
-            project.move(pane, to: .newTabAfter(tab.id))
+            project.tabState.move(pane, to: .newTabAfter(tab.id))
             await settle()
             await showMoved(state, pane: pane, from: tab, project: project, area: area)
         case "dropleft", "dropswap":
@@ -644,7 +644,7 @@ final class WindowHarness {
             area.previewHeaderDrag(of: pane, over: tab, edgeAfter: true)
         default:
             let ring = project.workspaces.first { $0.folderName == "ring-buffer" }
-            area.previewHeaderDrag(of: pane, over: ring.flatMap(project.tab(for:)))
+            area.previewHeaderDrag(of: pane, over: ring.flatMap(project.tabState.tab(for:)))
         }
         return true
     }
@@ -661,7 +661,7 @@ final class WindowHarness {
         guard let last = tab.orderedPanes.last else { return }
         switch state {
         case "moveto":
-            project.activate(tab)
+            project.tabState.activate(tab)
             tab.focusedPaneID = last.id
             await settle()
             (area.window?.windowController as? ProjectWindowController)?.movePaneToTab(nil)
@@ -670,7 +670,7 @@ final class WindowHarness {
         case "drophover":
             area.previewHeaderDrag(of: pane, over: tab, rest: 0.62)
         case "dropopened":
-            project.activate(tab)
+            project.tabState.activate(tab)
             await settle()
             area.previewHeaderDrop(of: pane, onto: last, zone: .top)
         default:
@@ -692,7 +692,7 @@ final class WindowHarness {
             click(window, at: NSPoint(x: 150, y: 227), right: true)
         case "ctxtab":
             let fix = project.workspaces.first { $0.folderName == "fix-reattach" }
-            if let tab = fix.flatMap(project.tab(for:)), let x = tabX(project, tab) {
+            if let tab = fix.flatMap(project.tabState.tab(for:)), let x = tabX(project, tab) {
                 click(window, at: NSPoint(x: x, y: 70), right: true)
             }
         case "newtab":
@@ -768,7 +768,7 @@ final class WindowHarness {
             await project.creations.newWorkspace(agent: .claude)
         case "notfound":
             await demo.setClaudeMissing(true)
-            project.newTab(.claude)
+            project.tabState.newTab(.claude)
         case "wserror":
             await demo.failNextWorkspace()
             await project.creations.newWorkspace(agent: .claude)
@@ -801,15 +801,15 @@ final class WindowHarness {
         let ring = project.workspaces.first { $0.folderName == "ring-buffer" }
         switch state {
         case "close":
-            if let tab = fix.flatMap(project.tab(for:)) { project.requestClose(tab) }
+            if let tab = fix.flatMap(project.tabState.tab(for:)) { project.tabState.requestClose(tab) }
         case "rename":
             if let fix { project.viewState.beginRename(.workspace(fix.path)) }
         case "exited", "exited-clean":
-            guard let tab = ring.flatMap(project.tab(for:)) else { break }
-            project.activate(tab)
+            guard let tab = ring.flatMap(project.tabState.tab(for:)) else { break }
+            project.tabState.activate(tab)
             // The terminal hears the `login` wrapper around the stand-in, which ends with 0 whatever the stand-in
             // ended with: the code is given here.
-            if let pane = tab.agentPane { project.paneExited(pane, code: state == "exited" ? 1 : 0) }
+            if let pane = tab.agentPane { project.panePrograms.paneExited(pane, code: state == "exited" ? 1 : 0) }
         default:
             return false
         }
@@ -820,12 +820,12 @@ final class WindowHarness {
     /// live terminal.
     private func markShellNotStarted(_ project: ProjectStore) async {
         guard let fix = project.workspaces.first(where: { $0.folderName == "fix-reattach" }),
-            let tab = project.tab(for: fix)
+            let tab = project.tabState.tab(for: fix)
         else { return }
-        project.activate(tab)
+        project.tabState.activate(tab)
         // After the terminal's own start, which would clear the mark.
         await settle()
-        if let shell = tab.orderedPanes.first(where: { $0.kind == .shell }) { project.paneDidNotStart(shell) }
+        if let shell = tab.orderedPanes.first(where: { $0.kind == .shell }) { project.panePrograms.paneDidNotStart(shell) }
     }
 
     /// The history under the bell, open: besides the agents' notices raised in the background, a build that
@@ -860,10 +860,10 @@ final class WindowHarness {
     /// (terminal-find), or the pointer at its right edge (terminal-scroller).
     private func showTerminalFind(_ project: ProjectStore) async {
         guard let fix = project.workspaces.first(where: { $0.folderName == "fix-reattach" }),
-            let tab = project.tab(for: fix), let shell = tab.orderedPanes.first(where: { $0.kind == .shell }),
+            let tab = project.tabState.tab(for: fix), let shell = tab.orderedPanes.first(where: { $0.kind == .shell }),
             let terminal = pool.existingTerminal(for: shell.id), let window = terminal.window
         else { return }
-        project.activate(tab)
+        project.tabState.activate(tab)
         tab.focusedPaneID = shell.id
         await settle()
         terminal.sendText(
@@ -916,8 +916,8 @@ final class WindowHarness {
         let workspace = folderName.map { name in project.workspaces.first { $0.folderName == name } } ?? project.main
         guard let workspace else { return }
         for tab in project.tabs(for: workspace) {
-            project.requestClose(tab)
-            if project.dialog != nil { project.answerClose(.stop) }
+            project.tabState.requestClose(tab)
+            if project.dialog != nil { project.tabState.answerClose(.stop) }
         }
         Task {
             await settle()
@@ -1139,7 +1139,7 @@ final class WindowHarness {
             let output =
                 "$ bash .drakkar/workspace/db-from-main.sh\npg_dump: error: connection to server on socket failed\n"
             await demo.setFullSetup(.finished(ProcessResult(status: 1, stdout: Data(output.utf8))), hangs: false)
-            if let tab = drakkar.tab(for: ring) { drakkar.activate(tab) }
+            if let tab = drakkar.tabState.tab(for: ring) { drakkar.tabState.activate(tab) }
             await drakkar.setups.runFullSetup(in: ring.path)
         default:
             showWorkspaceMenu(of: "ring-buffer", in: window)
@@ -1364,18 +1364,18 @@ final class WindowHarness {
     private func closeLivePanes(_ project: ProjectStore) async {
         var report: [String] = []
         for command in [nil, "read line", "sleep 300"] {
-            let tab = project.newTab(.shell)
+            let tab = project.tabState.newTab(.shell)
             await settle(3)
             if let command, let pane = tab.focusedPane {
                 pool.existingTerminal(for: pane.id)?.sendText(command, submit: true)
                 await settle(1.5)
             }
             let foreground = pool.foregroundOfFocusedPane(in: project)
-            project.requestCloseFocusedPane(foreground)
+            project.tabState.requestCloseFocusedPane(foreground)
             let closed = project.tab(id: tab.id) == nil
             let dialog = String(describing: project.dialog)
             report.append("\(command ?? "prompt"): \(foreground) → closed: \(closed), dialog: \(dialog)")
-            if command == "read line" { project.answerClosePane(close: true) }
+            if command == "read line" { project.tabState.answerClosePane(close: true) }
         }
         let file = root.appending(path: "closepane-live.txt")
         try? (report.joined(separator: "\n") + "\n").write(to: file, atomically: true, encoding: .utf8)
@@ -1402,7 +1402,7 @@ final class WindowHarness {
         await settle()
         await openMultiRepoAgents(ivroshe)
         let payments = ivroshe.workspaces.first { $0.folderName == "payments-v2" }
-        if let tab = payments.flatMap(ivroshe.tab(for:)) { ivroshe.activate(tab) }
+        if let tab = payments.flatMap(ivroshe.tabState.tab(for:)) { ivroshe.tabState.activate(tab) }
         await settle()
         // Behind the user's apps no window is in front; the menus open in the project window all the same.
         let anyController = NSApp.windows.lazy.compactMap { $0.windowController as? ProjectWindowController }.first
@@ -1655,10 +1655,10 @@ final class WindowHarness {
 
     /// A claude in the root and in each workspace: payments-v2 works, fix-login needs you, infra-alerts is done.
     private func openMultiRepoAgents(_ ivroshe: ProjectStore) async {
-        ivroshe.newTab(.claude)
+        ivroshe.tabState.newTab(.claude)
         for name in DemoMultiRepo.groups.map(\.name) {
             guard let workspace = ivroshe.workspaces.first(where: { $0.folderName == name }) else { continue }
-            ivroshe.open(workspace)
+            ivroshe.tabState.open(workspace)
             await settle(0.4)
         }
         await settle()

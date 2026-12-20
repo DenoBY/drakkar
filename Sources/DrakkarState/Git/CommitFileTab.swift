@@ -96,7 +96,7 @@ extension TabModel {
     }
 }
 
-extension ProjectStore {
+extension ProjectTabs {
     /// Opens the diff of a file of a commit in a tab at the end of the strip, or brings its tab forward when it is
     /// open; the window shows Workspaces with it, the Inbox closing as on a click on a tab.
     @discardableResult
@@ -107,8 +107,8 @@ extension ProjectStore {
 
     /// The files of commits open in tabs, in the strip's order, as they are saved.
     var commitFileLayouts: (tabs: [CommitDiffLayout], selected: Int?) {
-        let files = orderedTabs.compactMap { tab in tab.commitFile.map { (tab.id, $0) } }
-        return (files.map(\.1.layout), files.firstIndex { $0.0 == activeTabID })
+        let files = model.orderedTabs.compactMap { tab in tab.commitFile.map { (tab.id, $0) } }
+        return (files.map(\.1.layout), files.firstIndex { $0.0 == model.activeTabID })
     }
 
     /// Puts the saved tabs of files of commits back at the end of the strip.
@@ -118,13 +118,13 @@ extension ProjectStore {
         var shown: TabModel?
         for (index, layout) in layouts.enumerated() {
             let content = CommitFileTab(layout).content
-            let isOpen = tabs.contains {
+            let isOpen = model.tabs.contains {
                 if case .custom(let existing) = $0.content { return existing.key == content.key }
                 return false
             }
             guard !isOpen else { continue }
-            let tab = TabModel(workspacePath: main.path, content: .custom(content))
-            tabs.append(tab)
+            let tab = TabModel(workspacePath: model.main.path, content: .custom(content))
+            model.tabs.append(tab)
             if index == selected { shown = tab }
         }
         return shown

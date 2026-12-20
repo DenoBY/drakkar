@@ -102,7 +102,7 @@ extension WorkspaceSetups {
         for waiter in skipped {
             setStatus(.skipped(SkippedSetup(command: pending.command)), at: waiter.workspace)
             if waiter.startsAgent, !waiter.startsOnHost {
-                delegate?.startAgent(at: waiter.workspace, agent: waiter.agent, replacing: nil)
+                agentTabs?.startAgent(at: waiter.workspace, agent: waiter.agent, replacing: nil)
             }
         }
     }

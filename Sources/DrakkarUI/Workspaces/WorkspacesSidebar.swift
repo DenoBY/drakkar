@@ -470,7 +470,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         project: ProjectStore,
         activeTab: TabModel?
     ) -> WorkspaceRowContent {
-        let tab = project.tab(for: workspace)
+        let tab = project.tabState.tab(for: workspace)
         let isCurrent = tab != nil && activeTab === tab && !project.listsTabRows(at: workspace.path)
         var content = WorkspaceRowContent(
             name: workspace.name,
@@ -531,8 +531,8 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         let row = tabRows[tab.id] ?? makeTabRow(tab, of: store)
         row.show(
             tab: tab,
-            title: store.title(of: tab),
-            tip: store.titleTip(of: tab),
+            title: store.tabState.title(of: tab),
+            tip: store.tabState.titleTip(of: tab),
             isCurrent: isCurrent,
             context: store.contextMeter(of: tab),
             unseen: store.unseenEvent(of: tab)
@@ -544,12 +544,12 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         tabRenameRow?.1.removeFromSuperview()
         let row = TabRenameRow(
             kind: tab.primaryKind,
-            title: store.title(of: tab),
-            automatic: store.automaticTitle(of: tab)
+            title: store.tabState.title(of: tab),
+            automatic: store.tabState.automaticTitle(of: tab)
         )
         row.field.onCommit = { [weak store, weak tab] title in
             guard let store, let tab else { return }
-            store.rename(tab, to: title)
+            store.tabState.rename(tab, to: title)
         }
         row.field.onCancel = { [weak store] in store?.viewState.cancelRename() }
         tabRenameRow = (tab.id, row)
@@ -579,7 +579,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         row.onOpen = { [weak store, weak tab] in
             guard let store, let tab else { return }
             if isOwn {
-                store.activate(tab)
+                store.tabState.activate(tab)
             } else {
                 store.tabStore.activate(PlaceTab(store: store, tab: tab))
             }
@@ -644,7 +644,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         let path = workspace.path
         row.field.onCommit = { [weak project] name in
             guard let workspace = Self.workspace(at: path, in: project) else { return }
-            project?.rename(workspace, to: name)
+            project?.tabState.rename(workspace, to: name)
         }
         row.field.onCancel = { [weak project] in project?.viewState.cancelRename() }
         renameRow = (workspace.path, row)
@@ -816,7 +816,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
                     "Open tab",
                     icon: .terminal,
                     action: inPlace(of: project) { [weak project] in
-                        project?.openMain()
+                        project?.tabState.openMain()
                     }
                 )
             )
@@ -959,7 +959,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
                         icon: .terminal,
                         action: inPlace(of: project) { [weak project, weak workspace] in
                             guard let workspace else { return }
-                            project?.open(workspace)
+                            project?.tabState.open(workspace)
                         }
                     )
                 ),

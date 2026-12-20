@@ -99,7 +99,7 @@ extension InboxScenario {
             try ScenarioCheckFailure.requireEqual(session, session.lowercased(), "the session as Claude Code spells it")
             let pane = try point.pane(in: project)
             let tab = try s.found(project.tab(of: pane), "the agent's tab")
-            try ScenarioCheckFailure.requireEqual(project.title(of: tab), point.title, "the name of the tab")
+            try ScenarioCheckFailure.requireEqual(project.tabState.title(of: tab), point.title, "the name of the tab")
             let screen = try s.ui.screen(of: pane)
             try s.check(screen.contains(FakeClaude.banner), "the agent running behind", got: s.tail(screen))
             started = pane

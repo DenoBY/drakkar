@@ -416,7 +416,7 @@ struct GroupFinishTests {
         let setup = try await setup()
         let disk = setup.disk
         try disk.write("notes.txt", "agent's draft\n", in: setup.api)
-        let main = try #require(setup.root.newTab(.claude).agentPane)
+        let main = try #require(setup.root.tabState.newTab(.claude).agentPane)
         let apiBefore = try await head(setup.api, disk)
         let webBefore = try await head(setup.web, disk)
         await refresh(setup.root)

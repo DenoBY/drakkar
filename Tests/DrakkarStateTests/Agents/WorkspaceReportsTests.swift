@@ -99,7 +99,7 @@ struct WorkspaceReportsTests {
         if turns.wakeGrace == nil { turns.wakeGrace = .seconds(60) }
         let harness = Harness(turns: turns)
         let project = await harness.open()
-        let tab = project.newTab(.claude)
+        let tab = project.tabState.newTab(.claude)
         let pane = try #require(tab.agentPane)
         #expect(await eventually { pane.command != nil })
         let session = try #require(pane.sessionID)
@@ -302,7 +302,7 @@ struct WorkspaceReportsTests {
         #expect(creator.sent(await wait.value) == paused(child, "Paused."))
         let next = await takeUp(creator)
 
-        creator.project.paneExited(child.pane, code: 1)
+        creator.project.panePrograms.paneExited(child.pane, code: 1)
         #expect(
             creator.sent(await next.value) == report("Workspace \(child.name) ended in error, with no final message.")
         )
@@ -323,7 +323,7 @@ struct WorkspaceReportsTests {
         let next = await takeUp(creator)
 
         let tab = try #require(creator.project.tabs.first { $0.panes[child.pane.id] != nil })
-        creator.project.removeTab(tab)
+        creator.project.tabState.removeTab(tab)
         #expect(
             creator.sent(await next.value)
                 == report("Workspace \(child.name) ended in error:\n\(WorkspaceWork.stoppedNote)")
@@ -670,7 +670,7 @@ struct WorkspaceReportsTests {
         let workspace = try #require(creator.project.workspaces.first { $0.path == child.pane.directory })
         // Deleted: its worktree goes, which this Mac's host lists no more.
         creator.harness.worktrees.removed.withLock { _ = $0.insert(workspace.path.standardizedFileURL) }
-        if let tab = creator.project.tab(of: child.pane) { creator.project.removeTab(tab) }
+        if let tab = creator.project.tab(of: child.pane) { creator.project.tabState.removeTab(tab) }
         creator.project.workspaces.removeAll { $0 === workspace }
         #expect(await eventually { (await creator.harness.hooks.reports()).keys.allSatisfy { $0.hasPrefix("gone:") } })
 
@@ -860,11 +860,11 @@ struct WorkspaceReportsTests {
         let creator = try await creator()
         let child = try await child(of: creator)
         creator.send(.stop)
-        creator.project.removeTab(creator.tab)
+        creator.project.tabState.removeTab(creator.tab)
         creator.send(.stop, message: "Form built.", to: child.pane)
         #expect(await eventually { (await creator.harness.hooks.reports()).count == 1 })
 
-        let resumed = try #require(creator.project.newTab(.claude).agentPane)
+        let resumed = try #require(creator.project.tabState.newTab(.claude).agentPane)
         // Placed with its start: the host knows its project from then on.
         #expect(await eventually { resumed.command != nil })
         let startup = await creator.harness.hooks.sessionStartContext(
@@ -1009,7 +1009,7 @@ struct WorkspaceReportsTests {
 
         creator.send(.userPromptSubmit, source: "user", to: agent)
         #expect(await eventually { creator.pane.holdingWorkspaces == 1 })
-        creator.project.removeTab(tab)
+        creator.project.tabState.removeTab(tab)
         #expect(await eventually { (await creator.harness.hooks.reports()).count == 1 })
         let entry = try #require((await creator.harness.hooks.reports()).values.first)
         #expect(entry.report.outcome == .error)
@@ -1040,7 +1040,7 @@ struct WorkspaceReportsTests {
         try disk.write(".drakkar/workspace/workspace.json", #"{"setup": "true"}"#, in: disk.repo("ivroshe/api"))
         await disk.app.start(launchDirectory: nil)
         let root = await disk.open(disk.repo("ivroshe"))
-        let creator = try #require(root.addTab(in: root.main.path, kind: .shell, start: nil).orderedPanes.first)
+        let creator = try #require(root.tabState.addTab(in: root.main.path, kind: .shell, start: nil).orderedPanes.first)
         let result = await AgentWorkspaceBroker(app: disk.app).call(
             tool: DrakkarMCPTools.createWorkspaces,
             arguments: [
@@ -1082,7 +1082,7 @@ struct WorkspaceReportsTests {
             entry.setupCommand = "echo SQLSTATE unknown database >&2; exit 1"
             entry.workspaceSetupAnswered = true
         }
-        let creator = try #require(root.addTab(in: root.main.path, kind: .shell, start: nil).orderedPanes.first)
+        let creator = try #require(root.tabState.addTab(in: root.main.path, kind: .shell, start: nil).orderedPanes.first)
         let broker = AgentWorkspaceBroker(app: disk.app)
         let result = await broker.call(
             tool: DrakkarMCPTools.createWorkspaces,
@@ -1128,13 +1128,13 @@ struct WorkspaceReportsTests {
         // Quit loses nothing of its own: the workspaces' agents count themselves.
         #expect(!creator.tab.closingInterrupts)
 
-        creator.project.requestClose(creator.tab)
+        creator.project.tabState.requestClose(creator.tab)
         guard case .close(let request) = creator.project.dialog else {
             Issue.record("expected the close dialog, got \(String(describing: creator.project.dialog))")
             return
         }
         #expect(request.tabIDs == [creator.tab.id])
-        creator.project.answerClose(.keepRunning)
+        creator.project.tabState.answerClose(.keepRunning)
         #expect(creator.project.tabs.contains { $0 === creator.tab })
         #expect(!creator.project.openTabs.contains { $0 === creator.tab })
     }
