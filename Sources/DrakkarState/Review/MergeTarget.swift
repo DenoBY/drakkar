@@ -3,11 +3,6 @@ import DrakkarServices
 import Foundation
 
 extension ProjectStore {
-    /// The marker Drakkar left in a worktree's gitdir, as the last worktree list read it.
-    package func workspaceMarker(of copy: WorkspaceModel) -> DrakkarWorktreeMarker? {
-        watch.entry(at: copy.path)?.marker
-    }
-
     /// The workspace `workspace` was made from, while it is there; `nil` for one made from the main
     /// checkout or whose parent is gone.
     package func mergeParent(of workspace: WorkspaceModel) -> WorkspaceModel? {
