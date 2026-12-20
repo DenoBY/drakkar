@@ -112,7 +112,7 @@ struct SettingsAutomationsPage: View {
     var body: some View {
         VStack(spacing: 0) {
             AutomationsPageHead(model: model, ui: ui)
-                .zIndex(model.openMenu == AutomationsPageState.modeMenuID ? 2 : 0)
+                .zIndex(model.openMenu == AutomationsPageUI.modeMenuID ? 2 : 0)
             HStack(spacing: 0) {
                 AutomationTreeView(model: model, ui: ui)
                     .frame(width: state.treeWidth)
@@ -153,8 +153,8 @@ struct SettingsAutomationsPage: View {
             return
         }
         guard let slug = state.selection?.slug else { return }
-        let isMenuOpen = model.openMenu == AutomationsPageState.contextMenuID
-        switch isMenuOpen ? state.rowToDeleteUnderMenu : state.rowToDelete {
+        let isMenuOpen = model.openMenu == AutomationsPageUI.contextMenuID
+        switch isMenuOpen ? state.rowToDelete(underMenuOf: ui.contextMenu?.target) : state.rowToDelete {
         case .skill(let name): ui.deleteSkill(name, in: slug)
         case .file(let path): ui.deleteFile(path, in: slug)
         default: break
@@ -164,7 +164,7 @@ struct SettingsAutomationsPage: View {
     // MARK: - Menu at the pointer
 
     @ViewBuilder private var contextMenu: some View {
-        if let menu = state.contextMenu, model.openMenu == AutomationsPageState.contextMenuID,
+        if let menu = ui.contextMenu, model.openMenu == AutomationsPageUI.contextMenuID,
             let entry = automations.entry(slug: menu.slug)
         {
             SettingsContextMenuPlacement(point: menu.point) {
@@ -181,7 +181,7 @@ struct SettingsAutomationsPage: View {
         }
     }
 
-    private static func width(of target: AutomationContextMenu.Target) -> CGFloat {
+    private static func width(of target: AutomationRowTarget) -> CGFloat {
         switch target {
         case .automation, .skill: FlowsSettingsMetrics.lineMenuWidth
         case .folder, .file, .run: FlowsSettingsMetrics.fileMenuWidth
@@ -196,7 +196,7 @@ struct SettingsAutomationsPage: View {
     ///   - isRunning: The automation runs: `Stop` stands in the place of `Run now`, as on that button.
     /// - Returns: The items, top to bottom.
     static func items(
-        of target: AutomationContextMenu.Target,
+        of target: AutomationRowTarget,
         canRunNow: Bool = true,
         isRunning: Bool = false
     ) -> [SettingsMenuItem] {
@@ -267,9 +267,9 @@ struct SettingsAutomationsPage: View {
         }
     }
 
-    private func pick(_ id: String, _ target: AutomationContextMenu.Target, _ entry: AutomationEntry) {
+    private func pick(_ id: String, _ target: AutomationRowTarget, _ entry: AutomationEntry) {
         model.openMenu = nil
-        state.contextMenu = nil
+        ui.contextMenu = nil
         switch target {
         case .automation: pickAutomation(id, entry)
         case .skill(let name): pickSkill(id, name, entry)
@@ -338,7 +338,7 @@ private struct AutomationsPageHead: View {
     @Environment(\.settingsFonts) private var fonts
 
     private var automations: AutomationsStore { model.app.automations }
-    private var isOpen: Bool { model.openMenu == AutomationsPageState.modeMenuID }
+    private var isOpen: Bool { model.openMenu == AutomationsPageUI.modeMenuID }
 
     var body: some View {
         HStack(alignment: .top, spacing: DesignTokens.Space.s24) {
@@ -403,8 +403,8 @@ private struct AutomationsPageHead: View {
 
     private var modeSelect: some View {
         Button {
-            ui.state.contextMenu = nil
-            model.openMenu = isOpen ? nil : AutomationsPageState.modeMenuID
+            ui.contextMenu = nil
+            model.openMenu = isOpen ? nil : AutomationsPageUI.modeMenuID
         } label: {
             HStack(spacing: DesignTokens.Space.s4) {
                 Text("Run automations")

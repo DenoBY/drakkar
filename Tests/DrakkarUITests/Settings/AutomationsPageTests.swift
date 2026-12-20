@@ -860,24 +860,17 @@ struct AutomationsPageTests {
     func deleteKeyUnderMenu() {
         let state = AutomationsPageState()
         state.expanded.formUnion(["a", AutomationsPageState.skillKey("a", "s")])
-        let menu = { (target: AutomationContextMenu.Target) in
-            AutomationContextMenu(slug: "a", target: target, point: .zero)
-        }
-
         state.open(file: "notes.md", in: "a")
         #expect(state.rowToDelete == .file("notes.md"))
-        state.contextMenu = menu(.automation)
-        #expect(state.rowToDeleteUnderMenu == nil)
-        state.contextMenu = menu(.file("notes.md"))
-        #expect(state.rowToDeleteUnderMenu == .file("notes.md"))
+        #expect(state.rowToDelete(underMenuOf: .automation) == nil)
+        #expect(state.rowToDelete(underMenuOf: .file("notes.md")) == .file("notes.md"))
 
         state.open(file: "notes.md", ofSkill: "s", in: "a")
         #expect(state.rowToDelete == .file("skills/s/notes.md"))
-        state.contextMenu = menu(.skill("s"))
-        #expect(state.rowToDeleteUnderMenu == nil)
+        #expect(state.rowToDelete(underMenuOf: .skill("s")) == nil)
 
         state.select(skill: "s", in: "a")
-        #expect(state.rowToDeleteUnderMenu == .skill("s"))
+        #expect(state.rowToDelete(underMenuOf: .skill("s")) == .skill("s"))
     }
 
     @Test("A name opens in sight: its rows and folders show, it types from the folder, a rename from the file's")
@@ -942,7 +935,7 @@ struct AutomationsPageTests {
 
     @Test("The menus name what the row can do; a file that must stay can't go")
     func menus() {
-        let labels = { (target: AutomationContextMenu.Target) in
+        let labels = { (target: AutomationRowTarget) in
             SettingsAutomationsPage.items(of: target).map(\.label)
         }
         #expect(labels(.automation) == ["Run now", "New file", "New skill", "Rename", "Reveal in Finder", "Delete"])

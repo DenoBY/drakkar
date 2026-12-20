@@ -5,10 +5,23 @@ import DrakkarState
 import Foundation
 import Observation
 
+/// A menu opened at the pointer over a row.
+struct AutomationContextMenu: Equatable {
+    /// The automation the row belongs to: a right click on a folder selects nothing.
+    var slug: String
+    var target: AutomationRowTarget
+    var point: CGPoint
+}
+
 /// What Settings › Automations does: reads the folders for the page and changes them through ``writes``, keeping what
 /// the page shows in step.
 @Observable
 final class AutomationsPageUI {
+    /// The menu at the pointer, by ``SettingsModel/openMenu``.
+    static let contextMenuID = "automations.ctx"
+    static let modeMenuID = "automations.mode"
+
+    var contextMenu: AutomationContextMenu?
     @ObservationIgnored let model: SettingsModel
     /// The page's writes, one after another.
     @ObservationIgnored let writes: AutomationWrites

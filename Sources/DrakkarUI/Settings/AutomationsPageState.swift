@@ -69,23 +69,16 @@ package struct AutomationFileNaming: Equatable, Identifiable {
     }
 }
 
-/// A menu opened at the pointer over a row.
-struct AutomationContextMenu: Equatable {
-    enum Target: Equatable {
-        case automation
-        case skill(String)
-        /// A folder of files by its path in the automation's folder.
-        case folder(String)
-        /// A file by its path in the automation's folder.
-        case file(String)
-        /// A finished run in Runs.
-        case run(UUID)
-    }
-
-    /// The automation the row belongs to: a right click on a folder selects nothing.
-    var slug: String
-    var target: Target
-    var point: CGPoint
+/// A row of Settings › Automations that a menu or ⌫ acts on.
+package enum AutomationRowTarget: Hashable, Sendable {
+    case automation
+    case skill(String)
+    /// A folder of files by its path in the automation's folder.
+    case folder(String)
+    /// A file by its path in the automation's folder.
+    case file(String)
+    /// A finished run in Runs.
+    case run(UUID)
 }
 
 /// What the right side of Settings › Automations shows, to tell after an `await` whether another row was picked.
@@ -147,9 +140,6 @@ struct AutomationTreeRow: Hashable {
 @Observable
 package final class AutomationsPageState {
     package static let defaultTreeWidth: Double = 300
-    /// The menu at the pointer, by ``SettingsModel/openMenu``.
-    static let contextMenuID = "automations.ctx"
-    static let modeMenuID = "automations.mode"
 
     package var selection: AutomationSelection?
     package var section = AutomationSection.general
@@ -173,7 +163,6 @@ package final class AutomationsPageState {
     package var openRun: UUID?
     /// Why the last change failed, in the panel's head.
     package var problem: String?
-    var contextMenu: AutomationContextMenu?
     /// The modes picked in the file editor, by ``textKey(_:_:)``.
     package let editorModes = SettingsEditorModes()
     /// The files of each automation, by its folder.
@@ -509,7 +498,7 @@ package final class AutomationsPageState {
     /// A collapsed row lit in the file's place deletes nothing: a folder has no Delete, an automation none under ⌫, and
     /// a skill would take all its files for the one shown; `Delete` in its menu does it. So does a folder the arrows
     /// stand on.
-    var rowToDelete: AutomationContextMenu.Target? {
+    var rowToDelete: AutomationRowTarget? {
         guard let selection, folderCursor == nil else { return nil }
         guard let openFile else {
             // Under a collapsed automation the skill's row is out of sight: ⌫ would take what no row shows.
@@ -519,10 +508,10 @@ package final class AutomationsPageState {
         return isOpenFileRowShown && !AutomationsPage.isFixedFile(path) ? .file(path) : nil
     }
 
-    /// The row ⌫ deletes while the menu at the pointer is open: an open menu is about its own row, which a right click
-    /// on the selected row may leave unlit.
-    var rowToDeleteUnderMenu: AutomationContextMenu.Target? {
-        contextMenu?.target == rowToDelete ? rowToDelete : nil
+    /// Returns the row ⌫ deletes while the menu at the pointer is open over `target`: an open menu is about its own
+    /// row, which a right click on the selected row may leave unlit.
+    func rowToDelete(underMenuOf target: AutomationRowTarget?) -> AutomationRowTarget? {
+        target == rowToDelete ? rowToDelete : nil
     }
 
     /// Whether the open file has its row in the tree, with no collapsed row above it.

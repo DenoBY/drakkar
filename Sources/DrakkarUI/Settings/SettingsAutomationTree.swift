@@ -122,7 +122,7 @@ private struct AutomationTreeRowFrame<Content: View>: View {
     var height: CGFloat
     var leading: CGFloat
     var isSelected: Bool
-    var menuTarget: AutomationContextMenu.Target
+    var menuTarget: AutomationRowTarget
     /// What selects the row as its menu opens; `nil` keeps what shows, as a folder's click would only collapse it.
     var selectForMenu: (() -> Void)?
     var select: () -> Void
@@ -147,12 +147,12 @@ private struct AutomationTreeRowFrame<Content: View>: View {
                         // Saved now, so that a Delete from the menu keeps the typed text for its Undo.
                         ui.endEditing()
                         selectForMenu?()
-                        model.automationsPage.contextMenu = AutomationContextMenu(
+                        ui.contextMenu = AutomationContextMenu(
                             slug: slug,
                             target: menuTarget,
                             point: CGPoint(x: origin.x + point.x, y: origin.y + point.y)
                         )
-                        model.openMenu = AutomationsPageState.contextMenuID
+                        model.openMenu = AutomationsPageUI.contextMenuID
                     }
                 }
             }
@@ -443,7 +443,7 @@ private struct AutomationFolderTreeRow: View {
     var leading: CGFloat
     var isExpanded: Bool
     var isSelected: Bool
-    var menuTarget: AutomationContextMenu.Target
+    var menuTarget: AutomationRowTarget
     var toggle: () -> Void
     @Environment(\.settingsFonts) private var fonts
 
@@ -489,7 +489,7 @@ private struct AutomationFileTreeRow: View {
     var note: String?
     var leading: CGFloat
     var isSelected: Bool
-    var menuTarget: AutomationContextMenu.Target
+    var menuTarget: AutomationRowTarget
     var select: () -> Void
     @Environment(\.settingsFonts) private var fonts
 

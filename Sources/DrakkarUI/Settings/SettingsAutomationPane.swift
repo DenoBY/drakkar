@@ -346,7 +346,7 @@ private struct AutomationEntryPane: View {
                 }
                 .background(Theme.Color.surfaceTerminal.color)
             case .runs:
-                AutomationRunsTab(model: model, entry: entry, id: automation.id)
+                AutomationRunsTab(model: model, ui: ui, entry: entry, id: automation.id)
                     .background(Theme.Color.surfaceTerminal.color)
             }
         } else {
