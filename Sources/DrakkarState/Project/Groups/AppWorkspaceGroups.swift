@@ -226,7 +226,8 @@ extension AppWorkspaceGroups {
             guard let ready = await part.store.agentCopies.cleanForRemoval(part.copy) else { return }
             clean.append((part.store, ready))
         }
-        let depth = { (part: (store: any GroupCopyLister, copy: CleanCopy)) in part.copy.copy.path.pathComponents.count }
+        let depth = { (part: (store: any GroupCopyLister, copy: CleanCopy)) in part.copy.copy.path.pathComponents.count
+        }
         var left = clean.sorted { depth($0) > depth($1) }
         while let part = left.first {
             // Re-check after await, right before each removal and without one in between: a project's copy
