@@ -607,7 +607,7 @@ final class WorkspaceSettingsToolBroker {
     /// and untracked (waits for Allow), tracked, missing, or not to be synced at all.
     ///
     /// In a folder without git every line naming one path counts as ignored, as in
-    /// ``ProjectStore/copyListFacts(for:copied:)``.
+    /// ``WorkspaceSettingsState/copyListFacts(for:copied:)``.
     private static func sorted(_ paths: [String], app: AppStore, for caller: Caller) async -> SyncedLines {
         let files = caller.project.services.workspaceFiles
         let single = paths.filter(WorkspaceCopyList.namesOnePath)
