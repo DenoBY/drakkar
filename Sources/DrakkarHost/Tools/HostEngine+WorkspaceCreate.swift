@@ -610,8 +610,11 @@ extension HostEngine {
     func setUp(_ start: ChildStart) async {
         if start.group != nil { return await setUpGroup(start) }
         let key = PathKey.normalized(start.workspace.path)
-        let preferences = flows.macSettings?.preferences(of: start.project) ?? ProjectPreferences(root: start.project)
+        let told = flows.macSettings
+        let preferences = told?.preferences(of: start.project) ?? ProjectPreferences(root: start.project)
         let settings = await maker.settings(of: start.project, preferences: preferences)
+        // Re-check after await: Mac settings told meanwhile may answer the question; a wait would miss them.
+        guard flows.macSettings == told else { return await setUp(start) }
         if let commands = settings.commandSource.approvable, let setup = settings.setup,
             case let gate = setupGate(of: commands, for: start.project, preferences: preferences), gate != .runs
         {
