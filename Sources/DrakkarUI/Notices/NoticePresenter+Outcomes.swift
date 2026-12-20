@@ -164,13 +164,15 @@ extension NoticePresenter {
         ]
     }
 
-    /// `Synced files updated: 2` with the way and the files; a file not carried makes the dot yellow, a red
-    /// line names it and Show in Review opens the copy's Review on it.
+    /// Returns the face of a carry's notice: `Synced files updated: 2` with the way and the files.
+    ///
+    /// A file not carried makes the dot yellow, a red line names it and Show in Review opens the copy's Review on
+    /// it. A carry that wrote nothing says only what it did not carry.
     func carryFace(_ shown: AgentFilesCarryNotice, of notice: Notice, inHistory: Bool) -> NoticeFace {
         let conflicts = shown.carry.conflicts
         var face = NoticeFace(
             mark: .dot(conflicts.isEmpty ? .done : .waiting),
-            title: "Synced files updated: \(shown.carry.carried.count)",
+            title: AgentFileWording.carryTitle(shown),
             text: AgentFileWording.carried(shown)
         )
         let alert = conflicts.map { AgentFileWording.notCarriedLine($0, base: shown.baseName) }

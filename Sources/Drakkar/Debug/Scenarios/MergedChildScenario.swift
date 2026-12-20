@@ -193,10 +193,16 @@ enum MergedChildScenario {
             _ = try await s.disk.git(["merge", "--no-ff", "-q", "-m", "Merge \(name)", branch], in: parent.path)
             await project.refreshGit()
         }
-        try await s.step("Look at \(name)'s row", within: .seconds(30)) {
+        try await s.step("Look at \(name)'s row and the notice of its synced files", within: .seconds(30)) {
         } expect: {
             try s.check(workspace.isMerged, "\(name) marked merged", got: "not merged")
             _ = try s.ui.workspaceRow(name, in: window)
+            try s.check(
+                s.ui.labels("Synced files updated: 0", in: window).isEmpty,
+                "no “Synced files updated: 0”",
+                got: "it"
+            )
+            _ = try s.ui.label("Synced files not carried: 1", in: window)
         }
 
         try await s.prepare("\(name)'s claude ends its turn (Stop)") {
