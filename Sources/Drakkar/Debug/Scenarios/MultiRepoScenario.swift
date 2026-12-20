@@ -35,7 +35,7 @@ enum MultiRepoScenario {
             "Sources/DrakkarHost/Agents/EditScopeFacts.swift",
             "Sources/DrakkarHost/Agents/EditScopeCheck.swift",
             "Sources/DrakkarHost/Claude/EditGuard.swift",
-            "Sources/DrakkarState/AppStore+Groups.swift",
+            "Sources/DrakkarState/Project/Groups/AppWorkspaceGroups.swift",
             "Sources/DrakkarState/Project/Groups/ProjectStore+Members.swift",
             "Sources/DrakkarState/Project/Groups/WorkspaceGroups+Records.swift",
             "Sources/DrakkarState/Project/Worktrees/ProjectWorktrees+PlainRootRows.swift",
