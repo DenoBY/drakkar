@@ -9,7 +9,7 @@ let limit = 40
 /// Types still to be split; a split type leaves the list, or the check fails.
 let notYetSplit: Set<String> = [
     "AppStore", "ConnectionAddBody", "DiffView", "EditorDocument", "GitLogPanel", "HostEngine", "MenuItem",
-    "NewWorkspaceBody", "PaneModel", "ReviewStore", "ServerMachines", "WorkspaceModel",
+    "NewWorkspaceBody", "PaneModel", "ServerMachines", "WorkspaceModel",
 ]
 
 let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()

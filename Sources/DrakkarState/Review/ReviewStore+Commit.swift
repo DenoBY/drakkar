@@ -25,7 +25,7 @@ extension ReviewStore {
     /// group in the Git log opened it.
     package var shownCommitParent: String? {
         guard comparison.commit != nil, let target else { return nil }
-        return openCommits[Self.key(target)]?.parent
+        return memory.openCommits[Self.key(target)]?.parent
     }
 
     /// Shows `commit` against its parent in the Review of `workspace`, switching the window to it; another
@@ -43,20 +43,20 @@ extension ReviewStore {
         let path = file.map { commitPlace(of: commit, in: workspace).prefix + $0 }
         defer { project.viewState.show(.review) }
         if target === workspace {
-            if comparison.commit == commit, openCommits[key]?.parent == parent {
+            if comparison.commit == commit, memory.openCommits[key]?.parent == parent {
                 guard let path else { return }
                 if targetFiles.contains(where: { $0.path == path }) { select(path) } else { request(path) }
                 return
             }
             keepShownFile()
             clearShown()
-            openCommits[key] = OpenCommit(commit: commit, file: path, parent: parent)
+            memory.openCommits[key] = OpenCommit(commit: commit, file: path, parent: parent)
             comparison = .commit(commit)
             request(path)
             reload()
             return
         }
-        openCommits[key] = OpenCommit(commit: commit, file: path, parent: parent)
+        memory.openCommits[key] = OpenCommit(commit: commit, file: path, parent: parent)
         pick(workspace)
         // Set after `pick`, which drops a file asked for in the copy it leaves.
         request(path)
@@ -67,9 +67,9 @@ extension ReviewStore {
     package func closeCommit() {
         guard let target, comparison.commit != nil else { return }
         let key = Self.key(target)
-        openCommits[key] = nil
+        memory.openCommits[key] = nil
         clearShown()
-        comparison = comparisons[key] ?? .initial(kind: target.kind)
+        comparison = memory.comparisons[key] ?? .initial(kind: target.kind)
         reload()
     }
 
@@ -77,7 +77,7 @@ extension ReviewStore {
     func loadCommit(_ commit: Commit, of workspace: WorkspaceModel) async {
         guard let project else { return }
         let place = commitPlace(of: commit, in: workspace)
-        let parent = openCommits[Self.key(workspace)]?.parent
+        let parent = memory.openCommits[Self.key(workspace)]?.parent
         do {
             let found = try await project.services.git.diff(
                 parent.map { .commitAgainst(commit.hash, parent: $0) } ?? .commit(commit.hash),

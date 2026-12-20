@@ -118,7 +118,7 @@ extension ReviewStore {
     ) async -> String? {
         if let commit {
             // A merge's group of another parent in the Git log shows the commit against that parent.
-            return openCommits[Self.key(target)]?.parent ?? "\(commit.hash)^"
+            return memory.openCommits[Self.key(target)]?.parent ?? "\(commit.hash)^"
         }
         let base = targetProjects.isEmpty ? compareBase : slice(of: place.prefix)?.compareBase
         guard comparison == .sinceBase, let base else { return "HEAD" }

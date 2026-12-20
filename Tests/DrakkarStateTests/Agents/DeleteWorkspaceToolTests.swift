@@ -678,7 +678,7 @@ struct DeleteWorkspaceToolTests {
             "shared.txt": NoteDraft.Place(line: 1, onRemovedLine: false, rowText: "one")
         ]
         review.notebook.draftTexts[key] = ["shared.txt": "Half"]
-        review.pickedBases[key] = "main"
+        review.memory.pickedBases[key] = "main"
         return key
     }
 
@@ -705,7 +705,7 @@ struct DeleteWorkspaceToolTests {
         #expect(fixture.review.notebook.notesByCopy[key]?.map(\.note.text) == ["Why?"])
         #expect(fixture.review.notebook.draftTexts[key] == ["shared.txt": "Half"])
         #expect(fixture.review.notebook.draftPlaces[key] != nil)
-        #expect(fixture.review.pickedBases[key] == "main")
+        #expect(fixture.review.memory.pickedBases[key] == "main")
     }
 
     @Test("Review forgets the drafts and base of a workspace once the host's Delete removed its folder")
@@ -720,7 +720,7 @@ struct DeleteWorkspaceToolTests {
             Issue.record("expected the removal, got \(done.outcome)")
             return
         }
-        #expect(await eventually { fixture.review.pickedBases[key] == nil })
+        #expect(await eventually { fixture.review.memory.pickedBases[key] == nil })
         #expect(fixture.review.notebook.draftTexts[key] == nil)
         #expect(fixture.review.notebook.draftPlaces[key] == nil)
         #expect(!fixture.disk.exists(path))

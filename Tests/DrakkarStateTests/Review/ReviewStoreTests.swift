@@ -212,7 +212,7 @@ struct ReviewStoreTests {
         review.notebook.addNote(path: "a.py", line: 1, onRemovedLine: false, code: "", text: "Why?")
         review.compare(.uncommitted)
         #expect(!review.notebook.notes(of: setup.workspace).isEmpty)
-        #expect(review.comparisons[ReviewStore.key(setup.workspace)] == .uncommitted)
+        #expect(review.memory.comparisons[ReviewStore.key(setup.workspace)] == .uncommitted)
 
         git.state.withLock { $0.workspaces = [] }
         await setup.project.refreshGit()
@@ -223,7 +223,7 @@ struct ReviewStoreTests {
 
         setup.project.forgetEarlierWorkspace(at: again.path)
         #expect(review.notebook.notes(of: again).isEmpty)
-        #expect(review.comparisons[ReviewStore.key(again)] == nil)
+        #expect(review.memory.comparisons[ReviewStore.key(again)] == nil)
     }
 
     @Test("Push sends the branch under its own name and sets the upstream")

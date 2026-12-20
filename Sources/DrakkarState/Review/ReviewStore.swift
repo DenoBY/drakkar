@@ -56,11 +56,6 @@ package final class ReviewStore {
     package internal(set) var isRunning = false
     /// "Delete local copies of added files" in the Rollback dialog, kept for the next time it opens.
     package internal(set) var deletesAddedCopies = false
-    /// The open UNVERSIONED groups of CHANGED FILES per copy key (``ReviewTreeRow/unversionedGroup``), kept
-    /// while Drakkar runs; a group never opened starts closed.
-    private var unversionedFolds: [String: Set<String>] = [:]
-    /// SYNCED FILES, open or closed per copy.
-    private var agentFilesFolds = CopyFolds()
     /// What the changes shown, or being read, are compared with.
     package internal(set) var comparison: ReviewComparison = .uncommitted
     /// The base found for the target's branch; `nil` until it is read, or when the branch has none.
@@ -71,26 +66,14 @@ package final class ReviewStore {
     ///
     /// Its parent workspace holds uncommitted changes; the footer and its menu say so before the dialog opens.
     package internal(set) var targetMergeRefusal: MergeRefusal?
-    /// Bases picked in the base list, by branch; they last until the project closes.
-    var pickedBases: [String: String] = [:]
-    /// The project picked in the header of each copy of several repositories, by ``key(_:)``: its prefix.
-    ///
-    /// A copy not in it shows all its projects; a pick lasts until the project closes.
-    var pickedProjects: [String: String] = [:]
-    /// The comparison chosen per copy, by ``key(_:)``; a copy not in it starts from
-    /// ``ReviewComparison/initial(isMain:)``.
-    @ObservationIgnored var comparisons: [String: ReviewComparison] = [:]
-    /// Bases found per copy, so the switch shows at once when the review comes back to it.
-    @ObservationIgnored var foundBases: [String: ReviewBase] = [:]
-    /// The commit each copy shows instead of its changes, by ``key(_:)``, with the file last shown in it; it stays
-    /// until the × of its chip or the project closes.
-    @ObservationIgnored var openCommits: [String: OpenCommit] = [:]
     /// The commit whose changes ``files`` hold: a reload while it is shown has nothing new to read.
     @ObservationIgnored var commitRead: String?
     @ObservationIgnored package private(set) weak var project: ProjectStore?
     @ObservationIgnored weak var center: ReviewCenter?
     /// The app the project is open in, as its center tells.
     @ObservationIgnored weak let app: AppStore?
+    /// What Review keeps of each copy while Drakkar runs.
+    let memory = ReviewCopyMemory()
     /// Notes on the lines of the copies and commits, and their drafts.
     package let notebook: ReviewNotebook
     /// The Conflicts dialog and Resolve myself.
@@ -106,8 +89,6 @@ package final class ReviewStore {
     @ObservationIgnored private var selectTask: Task<Void, Never>?
     /// The file picked last while its lines are still being read: ``selection`` shows the one before.
     @ObservationIgnored private var pickedFile: String?
-    /// The file last selected in each copy the review left, by ``key(_:)``.
-    @ObservationIgnored private var lastFiles: [String: String] = [:]
     /// A file asked for while the target stays the same; the next load selects it.
     @ObservationIgnored private var requestedFile: String?
 
@@ -140,18 +121,8 @@ package final class ReviewStore {
     func forget(copyAt path: URL) {
         let key = PathKey.normalized(path)
         notebook.forget(copy: key)
-        // A detached copy's picked base is kept by its path.
-        if pickedBases[key] != nil { pickedBases[key] = nil }
-        if pickedProjects[key] != nil { pickedProjects[key] = nil }
-        if unversionedFolds[key] != nil { unversionedFolds[key] = nil }
-        var agentFolds = agentFilesFolds
-        agentFolds.forget(key)
-        if agentFolds != agentFilesFolds { agentFilesFolds = agentFolds }
-        comparisons[key] = nil
-        foundBases[key] = nil
-        lastFiles[key] = nil
+        memory.forget(key)
         conflicts.conflictSessions[key] = nil
-        openCommits[key] = nil
     }
 
     /// Forgets what the review keeps for each folder `result` removed, as ``forget(copyAt:)`` does: a folder a
@@ -209,19 +180,14 @@ package final class ReviewStore {
 
     /// The target's UNVERSIONED groups that show their files (``ReviewTreeRow/unversionedGroup``).
     package var openUnversioned: Set<String> {
-        target.flatMap { unversionedFolds[Self.key($0)] } ?? []
+        target.flatMap { memory.unversionedFolds[Self.key($0)] } ?? []
     }
 
     /// Opens or closes the target's UNVERSIONED group `group`: the prefix of the project picked among several,
     /// else empty; the copy keeps it while Drakkar runs.
     package func setUnversionedOpen(_ isOpen: Bool, group: String = "") {
         guard let target, openUnversioned.contains(group) != isOpen else { return }
-        let key = Self.key(target)
-        if isOpen {
-            unversionedFolds[key, default: []].insert(group)
-        } else {
-            unversionedFolds[key]?.remove(group)
-        }
+        memory.setUnversionedOpen(isOpen, group: group, in: Self.key(target))
     }
 
     /// The UNVERSIONED group the untracked `file` is in, as ``openUnversioned`` names it: of the project picked
@@ -235,13 +201,13 @@ package final class ReviewStore {
     package var isAgentFilesOpen: Bool {
         guard let target else { return false }
         // The fold first: read on every render, so a fold made while it is forced open still redraws.
-        return agentFilesFolds.isOpen(in: Self.key(target)) || changedFiles.isEmpty
+        return memory.agentFilesFolds.isOpen(in: Self.key(target)) || changedFiles.isEmpty
     }
 
     /// Opens or closes the target's SYNCED FILES; the copy keeps it while Drakkar runs.
     package func setAgentFilesOpen(_ isOpen: Bool) {
         guard let target else { return }
-        agentFilesFolds.set(isOpen, in: Self.key(target))
+        memory.setAgentFilesOpen(isOpen, in: Self.key(target))
     }
 
     /// The files CHANGED FILES shows, in its order: the untracked ones only while their group is open.
@@ -301,7 +267,7 @@ package final class ReviewStore {
             review(workspace)
             return
         }
-        lastFiles[Self.key(workspace)] = file
+        memory.lastFiles[Self.key(workspace)] = file
         pick(workspace)
         // Set after `pick`, which drops a file asked for in the copy it leaves.
         requestedFile = file
@@ -328,10 +294,11 @@ package final class ReviewStore {
             if agentFiles != ReviewAgentFiles() { agentFiles = ReviewAgentFiles() }
             agentDiffs = [:]
             let key = Self.key(workspace)
-            foundBase = foundBases[key]
+            foundBase = memory.foundBases[key]
             // A commit opened in the copy is what it shows until its chip's ×.
             comparison =
-                openCommits[key].map { .commit($0.commit) } ?? comparisons[key] ?? .initial(kind: workspace.kind)
+                memory.openCommits[key].map { .commit($0.commit) } ?? memory.comparisons[key]
+                ?? .initial(kind: workspace.kind)
             commitRead = nil
             commitsAhead = 0
         }
@@ -344,14 +311,14 @@ package final class ReviewStore {
     func keepShownFile() {
         guard let target, let path = pickedFile ?? selection?.file.path else { return }
         let key = Self.key(target)
-        if comparison.commit != nil { openCommits[key]?.file = path } else { lastFiles[key] = path }
+        if comparison.commit != nil { memory.openCommits[key]?.file = path } else { memory.lastFiles[key] = path }
     }
 
     /// The file the view of `workspace` shown now comes back to: the one last shown in its changes, or in the
     /// commit it shows.
     func lastFile(of workspace: WorkspaceModel) -> String? {
         let key = Self.key(workspace)
-        return comparison.commit != nil ? openCommits[key]?.file : lastFiles[key]
+        return comparison.commit != nil ? memory.openCommits[key]?.file : memory.lastFiles[key]
     }
 
     /// Asks the view of the target that is read next to show `file` first.
@@ -381,7 +348,7 @@ package final class ReviewStore {
             pick(project.main)
             return
         }
-        if let file = saved.file { lastFiles[Self.key(workspace)] = file }
+        if let file = saved.file { memory.lastFiles[Self.key(workspace)] = file }
         pick(workspace)
     }
 
@@ -424,7 +391,7 @@ package final class ReviewStore {
     package var compareBase: String? {
         guard let target else { return nil }
         guard targetProjects.isEmpty else { return shownSlice?.compareBase }
-        return pickedBases[Self.branchKey(target)] ?? foundBase?.name
+        return memory.pickedBases[Self.branchKey(target)] ?? foundBase?.name
     }
 
     /// True when ``compareBase`` is the target branch's own copy on origin: "vs" shows what is not pushed.
@@ -440,7 +407,7 @@ package final class ReviewStore {
             comparison == .uncommitted || canCompareWithBase
         else { return }
         leaveCommit()
-        comparisons[Self.key(target)] = comparison
+        memory.comparisons[Self.key(target)] = comparison
         self.comparison = comparison
         readAgain()
     }
@@ -451,9 +418,9 @@ package final class ReviewStore {
         guard let target else { return }
         if let shown = shownSlice { return pickBase(base, inProject: shown.project.prefix) }
         let branch = Self.branchKey(target)
-        pickedBases[branch] = base == foundBase?.name ? nil : base
+        memory.pickedBases[branch] = base == foundBase?.name ? nil : base
         leaveCommit()
-        comparisons[Self.key(target)] = .sinceBase
+        memory.comparisons[Self.key(target)] = .sinceBase
         comparison = .sinceBase
         readAgain()
     }
@@ -469,7 +436,7 @@ package final class ReviewStore {
     /// Closes the commit the target shows, its file kept nowhere, before another comparison takes its place.
     func leaveCommit() {
         guard let target, comparison.commit != nil else { return }
-        openCommits[Self.key(target)] = nil
+        memory.openCommits[Self.key(target)] = nil
         clearShown()
     }
 
@@ -503,9 +470,9 @@ package final class ReviewStore {
             let nested = project.watch.nested(in: workspace.path)
             facts.status = facts.status.excluding(nested: nested)
             let base = await findBase(of: workspace, branch: facts.branch)
-            let compared = pickedBases[Self.branchKey(workspace)] ?? base?.name
+            let compared = memory.pickedBases[Self.branchKey(workspace)] ?? base?.name
             let comparison =
-                compared == nil ? .uncommitted : (comparisons[key] ?? .initial(kind: workspace.kind))
+                compared == nil ? .uncommitted : (memory.comparisons[key] ?? .initial(kind: workspace.kind))
             let diffBase = comparison == .sinceBase ? compared : nil
             let target: DiffTarget = diffBase.map { .sinceMergeBase(base: $0) } ?? .workingTree
             var found = try await git.diff(target, paths: [], contextLines: Self.contextLines, in: workspace.path)
@@ -546,7 +513,7 @@ package final class ReviewStore {
             )
             // Re-check after await: the target picker or View › Review may have pointed the review elsewhere.
             guard !Task.isCancelled, self.target === workspace else { return }
-            foundBases[key] = base
+            memory.foundBases[key] = base
             foundBase = base
             self.comparison = comparison
             commitsAhead = ahead
@@ -690,7 +657,7 @@ package final class ReviewStore {
         selectTask?.cancel()
         rememberPosition(file: path)
         let commit = comparison.commit
-        if commit != nil { openCommits[Self.key(target)]?.file = path }
+        if commit != nil { memory.openCommits[Self.key(target)]?.file = path }
         let showsPictures = Self.showsPictures(file)
         if !showsPictures, let cached = fileLines[path] ?? (file.kind == .deleted ? [] : nil) {
             pickedFile = nil
