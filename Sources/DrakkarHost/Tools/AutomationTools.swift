@@ -8,14 +8,23 @@ import DrakkarProtocol
     import Foundation
 #endif
 
-// The automation tools, the one answer of every machine to the agents of its projects: through `/mcp` on a server, and
-// through `agent.tool` for this Mac's window, which tells what only it knows (`AutomationToolFacts`). The window's
-// Scratch asks each machine for its own automations and puts the answers together. An agent of a project reaches the
-// automations of its project, and what it saves waits for the user's Allow. The connection tools have their own
-// answer (`HostEngine+ConnectionTools`).
-extension HostEngine {
-    /// The automation and connection tools the engine answers; the connection tools by `HostEngine+ConnectionTools`.
-    static let automationToolNames = AutomationMCPTools.names
+/// The automation tools, the one answer of every machine to the agents of its projects.
+///
+/// They answer through `/mcp` on a server, and through `agent.tool` for this Mac's window, which tells what only it
+/// knows (`AutomationToolFacts`). The window's Scratch asks each machine for its own automations and puts the answers
+/// together. An agent of a project reaches the automations of its project, and what it saves waits for the user's
+/// Allow. The connection tools have their own answer (`HostEngine+ConnectionTools`).
+struct AutomationTools: ToolService {
+    static var names: Set<String> { AutomationMCPTools.automationNames }
+
+    /// The machine's automations, `nil` for a host without them.
+    let parts: AutomationRunnerParts?
+    /// The machine as the guide and a save's answer name it.
+    let machine: AutomationToolMachine
+    /// The engine, which knows the panes and their agents.
+    let link: EngineLink
+
+    var names: Set<String> { Self.names }
 
     /// Who calls an automation tool.
     private enum AutomationCaller: Equatable {
@@ -44,18 +53,20 @@ extension HostEngine {
         }
     }
 
-    /// Runs one of the automation tools for the agent working at `place`.
-    func answerAutomationTool(_ params: AgentToolParams, at place: AgentWorkspace) async -> AgentToolAnswer {
-        await answerAutomationTool(params, as: .project(place))
+    /// Runs one of the automation tools for the agent working at `call.place`.
+    nonisolated(nonsending) func answer(_ call: AgentToolCall) async -> AgentToolAnswer {
+        await answer(call.params, as: .project(call.place))
     }
 
     /// Runs one of the automation tools for the agent of the Scratch of the window that asks.
-    func answerScratchAutomationTool(_ params: AgentToolParams) async -> AgentToolAnswer {
-        await answerAutomationTool(params, as: .scratch)
+    nonisolated(nonsending) func answerScratch(_ params: AgentToolParams) async -> AgentToolAnswer {
+        await answer(params, as: .scratch)
     }
 
-    private func answerAutomationTool(_ params: AgentToolParams, as caller: AutomationCaller) async -> AgentToolAnswer {
-        guard let parts = automationParts else {
+    private nonisolated(nonsending) func answer(_ params: AgentToolParams, as caller: AutomationCaller) async
+        -> AgentToolAnswer
+    {
+        guard let parts else {
             return AgentToolAnswer(text: DrakkarMCPTools.noTool(params.tool), isError: true)
         }
         if params.tool == AutomationMCPTools.automationGuide {
@@ -63,7 +74,7 @@ extension HostEngine {
                 let text = "`\(unknown)` is not an argument: \(AutomationMCPTools.automationGuide) takes none."
                 return AgentToolAnswer(text: text, isError: true)
             }
-            let machine = Self.automationFacts(of: params)?.savedOn ?? role.machine
+            let machine = Self.automationFacts(of: params)?.savedOn ?? self.machine
             return AgentToolAnswer(text: AutomationGuide.guide(inScratch: caller == .scratch, on: machine))
         }
         do throws(AutomationToolRefusal) {
@@ -74,15 +85,17 @@ extension HostEngine {
         }
     }
 
-    private func automationAnswer(_ params: AgentToolParams, as caller: AutomationCaller, parts: AutomationRunnerParts)
-        async throws(AutomationToolRefusal) -> JSONValue
-    {
+    private nonisolated(nonsending) func automationAnswer(
+        _ params: AgentToolParams,
+        as caller: AutomationCaller,
+        parts: AutomationRunnerParts
+    ) async throws(AutomationToolRefusal) -> JSONValue {
         let arguments = params.arguments
         let store = parts.store()
         let entries = await store.list()
         // The pane may have retired meanwhile: it changes nothing then.
-        if case .project(let place) = caller, toolPlace(of: params.agentID) != place {
-            throw AutomationToolRefusal(Self.unknownPane(params.agentID))
+        if case .project(let place) = caller, await (try? link.engine())?.toolPlace(of: params.agentID) != place {
+            throw AutomationToolRefusal(HostEngine.unknownPane(params.agentID))
         }
         let machine = Self.automationFacts(of: params)?.machine
         let suffix = machine.map { AutomationToolAnswers.rowKey("", onMachine: $0.id) } ?? ""
@@ -147,7 +160,7 @@ extension HostEngine {
 
     // MARK: - Saving
 
-    private func saveAutomation(
+    private nonisolated(nonsending) func saveAutomation(
         _ params: AgentToolParams,
         rows: AutomationRows,
         all: [AutomationEntry],
@@ -201,19 +214,19 @@ extension HostEngine {
         } catch {
             throw AutomationToolRefusal(error.agentSentence)
         }
-        await noteAuthor(of: saved, before: shown?.hash, all: all, by: author(of: params.agentID, as: caller))
-        return AutomationToolAnswers.saved(saved, created: shown == nil, on: (facts?.savedOn ?? role.machine).name)
+        await noteAuthor(of: saved, before: shown?.hash, all: all, by: await author(of: params.agentID, as: caller))
+        return AutomationToolAnswers.saved(saved, created: shown == nil, on: (facts?.savedOn ?? machine).name)
     }
 
     /// Refuses the tools and secrets the call turns on that are not bound to the automation's project.
     ///
     /// Only these, as with the tools `AutomationToolAnswers.settings` checks, unless the call moves it to another
     /// project: then all it takes. One saved earlier stands with its reason in Settings.
-    private func checkReach(
+    private nonisolated(nonsending) func checkReach(
         of automation: Automation,
         given arguments: [String: JSONValue]
     ) async throws(AutomationToolRefusal) {
-        guard let connections = automationParts?.connections else { return }
+        guard let connections = parts?.connections else { return }
         let isMoved = arguments[AutomationMCPTools.projectKey] != nil
         // An old `secret_from` comes in among the tools.
         let keepsTools = arguments["tools"] == nil && arguments["secret_from"] == nil
@@ -243,7 +256,9 @@ extension HostEngine {
     }
 
     /// The agent that saves, as the window's yellow block names it.
-    private func author(of agentID: String, as caller: AutomationCaller) -> AgentChangeAuthor {
+    private nonisolated(nonsending) func author(of agentID: String, as caller: AutomationCaller) async
+        -> AgentChangeAuthor
+    {
         let place: String
         switch caller {
         case .project(let workspace):
@@ -251,19 +266,20 @@ extension HostEngine {
         case .scratch:
             place = AgentChangeAuthor.scratch
         }
-        let now = automationParts?.now() ?? Date()
-        return AgentChangeAuthor(agent: turns[agentID]?.kind ?? .defaultAgent, place: place, savedAt: now)
+        let now = parts?.now() ?? Date()
+        let agent = await (try? link.engine())?.agentKind(ofPane: agentID) ?? .defaultAgent
+        return AgentChangeAuthor(agent: agent, place: place, savedAt: now)
     }
 
     /// Notes which agent saved the version `saved` waits for Allow with, so the window names it on its yellow block;
     /// the same bytes again were not this agent's doing.
-    private func noteAuthor(
+    private nonisolated(nonsending) func noteAuthor(
         of saved: AutomationEntry,
         before: String?,
         all: [AutomationEntry],
         by author: AgentChangeAuthor
     ) async {
-        guard let parts = automationParts, let id = saved.automation?.id, let hash = saved.allowRequest?.hash,
+        guard let parts, let id = saved.automation?.id, let hash = saved.allowRequest?.hash,
             saved.hash != before
         else { return }
         let known = Set(all.compactMap(\.automation?.id)).union([id])
@@ -279,7 +295,7 @@ extension HostEngine {
     // MARK: - Runs
 
     /// Asks the machine's scheduler for a run, as `Run now` does: not of one running, nor of a version not allowed.
-    private func runAutomation(
+    private nonisolated(nonsending) func runAutomation(
         _ arguments: [String: JSONValue],
         rows: AutomationRows,
         store: FileAutomationStore,
@@ -307,7 +323,7 @@ extension HostEngine {
         return AutomationToolAnswers.started(entry)
     }
 
-    private func automationRuns(
+    private nonisolated(nonsending) func automationRuns(
         _ tool: String,
         _ arguments: [String: JSONValue],
         rows: AutomationRows,

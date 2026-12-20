@@ -92,6 +92,12 @@ extension HostEngine {
         let apply: @Sendable (inout Backlog, (String) -> Bool) -> Void = { backlog, listed in
             _ = backlog.apply(event, listed: listed)
         }
-        _ = await changeBacklog(of: project, origin: nil, kind: Self.workspaceNoteKind, listed: listed, apply)
+        _ = await tools.backlog.changeBacklog(
+            of: project,
+            origin: nil,
+            kind: Self.workspaceNoteKind,
+            listed: listed,
+            apply
+        )
     }
 }

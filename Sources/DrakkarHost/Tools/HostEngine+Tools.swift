@@ -14,8 +14,7 @@ import DrakkarProtocol
 // Scratch of the window that asks for an automation, flow, backlog or connection tool.
 extension HostEngine {
     /// The tools the engine answers.
-    static let engineToolNames = BacklogMCPTools.names.union(FlowMCPTools.names).union(workspaceToolNames)
-        .union(automationToolNames).union(settingsToolNames)
+    static let engineToolNames = EngineTools.names
 
     /// The tools the engine answers only for an agent's own call to `/mcp`: the workspace settings tool that saves the
     /// settings, which the Mac owns.
@@ -57,26 +56,12 @@ extension HostEngine {
             }
             return await answerScratchConnectionTool(params, folder: folder, agent: agent)
         }
-        guard Self.engineToolNames.contains(params.tool),
+        guard let family = tools.family(of: params.tool),
             origin == nil || !Self.agentOnlyToolNames.contains(params.tool)
         else {
             return AgentToolAnswer(text: DrakkarMCPTools.noTool(params.tool), isError: true)
         }
-        if FlowMCPTools.names.contains(params.tool) {
-            // The pane's agent as the engine saw it start or speak.
-            return await answerFlowTool(params, at: place, agent: turns[params.agentID]?.kind ?? agent)
-        }
-        if Self.workspaceToolNames.contains(params.tool) {
-            return await answerWorkspaceTool(params, at: place, origin: origin)
-        }
-        if AutomationMCPTools.connectionNames.contains(params.tool) {
-            return await answerConnectionTool(params, at: place, agent: agent)
-        }
-        if Self.automationToolNames.contains(params.tool) { return await answerAutomationTool(params, at: place) }
-        if Self.settingsToolNames.contains(params.tool) {
-            return await answerSettingsTool(params, at: place, origin: origin)
-        }
-        return await answerBacklogTool(params, at: place, origin: origin)
+        return await family.answer(AgentToolCall(params: params, place: place, origin: origin, agent: agent))
     }
 
     /// Answers a client's report of what it applied, and a call the engine places no pane for: an automation, flow,
@@ -120,10 +105,10 @@ extension HostEngine {
         switch facts {
         case .automation:
             guard AutomationMCPTools.automationNames.contains(params.tool) else { return noTool }
-            return await answerScratchAutomationTool(params)
+            return await tools.automations.answerScratch(params)
         case .backlog(let facts):
             guard BacklogMCPTools.names.contains(params.tool), role.servesScratchBacklogAndFlows else { return noTool }
-            return await answerScratchBacklogTool(params, facts: facts, origin: origin)
+            return await tools.backlog.answerScratch(params, facts: facts, origin: origin)
         case .flow:
             guard FlowMCPTools.names.contains(params.tool), role.servesScratchBacklogAndFlows else { return noTool }
             return await answerFlowTool(params, at: nil, agent: agent)
@@ -148,6 +133,16 @@ extension HostEngine {
     func toolPlace(of agentID: String) -> AgentWorkspace? {
         guard turns[agentID]?.turn.isRetired != true else { return nil }
         return places.workspace(of: agentID)
+    }
+
+    /// The agent of the pane `agentID` as the engine saw it start or speak, `nil` before it did.
+    func agentKind(ofPane agentID: String) -> AgentKind? {
+        turns[agentID]?.kind
+    }
+
+    /// The session the agent of the pane `agentID` is on, `nil` before the engine learns it.
+    func sessionID(ofPane agentID: String) -> String? {
+        turns[agentID]?.turn.sessionID
     }
 
     /// The error of a call from a pane the engine does not know.

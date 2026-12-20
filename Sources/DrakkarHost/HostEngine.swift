@@ -128,6 +128,8 @@ package actor HostEngine {
     let serverProbe: (any ServerProbe)?
     /// The machine's automations, which its agents' automation tools reach; `nil` for a host without them.
     let automationParts: AutomationRunnerParts?
+    /// The families of the tools the engine answers for its agents (`HostEngine+Tools`).
+    let tools: EngineTools
     /// The machine's connections, which its agents' connection tools reach; `nil` for a host without them.
     nonisolated let connections: (any ConnectionsBook)?
     /// What changes the machine's connections: the user's Mac's book (``Role/editsConnections``), `nil` elsewhere.
@@ -362,6 +364,18 @@ package actor HostEngine {
             log: platform.log
         )
         self.backlogFiles = backlogFiles
+        tools = EngineTools(
+            backlog: BacklogTools(
+                preferences: preferences,
+                lists: lists,
+                groups: groups,
+                git: git,
+                files: backlogFiles,
+                link: engineLink
+            ),
+            automations: AutomationTools(parts: automations, machine: role.machine, link: engineLink),
+            link: engineLink
+        )
         let workspaceSettings = WorkspaceSettingsDisk(log: platform.log, git: git)
         let agentFiles = AgentFilesSync(platform: platform, agents: agents)
         let processes = MachineProcesses(table: platform.processTable, probes: probes)
