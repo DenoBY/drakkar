@@ -184,6 +184,8 @@ struct ReviewDetails: GitDetails {
 final class ReviewGit: GitClient, Sendable {
     let state: Mutex<ReviewRepository>
     let root: URL
+    /// Calls held back until released, by name: `refs`.
+    let heldCalls = HeldReads()
 
     init(root: URL, state: ReviewRepository) {
         self.root = root
@@ -244,7 +246,10 @@ final class ReviewGit: GitClient, Sendable {
         state.withLock { $0.defaultBranch }
     }
     func log(_ query: LogQuery, in repository: URL) async throws -> [Commit] { state.withLock { $0.commits } }
-    func refs(in repository: URL) async throws -> [BranchRef] { state.withLock { $0.refs } }
+    func refs(in repository: URL) async throws -> [BranchRef] {
+        await heldCalls.pass("refs")
+        return state.withLock { $0.refs }
+    }
 
     func fileContents(_ path: String, at revision: Revision, in repository: URL) async throws -> Data? {
         if case .stage(let stage) = revision, let blobs = state.withLock({ $0.stageBlobs[stage] }) {

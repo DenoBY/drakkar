@@ -132,6 +132,26 @@ extension ReviewStore {
         return ReviewBaseLookup.Parent(name: name(of: parent), ref: ref)
     }
 
+    /// Reads the base list of the copy, or of its project with the prefix `prefix` from that project's row.
+    ///
+    /// - Returns: `nil` when the review moved on meanwhile: to another copy, or out of "vs" for the copy's list; a
+    ///   project's row picks its base from either side.
+    package func baseList(inProject prefix: String? = nil) async -> ReviewBaseList? {
+        let target = self.target
+        let branches: [BaseBranch]
+        if let prefix {
+            branches = await baseChoices(inProject: prefix)
+        } else {
+            branches = await baseChoices()
+        }
+        let slice = prefix.flatMap(slice(of:))
+        // Re-check after await.
+        guard self.target === target, prefix != nil || comparison == .sinceBase,
+            let current = prefix == nil ? compareBase : slice?.compareBase
+        else { return nil }
+        return ReviewBaseList(current: current, found: prefix == nil ? foundBase : slice?.foundBase, branches: branches)
+    }
+
     /// The branches the base list offers below the found base: local ones, then origin's, without
     /// busy branches (``freeRefs(_:busy:)``), the target's own branch and the found base.
     package func baseChoices() async -> [BaseBranch] {

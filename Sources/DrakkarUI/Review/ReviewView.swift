@@ -621,19 +621,8 @@ final class ReviewView: FlippedView {
     ///   - anchor: The view the list opens under.
     ///   - prefix: The project of a copy of several whose row's `vs <base> ▾` opened it; `nil` for the header's.
     private func showBaseMenu(from anchor: NSView, project prefix: String? = nil) async {
-        let target = store.target
-        let choices: [BaseBranch]
-        if let prefix {
-            choices = await store.baseChoices(inProject: prefix)
-        } else {
-            choices = await store.baseChoices()
-        }
-        let slice = prefix.flatMap(store.slice(of:))
-        // Re-check after await: the review may have moved to another copy or left "vs"; a project's row
-        // picks its base from either side.
-        guard let window = anchor.window, store.target === target, prefix != nil || store.comparison == .sinceBase,
-            let current = prefix == nil ? store.compareBase : slice?.compareBase
-        else { return }
+        guard let list = await store.baseList(inProject: prefix), let window = anchor.window else { return }
+        let current = list.current
         func item(_ name: String, note: String?) -> MenuEntry {
             var item = MenuItem(name, icon: .branch) { [weak store] in
                 if let prefix { store?.pickBase(name, inProject: prefix) } else { store?.pickBase(name) }
@@ -647,12 +636,12 @@ final class ReviewView: FlippedView {
             return .item(item)
         }
         var entries: [MenuEntry] = []
-        if let found = prefix == nil ? store.foundBase : slice?.foundBase {
+        if let found = list.found {
             entries += [.header("FOUND"), item(found.name, note: found.note)]
         }
-        if !choices.isEmpty {
+        if !list.branches.isEmpty {
             entries.append(.header("BRANCHES"))
-            entries += choices.map { item($0.name, note: nil) }
+            entries += list.branches.map { item($0.name, note: nil) }
         }
         let menu = PopupMenu(
             entries,
