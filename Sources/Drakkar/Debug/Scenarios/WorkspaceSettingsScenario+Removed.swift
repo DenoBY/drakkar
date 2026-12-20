@@ -243,7 +243,7 @@ extension WorkspaceSettingsScenario {
         let known = Set(project.workspaces.map(\.path))
         let asked = try s.found(project.settings.snapshot().approvable, "the commands asked about")
         try await s.prepare("Meanwhile an agent's request makes a workspace") {
-            await project.newWorkspace(agent: .claude)
+            await project.creations.newWorkspace(agent: .claude)
         }
         var made: WorkspaceModel?
         try await s.step("Look at the question over the sheet") {

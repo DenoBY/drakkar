@@ -199,7 +199,7 @@ enum WorkspaceMoveScenario {
         -> WorkspaceModel
     {
         try await s.prepare("A workspace of this Mac with a shell tab") {
-            await project.newWorkspace(NewWorkspaceRequest(branchName: name, agent: .shell))
+            await project.creations.newWorkspace(NewWorkspaceRequest(branchName: name, agent: .shell))
         }
         let question = "Set up workspaces for sundial?"
         try await s.step("Look at the question") {

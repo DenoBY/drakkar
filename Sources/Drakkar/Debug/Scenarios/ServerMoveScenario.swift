@@ -84,7 +84,7 @@ enum ServerMoveScenario {
             )
         }
         try await s.prepare("A workspace of this Mac with a shell tab") {
-            await project.newWorkspace(NewWorkspaceRequest(branchName: "notes", agent: .shell))
+            await project.creations.newWorkspace(NewWorkspaceRequest(branchName: "notes", agent: .shell))
         }
         // The project's first workspace asks about its setup first.
         let question = "Set up workspaces for sundial?"

@@ -26,7 +26,7 @@ struct MultiRepoReviewTests {
         in folder: String = "ivroshe",
         bases: [String: String] = [:]
     ) async throws -> WorkspaceModel {
-        await root.newWorkspace(
+        await root.creations.newWorkspace(
             NewWorkspaceRequest(
                 branchType: "feature",
                 branchName: "login",

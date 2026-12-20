@@ -417,7 +417,7 @@ struct WorkspaceWaitTests {
     @Test("A workspace the user made, or one whose marker names no agent, holds nobody")
     func holdsNobody() async throws {
         let creator = try await creator()
-        let made = await creator.project.createWorkspace(
+        let made = await creator.project.creations.createWorkspace(
             NewWorkspaceRequest(
                 branchName: "by-user",
                 requester: AgentRequester(pane: creator.pane.agentID, session: creator.session),
@@ -425,7 +425,7 @@ struct WorkspaceWaitTests {
             )
         )
         let byUser = try made.get()
-        let results = await creator.project.newChildWorkspaces(
+        let results = await creator.project.creations.newChildWorkspaces(
             parent: creator.project.main,
             requests: [ChildWorkspaceRequest(task: "Old marker", name: "old-marker", type: "feature")]
         )

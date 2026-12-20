@@ -614,7 +614,7 @@ struct WorkspaceSettingsToolTests {
         let fixture = try await fixture(root: try projectFolder())
         let project = fixture.project
         project.updatePreferences { $0.setupCommand = "make mine" }
-        await project.newWorkspace(agent: .claude)
+        await project.creations.newWorkspace(agent: .claude)
         let workspace = try #require(project.workspaces.first)
         let runFull: [String: JSONValue] = ["workspace": .string(project.toolName(of: workspace)), "full": true]
 
@@ -691,7 +691,7 @@ struct WorkspaceSettingsToolTests {
     @Test("run_workspace_setup takes full only as a boolean, and refuses a project without a full setup")
     func fullArgument() async throws {
         let fixture = try await fixture(root: try projectFolder())
-        await fixture.project.newWorkspace(agent: .claude)
+        await fixture.project.creations.newWorkspace(agent: .claude)
         let workspace = try #require(fixture.project.workspaces.first)
         let name = JSONValue.string(fixture.project.toolName(of: workspace))
         let call = { (arguments: [String: JSONValue]) in
@@ -957,7 +957,7 @@ struct WorkspaceSettingsToolTests {
         fixture.harness.worktrees.createSetup.withLock {
             $0 = .needsApproval(command: "make new", commands: running, origin: .agent(.claude))
         }
-        await fixture.project.newWorkspace(agent: .claude)
+        await fixture.project.creations.newWorkspace(agent: .claude)
         let question = try #require(fixture.project.setups.approval)
         #expect(question.commands == running)
 
@@ -985,7 +985,7 @@ struct WorkspaceSettingsToolTests {
         fixture.harness.worktrees.createSetup.withLock {
             $0 = .needsApproval(command: "sh .drakkar/workspace/s.sh", commands: running, origin: .repository)
         }
-        await fixture.project.newWorkspace(agent: .claude)
+        await fixture.project.creations.newWorkspace(agent: .claude)
         #expect(fixture.project.setups.approval != nil)
 
         fixture.harness.worktrees.checksApproval.withLock { $0 = true }

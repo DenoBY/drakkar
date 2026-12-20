@@ -40,7 +40,7 @@ struct GroupFinishTests {
         for (path, text) in rootFiles { try disk.write(path, text, in: disk.repo("ivroshe")) }
         let root = await disk.open(disk.repo("ivroshe"))
         if let rootSync { root.updatePreferences { $0.syncPaths = rootSync } }
-        await root.newWorkspace(
+        await root.creations.newWorkspace(
             NewWorkspaceRequest(
                 branchType: "feature",
                 branchName: "login",
@@ -517,7 +517,7 @@ struct GroupFinishTests {
     func childMergesIntoParentProjects() async throws {
         let setup = try await setup(change: [:])
         let disk = setup.disk
-        await setup.root.newWorkspace(
+        await setup.root.creations.newWorkspace(
             NewWorkspaceRequest(
                 branchType: "feature",
                 branchName: "child",

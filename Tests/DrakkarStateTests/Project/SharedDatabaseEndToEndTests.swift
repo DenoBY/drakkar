@@ -16,7 +16,7 @@ struct SharedDatabaseEndToEndTests {
     /// Makes a claude workspace the way the form does and returns it.
     private func newClaudeWorkspace(in project: ProjectStore, disk: DiskWorkspaces) async throws -> WorkspaceModel {
         let before = Set(project.workspaces.map(\.path))
-        await project.newWorkspace(NewWorkspaceRequest(agent: .claude))
+        await project.creations.newWorkspace(NewWorkspaceRequest(agent: .claude))
         if let error = project.creations.error {
             Issue.record("workspace not created: \(error.explanation) \(error.gitMessage ?? "")")
         }
@@ -43,7 +43,7 @@ struct SharedDatabaseEndToEndTests {
         #expect(project.setups.status(at: workspace.path) == .sharedDatabase)
 
         // A shell workspace copies the same .env but its tab runs no app: no strip.
-        await project.newWorkspace(agent: .shell)
+        await project.creations.newWorkspace(agent: .shell)
         let shell = try #require(project.workspaces.first { $0.path != workspace.path })
         #expect(text(".env", in: shell.path) == env)
         #expect(project.setups.status(at: shell.path) == nil)

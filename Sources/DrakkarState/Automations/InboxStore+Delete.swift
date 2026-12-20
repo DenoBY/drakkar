@@ -237,7 +237,7 @@ extension InboxStore {
                 }
             } else {
                 // A setup that waits for Allow, or failed: nothing that comes later may start the agent of a deleted task.
-                project.forgetAgentStart(at: workspace.path)
+                project.creations.forgetAgentStart(at: workspace.path)
                 if !project.agentComesLater(in: workspace) { endingTasks[id] = nil }
             }
         }
@@ -247,7 +247,7 @@ extension InboxStore {
 extension ProjectStore {
     /// True while the agent of a new workspace waits to start, as after its setup.
     fileprivate func agentComesLater(in workspace: WorkspaceModel) -> Bool {
-        guard agentStage(of: workspace) == .agentStarted else { return false }
+        guard creations.agentStage(of: workspace) == .agentStarted else { return false }
         let hasTask = creations.agentTasks[PathKey.normalized(workspace.path)] != nil
         return hasTask || setups.runningSetup(at: workspace.path) != nil
     }

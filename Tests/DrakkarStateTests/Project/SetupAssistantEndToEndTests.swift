@@ -178,7 +178,7 @@ struct SetupAssistantEndToEndTests {
         let folder = await disk.open(root)
         let backend = try #require(folder.members.first { $0.project.name == "xyz-backend" })
         backend.updatePreferences { $0.setupCommand = "echo \"Unknown database 'app_auth'\" >&2; exit 1" }
-        await folder.newWorkspace(
+        await folder.creations.newWorkspace(
             NewWorkspaceRequest(
                 branchType: "feature",
                 branchName: "login",

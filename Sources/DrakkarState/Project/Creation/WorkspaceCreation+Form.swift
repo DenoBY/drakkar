@@ -2,12 +2,13 @@ import DrakkarCore
 import DrakkarModel
 import Foundation
 
-extension ProjectStore {
+extension WorkspaceCreation {
     /// The folder a new workspace named `name` gets, for the preview in the New workspace form.
     ///
     /// - Returns: `nil` until a refresh has read where the project's workspaces live.
     package func newWorkspaceFolder(named name: String) -> URL? {
-        watch.worktreeLayout?.workspacesFolder(project: project.root).appending(path: name, directoryHint: .isDirectory)
+        watch.worktreeLayout?.workspacesFolder(project: model.project.root)
+            .appending(path: name, directoryHint: .isDirectory)
     }
 
     /// A free name made from `name` for the branch type, such as `login-redirect-2`, for "Use …".
@@ -18,7 +19,7 @@ extension ProjectStore {
     /// - Returns: The first name whose branch no local branch, agent copy or creation still running
     ///   holds; `nil` when the name has nothing a branch can keep or the branch list cannot be read.
     package func freeBranchName(type: String?, name: String) async -> String? {
-        await freeBranchName(type: type, name: name, in: [project.root])
+        await freeBranchName(type: type, name: name, in: [model.project.root])
     }
 
     /// A free name made from `name` for the branch type, free in each repository of `roots`: the projects of
@@ -29,10 +30,9 @@ extension ProjectStore {
         let slug = BranchName.slug(from: name)
         guard !slug.isEmpty else { return nil }
         // Branches of creations still running are not in git yet.
-        var taken = creations.reservedBranches
+        var taken = reservedBranches
         for root in roots {
-            let store = projectStore(at: root)
-            taken.formUnion(store?.copies.compactMap(\.branch) ?? [])
+            taken.formUnion(delegate?.creations(at: root)?.model.copies.compactMap(\.branch) ?? [])
             do {
                 taken.formUnion(try await services.git.refs(in: root).filter { $0.kind == .local }.map(\.name))
             } catch {
@@ -40,12 +40,12 @@ extension ProjectStore {
                 return nil
             }
         }
-        var candidate = WorkspaceCreation.nextName(after: slug)
+        var candidate = Self.nextName(after: slug)
         for _ in 0..<Self.freeNameAttempts {
             if BranchNameProblem.check(BranchName.compose(type: type, name: candidate), existing: taken) == nil {
                 return candidate
             }
-            candidate = WorkspaceCreation.nextName(after: candidate)
+            candidate = Self.nextName(after: candidate)
         }
         return nil
     }
@@ -64,13 +64,12 @@ extension ProjectStore {
     package func branchNameProblem(type: String?, name: String?) async -> BranchNameProblem? {
         guard let name, !name.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
         let branch = BranchName.compose(type: type, name: name)
-        return BranchNameProblem.check(branch, existing: await takenBranches(in: project.root))
+        return BranchNameProblem.check(branch, existing: await takenBranches(in: model.project.root))
     }
 
     /// Local branches of the project at `root` and the branches its known copies have checked out.
     func takenBranches(in root: URL) async -> Set<String> {
-        let store = projectStore(at: root)
-        var taken = Set(store?.copies.compactMap(\.branch) ?? [])
+        var taken = Set(delegate?.creations(at: root)?.model.copies.compactMap(\.branch) ?? [])
         do {
             taken.formUnion(try await services.git.refs(in: root).filter { $0.kind == .local }.map(\.name))
         } catch {

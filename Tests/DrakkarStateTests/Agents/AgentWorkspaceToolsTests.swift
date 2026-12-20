@@ -780,7 +780,7 @@ struct AgentWorkspaceToolsTests {
     func userChildStays() async throws {
         let fixture = try await parentOnDisk()
         let (disk, project) = (fixture.disk, fixture.project)
-        await project.newWorkspace(
+        await project.creations.newWorkspace(
             NewWorkspaceRequest(
                 branchType: "feature",
                 branchName: "manual",

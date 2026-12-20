@@ -434,7 +434,7 @@ extension GitBranchRenameTests {
     }
 
     private func groupWorkspace(_ setup: GroupSetup) async throws -> WorkspaceModel {
-        await setup.root.newWorkspace(
+        await setup.root.creations.newWorkspace(
             NewWorkspaceRequest(
                 agent: .shell,
                 projects: ["api", "web"].map { GroupProject(projectRoot: setup.disk.repo("ivroshe/\($0)")) }

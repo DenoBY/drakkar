@@ -131,7 +131,7 @@ extension InboxStore {
             return followed
         }
         if let workspace, taken.paneID == nil, taken.sessionID == nil {
-            if project.agentStage(of: workspace) != .agentStarted {
+            if project.creations.agentStage(of: workspace) != .agentStarted {
                 followed.status = .needsYou
                 return followed
             }

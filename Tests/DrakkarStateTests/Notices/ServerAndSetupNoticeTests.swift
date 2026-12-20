@@ -56,7 +56,7 @@ struct ServerAndSetupNoticeTests {
         project.updatePreferences { $0.setupCommand = "npm ci\nnpm run build" }
         let printed = Data("added 12 packages\nnpm ERR! ERESOLVE could not resolve\n\n".utf8)
         harness.worktrees.createSetup.withLock { $0 = .finished(ProcessResult(status: 1, stderr: printed)) }
-        await project.newWorkspace(agent: .claude)
+        await project.creations.newWorkspace(agent: .claude)
         let workspace = try #require(project.workspaces.first)
         let notice = try #require(
             harness.store.noticeCenter.firstNotice { content in
@@ -84,7 +84,7 @@ struct ServerAndSetupNoticeTests {
         let harness = Harness()
         let project = await harness.open()
         harness.worktrees.setupRunsUntilStopped.withLock { $0 = ("npm run dev", "") }
-        let creation = Task { await project.newWorkspace(agent: .claude) }
+        let creation = Task { await project.creations.newWorkspace(agent: .claude) }
         #expect(await eventually { project.creations.pending.first?.setupCommand == "npm run dev" })
         project.creations.stopSetup(of: try #require(project.creations.pending.first?.id))
         await creation.value

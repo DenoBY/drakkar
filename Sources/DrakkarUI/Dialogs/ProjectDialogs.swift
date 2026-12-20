@@ -280,15 +280,15 @@ enum ProjectDialogs {
                     project,
                     CommitRequest(copy: project.main, allFiles: true, message: "Initial commit") { committed in
                         Task { @MainActor in
-                            if committed { await project.firstCommitDone() } else { project.cancelFirstCommit() }
+                            if committed { await project.creations.firstCommitDone() } else { project.creations.cancelFirstCommit() }
                         }
                     }
                 )
             )
         }
-        cancel.onPress = { [weak project] in project?.cancelFirstCommit() }
+        cancel.onPress = { [weak project] in project?.creations.cancelFirstCommit() }
         commit.onPress = runCommit
-        dialog.onCancel = { [weak project] in project?.cancelFirstCommit() }
+        dialog.onCancel = { [weak project] in project?.creations.cancelFirstCommit() }
         dialog.onDefault = runCommit
         return dialog
     }
@@ -346,7 +346,7 @@ enum ProjectDialogs {
             guard !answered, let project, case .setUpWorkspaces = project.dialog else { return }
             answered = true
             Task {
-                await project.answerWorkspaceSetup(answer)
+                await project.creations.answerWorkspaceSetup(answer)
                 then(project)
             }
         }
@@ -355,7 +355,7 @@ enum ProjectDialogs {
             answer(.setUp) { project in
                 openSettings { [weak project] in
                     guard let project else { return }
-                    Task { await project.newWorkspace(request) }
+                    Task { await project.creations.newWorkspace(request) }
                 }
             }
         }
@@ -363,7 +363,7 @@ enum ProjectDialogs {
         ask.onPress = { answer(.askAgent) { project in SetupAssistant.ask(in: project) } }
         setUp.onPress = runSetUp
         dialog.onDefault = runSetUp
-        dialog.onCancel = { [weak project] in project?.cancelWorkspaceSetupQuestion() }
+        dialog.onCancel = { [weak project] in project?.creations.cancelWorkspaceSetupQuestion() }
         return dialog
     }
 }

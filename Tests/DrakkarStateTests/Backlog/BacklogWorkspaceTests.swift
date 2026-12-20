@@ -104,7 +104,7 @@ struct BacklogWorkspaceTests {
         let disk = try await DiskWorkspaces()
         let project = await disk.open(disk.repo())
         let parent = try await disk.newWorkspace(in: project, type: "feature", name: "parent")
-        await project.newWorkspace(
+        await project.creations.newWorkspace(
             NewWorkspaceRequest(
                 branchType: "feature",
                 branchName: "child",
@@ -183,7 +183,7 @@ struct BacklogWorkspaceTests {
     private func group() async throws -> Group {
         let disk = try await DiskWorkspaces(repositories: ["ivroshe/api", "ivroshe/web", "ivroshe/docs"])
         let root = await disk.open(disk.repo("ivroshe"))
-        await root.newWorkspace(
+        await root.creations.newWorkspace(
             NewWorkspaceRequest(
                 branchType: "feature",
                 branchName: "count",
@@ -284,7 +284,7 @@ struct BacklogWorkspaceTests {
         let backlog = try #require(root.rootBacklog)
         await backlog.load()
         try backlog.add(title: "Show the Todo count on the project tab", label: .feature)
-        await root.newWorkspace(
+        await root.creations.newWorkspace(
             NewWorkspaceRequest(
                 branchType: "feature",
                 branchName: "count",
@@ -567,7 +567,7 @@ struct BacklogWorkspaceTests {
             hasInbox: true
         )
         let root = await disk.open(disk.repo("ivroshe"))
-        await root.newWorkspace(
+        await root.creations.newWorkspace(
             NewWorkspaceRequest(
                 branchType: "feature",
                 branchName: "count",

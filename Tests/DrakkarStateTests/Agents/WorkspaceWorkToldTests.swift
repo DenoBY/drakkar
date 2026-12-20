@@ -39,7 +39,7 @@ struct WorkspaceWorkToldTests {
         let project = await harness.open()
         let commands = try #require(project.settings.snapshot().repositoryCommands)
         harness.worktrees.createSetup.withLock { $0 = .needsApproval(command: "make up", commands: commands) }
-        let results = await project.newChildWorkspaces(
+        let results = await project.creations.newChildWorkspaces(
             parent: project.main,
             requests: [ChildWorkspaceRequest(task: "One", name: "one", type: "feature")]
         )
@@ -81,7 +81,7 @@ struct WorkspaceWorkToldTests {
         harness.worktrees.createSetup.withLock {
             $0 = .finished(ProcessResult(status: 2, stdout: Data(), stderr: Data("make: *** [up] Error 2\n".utf8)))
         }
-        let results = await project.newChildWorkspaces(
+        let results = await project.creations.newChildWorkspaces(
             parent: project.main,
             requests: [ChildWorkspaceRequest(task: "One", name: "one", type: "feature")]
         )

@@ -336,7 +336,7 @@ struct TabCloseStatusTests {
     func rowShowsWorstAgent() async throws {
         let harness = Harness()
         let project = await harness.open()
-        await project.newWorkspace(agent: .claude)
+        await project.creations.newWorkspace(agent: .claude)
         let workspace = try #require(project.workspaces.first)
         let tab = try #require(project.tab(for: workspace))
         let first = try #require(tab.agentPane)

@@ -46,7 +46,7 @@ extension ProjectStore {
     /// setup runs or waits for "Run this setup?", and until its agent's start reached the host, which then counts
     /// that agent instead; its setup failed; `nil` once its agent started, or with no agent to start.
     func childSetup(of workspace: WorkspaceModel) -> ChildSetupState? {
-        if agentStage(of: workspace) == .setupFailed {
+        if creations.agentStage(of: workspace) == .setupFailed {
             var output = ""
             if case .failed(let failure) = setups.status(at: workspace.path) {
                 let runs = setups.group(at: workspace.path)?.failures ?? []

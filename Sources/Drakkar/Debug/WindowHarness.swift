@@ -756,7 +756,7 @@ final class WindowHarness {
         case "shareddb-dialog":
             controller.newWorkspaceWithOptions(nil)
         case "shareddb-strip":
-            await project.newWorkspace(agent: .claude)
+            await project.creations.newWorkspace(agent: .claude)
         case "nw-machines", "nw-machines-menu", "nw-machines-dev", "nw-machines-only":
             await showNewWorkspaceMachines(state, controller: controller, window: window)
         case "nw", "nwtaken", "nwname":
@@ -765,13 +765,13 @@ final class WindowHarness {
             await settle()
             typeName(state == "nwtaken" ? "login-redirect" : "login page", in: window)
         case "created":
-            await project.newWorkspace(agent: .claude)
+            await project.creations.newWorkspace(agent: .claude)
         case "notfound":
             await demo.setClaudeMissing(true)
             project.newTab(.claude)
         case "wserror":
             await demo.failNextWorkspace()
-            await project.newWorkspace(agent: .claude)
+            await project.creations.newWorkspace(agent: .claude)
         default:
             break
         }
@@ -942,7 +942,7 @@ final class WindowHarness {
             await project.initializeGit()
         case "firstcommit":
             await project.initializeGit()
-            await project.newWorkspace(agent: .claude)
+            await project.creations.newWorkspace(agent: .claude)
         default:
             break
         }
@@ -1076,7 +1076,7 @@ final class WindowHarness {
         case "runsetup", "runsetup-full", "setupskipped":
             guard let commands = drakkar.settings.snapshot().repositoryCommands else { return true }
             await demo.setCreateSetup(.needsApproval(command: "uv sync\ncp .env.example .env", commands: commands))
-            await drakkar.newWorkspace(agent: .claude)
+            await drakkar.creations.newWorkspace(agent: .claude)
             if state == "setupskipped", let approval = drakkar.setups.approval {
                 drakkar.setups.skipSetup(hash: approval.hash)
                 await settle()
@@ -1097,7 +1097,7 @@ final class WindowHarness {
             + "Your requirements could not be resolved to an installable set of packages.\n"
             + "  Problem 1\n    - ext-redis * is missing from your system.\n"
         await demo.setCreateSetup(.finished(ProcessResult(status: 2, stdout: Data(output.utf8))))
-        await drakkar.newWorkspace(agent: .claude)
+        await drakkar.creations.newWorkspace(agent: .claude)
         await settle()
     }
 
@@ -1174,7 +1174,7 @@ final class WindowHarness {
                 break
             }
         case "setupquestion":
-            await drakkar.newWorkspace(agent: .claude)
+            await drakkar.creations.newWorkspace(agent: .claude)
         case "notices-wssetup":
             // Not set up yet when the agent makes workspaces; set up by its save after.
             let task: JSONValue = ["task": "Redirect to the login page", "name": "login-redirect", "type": "feature"]
@@ -1479,7 +1479,7 @@ final class WindowHarness {
         // The projects read their settings before these were written, and the demo's folder tells them of no change.
         for member in ivroshe.members { await member.settings.reload() }
         let projects = files.map { GroupProject(projectRoot: path("\(DemoMultiRepo.rootName)/\($0.project)")) }
-        await ivroshe.newWorkspace(
+        await ivroshe.creations.newWorkspace(
             NewWorkspaceRequest(branchType: "feature", branchName: "auth", agent: .claude, projects: projects)
         )
         await settle()
@@ -1505,7 +1505,7 @@ final class WindowHarness {
             + "SQLSTATE[HY000] [1049] Unknown database 'app_local_auth'\n"
         await demo.setSetup(.finished(ProcessResult(status: 1, stdout: Data(output.utf8))), of: "api")
         let projects = ["api", "web"].map { GroupProject(projectRoot: path("\(DemoMultiRepo.rootName)/\($0)")) }
-        await ivroshe.newWorkspace(
+        await ivroshe.creations.newWorkspace(
             NewWorkspaceRequest(branchType: "feature", branchName: "auth", agent: .claude, projects: projects)
         )
         await settle()

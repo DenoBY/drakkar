@@ -52,7 +52,7 @@ struct ChildWorkspaceTests {
         let fixture = try await parentOnDisk()
         let (disk, project, parent) = (fixture.disk, fixture.project, fixture.parent)
         let activeBefore = try #require(project.activeTabID)
-        let results = await project.newChildWorkspaces(
+        let results = await project.creations.newChildWorkspaces(
             parent: parent,
             requests: [
                 ChildWorkspaceRequest(task: "Build the login form", name: "Login Form", type: "feature"),
@@ -97,7 +97,7 @@ struct ChildWorkspaceTests {
         let fixture = try await parentOnDisk()
         let (disk, project, parent) = (fixture.disk, fixture.project, fixture.parent)
         try await disk.git("branch", "feature/search", in: disk.repo())
-        let results = await project.newChildWorkspaces(
+        let results = await project.creations.newChildWorkspaces(
             parent: parent,
             requests: [
                 ChildWorkspaceRequest(task: "One", name: "search", type: "feature"),
@@ -130,14 +130,14 @@ struct ChildWorkspaceTests {
         let fixture = try await parentOnDisk()
         let (disk, project, parent) = (fixture.disk, fixture.project, fixture.parent)
         let request = ChildWorkspaceRequest(task: "Blocks", name: "blocks", type: "feature")
-        let made = await project.newChildWorkspaces(parent: parent, requests: [request])
+        let made = await project.creations.newChildWorkspaces(parent: parent, requests: [request])
         let first = try #require(try created(made).first)
         project.rename(first.workspace, to: "blocks-constructor")
         let review = disk.center.store(for: project)
         await review.beginDelete(first.workspace)
         await review.runDelete(choice: try review.deleteDialog().defaultChoice)
 
-        let refused = await project.newChildWorkspaces(parent: parent, requests: [request])
+        let refused = await project.creations.newChildWorkspaces(parent: parent, requests: [request])
         guard case .failure(.nameTaken(_, .trashedBranch(let branch, let name, let holder))) = refused.first else {
             Issue.record("expected the branch held in the trash, got \(refused)")
             return
@@ -148,14 +148,14 @@ struct ChildWorkspaceTests {
         #expect(left > .zero && left <= TrashKeeper.undoWindow)
 
         await disk.app.trash.purgeWaiting()
-        #expect(try created(await project.newChildWorkspaces(parent: parent, requests: [request])).count == 1)
+        #expect(try created(await project.creations.newChildWorkspaces(parent: parent, requests: [request])).count == 1)
     }
 
     @Test("Base main starts from the main branch; the child stays under its parent")
     func baseMain() async throws {
         let fixture = try await parentOnDisk()
         let (disk, project, parent) = (fixture.disk, fixture.project, fixture.parent)
-        let results = await project.newChildWorkspaces(
+        let results = await project.creations.newChildWorkspaces(
             parent: parent,
             requests: [ChildWorkspaceRequest(task: "Clean up", name: "cleanup", type: "chore", base: .main)]
         )
@@ -172,7 +172,7 @@ struct ChildWorkspaceTests {
         var settings = disk.app.settings
         settings.agentsCanCreateWorkspaces = false
         await disk.app.saveSettings(settings)
-        let results = await project.newChildWorkspaces(
+        let results = await project.creations.newChildWorkspaces(
             parent: parent,
             requests: [ChildWorkspaceRequest(task: "x", name: "x"), ChildWorkspaceRequest(task: "y", name: "y")]
         )
@@ -190,7 +190,7 @@ struct ChildWorkspaceTests {
         let fixture = try await parentOnDisk()
         let (disk, project, parent) = (fixture.disk, fixture.project, fixture.parent)
         _ = try created(
-            await project.newChildWorkspaces(
+            await project.creations.newChildWorkspaces(
                 parent: parent,
                 requests: [ChildWorkspaceRequest(task: "Build the form", name: "form", type: "feature")]
             )
@@ -215,7 +215,7 @@ struct ChildWorkspaceTests {
         let (disk, project, parent) = (fixture.disk, fixture.project, fixture.parent)
         let child = try #require(
             try created(
-                await project.newChildWorkspaces(
+                await project.creations.newChildWorkspaces(
                     parent: parent,
                     requests: [ChildWorkspaceRequest(task: "Build the form", name: "form", type: "feature")]
                 )
@@ -239,7 +239,7 @@ struct ChildWorkspaceTests {
         let (disk, project, parent) = (fixture.disk, fixture.project, fixture.parent)
         let child = try #require(
             try created(
-                await project.newChildWorkspaces(
+                await project.creations.newChildWorkspaces(
                     parent: parent,
                     requests: [ChildWorkspaceRequest(task: "Build the form", name: "form", type: "feature")]
                 )
@@ -281,7 +281,7 @@ struct ChildWorkspaceTests {
         let commands = try #require(project.settings.snapshot().repositoryCommands)
         harness.worktrees.createSetup.withLock { $0 = .needsApproval(command: "make up", commands: commands) }
         let shell = project.addTab(in: project.main.path, kind: .shell, start: nil)
-        let results = await project.newChildWorkspaces(
+        let results = await project.creations.newChildWorkspaces(
             parent: project.main,
             requests: [
                 ChildWorkspaceRequest(task: "One", name: "one", type: "feature"),
@@ -307,7 +307,7 @@ struct ChildWorkspaceTests {
     func mergedChildStops() async throws {
         let fixture = try await parentOnDisk()
         let (disk, project, parent) = (fixture.disk, fixture.project, fixture.parent)
-        let results = await project.newChildWorkspaces(
+        let results = await project.creations.newChildWorkspaces(
             parent: parent,
             requests: [ChildWorkspaceRequest(task: "Form", name: "form", type: "feature")]
         )

@@ -38,7 +38,7 @@ struct WorkspaceCreationTests {
     func typedBranch() async {
         let harness = Harness()
         let project = await harness.open()
-        await project.newWorkspace(NewWorkspaceRequest(branchType: "feature", branchName: "Login page!"))
+        await project.creations.newWorkspace(NewWorkspaceRequest(branchType: "feature", branchName: "Login page!"))
         let options = harness.worktrees.createdOptions.withLock { $0.first }
         #expect(options?.name == "ws-1")
         #expect(options?.branch == "feature/login-page")
@@ -48,7 +48,7 @@ struct WorkspaceCreationTests {
     func untypedBranch() async {
         let harness = Harness()
         let project = await harness.open()
-        await project.newWorkspace(NewWorkspaceRequest(branchType: "feature", branchName: "  "))
+        await project.creations.newWorkspace(NewWorkspaceRequest(branchType: "feature", branchName: "  "))
         #expect(harness.worktrees.createdOptions.withLock { $0.first?.branch } == nil)
     }
 
@@ -56,16 +56,16 @@ struct WorkspaceCreationTests {
     func nameProblems() async {
         let harness = Harness(repository: FakeRepository(branches: ["feature/login"]))
         let project = await harness.open()
-        #expect(await project.branchNameProblem(type: "feature", name: nil) == nil)
-        #expect(await project.branchNameProblem(type: "feature", name: "  ") == nil)
-        #expect(await project.branchNameProblem(type: "feature", name: "fix the bug") == nil)
-        #expect(await project.branchNameProblem(type: "feature", name: "!!!") == .noLetters)
-        #expect(await project.branchNameProblem(type: "bad type", name: "x") == .invalid("bad type/x"))
-        #expect(await project.branchNameProblem(type: "feature", name: "Login") == .taken("feature/login"))
-        #expect(await project.branchNameProblem(type: "fix", name: "Login") == nil)
+        #expect(await project.creations.branchNameProblem(type: "feature", name: nil) == nil)
+        #expect(await project.creations.branchNameProblem(type: "feature", name: "  ") == nil)
+        #expect(await project.creations.branchNameProblem(type: "feature", name: "fix the bug") == nil)
+        #expect(await project.creations.branchNameProblem(type: "feature", name: "!!!") == .noLetters)
+        #expect(await project.creations.branchNameProblem(type: "bad type", name: "x") == .invalid("bad type/x"))
+        #expect(await project.creations.branchNameProblem(type: "feature", name: "Login") == .taken("feature/login"))
+        #expect(await project.creations.branchNameProblem(type: "fix", name: "Login") == nil)
         #expect(BranchNameProblem.taken("a").message == "Branch a already exists")
         // A taken branch stops the creation before git runs.
-        await project.newWorkspace(NewWorkspaceRequest(branchType: "feature", branchName: "login"))
+        await project.creations.newWorkspace(NewWorkspaceRequest(branchType: "feature", branchName: "login"))
         #expect(harness.worktrees.createdOptions.withLock { $0.isEmpty })
         #expect(project.creations.pending.isEmpty)
         guard case .failure(_, let detail) = project.notice else {
@@ -80,10 +80,10 @@ struct WorkspaceCreationTests {
         let harness = Harness()
         let project = await harness.open()
         harness.worktrees.failNext.withLock { $0 = true }
-        await project.newWorkspace(NewWorkspaceRequest(branchName: "login"))
+        await project.creations.newWorkspace(NewWorkspaceRequest(branchName: "login"))
         let error = try #require(project.creations.error)
         #expect(error.suggestedName == "login-2")
-        await project.retryWorkspaceWithSuggestedName()
+        await project.creations.retryWorkspaceWithSuggestedName()
         #expect(harness.worktrees.createdOptions.withLock { $0.first?.branch } == "login-2")
     }
 
@@ -94,11 +94,11 @@ struct WorkspaceCreationTests {
         harness.worktrees.nextError.withLock {
             $0 = .git(.commandFailed(command: "worktree add", status: 1, message: "post-checkout: refused"))
         }
-        await project.newWorkspace(NewWorkspaceRequest(branchName: "login"))
+        await project.creations.newWorkspace(NewWorkspaceRequest(branchName: "login"))
         let error = try #require(project.creations.error)
         #expect(error.cause == .other)
         #expect(error.explanation == "Git refused to create it. Nothing was created.")
-        await project.retryWorkspace()
+        await project.creations.retryWorkspace()
         #expect(project.creations.error == nil)
         #expect(harness.worktrees.createdOptions.withLock { $0.first?.branch } == "login")
     }
@@ -143,11 +143,11 @@ struct WorkspaceCreationTests {
         let harness = Harness()
         let project = await harness.open()
         #expect(project.settings.snapshot().copy == AgentDefinitions.known.registry.defaultCopy)
-        await project.newWorkspace(agent: .claude)
+        await project.creations.newWorkspace(agent: .claude)
         #expect(harness.worktrees.createdPreferences.withLock { $0.first?.copyPaths } == nil)
 
         #expect(project.settings.saveWorkspaceSettings(setup: "make", teardown: nil, copy: [".env", ".venv/"]))
-        await project.newWorkspace(agent: .claude)
+        await project.creations.newWorkspace(agent: .claude)
         let preferences = harness.worktrees.createdPreferences.withLock { $0.last }
         #expect(preferences?.copyPaths == [".env", ".venv/"])
         #expect(preferences?.setupCommand == "make")
@@ -168,7 +168,7 @@ struct WorkspaceCreationTests {
                 seen.withLock { $0 = (pending?.progress, pending?.note ?? "") }
             }
         }
-        await project.newWorkspace(agent: .shell)
+        await project.creations.newWorkspace(agent: .shell)
         #expect(seen.withLock { $0.0 } == CopyProgress(files: 12, bytes: 50_000))
         #expect(seen.withLock { $0.1 }.hasPrefix("creating… 12 files · "))
         #expect(PendingWorkspace(agent: .shell).note == "creating…")
@@ -196,7 +196,7 @@ struct WorkspaceCreationTests {
         let harness = asking()
         let project = await harness.open()
         #expect(!project.settings.isSetUp)
-        await project.newWorkspace(NewWorkspaceRequest(branchType: "feature", branchName: "login"))
+        await project.creations.newWorkspace(NewWorkspaceRequest(branchType: "feature", branchName: "login"))
         guard case .setUpWorkspaces(let question) = project.dialog else {
             Issue.record("expected the setup question")
             return
@@ -205,16 +205,16 @@ struct WorkspaceCreationTests {
         #expect(question.request.branchName == "login")
         #expect(created(harness) == 0)
         // ⌘N again while it is open: still one question, nothing made.
-        await project.newWorkspace(NewWorkspaceRequest(branchType: "feature", branchName: "login"))
+        await project.creations.newWorkspace(NewWorkspaceRequest(branchType: "feature", branchName: "login"))
         #expect(created(harness) == 0)
 
-        await project.answerWorkspaceSetup(.nothing)
+        await project.creations.answerWorkspaceSetup(.nothing)
         #expect(project.dialog == nil)
         #expect(created(harness) == 1)
         #expect(harness.worktrees.createdOptions.withLock { $0.first?.branch } == "feature/login")
         #expect(harness.store.preferences(for: project.project.root).workspaceSetupAnswered)
         #expect(project.settings.isSetUp)
-        await project.newWorkspace(agent: .shell)
+        await project.creations.newWorkspace(agent: .shell)
         #expect(project.dialog == nil)
         #expect(created(harness) == 2)
     }
@@ -224,19 +224,19 @@ struct WorkspaceCreationTests {
         let harness = asking()
         let project = await harness.open()
         for answer in [nil, WorkspaceSetupAnswer.setUp, .askAgent] {
-            await project.newWorkspace(agent: .claude)
+            await project.creations.newWorkspace(agent: .claude)
             #expect(project.dialog != nil)
             if let answer {
-                await project.answerWorkspaceSetup(answer)
+                await project.creations.answerWorkspaceSetup(answer)
             } else {
-                project.cancelWorkspaceSetupQuestion()
+                project.creations.cancelWorkspaceSetupQuestion()
             }
             #expect(project.dialog == nil)
             #expect(created(harness) == 0)
             #expect(!harness.store.preferences(for: project.project.root).workspaceSetupAnswered)
         }
         // An answer with no question open does nothing.
-        await project.answerWorkspaceSetup(.nothing)
+        await project.creations.answerWorkspaceSetup(.nothing)
         #expect(created(harness) == 0)
         #expect(!project.settings.isSetUp)
     }
@@ -253,7 +253,7 @@ struct WorkspaceCreationTests {
             let harness = asking()
             let project = await harness.open()
             project.updatePreferences(change)
-            await project.newWorkspace(agent: .shell)
+            await project.creations.newWorkspace(agent: .shell)
             #expect(project.dialog == nil)
             #expect(created(harness) == 1)
         }
@@ -265,7 +265,7 @@ struct WorkspaceCreationTests {
         for root in [include, file] {
             let harness = asking(root: root)
             let project = await harness.open()
-            await project.newWorkspace(agent: .shell)
+            await project.creations.newWorkspace(agent: .shell)
             #expect(project.dialog == nil)
             #expect(created(harness) == 1)
         }
@@ -280,7 +280,7 @@ struct WorkspaceCreationTests {
     func questionOff() async {
         let harness = Harness(workspaceFiles: FakeWorkspaceFiles(entries: [Self.vendor]))
         let project = await harness.open()
-        await project.newWorkspace(agent: .shell)
+        await project.creations.newWorkspace(agent: .shell)
         #expect(project.dialog == nil)
         #expect(created(harness) == 1)
     }
@@ -349,7 +349,7 @@ struct WorkspaceSettingsTests {
         let commands = try #require(project.settings.snapshot().repositoryCommands)
         let hash = commands.hash
         harness.worktrees.createSetup.withLock { $0 = .needsApproval(command: "make up", commands: commands) }
-        await project.newWorkspace(agent: .claude)
+        await project.creations.newWorkspace(agent: .claude)
 
         let pending = try #require(project.setups.approval)
         #expect(pending.command == "make up")
@@ -376,7 +376,7 @@ struct WorkspaceSettingsTests {
         harness.worktrees.setupResult.withLock {
             $0 = .finished(ProcessResult(status: 2, stdout: Data("one\ntwo\n".utf8), stderr: Data("bad\n".utf8)))
         }
-        await project.newWorkspace(agent: .claude)
+        await project.creations.newWorkspace(agent: .claude)
         await project.setups.approveSetup(hash: hash)
         let workspace = project.workspaces[0]
         guard case .failed(let failure) = project.setups.status(at: workspace.path) else {
@@ -402,7 +402,7 @@ struct WorkspaceSettingsTests {
         let harness = Harness()
         let project = await harness.open()
         harness.worktrees.createSetup.withLock { $0 = .couldNotStart(reason: "no shell") }
-        await project.newWorkspace(agent: .claude)
+        await project.creations.newWorkspace(agent: .claude)
         let workspace = project.workspaces[0]
         guard case .failed(let failure) = project.setups.status(at: workspace.path) else {
             Issue.record("expected a failed setup")
@@ -431,7 +431,7 @@ struct WorkspaceSettingsTests {
         let commands = try #require(project.settings.snapshot().repositoryCommands)
         let hash = commands.hash
         harness.worktrees.createSetup.withLock { $0 = .needsApproval(command: "make up", commands: commands) }
-        await project.newWorkspace(agent: .claude)
+        await project.creations.newWorkspace(agent: .claude)
         #expect(project.setups.approval != nil)
         project.setups.skipSetup(hash: try #require(project.setups.approval).hash)
         #expect(project.setups.approval == nil)
@@ -466,11 +466,11 @@ struct WorkspaceSettingsTests {
         let project = await harness.open()
         let commands = try #require(project.settings.snapshot().repositoryCommands)
         harness.worktrees.createSetup.withLock { $0 = .needsApproval(command: "make up", commands: commands) }
-        await project.newWorkspace(agent: .claude)
+        await project.creations.newWorkspace(agent: .claude)
         let first = try #require(project.workspaces.first)
         project.setups.skipSetup(hash: try #require(project.setups.approval).hash)
 
-        await project.newWorkspace(agent: .claude)
+        await project.creations.newWorkspace(agent: .claude)
         #expect(project.setups.approval == nil)
         #expect(harness.worktrees.setupRuns.withLock { $0.isEmpty })
         #expect(harness.store.preferences(for: project.project.root).approvedCommands.isEmpty)
@@ -485,7 +485,7 @@ struct WorkspaceSettingsTests {
         var changed = commands
         changed.files[".drakkar/workspace/setup.sh"] = "changed"
         harness.worktrees.createSetup.withLock { $0 = .needsApproval(command: "make up", commands: changed) }
-        await project.newWorkspace(agent: .claude)
+        await project.creations.newWorkspace(agent: .claude)
         #expect(project.setups.approval?.commands == changed)
     }
 
@@ -495,13 +495,13 @@ struct WorkspaceSettingsTests {
         let project = await harness.open()
         let commands = try #require(project.settings.snapshot().repositoryCommands)
         harness.worktrees.createSetup.withLock { $0 = .needsApproval(command: "make up", commands: commands) }
-        await project.newWorkspace(agent: .claude)
+        await project.creations.newWorkspace(agent: .claude)
         let first = try #require(project.workspaces.first)
         project.setups.skipSetup(hash: try #require(project.setups.approval).hash)
         await project.setups.runSkippedSetup(in: first.path)
         #expect(project.setups.approval != nil)
 
-        await project.newWorkspace(agent: .claude)
+        await project.creations.newWorkspace(agent: .claude)
         let second = try #require(project.workspaces.first { $0 !== first })
         #expect(project.setups.approvals.count == 1)
         #expect(project.setups.waitsForApproval(second.path))
@@ -519,7 +519,7 @@ struct WorkspaceSettingsTests {
         let project = await harness.open()
         let commands = try #require(project.settings.snapshot().repositoryCommands)
         harness.worktrees.createSetup.withLock { $0 = .needsApproval(command: "make up", commands: commands) }
-        await project.newWorkspace(agent: .claude)
+        await project.creations.newWorkspace(agent: .claude)
         let workspace = try #require(project.workspaces.first)
         project.setups.skipSetup(hash: try #require(project.setups.approval).hash)
         await project.setups.runSkippedSetup(in: workspace.path)
@@ -545,7 +545,7 @@ struct WorkspaceSettingsTests {
         harness.worktrees.createSetup.withLock {
             $0 = .needsApproval(command: "make up", commands: commands, origin: .agent(.claude))
         }
-        await project.newWorkspace(agent: .claude)
+        await project.creations.newWorkspace(agent: .claude)
         let workspace = try #require(project.workspaces.first)
         project.setups.skipSetup(hash: try #require(project.setups.approval).hash)
         await project.setups.runSkippedSetup(in: workspace.path)

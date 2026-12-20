@@ -52,7 +52,7 @@ struct GroupRowsTests {
     @Test("A workspace's row names its projects; Add project offers the others from their main branch")
     func groupRowAndAddable() async throws {
         let (disk, root) = try await plainRoot()
-        await root.newWorkspace(request(disk, ["api", "web", "docs"]))
+        await root.creations.newWorkspace(request(disk, ["api", "web", "docs"]))
         let model = try #require(root.workspaces.first { $0.groupID != nil })
         let row = try #require(root.groups.groupRow(of: model))
         // In the folder's order.
@@ -193,9 +193,9 @@ struct GroupRowsTests {
         let (disk, root) = try await plainRoot()
         try await disk.git("branch", "feature/refunds", in: disk.repo("ivroshe/web"))
         let roots = [disk.repo("ivroshe/api"), disk.repo("ivroshe/web")]
-        let problem = await root.groupBranchNameProblem(type: "feature", name: "refunds", in: roots)
+        let problem = await root.creations.groupBranchNameProblem(type: "feature", name: "refunds", in: roots)
         #expect(problem == .takenIn(branch: "feature/refunds", repository: "web"))
-        #expect(await root.groupBranchNameProblem(type: "feature", name: "refunds", in: [roots[0]]) == nil)
-        #expect(await root.freeBranchName(type: "feature", name: "refunds", in: roots) == "refunds-2")
+        #expect(await root.creations.groupBranchNameProblem(type: "feature", name: "refunds", in: [roots[0]]) == nil)
+        #expect(await root.creations.freeBranchName(type: "feature", name: "refunds", in: roots) == "refunds-2")
     }
 }

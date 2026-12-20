@@ -117,7 +117,7 @@ struct FullSetupTests {
         #expect(project.tabs(for: workspace).count == 1 && tab.orderedPanes.map(\.kind) == [.claude])
         #expect(project.setups.setupStrip(in: tab)?.pane === tab.agentPane)
         #expect(project.note(for: workspace) == "full setup failed")
-        #expect(project.agentStage(of: workspace) == .agentStarted)
+        #expect(project.creations.agentStage(of: workspace) == .agentStarted)
         let logged = project.services.workspaceRuns.lastRuns(in: PathKey.normalized(path))
         #expect(logged?.fullSetup?.result == .failed(status: 3) && logged?.setup == nil)
         #expect(project.setups.fullSetupBlock(at: path) == nil)
@@ -287,7 +287,7 @@ struct FullSetupTests {
         let harness = Harness()
         let project = await harness.open()
         project.updatePreferences { $0.fullSetupCommand = "make full" }
-        await project.newWorkspace(agent: .claude)
+        await project.creations.newWorkspace(agent: .claude)
         let workspace = try #require(project.workspaces.first)
         #expect(project.tab(for: workspace)?.orderedPanes.map(\.kind) == [.claude])
         return Fixture(harness: harness, project: project, workspace: workspace)

@@ -31,7 +31,7 @@ struct ChildBatchCaller {
 
 /// The child workspaces an agent makes in a folder of several repositories: each one a workspace of the
 /// folder with a worktree of every project its task names.
-extension ProjectStore {
+extension WorkspaceCreation {
     /// Creates a workspace of several repositories under `parent` for each request, all at once, each with a
     /// agent that starts on its task in the workspace's folder.
     ///
@@ -52,12 +52,15 @@ extension ProjectStore {
     ) async -> [ChildWorkspaceResult] {
         let (requester, observer) = (caller.requester, caller.observer)
         guard parent.isMain || groups.workspaceGroup(of: parent) != nil else {
-            let reason = AddedProjectWords.notOfProjects(toolName(of: parent), of: project.name)
+            let reason = AddedProjectWords.notOfProjects(
+                delegate?.toolName(of: parent) ?? parent.name,
+                of: model.project.name
+            )
             return requests.map { _ in .failure(.creation(.unavailable(reason))) }
         }
         let joinFailures = await joinParent(parent, projectsOf: requests)
         // Re-check after await: the parent may have been deleted meanwhile.
-        guard parent.isMain || workspaces.contains(where: { $0 === parent }) else {
+        guard parent.isMain || model.workspaces.contains(where: { $0 === parent }) else {
             return requests.map { _ in .failure(.parentGone) }
         }
         var planned = requests.map { groupChildRequest($0, parent: parent, requester: requester, join: joinFailures) }
@@ -67,15 +70,15 @@ extension ProjectStore {
             branches[root] = await takenBranches(in: root)
         }
         // Re-check after await: the parent may have been deleted meanwhile.
-        guard parent.isMain || workspaces.contains(where: { $0 === parent }) else {
+        guard parent.isMain || model.workspaces.contains(where: { $0 === parent }) else {
             return requests.map { _ in .failure(.parentGone) }
         }
         let chosen = nameChildren(&planned, takenBranches: branches) { request in
             // The folder first: its workspaces are where the name goes.
-            [project.root] + request.projects.map(\.projectRoot)
+            [model.project.root] + request.projects.map(\.projectRoot)
         }
-        creations.reservedChildNames.formUnion(chosen)
-        defer { creations.reservedChildNames.subtract(chosen) }
+        reservedChildNames.formUnion(chosen)
+        defer { reservedChildNames.subtract(chosen) }
         for (index, plan) in planned.enumerated() {
             if case .failure(let failure) = plan { observer?.finished(index, .failure(failure)) }
         }
@@ -83,12 +86,7 @@ extension ProjectStore {
             await createGroupChild(request, index: index, observer: observer)
         }
         if caller.notifies {
-            app?.notifyCreated(
-                results.compactMap { try? $0.get().name },
-                parent: parent,
-                in: self,
-                asker: caller.asker
-            )
+            delegate?.notifyCreated(results.compactMap { try? $0.get().name }, parent: parent, asker: caller.asker)
         }
         return results
     }
@@ -106,7 +104,7 @@ extension ProjectStore {
         var joined: Set<String> = []
         for request in requests {
             for asked in request.projects where asked.base == .parent && joined.insert(asked.name).inserted {
-                guard let root = repository.projects.first(where: { $0.name == asked.name }), !root.isRoot,
+                guard let root = model.repository.projects.first(where: { $0.name == asked.name }), !root.isRoot,
                     group.member(of: root.path) == nil
                 else { continue }
                 if case .failure(let failure) = await groups.addProject(root.path, to: parent) {
@@ -130,7 +128,7 @@ extension ProjectStore {
         let group = parent.isMain ? nil : groups.workspaceGroup(of: parent)
         let named = Dictionary(request.projects.map { ($0.name, $0.base) }, uniquingKeysWith: { first, _ in first })
         var projects: [GroupProject] = []
-        for root in repository.projects {
+        for root in model.repository.projects {
             // The root's own repository is in every workspace, from the task's base unless the task names it.
             guard let asked = named[root.name] ?? (root.isRoot ? request.base : nil) else { continue }
             if asked == .parent, let failure = failures[root.name] { return .failure(.creation(failure)) }
@@ -146,9 +144,9 @@ extension ProjectStore {
                 GroupProject(projectRoot: root.path, base: base, parent: member?.worktree, parentBranch: memberBranch)
             )
         }
-        guard projects.contains(where: { PathKey.normalized($0.projectRoot) != PathKey.normalized(project.root) })
+        guard projects.contains(where: { PathKey.normalized($0.projectRoot) != PathKey.normalized(model.project.root) })
         else {
-            let names = repository.projects.filter { !$0.isRoot }.map(\.name)
+            let names = model.repository.projects.filter { !$0.isRoot }.map(\.name)
             return .failure(
                 .creation(.unavailable("Name the projects the task changes, of \(WorkspaceTaskArguments.list(names))."))
             )
@@ -161,7 +159,7 @@ extension ProjectStore {
                 projects: projects,
                 task: request.task,
                 parent: parent.isMain ? nil : parent.path,
-                parentBranch: parent.isMain ? main.branch : parent.branch,
+                parentBranch: parent.isMain ? model.main.branch : parent.branch,
                 createdBy: .agent,
                 requester: requester,
                 startsWithTask: true,
@@ -173,7 +171,7 @@ extension ProjectStore {
     /// The branch checked out in a project's worktree of a workspace, as that project's store lists it.
     private func branch(ofMember member: WorkspaceGroup.Member) -> String? {
         let key = PathKey.normalized(member.worktree)
-        return projectStore(at: member.project)?.copies.first { PathKey.normalized($0.path) == key }?.branch
+        return delegate?.creations(at: member.project)?.model.copies.first { PathKey.normalized($0.path) == key }?.branch
     }
 
     /// Creates one planned workspace of several repositories through ``createGroupWorkspace(_:onAdded:)``.
@@ -183,14 +181,13 @@ extension ProjectStore {
         observer: ChildCreationObserver?
     ) async -> ChildWorkspaceResult {
         let name = request.branchName ?? ""
-        let branch = WorkspaceCreation.branch(for: request) ?? ""
+        let branch = Self.branch(for: request) ?? ""
         var onAdded: (@MainActor @Sendable (URL) -> Void)?
         if let observer {
             onAdded = { [self] folder in
                 observer.added(
                     index,
-                    AddedChildWorkspace(
-                        project: self,
+                    AddedChild(
                         name: name,
                         branch: branch,
                         path: folder,
@@ -200,12 +197,12 @@ extension ProjectStore {
             }
         }
         let result = await createGroupWorkspace(request, onAdded: onAdded)
-        return result.map { model in
+        return result.map { workspace in
             ChildWorkspace(
-                workspace: model,
+                workspace: workspace,
                 name: name,
-                branch: model.branch ?? branch,
-                stage: agentStage(of: model)
+                branch: workspace.branch ?? branch,
+                stage: agentStage(of: workspace)
             )
         }
         .mapError { .creation($0) }

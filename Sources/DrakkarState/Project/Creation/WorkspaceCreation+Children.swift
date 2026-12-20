@@ -104,9 +104,7 @@ package typealias ChildWorkspaceResult = Result<ChildWorkspace, ChildWorkspaceFa
 
 /// A child workspace whose worktree is added while its files are copied and its setup runs; its row
 /// and its agent come when that ends.
-package struct AddedChildWorkspace {
-    /// The project that makes it.
-    package let project: ProjectStore
+package struct AddedChild {
     /// The name it was asked for, its name in the tools.
     package let name: String
     package let branch: String
@@ -115,17 +113,29 @@ package struct AddedChildWorkspace {
     package let waitsForApproval: Bool
 }
 
+/// An ``AddedChild`` with the project that makes it.
+package struct AddedChildWorkspace {
+    /// The project that makes it.
+    package let project: ProjectStore
+    let child: AddedChild
+
+    package var name: String { child.name }
+    package var branch: String { child.branch }
+    package var path: URL { child.path }
+    package var waitsForApproval: Bool { child.waitsForApproval }
+}
+
 /// Hears how each request of
-/// ``ProjectStore/newChildWorkspaces(parent:requests:notifies:asker:requester:observer:)`` gets on, before
-/// the whole batch ends.
+/// ``WorkspaceCreation/newChildWorkspaces(parent:requests:checksAgentSetting:notifies:asker:requester:observer:)``
+/// gets on, before the whole batch ends.
 package struct ChildCreationObserver: Sendable {
     /// The worktree of the request at the index is added; copy, setup and the agent follow.
-    package var added: @MainActor @Sendable (Int, AddedChildWorkspace) -> Void
+    package var added: @MainActor @Sendable (Int, AddedChild) -> Void
     /// The request at the index ended; may be told more than once.
     package var finished: @MainActor @Sendable (Int, ChildWorkspaceResult) -> Void
 
     package init(
-        added: @escaping @MainActor @Sendable (Int, AddedChildWorkspace) -> Void,
+        added: @escaping @MainActor @Sendable (Int, AddedChild) -> Void,
         finished: @escaping @MainActor @Sendable (Int, ChildWorkspaceResult) -> Void
     ) {
         self.added = added
@@ -143,7 +153,7 @@ struct AgentTask {
     var start: AgentStart { .request(sessionID: UUID(), prompt: prompt) }
 }
 
-extension ProjectStore {
+extension WorkspaceCreation {
     /// Creates a child workspace of `parent` for each request, all at once, each with an agent that
     /// starts on its task in a background tab.
     ///
@@ -173,23 +183,24 @@ extension ProjectStore {
         guard !checksAgentSetting || app?.settings.agentsCanCreateWorkspaces ?? true else {
             return requests.map { _ in .failure(.disabled) }
         }
-        if case .multiRepo = repository {
+        if case .multiRepo = model.repository {
             let caller = ChildBatchCaller(notifies: notifies, asker: asker, requester: requester, observer: observer)
             return await newGroupChildWorkspaces(parent: parent, requests: requests, caller: caller)
         }
-        guard case .git(let hasCommits) = repository else {
+        guard case .git(let hasCommits) = model.repository else {
             return requests.map { _ in .failure(.creation(.notARepository)) }
         }
         guard hasCommits else { return requests.map { _ in .failure(.creation(.needsFirstCommit)) } }
         var planned = requests.map { childRequest($0, parent: parent, requester: requester) }
-        let branches = [project.root: await takenBranches(in: project.root)]
+        let root = model.project.root
+        let branches = [root: await takenBranches(in: root)]
         // Re-check after await: the parent may have been deleted meanwhile.
-        guard parent.isMain || workspaces.contains(where: { $0 === parent }) else {
+        guard parent.isMain || model.workspaces.contains(where: { $0 === parent }) else {
             return requests.map { _ in .failure(.parentGone) }
         }
-        let chosen = nameChildren(&planned, takenBranches: branches) { _ in [project.root] }
-        creations.reservedChildNames.formUnion(chosen)
-        defer { creations.reservedChildNames.subtract(chosen) }
+        let chosen = nameChildren(&planned, takenBranches: branches) { _ in [root] }
+        reservedChildNames.formUnion(chosen)
+        defer { reservedChildNames.subtract(chosen) }
         for (index, plan) in planned.enumerated() {
             if case .failure(let failure) = plan { observer?.finished(index, .failure(failure)) }
         }
@@ -197,7 +208,7 @@ extension ProjectStore {
             await createChild(request, index: index, observer: observer)
         }
         if notifies {
-            app?.notifyCreated(results.compactMap { try? $0.get().name }, parent: parent, in: self, asker: asker)
+            delegate?.notifyCreated(results.compactMap { try? $0.get().name }, parent: parent, asker: asker)
         }
         return results
     }
@@ -208,8 +219,9 @@ extension ProjectStore {
         parent: WorkspaceModel,
         requester: AgentRequester
     ) -> Result<NewWorkspaceRequest, ChildWorkspaceFailure> {
+        let main = model.main
         let parentBranch = parent.isMain ? main.branch : parent.branch
-        let parentRef = parent.isMain ? main.branch ?? "HEAD" : countBase(of: parent.path)
+        let parentRef = parent.isMain ? main.branch ?? "HEAD" : delegate?.countBase(of: parent.path) ?? "HEAD"
         let base: String =
             switch request.base {
             case .parent: parentRef
@@ -278,17 +290,21 @@ extension ProjectStore {
         takenBranches: [URL: Set<String>]
     ) -> ChildNameConflict? {
         let projects = roots.map { root in
-            let store = projectStore(at: root)
-            let names = store.map { store in
-                store.workspaces.map { store.toolName(of: $0) } + store.creations.pending.map(Self.toolName(of:))
-            }
+            let creations = delegate?.creations(at: root)
             return ChildNameHolders(
-                project: store?.project.name ?? root.lastPathComponent,
-                names: Set((names ?? []).map { $0.lowercased() }).union(store?.creations.reservedChildNames ?? []),
-                branches: creations.reservedBranches.union(takenBranches[root] ?? [])
+                project: creations?.model.project.name ?? root.lastPathComponent,
+                names: creations?.toolNames ?? [],
+                branches: reservedBranches.union(takenBranches[root] ?? [])
             ) { self.trashedHolder(of: $0, in: root) }
         }
         return ChildWorkspaceNaming.conflict(name, branch: branch, chosen: chosen, in: projects)
+    }
+
+    /// The names Drakkar's tools give the project's workspaces and those being made, and the names chosen for
+    /// children not reserved yet, lowercased.
+    var toolNames: Set<String> {
+        let listed = model.workspaces.map { delegate?.toolName(of: $0) ?? $0.name }
+        return Set((listed + pending.map(ProjectStore.toolName(of:))).map { $0.lowercased() }).union(reservedChildNames)
     }
 
     /// The deleted workspace whose worktree of the project at `root`, waiting in the trash, holds `branch`.
@@ -346,9 +362,8 @@ extension ProjectStore {
     }
 
     /// What the caller learns of a child whose worktree was just added.
-    private func addedChild(_ workspace: Workspace, name: String?) -> AddedChildWorkspace {
-        AddedChildWorkspace(
-            project: self,
+    private func addedChild(_ workspace: Workspace, name: String?) -> AddedChild {
+        AddedChild(
             name: name ?? workspace.name,
             branch: workspace.branch ?? "",
             path: workspace.path,
@@ -356,12 +371,12 @@ extension ProjectStore {
         )
     }
 
-    private func child(_ model: WorkspaceModel, request: NewWorkspaceRequest) -> ChildWorkspace {
+    private func child(_ workspace: WorkspaceModel, request: NewWorkspaceRequest) -> ChildWorkspace {
         ChildWorkspace(
-            workspace: model,
-            name: request.branchName ?? model.name,
-            branch: model.branch ?? WorkspaceCreation.branch(for: request) ?? "",
-            stage: agentStage(of: model)
+            workspace: workspace,
+            name: request.branchName ?? workspace.name,
+            branch: workspace.branch ?? Self.branch(for: request) ?? "",
+            stage: agentStage(of: workspace)
         )
     }
 
@@ -384,9 +399,9 @@ extension ProjectStore {
     /// A question goes on for the other workspaces in it. An agent on its way, after a setup that runs or passed, is
     /// left alone: it is ended as it comes.
     func forgetAgentStart(at path: URL) {
-        guard let workspace = workspace(at: path), agentStage(of: workspace) != .agentStarted else { return }
+        guard let workspace = delegate?.workspace(at: path), agentStage(of: workspace) != .agentStarted else { return }
         let key = PathKey.normalized(path)
-        creations.agentTasks[key] = nil
+        agentTasks[key] = nil
         guard setups.waitsForApproval(path) else { return }
         setups.forgetQuestions(of: key)
     }
@@ -407,9 +422,9 @@ extension ProjectStore {
 
     /// The workspaces being made with a name, under `workspace`; `nil` takes those whose parent is not listed.
     package func namedPending(under workspace: WorkspaceModel?) -> [PendingWorkspace] {
-        let listed = Set(workspaces.map { PathKey.standard($0.path) })
+        let listed = Set(model.workspaces.map { PathKey.standard($0.path) })
         let key = workspace.map { PathKey.standard($0.path) }
-        return creations.pending.filter { pending in
+        return pending.filter { pending in
             guard !pending.name.isEmpty else { return false }
             let parent = pending.parent.map(PathKey.standard)
             return key.map { parent == $0 } ?? parent.map { !listed.contains($0) } ?? true
@@ -419,6 +434,6 @@ extension ProjectStore {
     /// `folder` as the list of workspaces spells it when one of them is there, as given otherwise.
     private func listedSpelling(of folder: URL) -> URL {
         let key = PathKey.normalized(folder)
-        return workspaces.first { PathKey.normalized($0.path) == key }?.path ?? folder
+        return model.workspaces.first { PathKey.normalized($0.path) == key }?.path ?? folder
     }
 }

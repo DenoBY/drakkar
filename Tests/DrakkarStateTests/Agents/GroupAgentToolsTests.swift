@@ -232,7 +232,7 @@ struct GroupAgentToolsTests {
         let (model, group) = try await group(fixture, "form", projects: ["api", "web"])
         let tools = DrakkarTools(app: fixture.disk.app)
         // Its agent waits behind the Setup failed strip.
-        #expect(fixture.root.agentStage(of: model) == .setupFailed)
+        #expect(fixture.root.creations.agentStage(of: model) == .setupFailed)
         #expect(fixture.root.tab(for: model)?.orderedPanes.map(\.kind) == [.shell])
 
         let result = await tools.call(
@@ -387,7 +387,7 @@ struct GroupAgentToolsTests {
         await fixture.root.setups.approveGroupSetup(try #require(fixture.root.setups.groupApproval))
         #expect(try runs(of: "api", in: group, fixture) == ["ran"])
         #expect(!fixture.root.tabs(for: model).isEmpty)
-        #expect(fixture.root.agentStage(of: model) == .agentStarted)
+        #expect(fixture.root.creations.agentStage(of: model) == .agentStarted)
     }
 
     @Test("create_workspaces names the chosen projects not set up, not the folder")

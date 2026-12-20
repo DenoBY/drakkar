@@ -334,7 +334,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             row.removeFromSuperview()
             creatingRows[id] = nil
         }
-        for pending in project.namedPending(under: nil) {
+        for pending in project.creations.namedPending(under: nil) {
             order.append(pendingRow(pending, depth: 0))
         }
         if errorCard?.0 != project.creations.error {
@@ -436,7 +436,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         }
         // The rows being made are this place's own: another place's sidebar lists only its workspaces.
         guard project === self.project else { return }
-        for made in project.namedPending(under: workspace) {
+        for made in project.creations.namedPending(under: workspace) {
             order.append(pendingRow(made, depth: depth))
         }
     }
@@ -659,9 +659,9 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             guard let self, let project else { return }
             switch action {
             case .useSuggested:
-                Task { await project.retryWorkspaceWithSuggestedName() }
+                Task { await project.creations.retryWorkspaceWithSuggestedName() }
             case .tryAgain:
-                Task { await project.retryWorkspace() }
+                Task { await project.creations.retryWorkspace() }
             case .showFolder:
                 let folder = project.workspacesFolder
                 NSWorkspace.shared.activateFileViewerSelecting([
@@ -758,7 +758,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             onNewWorkspaceWithOptions?(NewWorkspaceRequest(agent: agent))
             return
         }
-        Task { @MainActor [weak project] in await project?.newWorkspace(agent: agent) }
+        Task { @MainActor [weak project] in await project?.creations.newWorkspace(agent: agent) }
     }
 
     private func showNewWorkspaceMenu(

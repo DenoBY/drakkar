@@ -40,13 +40,15 @@ final class CreationCall {
         requester: AgentRequester
     ) {
         let observer = ChildCreationObserver(
-            added: { [weak self] index, child in self?.note(index, .added(child)) },
+            added: { [weak self] index, child in
+                self?.note(index, .added(AddedChildWorkspace(project: project, child: child)))
+            },
             finished: { [weak self] index, result in self?.note(index, .finished(result)) }
         )
         // Unstructured: the creations must outlive the MCP request, which is answered once they are added. It holds
         // the call until they end, for a failure after the report.
         Task {
-            let results = await project.newChildWorkspaces(
+            let results = await project.creations.newChildWorkspaces(
                 parent: parent,
                 requests: requests,
                 checksAgentSetting: false,

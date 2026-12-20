@@ -30,7 +30,7 @@ struct ParallelWorkspaceTests {
             NewWorkspaceRequest(branchType: "feature", branchName: "search", agent: .shell),
             NewWorkspaceRequest(agent: .shell),
         ]
-        let results = await project.createWorkspaces(requests)
+        let results = await project.creations.createWorkspaces(requests)
         let created = try results.map { try $0.get() }
         #expect(Set(created.map(\.path)).count == 3)
         #expect(Set(created.compactMap(\.branch)).count == 3)
@@ -48,7 +48,7 @@ struct ParallelWorkspaceTests {
     func reservedNames() async throws {
         let harness = Harness()
         let project = await harness.open()
-        let results = await project.createWorkspaces([
+        let results = await project.creations.createWorkspaces([
             NewWorkspaceRequest(agent: .shell),
             NewWorkspaceRequest(agent: .shell),
             NewWorkspaceRequest(branchName: "login", agent: .shell),
@@ -73,11 +73,11 @@ struct ParallelWorkspaceTests {
         let offered = Mutex<String?>(nil)
         harness.worktrees.duringCreate.withLock { hook in
             hook = {
-                let name = await project.freeBranchName(type: nil, name: "login")
+                let name = await project.creations.freeBranchName(type: nil, name: "login")
                 offered.withLock { $0 = name }
             }
         }
-        _ = await project.createWorkspace(NewWorkspaceRequest(branchName: "login-2", agent: .shell))
+        _ = await project.creations.createWorkspace(NewWorkspaceRequest(branchName: "login-2", agent: .shell))
         #expect(offered.withLock { $0 } == "login-3")
     }
 
@@ -89,7 +89,7 @@ struct ParallelWorkspaceTests {
         let project = await harness.open()
         let commands = try #require(project.settings.snapshot().repositoryCommands)
         harness.worktrees.createSetup.withLock { $0 = .needsApproval(command: "make up", commands: commands) }
-        _ = await project.createWorkspaces([NewWorkspaceRequest(), NewWorkspaceRequest()])
+        _ = await project.creations.createWorkspaces([NewWorkspaceRequest(), NewWorkspaceRequest()])
 
         #expect(project.setups.approvals.count == 1)
         let question = try #require(project.setups.approval)
@@ -108,7 +108,7 @@ struct ParallelWorkspaceTests {
         let project = await harness.open()
         let commands = try #require(project.settings.snapshot().repositoryCommands)
         harness.worktrees.createSetup.withLock { $0 = .needsApproval(command: "make up", commands: commands) }
-        _ = await project.createWorkspaces([NewWorkspaceRequest(), NewWorkspaceRequest()])
+        _ = await project.creations.createWorkspaces([NewWorkspaceRequest(), NewWorkspaceRequest()])
 
         project.setups.skipSetup(hash: try #require(project.setups.approval).hash)
         #expect(project.setups.approvals.isEmpty)
@@ -126,9 +126,9 @@ struct ParallelWorkspaceTests {
         let first = WorkspaceCommands(setup: "make up", teardown: nil)
         let second = WorkspaceCommands(setup: "make other", teardown: nil)
         harness.worktrees.createSetup.withLock { $0 = .needsApproval(command: "make up", commands: first) }
-        await project.newWorkspace()
+        await project.creations.newWorkspace()
         harness.worktrees.createSetup.withLock { $0 = .needsApproval(command: "make other", commands: second) }
-        await project.newWorkspace()
+        await project.creations.newWorkspace()
 
         #expect(project.setups.approvals.map(\.commands) == [first, second])
         #expect(project.setups.approvals.map(\.workspaceCount) == [1, 1])
@@ -148,9 +148,9 @@ struct ParallelWorkspaceTests {
         let first = WorkspaceCommands(setup: "make up", teardown: nil)
         let second = WorkspaceCommands(setup: "make other", teardown: nil)
         harness.worktrees.createSetup.withLock { $0 = .needsApproval(command: "make up", commands: first) }
-        await project.newWorkspace()
+        await project.creations.newWorkspace()
         harness.worktrees.createSetup.withLock { $0 = .needsApproval(command: "make other", commands: second) }
-        await project.newWorkspace()
+        await project.creations.newWorkspace()
         let shown = try #require(project.setups.approval)
 
         await project.setups.approveSetup(hash: shown.hash)

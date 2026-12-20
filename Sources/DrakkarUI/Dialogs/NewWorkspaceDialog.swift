@@ -120,7 +120,7 @@ final class NewWorkspaceDialog {
             if let machines = self.machines, machines.showsRow {
                 machines.perform(.create(request, on: machines.selected))
             } else {
-                await project.newWorkspace(request)
+                await project.creations.newWorkspace(request)
             }
         }
     }
@@ -206,7 +206,7 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
         let types = project.windowApp?.settings.branchTypes ?? BranchName.defaultTypes
         branchTypes = types
         // The last type chosen for this project, while it is still in the list.
-        branchType = project.lastBranchType.flatMap { types.contains($0) ? $0 : nil } ?? types.first
+        branchType = project.creations.lastBranchType.flatMap { types.contains($0) ? $0 : nil } ?? types.first
         super.init(frame: .zero)
         nameField.field.placeholderAttributedString = NSAttributedString(
             string: suggestedName,
@@ -303,11 +303,11 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
         var name: String?
 
         func problem(in project: ProjectStore) async -> BranchNameProblem? {
-            await project.branchNameProblem(type: type, name: name)
+            await project.creations.branchNameProblem(type: type, name: name)
         }
 
         func freeName(_ name: String, in project: ProjectStore) async -> String? {
-            await project.freeBranchName(type: type, name: name)
+            await project.creations.freeBranchName(type: type, name: name)
         }
     }
 
@@ -376,7 +376,7 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
 
         let branch = nameField.typedName.map { BranchName.compose(type: branchType, name: $0) } ?? suggestedName
         branchPreview.text = branch
-        let folder = project.newWorkspaceFolder(named: suggestedName)
+        let folder = project.creations.newWorkspaceFolder(named: suggestedName)
         folderPreview.text =
             serverPlace.map { "\($0.workspacesFolder)/\(suggestedName)" }
             ?? folder.map(project.shownPath) ?? ""

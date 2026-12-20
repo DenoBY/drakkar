@@ -4,10 +4,10 @@ import DrakkarProtocol
 import DrakkarServices
 import Foundation
 
-/// How one request to ``ProjectStore/createWorkspace(_:)`` ended.
+/// How one request to ``WorkspaceCreation/createWorkspace(_:onAdded:)`` ended.
 package typealias WorkspaceCreationResult = Result<WorkspaceModel, WorkspaceCreationFailure>
 
-extension ProjectStore {
+extension WorkspaceCreation {
     /// Creates a workspace from the main branch and opens its tab (⌘N, "+ New workspace").
     ///
     /// Works as ``createWorkspace(_:)`` and shows what went wrong: without commits the "needs a first
@@ -27,36 +27,36 @@ extension ProjectStore {
     /// - Returns: How the creation ended; `nil` when nothing was tried, or a dialog asks first.
     @discardableResult
     func makeWorkspace(_ request: NewWorkspaceRequest) async -> WorkspaceCreationResult? {
-        guard case .git(let hasCommits) = repository else {
+        guard case .git(let hasCommits) = model.repository else {
             return await newWorkspaceOfSeveral(request)
         }
         guard hasCommits else {
-            dialog = .firstCommit(agent: request.agent, request: request)
+            delegate?.dialog = .firstCommit(agent: request.agent, request: request)
             return nil
         }
         if await asksWorkspaceSetup(before: request) { return nil }
-        creations.error = nil
+        error = nil
         let result = await createWorkspace(request)
         guard case .failure(let failure) = result else { return result }
         switch failure {
         case .notARepository:
             break
         case .needsFirstCommit:
-            dialog = .firstCommit(agent: request.agent, request: request)
+            delegate?.dialog = .firstCommit(agent: request.agent, request: request)
         case .branchName(let problem):
-            notice = .failure(title: "Workspace not created", detail: problem.message)
+            delegate?.notice = .failure(title: "Workspace not created", detail: problem.message)
         case .unavailable(let message):
-            notice = .failure(title: "Workspace not created", detail: message)
-        case .refused(let error):
-            creations.error = error
+            delegate?.notice = .failure(title: "Workspace not created", detail: message)
+        case .refused(let card):
+            error = card
         }
         return result
     }
 
     /// Creates a workspace of a folder of several repositories; nothing in a folder without any.
     private func newWorkspaceOfSeveral(_ request: NewWorkspaceRequest) async -> WorkspaceCreationResult? {
-        guard case .multiRepo = repository else { return nil }
-        creations.error = nil
+        guard case .multiRepo = model.repository else { return nil }
+        error = nil
         return await newGroupWorkspace(request)
     }
 
@@ -111,29 +111,30 @@ extension ProjectStore {
         if let refusal = creationRefusal(of: request) { return .failure(refusal) }
         let branch = WorkspaceCreation.branch(for: request)
         // Before the first await: a creation alongside that names the same branch is refused here.
-        if let branch, !creations.reserve(branch: branch) { return .failure(.branchName(.taken(branch))) }
+        if let branch, !reserve(branch: branch) { return .failure(.branchName(.taken(branch))) }
         let pending = self.pending(for: request)
-        creations.pending.append(pending)
+        self.pending.append(pending)
         var reservedName: String?
-        defer { creations.finish(pending.id, branch: branch, name: reservedName) }
+        defer { finish(pending.id, branch: branch, name: reservedName) }
         if let problem = await branchNameProblem(type: request.branchType, name: request.branchName) {
             return .failure(.branchName(problem))
         }
         updatePreferences { $0.lastBranchType = request.branchType }
+        let root = model.project.root
         let layout: WorktreeLayout
         do {
-            layout = try await services.worktrees.layout(for: project.root, settings: app?.settings ?? Settings())
-            reservedName = try await creations.reserveName { [self] held in
-                try await services.worktrees.nextFreeName(in: project.root, layout: layout, excluding: held)
+            layout = try await services.worktrees.layout(for: root, settings: app?.settings ?? Settings())
+            reservedName = try await reserveName { [self] held in
+                try await services.worktrees.nextFreeName(in: root, layout: layout, excluding: held)
             }
         } catch {
             return .failure(.unavailable(ErrorText.of(error)))
         }
         guard let name = reservedName else { return .failure(.unavailable("No free workspace name.")) }
-        creations.nameRow(pending.id, as: name)
+        nameRow(pending.id, as: name)
         let options = WorkspaceOptions(
             name: name,
-            base: request.base ?? main.branch ?? "HEAD",
+            base: request.base ?? model.main.branch ?? "HEAD",
             branch: branch,
             parent: request.parent,
             parentBranch: request.parentBranch,
@@ -142,23 +143,22 @@ extension ProjectStore {
             paneID: request.requester.pane,
             sessionID: request.requester.session
         )
-        let preferences = app?.preferences(for: project.root) ?? ProjectPreferences(root: project.root)
+        let preferences = app?.preferences(for: root) ?? ProjectPreferences(root: root)
         let reports = CreationReports(
-            progress: { [weak creations] copied in
-                Task { @MainActor in creations?.noteCopyProgress(copied, of: pending.id) }
+            progress: { [weak self] copied in
+                Task { @MainActor in self?.noteCopyProgress(copied, of: pending.id) }
             },
-            added: WorkspaceCreation.hop(onAdded),
-            setupStarted: { [weak creations] command in
-                Task { @MainActor in creations?.noteSetupStarted(command, of: pending.id) }
+            added: Self.hop(onAdded),
+            setupStarted: { [weak self] command in
+                Task { @MainActor in self?.noteSetupStarted(command, of: pending.id) }
             }
         )
         let worktrees = services.worktrees
-        let root = project.root
         let creation = Task {
             try await worktrees.create(options, in: root, layout: layout, preferences: preferences, reports: reports)
         }
-        creations.tasks[pending.id] = creation
-        defer { creations.tasks[pending.id] = nil }
+        tasks[pending.id] = creation
+        defer { tasks[pending.id] = nil }
         let created: CreatedWorkspace
         do {
             created = try await withTaskCancellationHandler {
@@ -167,7 +167,7 @@ extension ProjectStore {
                 creation.cancel()
             }
         } catch {
-            let card = WorkspaceCreation.creationError(error, name: name, agent: request.agent, request: request)
+            let card = Self.creationError(error, name: name, agent: request.agent, request: request)
             return .failure(.refused(card))
         }
         return .success(adoptNew(created, request: request, pending: pending.id))
@@ -175,7 +175,7 @@ extension ProjectStore {
 
     /// Why `request` cannot start at all, `nil` when it can.
     private func creationRefusal(of request: NewWorkspaceRequest) -> WorkspaceCreationFailure? {
-        guard case .git(let hasCommits) = repository else { return .notARepository }
+        guard case .git(let hasCommits) = model.repository else { return .notARepository }
         return hasCommits ? nil : .needsFirstCommit
     }
 
@@ -188,11 +188,11 @@ extension ProjectStore {
         let agent = request.agent
         watch.noteWorkspacesChanged()
         // Nothing kept for an earlier workspace at this path belongs to this one.
-        forgetEarlierWorkspace(at: created.workspace.path)
-        let model = adoptCreated(created.workspace, origin: WorkspaceCreation.origin(of: request), ports: created.ports)
-        followRequesterSession(of: model)
-        linkBacklogTask(of: request, to: model)
-        creations.pending.removeAll { $0.id == pending }
+        delegate?.forgetEarlierWorkspace(at: created.workspace.path)
+        let workspace = adopt(created.workspace, origin: Self.origin(of: request), ports: created.ports)
+        delegate?.followRequesterSession(of: workspace)
+        delegate?.linkBacklogTask(of: request, to: workspace)
+        self.pending.removeAll { $0.id == pending }
         reportProblems(of: created)
         if request.setupTrial {
             // A trial starts no agent and asks nothing: its run answers `try_workspace_setup`.
@@ -200,9 +200,9 @@ extension ProjectStore {
                 services.workspaceRuns.record(run, as: .setup, in: PathKey.normalized(created.workspace.path))
             }
             watch.scheduleRefresh()
-            return model
+            return workspace
         }
-        creations.holdTask(of: request, for: model)
+        holdTask(of: request, for: workspace)
         setups.finishSetup(
             created.setup,
             run: created.setupRun,
@@ -212,70 +212,42 @@ extension ProjectStore {
         )
         setups.noteSharedDatabase(in: created.workspace.path, agent: agent)
         watch.scheduleRefresh()
-        return model
+        return workspace
     }
 
-    /// Opens the agent's tab in a workspace that was just made.
-    ///
-    /// A child workspace's agent starts with its task sent, in a tab named after the workspace that
-    /// opens in the background.
-    func startAgent(in workspace: URL, agent: AgentKind) {
-        let key = PathKey.normalized(workspace)
-        guard let created = workspaces.first(where: { PathKey.normalized($0.path) == key }) else { return }
-        // A task kept for an earlier workspace at this path is not this one's.
-        if agent.isAgent, let task = creations.agentTasks.removeValue(forKey: key), task.workspace === created {
-            let tab = addTab(in: created.path, kind: agent, start: task.start, activating: false)
-            tab.rename(task.title)
-            return
-        }
-        addTab(in: created.path, kind: agent, start: agent.isAgent ? .new(sessionID: UUID()) : nil)
-    }
-
-    /// Starts the agent in the shell pane that waited for it, or in a new tab.
-    func startAgent(at path: URL, agent: AgentKind, replacing shellPaneID: UUID?) {
-        if agent.isAgent, let pane = setups.shellPane(shellPaneID), let tab = tab(of: pane) {
-            let task = creations.agentTasks.removeValue(forKey: PathKey.normalized(path))
-            // A task kept for an earlier workspace at this path is not this one's.
-            if let task, task.workspace === workspace(of: tab) {
-                pane.kind = agent
-                launch(pane, start: task.start)
-            } else {
-                restart(pane)
-            }
-            activate(tab)
-            workspace(of: tab).lastAgent = agent
-        } else {
-            startAgent(in: path, agent: agent)
-        }
+    /// Lists a workspace just made in the project; its model alone once the project is gone.
+    func adopt(_ created: Workspace, origin: WorkspaceOrigin, ports: PortBlock?) -> WorkspaceModel {
+        delegate?.adoptCreated(created, origin: origin, ports: ports)
+            ?? WorkspaceModel(path: created.path, isMain: false, branch: created.branch, folderName: created.name)
     }
 
     /// Tries again after a failed creation: a typed branch gets the suggested name, `ws-N` the next free one.
     package func retryWorkspaceWithSuggestedName() async {
-        guard let error = creations.error else { return }
-        var request = error.request
-        if request.branchName != nil { request.branchName = error.suggestedName }
-        creations.error = nil
+        guard let failed = error else { return }
+        var request = failed.request
+        if request.branchName != nil { request.branchName = failed.suggestedName }
+        error = nil
         await newWorkspace(request)
     }
 
     /// Tries the failed creation again as it was asked, for a refusal the name did not cause.
     package func retryWorkspace() async {
-        guard let error = creations.error else { return }
-        creations.error = nil
-        await newWorkspace(error.request)
+        guard let failed = error else { return }
+        error = nil
+        await newWorkspace(failed.request)
     }
 
     /// Closes the "needs a first commit" dialog without committing.
     package func cancelFirstCommit() {
-        if case .firstCommit = dialog { dialog = nil }
+        if case .firstCommit = delegate?.dialog { delegate?.dialog = nil }
     }
 
     /// Continues the pending New workspace after the first commit was made.
     package func firstCommitDone() async {
-        guard case .firstCommit(_, let request) = dialog else { return }
-        dialog = nil
-        await refreshRepository()
-        guard case .git(hasCommits: true) = repository else { return }
+        guard case .firstCommit(_, let request) = delegate?.dialog else { return }
+        delegate?.dialog = nil
+        await delegate?.refreshRepository()
+        guard case .git(hasCommits: true) = model.repository else { return }
         await newWorkspace(request)
     }
 
@@ -283,13 +255,13 @@ extension ProjectStore {
     package func suggestedWorkspaceName() async -> String {
         do {
             let layout = try await services.worktrees.layout(
-                for: project.root,
+                for: model.project.root,
                 settings: app?.settings ?? Settings()
             )
             return try await services.worktrees.nextFreeName(
-                in: project.root,
+                in: model.project.root,
                 layout: layout,
-                excluding: creations.reservedNames
+                excluding: reservedNames
             )
         } catch {
             Self.log.error("Next workspace name failed", error: error)
@@ -299,21 +271,13 @@ extension ProjectStore {
 
     /// A `ws-N` above every listed and promised one: the placeholder when the machine gave none.
     var nameAboveListed: String {
-        let names = workspaces.map(\.folderName) + creations.reservedNames
+        let names = model.workspaces.map(\.folderName) + reservedNames
         return WorkspaceEnvironment.name(above: names.compactMap(WorkspaceEnvironment.number(of:)))
-    }
-
-    /// The folder new workspaces go to inside the project, which may not be made yet.
-    package var workspacesFolder: URL {
-        project.root.appending(
-            path: app?.settings.inRepositoryWorktreesFolder ?? Settings.inRepositoryDefaultWorktreesFolder,
-            directoryHint: .isDirectory
-        )
     }
 
     /// The branch type of the project's last new workspace, `nil` before the first or when it had none.
     package var lastBranchType: String? {
-        app?.preferences(for: project.root).lastBranchType
+        app?.preferences(for: model.project.root).lastBranchType
     }
 
     /// Changes what is kept about the project, starting from the saved entry.
@@ -322,20 +286,20 @@ extension ProjectStore {
     /// the entry is never rebuilt from it.
     func updatePreferences(_ change: (inout ProjectPreferences) -> Void) {
         guard let app else { return }
-        var entry = app.preferences(for: project.root)
+        var entry = app.preferences(for: model.project.root)
         change(&entry)
         app.remember(entry)
     }
 
     /// True when a workspace already uses `name` as its folder or its display name.
     package func isWorkspaceNameTaken(_ name: String) -> Bool {
-        workspaces.contains { $0.folderName == name || $0.name == name }
+        model.workspaces.contains { $0.folderName == name || $0.name == name }
     }
 
     /// Reports files that were not copied; a failed setup shows as the strip under the workspace's tab.
     func reportProblems(of created: CreatedWorkspace) {
         guard !created.failedCopies.isEmpty else { return }
-        notice = .failure(
+        delegate?.notice = .failure(
             title: "\(created.workspace.name) created with problems",
             detail: "Not copied: " + created.failedCopies.map(\.path).joined(separator: ", ")
         )

@@ -744,7 +744,7 @@ enum SiteShotsScenario {
         let onServer = try s.found(place, "the place on \(server.name)")
         try await s.prepare("A claude workspace \(serverWorkspace) on \(server.name)") {
             project.showPlace(onServer)
-            await onServer.newWorkspace(
+            await onServer.creations.newWorkspace(
                 NewWorkspaceRequest(branchType: "feature", branchName: serverWorkspace, agent: .claude)
             )
         }

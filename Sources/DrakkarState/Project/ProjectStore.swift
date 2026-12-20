@@ -1,3 +1,4 @@
+import DrakkarCore
 import DrakkarModel
 import DrakkarServices
 import Foundation
@@ -96,7 +97,7 @@ package final class ProjectStore: Identifiable {
     @ObservationIgnored package let gitState: ProjectGitState
     /// The streams on the project's folders, the refreshes they schedule and what those last read.
     @ObservationIgnored let watch: ProjectWatch
-    /// The workspaces being made, what is promised to them and the card of one that failed.
+    /// The creations of the project's workspaces, what is promised to them and the card of one that failed.
     @ObservationIgnored package let creations: WorkspaceCreation
     /// The project's places on servers in its tab, or how this store of a server's place follows its machine.
     @ObservationIgnored package let places: TabPlaces
@@ -141,7 +142,14 @@ package final class ProjectStore: Identifiable {
         settings = WorkspaceSettingsState(model: model, app: app)
         setups = WorkspaceSetups(model: model, settings: settings, multiRepo: groups, app: app)
         agentCopies = AgentCopies(model: model, watch: watch, removals: removals, groups: groups, app: app)
-        creations = WorkspaceCreation(app: app)
+        creations = WorkspaceCreation(
+            model: model,
+            watch: watch,
+            settings: settings,
+            setups: setups,
+            groups: groups,
+            app: app
+        )
         places = TabPlaces(root: project.root, home: home, watch: watch)
         viewState = ProjectViewState(home: home?.viewState, app: app)
         let preferences = app?.preferences(for: project.root)
@@ -159,6 +167,7 @@ package final class ProjectStore: Identifiable {
         agentCopies.delegate = self
         removals.delegate = self
         settings.delegate = self
+        creations.delegate = self
         gitState.delegate = self
         watch.delegate = self
         viewState.delegate = self
@@ -174,6 +183,17 @@ package final class ProjectStore: Identifiable {
             unstarred: Set(preferences.unstarredBranches)
         )
         if gitState.branchFavourites != favourites { gitState.branchFavourites = favourites }
+    }
+
+    /// Changes what is kept about the project, starting from the saved entry.
+    ///
+    /// The live workspace list may be incomplete (a failed refresh, another workspaces folder), so
+    /// the entry is never rebuilt from it.
+    func updatePreferences(_ change: (inout ProjectPreferences) -> Void) {
+        guard let app else { return }
+        var entry = app.preferences(for: project.root)
+        change(&entry)
+        app.remember(entry)
     }
 
     // `@MainActor` on the class is spelled out, not left to the module default: Swift 6.3 with
@@ -236,6 +256,14 @@ package final class ProjectStore: Identifiable {
 
     /// See ``ProjectModel/copies``.
     var copies: [WorkspaceModel] { model.copies }
+
+    /// The folder new workspaces go to inside the project, which may not be made yet.
+    package var workspacesFolder: URL {
+        project.root.appending(
+            path: app?.settings.inRepositoryWorktreesFolder ?? Settings.inRepositoryDefaultWorktreesFolder,
+            directoryHint: .isDirectory
+        )
+    }
 
     /// See ``ProjectModel/agentWorktrees(of:)``.
     package func agentWorktrees(of workspace: WorkspaceModel) -> [WorkspaceModel] {

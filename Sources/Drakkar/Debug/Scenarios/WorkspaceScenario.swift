@@ -252,7 +252,7 @@ enum WorkspaceScenario {
                 ChildWorkspaceRequest(task: "Show the order history", name: agentMade, type: "feature"),
                 ChildWorkspaceRequest(task: "Export the orders", name: agentDeleted, type: "feature"),
             ]
-            let results = await project.newChildWorkspaces(parent: project.main, requests: requests, notifies: false)
+            let results = await project.creations.newChildWorkspaces(parent: project.main, requests: requests, notifies: false)
             try s.check(results.count == 2, "two results", got: "\(results.count)")
         }
         try await s.step("Look at the WORKSPACES section", within: .seconds(30)) {

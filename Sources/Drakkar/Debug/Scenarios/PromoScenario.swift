@@ -276,7 +276,7 @@ enum PromoScenario {
         var found: [Agent: WorkspaceModel] = [:]
         for agent in Agent.allCases {
             try await s.step("Start \(agent.name) with its task", within: .seconds(60)) {
-                await project.newWorkspace(
+                await project.creations.newWorkspace(
                     NewWorkspaceRequest(
                         branchType: agent.type,
                         branchName: agent.name,

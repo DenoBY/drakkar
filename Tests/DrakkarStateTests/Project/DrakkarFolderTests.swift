@@ -269,7 +269,7 @@ struct DrakkarFolderTests {
         try disk.write(".drakkar/workspace/setup.sh", "setup\n", in: folder)
         try disk.write(".drakkar/own.md", "own\n", in: folder)
         let root = await disk.open(folder)
-        await root.newWorkspace(
+        await root.creations.newWorkspace(
             NewWorkspaceRequest(
                 branchType: "feature",
                 branchName: "login",

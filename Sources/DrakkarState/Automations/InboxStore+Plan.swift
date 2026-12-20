@@ -459,7 +459,7 @@ extension ProjectStore {
                 base: .main,
                 projects: projects
             )
-            let results = await newChildWorkspaces(
+            let results = await creations.newChildWorkspaces(
                 parent: main,
                 requests: [request],
                 checksAgentSetting: !isUsersOwn,

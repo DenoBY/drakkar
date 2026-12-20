@@ -209,7 +209,7 @@ extension WorkspaceSettingsTests {
         harness.worktrees.createSetup.withLock {
             $0 = .needsApproval(command: "make up", commands: running, origin: .agent(.claude))
         }
-        await project.newWorkspace(agent: .claude)
+        await project.creations.newWorkspace(agent: .claude)
         #expect(try #require(project.setups.approval).commands == running)
 
         #expect(await project.settings.allowWorkspaceCommands(shown: try #require(settings.pending).commands))
@@ -235,7 +235,7 @@ extension WorkspaceSettingsTests {
         harness.worktrees.createSetup.withLock {
             $0 = .needsApproval(command: "sh .drakkar/workspace/setup.sh", commands: question, origin: .thisMac)
         }
-        await project.newWorkspace(agent: .claude)
+        await project.creations.newWorkspace(agent: .claude)
         #expect(project.setups.approval != nil)
 
         harness.worktrees.checksApproval.withLock { $0 = true }
@@ -297,7 +297,7 @@ extension WorkspaceSettingsTests {
         harness.worktrees.createSetup.withLock {
             $0 = .needsApproval(command: "make agent", commands: asked, origin: .agent(.claude))
         }
-        await project.newWorkspace(agent: .claude)
+        await project.creations.newWorkspace(agent: .claude)
         let workspace = project.workspaces[0]
         #expect(project.setups.approval != nil)
 

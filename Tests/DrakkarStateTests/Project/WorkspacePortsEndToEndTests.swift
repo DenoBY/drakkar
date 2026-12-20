@@ -67,8 +67,8 @@ struct WorkspacePortsEndToEndTests {
         let disk = try await disk()
         let alpha = await disk.open(disk.repo("alpha"))
         let beta = await disk.open(disk.repo("beta"))
-        async let inAlpha = alpha.createWorkspaces(Array(repeating: NewWorkspaceRequest(agent: .shell), count: 4))
-        async let inBeta = beta.createWorkspaces(Array(repeating: NewWorkspaceRequest(agent: .shell), count: 3))
+        async let inAlpha = alpha.creations.createWorkspaces(Array(repeating: NewWorkspaceRequest(agent: .shell), count: 4))
+        async let inBeta = beta.creations.createWorkspaces(Array(repeating: NewWorkspaceRequest(agent: .shell), count: 3))
         let made = try (await inAlpha + inBeta).map { try $0.get() }
         #expect(made.count == 7)
         Self.expectApart(made.map(\.ports))

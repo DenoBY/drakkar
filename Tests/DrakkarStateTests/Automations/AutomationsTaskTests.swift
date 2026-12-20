@@ -437,7 +437,7 @@ struct AutomationsTaskTests {
         let card = try #require(fixture.taskCard("One"))
         let path = try #require(fixture.task("One")?.path)
         let workspace = try #require(project.workspace(at: URL(filePath: path, directoryHint: .isDirectory)))
-        #expect(project.agentStage(of: workspace) == .waitingForSetupApproval)
+        #expect(project.creations.agentStage(of: workspace) == .waitingForSetupApproval)
         let hash = try #require(project.setups.approval).hash
         fixture.harness.worktrees.createSetup.withLock { $0 = nil }
 
@@ -469,7 +469,7 @@ struct AutomationsTaskTests {
         let card = try #require(fixture.taskCard("One"))
         let path = try #require(fixture.task("One")?.path)
         let workspace = try #require(project.workspace(at: URL(filePath: path, directoryHint: .isDirectory)))
-        #expect(project.agentStage(of: workspace) == .setupFailed)
+        #expect(project.creations.agentStage(of: workspace) == .setupFailed)
         #expect(project.agentTab(of: workspace) == nil)
 
         #expect(fixture.inbox.delete(card.id, confirmed: true) == .deleted)
@@ -480,7 +480,7 @@ struct AutomationsTaskTests {
         // Run again is the strip's: the setup, then the agent; the deleted task's prompt is not sent to it.
         await project.setups.runFailedSetupAgain(in: workspace.path)
         #expect(fixture.harness.worktrees.setupRuns.withLock { $0.map(PathKey.normalized) }.contains(key))
-        #expect(project.agentStage(of: workspace) == .agentStarted)
+        #expect(project.creations.agentStage(of: workspace) == .agentStarted)
         let agent = try #require(project.agentTab(of: workspace)?.agentPane)
         #expect(!agent.startsWithPrompt)
         #expect(fixture.inbox.endingTasks.isEmpty)

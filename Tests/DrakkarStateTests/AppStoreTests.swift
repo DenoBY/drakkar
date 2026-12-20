@@ -62,7 +62,7 @@ struct ProjectStoreTests {
     func firstCommit() async {
         let harness = Harness(repository: FakeRepository(hasCommits: false))
         let project = await harness.open()
-        await project.newWorkspace(agent: .claude)
+        await project.creations.newWorkspace(agent: .claude)
         guard case .firstCommit(let agent, _) = project.dialog else {
             Issue.record("expected the first commit dialog")
             return
@@ -70,7 +70,7 @@ struct ProjectStoreTests {
         #expect(agent == .claude)
         // The Commit window made the first commit.
         harness.git.repository.withLock { $0.hasCommits = true }
-        await project.firstCommitDone()
+        await project.creations.firstCommitDone()
         #expect(project.workspaces.map(\.folderName) == ["ws-1"])
     }
 
@@ -78,7 +78,7 @@ struct ProjectStoreTests {
     func newWorkspace() async throws {
         let harness = Harness()
         let project = await harness.open()
-        await project.newWorkspace(agent: .claude)
+        await project.creations.newWorkspace(agent: .claude)
         let workspace = try #require(project.workspaces.first)
         guard let tab = project.tab(for: workspace) else {
             Issue.record("expected a workspace tab")
@@ -96,14 +96,14 @@ struct ProjectStoreTests {
         let harness = Harness()
         let project = await harness.open()
         harness.worktrees.failNext.withLock { $0 = true }
-        await project.newWorkspace(agent: .claude)
+        await project.creations.newWorkspace(agent: .claude)
         let error = try #require(project.creations.error)
         #expect(error.name == "ws-1")
         #expect(error.suggestedName == "ws-2")
         #expect(error.explanation == "The branch is in use by another folder. Nothing was created.")
         #expect(error.cause == .name)
         #expect(project.workspaces.isEmpty)
-        await project.retryWorkspaceWithSuggestedName()
+        await project.creations.retryWorkspaceWithSuggestedName()
         #expect(project.creations.error == nil)
         // The folder is always the next free ws-N; nothing failed for real in the fake, so that is ws-1 again.
         #expect(project.workspaces.map(\.folderName) == ["ws-1"])
@@ -113,7 +113,7 @@ struct ProjectStoreTests {
     func keepRunning() async {
         let harness = Harness()
         let project = await harness.open()
-        await project.newWorkspace(agent: .claude)
+        await project.creations.newWorkspace(agent: .claude)
         guard let workspace = project.workspaces.first, let tab = project.tab(for: workspace),
             let pane = tab.agentPane
         else {
@@ -140,7 +140,7 @@ struct ProjectStoreTests {
     func stop() async throws {
         let harness = Harness()
         let project = await harness.open()
-        await project.newWorkspace(agent: .claude)
+        await project.creations.newWorkspace(agent: .claude)
         let workspace = try #require(project.workspaces.first)
         let tab = try #require(project.tab(for: workspace))
         let pane = try #require(tab.agentPane)
@@ -165,7 +165,7 @@ struct ProjectStoreTests {
     func noteWithoutAgentName() async throws {
         let harness = Harness()
         let project = await harness.open()
-        await project.newWorkspace(agent: .claude)
+        await project.creations.newWorkspace(agent: .claude)
         let workspace = try #require(project.workspaces.first)
         let pane = try #require(project.tab(for: workspace)?.agentPane)
         harness.store.handle(
@@ -178,7 +178,7 @@ struct ProjectStoreTests {
         harness.store.handle(ClaudeHookEvent(name: .stop, sessionID: pane.hookSession, agentID: pane.agentID))
         #expect(project.note(for: workspace) == "merged")
 
-        await project.newWorkspace(agent: .shell)
+        await project.creations.newWorkspace(agent: .shell)
         let shell = try #require(project.workspaces.first { $0 !== workspace })
         #expect(project.noteNamingAgent(for: shell) == WorkspaceNote(agent: nil, text: "shell"))
         shell.markMerged(tip: "def")
@@ -331,8 +331,8 @@ struct ProjectStoreTests {
         #expect(workspace.name == "reattach")
         #expect(workspace.folderName == "ws-1")
         #expect(project.viewState.renaming == nil)
-        #expect(project.isWorkspaceNameTaken("reattach"))
-        #expect(project.isWorkspaceNameTaken("ws-1"))
+        #expect(project.creations.isWorkspaceNameTaken("reattach"))
+        #expect(project.creations.isWorkspaceNameTaken("ws-1"))
     }
 
     @Test("A closed project starts no merge or agent-file checks, as a refresh that ends after the close asks")
@@ -442,7 +442,7 @@ struct ProjectStoreTests {
             teardown: nil,
             copy: AgentDefinitions.known.registry.defaultCopy
         )
-        await project.newWorkspace(NewWorkspaceRequest(agent: .shell))
+        await project.creations.newWorkspace(NewWorkspaceRequest(agent: .shell))
         let saved = harness.preferences.first
         #expect(saved?.workspaceNames == [key("ws-1"): "reattach"])
         #expect(saved?.setupCommand == "make setup")
@@ -644,7 +644,7 @@ struct WorkspaceRaceTests {
     func emptySlugRefused() async {
         let harness = Harness()
         let project = await harness.open()
-        await project.newWorkspace(NewWorkspaceRequest(branchName: "!!!"))
+        await project.creations.newWorkspace(NewWorkspaceRequest(branchName: "!!!"))
         #expect(project.workspaces.isEmpty)
         #expect(harness.worktrees.createdOptions.withLock { $0.isEmpty })
         #expect(project.creations.pending.isEmpty)
@@ -666,8 +666,8 @@ struct WorkspaceRaceTests {
     func doubleNew() async {
         let harness = Harness()
         let project = await harness.open()
-        async let first: Void = project.newWorkspace(agent: .claude)
-        async let second: Void = project.newWorkspace(agent: .claude)
+        async let first: Void = project.creations.newWorkspace(agent: .claude)
+        async let second: Void = project.creations.newWorkspace(agent: .claude)
         _ = await (first, second)
         #expect(Set(harness.worktrees.createdOptions.withLock { $0.compactMap(\.name) }) == ["ws-1", "ws-2"])
         #expect(project.workspaces.count == 2)
@@ -678,7 +678,7 @@ struct WorkspaceRaceTests {
         let harness = Harness()
         let project = await harness.open()
         harness.worktrees.beforeList.withLock { hook in
-            hook = { await project.newWorkspace(agent: .shell) }
+            hook = { await project.creations.newWorkspace(agent: .shell) }
         }
         await project.refreshGit()
         #expect(project.workspaces.map(\.folderName) == ["ws-1"])
@@ -689,7 +689,7 @@ struct WorkspaceRaceTests {
     func staleRefreshAfterRemoval() async {
         let harness = Harness()
         let project = await harness.open()
-        await project.newWorkspace(agent: .shell)
+        await project.creations.newWorkspace(agent: .shell)
         #expect(project.workspaces.map(\.folderName) == ["ws-1"])
         harness.worktrees.beforeList.withLock { hook in
             hook = {

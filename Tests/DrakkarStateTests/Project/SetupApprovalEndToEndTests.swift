@@ -91,7 +91,7 @@ struct SetupApprovalEndToEndTests {
         try configure(disk, setup: "sh .drakkar/workspace/setup.sh", scripts: ["setup.sh": "pwd > ran.txt\n"])
         let project = await disk.open(repo)
         let requests = Array(repeating: NewWorkspaceRequest(agent: .shell), count: 3)
-        let results = await project.createWorkspaces(requests)
+        let results = await project.creations.createWorkspaces(requests)
         #expect(results.count == 3)
         await project.refreshGit()
         let made = project.workspaces.filter { !$0.isMain }
@@ -510,7 +510,7 @@ struct SetupApprovalEndToEndTests {
         _ root: ProjectStore
     ) async throws -> WorkspaceModel {
         let projects = ["api", "web", "docs"].map { GroupProject(projectRoot: disk.repo("ivroshe/\($0)")) }
-        await root.newWorkspace(
+        await root.creations.newWorkspace(
             NewWorkspaceRequest(branchType: "feature", branchName: name, agent: .shell, projects: projects)
         )
         #expect(root.creations.error == nil)
@@ -536,7 +536,7 @@ struct SetupApprovalEndToEndTests {
         #expect(question.projects.map(\.commands.setup) == ["echo api >> ran.txt", "echo web >> ran.txt"])
         #expect(question.projects.map(\.origin) == [.repository, .repository])
         #expect(root.setups.group(at: model.path)?.phase == .waitingForApproval)
-        #expect(root.agentStage(of: model) == .waitingForSetupApproval)
+        #expect(root.creations.agentStage(of: model) == .waitingForSetupApproval)
         #expect(root.isPreparing(model))
         #expect(root.tabs(for: model).isEmpty)
         #expect(try ran("api", in: model, of: root) == nil)

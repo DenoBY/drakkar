@@ -3,7 +3,7 @@ import DrakkarModel
 import DrakkarServices
 import Foundation
 
-extension ProjectStore {
+extension WorkspaceCreation {
     /// Asks "Set up workspaces for …?" in place of making the workspace `request` asks for, when the
     /// question is on and the project is not set up.
     ///
@@ -15,12 +15,15 @@ extension ProjectStore {
         // project up before its machine told the change.
         await settings.reload()
         guard !settings.isSetUp else { return false }
-        let notCopied = await services.workspaceFiles.notCopied(in: project.root, copy: settings.snapshot().copy)
+        let notCopied = await services.workspaceFiles.notCopied(
+            in: model.project.root,
+            copy: settings.snapshot().copy
+        )
         // Re-check after await: Workspace settings may have been saved meanwhile.
         guard !settings.isSetUp else { return false }
-        switch dialog {
+        switch delegate?.dialog {
         case .none, .setUpWorkspaces?:
-            dialog = .setUpWorkspaces(WorkspaceSetupQuestion(request: request, notCopied: notCopied))
+            delegate?.dialog = .setUpWorkspaces(WorkspaceSetupQuestion(request: request, notCopied: notCopied))
         case .some:
             // A question that came meanwhile, such as closing a tab, is not replaced.
             break
@@ -35,8 +38,8 @@ extension ProjectStore {
     /// of ``WorkspaceSetupQuestion/request``. Ask the agent makes nothing and leaves the project unmarked:
     /// the agent's save marks it, and the user makes the workspace once the agent is done.
     package func answerWorkspaceSetup(_ answer: WorkspaceSetupAnswer) async {
-        guard case .setUpWorkspaces(let question) = dialog else { return }
-        dialog = nil
+        guard case .setUpWorkspaces(let question) = delegate?.dialog else { return }
+        delegate?.dialog = nil
         switch answer {
         case .nothing:
             settings.markWorkspaceSetupAnswered()
@@ -48,8 +51,8 @@ extension ProjectStore {
 
     /// Closes "Set up workspaces for …?" with Esc: nothing is made or marked, so the next New workspace asks again.
     package func cancelWorkspaceSetupQuestion() {
-        guard case .setUpWorkspaces = dialog else { return }
-        dialog = nil
+        guard case .setUpWorkspaces = delegate?.dialog else { return }
+        delegate?.dialog = nil
     }
 }
 

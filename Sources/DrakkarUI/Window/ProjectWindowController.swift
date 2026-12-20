@@ -350,12 +350,12 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         }
         guard case .git = project.repository else { return }
         if case .git(hasCommits: false) = project.repository {
-            Task { await project.newWorkspace(agent: .defaultAgent) }
+            Task { await project.creations.newWorkspace(agent: .defaultAgent) }
             return
         }
         // `project` is held for the work, while the dialog's actions hold it weakly.
         Task { [weak self, project] in
-            let name = await project.suggestedWorkspaceName()
+            let name = await project.creations.suggestedWorkspaceName()
             let refs = await project.gitState.branchRefs()
             // Re-check after await: the project may have closed or another one been selected meanwhile.
             guard let self, let window = self.window, self.project === project else { return }
@@ -385,7 +385,7 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         Task { [weak self, project] in
             guard var form = await project.groupWorkspaceForm() else { return }
             if let request { form.fill(from: request) }
-            let name = await project.suggestedGroupWorkspaceName(
+            let name = await project.creations.suggestedGroupWorkspaceName(
                 for: NewWorkspaceRequest(projects: form.requestProjects)
             )
             // Re-check after await: the project may have closed or another one been selected meanwhile.
@@ -517,7 +517,7 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
             showNewWorkspaceDialog(for: project)
             return
         }
-        Task { await project.newWorkspace(agent: .defaultAgent) }
+        Task { await project.creations.newWorkspace(agent: .defaultAgent) }
     }
 
     /// Opens the New workspace form (⇧⌘N).

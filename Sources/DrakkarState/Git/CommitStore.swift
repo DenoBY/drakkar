@@ -200,7 +200,7 @@ package final class CommitStore {
             if let name = request.branchName {
                 pending = name
             } else {
-                pending = await project.suggestedWorkspaceName()
+                pending = await project.creations.suggestedWorkspaceName()
             }
         }
         // Re-check after await: another copy may have been picked meanwhile.

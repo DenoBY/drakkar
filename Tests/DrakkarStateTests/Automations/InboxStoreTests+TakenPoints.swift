@@ -783,7 +783,7 @@ extension InboxStoreTests {
             }
         )
         #expect(project.setups.runningSetup(at: workspace.path) != nil)
-        #expect(project.agentStage(of: workspace) == .agentStarted)
+        #expect(project.creations.agentStage(of: workspace) == .agentStarted)
         #expect(project.tab(for: workspace) == nil)
 
         await fixture.inbox.followTakenPoints()
@@ -791,7 +791,7 @@ extension InboxStoreTests {
 
         await project.setups.stopSetup(at: workspace.path)
         await approved.value
-        #expect(project.agentStage(of: workspace) == .setupStopped)
+        #expect(project.creations.agentStage(of: workspace) == .setupStopped)
         await fixture.inbox.followTakenPoints()
         #expect(fixture.inbox.item(id)?.planPoints.first?.taken?.status == .needsYou)
     }
@@ -832,7 +832,7 @@ extension InboxStoreTests {
         try await fixture.inbox.startAgent(id, point: 0, in: .newWorkspace)
         let project = try #require(fixture.app.project(at: fixture.harness.root))
         let workspace = try #require(project.workspaces.first)
-        #expect(project.agentStage(of: workspace) == .setupFailed)
+        #expect(project.creations.agentStage(of: workspace) == .setupFailed)
         #expect(fixture.inbox.item(id)?.planPoints.first?.taken?.status == .needsYou)
         let shell = try #require(project.tab(for: workspace))
         #expect(shell.agentPane == nil)

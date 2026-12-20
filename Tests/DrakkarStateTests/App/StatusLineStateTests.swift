@@ -78,7 +78,7 @@ struct StatusLineStateTests {
         let harness = Harness()
         let project = await harness.open()
         let store = harness.store
-        await project.newWorkspace(agent: .claude)
+        await project.creations.newWorkspace(agent: .claude)
         let workspace = try #require(project.workspaces.first)
         let first = try #require(project.tabs(for: workspace).first)
         let pane = try #require(first.orderedPanes.first)

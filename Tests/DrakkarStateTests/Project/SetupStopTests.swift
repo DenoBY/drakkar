@@ -14,7 +14,7 @@ struct SetupStopTests {
         let harness = Harness()
         let project = await harness.open()
         harness.worktrees.setupRunsUntilStopped.withLock { $0 = ("npm run dev\nnpm test", "ready on :3000\n") }
-        let creation = Task { await project.newWorkspace(agent: .claude) }
+        let creation = Task { await project.creations.newWorkspace(agent: .claude) }
         #expect(await eventually { project.creations.pending.first?.setupCommand == "npm run dev" })
         project.creations.stopSetup(of: try #require(project.creations.pending.first?.id))
         await creation.value
@@ -49,7 +49,7 @@ struct SetupStopTests {
             }
         }
         harness.worktrees.createSetup.withLock { $0 = .finished(ProcessResult(status: 0)) }
-        await project.newWorkspace(agent: .claude)
+        await project.creations.newWorkspace(agent: .claude)
         let workspace = try #require(project.workspaces.first)
         #expect(project.setups.status(at: workspace.path) == nil)
         #expect(project.tab(for: workspace)?.orderedPanes.map(\.kind) == [.claude])
@@ -61,7 +61,7 @@ struct SetupStopTests {
         let project = await harness.open()
         project.updatePreferences { $0.setupCommand = "npm run dev" }
         harness.worktrees.createSetup.withLock { $0 = .finished(ProcessResult(status: 1)) }
-        await project.newWorkspace(agent: .claude)
+        await project.creations.newWorkspace(agent: .claude)
         let workspace = try #require(project.workspaces.first)
         let tab = try #require(project.tab(for: workspace))
 
@@ -93,7 +93,7 @@ struct SetupStopTests {
         let harness = Harness()
         let project = await harness.open()
         harness.worktrees.setupRunsUntilStopped.withLock { $0 = ("make up", "") }
-        let creation = Task { await project.newWorkspace(agent: .claude) }
+        let creation = Task { await project.creations.newWorkspace(agent: .claude) }
         #expect(await eventually { project.creations.pending.first?.setupCommand != nil })
         project.creations.stopSetup(of: try #require(project.creations.pending.first?.id))
         await creation.value
@@ -116,7 +116,7 @@ struct SetupStopTests {
         let harness = Harness()
         let project = await harness.open()
         project.updatePreferences { $0.setupCommand = "docker compose up" }
-        await project.newWorkspace(agent: .claude)
+        await project.creations.newWorkspace(agent: .claude)
         let workspace = try #require(project.workspaces.first)
         let tab = try #require(project.tab(for: workspace))
 
@@ -142,7 +142,7 @@ struct SetupStopTests {
         let project = await harness.open()
         project.updatePreferences { $0.setupCommand = "npm run dev" }
         harness.worktrees.setupRunsUntilStopped.withLock { $0 = ("npm run dev", "ready on :3000\n") }
-        let creation = Task { await project.newWorkspace(agent: .claude) }
+        let creation = Task { await project.creations.newWorkspace(agent: .claude) }
         #expect(await eventually { project.creations.pending.first?.setupCommand != nil })
         project.creations.stopSetup(of: try #require(project.creations.pending.first?.id))
         await creation.value
@@ -169,7 +169,7 @@ struct SetupStopTests {
     func nothingRunning() async throws {
         let harness = Harness()
         let project = await harness.open()
-        await project.newWorkspace(agent: .claude)
+        await project.creations.newWorkspace(agent: .claude)
         let workspace = try #require(project.workspaces.first)
         await project.setups.stopSetup(at: workspace.path)
         #expect(project.setups.status(at: workspace.path) == nil)

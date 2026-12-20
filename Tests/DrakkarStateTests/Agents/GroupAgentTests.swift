@@ -33,7 +33,7 @@ struct GroupAgentTests {
         await disk.app.start(launchDirectory: nil)
         try disk.write("compose.yml", "services: {}\n", in: disk.repo("ivroshe"))
         let root = await disk.open(disk.repo("ivroshe"))
-        await root.newWorkspace(request(disk, ["api", "web"], branch: "login"))
+        await root.creations.newWorkspace(request(disk, ["api", "web"], branch: "login"))
         #expect(root.creations.error == nil)
         let group = try #require(disk.app.workspaceGroups.first)
         let model = try #require(root.workspaces.first { $0.groupID == group.id })

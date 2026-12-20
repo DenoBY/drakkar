@@ -1098,7 +1098,7 @@ struct WorkspaceReportsTests {
         #expect(entry.report.text?.contains("SQLSTATE unknown database") == true)
         let model = try #require(root.workspaces.first { root.toolName(of: $0) == "form" })
         #expect(root.setups.group(at: model.path)?.phase == .failed)
-        #expect(root.agentStage(of: model) == .setupFailed)
+        #expect(root.creations.agentStage(of: model) == .setupFailed)
         // A repeated call answers with the workspace as it is now.
         let again = await broker.call(
             tool: DrakkarMCPTools.createWorkspaces,

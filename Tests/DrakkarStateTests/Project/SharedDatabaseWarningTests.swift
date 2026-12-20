@@ -62,7 +62,7 @@ struct SharedDatabaseWarningStateTests {
     func strip() async throws {
         let harness = Harness(root: try folder())
         let project = await harness.open()
-        await project.newWorkspace(agent: .claude)
+        await project.creations.newWorkspace(agent: .claude)
         let path = project.workspaces[0].path
         #expect(project.setups.status(at: path) == .sharedDatabase)
         project.setups.dismissSetupStatus(at: path)
@@ -70,17 +70,17 @@ struct SharedDatabaseWarningStateTests {
         project.setups.setStatus(.sharedDatabase, at: path)
         project.setups.dismissSharedDatabaseWarning()
         #expect(project.setups.status(at: path) == nil)
-        await project.newWorkspace(agent: .claude)
+        await project.creations.newWorkspace(agent: .claude)
         #expect(project.setups.status(at: project.workspaces[1].path) == nil)
     }
 
     @Test("No strip for a shell workspace or a project without a database in .env")
     func noStrip() async throws {
         let shell = await Harness(root: try folder()).open()
-        await shell.newWorkspace(agent: .shell)
+        await shell.creations.newWorkspace(agent: .shell)
         #expect(shell.setups.status(at: shell.workspaces[0].path) == nil)
         let plain = await Harness(root: try folder(env: "APP=1\n")).open()
-        await plain.newWorkspace(agent: .claude)
+        await plain.creations.newWorkspace(agent: .claude)
         #expect(plain.setups.status(at: plain.workspaces[0].path) == nil)
     }
 
@@ -89,7 +89,7 @@ struct SharedDatabaseWarningStateTests {
         let root = try folder()
         let harness = Harness(root: root)
         let project = await harness.open()
-        await project.newWorkspace(agent: .claude)
+        await project.creations.newWorkspace(agent: .claude)
         let path = project.workspaces[0].path
         project.setups.promoteSharedDatabaseStrips()
         #expect(project.setups.status(at: path) == .sharedDatabase)

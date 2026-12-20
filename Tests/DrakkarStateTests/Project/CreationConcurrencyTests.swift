@@ -28,7 +28,7 @@ struct CreationConcurrencyTests {
         let project = await harness.open()
         let commands = try #require(project.settings.snapshot().repositoryCommands)
         harness.worktrees.createSetup.withLock { $0 = .needsApproval(command: "make up", commands: commands) }
-        let results = await project.newChildWorkspaces(
+        let results = await project.creations.newChildWorkspaces(
             parent: project.main,
             requests: [ChildWorkspaceRequest(task: "Old task", name: "old", type: "feature")]
         )
@@ -46,7 +46,7 @@ struct CreationConcurrencyTests {
 
         // ⌘N takes the free name again, at the same path.
         harness.worktrees.createSetup.withLock { $0 = nil }
-        let fresh = try await project.createWorkspace(NewWorkspaceRequest(agent: .claude)).get()
+        let fresh = try await project.creations.createWorkspace(NewWorkspaceRequest(agent: .claude)).get()
         #expect(fresh.path == old.path)
         let tab = try #require(project.tab(for: fresh))
         #expect(tab.customTitle != "old")
@@ -66,7 +66,7 @@ struct CreationConcurrencyTests {
             at: path
         )
 
-        let fresh = try await project.createWorkspace(NewWorkspaceRequest(agent: .claude)).get()
+        let fresh = try await project.creations.createWorkspace(NewWorkspaceRequest(agent: .claude)).get()
         #expect(fresh.path == path)
         #expect(project.tab(for: fresh)?.customTitle != "old")
         #expect(project.setups.status(at: path) == nil)
@@ -86,7 +86,7 @@ struct CreationConcurrencyTests {
         #expect(project.workspaces.map(\.folderName) == ["ws-1"])
         let latch = Latch()
         harness.worktrees.duringCreate.withLock { $0 = { await latch.wait() } }
-        let creation = Task { await project.createWorkspace(NewWorkspaceRequest(agent: .shell)) }
+        let creation = Task { await project.creations.createWorkspace(NewWorkspaceRequest(agent: .shell)) }
         #expect(await eventually { harness.git.repository.withLock { $0.workspaces.count } == 2 })
 
         // ws-1 is deleted while ws-2 is still copying.
@@ -107,7 +107,7 @@ struct CreationConcurrencyTests {
         let project = await harness.open()
         let path = harness.root.appending(path: ".worktrees/ws-1", directoryHint: .isDirectory)
         let leftover = project.adoptCreated(Workspace(name: "ws-1", path: path, branch: "feature/old", isMain: false))
-        let fresh = try await project.createWorkspace(NewWorkspaceRequest(agent: .shell)).get()
+        let fresh = try await project.creations.createWorkspace(NewWorkspaceRequest(agent: .shell)).get()
         #expect(fresh !== leftover)
         #expect(fresh.branch == "worktree-ws-1")
         #expect(project.workspaces.count == 1)
@@ -126,7 +126,7 @@ struct CreationConcurrencyTests {
         )
         project.creations.reservedNames.insert("ws-1")
         #expect(other.creations.reservedNames == ["ws-1"])
-        #expect(await other.suggestedWorkspaceName() == "ws-2")
+        #expect(await other.creations.suggestedWorkspaceName() == "ws-2")
         project.creations.reservedNames.remove("ws-1")
         #expect(harness.store.reservedWorkspaceNames.isEmpty)
     }
@@ -137,10 +137,10 @@ struct CreationConcurrencyTests {
         let project = await harness.open()
         // The first creation reads "ws-1" as free, then waits.
         harness.worktrees.slowName.holdNext()
-        let late = Task { await project.createWorkspace(NewWorkspaceRequest(agent: .shell)) }
+        let late = Task { await project.creations.createWorkspace(NewWorkspaceRequest(agent: .shell)) }
         #expect(await eventually { harness.worktrees.slowName.isHolding })
         // Another takes ws-1, makes it and gives the name back before the first goes on.
-        let early = try await project.createWorkspace(NewWorkspaceRequest(agent: .shell)).get()
+        let early = try await project.creations.createWorkspace(NewWorkspaceRequest(agent: .shell)).get()
         #expect(early.folderName == "ws-1")
 
         harness.worktrees.slowName.release()

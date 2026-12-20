@@ -1277,7 +1277,7 @@ struct LiveClaudeTests {
         try FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
         let folder = AppSupportFolder(url: support)
         let root = await disk.open(disk.repo("ivroshe"))
-        await root.newWorkspace(
+        await root.creations.newWorkspace(
             NewWorkspaceRequest(
                 branchType: "feature",
                 branchName: "probe",

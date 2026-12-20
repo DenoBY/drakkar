@@ -65,7 +65,7 @@ extension PlaceSheets: ProjectPlaces {
             guard let store = store(on: machine, of: project) else { return }
             store.showPlace(store)
             app?.noteWorkspaceCreated(on: store.place.hostId, inProjectAt: root)
-            Task { await store.newWorkspace(request) }
+            Task { await store.creations.newWorkspace(request) }
         case .addTo(let server):
             addTo(projectAt: root, on: server)
         case .connectServer:

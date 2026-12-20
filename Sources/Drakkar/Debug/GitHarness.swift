@@ -284,14 +284,14 @@ final class GitHarness {
 
     /// New workspace in a repository without commits, then Commit all files… as its dialog does.
     private func firstCommit(_ project: ProjectStore) async {
-        await project.newWorkspace(agent: .shell)
+        await project.creations.newWorkspace(agent: .shell)
         await settle()
         hooks.perform(
             .commit(
                 project,
                 CommitRequest(copy: project.main, allFiles: true, message: "Initial commit") { committed in
                     Task { @MainActor in
-                        if committed { await project.firstCommitDone() } else { project.cancelFirstCommit() }
+                        if committed { await project.creations.firstCommitDone() } else { project.creations.cancelFirstCommit() }
                     }
                 }
             )

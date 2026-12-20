@@ -266,6 +266,7 @@ enum Scenarios {
         "Sources/DrakkarState/Project/Creation/WorkspaceCreation+Workspaces.swift",
         "Sources/DrakkarState/Project/Creation/WorkspaceCreation.swift",
         "Sources/DrakkarState/Project/Creation/WorkspaceCreation+SetupQuestion.swift",
+        "Sources/DrakkarState/Project/Tabs/ProjectStore+NewAgents.swift",
         "Sources/DrakkarState/Project/Setup/WorkspaceSetups+Run.swift",
         "Sources/DrakkarState/Project/Setup/WorkspaceSetups.swift",
         "Sources/DrakkarState/Project/Creation/BranchNameProblem.swift",
