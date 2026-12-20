@@ -172,12 +172,14 @@ extension HostEngine {
             }
             return .value(keepStaged(.key(connection: connection, replacing: shown, before: before)))
         case .commit(let id):
-            guard let staged = connectionStagings.staged.removeValue(forKey: id) else {
+            guard let staged = connectionNews.stagings.staged.removeValue(forKey: id) else {
                 throw ConnectionsBookError("The form waited too long: its values were taken back.")
             }
             try await commit(staged, edits: edits, origin: origin)
         case .takeBack(let id):
-            if let staged = connectionStagings.staged.removeValue(forKey: id) { await takeBack(staged, edits: edits) }
+            if let staged = connectionNews.stagings.staged.removeValue(forKey: id) {
+                await takeBack(staged, edits: edits)
+            }
         case .importConnection(let connection, let values):
             await edits.removeLeftValues()
             try await freeingDeletedNames([connection.name])
@@ -256,7 +258,7 @@ extension HostEngine {
     /// settings that use it.
     private func keepStaged(_ staged: EngineConnectionStagings.Staged) -> ConnectionStaging {
         let id = UUID()
-        connectionStagings.staged[id] = staged
+        connectionNews.stagings.staged[id] = staged
         background.follow { [weak self] in
             // The stop cancels the wait, and the stop waits for what follows it.
             try? await Task.sleep(for: ConnectionStaging.lifetime)
@@ -266,7 +268,7 @@ extension HostEngine {
     }
 
     private func stagingOutlived(_ id: UUID) async {
-        guard let staged = connectionStagings.staged.removeValue(forKey: id), let edits = connectionEdits else {
+        guard let staged = connectionNews.stagings.staged.removeValue(forKey: id), let edits = connectionEdits else {
             return
         }
         await takeBack(staged, edits: edits)

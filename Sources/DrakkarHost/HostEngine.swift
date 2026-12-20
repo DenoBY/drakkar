@@ -87,8 +87,6 @@ package actor HostEngine {
     let notices: NoticeBook
     /// Keeps the machine awake while its work goes on (`power.*`).
     let awake: AwakeKeeper
-    /// The status the `machine` topic last told.
-    var toldAwake: AwakeStatus?
     /// The turn of each agent pane of the machine (``AgentTurns``).
     var turns = AgentTurns()
     /// The waits and checks under way for the agents' turns.
@@ -134,14 +132,8 @@ package actor HostEngine {
     nonisolated let connections: (any ConnectionsBook)?
     /// What changes the machine's connections: the user's Mac's book (``Role/editsConnections``), `nil` elsewhere.
     nonisolated let connectionEdits: (any ConnectionsBookEdits)?
-    /// The deleted connections whose Undo works (`HostEngine+ConnectionDeletes`).
-    var connectionDeletes: EngineConnectionDeletes
-    /// The values forms of Settings › Connections wrote before their save (`HostEngine+ConnectionBook`).
-    var connectionStagings = EngineConnectionStagings()
-    /// The last call of each connection as the clients were last told it.
-    var toldConnectionCalls: [String: ConnectionCallRecord] = [:]
-    /// The server's sign-ins as the clients were last told them, by connection.
-    var toldSignIns: [String: ConnectionSignInState] = [:]
+    /// The deletes, the staged values and what the clients were last told of the machine's connections.
+    var connectionNews: EngineConnectionNews
     /// The panes of the agents of Scratch this host launched, each with the folder it started in: no project, every
     /// connection this host keeps.
     var scratchAgents: [String: String] = [:]
@@ -243,7 +235,7 @@ package actor HostEngine {
         assert(connectionReplica == nil || role == .server, "Only a server keeps a copy of the Mac's connections")
         assert(!role.editsConnections || connections == nil || connections?.edits != nil, "The Mac's book changes")
         connectionEdits = role.editsConnections ? connections?.edits : nil
-        connectionDeletes = EngineConnectionDeletes(window: connectionUndoWindow)
+        connectionNews = EngineConnectionNews(undoWindow: connectionUndoWindow)
         self.role = role
         launchFiles = AgentLaunchFileKeeper(log: platform.log)
         self.adapters = adapters
