@@ -1,4 +1,3 @@
-import CoreGraphics
 import DrakkarCore
 import DrakkarModel
 import DrakkarState
@@ -81,18 +80,6 @@ package enum ConnectionsDialog: Sendable, Hashable {
     case moveIntoBound(ConnectionBoundMoveQuestion)
 }
 
-/// The menu of a row, at the pointer.
-struct ConnectionContextMenu: Equatable {
-    /// The row it is the menu of.
-    enum Target: Equatable {
-        case connection(String)
-        case folder(String)
-    }
-
-    var target: Target
-    var point: CGPoint
-}
-
 /// The name of a folder, typed in its row of the list.
 package struct ConnectionFolderNaming: Equatable, Identifiable {
     package let id = UUID()
@@ -134,21 +121,10 @@ package final class ConnectionsPageState {
     private(set) var values: [String: Set<String>] = [:]
     /// The dialog that is up or about to be.
     package var dialog: ConnectionsDialog?
-    /// The row whose menu is open.
-    var contextMenu: ConnectionContextMenu?
     /// The name of a folder being typed in the list.
     package var folderNaming: ConnectionFolderNaming?
     /// The folders whose connections are hidden, by name; the page forgets them when it goes.
     package var collapsedFolders: Set<String> = []
-    /// The row or folder being dragged in the list, and where a drop would put it.
-    var drag: ConnectionDrag?
-    /// Where the rows of the list lie in the page, by row id, for the drag to find its gaps.
-    @ObservationIgnored var rowFrames: [String: CGRect] = [:]
-    /// Where the list lies in the page.
-    @ObservationIgnored var listFrame: CGRect = .zero
-    /// True from an Esc during a drag until the button goes up: the drag stays cancelled until then.
-    @ObservationIgnored var isDragCancelled = false
-    @ObservationIgnored let dragEscape = ConnectionDragEscape()
 
     package init() {}
 
@@ -177,20 +153,6 @@ package final class ConnectionsPageState {
         guard folderNaming?.name != name else { return }
         folderNaming?.name = name
         folderNaming?.problem = nil
-    }
-
-    /// Forgets a drag as the button goes up or the page goes: the next press starts afresh.
-    func endDrag() {
-        drag = nil
-        isDragCancelled = false
-        dragEscape.stop()
-    }
-
-    /// Stops a drag where it is, as Esc does: nothing moves, and the rest of the drag does nothing.
-    func cancelDrag() {
-        drag = nil
-        isDragCancelled = true
-        dragEscape.stop()
     }
 
     /// Keeps JSON that doesn't parse in the panel's editor, with why.

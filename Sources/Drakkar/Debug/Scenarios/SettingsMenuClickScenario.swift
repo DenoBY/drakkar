@@ -16,6 +16,7 @@ enum SettingsMenuClickScenario {
             "Sources/DrakkarUI/Settings/SettingsConnectionsPage.swift",
             "Sources/DrakkarUI/Settings/SettingsConnectionFolders.swift",
             "Sources/DrakkarUI/Settings/SettingsConnectionDrag.swift",
+            "Sources/DrakkarUI/Settings/ConnectionsPagePointer.swift",
             "Sources/DrakkarUI/Settings/SettingsFlowParts.swift",
             "Sources/DrakkarUI/Settings/SettingsPages.swift"
         ),
