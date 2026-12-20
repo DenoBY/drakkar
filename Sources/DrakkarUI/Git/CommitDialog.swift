@@ -171,18 +171,6 @@ enum CommitDialog {
                 )
             }
         }
-        body.onAbort = { [weak dialog] operation, changes in
-            guard let window = dialog?.window else { return }
-            OperationAbortQuestion.ask(operation, changes: changes, in: window) {
-                Task { await store.abortOperation(operation) }
-            }
-        }
-        body.onSkip = { [weak dialog] operation, changes in
-            guard let window = dialog?.window else { return }
-            OperationSkipQuestion.ask(operation, changes: changes, in: window) {
-                Task { await store.skipOperation(operation) }
-            }
-        }
         commit.onPress = { run(false) }
         push.onPress = { run(true) }
         dialog.onDefault = {
@@ -276,12 +264,6 @@ private final class CommitBody: FlippedView, DialogBody, NSTextViewDelegate {
     var onRender: (() -> Void)?
     /// Runs with a conflicted file whose Resolve… was clicked.
     var onResolve: ((String) -> Void)?
-    /// Runs when the bar's Abort is clicked, to ask first, with the files changed since the stop.
-    var onAbort: ((GitOperation, Int?) -> Void)?
-    /// Runs when the bar's Skip is clicked, to ask first, with the files changed since the stop.
-    var onSkip: ((GitOperation, Int?) -> Void)?
-    /// True while Abort or Skip counts the changes since the stop: the bar's buttons wait.
-    private var isCountingChanges = false
     private let store: CommitStore
     private let operationBar = OperationBar()
     private let split = Surface()
@@ -364,8 +346,9 @@ private final class CommitBody: FlippedView, DialogBody, NSTextViewDelegate {
         }
         [noteDot, note, error].forEach(addSubview)
         addSubview(operationBar)
-        operationBar.onAbort = { [weak self] in self?.countChangesThenAsk(.abort) }
-        operationBar.onSkip = { [weak self] in self?.countChangesThenAsk(.skip) }
+        store.askFirst.delegate = self
+        operationBar.onAbort = { [weak store] in store?.endStop(.abort) }
+        operationBar.onSkip = { [weak store] in store?.endStop(.skip) }
         operationBar.onContinue = { [weak store] in
             guard let store, let operation = store.operation else { return }
             Task { await store.continueOperation(operation) }
@@ -379,23 +362,6 @@ private final class CommitBody: FlippedView, DialogBody, NSTextViewDelegate {
     /// Renders again now, for what was hooked up after the first render.
     func renderNow() {
         loop?.renderNow()
-    }
-
-    /// Counts what Abort or Skip loses besides the resolutions, with the bar's buttons grey, then asks.
-    private func countChangesThenAsk(_ exit: OperationExit) {
-        guard let operation = store.operation, !isCountingChanges else { return }
-        isCountingChanges = true
-        render()
-        Task { [weak self] in
-            guard let store = self?.store else { return }
-            let changes = await store.changesSinceStop(operation)
-            // Re-check after await: the window may have closed meanwhile.
-            guard let self else { return }
-            isCountingChanges = false
-            render()
-            guard store.operation?.isSameStop(as: operation) == true else { return }
-            (exit == .abort ? onAbort : onSkip)?(operation, changes)
-        }
     }
 
     @available(*, unavailable)
@@ -486,7 +452,7 @@ private final class CommitBody: FlippedView, DialogBody, NSTextViewDelegate {
             conflicted: store.resolveHints
         )
         if let operation = store.operation {
-            operationBar.show(operation, isBusy: store.phase != .ready || isCountingChanges)
+            operationBar.show(operation, isBusy: store.phase != .ready || store.askFirst.isReading)
         }
         operationBar.isHidden = store.operation == nil
         if let file = store.selected {
@@ -683,5 +649,12 @@ private final class CommitBody: FlippedView, DialogBody, NSTextViewDelegate {
             y += CommitMetrics.errorTop
             error.frame = NSRect(x: x, y: y, width: innerWidth, height: error.height(forWidth: innerWidth))
         }
+    }
+}
+
+extension CommitBody: AskFirstDelegate {
+    func askFirst(_ askFirst: AskFirst, ask question: StopQuestion, confirm: @escaping @MainActor () -> Void) {
+        guard let window else { return }
+        question.ask(in: window, onConfirm: confirm)
     }
 }
