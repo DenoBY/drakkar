@@ -121,6 +121,26 @@ struct WorkspaceSettingsFormTests {
         #expect(await project.settings.workspaceFileSharing() == .committed)
     }
 
+    @Test("A read while a pick is written leaves the pick shown; the pick's failed write then shows what was read")
+    func readDuringSharingWrite() async throws {
+        let folder = try TempFolder()
+        _ = try folder.write(#"{"setup": "true"}"#, to: ".drakkar/workspace/workspace.json")
+        let held = HeldSettings()
+        let project = await Harness(root: folder.url, workspaceSettings: held).open()
+        let form = WorkspaceSettingsForm(project: project)
+        await form.firstRead()
+        #expect(form.isFromRepository)
+        #expect(form.sharing == .committed)
+
+        let keptLocal = form.setSharing(.keptLocal)
+        #expect(await eventually { held.isWaiting(.drakkarFolder(excluded: true)) })
+        await form.reloadFromFile().value
+        #expect(form.sharing == .keptLocal)
+        held.fail(.drakkarFolder(excluded: true))
+        await keptLocal?.value
+        #expect(form.sharing == .committed)
+    }
+
     @Test("A read of what the copy list finds that ends after a later one is dropped: the later read has the last word")
     func latestFactsRead() async throws {
         let folder = try TempFolder()

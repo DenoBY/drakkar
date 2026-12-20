@@ -131,7 +131,8 @@ package final class WorkspaceSettingsForm {
     package private(set) var sharing: WorkspaceFileSharing = .committed
     /// Committed or Kept local as `info/exclude` says it, as last read or written.
     @ObservationIgnored private var keptSharing: WorkspaceFileSharing = .committed
-    /// The last write of Committed / Kept local: each one waits for the one before, as the user picked them.
+    /// The last write of Committed / Kept local: each one waits for the one before, as the user picked them; `nil`
+    /// once the last is done.
     @ObservationIgnored private var sharingWrite: Task<Void, Never>?
     /// Counts the picks of Committed / Kept local: only a failed write of the latest one puts back what is kept.
     @ObservationIgnored private var sharingPicks = 0
@@ -354,11 +355,10 @@ package final class WorkspaceSettingsForm {
         // On this Mac the folder is kept out of git before the card says so.
         let folder = await project.settings.keepDrakkarFolderOutOfGit()
         let facts = await readFacts()
-        let sharing = isFromRepository ? await project.settings.workspaceFileSharing() : sharing
+        let sharing = isFromRepository ? await project.settings.workspaceFileSharing() : nil
         _ = await teardowns
         // All in one turn: the card changes height once, not once per read.
-        self.sharing = sharing
-        keptSharing = sharing
+        if let sharing { takeSharing(sharing) }
         drakkarFolder = folder
         order = nil
         guard let facts else { return }
@@ -413,10 +413,19 @@ package final class WorkspaceSettingsForm {
             let written = await project?.settings.setWorkspaceFileSharing(sharing) ?? false
             if written { keptSharing = sharing }
             // Re-check after await: a later pick has the last word.
-            if !written, pick == sharingPicks { self.sharing = keptSharing }
+            guard pick == sharingPicks else { return }
+            if !written { self.sharing = keptSharing }
+            sharingWrite = nil
         }
         sharingWrite = write
         return write
+    }
+
+    /// Takes Committed or Kept local as read from `info/exclude`: a pick still being written stays shown, and a
+    /// failed write of it shows what was read.
+    private func takeSharing(_ read: WorkspaceFileSharing) {
+        keptSharing = read
+        if sharingWrite == nil { sharing = read }
     }
 
     /// Gives a line of the copy list the mode `mode`; synced only for a line that may be synced.
@@ -584,9 +593,12 @@ package final class WorkspaceSettingsForm {
     }
 
     /// Reload: drops the edits and shows the settings of the repository's file.
-    package func reloadFromFile() {
+    ///
+    /// - Returns: The read, done once the card shows it.
+    @discardableResult
+    package func reloadFromFile() -> Task<Void, Never> {
         draft.reloadFromFile()
-        Task { await load() }
+        return Task { await load() }
     }
 
     /// Keeps Drakkar's own settings; the repository's file is never written here.
@@ -637,8 +649,7 @@ package final class WorkspaceSettingsForm {
             guard let project, await project.settings.saveWorkspaceFile(sharing: sharing) else { return }
             // Edits made meanwhile stay in view (``WorkspaceSettingsDraft/diskChanged(to:)``).
             draft.diskChanged(to: project.settings.snapshot())
-            self.sharing = await project.settings.workspaceFileSharing()
-            keptSharing = self.sharing
+            takeSharing(await project.settings.workspaceFileSharing())
             drakkarFolder = await project.settings.drakkarFolder()
         }
     }
