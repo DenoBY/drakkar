@@ -354,7 +354,7 @@ package actor HostEngine {
         let (toldTurns, turnTold) = AsyncStream.makeStream(of: ToldTurnFact.self)
         let (toldWork, workTold) = AsyncStream.makeStream(of: ToldWork.self)
         let workSource = WorkspaceWorkSource()
-        let deleteSource = WorkspaceDeleteSource()
+        let engineLink = EngineLink()
         let runLog = WorkspaceRunFile(folder: storage.folder, log: platform.log)
         self.runLog = runLog
         let backlogFiles = ProjectFileStore<BacklogFile>(
@@ -380,7 +380,7 @@ package actor HostEngine {
             settings: workspaceSettings,
             agents: agents,
             trash: EngineTrash(remover: remover, purge: erase) { purge in
-                await (try? deleteSource.engine())?.trashPurged(purge)
+                await (try? engineLink.engine())?.trashPurged(purge)
             },
             ownFolders: maker,
             log: platform.log
@@ -416,7 +416,7 @@ package actor HostEngine {
                 forgotten: forgotten,
                 turns: turnTold,
                 work: workTold,
-                engine: deleteSource
+                link: engineLink
             ),
             ReviewService(
                 rollbacker: BlockRollbacker(git: git, files: files),
@@ -428,8 +428,8 @@ package actor HostEngine {
                 )
             ),
             BacklogService(files: backlogFiles),
-            PreferencesService(store: preferences) { [deleteSource] in
-                await (try? deleteSource.engine())?.countWorkNow()
+            PreferencesService(store: preferences) { [engineLink] in
+                await (try? engineLink.engine())?.countWorkNow()
             },
             SessionsService(
                 sessions: sessions.store,
@@ -449,7 +449,7 @@ package actor HostEngine {
                 scopes: scopes,
                 processes: processes,
                 work: workSource,
-                deletes: deleteSource,
+                link: engineLink,
                 background: background
             ),
             MoveService(mover: mover, sessions: sessions.mover),
@@ -470,7 +470,7 @@ package actor HostEngine {
             book: connections,
             replica: replica,
             processes: platform.processes,
-            engine: deleteSource
+            link: engineLink
         )
         if let automations {
             let trashed = TrashedFiles(places: automations.places, log: automations.log)
@@ -522,7 +522,7 @@ package actor HostEngine {
         }
         followWork(told: toldWork, creations: creationNews)
         workSource.follow { [weak self] project in await self?.workStatus(ofProject: project) ?? [] }
-        deleteSource.follow { [weak self] in self }
+        engineLink.follow { [weak self] in self }
     }
 
     deinit {

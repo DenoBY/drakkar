@@ -10,7 +10,7 @@ import DrakkarProtocol
 /// The `connectionBook.*` group: Settings › Connections of the user's Mac reading and changing its connections through
 /// the engine, which only an engine whose book changes them serves.
 struct ConnectionBookService: CallService {
-    let engine: WorkspaceDeleteSource
+    let link: EngineLink
 
     var group: String { "connectionBook" }
 
@@ -19,7 +19,7 @@ struct ConnectionBookService: CallService {
         guard request.method == call.method else {
             throw RPCErrorObject(code: RPCErrorObject.invalidParams, message: "params of another method")
         }
-        let engine = try engine.engine()
+        let engine = try link.engine()
         do throws(ConnectionsBookError) {
             return try await engine.answerConnectionBook(request, origin: call.origin)
         } catch {
@@ -48,11 +48,11 @@ extension HostEngine {
         book: (any ConnectionsBook)?,
         replica: ConnectionStore?,
         processes: any ProcessRunner,
-        engine: WorkspaceDeleteSource
+        link: EngineLink
     ) -> [any CallService] {
         switch role {
         case .server: replica.map { [ConnectionService(store: $0, processes: processes)] } ?? []
-        case .userMac: book == nil ? [] : [ConnectionBookService(engine: engine)]
+        case .userMac: book == nil ? [] : [ConnectionBookService(link: link)]
         case .scheduler: []
         }
     }
