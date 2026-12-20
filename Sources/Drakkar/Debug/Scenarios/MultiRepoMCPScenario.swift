@@ -41,7 +41,7 @@ enum MultiRepoMCPScenario {
             "Sources/DrakkarState/Project/Removals/ProjectStore+MergedChildren.swift",
             "Sources/DrakkarState/Project/Creation/ProjectStore+ChildWorkspaces.swift",
             "Sources/DrakkarState/Project/Creation/ProjectStore+GroupChildren.swift",
-            "Sources/DrakkarState/Project/Groups/ProjectStore+Groups.swift",
+            "Sources/DrakkarState/Project/Groups/WorkspaceGroups+Records.swift",
             "Sources/DrakkarState/Review/ReviewStore+AgentGroupDelete.swift",
             "Sources/DrakkarState/Review/ReviewStore+GroupDelete.swift",
             "Sources/DrakkarState/Review/ReviewStore+GroupMerge.swift",
