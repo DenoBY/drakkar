@@ -454,8 +454,11 @@ private struct MachinePane: View {
                 if let status = row.status { ProxyStatusLine(status: status) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            HStack(spacing: DesignTokens.Space.s12) {
-                ForEach(row.links, id: \.title) { link in linkButton(link) }
+            if !row.links.isEmpty {
+                HStack(spacing: DesignTokens.Space.s12) {
+                    ForEach(row.links, id: \.title) { link in linkButton(link) }
+                }
+                .padding(.leading, DesignTokens.Space.s12)
             }
         }
         .padding(.vertical, MachinesSettingsMetrics.factPadding)

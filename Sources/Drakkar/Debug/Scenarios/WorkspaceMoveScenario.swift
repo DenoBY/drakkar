@@ -14,11 +14,13 @@ import Foundation
 /// The first move fails where the server cannot lay the workspace out, and nothing is lost: the workspace and its
 /// tabs are back on this Mac as they were; Retry moves it once the server can. Move to › This Mac brings it back: the
 /// copy on this Mac matches the first, and the server keeps nothing of it. A move left in both journals by a window
-/// that quit is ended when the next launch connects.
+/// that quit is ended when the next launch connects; Settings › Machines then finds the server's claude the same as
+/// the one this Mac's agents start.
 enum WorkspaceMoveScenario {
     static let scenario = Scenario(
         block: .machines,
         covers: ScenarioPaths(
+            "Sources/Drakkar/ThisMacClaude.swift",
             "Sources/DrakkarMachineLink/PlaceSheets+Move.swift",
             "Sources/DrakkarMachineLink/WorkspaceMoveRunner.swift",
             "Sources/DrakkarState/Claude/LocalClaude.swift",
@@ -34,7 +36,7 @@ enum WorkspaceMoveScenario {
             + "tab moves to a Docker server: the first try fails there and loses nothing, Retry moves it, Sessions "
             + "lists its session with the server; Move to › "
             + "This Mac brings it back as it was, the server keeps nothing; a move left in the journals ends at the "
-            + "next launch",
+            + "next launch; Settings › Machines says the server's claude is the same as this Mac's",
         launches: 4,
         needsServer: true
     ) { s in
@@ -332,6 +334,42 @@ enum WorkspaceMoveScenario {
             let project = try s.found(store.appWindows.projects.first, "sundial open again")
             let workspace = try s.found(project.workspaces.first { $0.branch == name }, "\(name) on this Mac")
             try await requireSame(kept.fingerprint, at: workspace.path, s: s)
+        }
+        try await sameClaude(on: server, s: s)
+    }
+
+    /// Settings › Machines compares the server's claude with the one this Mac's agents start, not another on the Mac:
+    /// the same version, nothing to update.
+    private static func sameClaude(on server: ScenarioServer, s: ScenarioContext) async throws {
+        let store = s.app.store
+        let version = try await s.prepare("This Mac's agents' claude, the one planted on \(server.name)") {
+            try s.found(try await store.serverPlaces.thisMacMoveAgent(.claude)?.version(), "this Mac's claude version")
+        }
+        let window = try s.ui.projectWindow(of: try s.found(store.appWindows.projects.first, "sundial").id)
+        var shown: NSWindow?
+        try await s.step("Press ⌘, (Settings…)") {
+            try s.user.press(",", .command, in: window)
+        } expect: {
+            let found = try s.ui.settingsWindow()
+            _ = try s.ui.accessibleButton("Machines", in: found)
+            shown = found
+        }
+        let settings = try s.found(shown, "the Settings window")
+        try await s.step("Click Machines") {
+            try s.user.press(try s.ui.accessibleButton("Machines", in: settings))
+        } expect: {
+            _ = try s.ui.accessibleButton(server.name, in: settings)
+        }
+        try await s.step("Click \(server.name)", within: .seconds(30)) {
+            try s.user.press(try s.ui.accessibleButton(server.name, in: settings))
+        } expect: {
+            let same = "\(version) · same as this Mac"
+            try s.check(s.ui.showsText(same, in: settings), "“\(same)”", got: s.ui.summary(of: settings))
+            try s.check(
+                !s.ui.showsText(startingWith: "Updating to ", in: settings),
+                "no update of \(server.name)'s claude",
+                got: "Updating to …"
+            )
         }
     }
 
