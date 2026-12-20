@@ -35,7 +35,10 @@ final class GitLogFilterBar: Surface {
     /// Hide branches / Show branches, first in the bar: lit while the branches column shows.
     private let treeToggle = ChromeButton(icon: .branch, style: .statusIcon)
 
-    init(store: GitLogStore) {
+    /// - Parameters:
+    ///   - store: The log the search and Fetch and refresh act on.
+    ///   - menu: The chips' popovers, whose × clears its chip.
+    init(store: GitLogStore, menu: GitLogFilterMenu) {
         self.store = store
         super.init()
         dividers = [.bottom]
@@ -45,7 +48,7 @@ final class GitLogFilterBar: Surface {
                 guard let self else { return }
                 delegate?.filterBar(self, toggle: kind)
             }
-            chip.onClear = { [weak self] in self?.clear(kind) }
+            chip.onClear = { [weak menu] in menu?.clear(kind) }
             addSubview(chip)
         }
         addSubview(treeToggle)
@@ -112,16 +115,6 @@ final class GitLogFilterBar: Surface {
         for (chip, frame) in zip(shown, frames.chips) { chip.frame = frame }
         fetchButton.frame = frames.button ?? .zero
         return frames.height
-    }
-
-    private func clear(_ kind: GitLogChip) {
-        switch kind {
-        case .project: store.filters.projects = []
-        case .branch: store.filters.branches = []
-        case .user: store.filters.author = nil
-        case .date: store.filters.date = nil
-        case .paths: store.filters.paths = []
-        }
     }
 
     /// Frames of the filter bar's parts in a log `width` wide, and the bar's height.

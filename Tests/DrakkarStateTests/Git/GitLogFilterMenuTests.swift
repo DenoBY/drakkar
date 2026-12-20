@@ -41,6 +41,28 @@ struct GitLogFilterMenuTests {
         withExtendedLifetime(harness) {}
     }
 
+    @Test("The × of a chip clears its filter alone")
+    func clearChip() async {
+        let (log, harness) = await openLog()
+        let menu = GitLogFilterMenu(store: log)
+        log.filters.projects = ["api"]
+        log.filters.branches = [LogBranch(ref: "main")]
+        log.filters.author = "Ann"
+        log.filters.date = .last7Days
+        log.filters.paths = ["src/"]
+        log.filters.text = "fix"
+
+        menu.clear(.branch)
+        #expect(log.filters.branches.isEmpty && log.filters.author == "Ann")
+        menu.clear(.project)
+        menu.clear(.user)
+        menu.clear(.date)
+        menu.clear(.paths)
+        #expect(log.filters.projects.isEmpty && log.filters.author == nil && log.filters.date == nil)
+        #expect(log.filters.paths.isEmpty && log.filters.text == "fix")
+        withExtendedLifetime(harness) {}
+    }
+
     @Test("Paths reads the tracked files when shown, and lists nothing until they come")
     func pathsRead() async {
         let (log, harness) = await openLog(tracked: ["README.md", "src/a.swift", "src/b.swift"])

@@ -96,6 +96,17 @@ package final class GitLogFilterMenu {
         isRangeOpen = false
     }
 
+    /// The × of `chip`: the log shows everything again for it.
+    package func clear(_ chip: GitLogChip) {
+        switch chip {
+        case .project: chooseAllProjects()
+        case .branch: chooseAllBranches()
+        case .user: store.filters.author = nil
+        case .date: store.filters.date = nil
+        case .paths: store.filters.paths = []
+        }
+    }
+
     // MARK: - Values
 
     /// The Branch chip's value: none for all branches, the one branch with its project, the first of several and

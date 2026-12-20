@@ -46,8 +46,8 @@ final class GitLogPanel: FlippedView {
         self.store = store
         self.project = project
         self.feature = feature
-        bar = GitLogFilterBar(store: store)
         state = GitLogPanelState(store: store)
+        bar = GitLogFilterBar(store: store, menu: state.filterMenu)
         let app = project.windowApp
         columns = GitLogColumns(
             wantedTree: app?.gitTreeWidth,
