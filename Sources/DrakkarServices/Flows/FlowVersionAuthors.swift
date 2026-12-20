@@ -42,7 +42,7 @@ struct FlowVersionAuthors: Codable, Sendable, Equatable {
         do throws(VersionedFileError) {
             try file.replace(with: self)
         } catch {
-            Self.log.error("Keeping who wrote a version failed", detail: error.sentence)
+            Self.log.error("Keeping who wrote a version failed", error: error)
         }
     }
 

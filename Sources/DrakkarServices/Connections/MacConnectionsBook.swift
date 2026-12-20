@@ -90,7 +90,7 @@ package struct MacConnectionsBook: ConnectionsBook, ConnectionsBookEdits {
                     let values = try await secrets.values(of: [secret], in: connection.name, asking: false)
                     if let value = values[secret] { environment[variable] = value }
                 } catch {
-                    log.error("A secret stays out of Scratch", detail: "\(name): \(error.description)")
+                    log.error("A secret stays out of Scratch", error: error, context: name)
                 }
                 continue
             }
@@ -99,7 +99,7 @@ package struct MacConnectionsBook: ConnectionsBook, ConnectionsBookEdits {
                     environment[variable] = value
                 }
             } catch {
-                log.error("A secret stays out of an agent", detail: error.description)
+                log.error("A secret stays out of an agent", error: error)
             }
         }
         return environment

@@ -49,7 +49,7 @@ package struct SignInRenameQueue: Sendable {
                 try stored.write(renames)
             }
         } catch {
-            Self.log.error("The renames waiting for servers were not kept", detail: error.sentence)
+            Self.log.error("The renames waiting for servers were not kept", error: error)
         }
     }
 

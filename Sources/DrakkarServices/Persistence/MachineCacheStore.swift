@@ -307,7 +307,7 @@ package actor FileMachineCache: MachineCacheStoring {
             try file.write(content)
             return true
         } catch {
-            Self.log.error("A server's \(file.url.lastPathComponent) not written", detail: error.sentence)
+            Self.log.error("A server's \(file.url.lastPathComponent) not written", error: error)
             return false
         }
     }

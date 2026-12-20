@@ -126,7 +126,7 @@ package struct ConnectionCallJournal: Sendable {
             guard records != before else { return }
             try stored.write(records)
         } catch {
-            Self.log.error("The journal of connection calls can't be written", detail: error.sentence)
+            Self.log.error("The journal of connection calls can't be written", error: error)
         }
     }
 

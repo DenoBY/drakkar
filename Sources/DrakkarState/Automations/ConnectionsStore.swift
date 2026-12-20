@@ -124,7 +124,7 @@ package final class ConnectionsStore {
                     environment[variable] = value
                 }
             } catch {
-                Self.log.error("A secret stays out of a session", detail: error.description)
+                Self.log.error("A secret stays out of a session", error: error)
             }
         }
         return environment
