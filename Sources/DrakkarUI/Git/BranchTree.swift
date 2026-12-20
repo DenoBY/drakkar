@@ -3,24 +3,25 @@ import DrakkarCore
 import DrakkarModel
 import DrakkarState
 
-/// The branches column: Local and Remote, folders, branches; a click picks a branch, a double-click filters the log.
-package final class BranchTree: FlippedView {
+/// What the clicks in the branches column ask of its panel.
+protocol BranchTreeDelegate: AnyObject {
     /// A click on a branch row or the HEAD row, with the ⇧ and ⌘ it was made with.
-    var onClickBranch: ((BranchTreeRow, NSEvent.ModifierFlags) -> Void)?
+    func branchTree(_ tree: BranchTree, click row: BranchTreeRow, modifiers: NSEvent.ModifierFlags)
     /// The second click of a double-click on a branch row or the HEAD row, made without ⇧ and ⌘; the first came as
     /// a click.
-    var onDoubleClickBranch: ((BranchTreeRow) -> Void)?
-    var onToggleGroup: ((String) -> Void)?
+    func branchTree(_ tree: BranchTree, doubleClick row: BranchTreeRow)
+    /// A click on Local, Remote, a folder or a project: opens or closes it.
+    func branchTree(_ tree: BranchTree, toggle group: String)
     /// A right click on a branch row, at its point in the window.
-    var onMenu: ((BranchTreeRow, NSPoint) -> Void)?
+    func branchTree(_ tree: BranchTree, menuOf row: BranchTreeRow, at point: NSPoint)
+}
+
+/// The branches column: Local and Remote, folders, branches; a click picks a branch, a double-click filters the log.
+package final class BranchTree: FlippedView {
+    weak var delegate: (any BranchTreeDelegate)?
     private var views: [TreeRowView] = []
     private var width: CGFloat = 0
     private var shown: (rows: [BranchTreeRow], selection: BranchTreeSelection)?
-
-    /// The branches of the rows shown, top to bottom: what a ⇧-click's range runs over.
-    var shownBranches: [BranchKey] {
-        shown?.rows.compactMap(\.key) ?? []
-    }
 
     /// Left edges of the chevron slot and the icon of a row at `depth` in the branch tree.
     ///
@@ -55,14 +56,21 @@ package final class BranchTree: FlippedView {
             let row = rows[index]
             let view = TreeRowView(row: row, isSelected: picked[index], corners: corners[index])
             view.onPress = { [weak self] modifiers in
-                if let group = row.group { self?.onToggleGroup?(group) }
-                if row.key != nil || row.isHead { self?.onClickBranch?(row, modifiers) }
+                guard let self else { return }
+                if let group = row.group { delegate?.branchTree(self, toggle: group) }
+                if row.key != nil || row.isHead { delegate?.branchTree(self, click: row, modifiers: modifiers) }
             }
             if row.branch != nil || row.isHead {
-                view.onDoubleClick = { [weak self] in self?.onDoubleClickBranch?(row) }
+                view.onDoubleClick = { [weak self] in
+                    guard let self else { return }
+                    delegate?.branchTree(self, doubleClick: row)
+                }
             }
             if row.branch != nil {
-                view.onMenu = { [weak self] point in self?.onMenu?(row, point) }
+                view.onMenu = { [weak self] point in
+                    guard let self else { return }
+                    delegate?.branchTree(self, menuOf: row, at: point)
+                }
             }
             addSubview(view)
             return view

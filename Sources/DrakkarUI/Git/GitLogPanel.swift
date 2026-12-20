@@ -94,14 +94,7 @@ final class GitLogPanel: FlippedView {
         tableScroll.scrollerRoom = .sideways
         treeScroll.documentView = tree
         tableScroll.documentView = table
-        tree.onClickBranch = { [weak self] row, modifiers in self?.click(row, modifiers: modifiers) }
-        tree.onDoubleClickBranch = { [weak self] row in self?.doubleClick(row) }
-        tree.onMenu = { [weak self] row, point in self?.showMenu(of: row, at: point) }
-        tree.onToggleGroup = { [weak self] group in
-            guard let self else { return }
-            state.branches.toggle(group: group)
-            render()
-        }
+        tree.delegate = self
         table.onSelect = { [weak self] commit in self?.store.select(commit) }
         table.onOpen = { [weak self] commit in self?.openInReview(commit) }
         table.onMenu = { [weak self] commit, point in self?.showMenu(of: commit, at: point) }
@@ -291,36 +284,6 @@ final class GitLogPanel: FlippedView {
         _ = store.trackedFiles
         popover?.rebuild()
         needsLayout = true
-    }
-
-    // MARK: - Branch tree
-
-    private func click(_ row: BranchTreeRow, modifiers: NSEvent.ModifierFlags) {
-        var click: BranchClick = []
-        if modifiers.contains(.shift) { click.insert(.range) }
-        if modifiers.contains(.command) { click.insert(.toggle) }
-        state.branches.click(row, click)
-        render()
-    }
-
-    private func doubleClick(_ row: BranchTreeRow) {
-        state.branches.doubleClick(row)
-        render()
-    }
-
-    /// The right-click menu of a branch row, at `point` of the window, where the click was.
-    ///
-    /// One branch: the branch's menu of its project's store, as the branch menu's `›` shows it, but for Show
-    /// in Git log; several: Delete N branches alone. Delete goes through this panel's store either way.
-    private func showMenu(of row: BranchTreeRow, at point: NSPoint) {
-        guard let window, let feature else { return }
-        let picked = state.branches.selection
-        let target = state.branches.menuTarget(for: row)
-        if state.branches.selection != picked { render() }
-        guard let target else { return }
-        let entries = feature.logBranchEntries(store, keys: target.keys, branch: target.branch, owner: target.owner)
-        let menu = PopupMenu(entries, width: Metrics.rowMenuWidth)
-        menu.show(in: window, anchor: nil, placement: .at(point))
     }
 
     // MARK: - Filters
@@ -517,5 +480,40 @@ extension GitLogPanel: AskFirstDelegate {
     func askFirst(_ askFirst: AskFirst, ask question: StopQuestion, confirm: @escaping @MainActor () -> Void) {
         guard let window else { return }
         question.ask(in: window, onConfirm: confirm)
+    }
+}
+
+extension GitLogPanel: BranchTreeDelegate {
+    func branchTree(_ tree: BranchTree, click row: BranchTreeRow, modifiers: NSEvent.ModifierFlags) {
+        var click: BranchClick = []
+        if modifiers.contains(.shift) { click.insert(.range) }
+        if modifiers.contains(.command) { click.insert(.toggle) }
+        state.branches.click(row, click)
+        render()
+    }
+
+    func branchTree(_ tree: BranchTree, doubleClick row: BranchTreeRow) {
+        state.branches.doubleClick(row)
+        render()
+    }
+
+    /// The right-click menu of a branch row, at `point` of the window, where the click was.
+    ///
+    /// One branch: the branch's menu of its project's store, as the branch menu's `›` shows it, but for Show
+    /// in Git log; several: Delete N branches alone. Delete goes through this panel's store either way.
+    func branchTree(_ tree: BranchTree, menuOf row: BranchTreeRow, at point: NSPoint) {
+        guard let window, let feature else { return }
+        let picked = state.branches.selection
+        let target = state.branches.menuTarget(for: row)
+        if state.branches.selection != picked { render() }
+        guard let target else { return }
+        let entries = feature.logBranchEntries(store, keys: target.keys, branch: target.branch, owner: target.owner)
+        let menu = PopupMenu(entries, width: Metrics.rowMenuWidth)
+        menu.show(in: window, anchor: nil, placement: .at(point))
+    }
+
+    func branchTree(_ tree: BranchTree, toggle group: String) {
+        state.branches.toggle(group: group)
+        render()
     }
 }
