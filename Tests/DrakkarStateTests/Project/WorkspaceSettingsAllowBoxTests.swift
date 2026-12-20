@@ -2,7 +2,6 @@ import DrakkarModel
 import Testing
 
 @testable import DrakkarState
-@testable import DrakkarUI
 
 @MainActor
 @Suite("Workspace settings: the box over commands waiting for Allow")

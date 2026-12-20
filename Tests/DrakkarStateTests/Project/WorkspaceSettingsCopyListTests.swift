@@ -4,7 +4,6 @@ import Foundation
 import Testing
 
 @testable import DrakkarState
-@testable import DrakkarUI
 
 @MainActor
 @Suite("Workspace settings: the copy list's copied and synced lines")
