@@ -22,13 +22,13 @@ struct ReviewActions {
 /// The work area of the Review mode: header, the diff with notes, and the footer actions.
 ///
 /// CHANGED FILES lives in the sidebar; this view fills it and takes the keyboard from it.
-final class ReviewView: FlippedView, DiffViewDelegate {
-    private let store: ReviewStore
+final class ReviewView: FlippedView {
+    let store: ReviewStore
     private weak var project: ProjectStore?
-    private let actions: ReviewActions
+    let actions: ReviewActions
     private let header = ReviewHeader()
     private let fileList: ReviewFileList
-    private let diffView = DiffView(
+    let diffView = DiffView(
         options: DiffView.Options(lines: .review, noteInset: ReviewMetrics.diffNoteInset, namesUnreadable: true)
     )
     /// Over the diff while it shows a changed image or PDF: its versions as pictures.
@@ -43,11 +43,11 @@ final class ReviewView: FlippedView, DiffViewDelegate {
     /// Over the diff of an agent file that was not carried.
     private let agentConflictBar = AgentFileConflictBar()
     /// Over the diff while the project has not said whether its language servers may start: Start, Not now.
-    private let permissionBar = ServerPermissionBar()
+    let permissionBar = ServerPermissionBar()
     /// Over the diff while the place's server does not answer: the last known changes, Reconnect.
     private let offlineStrip = OfflineStrip()
     /// The place's server while it does not answer.
-    private var offline: OfflineMachine?
+    var offline: OfflineMachine?
     private var liftsNotices = false
     private var empty: EmptyStateView?
     /// `fix-reattach has no changes against main.`, centred where the diff would be.
@@ -55,22 +55,22 @@ final class ReviewView: FlippedView, DiffViewDelegate {
     /// Title and message of `empty`.
     private var emptyWords: [String]?
     private var loop: ObservationLoop?
-    private var shownSelection: ReviewSelection?
-    private var notes: [DiffLineID: LineNote] = [:]
-    private var noteViews: [DiffLineID: NSView] = [:]
-    private var editing: Editing?
+    var shownSelection: ReviewSelection?
+    var notes: [DiffLineID: LineNote] = [:]
+    var noteViews: [DiffLineID: NSView] = [:]
+    var editing: Editing?
     /// The file clicked in CHANGED FILES: its draft takes the keyboard when it opens again.
-    private var draftKeyboardPath: String?
+    var draftKeyboardPath: String?
     /// The project's files, whose language servers the ⌘-hover link asks.
-    private weak var files: FilesStore?
+    weak var files: FilesStore?
     /// The file shown, as Review holds it on its language server.
-    private var heldFile: ReviewedFile?
+    var heldFile: ReviewedFile?
     /// The line of a definition in a changed file picked for it: the cursor goes there once the file shows.
-    private var pendingDefinition: (path: String, line: DiffLineID)?
+    var pendingDefinition: (path: String, line: DiffLineID)?
 
     /// The note being written in the file at `path` and where it is: its line, its saved note, the text
     /// of the row clicked and the picked rows of a new note on a range.
-    private struct Editing {
+    struct Editing {
         var path: String
         var place: NoteDraft.Place
 
@@ -225,7 +225,7 @@ final class ReviewView: FlippedView, DiffViewDelegate {
 
     // MARK: - Render
 
-    private func render() {
+    func render() {
         guard let project, let target = store.target else { return }
         let files = store.files
         let notes = store.notebook.notes
@@ -383,7 +383,7 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         }
     }
 
-    private var isShownInWindow: Bool {
+    var isShownInWindow: Bool {
         window != nil && !isHiddenOrHasHiddenAncestor
     }
 
@@ -519,181 +519,6 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         resizeNotes()
     }
 
-    // MARK: - Notes
-
-    private func showNotes(_ fileNotes: [LineNote]) {
-        var wanted: [DiffLineID: LineNote] = [:]
-        for note in fileNotes { wanted[note.rowID] = note }
-        diffView.noteLines = Set(wanted.keys).union(editing.map { [$0.line] } ?? [])
-        diffView.outdatedNoteLines = Set(wanted.filter(\.value.isOutdated).keys)
-        let changed = wanted.filter { notes[$0.key] != $0.value }.map(\.key)
-        let removed = notes.keys.filter { wanted[$0] == nil }
-        notes = wanted
-        for line in removed where editing?.line != line {
-            diffView.setAccessory(nil, below: line)
-            noteViews[line] = nil
-        }
-        for line in changed where editing?.line != line {
-            guard let note = wanted[line] else { continue }
-            let view = SavedNoteView(
-                text: note.note.text,
-                lines: Self.rangeLabel(note.note),
-                outdated: note.isOutdated ? note : nil,
-                inset: noteInset,
-                right: noteRight
-            )
-            view.onEdit = { [weak self] in self?.beginEditing(line, note: self?.notes[line], rowText: nil) }
-            view.onDelete = { [weak self] in self?.store.notebook.removeNote(note.id) }
-            install(view, below: line)
-        }
-        // A note in lines folded away opens its fold, so no note is out of sight.
-        if let document = diffView.document {
-            for line in wanted.keys where document.isInGap(line) { diffView.reveal(line) }
-        }
-    }
-
-    private func install(_ view: NSView, below line: DiffLineID) {
-        view.frame.size = NSSize(width: noteWidth, height: height(of: view, width: noteWidth))
-        noteViews[line] = view
-        diffView.setAccessory(view, below: line)
-    }
-
-    private var noteWidth: CGFloat {
-        diffView.accessoryWidth
-    }
-
-    private func height(of view: NSView, width: CGFloat) -> CGFloat {
-        if let saved = view as? SavedNoteView { return saved.height(forWidth: width) }
-        if let editor = view as? NoteEditorView { return editor.height(forWidth: width) }
-        return view.frame.height
-    }
-
-    private func resizeNotes() {
-        var changed = false
-        for view in noteViews.values {
-            let height = height(of: view, width: noteWidth)
-            if view.frame.height != height {
-                view.frame.size.height = height
-                changed = true
-            }
-        }
-        if changed { diffView.accessoryLayoutDidChange() }
-    }
-
-    /// The code column of the diff, where a note's dot sits.
-    private var noteInset: CGFloat {
-        guard let selection = shownSelection else { return 0 }
-        let numbers = selection.diff.hunks.flatMap(\.lines).flatMap { [$0.oldNumber ?? 0, $0.newNumber ?? 0] }
-        let maxNumber = max(numbers.max() ?? 1, selection.newFileLines?.count ?? 0)
-        let document = DiffDocument(diff: selection.diff, newFileLines: selection.newFileLines)
-        let columns = DiffColumns(
-            metrics: diffView.metrics,
-            mode: diffView.mode,
-            maxNumber: maxNumber,
-            hasOldNumbers: document.hasOldNumbers,
-            hasNewNumbers: document.hasNewNumbers
-        )
-        return columns.codeX - (diffView.mode == .final ? ReviewMetrics.finalNoteShift : 0)
-    }
-
-    /// Room a note keeps at its right end: its margin past the diff's change map and scroller.
-    private var noteRight: CGFloat {
-        ReviewMetrics.noteRight + diffView.rightOverlays
-    }
-
-    private func updateNoteInsets() {
-        let inset = noteInset
-        let right = noteRight
-        for view in noteViews.values {
-            (view as? SavedNoteView)?.inset = inset
-            (view as? SavedNoteView)?.right = right
-            (view as? NoteEditorView)?.inset = inset
-            (view as? NoteEditorView)?.right = right
-        }
-        resizeNotes()
-    }
-
-    /// What a note being written is on, as its editor's caption says it: `line 53`, `lines 47–49`.
-    private static func caption(of place: NoteDraft.Place) -> String {
-        let note = place.note?.note
-        let lines = place.range?.excerpt.lines ?? note?.endLine.map { (note?.line ?? $0)...$0 }
-        return lines.map { $0.count > 1 ? "lines \($0.lowerBound)–\($0.upperBound)" : "line \($0.lowerBound)" }
-            ?? "line \(place.line)"
-    }
-
-    /// `L47–49` before the text of a range note, `nil` for a one-line note.
-    private static func rangeLabel(_ note: ReviewNote) -> String? {
-        guard let end = note.endLine else { return nil }
-        return end > note.line ? "L\(note.line)–\(end)" : "L\(note.line)"
-    }
-
-    func diffView(_ diffView: DiffView, didClickLineNumberOf line: DiffRowLine) {
-        beginEditing(line.id, note: notes[line.id], rowText: line.text)
-    }
-
-    func diffView(_ diffView: DiffView, didAskNoteOn pick: DiffPick) {
-        guard let last = pick.rows.last else { return }
-        // One note per row: a range ending on a noted row edits that note.
-        if let existing = notes[last.id] {
-            beginEditing(last.id, note: existing, rowText: last.text)
-        } else {
-            let range = NoteRange(excerpt: pick.excerpt, block: pick.block)
-            beginEditing(last.id, note: nil, rowText: last.text, range: range)
-        }
-    }
-
-    func diffView(_ diffView: DiffView, openInEditorAt line: Int) {
-        guard let target = store.target, let file = shownSelection?.file, file.kind != .deleted else { return }
-        // A commit's line is not the working copy's: the file opens as it is now.
-        actions.openFile(target.path.appending(path: file.path), shownSelection?.commit == nil ? line : nil)
-    }
-
-    func diffView(_ diffView: DiffView, stepFileBy offset: Int) {
-        guard let current = shownSelection?.file.path, let path = store.file(offset, from: current) else { return }
-        closeEditor()
-        store.select(path)
-    }
-
-    func diffViewWantsToLeave(_ diffView: DiffView) -> Bool {
-        // The sidebar may be hidden (⌘B): the keyboard then stays in the diff.
-        guard !fileList.isHiddenOrHasHiddenAncestor else { return false }
-        return fileList.takeKeyboard()
-    }
-
-    func diffView(_ diffView: DiffView, rollBack blocks: [ChangeBlock]) {
-        Task { await store.rollBack(blocks) }
-    }
-
-    func diffViewDidReloadRows(_ diffView: DiffView) {
-        find.rowsChanged()
-    }
-
-    func diffView(_ diffView: DiffView, findNextBackwards backwards: Bool) -> Bool {
-        // Over pictures the bar waits hidden: its keys are the pictures' then.
-        guard find.isOpen, !find.bar.isHidden else { return false }
-        find.step(backwards: backwards)
-        return true
-    }
-
-    func diffViewCancelled(_ diffView: DiffView) -> Bool {
-        guard find.isOpen, !find.bar.isHidden else { return false }
-        find.close()
-        return true
-    }
-
-    func diffViewDidChangeSelection(_ diffView: DiffView) {
-        guard let project, let target = store.target else { return }
-        let showsCopyLines = shownSelection?.commit == nil
-        let code = showsCopyLines ? diffView.selectedCode : nil
-        project.shownStore.askSelected(code, in: target.path)
-    }
-
-    func diffView(_ diffView: DiffView, askAbout code: AskCode) {
-        guard let project, let target = store.target else { return }
-        project.shownStore.askInPanel(about: code, in: target.path)
-    }
-
-    /// The file the diff shows, as Ask about file takes it; `nil` without one or for a commit's.
     var askFile: (code: AskCode, copy: URL)? {
         guard let target = store.target, let file = shownSelection?.file, shownSelection?.commit == nil,
             file.kind != .deleted
@@ -704,242 +529,6 @@ final class ReviewView: FlippedView, DiffViewDelegate {
     /// Gives the diff the keyboard.
     func focusDiff() {
         diffView.takeKeyboard()
-    }
-
-    func diffView(_ diffView: DiffView, didChangeModeTo mode: DiffMode) {
-        header.modes.selectedIndex = Self.modes.firstIndex(of: mode) ?? 1
-        pictures.mode = mode
-        updateNoteInsets()
-        keepKeyboardOffHiddenEditor()
-    }
-
-    private func beginEditing(_ line: DiffLineID, note: LineNote?, rowText: String?, range: NoteRange? = nil) {
-        // One draft per file: another line takes the keyboard back to it rather than opening a second editor.
-        if focusDraft() { return }
-        closeEditor()
-        guard let path = shownSelection?.file.path else { return }
-        var place = NoteDraft.Place(line: 0, onRemovedLine: false, rowText: rowText, note: note, range: range)
-        place.lineID = line
-        openEditor(Editing(path: path, place: place), text: note?.note.text ?? "", focus: true)
-    }
-
-    private func openEditor(_ editing: Editing, text: String, focus: Bool) {
-        guard let target = store.target else { return }
-        let outdated = outdatedNote(of: editing.place)
-        var lines = outdated?.changeWording ?? Self.caption(of: editing.place)
-        // Written while the server does not answer, the note waits here.
-        if let offline { lines += " · kept on this Mac until \(offline.name) is back" }
-        let editor = NoteEditorView(
-            text: text,
-            agent: target.isMain && store.targetAgent == nil ? nil : store.targetAgent?.kind ?? .defaultAgent,
-            lines: lines,
-            commit: store.shownCommit.map { NoteCommit(copy: store.name(of: target), hash: GitText.short($0.hash)) },
-            inset: noteInset,
-            right: noteRight
-        )
-        editor.showChanged(outdated)
-        self.editing = editing
-        editor.onCancel = { [weak self] in self?.discardEditor() }
-        editor.onSave = { [weak self] text in self?.saveNote(text) }
-        editor.onResize = { [weak self] in self?.resizeNotes() }
-        editor.onTextChange = { [weak self] in self?.keepDraft() }
-        install(editor, below: editing.line)
-        diffView.noteLines.insert(editing.line)
-        if focus { DispatchQueue.main.async { [weak editor] in editor?.focus() } }
-    }
-
-    /// Puts the keyboard back in the open draft; false when the editor is empty or unchanged, so no draft.
-    ///
-    /// A draft whose line is folded away, or removed while Final is shown, is brought on screen first:
-    /// the keyboard must never go into an editor the user cannot see.
-    private func focusDraft() -> Bool {
-        guard let editing, store.notebook.draft(inFile: editing.path) != nil,
-            let editor = noteViews[editing.line] as? NoteEditorView
-        else { return false }
-        // Still a draft when its line cannot be shown: another note must not take its place.
-        guard showLine(editing.line, leavingFinal: true), !editor.isHidden else { return true }
-        editor.scrollToVisible(editor.bounds)
-        editor.focus()
-        return true
-    }
-
-    /// Makes a line one of the diff's rows, so the view below it shows.
-    ///
-    /// - Parameters:
-    ///   - line: The line of the note being written.
-    ///   - leavingFinal: Switches Final to Changes for a removed line, which Final does not show.
-    /// - Returns: False when the line cannot be shown.
-    private func showLine(_ line: DiffLineID, leavingFinal: Bool) -> Bool {
-        if diffView.reveal(line) { return true }
-        guard leavingFinal, diffView.mode == .final else { return false }
-        diffView.switchMode(to: .changes)
-        return diffView.reveal(line)
-    }
-
-    /// Takes the keyboard out of the note editor once its line is not on screen (another mode).
-    private func keepKeyboardOffHiddenEditor() {
-        guard let editing, let editor = noteViews[editing.line], editor.isHidden,
-            (window?.firstResponder as? NSView)?.isDescendant(of: editor) == true
-        else { return }
-        window?.makeFirstResponder(diffView)
-    }
-
-    /// Hands the editor's text to the review as the file's draft, so it outlives the editor.
-    private func keepDraft() {
-        guard let editing, let editor = noteViews[editing.line] as? NoteEditorView else { return }
-        store.notebook.keepDraft(NoteDraft(place: editing.place, text: editor.text), inFile: editing.path)
-    }
-
-    /// Lines of a file with a saved note, but for the note being edited.
-    private func notedLines(inFile path: String, besides edited: LineNote?) -> Set<DiffLineID> {
-        Set(store.notebook.notes(inFile: path).filter { $0.id != edited?.id }.map(\.rowID))
-    }
-
-    /// Opens the draft of a file shown again on its line with its text.
-    ///
-    /// The draft takes the keyboard, caret at the end, when the file was clicked or the diff had the
-    /// keyboard: the user came back to write. Arrows in CHANGED FILES only pass by, so the keyboard
-    /// stays in the list.
-    private func reopenDraft(inFile path: String) {
-        let takesKeyboard = draftKeyboardPath == path || diffView.hasKeyboard
-        draftKeyboardPath = nil
-        guard let draft = store.notebook.draft(inFile: path), let document = diffView.document else { return }
-        let noted = notedLines(inFile: path, besides: draft.place.note)
-        let editing = Editing(path: path, place: document.settle(following(draft.place), notedLines: noted))
-        openEditor(editing, text: draft.text, focus: false)
-        // The file comes back with its folds closed and maybe in Final: the editor must show.
-        _ = showLine(editing.line, leavingFinal: true)
-        keepDraft()
-        // After the click is done: the list takes the keyboard once it has reported the file.
-        guard takesKeyboard else { return }
-        DispatchQueue.main.async { [weak self] in
-            // Another file may be shown by then: focus only the draft this reopen chose.
-            guard let self, self.editing?.path == path else { return }
-            _ = self.focusDraft()
-        }
-    }
-
-    /// Keeps the note being written on its code after the file was read again (``DiffDocument/settle(_:notedLines:)``).
-    private func followEditedLine() {
-        guard let editing, let document = diffView.document else { return }
-        let noted = notedLines(inFile: editing.path, besides: editing.place.note)
-        let settled = Editing(
-            path: editing.path,
-            place: document.settle(following(editing.place), notedLines: noted)
-        )
-        if settled.line != editing.line, let editor = noteViews[editing.line] as? NoteEditorView {
-            let hadKeyboard = (window?.firstResponder as? NSView)?.isDescendant(of: editor) == true
-            diffView.setAccessory(nil, below: editing.line)
-            noteViews[editing.line] = nil
-            // A saved note on the line left comes back on the next render.
-            notes[editing.line] = nil
-            diffView.noteLines.remove(editing.line)
-            install(editor, below: settled.line)
-            diffView.noteLines.insert(settled.line)
-            if hadKeyboard { editor.focus() }
-        }
-        if let editor = noteViews[settled.line] as? NoteEditorView {
-            // A write may have changed the code of the note being edited, or brought it back.
-            let outdated = outdatedNote(of: settled.place)
-            editor.lines = outdated?.changeWording ?? Self.caption(of: settled.place)
-            if (editor.changed == nil) != (outdated == nil) {
-                editor.showChanged(outdated)
-                resizeNotes()
-            }
-        }
-        self.editing = settled
-        // A write may close the fold the line was opened in, or move the note into one; the mode stays
-        // as the user left it.
-        _ = showLine(settled.line, leavingFinal: false)
-        keepKeyboardOffHiddenEditor()
-        if settled.place != editing.place { keepDraft() }
-    }
-
-    /// The saved note a draft edits, as it is now, when its code changed: its editor keeps the quote.
-    private func outdatedNote(of place: NoteDraft.Place) -> LineNote? {
-        guard let edited = place.note else { return nil }
-        let saved = store.notebook.notes.first { $0.id == edited.id } ?? edited
-        return saved.isOutdated ? saved : nil
-    }
-
-    /// The place of a draft that edits a saved note, moved under the row the note shows under now: a write
-    /// in the file may have moved the note with its code.
-    private func following(_ place: NoteDraft.Place) -> NoteDraft.Place {
-        guard let edited = place.note, let saved = store.notebook.notes.first(where: { $0.id == edited.id }) else {
-            return place
-        }
-        var place = place
-        place.lineID = saved.rowID
-        return place
-    }
-
-    private func saveNote(_ text: String) {
-        guard let editing, let selection = shownSelection else { return }
-        let line = editing.line
-        let place = editing.place
-        store.notebook.discardDraft(inFile: editing.path)
-        closeEditor()
-        if let existing = place.note {
-            if store.notebook.notes.contains(where: { $0.id == existing.id }) {
-                store.notebook.updateNote(existing.id, text: text)
-            } else {
-                // Sent or cleared while it was being edited: it comes back as it was, under its row now.
-                var restored = existing
-                restored.rowLine = place.line
-                restored.onRemovedLine = place.onRemovedLine
-                if restored.note.endLine == nil {
-                    restored.note.line = place.line
-                    restored.note.isOnRemovedLine = place.onRemovedLine
-                }
-                store.notebook.restoreNote(restored, text: text)
-            }
-            return
-        }
-        if let range = place.range {
-            store.notebook.addRangeNote(
-                range.excerpt,
-                block: range.block,
-                rowLine: place.line,
-                onRemovedLine: place.onRemovedLine,
-                text: text
-            )
-            // The range is noted: the cursor stays on the note's line, the selection goes.
-            diffView.placeCursor(on: line)
-            return
-        }
-        let number = place.line
-        let code =
-            place.rowText ?? selection.newFileLines.flatMap {
-                $0.indices.contains(number - 1) ? $0[number - 1] : nil
-            } ?? ""
-        store.notebook.addNote(
-            path: selection.file.path,
-            line: number,
-            onRemovedLine: place.onRemovedLine,
-            code: code,
-            text: text
-        )
-    }
-
-    /// Cancel or Esc: the note being written goes, and its draft with it.
-    private func discardEditor() {
-        guard let editing else { return }
-        store.notebook.discardDraft(inFile: editing.path)
-        closeEditor()
-    }
-
-    /// Takes the editor off its line; a draft stays with the review and opens again with its file.
-    private func closeEditor() {
-        guard let editing else { return }
-        self.editing = nil
-        let line = editing.line
-        diffView.setAccessory(nil, below: line)
-        noteViews[line] = nil
-        // The saved note under it comes back on the next render.
-        notes[line] = nil
-        diffView.noteLines.remove(line)
-        render()
-        window?.makeFirstResponder(diffView)
     }
 
     // MARK: - Actions
@@ -1174,6 +763,82 @@ final class ReviewView: FlippedView, DiffViewDelegate {
     }
 }
 
+extension ReviewView: DiffViewDelegate {
+    func diffView(_ diffView: DiffView, didClickLineNumberOf line: DiffRowLine) {
+        beginEditing(line.id, note: notes[line.id], rowText: line.text)
+    }
+
+    func diffView(_ diffView: DiffView, didAskNoteOn pick: DiffPick) {
+        guard let last = pick.rows.last else { return }
+        // One note per row: a range ending on a noted row edits that note.
+        if let existing = notes[last.id] {
+            beginEditing(last.id, note: existing, rowText: last.text)
+        } else {
+            let range = NoteRange(excerpt: pick.excerpt, block: pick.block)
+            beginEditing(last.id, note: nil, rowText: last.text, range: range)
+        }
+    }
+
+    func diffView(_ diffView: DiffView, openInEditorAt line: Int) {
+        guard let target = store.target, let file = shownSelection?.file, file.kind != .deleted else { return }
+        // A commit's line is not the working copy's: the file opens as it is now.
+        actions.openFile(target.path.appending(path: file.path), shownSelection?.commit == nil ? line : nil)
+    }
+
+    func diffView(_ diffView: DiffView, stepFileBy offset: Int) {
+        guard let current = shownSelection?.file.path, let path = store.file(offset, from: current) else { return }
+        closeEditor()
+        store.select(path)
+    }
+
+    func diffViewWantsToLeave(_ diffView: DiffView) -> Bool {
+        // The sidebar may be hidden (⌘B): the keyboard then stays in the diff.
+        guard !fileList.isHiddenOrHasHiddenAncestor else { return false }
+        return fileList.takeKeyboard()
+    }
+
+    func diffView(_ diffView: DiffView, rollBack blocks: [ChangeBlock]) {
+        Task { await store.rollBack(blocks) }
+    }
+
+    func diffViewDidReloadRows(_ diffView: DiffView) {
+        find.rowsChanged()
+    }
+
+    func diffView(_ diffView: DiffView, findNextBackwards backwards: Bool) -> Bool {
+        // Over pictures the bar waits hidden: its keys are the pictures' then.
+        guard find.isOpen, !find.bar.isHidden else { return false }
+        find.step(backwards: backwards)
+        return true
+    }
+
+    func diffViewCancelled(_ diffView: DiffView) -> Bool {
+        guard find.isOpen, !find.bar.isHidden else { return false }
+        find.close()
+        return true
+    }
+
+    func diffViewDidChangeSelection(_ diffView: DiffView) {
+        guard let project, let target = store.target else { return }
+        let showsCopyLines = shownSelection?.commit == nil
+        let code = showsCopyLines ? diffView.selectedCode : nil
+        project.shownStore.askSelected(code, in: target.path)
+    }
+
+    func diffView(_ diffView: DiffView, askAbout code: AskCode) {
+        guard let project, let target = store.target else { return }
+        project.shownStore.askInPanel(about: code, in: target.path)
+    }
+
+    /// The file the diff shows, as Ask about file takes it; `nil` without one or for a commit's.
+    func diffView(_ diffView: DiffView, didChangeModeTo mode: DiffMode) {
+        header.modes.selectedIndex = Self.modes.firstIndex(of: mode) ?? 1
+        pictures.mode = mode
+        updateNoteInsets()
+        keepKeyboardOffHiddenEditor()
+    }
+}
+
 extension ReviewView: AskFirstDelegate {
     func askFirst(_ askFirst: AskFirst, ask question: StopQuestion, confirm: @escaping @MainActor () -> Void) {
         guard let window else { return }
@@ -1196,110 +861,5 @@ extension ReviewView: NSMenuItemValidation {
 
     private var canFind: Bool {
         !diffView.isHidden && !pictures.showsPictures
-    }
-}
-
-// MARK: - Definitions
-
-extension ReviewView: DiffDefinitionProvider {
-    func diffViewCanAskDefinitions(_ diffView: DiffView) -> Bool {
-        guard let heldFile, let files else { return false }
-        return files.languages.canAskDefinitions(in: heldFile)
-    }
-
-    func diffViewDefinitionsWait(_ diffView: DiffView) -> String? {
-        guard let heldFile, let files else { return nil }
-        return files.languages.definitionsWait(in: heldFile)?.message
-    }
-
-    func diffView(_ diffView: DiffView, hasDefinitionAt position: BufferPosition) async -> Bool {
-        guard let heldFile, let files else { return false }
-        return await files.languages.hasDefinition(in: heldFile, at: position)
-    }
-
-    func diffView(_ diffView: DiffView, goToDefinitionAt position: BufferPosition, quietly: Bool) {
-        guard let heldFile, let files else { return }
-        Task { [weak self] in
-            guard let target = await files.languages.definition(in: heldFile, at: position, quietly: quietly) else {
-                return
-            }
-            // Re-check after await: Review may be gone, or show another copy or a commit.
-            guard let self else { return files.languages.openDefinition(target) }
-            self.goToDefinition(target, files: files)
-        }
-    }
-
-    /// Shows a definition: in a file Review lists as changed, that file with the cursor on its line; in any
-    /// other file, the file in Files.
-    private func goToDefinition(_ target: DefinitionTarget, files: FilesStore) {
-        guard showLine(target.start.line + 1, of: target.path, in: target.copy) else {
-            return files.languages.openDefinition(target)
-        }
-    }
-
-    /// Shows a file of `copy` Review lists as changed with the cursor on its one-based `line`, or the file alone
-    /// without one: a definition, a place in code an Ask answer links.
-    ///
-    /// - Returns: False when Review does not show such a file of the copy, or shows a commit: nothing changes.
-    func showLine(_ line: Int?, of path: String, in copy: URL) -> Bool {
-        guard let target = store.target, store.shownCommit == nil,
-            copy.standardizedFileURL == target.path.standardizedFileURL,
-            // A file of another project than the one picked shows too: selecting it picks its project.
-            store.targetFiles.contains(where: { $0.path == path && $0.kind != .deleted })
-        else { return false }
-        let id = line.map(DiffLineID.new)
-        if shownSelection?.file.path == path, shownSelection?.commit == nil {
-            // Picking the file shown again would not show it again.
-            if let id { revealDefinition(id) }
-            return true
-        }
-        closeEditor()
-        pendingDefinition = id.map { (path, $0) }
-        store.select(path)
-        return true
-    }
-
-    /// Puts the cursor on a definition's line of the file shown, opening the fold it is in.
-    private func revealDefinition(_ line: DiffLineID) {
-        guard diffView.reveal(line) else { return }
-        diffView.placeCursor(on: line)
-        if !diffView.hasKeyboard { window?.makeFirstResponder(diffView) }
-    }
-
-    /// Holds the file shown on its language server while Review shows it: the working copy's text file.
-    private func holdShownFile() {
-        guard isShownInWindow, let selection = shownSelection, selection.commit == nil,
-            selection.file.kind != .deleted, let lines = selection.newFileLines, let copy = store.target,
-            let files = files ?? actions.files()
-        else { return releaseHeldFile() }
-        self.files = files
-        let file = ReviewedFile(
-            copy: copy.path,
-            path: selection.file.path,
-            text: lines.isEmpty ? "" : lines.joined(separator: "\n") + "\n"
-        )
-        guard file != heldFile else { return }
-        heldFile = file
-        Task { await files.languages.holdInReview(file) }
-    }
-
-    /// Lets go of the file shown: Review left it, or the view went.
-    private func releaseHeldFile() {
-        guard heldFile != nil else { return }
-        heldFile = nil
-        guard let files else { return }
-        Task { await files.languages.releaseReviewedFile() }
-    }
-
-    /// The question over the diff while the shown file's server waits for the project's Start, as in Files.
-    private func showPermissionQuestion(_ project: ProjectStore) {
-        // Read whether a file is held or not: the file is held outside the render too (the view shown again),
-        // and the render has to follow the server's state and the project's answer then.
-        let waits = files?.languages.reviewAsksToStartServers == true
-        let asks = waits && heldFile != nil
-        if asks, permissionBar.isHidden { permissionBar.show(project: project.project.name) }
-        guard permissionBar.isHidden == asks else { return }
-        permissionBar.isHidden = !asks
-        needsLayout = true
     }
 }

@@ -48,6 +48,7 @@ enum ReviewGroupDefinitionScenario {
             "Sources/DrakkarState/Files/FileLanguageServers+Features.swift",
             "Sources/DrakkarState/Review/ReviewStore+Projects.swift",
             "Sources/DrakkarUI/Review/ReviewView.swift",
+            "Sources/DrakkarUI/Review/ReviewView+Definitions.swift",
             "Sources/Drakkar/Debug/Scenarios/ReviewDefinitionScenario.swift",
         ),
         summary:
