@@ -30,11 +30,11 @@ struct AddedGroupProject: Sendable {
 }
 
 // `create_workspaces` and `add_workspace_project` of a server's agent in a folder of several repositories, as the
-// Mac's window makes them for its own (`ProjectStore+GroupChildren`, `+Groups`, `+GroupSetupApproval`): each workspace
-// is a folder with a worktree of every project its task names on one branch, and a record the engine keeps and tells
-// its clients of. Each project's setup runs in its worktree, in the folder's order, by the Mac's settings of that
-// project; one waiting for "Run this setup?" holds the agent until the user answers on the Mac. The agent starts in the
-// workspace's folder.
+// Mac's window makes them for its own (`WorkspaceCreation+GroupChildren`, `WorkspaceGroups+Records`,
+// `WorkspaceSetups+GroupApproval`): each workspace is a folder with a worktree of every project its task names on one
+// branch, and a record the engine keeps and tells its clients of. Each project's setup runs in its worktree, in the
+// folder's order, by the Mac's settings of that project; one waiting for "Run this setup?" holds the agent until the
+// user answers on the Mac. The agent starts in the workspace's folder.
 extension HostEngine {
     /// Makes the children `tasks` ask for in the folder of several repositories `project`.
     func createGroups(  // swiftlint:disable:this function_parameter_count

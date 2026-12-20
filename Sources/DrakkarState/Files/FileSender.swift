@@ -210,7 +210,7 @@ package final class FileSender {
     private func begin(_ item: FileSendItem, to target: FileSendTarget, plan: FileSendPlan, on store: ProjectStore)
         -> ActivityHandle?
     {
-        store.app?.activities.begin(
+        store.windowApp?.activities.begin(
             "Sending \(item.shown) to \(target.name)",
             on: target.isThisMac ? .thisMac : .server(target.name),
             place: store.project.name,

@@ -26,9 +26,9 @@ struct PlaceRowMenuTests {
         server.answers(harness, result)
         let place = try #require(project.places.stores.first)
         #expect(await eventually { place.workspaceLayout != nil })
-        let macTab = project.newTab(.shell)
-        _ = project.newTab(.shell)
-        project.activate(macTab)
+        let macTab = project.tabState.newTab(.shell)
+        _ = project.tabState.newTab(.shell)
+        project.tabState.activate(macTab)
         return Fixture(server: server, project: project, place: place, macTab: macTab)
     }
 
@@ -38,7 +38,7 @@ struct PlaceRowMenuTests {
         let project = fixture.project
         let place = fixture.place
 
-        #expect(place.clickRow(place.main) == .opensMenu)
+        #expect(place.tabState.clickRow(place.main) == .opensMenu)
 
         #expect(project.shownStore === project)
         #expect(project.activeTab === fixture.macTab)
@@ -52,9 +52,9 @@ struct PlaceRowMenuTests {
         let fixture = try await fixture()
         let project = fixture.project
         let place = fixture.place
-        #expect(place.clickRow(place.main) == .opensMenu)
+        #expect(place.tabState.clickRow(place.main) == .opensMenu)
 
-        place.openNewTab(.claude, in: place.main)
+        place.tabState.openNewTab(.claude, in: place.main)
 
         #expect(project.shownStore === place)
         #expect(place.viewState.mode == .workspaces)
@@ -69,10 +69,10 @@ struct PlaceRowMenuTests {
         let fixture = try await fixture()
         let project = fixture.project
         let place = fixture.place
-        let placeTab = place.newTab(.shell)
+        let placeTab = place.tabState.newTab(.shell)
         project.viewState.show(.review)
 
-        #expect(place.clickRow(place.main) == .showedTab)
+        #expect(place.tabState.clickRow(place.main) == .showedTab)
 
         #expect(project.shownStore === place)
         #expect(place.activeTab === placeTab)

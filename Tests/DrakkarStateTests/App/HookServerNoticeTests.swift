@@ -116,7 +116,7 @@ struct HookServerNoticeTests {
     func restartWithAgents() async throws {
         let harness = harness()
         let project = await harness.open()
-        let pane = try #require(project.newTab(.claude).agentPane)
+        let pane = try #require(project.tabState.newTab(.claude).agentPane)
         #expect(await eventually { pane.command != nil })
         server.losePort()
         #expect(await eventually { harness.store.hookNotice?.kind == .lost(agent: .claude) })
@@ -126,7 +126,7 @@ struct HookServerNoticeTests {
         #expect(notice.kind == .listeningAgain)
         harness.store.dismissHookNotice(id: notice.id)
 
-        let later = try #require(project.newTab(.claude).agentPane)
+        let later = try #require(project.tabState.newTab(.claude).agentPane)
         #expect(await eventually { later.command != nil })
         #expect(hookURL(of: later) == "http://127.0.0.1:5001/hook")
         #expect(harness.store.hookNotice == nil)
@@ -144,7 +144,7 @@ struct HookServerNoticeTests {
                 for await _ in release { return }
             }
         }
-        let pane = try #require(project.newTab(.claude).agentPane)
+        let pane = try #require(project.tabState.newTab(.claude).agentPane)
         var waiting = entered.makeAsyncIterator()
         await waiting.next()
         await harness.store.restartListening()
@@ -161,7 +161,7 @@ struct HookServerNoticeTests {
         server.canListen.withLock { $0 = false }
         await harness.store.restartListening()
         #expect(harness.store.hookNotice?.kind == .lost(agent: .claude))
-        let pane = try #require(project.newTab(.claude).agentPane)
+        let pane = try #require(project.tabState.newTab(.claude).agentPane)
         #expect(await eventually { pane.command != nil })
         #expect(hookURL(of: pane) == "http://127.0.0.1:5000/hook")
     }
@@ -173,12 +173,12 @@ struct HookServerNoticeTests {
         let notice = try #require(harness.store.hookNotice)
         harness.store.dismissHookNotice(id: notice.id)
         #expect(harness.store.hookNotice == nil)
-        _ = project.newTab(.claude)
+        _ = project.tabState.newTab(.claude)
         #expect(await eventually { harness.store.hookNotice?.kind == .lost(agent: .claude) })
 
         await harness.store.restartListening()
         if let again = harness.store.hookNotice { harness.store.dismissHookNotice(id: again.id) }
-        let pane = try #require(project.newTab(.claude).agentPane)
+        let pane = try #require(project.tabState.newTab(.claude).agentPane)
         #expect(await eventually { pane.command != nil })
         #expect(harness.store.hookNotice == nil)
     }

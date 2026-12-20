@@ -59,7 +59,7 @@ struct MachineOwnFilesTests {
         for store in [fixture.mac, fixture.box] {
             try fixture.write("{}\n", to: ".claude/settings.local.json", on: store)
             let shown = store.settings.snapshot()
-            store.saveWorkspaceSettings(
+            store.settings.saveWorkspaceSettings(
                 setup: nil,
                 teardown: nil,
                 copy: [Self.local.pattern, ".env"],
@@ -107,7 +107,7 @@ struct MachineOwnFilesTests {
         let fixture = try fixture()
         defer { fixture.remove() }
         for store in [fixture.mac, fixture.box] {
-            store.saveSharedCopyList(SharedCopyList(copy: [Self.local.pattern]))
+            store.settings.saveSharedCopyList(SharedCopyList(copy: [Self.local.pattern]))
         }
         let card = await fixture.card()
         let shared = try #require(card.form.sharedRows.first { $0.pattern == Self.local.pattern })

@@ -165,7 +165,7 @@ struct MultiRepoFilesTests {
         let disk = try await DiskWorkspaces(repositories: ["ivroshe/api", "ivroshe/web", "ivroshe/docs"])
         try disk.write("README.md", "needle at the root\n", in: disk.repo("ivroshe"))
         let project = await disk.open(disk.repo("ivroshe"))
-        await project.newWorkspace(
+        await project.creations.newWorkspace(
             NewWorkspaceRequest(
                 branchType: "feature",
                 branchName: "login",
@@ -204,7 +204,7 @@ struct MultiRepoFilesTests {
         try disk.write("CLAUDE.md", "needle for the agent\n", in: root)
         try disk.write("left.txt", "needle in a project left out\n", in: disk.repo("ivroshe/docs"))
         let project = await disk.open(root)
-        await project.newWorkspace(
+        await project.creations.newWorkspace(
             NewWorkspaceRequest(
                 branchType: "feature",
                 branchName: "login",

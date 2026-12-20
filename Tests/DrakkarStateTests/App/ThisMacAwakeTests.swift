@@ -21,7 +21,7 @@ struct ThisMacAwakeTests {
     /// An open project with one claude tab whose agent has started and is idle.
     private func idleAgent(_ harness: Harness) async throws -> PaneModel {
         let project = await harness.open()
-        let pane = try #require(project.newTab(.claude).agentPane)
+        let pane = try #require(project.tabState.newTab(.claude).agentPane)
         #expect(await eventually { pane.command != nil })
         harness.store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: pane.hookSession, agentID: pane.agentID))
         return pane
@@ -105,7 +105,7 @@ struct ThisMacAwakeTests {
         #expect(await eventually { await harness.hostAwake()?.agents == 1 })
         let project = try #require(harness.store.projects.first)
         let tab = try #require(project.tabs.first { $0.panes[pane.id] != nil })
-        project.close(tab, answer: .stop)
+        project.tabState.close(tab, answer: .stop)
         #expect(await eventually { await harness.hostAwake()?.agents == 0 })
     }
 
@@ -119,8 +119,8 @@ struct ThisMacAwakeTests {
         let place = try #require(project.places.stores.first)
         #expect(await eventually { !place.workspaces.isEmpty })
         #expect(harness.store.serverAgentsAtWork.isEmpty)
-        let working = try #require(place.newTab(.claude).agentPane)
-        let waiting = try #require(place.newTab(.claude).agentPane)
+        let working = try #require(place.tabState.newTab(.claude).agentPane)
+        let waiting = try #require(place.tabState.newTab(.claude).agentPane)
         // Started: a starting agent shows as working.
         working.isStarting = false
         waiting.isStarting = false

@@ -85,7 +85,7 @@ struct WorktreeEndToEndTests {
         try await disk.lockAsClaude(reused, pid: other, start: "Thu Jan  1 00:00:00 2026", in: repo)
 
         await project.refreshGit()
-        await project.refreshBusy()
+        await project.worktrees.refreshBusy()
         let copies = Dictionary(
             project.agentWorktrees(of: project.main).map { ($0.folderName, $0) },
             uniquingKeysWith: { first, _ in first }
@@ -163,7 +163,7 @@ struct WorktreeEndToEndTests {
         let elsewhere = disk.base.appending(path: "elsewhere", directoryHint: .isDirectory)
         try await disk.git("worktree", "add", "--quiet", "-b", "other", elsewhere.path(percentEncoded: false), in: repo)
         let project = await disk.open(repo)
-        await project.refreshBusy()
+        await project.worktrees.refreshBusy()
         let copy = try #require(project.agentWorktrees(of: project.main).first)
         #expect(copy.ownerName == "Codex")
         #expect(copy.copyState == .noAgentRunning || copy.copyState == .unmerged(additions: 1, deletions: 0))
@@ -184,7 +184,7 @@ struct WorktreeEndToEndTests {
         let project = await disk.open(repo)
         let setupFile = disk.base.appending(path: "setup.txt")
         let teardownFile = disk.base.appending(path: "teardown.txt")
-        let saved = project.saveWorkspaceSettings(
+        let saved = project.settings.saveWorkspaceSettings(
             setup:
                 #"printf '%s %s' "$DRAKKAR_WORKSPACE" "$DRAKKAR_WORKSPACE_INDEX" > '\#(setupFile.path(percentEncoded: false))'"#,
             teardown: #"printf '%s' "$DRAKKAR_WORKSPACE" > '\#(teardownFile.path(percentEncoded: false))'"#,
@@ -236,7 +236,7 @@ struct WorktreeEndToEndTests {
         _ = try await disk.newWorkspace(in: project)
         let first = try #require(project.setups.approval)
         #expect(!disk.exists(marker))
-        await project.approveSetup(hash: first.hash)
+        await project.setups.approveSetup(hash: first.hash)
         #expect(try String(contentsOf: marker, encoding: .utf8) == "one\n")
 
         _ = try await disk.newWorkspace(in: project)
@@ -248,7 +248,7 @@ struct WorktreeEndToEndTests {
         _ = try await disk.newWorkspace(in: project)
         let changed = try #require(project.setups.approval)
         #expect(changed.hash != first.hash)
-        project.skipSetup(hash: changed.hash)
+        project.setups.skipSetup(hash: changed.hash)
         #expect(project.settings.snapshot().isSkipped)
 
         await disk.relaunch()
@@ -362,7 +362,7 @@ struct WorktreeEndToEndTests {
         let project = await disk.open(repo)
         let gone = try await disk.newWorkspace(in: project)
         let kept = try await disk.newWorkspace(in: project)
-        project.open(gone)
+        project.tabState.open(gone)
         let entriesBefore = disk.gitdirEntries(in: repo)
         #expect(entriesBefore.count == 2)
 
@@ -372,7 +372,7 @@ struct WorktreeEndToEndTests {
         #expect(project.tabs(for: gone).count == 1)
         #expect(kept.availability == .present)
 
-        await project.forgetMissing(gone)
+        await project.worktrees.forgetMissing(gone)
         #expect(project.tabs(for: gone).isEmpty)
         #expect(!project.workspaces.contains { $0 === gone })
         #expect(disk.gitdirEntries(in: repo).count == 1)

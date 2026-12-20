@@ -134,7 +134,7 @@ extension ReviewStore {
         let stillRunning = done.stopped.filter(\.stillRunning).count
         if stillRunning > 0 { Self.log.error("\(stillRunning) processes left behind did not stop before Delete") }
         if let carried = done.carried {
-            project.showCarry(carried.carry, of: workspace.path, name: workspace.name, base: carried.base)
+            project.agentCopies.showCarry(carried.carry, of: workspace.path, name: workspace.name, base: carried.base)
         }
         switch done.outcome {
         case .kept(let refusal):
@@ -250,7 +250,7 @@ extension ReviewStore {
             return await takeLate(removal, of: late, group: group, folder: ended.workspace)
         }
         if let carried = ended.carried {
-            project.showCarry(carried.carry, of: workspace.path, name: workspace.name, base: carried.base)
+            project.agentCopies.showCarry(carried.carry, of: workspace.path, name: workspace.name, base: carried.base)
         }
         switch ended.outcome {
         case .kept(let refusal):
@@ -311,7 +311,7 @@ extension ReviewStore {
         // The host asked no one before the folders went: a window that follows no news retires the tabs now.
         if !retired { app.retire(Set(removed.folders.map(PathKey.normalized)), batch: batch, in: project) }
         app.trash.keepElsewhere(result.trashed, batch: batch, undo: app.trash.undo, on: app.serverDeletes(of: project))
-        project.noteRemoval(result)
+        project.removals.noteRemoval(result)
         forgetRemoved(result)
         await project.refreshGit()
         let gone = report(
@@ -353,7 +353,7 @@ extension ReviewStore {
             name: workspace.name,
             toolName: project.toolName(of: workspace),
             mergedTip: workspace.mergedTip,
-            agentFilesBaseName: project.agentFilesBaseName(of: workspace),
+            agentFilesBaseName: project.agentCopies.agentFilesBaseName(of: workspace),
             preferences: context.preferences,
             branchChoice: app.settings.defaultBranchChoice,
             agentTokens: app.agentTokens.sorted(),

@@ -40,12 +40,12 @@ struct CleanCopiesTests {
         try disk.write("README.md", "changed\n", in: dirty)
 
         let project = await disk.open(repo)
-        #expect(project.cleanCopyCount(under: project.main.path) == 1)
+        #expect(project.agentCopies.cleanCopyCount(under: project.main.path) == 1)
 
         // A copy made later is checked by the refresh that lists it.
         try await disk.addClaudeCopy("agent-b2", base: base, in: repo)
         await project.refreshGit()
-        #expect(project.cleanCopyCount(under: project.main.path) == 2)
+        #expect(project.agentCopies.cleanCopyCount(under: project.main.path) == 2)
     }
 
     @Test("The count comes with the refresh; clean copies go, ones with work or in use stay, wf_ ones included")
@@ -71,9 +71,9 @@ struct CleanCopiesTests {
         try await disk.git("merge", "--ff-only", "--quiet", "worktree-wf_merged-2", in: repo)
         await project.refreshGit()
         #expect(project.agentWorktrees(of: project.main).count == 6)
-        #expect(project.cleanCopyCount(under: project.main.path) == 3)
+        #expect(project.agentCopies.cleanCopyCount(under: project.main.path) == 3)
 
-        let plan = try #require(await project.planCleanup(under: project.main.path))
+        let plan = try #require(await project.agentCopies.planCleanup(under: project.main.path))
         #expect(names(plan.going) == ["wf_01b6360f-ad1-1", "agent-a1", "wf_merged-2"])
         let staying = Dictionary(plan.staying.map { ($0.name, $0.reason) }, uniquingKeysWith: { first, _ in first })
         #expect(staying.count == 3)
@@ -101,12 +101,12 @@ struct CleanCopiesTests {
         let second = try await disk.addClaudeCopy("agent-b2", base: base, in: repo)
         let late = try await disk.addClaudeCopy("wf_aaa-3", base: base, in: repo)
         await project.refreshGit()
-        let plan = try #require(await project.planCleanup(under: project.main.path))
+        let plan = try #require(await project.agentCopies.planCleanup(under: project.main.path))
         #expect(plan.going.count == 3)
 
         try disk.write("late.txt", "late\n", in: late)
         try await disk.commitAll("late work", in: late)
-        await project.runCleanup(plan)
+        await project.agentCopies.runCleanup(plan)
 
         #expect(!disk.exists(first) && !disk.exists(second))
         #expect(disk.exists(late))
@@ -120,7 +120,7 @@ struct CleanCopiesTests {
         // The branches wait for the purge.
         #expect(!(try await disk.git("branch", "--list", "worktree-wf_aaa-1", in: repo)).isEmpty)
 
-        await project.undoMergedRemoval(try #require(undo(of: project)))
+        await project.removals.undoMergedRemoval(try #require(undo(of: project)))
         #expect(disk.exists(first) && disk.exists(second))
         await project.refreshGit()
         let back = Set(project.agentWorktrees(of: project.main).map(\.folderName))
@@ -134,7 +134,7 @@ struct CleanCopiesTests {
         let repo = disk.repo()
         let project = await disk.open(repo)
         // A claude pane that works: its subagent counts while it runs it.
-        let tab = project.addTab(in: project.main.path, kind: .claude, start: nil)
+        let tab = project.tabState.addTab(in: project.main.path, kind: .claude, start: nil)
         let agent = try #require(tab.orderedPanes.first).agentID
         func send(_ name: ClaudeHookEvent.Name, subagent: String? = nil) {
             disk.app.handle(ClaudeHookEvent(name: name, sessionID: Self.session, agentID: agent, subagentID: subagent))
@@ -152,7 +152,7 @@ struct CleanCopiesTests {
         let result = try await disk.runner.run(
             ProcessRequest(
                 executable: scripts.create.path(percentEncoded: false),
-                environment: project.workspaceEnvironment(of: tab),
+                environment: project.worktrees.workspaceEnvironment(of: tab),
                 input: input
             )
         )
@@ -162,15 +162,15 @@ struct CleanCopiesTests {
             directoryHint: .isDirectory
         )
         await project.refreshGit()
-        #expect(project.subagentCopies().count == 1)
+        #expect(project.agentCopies.subagentCopies().count == 1)
 
-        let busy = try #require(await project.planCleanup(under: project.main.path))
+        let busy = try #require(await project.agentCopies.planCleanup(under: project.main.path))
         #expect(busy.going.isEmpty)
         #expect(busy.staying.map(\.reason) == [.inUse])
         // Clean, but its row says working and "N clean" leaves it out.
-        let row = try #require(project.subagentCopies().first?.copy)
-        #expect(project.copyState(of: row) == .working)
-        #expect(project.cleanCopyCount(under: project.main.path) == 0)
+        let row = try #require(project.agentCopies.subagentCopies().first?.copy)
+        #expect(project.agentCopies.copyState(of: row) == .working)
+        #expect(project.agentCopies.cleanCopyCount(under: project.main.path) == 0)
 
         // On a branch of its own Drakkar's automatic removal leaves it to the user.
         try await disk.git("checkout", "--quiet", "-b", "mine", in: copy)
@@ -178,16 +178,16 @@ struct CleanCopiesTests {
         await project.refreshGit()
         #expect(await eventually { project.agentCopies.removalCheckTask == nil && project.watch.refreshTask == nil })
         #expect(disk.exists(copy))
-        await project.refreshBusy()
+        await project.worktrees.refreshBusy()
         let stopped = try #require(project.agentWorktrees(of: project.main).first)
-        #expect(project.copyState(of: stopped) == .clean)
-        #expect(project.cleanCopyCount(under: project.main.path) == 1)
+        #expect(project.agentCopies.copyState(of: stopped) == .clean)
+        #expect(project.agentCopies.cleanCopyCount(under: project.main.path) == 1)
 
-        let free = try #require(await project.planCleanup(under: project.main.path))
+        let free = try #require(await project.agentCopies.planCleanup(under: project.main.path))
         #expect(free.going.count == 1)
-        await project.runCleanup(free)
+        await project.agentCopies.runCleanup(free)
         #expect(!disk.exists(copy))
-        #expect(project.subagentCopies().isEmpty)
+        #expect(project.agentCopies.subagentCopies().isEmpty)
     }
 
     @Test("A pushed copy after criss-cross merges is not counted clean and stays with its commits named")
@@ -208,16 +208,16 @@ struct CleanCopiesTests {
         // Pushed: another branch holds every commit, so none is unique.
         try await disk.git("update-ref", "refs/remotes/origin/test/editor-fixes", tip, in: repo)
         await project.refreshGit()
-        await project.refreshBusy()
+        await project.worktrees.refreshBusy()
 
         let row = try #require(project.agentWorktrees(of: project.main).first)
         #expect(row.uniqueCommits == 0)
         #expect(row.commitsAhead == 2)
         #expect(row.additions > 0)
         #expect(row.copyState != .clean)
-        #expect(project.cleanCopyCount(under: project.main.path) == 0)
+        #expect(project.agentCopies.cleanCopyCount(under: project.main.path) == 0)
 
-        let plan = try #require(await project.planCleanup(under: project.main.path))
+        let plan = try #require(await project.agentCopies.planCleanup(under: project.main.path))
         #expect(plan.going.isEmpty)
         guard case .work(_, _, _, let commits, _) = plan.staying.first?.reason else {
             Issue.record("expected editor-fixes-test to stay with work, got \(plan.staying)")
@@ -252,16 +252,16 @@ struct CleanCopiesTests {
         let foreign = try await disk.addClaudeCopy("wf_foreign-1", base: base, in: repo)
         try await disk.git("worktree", "lock", "--reason", "backup tool", foreign.path(percentEncoded: false), in: repo)
         await project.refreshGit()
-        await project.refreshBusy()
-        #expect(project.cleanCopyCount(under: project.main.path) == 1)
+        await project.worktrees.refreshBusy()
+        #expect(project.agentCopies.cleanCopyCount(under: project.main.path) == 1)
 
-        let plan = try #require(await project.planCleanup(under: project.main.path))
+        let plan = try #require(await project.agentCopies.planCleanup(under: project.main.path))
         #expect(names(plan.going) == ["wf_stale-1"])
         let staying = Dictionary(plan.staying.map { ($0.name, $0.reason) }, uniquingKeysWith: { first, _ in first })
         #expect(staying["agent-live"] == .locked("locked by claude (pid \(claude))"))
         #expect(staying["wf_foreign-1"] == .locked("locked: backup tool"))
 
-        await project.runCleanup(plan)
+        await project.agentCopies.runCleanup(plan)
         #expect(!disk.exists(stale))
         #expect(disk.exists(live) && disk.exists(foreign))
         guard case .removedCopies(let title, _, _) = project.notice else {
@@ -279,14 +279,14 @@ struct CleanCopiesTests {
         let base = try await head(of: repo, disk: disk)
         let copy = try await disk.addClaudeCopy("wf_stuck-1", base: base, in: repo)
         await project.refreshGit()
-        let plan = try #require(await project.planCleanup(under: project.main.path))
+        let plan = try #require(await project.agentCopies.planCleanup(under: project.main.path))
         #expect(plan.going.count == 1)
 
         // Neither the move to the trash nor `git worktree remove` can take the folder out.
         let folder = copy.deletingLastPathComponent().path(percentEncoded: false)
         try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: folder)
         defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder) }
-        await project.runCleanup(plan)
+        await project.agentCopies.runCleanup(plan)
 
         #expect(disk.exists(copy))
         guard case .failure(let title, let detail) = project.notice else {
@@ -312,7 +312,7 @@ struct CleanCopiesTests {
         try await disk.git("merge", "--squash", "--quiet", "worktree-editor-fixes-test", in: repo)
         try await disk.commitAll("editor fixes", in: repo)
         await project.refreshGit()
-        await project.refreshBusy()
+        await project.worktrees.refreshBusy()
         return copy
     }
 
@@ -327,11 +327,11 @@ struct CleanCopiesTests {
         #expect(row.commitsAhead == 2)
         #expect(row.changesInParent)
         #expect(row.copyState == .merged)
-        #expect(project.cleanCopyCount(under: project.main.path) == 1)
+        #expect(project.agentCopies.cleanCopyCount(under: project.main.path) == 1)
 
-        let plan = try #require(await project.planCleanup(under: project.main.path))
+        let plan = try #require(await project.agentCopies.planCleanup(under: project.main.path))
         #expect(names(plan.going) == ["editor-fixes-test"])
-        await project.runCleanup(plan)
+        await project.agentCopies.runCleanup(plan)
         #expect(!disk.exists(copy))
         #expect(!(try await disk.git("branch", "--list", "worktree-editor-fixes-test", in: repo)).isEmpty)
 
@@ -347,13 +347,13 @@ struct CleanCopiesTests {
         let copy = try await squashedCopy(disk, project: project)
         try disk.write("c.txt", "c\n", in: copy)
         try await disk.commitAll("c", in: copy)
-        await project.refreshBusy()
+        await project.worktrees.refreshBusy()
 
         let row = try #require(project.agentWorktrees(of: project.main).first)
         #expect(!row.changesInParent)
         #expect(row.copyState == .unmerged(additions: row.additions, deletions: row.deletions))
-        #expect(project.cleanCopyCount(under: project.main.path) == 0)
-        let plan = try #require(await project.planCleanup(under: project.main.path))
+        #expect(project.agentCopies.cleanCopyCount(under: project.main.path) == 0)
+        let plan = try #require(await project.agentCopies.planCleanup(under: project.main.path))
         #expect(plan.going.isEmpty)
         #expect(disk.exists(copy))
     }
@@ -382,9 +382,9 @@ struct CleanCopiesTests {
         let users = try await mergedCopy("x", branch: "feature/x", of: workspace.path, disk: disk)
         await project.refreshGit()
 
-        let plan = try #require(await project.planCleanup(under: workspace.path))
+        let plan = try #require(await project.agentCopies.planCleanup(under: workspace.path))
         #expect(names(plan.going) == ["wf_ws-1", "x"])
-        await project.runCleanup(plan)
+        await project.agentCopies.runCleanup(plan)
         #expect(!disk.exists(service) && !disk.exists(users))
         await disk.app.trash.purgeWaiting()
         // Merged into the workspace only: `-d` asks the workspace for the hook's branch, main for any other.
@@ -405,7 +405,7 @@ struct CleanCopiesTests {
         try disk.write("m2.txt", "m2\n", in: second)
         try await disk.commitAll("second work", in: second)
         await project.refreshGit()
-        await project.refreshBusy()
+        await project.worktrees.refreshBusy()
         let rows = project.agentWorktrees(of: project.main)
         let firstRow = try #require(rows.first { $0.folderName == "agent-m1" })
         let secondRow = try #require(rows.first { $0.folderName == "agent-m2" })
@@ -442,7 +442,7 @@ struct CleanCopiesTests {
         try disk.write("w1.txt", "w1\n", in: copy)
         try await disk.commitAll("copy work", in: copy)
         await project.refreshGit()
-        await project.refreshBusy()
+        await project.worktrees.refreshBusy()
         let row = try #require(project.agentWorktrees(of: workspace).first)
         #expect(row.copyState == .unmerged(additions: 1, deletions: 0))
 
@@ -462,7 +462,7 @@ struct CleanCopiesTests {
         let copy = try await disk.addClaudeCopy("wf_busy-1", base: base, in: repo)
         try disk.write("b.txt", "b\n", in: copy)
         try await disk.commitAll("copy work", in: copy)
-        let tab = project.addTab(in: project.main.path, kind: .shell, start: nil)
+        let tab = project.tabState.addTab(in: project.main.path, kind: .shell, start: nil)
         let agent = try #require(tab.orderedPanes.first).agentID
         func send(_ name: ClaudeHookEvent.Name) {
             disk.app.handle(
@@ -471,17 +471,17 @@ struct CleanCopiesTests {
         }
         send(.subagentStart)
         await project.refreshGit()
-        await project.refreshBusy()
+        await project.worktrees.refreshBusy()
         let row = try #require(project.agentWorktrees(of: project.main).first)
         guard case .unmerged = row.copyState else {
             Issue.record("expected unmerged work, got \(String(describing: row.copyState))")
             return
         }
-        #expect(project.copyState(of: row) == .working)
+        #expect(project.agentCopies.copyState(of: row) == .working)
         #expect(row.additions == 1)
 
         send(.subagentStop)
-        #expect(project.copyState(of: row) == row.copyState)
+        #expect(project.agentCopies.copyState(of: row) == row.copyState)
     }
 
     @Test("Clean up keeps an unmarked workflow copy whose agent has not stopped, though no busy claude pane runs it")
@@ -492,7 +492,7 @@ struct CleanCopiesTests {
         let base = try await head(of: repo, disk: disk)
         let copy = try await disk.addClaudeCopy("wf_out-1", base: base, in: repo)
         // Its pane is no working claude: Quit's live check says no, the subagent never stopped.
-        let tab = project.addTab(in: project.main.path, kind: .shell, start: nil)
+        let tab = project.tabState.addTab(in: project.main.path, kind: .shell, start: nil)
         let agent = try #require(tab.orderedPanes.first).agentID
         disk.app.handle(
             ClaudeHookEvent(name: .subagentStart, sessionID: Self.session, agentID: agent, subagentID: "w1", cwd: copy)
@@ -500,9 +500,9 @@ struct CleanCopiesTests {
         await project.refreshGit()
 
         let row = try #require(project.agentWorktrees(of: project.main).first)
-        #expect(project.copyState(of: row) == .working)
-        #expect(project.cleanCopyCount(under: project.main.path) == 0)
-        let plan = try #require(await project.planCleanup(under: project.main.path))
+        #expect(project.agentCopies.copyState(of: row) == .working)
+        #expect(project.agentCopies.cleanCopyCount(under: project.main.path) == 0)
+        let plan = try #require(await project.agentCopies.planCleanup(under: project.main.path))
         #expect(plan.going.isEmpty)
         #expect(plan.staying.map(\.reason) == [.inUse])
     }
@@ -515,8 +515,8 @@ struct CleanCopiesTests {
         let base = try await head(of: repo, disk: disk)
         let copy = try await disk.addClaudeCopy("wf_held-1", base: base, in: repo)
         await project.refreshGit()
-        let plan = try #require(await project.planCleanup(under: project.main.path))
-        await project.runCleanup(plan)
+        let plan = try #require(await project.agentCopies.planCleanup(under: project.main.path))
+        await project.agentCopies.runCleanup(plan)
         #expect(!disk.exists(copy))
 
         let other = disk.base.appending(path: "held", directoryHint: .isDirectory)
@@ -533,8 +533,8 @@ struct CleanCopiesTests {
         let repo = disk.repo()
         let project = await disk.open(repo)
         let copy = try await squashedCopy(disk, project: project)
-        let plan = try #require(await project.planCleanup(under: project.main.path))
-        await project.runCleanup(plan)
+        let plan = try #require(await project.agentCopies.planCleanup(under: project.main.path))
+        await project.agentCopies.runCleanup(plan)
         #expect(!disk.exists(copy))
 
         try await disk.git("revert", "--no-edit", "--quiet", "HEAD", in: repo)

@@ -52,29 +52,29 @@ struct GroupRowsTests {
     @Test("A workspace's row names its projects; Add project offers the others from their main branch")
     func groupRowAndAddable() async throws {
         let (disk, root) = try await plainRoot()
-        await root.newWorkspace(request(disk, ["api", "web", "docs"]))
+        await root.creations.newWorkspace(request(disk, ["api", "web", "docs"]))
         let model = try #require(root.workspaces.first { $0.groupID != nil })
-        let row = try #require(root.groupRow(of: model))
+        let row = try #require(root.groups.groupRow(of: model))
         // In the folder's order.
         #expect(row.projects.shown == ["api", "docs"])
         #expect(row.projects.more == 1)
         #expect(row.names == ["api", "docs", "web"])
-        let addable = root.addableProjects(to: model)
+        let addable = root.groups.addableProjects(to: model)
         #expect(addable.map(\.name) == ["infra"])
         #expect(addable.first?.base == "main")
 
-        await root.addProjectFromMenu(disk.repo("ivroshe/infra"), to: model)
+        await root.groups.addProjectFromMenu(disk.repo("ivroshe/infra"), to: model)
         guard case .done(let title, let detail) = root.notice else {
             Issue.record("expected a notice, got \(String(describing: root.notice))")
             return
         }
         #expect(title == "Added infra to \(model.name)")
         #expect(detail == "worktree on feature/refunds from main · no setup")
-        #expect(root.addableProjects(to: model).isEmpty)
-        #expect(root.groupRow(of: model)?.projects.more == 2)
+        #expect(root.groups.addableProjects(to: model).isEmpty)
+        #expect(root.groups.groupRow(of: model)?.projects.more == 2)
 
         // A second Add of the same project tells why nothing happened.
-        await root.addProjectFromMenu(disk.repo("ivroshe/infra"), to: model)
+        await root.groups.addProjectFromMenu(disk.repo("ivroshe/infra"), to: model)
         guard case .failure(let failed, _) = root.notice else {
             Issue.record("expected a failure notice")
             return
@@ -143,7 +143,14 @@ struct GroupRowsTests {
     func formReadsSetups() async throws {
         let (disk, root) = try await plainRoot()
         let api = try #require(root.members.first { $0.project.name == "api" })
-        #expect(api.saveWorkspaceSettings(setup: "make up", teardown: nil, copy: [], shown: api.settings.snapshot()))
+        #expect(
+            api.settings.saveWorkspaceSettings(
+                setup: "make up",
+                teardown: nil,
+                copy: [],
+                shown: api.settings.snapshot()
+            )
+        )
         var form = try #require(await root.groupWorkspaceForm())
         form.toggle("api")
         form.toggle("web")
@@ -186,9 +193,9 @@ struct GroupRowsTests {
         let (disk, root) = try await plainRoot()
         try await disk.git("branch", "feature/refunds", in: disk.repo("ivroshe/web"))
         let roots = [disk.repo("ivroshe/api"), disk.repo("ivroshe/web")]
-        let problem = await root.groupBranchNameProblem(type: "feature", name: "refunds", in: roots)
+        let problem = await root.creations.groupBranchNameProblem(type: "feature", name: "refunds", in: roots)
         #expect(problem == .takenIn(branch: "feature/refunds", repository: "web"))
-        #expect(await root.groupBranchNameProblem(type: "feature", name: "refunds", in: [roots[0]]) == nil)
-        #expect(await root.freeBranchName(type: "feature", name: "refunds", in: roots) == "refunds-2")
+        #expect(await root.creations.groupBranchNameProblem(type: "feature", name: "refunds", in: [roots[0]]) == nil)
+        #expect(await root.creations.freeBranchName(type: "feature", name: "refunds", in: roots) == "refunds-2")
     }
 }

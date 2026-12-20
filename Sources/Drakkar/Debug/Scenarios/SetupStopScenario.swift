@@ -29,7 +29,7 @@ enum SetupStopScenario {
             "Sources/DrakkarModel/Process/CommandOutputTail.swift",
             "Sources/DrakkarProtocol/Workspaces/HostWorkspaceMaker+Scripts.swift",
             "Sources/DrakkarUI/WorkspaceSettings/SetupAssistant.swift",
-            "Sources/DrakkarState/Project/Setup/ProjectStore+SetupFix.swift",
+            "Sources/DrakkarState/Project/Setup/WorkspaceSetups+Fix.swift",
             "Sources/DrakkarState/App/AppStore+Activities.swift",
             "Sources/DrakkarUI/Components/ActivityPopover.swift",
             "Sources/DrakkarUI/Components/ActivityCorner.swift",
@@ -49,11 +49,11 @@ enum SetupStopScenario {
         try await s.prepare("Set up shop with a setup that starts a server and never ends") {
             let shown = project.settings.snapshot()
             try s.check(
-                project.saveWorkspaceSettings(setup: command, teardown: nil, copy: shown.copy, shown: shown),
+                project.settings.saveWorkspaceSettings(setup: command, teardown: nil, copy: shown.copy, shown: shown),
                 "the setup saved",
                 got: "refused"
             )
-            project.markWorkspaceSetupAnswered()
+            project.settings.markWorkspaceSetupAnswered()
         }
 
         try await s.step("Press ⌘N (claude in a new workspace)", within: .seconds(30)) {
@@ -189,7 +189,11 @@ enum SetupStopScenario {
         } expect: {
             try s.check(!s.disk.exists(workspace.path), "the worktree folder gone", got: "it is still there")
             _ = try s.ui.label("\(name) deleted", in: window)
-            try s.check(project.runningSetup(at: workspace.path) == nil, "no setup running", got: "still running")
+            try s.check(
+                project.setups.runningSetup(at: workspace.path) == nil,
+                "no setup running",
+                got: "still running"
+            )
         }
         try await askToFix(repo: repo, project: project, window: window, s: s)
     }
@@ -200,7 +204,7 @@ enum SetupStopScenario {
         try await s.prepare("shop's setup now fails: \(failing)") {
             let shown = project.settings.snapshot()
             try s.check(
-                project.saveWorkspaceSettings(setup: failing, teardown: nil, copy: shown.copy, shown: shown),
+                project.settings.saveWorkspaceSettings(setup: failing, teardown: nil, copy: shown.copy, shown: shown),
                 "the setup saved",
                 got: "refused"
             )
@@ -227,7 +231,11 @@ enum SetupStopScenario {
             try s.user.press(try s.ui.button("Ask ✻ claude to fix", in: window))
         } expect: {
             let tab = try s.found(project.activeTab, "an active tab")
-            try ScenarioCheckFailure.requireEqual(project.title(of: tab), "workspace setup", "the new tab's title")
+            try ScenarioCheckFailure.requireEqual(
+                project.tabState.title(of: tab),
+                "workspace setup",
+                "the new tab's title"
+            )
             try s.check(
                 project.workspace(of: tab).isMain,
                 "the tab in the main checkout",
@@ -246,7 +254,7 @@ enum SetupStopScenario {
                 got: command
             )
             try s.check(
-                project.tab(for: workspace)?.agentPane == nil,
+                project.tabState.tab(for: workspace)?.agentPane == nil,
                 "\(workspace.name)'s own tab still without claude",
                 got: "a claude there"
             )

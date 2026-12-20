@@ -3,26 +3,73 @@ import DrakkarServices
 import Foundation
 import Observation
 
+/// What the agents' copies of a project take from the app: the subagents its agents run, the copies of
+/// several repositories they made and the trash Clean up keeps copies in.
+@MainActor
+protocol AgentCopiesApp: AnyObject {
+    var subagentActivity: SubagentActivity { get set }
+    func isAlive(_ runner: SubagentRunner) -> Bool
+    var subagentRuns: Int { get }
+    var liveAgentSessions: Set<String> { get }
+    var busyProcessCheckInterval: Duration { get }
+    var workspaceGroups: [WorkspaceGroup] { get }
+    func groupCopyParts(in folder: URL, of group: WorkspaceGroup) -> [(store: ProjectStore, copy: WorkspaceModel)]
+    func holdsTabs(inside folder: URL, of group: WorkspaceGroup) -> Bool
+    var removingGroupCopies: Set<String> { get set }
+    func preferences(for root: URL) -> ProjectPreferences
+    var trash: TrashKeeper { get }
+}
+
+extension AppStore: AgentCopiesApp {}
+
 /// What the agents' copies of a project need from the project.
 @MainActor
 protocol AgentCopiesDelegate: AnyObject {
-    /// The services git and the processes are read through, over the client the project's machine is reached
-    /// through now.
-    var services: StoreServices { get }
-    /// True once the project closed: it checks no more copies.
-    var isClosed: Bool { get }
-    /// The watch on the project's folders: where the workspaces live, and the refreshes.
-    var watch: ProjectWatch { get }
-    /// The pause between checks of the processes that keep copies busy; `nil` once the app is gone.
-    var busyProcessCheckInterval: Duration? { get }
-    /// The present agents' copies and external worktrees.
-    var watchedCopies: [WorkspaceModel] { get }
+    /// True for a hidden member of a folder of several repositories.
+    var isMember: Bool { get }
+    var mainName: String { get }
+    var notice: ProjectNotice? { get set }
+    var agentFilesCarry: AgentFilesCarryNotice? { get set }
+    func workspace(at path: URL) -> WorkspaceModel?
+    func countBase(of parentPath: URL) -> String
+    func mergeParent(of workspace: WorkspaceModel) -> WorkspaceModel?
+    func mergeTarget(of workspace: WorkspaceModel) -> MergeTarget
+    func listsTabRows(at path: URL) -> Bool
+    func refreshBusy(workRead: Set<ObjectIdentifier>) async
     func refreshBusy(of checked: [WorkspaceModel], workRead: Set<ObjectIdentifier>) async
-    func scheduleSubagentCopyChecks(of copies: [WorkspaceModel])
-    /// Removes the listed subagent's copy whose normalized path is `key` when it holds nothing and nothing uses it.
-    func checkRemoval(ofCopyAt key: String) async
-    /// Carries the agent files of the listed copy whose normalized path is `key` when it was merged either way.
-    func syncAgentFiles(ofCopyAt key: String) async
+    func refreshGit() async
+    /// Stops the language servers of the copy at `path` and waits for them.
+    func stopLanguageServers(in path: URL) async
+    /// The context a removal of one of the project's worktrees reads, measured against `base`.
+    func removalContext(base: String) -> RemovalContext
+    /// Removes the subagent's copy of several repositories that `copy`, this project's copy, is in, when it is clean.
+    func removeGroupCopyIfClean(containing copy: WorkspaceModel) async
+}
+
+extension ProjectStore: AgentCopiesDelegate {
+    func countBase(of parentPath: URL) -> String {
+        worktrees.countBase(of: parentPath)
+    }
+
+    func refreshBusy(workRead: Set<ObjectIdentifier>) async {
+        await worktrees.refreshBusy(workRead: workRead)
+    }
+
+    func refreshBusy(of checked: [WorkspaceModel], workRead: Set<ObjectIdentifier>) async {
+        await worktrees.refreshBusy(of: checked, workRead: workRead)
+    }
+
+    func stopLanguageServers(in path: URL) async {
+        await files?.languages.stopLanguageServers(in: path)?.value
+    }
+
+    func removalContext(base: String) -> RemovalContext {
+        RemovalContext(project: self, base: base)
+    }
+
+    func removeGroupCopyIfClean(containing copy: WorkspaceModel) async {
+        await app?.removeGroupCopyIfClean(containing: copy, in: self)
+    }
 }
 
 /// The agents' copies of a project as Drakkar follows them: the checks that remove subagents' copies and carry
@@ -31,6 +78,7 @@ protocol AgentCopiesDelegate: AnyObject {
 @MainActor
 @Observable
 package final class AgentCopies {
+    static let log = DrakkarLog(.workspaces)
     /// The most trial merges ``heldChanges`` keeps; past it, it starts over.
     private static let heldChangesLimit = 256
 
@@ -70,11 +118,28 @@ package final class AgentCopies {
     @ObservationIgnored private var uniqueCommitCounts: (generation: Int, counts: [String: Int]) = (0, [:])
     /// The project whose copies these are.
     @ObservationIgnored weak var delegate: (any AgentCopiesDelegate)?
-    /// The project's main checkout.
-    private let root: URL
+    /// The project's copies, tabs and services.
+    let model: ProjectModel
+    /// The watch on the project's folders: where the workspaces live, and the refreshes.
+    let watch: ProjectWatch
+    /// The merges and removals of the project's workspaces under way, which the copies' checks leave alone.
+    let removals: WorkspaceRemovals
+    /// The workspaces of the folder of several repositories, whose subagents' copies go as one.
+    let groups: WorkspaceGroups
+    @ObservationIgnored weak let app: (any AgentCopiesApp)?
 
-    init(root: URL) {
-        self.root = root
+    init(
+        model: ProjectModel,
+        watch: ProjectWatch,
+        removals: WorkspaceRemovals,
+        groups: WorkspaceGroups,
+        app: (any AgentCopiesApp)?
+    ) {
+        self.model = model
+        self.watch = watch
+        self.removals = removals
+        self.groups = groups
+        self.app = app
     }
 
     /// Cancels the checks and the watch: the project stops watching.
@@ -91,8 +156,9 @@ package final class AgentCopies {
 
     // MARK: - Checks
 
-    /// True while subagents' copies wait for or go through the removal check.
-    var checksRemovals: Bool {
+    /// True while subagents' copies wait for or go through the removal check: a copy kept meanwhile may
+    /// still go.
+    package var checksRemovals: Bool {
         removalCheckTask != nil || !pendingRemovalChecks.isEmpty
     }
 
@@ -101,10 +167,10 @@ package final class AgentCopies {
         guard !keys.isEmpty else { return }
         pendingRemovalChecks.formUnion(keys)
         guard removalCheckTask == nil else { return }
-        // Holds the store only while one copy is checked; closing the project cancels it.
+        // Holds the copies only while one copy is checked; closing the project cancels it.
         removalCheckTask = Task { [weak self] in
             while !Task.isCancelled, let key = self?.pendingRemovalChecks.popFirst() {
-                await self?.delegate?.checkRemoval(ofCopyAt: key)
+                await self?.checkRemoval(ofCopyAt: key)
             }
             if !Task.isCancelled { self?.removalCheckTask = nil }
         }
@@ -112,13 +178,13 @@ package final class AgentCopies {
 
     /// Puts the copies at `keys`, normalized paths, in line for the check of their agent files.
     func queueAgentFileChecks(_ keys: [String]) {
-        guard delegate?.isClosed == false, !keys.isEmpty else { return }
+        guard !model.isClosed, !keys.isEmpty else { return }
         pendingAgentFileChecks.formUnion(keys)
         guard agentFileCheckTask == nil else { return }
-        // Holds the store only while one workspace is checked; closing the project cancels it.
+        // Holds the copies only while one workspace is checked; closing the project cancels it.
         agentFileCheckTask = Task { [weak self] in
             while !Task.isCancelled, let key = self?.pendingAgentFileChecks.popFirst() {
-                await self?.delegate?.syncAgentFiles(ofCopyAt: key)
+                await self?.syncAgentFiles(ofCopyAt: key)
             }
             if !Task.isCancelled { self?.agentFileCheckTask = nil }
         }
@@ -126,24 +192,24 @@ package final class AgentCopies {
 
     // MARK: - Busy processes
 
-    /// Checks every ``AgentCopiesDelegate/busyProcessCheckInterval`` whether the processes that keep copies busy
+    /// Checks every ``AgentCopiesApp/busyProcessCheckInterval`` whether the processes that keep copies busy
     /// still run, while any does; a copy none of whose processes runs any more is checked again by itself,
     /// and a subagent's copy then goes through the removal check like any other.
     ///
     /// A process exits without telling anyone, such as a test an agent left stopped in its copy and the
     /// user killed: its copy would say `working` until its row opened again.
     func watchBusyProcesses() {
-        guard busyProcessWatch == nil, delegate?.isClosed == false, !processBusyCopies.isEmpty else { return }
+        guard busyProcessWatch == nil, !model.isClosed, !processBusyCopies.isEmpty else { return }
         busyProcessWatch = Task { [weak self] in
             // Pids already found gone: a copy that still names only these is not checked again for them.
             var gone: Set<Int32> = []
-            while let interval = self?.delegate?.busyProcessCheckInterval {
+            while let interval = self?.app?.busyProcessCheckInterval {
                 try? await Task.sleep(for: interval)
                 guard !Task.isCancelled, let self, let delegate else { return }
                 let watched = processBusyCopies.filter { !$0.pids.isSubset(of: gone) }
                 guard !watched.isEmpty else { break }
                 let pids = watched.reduce(into: Set<Int32>()) { $0.formUnion($1.pids) }
-                let running = await delegate.services.occupancy.runningProcesses(among: pids)
+                let running = await model.services.occupancy.runningProcesses(among: pids)
                 // Re-check after await: the project may have closed.
                 guard !Task.isCancelled else { return }
                 gone.formUnion(pids.subtracting(running))
@@ -151,7 +217,7 @@ package final class AgentCopies {
                 guard !freed.isEmpty else { continue }
                 await delegate.refreshBusy(of: freed, workRead: [])
                 guard !Task.isCancelled else { return }
-                delegate.scheduleSubagentCopyChecks(of: freed)
+                scheduleSubagentCopyChecks(of: freed)
             }
             self?.busyProcessWatch = nil
         }
@@ -160,7 +226,7 @@ package final class AgentCopies {
     /// The present agents' copies and external worktrees that processes keep busy, as last checked, with
     /// the pids of those processes.
     private var processBusyCopies: [(copy: WorkspaceModel, pids: Set<Int32>)] {
-        (delegate?.watchedCopies ?? []).compactMap { copy in
+        model.watchedCopies.compactMap { copy in
             let pids = Set(
                 (copy.busyReasons ?? []).compactMap { reason -> Int32? in
                     guard case .process(let pid, _) = reason else { return nil }
@@ -171,14 +237,37 @@ package final class AgentCopies {
         }
     }
 
+    /// Checks which agents' copies hold work that quitting Drakkar would stop: a process its tabs run
+    /// or a live lock of an agent they run.
+    ///
+    /// A copy with a Drakkar tab is left out: the quit confirmation names its agents. So is everyone
+    /// else's work, which goes on after Drakkar quits.
+    func checkCopiesStoppedByQuit() async {
+        let checked = model.agentWorktrees.values.flatMap(\.self).filter {
+            $0.availability == .present && model.tabs(for: $0).isEmpty
+        }
+        await checkStoppedByQuit(checked.compactMap { watch.entry(at: $0.path) })
+    }
+
+    /// True when quitting Drakkar would stop work in the agent's copy, by the last quit check and the
+    /// subagents Drakkar's hooks follow; a copy with a Drakkar tab never, its agents are named instead.
+    func isStoppedByQuit(_ copy: WorkspaceModel) -> Bool {
+        guard model.tabs(for: copy).isEmpty else { return false }
+        if stoppedByQuit.contains(PathKey.normalized(copy.path)) { return true }
+        guard let app else { return false }
+        let activity = app.subagentActivity
+        let runner = subagentMarker(of: copy).flatMap { activity.runner(in: $0, at: copy.path) }
+        return (runner ?? activity.workflowRunner(at: copy.path)).map(app.isAlive) ?? false
+    }
+
     /// Checks which of the agents' copies at `entries` hold work that quitting Drakkar would stop: a process
     /// its tabs run or a live lock of an agent they run.
     func checkStoppedByQuit(_ entries: [ClassifiedWorktree]) async {
-        guard let services = delegate?.services, !entries.isEmpty else {
+        guard !entries.isEmpty else {
             stoppedByQuit = []
             return
         }
-        let found = await services.occupancy.busyReasons(of: entries, own: .stoppedByQuit)
+        let found = await model.services.occupancy.busyReasons(of: entries, own: .stoppedByQuit)
         stoppedByQuit = Set(
             found.filter { $0.value.contains(where: Self.isStoppedByQuit) }.map { PathKey.normalized($0.key) }
         )
@@ -198,7 +287,7 @@ package final class AgentCopies {
     ///
     /// `worktree-create` writes the marker, which names the tab whose agent asked for the copy, right after
     /// `git worktree add`, and git lists the copy from the start of the add. Listed in between, its row would
-    /// stand under its parent's own row and jump under its tab once the marker came: ``ProjectStore/adopt(_:)``
+    /// stand under its parent's own row and jump under its tab once the marker came: ``ProjectWorktrees/adopt(_:)``
     /// leaves it out for up to ``markerWait`` from this moment. One found on opening the project is an earlier
     /// run's copy whose hook failed, and shows at once without an owner.
     ///
@@ -218,14 +307,14 @@ package final class AgentCopies {
         let wait = markerWait
         Task { [weak self] in
             try? await Task.sleep(for: wait)
-            self?.delegate?.watch.scheduleRefresh(.full)
+            self?.watch.scheduleRefresh(.full)
         }
         return .now
     }
 
     /// True for a path in `<root>/<repository key>/agents/`, where only `worktree-create` puts copies.
     private func isInAgentsFolder(_ path: URL) -> Bool {
-        guard let root = delegate?.watch.worktreeLayout?.root else { return false }
+        guard let root = watch.worktreeLayout?.root else { return false }
         guard let inner = PathKey.relative(PathKey.normalized(path), to: PathKey.normalized(root)) else { return false }
         let components = inner.split(separator: "/")
         return components.count > 2 && components[1] == WorktreeLocation.agentsFolder
@@ -274,7 +363,7 @@ package final class AgentCopies {
     func readRefs() async -> CopyRefs {
         refsReads += 1
         let number = refsReads
-        guard let services = delegate?.services, let refs = try? await services.git.refs(in: root) else {
+        guard let refs = try? await git.refs(in: model.project.root) else {
             return CopyRefs(number: number, localTips: nil, generation: nil)
         }
         // Tags are left out: no count of a copy's work depends on them.
@@ -297,7 +386,7 @@ package final class AgentCopies {
         if let generation, uniqueCommitCounts.generation == generation, let known = uniqueCommitCounts.counts[branch] {
             return known
         }
-        let count = try await git().uniqueCommits(branches: [branch], in: folder)
+        let count = try await git.uniqueCommits(branches: [branch], in: folder)
         if let generation {
             if generation > uniqueCommitCounts.generation { uniqueCommitCounts = (generation, [:]) }
             // A count made with older refs than the kept ones is not kept.
@@ -320,7 +409,7 @@ package final class AgentCopies {
         if ParentHold.isCommit(target), ParentHold.isCommit(revision) {
             return try await hold(ofCommit: revision, inCommit: target)
         }
-        let git = try git()
+        let root = model.project.root
         let missing = try await git.commitCount("\(target)..\(revision)", in: root)
         guard missing > 0 else { return .inHistory }
         let refs = try await git.refs(in: root)
@@ -336,7 +425,7 @@ package final class AgentCopies {
     private func hold(ofCommit revision: String, inCommit target: String) async throws -> ParentHold {
         let key = HeldChangesKey(target: target, revision: revision)
         if let known = parentHolds[key] { return known }
-        let missing = try await git().commitCount("\(target)..\(revision)", in: root)
+        let missing = try await git.commitCount("\(target)..\(revision)", in: model.project.root)
         let hold: ParentHold
         if missing == 0 {
             hold = .inHistory
@@ -354,16 +443,15 @@ package final class AgentCopies {
     private func holdsChanges(of tip: String, in targetTip: String) async throws -> Bool {
         let key = HeldChangesKey(target: targetTip, revision: tip)
         if let known = heldChanges[key] { return known }
-        let held = try await git().holdsChanges(targetTip, of: tip, in: root)
+        let held = try await git.holdsChanges(targetTip, of: tip, in: model.project.root)
         if heldChanges.count >= Self.heldChangesLimit { heldChanges.removeAll() }
         heldChanges[key] = held
         return held
     }
 
     /// The project's git, over the client its machine is reached through now.
-    private func git() throws -> any GitClient {
-        guard let delegate else { throw CancellationError() }
-        return delegate.services.git
+    private var git: any GitClient {
+        model.services.git
     }
 }
 

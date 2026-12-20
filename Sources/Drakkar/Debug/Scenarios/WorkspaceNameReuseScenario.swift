@@ -18,12 +18,12 @@ enum WorkspaceNameReuseScenario {
     static let scenario = Scenario(
         block: .workspaces,
         covers: ScenarioPaths(
-            "Sources/DrakkarState/Project/ProjectStore+Worktrees.swift",
-            "Sources/DrakkarState/Project/Groups/ProjectStore+Groups.swift",
-            "Sources/DrakkarState/Project/Setup/ProjectStore+Setup.swift",
+            "Sources/DrakkarState/Project/Worktrees/",
+            "Sources/DrakkarState/Project/Groups/WorkspaceGroups+Records.swift",
+            "Sources/DrakkarState/Project/Setup/WorkspaceSetups+Run.swift",
             "Sources/DrakkarState/Project/Setup/WorkspaceSetups.swift",
             "Sources/DrakkarState/App/TrashKeeper.swift",
-            "Sources/DrakkarState/Project/Creation/ProjectStore+ChildWorkspaces.swift",
+            "Sources/DrakkarState/Project/Creation/WorkspaceCreation+Children.swift",
             "Sources/DrakkarModel/MCP/WorkspaceCreationWords.swift",
             "Sources/DrakkarModel/Worktrees/WorkspaceReport.swift",
             "Sources/DrakkarHost/Agents/WorkspaceWork.swift",

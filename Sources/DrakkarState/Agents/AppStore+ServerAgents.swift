@@ -42,7 +42,7 @@ extension AppStore {
             agent: pane.kind,
             session: start.session,
             cwd: pane.directory.path(percentEncoded: false),
-            environment: store.workspaceEnvironment(of: tab),
+            environment: store.worktrees.workspaceEnvironment(of: tab),
             size: size,
             placement: placement
         )
@@ -61,17 +61,17 @@ extension AppStore {
                 cannotLaunchAgent(in: pane, start: start)
                 // Its strip says why, as the server told it, with Retry and the way to fix it.
                 let failure = (error as? HostError).map(ServerStartFailure.init) ?? .refused(ErrorText.of(error))
-                store.paneDidNotStart(pane, onServer: failure)
+                store.panePrograms.paneDidNotStart(pane, onServer: failure)
             }
             return
         }
         // Re-check after await: the pane may have been closed, or its agent started again, meanwhile.
         guard runningAgent(pane.agentID) != nil, pane.agentStartAttempt == attempt else {
-            ProjectStore.close(session, on: client)
+            PanePrograms.close(session, on: client)
             return
         }
         guard let command = await terminals.attach(pane: pane.id, to: session, on: client, size: size) else {
-            ProjectStore.close(session, on: client)
+            PanePrograms.close(session, on: client)
             if runningAgent(pane.agentID) != nil, pane.agentStartAttempt == attempt {
                 cannotLaunchAgent(in: pane, start: start)
             }
@@ -79,7 +79,7 @@ extension AppStore {
         }
         guard runningAgent(pane.agentID) != nil, pane.agentStartAttempt == attempt else {
             await terminals.release(pane: pane.id)
-            ProjectStore.close(session, on: client)
+            PanePrograms.close(session, on: client)
             return
         }
         pane.serverSession = ServerSession(id: session, client: client)
@@ -93,7 +93,7 @@ extension AppStore {
     package func startAgentsThatLackedTheirProgram(on host: HostID) {
         for store in placeStores where store.services.server?.id == host {
             for pane in store.tabs.flatMap(\.orderedPanes) where pane.serverStartFailure == .agentNotInstalled {
-                store.restart(pane)
+                store.panePrograms.restart(pane)
             }
         }
     }
@@ -113,7 +113,7 @@ extension AppStore {
         guard let (_, client) = store.services.server, let terminals = store.services.serverTerminals,
             case .resume(let id) = start
         else {
-            store.launch(pane, start: start)
+            store.panePrograms.launch(pane, start: start)
             return
         }
         // Its session and its status are what the server's agents tell of it: no start of its own.
@@ -139,13 +139,13 @@ extension AppStore {
                 return
             }
             guard listed.contains(session) else {
-                store.launch(pane, start: start)
+                store.panePrograms.launch(pane, start: start)
                 return
             }
             guard let command = await terminals.attach(pane: pane.id, to: session, on: client, size: size) else {
                 guard self.runningAgent(pane.agentID) != nil, pane.agentStartAttempt == attempt else { return }
                 // Its agent stops with it: Restart resumes the session alone.
-                ProjectStore.close(session, on: client)
+                PanePrograms.close(session, on: client)
                 self.cannotLaunchAgent(in: pane, start: .resume(sessionID: id))
                 return
             }

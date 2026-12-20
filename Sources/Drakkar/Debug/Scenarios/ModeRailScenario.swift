@@ -305,8 +305,8 @@ enum ModeRailScenario {
             try s.user.press(try s.ui.treeRow("README.md", in: window))
         } expect: {
             let tab = try s.found(project.activeTab, "a tab in front")
-            try s.check(tab.isFile, "README.md's tab in front", got: project.title(of: tab))
-            try ScenarioCheckFailure.requireEqual(project.title(of: tab), "README.md", "the tab in front")
+            try s.check(tab.isFile, "README.md's tab in front", got: project.tabState.title(of: tab))
+            try ScenarioCheckFailure.requireEqual(project.tabState.title(of: tab), "README.md", "the tab in front")
             try ScenarioCheckFailure.requireEqual(project.openTabs.count, 2, "the open tabs")
             try s.check(project.openTabs.last === tab, "the file's tab at the end", got: "elsewhere")
             try s.check(project.viewState.isFilesPanelShown, "the Files panel left shown", got: "hidden")
@@ -377,7 +377,7 @@ enum ModeRailScenario {
             try s.check(
                 project.activeTab.map(project.workspace(of:)) === workspace,
                 "the workspace's tab in front",
-                got: project.activeTab.map(project.title(of:)) ?? "none"
+                got: project.activeTab.map(project.tabState.title(of:)) ?? "none"
             )
         }
 

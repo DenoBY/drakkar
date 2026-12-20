@@ -5,6 +5,28 @@ import DrakkarServices
 import Foundation
 import Observation
 
+/// What the places of a project take from the app: what follows a server's place, and the cache of its server.
+@MainActor
+protocol TabPlacesApp: AnyObject {
+    func followServerDeletes(of host: HostID, client: HostClient)
+    func followAgentSettings(of host: HostID, client: HostClient)
+    func followServerStarts(of host: HostID, client: HostClient)
+    func keepCacheSoon(of id: HostID)
+}
+
+extension AppStore: TabPlacesApp {}
+
+/// What the places of a project need from the project: its Review, which holds the notes for a server's place.
+@MainActor
+protocol TabPlacesDelegate: AnyObject {
+    /// The project's Review, once it was made.
+    var review: ReviewStore? { get }
+    /// The project's Review, made now when it was not yet.
+    func openReview() -> ReviewStore?
+}
+
+extension ProjectStore: TabPlacesDelegate {}
+
 /// The places of a project on servers in its one tab: their stores, the one on show and their saved tabs; for the
 /// store of a server's place, how it follows its machine and what the last run kept of it.
 @MainActor
@@ -38,19 +60,31 @@ package final class TabPlaces {
     /// Follows the server's word on the place's list of workspaces, such as one its agent made, through the client
     /// it was started with.
     @ObservationIgnored private(set) var listFollowing: (client: HostClient, task: Task<Void, Never>)?
-    /// The place's main checkout.
-    private let root: URL
+    /// The project whose places these are.
+    @ObservationIgnored weak var delegate: (any TabPlacesDelegate)?
+    /// The place's copies, tabs and services.
+    let model: ProjectModel
     /// The watch whose refresh a change of the place's list schedules.
     private let watch: ProjectWatch
+    @ObservationIgnored weak let app: (any TabPlacesApp)?
 
-    init(root: URL, home: ProjectStore?, watch: ProjectWatch) {
-        self.root = root
+    init(model: ProjectModel, home: ProjectStore?, watch: ProjectWatch, app: (any TabPlacesApp)?) {
+        self.model = model
         self.home = home
         self.watch = watch
+        self.app = app
     }
 
-    /// Reads the place's workspaces again whenever its server tells through `client` that their list changed.
-    func followList(through client: HostClient) {
+    /// The place's main checkout.
+    var root: URL { model.project.root }
+
+    /// Reads the place's workspaces again whenever its server tells that their list changed, and has the app answer
+    /// the server's Deletes (``AppStore/followServerDeletes(of:client:)``).
+    func followList() {
+        guard let (host, client) = model.services.server else { return }
+        app?.followServerDeletes(of: host, client: client)
+        app?.followAgentSettings(of: host, client: client)
+        app?.followServerStarts(of: host, client: client)
         let changes = HostWorkspaceLists(client: client).changes()
         let key = PathKey.normalized(root)
         listFollowing?.task.cancel()

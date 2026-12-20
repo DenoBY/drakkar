@@ -38,7 +38,7 @@ struct WorkspaceListPinTests {
 
         /// Closes every tab of `workspace`.
         func closeTabs(of workspace: WorkspaceModel) {
-            for tab in project.tabs(for: workspace) { project.removeTab(tab) }
+            for tab in project.tabs(for: workspace) { project.tabState.removeTab(tab) }
         }
     }
 
@@ -56,7 +56,9 @@ struct WorkspaceListPinTests {
         try await prepare(disk)
         await disk.app.start(launchDirectory: nil)
         let project = await disk.open(disk.repo(folder))
-        let pane = try #require(project.addTab(in: project.main.path, kind: .shell, start: nil).orderedPanes.first)
+        let pane = try #require(
+            project.tabState.addTab(in: project.main.path, kind: .shell, start: nil).orderedPanes.first
+        )
         return Fixture(disk: disk, project: project, tools: DrakkarTools(app: disk.app), agent: pane.agentID)
     }
 
@@ -181,7 +183,7 @@ struct WorkspaceListPinTests {
         _ = try await disk.addClaudeCopy("helper", base: "feature/search", in: search.path)
         await project.refreshGit()
         let copy = try #require(project.agentWorktrees(of: search).first)
-        let pane = try #require(project.addTab(in: copy.path, kind: .shell, start: nil).orderedPanes.first)
+        let pane = try #require(project.tabState.addTab(in: copy.path, kind: .shell, start: nil).orderedPanes.first)
         let copyRow = Self.object([
             "agent": #""not running""#, "agent_status": #""shell""#, "branch": #""worktree-helper""#,
             "commits_ahead": "0",
@@ -202,7 +204,7 @@ struct WorkspaceListPinTests {
         let workspace = try await disk.newWorkspace(in: project, type: "feature", name: "search")
         pin(await fixture.status("search"), try Self.search(workspace))
 
-        _ = project.addTab(in: workspace.path, kind: .shell, start: nil)
+        _ = project.tabState.addTab(in: workspace.path, kind: .shell, start: nil)
         pin(await fixture.status("search"), try Self.search(workspace, ["agent_status": #""2 tabs""#]))
 
         fixture.closeTabs(of: workspace)
@@ -216,7 +218,7 @@ struct WorkspaceListPinTests {
         workspace.markStopped(.shell)
         pin(await fixture.status("search"), try Self.search(workspace, ["agent_status": #""shell · stopped""#]))
 
-        let tab = project.addTab(in: workspace.path, kind: .claude, start: nil)
+        let tab = project.tabState.addTab(in: workspace.path, kind: .claude, start: nil)
         let pane = try #require(tab.agentPane)
         pin(
             await fixture.status("search"),
@@ -235,7 +237,7 @@ struct WorkspaceListPinTests {
         let (disk, project) = (fixture.disk, fixture.project)
         let workspace = try await disk.newWorkspace(in: project, type: "feature", name: "search")
         fixture.closeTabs(of: workspace)
-        let pane = try #require(project.addTab(in: workspace.path, kind: .claude, start: nil).agentPane)
+        let pane = try #require(project.tabState.addTab(in: workspace.path, kind: .claude, start: nil).agentPane)
         pane.isStarting = false
         pane.status = .working
         pane.statusDetail = "Bash"
@@ -433,7 +435,7 @@ struct WorkspaceListPinTests {
         #expect(await eventually { fixture.project.creations.pending.isEmpty })
         let model = try #require(fixture.project.workspaces.first { $0.name == "form" })
         #expect(await eventually { !fixture.project.tabs(for: model).isEmpty })
-        let group = try #require(fixture.project.workspaceGroup(of: model))
+        let group = try #require(fixture.project.groups.workspaceGroup(of: model))
         let api = try #require(group.member(of: fixture.disk.repo("ivroshe/api")))
         try fixture.disk.write("a.txt", "a\n", in: api.worktree)
         try await fixture.disk.commitAll("a", in: api.worktree)

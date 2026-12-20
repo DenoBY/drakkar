@@ -23,7 +23,7 @@ enum FullSetupScenario {
     static let scenario = Scenario(
         block: .workspaces,
         covers: ScenarioPaths(
-            "Sources/DrakkarState/Project/Setup/ProjectStore+FullSetup.swift",
+            "Sources/DrakkarState/Project/Setup/WorkspaceSetups+FullSetup.swift",
             "Sources/DrakkarState/Project/Setup/WorkspaceSetups.swift",
             "Sources/DrakkarUI/WorkspaceSettings/SetupStrip.swift",
             "Sources/DrakkarUI/WorkspaceSettings/RunSetupDialog.swift",
@@ -49,11 +49,11 @@ enum FullSetupScenario {
         try await s.prepare("Set up shop with a light setup of the user's own") {
             let shown = project.settings.snapshot()
             try s.check(
-                project.saveWorkspaceSettings(setup: setup, teardown: nil, copy: shown.copy, shown: shown),
+                project.settings.saveWorkspaceSettings(setup: setup, teardown: nil, copy: shown.copy, shown: shown),
                 "the setup saved",
                 got: "refused"
             )
-            project.markWorkspaceSetupAnswered()
+            project.settings.markWorkspaceSetupAnswered()
             s.ui.exposeSwiftUIAccessibility()
         }
 
@@ -63,13 +63,13 @@ enum FullSetupScenario {
         } expect: {
             let workspace = try s.found(project.workspaces.first, "the new workspace")
             try s.check(!project.isPreparing(workspace), "its setup ended", got: "still preparing")
-            let pane = try s.found(project.tab(for: workspace)?.agentPane, "its claude pane")
+            let pane = try s.found(project.tabState.tab(for: workspace)?.agentPane, "its claude pane")
             let screen = try s.ui.screen(of: pane)
             try s.check(screen.contains(FakeClaude.banner), "claude ready", got: s.tail(screen))
             made = workspace
         }
         let workspace = try s.found(made, "the new workspace")
-        let pane = try s.found(project.tab(for: workspace)?.agentPane, "the workspace's claude pane")
+        let pane = try s.found(project.tabState.tab(for: workspace)?.agentPane, "the workspace's claude pane")
 
         try await claudeSetsFullSetup(project: project, pane: pane, window: window, s: s)
         try await allow(project: project, window: window, s: s)

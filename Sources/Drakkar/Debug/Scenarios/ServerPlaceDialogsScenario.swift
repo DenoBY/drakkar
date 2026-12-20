@@ -25,7 +25,7 @@ enum ServerPlaceDialogsScenario {
             "Sources/DrakkarUI/Window/WindowCoordinator.swift",
             "Sources/DrakkarUI/Window/ProjectWindowController.swift",
             "Sources/DrakkarUI/Review/ReviewCoordinator.swift",
-            "Sources/DrakkarState/Project/WorkspaceSettings/ProjectStore+WorkspaceSettings.swift",
+            "Sources/DrakkarState/Project/WorkspaceSettings/WorkspaceSettingsState+Commands.swift",
             "Sources/DrakkarState/Machines/AppStore+PlacePreferences.swift",
             "Sources/DrakkarUI/WorkspaceSettings/WorkspaceSettingsMachines.swift",
             "Sources/DrakkarUI/WorkspaceSettings/WorkspaceSettingsMachines+Copies.swift",
@@ -213,9 +213,19 @@ enum ServerPlaceDialogsScenario {
         let place = try s.found(project.places.stores.first, "the store of the place on \(server.name)")
         try await s.prepare("Each machine sets workspaces up with a command of its own and copies \(envFile)") {
             let there = place.settings.snapshot()
-            place.saveWorkspaceSettings(setup: serverSetup, teardown: nil, copy: there.copy + [envFile], shown: there)
+            place.settings.saveWorkspaceSettings(
+                setup: serverSetup,
+                teardown: nil,
+                copy: there.copy + [envFile],
+                shown: there
+            )
             let here = project.settings.snapshot()
-            project.saveWorkspaceSettings(setup: macSetup, teardown: nil, copy: here.copy + [envFile], shown: here)
+            project.settings.saveWorkspaceSettings(
+                setup: macSetup,
+                teardown: nil,
+                copy: here.copy + [envFile],
+                shown: here
+            )
         }
         return (project, window)
     }
@@ -230,7 +240,7 @@ enum ServerPlaceDialogsScenario {
     ) async throws {
         let note = "docs/note.md"
         try await s.prepare("Share docs/ on both machines, as Share with all machines and the replica leave it") {
-            for store in [project, place] { store.saveSharedCopyList(SharedCopyList(sync: ["docs"])) }
+            for store in [project, place] { store.settings.saveSharedCopyList(SharedCopyList(sync: ["docs"])) }
         }
         let there = place.project.root.appending(path: note).path(percentEncoded: false)
         try await s.step("Write \(note) on this Mac", within: .seconds(60)) {

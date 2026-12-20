@@ -125,7 +125,7 @@ extension ReviewStore {
             marked: marked,
             in: facts.workspace.path
         )
-        project.activate(tab)
+        project.tabState.activate(tab)
         if center?.delegate?.sendToAgent(prompt, in: pane, of: project) != true {
             notice = .failure(title: "Not sent", detail: "The terminal of \(holder.name) is not ready yet.")
         }
@@ -181,7 +181,7 @@ extension ReviewStore {
         guard canPush(workspace), let branch = workspace.branch, Self.isUnnamed(branch) else { return nil }
         let types = app?.settings.branchTypes ?? BranchName.defaultTypes
         let type = types.contains(Self.defaultBranchType) ? Self.defaultBranchType : types.first
-        let title = project?.tab(for: workspace)?.agentPane?.sessionTitle
+        let title = project?.tabState.tab(for: workspace)?.agentPane?.sessionTitle
         let slug = title.map { BranchName.slug(from: $0) } ?? ""
         return BranchProposal(
             current: branch,
@@ -254,7 +254,7 @@ extension ReviewStore {
             return .name("\(workspace.name) changed meanwhile. Try again.")
         }
         if let refusal = renameRefusal(of: workspace) { return .busy(refusal) }
-        try await project.renameBranch(of: workspace, from: current, to: name)
+        try await project.worktrees.renameBranch(of: workspace, from: current, to: name)
         return nil
     }
 

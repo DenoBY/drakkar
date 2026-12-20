@@ -366,7 +366,7 @@ extension ReviewStore {
         if tabs.contains(where: { !asked.contains($0.id) }) { return .tabOpenedSinceAsked }
         let others = tabs.filter { tab in !tab.orderedPanes.contains { $0.agentID == paneID } }
         let foregrounds = center?.delegate?.foregrounds(in: others) ?? [:]
-        let programs = others.compactMap { project.runningPrograms(in: $0, foregrounds: foregrounds) }
+        let programs = others.compactMap { project.tabState.runningPrograms(in: $0, foregrounds: foregrounds) }
         guard !programs.isEmpty else { return nil }
         return .programRunning(programs.flatMap(\.names))
     }
@@ -389,8 +389,8 @@ extension ReviewStore {
     ///   why when it failed.
     func joinIntoWorkspace(_ paths: [String], of workspace: WorkspaceModel) async -> [String]? {
         guard let project else { return nil }
-        let joinable = await project.joinableAgentFiles(paths, of: workspace)
-        guard let open = await project.joinAgentFilesIntoCopy(joinable, of: workspace) else { return nil }
+        let joinable = await project.agentCopies.joinableAgentFiles(paths, of: workspace)
+        guard let open = await project.agentCopies.joinAgentFilesIntoCopy(joinable, of: workspace) else { return nil }
         let left = Set(open.map(\.path))
         return joinable.filter { !left.contains($0) }
     }

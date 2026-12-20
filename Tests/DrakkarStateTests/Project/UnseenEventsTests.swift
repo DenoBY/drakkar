@@ -116,9 +116,9 @@ struct UnseenRingTests {
 
     private func agents(_ harness: Harness) async throws -> Agents {
         let project = await harness.open()
-        let first = project.newTab(.claude)
-        let second = project.newTab(.claude)
-        let shell = project.newTab(.shell)
+        let first = project.tabState.newTab(.claude)
+        let second = project.tabState.newTab(.claude)
+        let shell = project.tabState.newTab(.shell)
         harness.store.keyWindowID = harness.store.window(of: project)?.id
         for tab in [first, second] {
             let pane = try #require(tab.agentPane)
@@ -151,7 +151,7 @@ struct UnseenRingTests {
         #expect(project.unseenEvent == .done)
         #expect(project.unseenEvent(of: agents.second) == nil)
 
-        project.activate(agents.second)
+        project.tabState.activate(agents.second)
         #expect(project.unseenEvent(of: agents.first) == .done)
         finish(harness, try agents.pane(agents.second))
         #expect(project.unseenEvent(of: agents.second) == nil)
@@ -166,7 +166,7 @@ struct UnseenRingTests {
         send(harness, .userPromptSubmit, to: pane)
         send(harness, .permissionRequest, to: pane)
         #expect(project.unseenEvent(of: agents.first) == .needsYou)
-        project.activate(agents.first)
+        project.tabState.activate(agents.first)
         #expect(project.unseenEvent(of: agents.first) == nil)
         #expect(project.unseenEvent == nil)
     }
@@ -251,16 +251,16 @@ struct UnseenRingTests {
         let agents = try await agents(harness)
         let project = agents.project
         harness.store.keyWindowID = nil
-        project.activate(agents.first)
+        project.tabState.activate(agents.first)
         finish(harness, try agents.pane(agents.first))
         #expect(project.unseenEvent(of: agents.first) == .done)
         // The user comes back to the window that shows it.
         harness.store.keyWindowID = harness.store.window(of: project)?.id
         #expect(project.unseenEvent(of: agents.first) == nil)
 
-        project.activate(agents.second)
+        project.tabState.activate(agents.second)
         harness.store.isActive = false
-        project.activate(agents.second)
+        project.tabState.activate(agents.second)
         finish(harness, try agents.pane(agents.second))
         #expect(project.unseenEvent(of: agents.second) == .done)
         harness.store.isActive = true
@@ -279,10 +279,10 @@ struct UnseenRingTests {
         #expect(project.unseenEvent(of: agents.second) == .error)
         #expect(project.unseenEvent == .error)
 
-        project.activate(agents.second)
+        project.tabState.activate(agents.second)
         #expect(project.unseenEvent == .done)
-        project.activate(agents.shell)
-        project.removeTab(agents.first)
+        project.tabState.activate(agents.shell)
+        project.tabState.removeTab(agents.first)
         #expect(project.unseenEvent == nil)
     }
 
@@ -296,7 +296,7 @@ struct UnseenRingTests {
         send(harness, .stop, to: pane)
         #expect(project.unseenEvent(of: agents.first) == nil)
         #expect(await eventually { pane.command != nil })
-        project.paneExited(pane, code: 1)
+        project.panePrograms.paneExited(pane, code: 1)
         #expect(project.unseenEvent(of: agents.first) == .error)
     }
 
@@ -307,7 +307,7 @@ struct UnseenRingTests {
         let project = agents.project
         let pane = try agents.pane(agents.first)
         #expect(await eventually { pane.command != nil })
-        project.paneExited(pane, code: 0)
+        project.panePrograms.paneExited(pane, code: 0)
         #expect(project.unseenEvent(of: agents.first) == nil)
     }
 
@@ -320,11 +320,11 @@ struct UnseenRingTests {
         server.answers(harness, result)
         let place = try #require(project.places.stores.first)
         harness.store.keyWindowID = harness.store.window(of: project)?.id
-        let macTab = project.newTab(.claude)
+        let macTab = project.tabState.newTab(.claude)
         let macPane = try #require(macTab.agentPane)
         #expect(await eventually { macPane.command != nil })
         send(harness, .sessionStart, to: macPane)
-        let serverTab = place.newTab(.claude)
+        let serverTab = place.tabState.newTab(.claude)
         let serverPane = try #require(serverTab.agentPane)
         serverPane.isStarting = false
         send(harness, .sessionStart, to: serverPane)
@@ -379,8 +379,8 @@ struct UnseenRingTests {
         server.answers(harness, result)
         let place = try #require(project.places.stores.first)
         harness.store.keyWindowID = harness.store.window(of: project)?.id
-        let macTab = project.newTab(.shell)
-        let tab = place.newTab(.claude)
+        let macTab = project.tabState.newTab(.shell)
+        let tab = place.tabState.newTab(.claude)
         let pane = try #require(tab.agentPane)
         pane.isStarting = false
         send(harness, .sessionStart, to: pane)
@@ -426,7 +426,7 @@ struct UnseenRingTests {
     func rowOfOneTab() async throws {
         let harness = Harness()
         let project = await harness.open()
-        let tab = project.newTab(.claude)
+        let tab = project.tabState.newTab(.claude)
         let pane = try #require(tab.agentPane)
         #expect(await eventually { pane.command != nil })
         harness.store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: pane.hookSession, agentID: pane.agentID))
@@ -434,7 +434,7 @@ struct UnseenRingTests {
         harness.store.keyWindowID = nil
         finish(harness, pane)
         #expect(project.unseenEvent(ofRow: project.main) == .done)
-        project.newTab(.shell)
+        project.tabState.newTab(.shell)
         #expect(project.unseenEvent(ofRow: project.main) == nil)
         #expect(project.unseenEvent(of: tab) == .done)
     }
@@ -446,11 +446,11 @@ struct UnseenRingTests {
         let project = agents.project
         let place = "\(project.project.name) · \(project.mainName)"
         #expect(project.noticeTitle(of: agents.second) == "\(place) · tab 2")
-        project.rename(agents.first, to: "Fix login redirect")
+        project.tabState.rename(agents.first, to: "Fix login redirect")
         #expect(project.noticeTitle(of: agents.first) == "\(place) · Fix login redirect")
-        project.rename(agents.first, to: project.mainName)
+        project.tabState.rename(agents.first, to: project.mainName)
         #expect(project.noticeTitle(of: agents.first) == place)
-        project.rename(agents.first, to: "Fix login redirect")
+        project.tabState.rename(agents.first, to: "Fix login redirect")
         let pane = try agents.pane(agents.second)
         harness.store.handle(
             ClaudeHookEvent(
@@ -467,7 +467,7 @@ struct UnseenRingTests {
 
         let single = Harness()
         let alone = await single.open()
-        let tab = alone.newTab(.claude)
+        let tab = alone.tabState.newTab(.claude)
         #expect(alone.noticeTitle(of: tab) == "\(alone.project.name) · \(alone.mainName)")
     }
 

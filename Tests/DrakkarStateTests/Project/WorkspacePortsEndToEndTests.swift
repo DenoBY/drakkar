@@ -39,7 +39,7 @@ struct WorkspacePortsEndToEndTests {
 
     /// The variables a new shell pane in `folder` starts with.
     private func paneEnvironment(in folder: URL, of project: ProjectStore) -> [String: String] {
-        project.addTab(in: folder, kind: .shell, start: nil).orderedPanes.first?.command?.environment ?? [:]
+        project.tabState.addTab(in: folder, kind: .shell, start: nil).orderedPanes.first?.command?.environment ?? [:]
     }
 
     /// A shell command that writes the workspace's name and ports into `file`.
@@ -67,8 +67,12 @@ struct WorkspacePortsEndToEndTests {
         let disk = try await disk()
         let alpha = await disk.open(disk.repo("alpha"))
         let beta = await disk.open(disk.repo("beta"))
-        async let inAlpha = alpha.createWorkspaces(Array(repeating: NewWorkspaceRequest(agent: .shell), count: 4))
-        async let inBeta = beta.createWorkspaces(Array(repeating: NewWorkspaceRequest(agent: .shell), count: 3))
+        async let inAlpha = alpha.creations.createWorkspaces(
+            Array(repeating: NewWorkspaceRequest(agent: .shell), count: 4)
+        )
+        async let inBeta = beta.creations.createWorkspaces(
+            Array(repeating: NewWorkspaceRequest(agent: .shell), count: 3)
+        )
         let made = try (await inAlpha + inBeta).map { try $0.get() }
         #expect(made.count == 7)
         Self.expectApart(made.map(\.ports))
@@ -202,7 +206,7 @@ struct WorkspacePortsEndToEndTests {
         let setupFile = disk.base.appending(path: "setup.txt")
         let teardownFile = disk.base.appending(path: "teardown.txt")
         #expect(
-            alpha.saveWorkspaceSettings(
+            alpha.settings.saveWorkspaceSettings(
                 setup: Self.record(into: setupFile),
                 teardown: Self.record(into: teardownFile),
                 copy: []
@@ -223,13 +227,13 @@ struct WorkspacePortsEndToEndTests {
 
         let broker = AgentWorkspaceBroker(app: disk.app)
         let agent = try #require(
-            alpha.addTab(in: workspace.path, kind: .shell, start: nil).orderedPanes.first?.agentID
+            alpha.tabState.addTab(in: workspace.path, kind: .shell, start: nil).orderedPanes.first?.agentID
         )
         let info = try decode(await broker.call(tool: DrakkarMCPTools.workspaceInfo, arguments: [:], agentID: agent))
         #expect(info["ports"]?["base"]?.intValue == 41010)
         #expect(info["ports"]?["count"]?.intValue == 10)
         #expect(await disk.app.toolList(forAgent: agent).instructions?.contains("Its ports are 41010–41019") == true)
-        let mainAgent = try #require(alpha.newTab(.shell).orderedPanes.first?.agentID)
+        let mainAgent = try #require(alpha.tabState.newTab(.shell).orderedPanes.first?.agentID)
         let mainInfo = try decode(
             await broker.call(tool: DrakkarMCPTools.workspaceInfo, arguments: [:], agentID: mainAgent)
         )
@@ -251,7 +255,7 @@ struct WorkspacePortsEndToEndTests {
         let disk = try await disk(["alpha"], allocator: PortBlockAllocator(range: 41000...41019, blockSize: 10))
         let alpha = await disk.open(disk.repo("alpha"))
         let setupFile = disk.base.appending(path: "setup.txt")
-        #expect(alpha.saveWorkspaceSettings(setup: Self.record(into: setupFile), teardown: nil, copy: []))
+        #expect(alpha.settings.saveWorkspaceSettings(setup: Self.record(into: setupFile), teardown: nil, copy: []))
         let first = try await disk.newWorkspace(in: alpha)
         let second = try await disk.newWorkspace(in: alpha)
         #expect([first.ports?.base, second.ports?.base] == [41000, 41010])
@@ -264,7 +268,7 @@ struct WorkspacePortsEndToEndTests {
         #expect(paneEnvironment(in: portless.path, of: alpha)["PORT"] == nil)
         let broker = AgentWorkspaceBroker(app: disk.app)
         let agent = try #require(
-            alpha.addTab(in: portless.path, kind: .shell, start: nil).orderedPanes.first?.agentID
+            alpha.tabState.addTab(in: portless.path, kind: .shell, start: nil).orderedPanes.first?.agentID
         )
         let info = try decode(await broker.call(tool: DrakkarMCPTools.workspaceInfo, arguments: [:], agentID: agent))
         #expect(info["ports"] == nil)

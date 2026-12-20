@@ -29,7 +29,7 @@ struct RunSetupPinTests {
 
         /// The pane of a shell tab opened in `folder`.
         func agent(in folder: URL) throws -> String {
-            try #require(project.addTab(in: folder, kind: .shell, start: nil).orderedPanes.first).agentID
+            try #require(project.tabState.addTab(in: folder, kind: .shell, start: nil).orderedPanes.first).agentID
         }
 
         /// Has a setup that outlasts this long answer that it still runs.
@@ -52,7 +52,9 @@ struct RunSetupPinTests {
         try await prepare(disk)
         await disk.app.start(launchDirectory: nil)
         let project = await disk.open(disk.repo(folder))
-        let pane = try #require(project.addTab(in: project.main.path, kind: .shell, start: nil).orderedPanes.first)
+        let pane = try #require(
+            project.tabState.addTab(in: project.main.path, kind: .shell, start: nil).orderedPanes.first
+        )
         return Fixture(disk: disk, project: project, tools: DrakkarTools(app: disk.app), agent: pane.agentID)
     }
 
@@ -305,7 +307,7 @@ struct RunSetupPinTests {
         )
 
         let shown = try #require(project.settings.snapshot().pending)
-        #expect(await project.allowWorkspaceCommands(shown: shown.commands))
+        #expect(await project.settings.allowWorkspaceCommands(shown: shown.commands))
         try disk.write(".drakkar/workspace/s.sh", "echo two\n", in: disk.repo())
         refusal(
             await fixture.run(["workspace": "search"]),
@@ -476,7 +478,7 @@ struct RunSetupPinTests {
         project.setups.groups[key] = nil
 
         let web = try #require(project.members.first { $0.project.name == "web" })
-        let group = try #require(project.workspaceGroup(of: form))
+        let group = try #require(project.groups.workspaceGroup(of: form))
         let webWorktree = try #require(group.member(of: web.project.root)).worktree
         web.setups.running[PathKey.normalized(webWorktree)] = "echo web"
         refusal(

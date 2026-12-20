@@ -31,13 +31,13 @@ struct CloseTabTests {
     func asksAndCloses() async throws {
         let harness = harness()
         let project = await harness.open()
-        let tab = project.newTab(.shell)
+        let tab = project.tabState.newTab(.shell)
         let pane = try #require(tab.focusedPane)
-        project.requestClose(tab, foregrounds: [pane.id: .program(pid: 1)])
+        project.tabState.requestClose(tab, foregrounds: [pane.id: .program(pid: 1)])
         let programs = TabPrograms(tabID: tab.id, names: ["npm run dev"], unnamed: 0)
         #expect(project.dialog == .closeTabs(TabCloseRequest(tabs: [programs], origin: .tab, then: nil)))
         #expect(project.tab(id: tab.id) != nil)
-        project.answerCloseTabs(close: true)
+        project.tabState.answerCloseTabs(close: true)
         #expect(project.dialog == nil)
         #expect(project.tab(id: tab.id) == nil)
         #expect(harness.store.settings.askBeforeClosingRunningPane)
@@ -47,15 +47,15 @@ struct CloseTabTests {
     func listsEveryPane() async throws {
         let harness = harness()
         let project = await harness.open()
-        let tab = project.newTab(.shell)
+        let tab = project.tabState.newTab(.shell)
         let first = try #require(tab.focusedPane)
-        let second = try #require(project.split(.sideBySide, kind: .shell, in: tab))
-        let third = try #require(project.split(.stacked, kind: .shell, in: tab))
-        let idle = try #require(project.split(.stacked, kind: .shell, in: tab))
+        let second = try #require(project.tabState.split(.sideBySide, kind: .shell, in: tab))
+        let third = try #require(project.tabState.split(.stacked, kind: .shell, in: tab))
+        let idle = try #require(project.tabState.split(.stacked, kind: .shell, in: tab))
         let foregrounds: [UUID: PaneForeground] = [
             first.id: .program(pid: 1), second.id: .program(pid: 2), third.id: .program(pid: nil), idle.id: .prompt,
         ]
-        let programs = try #require(project.runningPrograms(in: tab, foregrounds: foregrounds))
+        let programs = try #require(project.tabState.runningPrograms(in: tab, foregrounds: foregrounds))
         let names = tab.orderedPanes.compactMap { pane -> String? in
             switch pane.id {
             case first.id: "npm run dev"
@@ -66,25 +66,25 @@ struct CloseTabTests {
         #expect(programs.names == names)
         #expect(programs.unnamed == 1)
         #expect(programs.count == 3)
-        #expect(project.runningPrograms(in: tab, foregrounds: [idle.id: .prompt]) == nil)
+        #expect(project.tabState.runningPrograms(in: tab, foregrounds: [idle.id: .prompt]) == nil)
     }
 
     @Test("A server's shell asks only about the program its host names; the pane's helper here is none")
     func aServersShellAsksAboutItsHostsProgram() async throws {
         let harness = harness()
         let project = await harness.open()
-        let tab = project.newTab(.shell)
+        let tab = project.tabState.newTab(.shell)
         let pane = try #require(tab.focusedPane)
-        project.requestClose(tab, foregrounds: [pane.id: .serverProgram("tail -F app.log")])
+        project.tabState.requestClose(tab, foregrounds: [pane.id: .serverProgram("tail -F app.log")])
         let programs = TabPrograms(tabID: tab.id, names: ["tail -F app.log"], unnamed: 0)
         #expect(project.dialog == .closeTabs(TabCloseRequest(tabs: [programs], origin: .tab, then: nil)))
-        project.answerCloseTabs(close: false)
-        #expect(project.runningPrograms(in: tab, foregrounds: [pane.id: .serverProgram(nil)])?.unnamed == 1)
-        project.requestCloseFocusedPane(.serverProgram("htop"))
+        project.tabState.answerCloseTabs(close: false)
+        #expect(project.tabState.runningPrograms(in: tab, foregrounds: [pane.id: .serverProgram(nil)])?.unnamed == 1)
+        project.tabState.requestCloseFocusedPane(.serverProgram("htop"))
         #expect(project.dialog == .closePane(PaneCloseRequest(tabID: tab.id, paneID: pane.id, program: "htop")))
-        project.answerClosePane(close: false)
+        project.tabState.answerClosePane(close: false)
         // At its prompt on the server it closes without asking.
-        project.requestClose(tab, foregrounds: [pane.id: .prompt])
+        project.tabState.requestClose(tab, foregrounds: [pane.id: .prompt])
         #expect(project.dialog == nil)
         #expect(project.tab(id: tab.id) == nil)
     }
@@ -93,9 +93,9 @@ struct CloseTabTests {
     func promptClosesAtOnce() async throws {
         let harness = harness()
         let project = await harness.open()
-        let tab = project.newTab(.shell)
+        let tab = project.tabState.newTab(.shell)
         let pane = try #require(tab.focusedPane)
-        project.requestClose(tab, foregrounds: [pane.id: .prompt])
+        project.tabState.requestClose(tab, foregrounds: [pane.id: .prompt])
         #expect(project.dialog == nil)
         #expect(project.tab(id: tab.id) == nil)
     }
@@ -104,10 +104,10 @@ struct CloseTabTests {
     func cancelKeeps() async throws {
         let harness = harness()
         let project = await harness.open()
-        let tab = project.newTab(.shell)
+        let tab = project.tabState.newTab(.shell)
         let pane = try #require(tab.focusedPane)
-        project.requestClose(tab, foregrounds: [pane.id: .program(pid: 1)])
-        project.answerCloseTabs(close: false)
+        project.tabState.requestClose(tab, foregrounds: [pane.id: .program(pid: 1)])
+        project.tabState.answerCloseTabs(close: false)
         #expect(project.dialog == nil)
         #expect(project.tab(id: tab.id) != nil)
     }
@@ -116,10 +116,10 @@ struct CloseTabTests {
     func busyAgentAsksAboutTheAgent() async throws {
         let harness = harness()
         let project = await harness.open()
-        let tab = project.newTab(.claude)
+        let tab = project.tabState.newTab(.claude)
         try await makeBusy(tab, harness: harness)
-        let shell = try #require(project.split(.sideBySide, kind: .shell, in: tab))
-        project.requestClose(tab, foregrounds: [shell.id: .program(pid: 1)])
+        let shell = try #require(project.tabState.split(.sideBySide, kind: .shell, in: tab))
+        project.tabState.requestClose(tab, foregrounds: [shell.id: .program(pid: 1)])
         #expect(project.dialog == .close(CloseRequest(tabIDs: [tab.id])))
     }
 
@@ -127,20 +127,20 @@ struct CloseTabTests {
     func dontAskAgainIsOneSwitch() async throws {
         let harness = harness()
         let project = await harness.open()
-        let tab = project.newTab(.shell)
+        let tab = project.tabState.newTab(.shell)
         let pane = try #require(tab.focusedPane)
-        project.requestClose(tab, foregrounds: [pane.id: .program(pid: 1)])
-        project.answerCloseTabs(close: true, dontAskAgain: true)
+        project.tabState.requestClose(tab, foregrounds: [pane.id: .program(pid: 1)])
+        project.tabState.answerCloseTabs(close: true, dontAskAgain: true)
         #expect(await eventually { !harness.store.settings.askBeforeClosingRunningPane })
         #expect(harness.store.settings.askBeforeClosingWorkingAgent)
-        let next = project.newTab(.shell)
+        let next = project.tabState.newTab(.shell)
         let nextPane = try #require(next.focusedPane)
-        project.requestClose(next, foregrounds: [nextPane.id: .program(pid: 1)])
+        project.tabState.requestClose(next, foregrounds: [nextPane.id: .program(pid: 1)])
         #expect(project.dialog == nil)
         #expect(project.tab(id: next.id) == nil)
-        let split = project.newTab(.shell)
-        let right = try #require(project.split(.sideBySide, kind: .shell, in: split))
-        project.requestCloseFocusedPane(.program(pid: 1))
+        let split = project.tabState.newTab(.shell)
+        let right = try #require(project.tabState.split(.sideBySide, kind: .shell, in: split))
+        project.tabState.requestCloseFocusedPane(.program(pid: 1))
         #expect(project.dialog == nil)
         #expect(split.panes[right.id] == nil)
     }
@@ -152,9 +152,9 @@ struct CloseTabTests {
         var settings = harness.store.settings
         settings.askBeforeClosingRunningPane = false
         await harness.store.saveSettings(settings)
-        let tab = project.newTab(.shell)
+        let tab = project.tabState.newTab(.shell)
         let pane = try #require(tab.focusedPane)
-        project.requestClose(tab, foregrounds: [pane.id: .program(pid: 1)])
+        project.tabState.requestClose(tab, foregrounds: [pane.id: .program(pid: 1)])
         #expect(project.dialog == nil)
         #expect(project.tab(id: tab.id) == nil)
     }
@@ -163,18 +163,18 @@ struct CloseTabTests {
     func closeOthers() async throws {
         let harness = harness()
         let project = await harness.open()
-        let keep = project.newTab(.shell)
-        let idle = project.newTab(.shell)
-        let npm = project.newTab(.shell)
-        let vim = project.newTab(.shell)
-        let busy = project.newTab(.claude)
+        let keep = project.tabState.newTab(.shell)
+        let idle = project.tabState.newTab(.shell)
+        let npm = project.tabState.newTab(.shell)
+        let vim = project.tabState.newTab(.shell)
+        let busy = project.tabState.newTab(.claude)
         try await makeBusy(busy, harness: harness)
         let foregrounds: [UUID: PaneForeground] = [
             try #require(npm.focusedPane).id: .program(pid: 1),
             try #require(vim.focusedPane).id: .program(pid: 2),
             try #require(idle.focusedPane).id: .prompt,
         ]
-        project.closeOtherTabs(than: keep, foregrounds: foregrounds)
+        project.tabState.closeOtherTabs(than: keep, foregrounds: foregrounds)
         #expect(project.tab(id: idle.id) == nil)
         #expect(project.activeTabID == keep.id)
         let request = TabCloseRequest(
@@ -186,7 +186,7 @@ struct CloseTabTests {
             then: CloseRequest(tabIDs: [busy.id])
         )
         #expect(project.dialog == .closeTabs(request))
-        project.answerCloseTabs(close: true)
+        project.tabState.answerCloseTabs(close: true)
         #expect(project.tab(id: npm.id) == nil)
         #expect(project.tab(id: vim.id) == nil)
         #expect(project.dialog == .close(CloseRequest(tabIDs: [busy.id])))
@@ -196,12 +196,12 @@ struct CloseTabTests {
     func closeOthersCancel() async throws {
         let harness = harness()
         let project = await harness.open()
-        let keep = project.newTab(.shell)
-        let npm = project.newTab(.shell)
-        let busy = project.newTab(.claude)
+        let keep = project.tabState.newTab(.shell)
+        let npm = project.tabState.newTab(.shell)
+        let busy = project.tabState.newTab(.claude)
         try await makeBusy(busy, harness: harness)
-        project.closeOtherTabs(than: keep, foregrounds: [try #require(npm.focusedPane).id: .program(pid: 1)])
-        project.answerCloseTabs(close: false)
+        project.tabState.closeOtherTabs(than: keep, foregrounds: [try #require(npm.focusedPane).id: .program(pid: 1)])
+        project.tabState.answerCloseTabs(close: false)
         #expect(project.tab(id: npm.id) != nil)
         #expect(project.dialog == .close(CloseRequest(tabIDs: [busy.id])))
     }
@@ -210,24 +210,24 @@ struct CloseTabTests {
     func closedTabsLeaveQuestion() async throws {
         let harness = harness()
         let project = await harness.open()
-        let keep = project.newTab(.shell)
-        let npm = project.newTab(.shell)
-        let vim = project.newTab(.shell)
-        let busy = project.newTab(.claude)
+        let keep = project.tabState.newTab(.shell)
+        let npm = project.tabState.newTab(.shell)
+        let vim = project.tabState.newTab(.shell)
+        let busy = project.tabState.newTab(.claude)
         try await makeBusy(busy, harness: harness)
         let foregrounds: [UUID: PaneForeground] = [
             try #require(npm.focusedPane).id: .program(pid: 1),
             try #require(vim.focusedPane).id: .program(pid: 2),
         ]
-        project.closeOtherTabs(than: keep, foregrounds: foregrounds)
-        project.removeTab(npm)
+        project.tabState.closeOtherTabs(than: keep, foregrounds: foregrounds)
+        project.tabState.removeTab(npm)
         let left = TabCloseRequest(
             tabs: [TabPrograms(tabID: vim.id, names: ["vim notes.md"], unnamed: 0)],
             origin: .otherTabs,
             then: CloseRequest(tabIDs: [busy.id])
         )
         #expect(project.dialog == .closeTabs(left))
-        project.removeTab(vim)
+        project.tabState.removeTab(vim)
         #expect(project.dialog == .close(CloseRequest(tabIDs: [busy.id])))
     }
 
@@ -238,11 +238,11 @@ struct CloseTabTests {
         var settings = harness.store.settings
         settings.askBeforeClosingRunningPane = false
         await harness.store.saveSettings(settings)
-        let keep = project.newTab(.shell)
-        let npm = project.newTab(.shell)
-        let busy = project.newTab(.claude)
+        let keep = project.tabState.newTab(.shell)
+        let npm = project.tabState.newTab(.shell)
+        let busy = project.tabState.newTab(.claude)
         try await makeBusy(busy, harness: harness)
-        project.closeOtherTabs(than: keep, foregrounds: [try #require(npm.focusedPane).id: .program(pid: 1)])
+        project.tabState.closeOtherTabs(than: keep, foregrounds: [try #require(npm.focusedPane).id: .program(pid: 1)])
         #expect(project.tab(id: npm.id) == nil)
         #expect(project.dialog == .close(CloseRequest(tabIDs: [busy.id])))
     }
@@ -251,20 +251,20 @@ struct CloseTabTests {
     func busyTabClosesDuringQuestion() async throws {
         let harness = harness()
         let project = await harness.open()
-        let keep = project.newTab(.shell)
-        let npm = project.newTab(.shell)
-        let first = project.newTab(.claude)
-        let second = project.newTab(.claude)
+        let keep = project.tabState.newTab(.shell)
+        let npm = project.tabState.newTab(.shell)
+        let first = project.tabState.newTab(.claude)
+        let second = project.tabState.newTab(.claude)
         try await makeBusy(first, harness: harness)
         try await makeBusy(second, harness: harness)
         let programs = TabPrograms(tabID: npm.id, names: ["npm run dev"], unnamed: 0)
-        project.closeOtherTabs(than: keep, foregrounds: [try #require(npm.focusedPane).id: .program(pid: 1)])
-        project.removeTab(first)
+        project.tabState.closeOtherTabs(than: keep, foregrounds: [try #require(npm.focusedPane).id: .program(pid: 1)])
+        project.tabState.removeTab(first)
         let left = TabCloseRequest(tabs: [programs], origin: .otherTabs, then: CloseRequest(tabIDs: [second.id]))
         #expect(project.dialog == .closeTabs(left))
-        project.removeTab(second)
+        project.tabState.removeTab(second)
         #expect(project.dialog == .closeTabs(TabCloseRequest(tabs: [programs], origin: .otherTabs, then: nil)))
-        project.answerCloseTabs(close: true)
+        project.tabState.answerCloseTabs(close: true)
         #expect(project.dialog == nil)
         #expect(project.tab(id: npm.id) == nil)
     }
@@ -273,10 +273,10 @@ struct CloseTabTests {
     func agentBusyAtAnswer() async throws {
         let harness = harness()
         let project = await harness.open()
-        let keep = project.newTab(.shell)
-        let npm = project.newTab(.shell)
-        let agent = project.newTab(.claude)
-        let shell = try #require(project.split(.sideBySide, kind: .shell, in: agent))
+        let keep = project.tabState.newTab(.shell)
+        let npm = project.tabState.newTab(.shell)
+        let agent = project.tabState.newTab(.claude)
+        let shell = try #require(project.tabState.split(.sideBySide, kind: .shell, in: agent))
         let claude = try #require(agent.agentPane)
         #expect(await eventually { claude.command != nil })
         harness.store.handle(ClaudeHookEvent(name: .stop, sessionID: claude.hookSession, agentID: claude.agentID))
@@ -284,14 +284,14 @@ struct CloseTabTests {
         let foregrounds: [UUID: PaneForeground] = [
             try #require(npm.focusedPane).id: .program(pid: 1), shell.id: .program(pid: 2),
         ]
-        project.closeOtherTabs(than: keep, foregrounds: foregrounds)
+        project.tabState.closeOtherTabs(than: keep, foregrounds: foregrounds)
         guard case .closeTabs(let request) = project.dialog else {
             Issue.record("Close other tabs did not ask about the programs")
             return
         }
         #expect(request.tabs.map(\.tabID) == [npm.id, agent.id])
         try await makeBusy(agent, harness: harness)
-        project.answerCloseTabs(close: true)
+        project.tabState.answerCloseTabs(close: true)
         #expect(project.tab(id: npm.id) == nil)
         #expect(project.tab(id: agent.id) != nil)
         #expect(project.dialog == .close(CloseRequest(tabIDs: [agent.id])))

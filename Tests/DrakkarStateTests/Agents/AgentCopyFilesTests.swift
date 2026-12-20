@@ -55,7 +55,7 @@ struct AgentCopyFilesTests {
         // The host reads the lists for an agent's copy from its own preferences, which the change reaches later.
         await disk.app.services.preferences?.flush()
         let workspace = try await disk.newWorkspace(in: project)
-        let tab = project.addTab(in: workspace.path, kind: .shell, start: nil)
+        let tab = project.tabState.addTab(in: workspace.path, kind: .shell, start: nil)
         return Fixture(
             disk: disk,
             server: server,
@@ -77,7 +77,7 @@ struct AgentCopyFilesTests {
             "cwd": fixture.workspace.path.path(percentEncoded: false),
             "hook_event_name": "WorktreeCreate", "name": name,
         ])
-        var environment = fixture.project.workspaceEnvironment(of: fixture.tab)
+        var environment = fixture.project.worktrees.workspaceEnvironment(of: fixture.tab)
         environment[DrakkarEnvironment.hookURL] = fixture.endpoint.url.absoluteString
         environment[DrakkarEnvironment.token] = fixture.endpoint.token
         environment[DrakkarEnvironment.agentID] = agentID

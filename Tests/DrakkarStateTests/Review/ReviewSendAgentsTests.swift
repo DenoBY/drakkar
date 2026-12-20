@@ -22,7 +22,7 @@ struct ReviewSendAgentsTests {
     }
 
     private func claudeTab(in project: ProjectStore) async throws -> (TabModel, PaneModel) {
-        let tab = project.newTab(.claude)
+        let tab = project.tabState.newTab(.claude)
         let pane = try #require(tab.agentPane)
         #expect(await eventually { pane.command != nil })
         return (tab, pane)
@@ -39,9 +39,9 @@ struct ReviewSendAgentsTests {
         let (_, titled) = try await claudeTab(in: project)
         let (_, exited) = try await claudeTab(in: project)
         let (_, plain) = try await claudeTab(in: project)
-        project.rename(named, to: "tests")
+        project.tabState.rename(named, to: "tests")
         titled.sessionTitle = "Fix login redirect on expired session"
-        project.paneExited(exited, code: 1)
+        project.panePrograms.paneExited(exited, code: 1)
         setup.review.review(project.main)
         let agents = setup.review.sendAgents
         #expect(agents.map(\.label) == ["tests", "Fix login redirect on expired session", "New session 2"])
@@ -81,7 +81,7 @@ struct ReviewSendAgentsTests {
         let (_, gone) = try await claudeTab(in: project)
         review.review(project.main)
         addNote(review)
-        project.paneExited(gone, code: 0)
+        project.panePrograms.paneExited(gone, code: 0)
         review.sendNotes(to: gone)
         #expect(setup.harness.sent.items.withLock { $0.isEmpty })
         #expect(review.notes.count == 1)

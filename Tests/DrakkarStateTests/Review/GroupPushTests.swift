@@ -46,7 +46,7 @@ struct GroupPushTests {
     private func setup() async throws -> Setup {
         let disk = try await DiskWorkspaces(repositories: ["ivroshe/api", "ivroshe/web"])
         let root = await disk.open(disk.repo("ivroshe"))
-        await root.newWorkspace(
+        await root.creations.newWorkspace(
             NewWorkspaceRequest(
                 agent: .shell,
                 projects: ["api", "web"].map { GroupProject(projectRoot: disk.repo("ivroshe/\($0)")) }

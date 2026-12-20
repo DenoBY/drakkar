@@ -16,7 +16,7 @@ struct AgentPlacementsTests {
         let harness = Harness()
         let project = await harness.open()
         let engine = try #require(harness.hooks.engine.withLock { $0 })
-        let tab = project.addTab(in: project.main.path, kind: .shell, start: nil)
+        let tab = project.tabState.addTab(in: project.main.path, kind: .shell, start: nil)
         let pane = try #require(tab.orderedPanes.first)
         let main = AgentWorkspace(
             project: project.project.root.path(percentEncoded: false),
@@ -24,7 +24,7 @@ struct AgentPlacementsTests {
             projectName: project.project.name
         )
         #expect(await eventually { engine.workspace(ofAgent: pane.agentID) == main })
-        project.removeTab(tab)
+        project.tabState.removeTab(tab)
         #expect(await eventually { engine.workspace(ofAgent: pane.agentID) == nil })
     }
 
@@ -42,13 +42,13 @@ struct AgentPlacementsTests {
         let pane = try #require(tab.orderedPanes.first)
         #expect(await eventually { await engine.turn(ofAgent: pane.agentID)?.isStarting == true })
         #expect(await eventually { pane.command != nil })
-        project.paneExited(pane, code: 3)
+        project.panePrograms.paneExited(pane, code: 3)
         #expect(await eventually { await engine.turn(ofAgent: pane.agentID)?.ownStatus == .exited(code: 3) })
         let child = project.workspaces[0]
-        project.open(child)
-        let other = try #require(project.tab(for: child)?.orderedPanes.first { $0.kind.isAgent })
+        project.tabState.open(child)
+        let other = try #require(project.tabState.tab(for: child)?.orderedPanes.first { $0.kind.isAgent })
         #expect(await eventually { await engine.turn(ofAgent: other.agentID)?.isStarting == true })
-        project.retireTabs(at: [PathKey.normalized(child.path)], batch: UUID())
+        project.tabState.retireTabs(at: [PathKey.normalized(child.path)], batch: UUID())
         // The turn retired is gone the moment the tab's close reaches the host: what the host told of it stays.
         #expect(await eventually { heard.facts(of: other.agentID).contains(.retired) })
         #expect(await eventually { await engine.turn(ofAgent: other.agentID) == nil })
@@ -154,10 +154,10 @@ struct DiscardedSessionTests {
         let terminals = HeldSessions()
         let harness = Harness(repository: FakeRepository(workspaces: ["ws-1"]), terminals: terminals)
         let project = await harness.open()
-        project.open(project.workspaces[0])
-        let tab = try #require(project.tab(for: project.workspaces[0]))
+        project.tabState.open(project.workspaces[0])
+        let tab = try #require(project.tabState.tab(for: project.workspaces[0]))
         #expect(await eventually { terminals.opened.withLock { $0 } == 1 })
-        project.removeTab(tab)
+        project.tabState.removeTab(tab)
         terminals.release()
         #expect(await eventually { terminals.closed.withLock { $0 } == [TerminalSessionID(rawValue: "s-1")] })
     }

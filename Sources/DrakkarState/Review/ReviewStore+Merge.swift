@@ -35,7 +35,7 @@ extension ReviewStore {
     func mergeFacts(of workspace: WorkspaceModel) async throws -> MergeFacts? {
         guard let project, let app else { throw CancellationError() }
         // A base checked out nowhere is merged into only once read as a local branch: the menu reads the same.
-        await project.readLocalBranches()
+        await project.gitState.readLocalBranches()
         let request = try await mergeRequest(of: workspace, caller: "")
         let read: MergeDialogFacts
         switch try await app.hostDeletes(of: project).mergeFacts(request) {
@@ -47,7 +47,7 @@ extension ReviewStore {
             read: windowSpelling(read),
             of: workspace,
             unsentNotes: notes(of: workspace).count,
-            unsaved: project.unsavedFiles(at: [PathKey.normalized(workspace.path)], nested: true)
+            unsaved: project.tabState.unsavedFiles(at: [PathKey.normalized(workspace.path)], nested: true)
         )
     }
 
@@ -68,7 +68,7 @@ extension ReviewStore {
             workspace: delete.workspace,
             caller: caller,
             told: delete.told,
-            sessionTitle: project?.tab(for: workspace)?.agentPane?.sessionTitle,
+            sessionTitle: project?.tabState.tab(for: workspace)?.agentPane?.sessionTitle,
             names: project?.mergePlaceNames() ?? [:],
             parentName: project?.mergeParent(of: workspace)?.name
         )
@@ -442,7 +442,13 @@ extension ReviewStore {
             workspace.syncsAgentFiles = true
             workspace.agentFilesElsewhere = false
         }
-        project.showCarry(carried.carry, of: workspace.path, name: workspace.name, base: carried.base, byUser: byUser)
+        project.agentCopies.showCarry(
+            carried.carry,
+            of: workspace.path,
+            name: workspace.name,
+            base: carried.base,
+            byUser: byUser
+        )
         return byUser ? carried.carry.carried.count : takeShownCarry(of: workspace)
     }
 
@@ -566,7 +572,7 @@ extension ReviewStore {
         guard let project, let app else { return .kept(nil) }
         let workspace = facts.workspace
         if let carried = done.carried {
-            project.showCarry(carried.carry, of: workspace.path, name: workspace.name, base: carried.base)
+            project.agentCopies.showCarry(carried.carry, of: workspace.path, name: workspace.name, base: carried.base)
         }
         switch done.outcome {
         case .kept(let refusal):

@@ -14,9 +14,9 @@ struct PlaceStripTests {
         let harness = Harness(repository: FakeRepository(workspaces: ["fix-reattach"]))
         let project = await harness.open()
         let workspace = try #require(project.workspaces.first)
-        let shell = project.newTab(.shell)
-        let workspaceTab = project.addTab(in: workspace.path, kind: .shell, start: nil)
-        let second = project.newTab(.shell)
+        let shell = project.tabState.newTab(.shell)
+        let workspaceTab = project.tabState.addTab(in: workspace.path, kind: .shell, start: nil)
+        let second = project.tabState.newTab(.shell)
 
         #expect(ids(project.strip.tabs.map(\.tab)) == ids(project.openTabs))
         #expect(ids(project.strip.tabs.map(\.tab)) == ids([shell, second, workspaceTab]))
@@ -38,10 +38,10 @@ struct PlaceStripTests {
         let fix = try #require(project.workspaces.first { $0.folderName == "fix-reattach" })
         let ring = try #require(place.workspaces.first { $0.folderName == "ring-buffer" })
 
-        let ringTab = place.addTab(in: ring.path, kind: .shell, start: nil)
-        let fixTab = project.addTab(in: fix.path, kind: .shell, start: nil)
-        let placeMain = place.newTab(.shell)
-        let macMain = project.newTab(.shell)
+        let ringTab = place.tabState.addTab(in: ring.path, kind: .shell, start: nil)
+        let fixTab = project.tabState.addTab(in: fix.path, kind: .shell, start: nil)
+        let placeMain = place.tabState.newTab(.shell)
+        let macMain = project.tabState.newTab(.shell)
 
         // YOUR BRANCH's tabs of each place, this Mac's first, then each place's workspaces' tabs.
         let order = ids([macMain, placeMain, fixTab, ringTab])
@@ -60,9 +60,9 @@ struct PlaceStripTests {
         let result = try await server.add(to: harness, project: project)
         server.answers(harness, result)
         let place = try #require(project.places.stores.first)
-        let macTab = project.newTab(.shell)
-        let placeTab = place.newTab(.shell)
-        _ = place.newTab(.shell)
+        let macTab = project.tabState.newTab(.shell)
+        let placeTab = place.tabState.newTab(.shell)
+        _ = place.tabState.newTab(.shell)
         project.viewState.show(.review)
 
         project.activate(try #require(project.strip.tabs.first { $0.tab === placeTab }))
@@ -86,8 +86,8 @@ struct PlaceStripTests {
         let result = try await server.add(to: harness, project: project)
         server.answers(harness, result)
         let place = try #require(project.places.stores.first)
-        let macTab = project.newTab(.shell)
-        let placeTab = place.newTab(.shell)
+        let macTab = project.tabState.newTab(.shell)
+        let placeTab = place.tabState.newTab(.shell)
         // The Git log needs a repository read.
         #expect(await eventually { project.repository.hasRepositories && place.repository.hasRepositories })
 
@@ -137,10 +137,10 @@ struct PlaceStripTests {
         let result = try await server.add(to: harness, project: project)
         server.answers(harness, result)
         let place = try #require(project.places.stores.first)
-        let macFirst = project.newTab(.shell)
-        let macSecond = project.newTab(.shell)
-        let placeFirst = place.newTab(.shell)
-        let placeSecond = place.newTab(.shell)
+        let macFirst = project.tabState.newTab(.shell)
+        let macSecond = project.tabState.newTab(.shell)
+        let placeFirst = place.tabState.newTab(.shell)
+        let placeSecond = place.tabState.newTab(.shell)
         let strip = project.strip
         #expect(ids(strip.tabs.map(\.tab)) == ids([macFirst, macSecond, placeFirst, placeSecond]))
 
@@ -161,12 +161,12 @@ struct PlaceStripTests {
         let result = try await server.add(to: harness, project: project)
         server.answers(harness, result)
         let place = try #require(project.places.stores.first)
-        let kept = place.newTab(.shell)
-        _ = place.newTab(.shell)
-        _ = project.newTab(.shell)
-        _ = project.newTab(.shell)
+        let kept = place.tabState.newTab(.shell)
+        _ = place.tabState.newTab(.shell)
+        _ = project.tabState.newTab(.shell)
+        _ = project.tabState.newTab(.shell)
 
-        place.closeOtherTabs(than: kept)
+        place.tabState.closeOtherTabs(than: kept)
         #expect(ids(project.strip.tabs.map(\.tab)) == ids([kept]))
         #expect(project.openTabs.isEmpty)
         #expect(place.dialog == nil)
@@ -180,7 +180,7 @@ struct PlaceStripTests {
         let result = try await server.add(to: harness, project: project)
         server.answers(harness, result)
         let place = try #require(project.places.stores.first)
-        let tab = place.newTab(.shell)
+        let tab = place.tabState.newTab(.shell)
         let pane = try #require(tab.orderedPanes.first)
         #expect(project.stripUnseenEvent == nil)
         // The Workspaces item and the project tab count the tabs of every place: the server's alone gives the dot.

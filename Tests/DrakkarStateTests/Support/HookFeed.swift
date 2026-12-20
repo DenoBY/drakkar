@@ -121,6 +121,6 @@ extension ProjectStore {
     /// A claude tab on the main checkout whose agent Drakkar launches on the new session `session`, a
     /// lowercase UUID as Drakkar writes it: hook inputs written ahead of time carry it.
     func newClaudeTab(session: String) -> TabModel {
-        addTab(in: main.path, kind: .claude, start: .new(sessionID: UUID(uuidString: session) ?? UUID()))
+        tabState.addTab(in: main.path, kind: .claude, start: .new(sessionID: UUID(uuidString: session) ?? UUID()))
     }
 }

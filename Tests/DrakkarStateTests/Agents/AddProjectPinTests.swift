@@ -29,7 +29,7 @@ struct AddProjectPinTests {
 
         /// The pane of a shell tab opened in `folder`.
         func agent(in folder: URL) throws -> String {
-            try #require(root.addTab(in: folder, kind: .shell, start: nil).orderedPanes.first).agentID
+            try #require(root.tabState.addTab(in: folder, kind: .shell, start: nil).orderedPanes.first).agentID
         }
 
         func repo(_ name: String) -> URL {
@@ -56,7 +56,7 @@ struct AddProjectPinTests {
         }
         await disk.app.start(launchDirectory: nil)
         let root = await disk.open(disk.repo(folder))
-        let pane = try #require(root.addTab(in: root.main.path, kind: .shell, start: nil).orderedPanes.first)
+        let pane = try #require(root.tabState.addTab(in: root.main.path, kind: .shell, start: nil).orderedPanes.first)
         return Fixture(disk: disk, root: root, broker: AgentWorkspaceBroker(app: disk.app), agent: pane.agentID)
     }
 
@@ -92,7 +92,7 @@ struct AddProjectPinTests {
 
     /// The worktree of `project` in the workspace `model`.
     private func worktree(of project: String, in model: WorkspaceModel, _ fixture: Fixture) throws -> String {
-        let group = try #require(fixture.root.workspaceGroup(of: model))
+        let group = try #require(fixture.root.groups.workspaceGroup(of: model))
         let member = try #require(group.member(of: fixture.repo(project)))
         return WorkspaceEnvironment.path(of: member.worktree)
     }
@@ -114,7 +114,9 @@ struct AddProjectPinTests {
         let disk = try await DiskWorkspaces(repositories: ["repo"], hostPreferences: true, hostRunLog: true)
         await disk.app.start(launchDirectory: nil)
         let project = await disk.open(disk.repo())
-        let pane = try #require(project.addTab(in: project.main.path, kind: .shell, start: nil).orderedPanes.first)
+        let pane = try #require(
+            project.tabState.addTab(in: project.main.path, kind: .shell, start: nil).orderedPanes.first
+        )
         let fixture = Fixture(
             disk: disk,
             root: project,
@@ -278,19 +280,19 @@ struct AddProjectPinTests {
         )
         fixture.root.removals.finishingByUser.remove(key)
 
-        let id = try #require(fixture.root.workspaceGroup(of: form)).id
-        #expect(fixture.root.groupState.startAdding(fixture.repo("web"), to: id))
+        let id = try #require(fixture.root.groups.workspaceGroup(of: form)).id
+        #expect(fixture.root.groups.startAdding(fixture.repo("web"), to: id))
         refusal(
             await fixture.add(["project": "web", "workspace": "form"]),
             "web not added to form: web is being added to form."
         )
-        fixture.root.groupState.endAdding(fixture.repo("web"), to: id)
+        fixture.root.groups.endAdding(fixture.repo("web"), to: id)
 
         try await fixture.disk.git("branch", "feature/form", in: fixture.repo("web"))
         refusal(
             await fixture.add(["project": "web", "workspace": "form"]),
             "web not added to form: Taken in web: branch feature/form exists"
         )
-        #expect(fixture.root.workspaceGroup(of: form)?.members.count == 1)
+        #expect(fixture.root.groups.workspaceGroup(of: form)?.members.count == 1)
     }
 }

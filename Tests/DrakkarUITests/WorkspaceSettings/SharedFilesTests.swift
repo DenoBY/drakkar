@@ -38,7 +38,7 @@ struct SharedFilesTests {
 
         /// Shares `lines` on both machines, as the replica of the shared settings would.
         func share(_ lines: SharedCopyList) {
-            for store in [mac, box] { store.saveSharedCopyList(lines) }
+            for store in [mac, box] { store.settings.saveSharedCopyList(lines) }
         }
 
         func write(_ text: String, to path: String, on store: ProjectStore) throws {
@@ -303,7 +303,7 @@ struct SharedFilesTests {
         let fixture = try fixture()
         defer { fixture.remove() }
         let shown = fixture.mac.settings.snapshot()
-        fixture.mac.saveWorkspaceSettings(setup: nil, teardown: nil, copy: shown.copy + [".env"], shown: shown)
+        fixture.mac.settings.saveWorkspaceSettings(setup: nil, teardown: nil, copy: shown.copy + [".env"], shown: shown)
         try fixture.write("MAC=1\n", to: ".env", on: fixture.mac)
         #expect(await fixture.changed(on: fixture.mac))
         #expect(fixture.read(".env", on: fixture.box) == nil)
@@ -316,7 +316,12 @@ struct SharedFilesTests {
         defer { fixture.remove() }
         for store in [fixture.mac, fixture.box] {
             let shown = store.settings.snapshot()
-            store.saveWorkspaceSettings(setup: nil, teardown: nil, copy: shown.copy + ["notes.md"], shown: shown)
+            store.settings.saveWorkspaceSettings(
+                setup: nil,
+                teardown: nil,
+                copy: shown.copy + ["notes.md"],
+                shown: shown
+            )
         }
         try fixture.write("mac\n", to: "notes.md", on: fixture.mac)
         try fixture.write("box\n", to: "notes.md", on: fixture.box)

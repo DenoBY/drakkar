@@ -78,12 +78,12 @@ struct WorkspaceWaitTests {
     private func creator(turns: AgentTurnTimings = .harness()) async throws -> Creator {
         let harness = Harness(turns: turns)
         let project = await harness.open()
-        let tab = project.newTab(.claude)
+        let tab = project.tabState.newTab(.claude)
         let pane = try #require(tab.agentPane)
         #expect(await eventually { pane.command != nil })
         let session = try #require(pane.sessionID)
         harness.store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: session, agentID: pane.agentID))
-        project.newTab(.shell)
+        project.tabState.newTab(.shell)
         harness.store.isActive = false
         let creator = Creator(harness: harness, project: project, tab: tab, pane: pane, session: session)
         creator.send(.userPromptSubmit, source: "user")
@@ -417,7 +417,7 @@ struct WorkspaceWaitTests {
     @Test("A workspace the user made, or one whose marker names no agent, holds nobody")
     func holdsNobody() async throws {
         let creator = try await creator()
-        let made = await creator.project.createWorkspace(
+        let made = await creator.project.creations.createWorkspace(
             NewWorkspaceRequest(
                 branchName: "by-user",
                 requester: AgentRequester(pane: creator.pane.agentID, session: creator.session),
@@ -425,7 +425,7 @@ struct WorkspaceWaitTests {
             )
         )
         let byUser = try made.get()
-        let results = await creator.project.newChildWorkspaces(
+        let results = await creator.project.creations.newChildWorkspaces(
             parent: creator.project.main,
             requests: [ChildWorkspaceRequest(task: "Old marker", name: "old-marker", type: "feature")]
         )
@@ -446,8 +446,8 @@ struct WorkspaceWaitTests {
     func matchesSession() async throws {
         let creator = try await creator()
         _ = try await child(of: creator)
-        creator.project.removeTab(creator.tab)
-        let resumed = try #require(creator.project.newTab(.claude).agentPane)
+        creator.project.tabState.removeTab(creator.tab)
+        let resumed = try #require(creator.project.tabState.newTab(.claude).agentPane)
         #expect(resumed.agentID != creator.pane.agentID)
         // Its claude starts before it reports the session it resumed.
         #expect(await eventually { resumed.command != nil })
@@ -618,8 +618,8 @@ struct WorkspaceWaitTests {
         )
         // A relaunch with the session still open in a terminal: the resume forks it.
         creator.harness.sessions.live.withLock { $0 = [AgentPresence(pid: 99, sessionID: creator.session)] }
-        creator.project.close(creator.tab, answer: .stop)
-        creator.project.reopenClosedTab()
+        creator.project.tabState.close(creator.tab, answer: .stop)
+        creator.project.tabState.reopenClosedTab()
         let resumed = try #require(creator.project.activeTab?.agentPane)
         #expect(await eventually { resumed.command?.command?.contains("--fork-session") == true })
         let fork = try #require(resumed.sessionID)
@@ -666,8 +666,8 @@ struct WorkspaceWaitTests {
     /// Closes the creator's tab and opens a claude tab that resumes `session`, as a relaunch does.
     private func relaunch(_ creator: Creator, session: String) async throws -> PaneModel {
         let tab = try #require(creator.project.tabs.first { $0.agentPane?.sessionID == session })
-        creator.project.removeTab(tab)
-        let resumed = try #require(creator.project.newTab(.claude).agentPane)
+        creator.project.tabState.removeTab(tab)
+        let resumed = try #require(creator.project.tabState.newTab(.claude).agentPane)
         #expect(await eventually { resumed.command != nil })
         creator.send(.sessionStart, session: session, source: "resume", to: resumed)
         return resumed

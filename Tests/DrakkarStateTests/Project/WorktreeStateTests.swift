@@ -117,7 +117,7 @@ struct MissingWorkspaceTests {
         let harness = Harness(repository: FakeRepository(workspaces: ["ws-1"]))
         let project = await harness.open()
         let workspace = project.workspaces[0]
-        project.open(workspace)
+        project.tabState.open(workspace)
         #expect(project.tabs(for: workspace).count == 1)
 
         harness.inventory.goneWorkspaces.withLock { $0 = ["ws-1"] }
@@ -136,7 +136,7 @@ struct MissingWorkspaceTests {
         let harness = Harness(repository: FakeRepository(workspaces: ["ws-1", "ws-2"]))
         let project = await harness.open()
         let kept = project.workspaces[0]
-        project.open(kept)
+        project.tabState.open(kept)
 
         harness.git.repository.withLock { $0.workspaces = [] }
         await project.refreshGit()
@@ -168,11 +168,11 @@ struct MissingWorkspaceTests {
         harness.inventory.gitdirs.withLock { $0[harness.workspacePath("ws-1")] = gitdir }
         let project = await harness.open()
         let workspace = project.workspaces[0]
-        project.open(workspace)
+        project.tabState.open(workspace)
         harness.inventory.goneWorkspaces.withLock { $0 = ["ws-1"] }
         await project.refreshGit()
 
-        await project.forgetMissing(workspace)
+        await project.worktrees.forgetMissing(workspace)
         #expect(harness.entries.dropped.withLock { $0 } == [gitdir])
         #expect(project.workspaces.isEmpty)
         #expect(project.tabs(for: workspace).isEmpty)
@@ -186,12 +186,12 @@ struct MissingWorkspaceTests {
         }
         let project = await harness.open()
         let workspace = project.workspaces[0]
-        project.open(workspace)
+        project.tabState.open(workspace)
         harness.inventory.goneWorkspaces.withLock { $0 = ["ws-1"] }
         await project.refreshGit()
         harness.entries.failure.withLock { $0 = .worktreeExists(path: "/x") }
 
-        await project.forgetMissing(workspace)
+        await project.worktrees.forgetMissing(workspace)
         #expect(project.workspaces.count == 1)
         #expect(project.tabs(for: workspace).count == 1)
         guard case .failure = project.notice else {
@@ -205,8 +205,8 @@ struct MissingWorkspaceTests {
         let harness = Harness(repository: FakeRepository(workspaces: ["ws-1"]))
         let project = await harness.open()
         let workspace = project.workspaces[0]
-        project.open(workspace)
-        guard let tab = project.tab(for: workspace), let pane = tab.agentPane else {
+        project.tabState.open(workspace)
+        guard let tab = project.tabState.tab(for: workspace), let pane = tab.agentPane else {
             Issue.record("expected a claude tab")
             return
         }
@@ -217,13 +217,13 @@ struct MissingWorkspaceTests {
         harness.inventory.goneWorkspaces.withLock { $0 = ["ws-1"] }
         await project.refreshGit()
 
-        project.requestForget(workspace)
+        project.worktrees.requestForget(workspace)
         #expect(project.dialog == .close(CloseRequest(tabIDs: [tab.id], forgetting: workspace.path)))
-        project.answerClose(.cancel)
+        project.tabState.answerClose(.cancel)
         #expect(project.workspaces.count == 1)
 
-        project.requestForget(workspace)
-        project.answerClose(.stop)
+        project.worktrees.requestForget(workspace)
+        project.tabState.answerClose(.stop)
         #expect(await eventually { project.workspaces.isEmpty })
         #expect(project.tabs(for: workspace).isEmpty)
     }
@@ -233,8 +233,8 @@ struct MissingWorkspaceTests {
         let harness = Harness(repository: FakeRepository(workspaces: ["ws-1"]))
         let project = await harness.open()
         let workspace = project.workspaces[0]
-        project.open(workspace)
-        guard let tab = project.tab(for: workspace), let pane = tab.agentPane else {
+        project.tabState.open(workspace)
+        guard let tab = project.tabState.tab(for: workspace), let pane = tab.agentPane else {
             Issue.record("expected a claude tab")
             return
         }
@@ -245,9 +245,9 @@ struct MissingWorkspaceTests {
         harness.inventory.goneWorkspaces.withLock { $0 = ["ws-1"] }
         await project.refreshGit()
 
-        project.requestForget(workspace)
+        project.worktrees.requestForget(workspace)
         #expect(project.dialog == .close(CloseRequest(tabIDs: [tab.id], forgetting: workspace.path)))
-        project.removeTab(tab)
+        project.tabState.removeTab(tab)
         #expect(project.dialog == nil)
         #expect(await eventually { project.workspaces.isEmpty })
     }
@@ -256,7 +256,7 @@ struct MissingWorkspaceTests {
     func forgetIgnoresPresent() async {
         let harness = Harness(repository: FakeRepository(workspaces: ["ws-1"]))
         let project = await harness.open()
-        await project.forgetMissing(project.workspaces[0])
+        await project.worktrees.forgetMissing(project.workspaces[0])
         #expect(project.workspaces.count == 1)
         #expect(harness.entries.dropped.withLock { $0 }.isEmpty)
     }
@@ -275,9 +275,9 @@ struct BusyCopyTests {
         let copies = project.agentWorktrees(of: project.main)
         // The refresh that listed the copies checked them.
         #expect(copies.map(\.busyReasons) == [[.agentLock(agent: .claude, alive: true)], []])
-        project.addTab(in: tabbed, kind: .shell, start: nil)
+        project.tabState.addTab(in: tabbed, kind: .shell, start: nil)
 
-        await project.refreshBusy()
+        await project.worktrees.refreshBusy()
         #expect(copies[0].busyReasons == [.agentLock(agent: .claude, alive: true)])
         #expect(copies[1].busyReasons == [.drakkarTab])
         #expect(copies.allSatisfy { $0.isBusy })
@@ -412,7 +412,7 @@ struct AgentCopyStateTests {
                 commits: commits,
                 agentFiles: agentFiles.map { count in .files((0..<count).map { "f\($0)" }) } ?? .unreadable
             )
-            return ProjectStore.whyStaying([StayingCopy(name: "agent-a19", reason: reason)], parentBranch: "main")
+            return AgentCopies.whyStaying([StayingCopy(name: "agent-a19", reason: reason)], parentBranch: "main")
         }
         #expect(why(0, 0, agentFiles: 2) == "agent-a19: 2 synced files not carried to main.")
         #expect(why(0, 0, agentFiles: 1) == "agent-a19: 1 synced file not carried to main.")
@@ -491,16 +491,20 @@ struct WorkspaceEnvironmentTests {
     func paneEnvironment() async {
         let harness = Harness(repository: FakeRepository(workspaces: ["ws-3"]))
         let project = await harness.open()
-        let shell = project.addTab(in: project.workspaces[0].path, kind: .shell, start: nil).orderedPanes.first
+        let shell = project.tabState.addTab(in: project.workspaces[0].path, kind: .shell, start: nil).orderedPanes.first
         #expect(shell?.command?.environment["DRAKKAR_WORKSPACE"] == "ws-3")
         #expect(shell?.command?.environment["DRAKKAR_WORKSPACE_INDEX"] == "3")
 
-        let agent = project.addTab(in: project.workspaces[0].path, kind: .claude, start: .new(sessionID: UUID()))
+        let agent = project.tabState.addTab(
+            in: project.workspaces[0].path,
+            kind: .claude,
+            start: .new(sessionID: UUID())
+        )
         let pane = agent.orderedPanes.first
         #expect(await eventually { pane?.command != nil })
         #expect(pane?.command?.environment["DRAKKAR_WORKSPACE"] == "ws-3")
 
-        let main = project.newTab(.shell).orderedPanes.first
+        let main = project.tabState.newTab(.shell).orderedPanes.first
         #expect(main?.command?.environment["DRAKKAR_WORKSPACE"] == nil)
     }
 
@@ -509,12 +513,12 @@ struct WorkspaceEnvironmentTests {
         let harness = Harness(repository: FakeRepository(workspaces: ["ws-3"]))
         let project = await harness.open()
         #expect(await eventually { project.workspaces.first?.ports != nil })
-        let shell = project.addTab(in: project.workspaces[0].path, kind: .shell, start: nil).orderedPanes.first
+        let shell = project.tabState.addTab(in: project.workspaces[0].path, kind: .shell, start: nil).orderedPanes.first
         #expect(shell?.command?.environment["PORT"] == "41010")
         #expect(shell?.command?.environment["DRAKKAR_PORT_BASE"] == "41010")
         #expect(shell?.command?.environment["DRAKKAR_PORT_COUNT"] == "10")
 
-        let main = project.newTab(.shell).orderedPanes.first
+        let main = project.tabState.newTab(.shell).orderedPanes.first
         #expect(main?.command?.environment["PORT"] == nil)
         #expect(main?.command?.environment["DRAKKAR_PORT_BASE"] == nil)
     }
@@ -542,7 +546,7 @@ struct SetupAssistantStateTests {
     func opensTab() async {
         let harness = Harness(repository: FakeRepository(workspaces: ["ws-3"]))
         let project = await harness.open()
-        let pane = project.startSetupAssistant(prompt: "Set up please")
+        let pane = project.tabState.startSetupAssistant(prompt: "Set up please")
         let tab = project.tab(of: pane)
         #expect(tab?.customTitle == "workspace setup")
         #expect(tab?.workspacePath == project.main.path)

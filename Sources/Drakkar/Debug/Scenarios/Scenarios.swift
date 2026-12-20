@@ -239,12 +239,14 @@ enum Scenarios {
         "Sources/DrakkarState/App/ThisMacAwake.swift",
         "Sources/DrakkarState/App/SettingsEchoes.swift",
         "Sources/DrakkarState/Project/ProjectStore.swift",
+        "Sources/DrakkarState/Project/ProjectModel.swift",
         "Sources/DrakkarState/Project/ProjectApp.swift",
         "Sources/DrakkarState/Project/ProjectWindowApp.swift",
-        "Sources/DrakkarState/Project/Watch/ProjectStore+Git.swift",
+        "Sources/DrakkarState/Project/Git/ProjectGitState+Refresh.swift",
+        "Sources/DrakkarState/Project/Watch/ProjectStore+Watch.swift",
         "Sources/DrakkarState/Project/Watch/ProjectWatch.swift",
-        "Sources/DrakkarState/Project/ProjectStore+Worktrees.swift",
-        "Sources/DrakkarState/Project/AgentCopies/ProjectStore+CopyRefs.swift",
+        "Sources/DrakkarState/Project/Worktrees/",
+        "Sources/DrakkarState/Project/AgentCopies/CopyRefs.swift",
         "Sources/DrakkarState/Project/Watch/GitRefreshScope.swift",
         "Sources/DrakkarState/Project/Watch/WorktreeEventFilter.swift",
     )
@@ -252,8 +254,9 @@ enum Scenarios {
     /// The panes and splits of a tab.
     static let tabs = [
         "Sources/DrakkarState/Tabs/",
-        "Sources/DrakkarState/Project/Tabs/ProjectStore+Tabs.swift",
+        "Sources/DrakkarState/Project/Tabs/ProjectTabs+Open.swift",
         "Sources/DrakkarState/Project/Tabs/ProjectTabs.swift",
+        "Sources/DrakkarState/Project/Tabs/PanePrograms.swift",
         "Sources/DrakkarUI/Tabs/PaneView.swift",
         "Sources/DrakkarUI/Tabs/ExitStrip.swift",
         "Sources/DrakkarUI/Tabs/TabContentView.swift",
@@ -263,10 +266,11 @@ enum Scenarios {
 
     /// ⌘N and the question that sets workspaces up.
     static let newWorkspace = [
-        "Sources/DrakkarState/Project/Creation/ProjectStore+Workspaces.swift",
+        "Sources/DrakkarState/Project/Creation/WorkspaceCreation+Workspaces.swift",
         "Sources/DrakkarState/Project/Creation/WorkspaceCreation.swift",
-        "Sources/DrakkarState/Project/WorkspaceSettings/ProjectStore+WorkspaceSetupQuestion.swift",
-        "Sources/DrakkarState/Project/Setup/ProjectStore+Setup.swift",
+        "Sources/DrakkarState/Project/Creation/WorkspaceCreation+SetupQuestion.swift",
+        "Sources/DrakkarState/Project/Tabs/ProjectTabs+NewAgents.swift",
+        "Sources/DrakkarState/Project/Setup/WorkspaceSetups+Run.swift",
         "Sources/DrakkarState/Project/Setup/WorkspaceSetups.swift",
         "Sources/DrakkarState/Project/Creation/BranchNameProblem.swift",
         "Sources/DrakkarServices/Worktree/GitWorktreeManager.swift",
@@ -291,7 +295,7 @@ enum Scenarios {
         "Sources/DrakkarState/Review/ReviewStore.swift",
         "Sources/DrakkarState/Review/ReviewStore+Delete.swift",
         "Sources/DrakkarState/Review/ReviewTypes.swift",
-        "Sources/DrakkarState/Project/Tabs/ProjectStore+RetiredTabs.swift",
+        "Sources/DrakkarState/Project/Tabs/ProjectTabs+Retired.swift",
         "Sources/DrakkarState/App/TrashKeeper.swift",
         "Sources/DrakkarProtocol/Workspaces/HostWorkspaceMaker+Removal.swift",
         "Sources/DrakkarModel/Worktrees/WorkspaceRemoval.swift",

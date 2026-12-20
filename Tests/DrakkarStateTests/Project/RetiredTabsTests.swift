@@ -42,9 +42,9 @@ struct RetiredTabsTests {
             await project.refreshGit()
         }
         let shellTab = try #require(project.tabs(for: workspace).first)
-        let tab = project.addTab(in: workspace.path, kind: .claude, start: start)
+        let tab = project.tabState.addTab(in: workspace.path, kind: .claude, start: start)
         let agent = try #require(tab.orderedPanes.first)
-        let split = try #require(project.openShellOnTheRight())
+        let split = try #require(project.tabState.openShellOnTheRight())
         return Fixture(
             disk: disk,
             project: project,
@@ -142,7 +142,11 @@ struct RetiredTabsTests {
         let head = try await disk.git("rev-parse", "HEAD", in: fixture.workspace.path)
         let copy = try await disk.addClaudeCopy("agent-a1", base: head, in: disk.repo())
         await project.refreshGit()
-        let copyTab = project.addTab(in: copy, kind: .claude, start: .resume(sessionID: UUID().uuidString.lowercased()))
+        let copyTab = project.tabState.addTab(
+            in: copy,
+            kind: .claude,
+            start: .resume(sessionID: UUID().uuidString.lowercased())
+        )
         let review = fixture.review
         await review.beginDelete(fixture.workspace)
         var choice = try review.deleteDialog().defaultChoice
@@ -186,15 +190,15 @@ struct RetiredTabsTests {
     func undoKeepsOrderAndTitles() async throws {
         let fixture = try await fixture()
         let project = fixture.project
-        let second = project.addTab(
+        let second = project.tabState.addTab(
             in: fixture.workspace.path,
             kind: .claude,
             start: .resume(sessionID: UUID().uuidString.lowercased())
         )
-        project.rename(second, to: "Second")
+        project.tabState.rename(second, to: "Second")
         let secondAgent = try #require(second.orderedPanes.first)
         let undo = try await delete(fixture)
-        let mainTab = project.addTab(in: project.main.path, kind: .shell, start: nil)
+        let mainTab = project.tabState.addTab(in: project.main.path, kind: .shell, start: nil)
 
         await fixture.review.undoDelete(undo)
         let first = try restoredTab(of: fixture.agent.id, in: fixture)
@@ -212,7 +216,7 @@ struct RetiredTabsTests {
         await fixture.review.undoDelete(undo)
         let pane = try #require(try restoredTab(of: fixture.agent.id, in: fixture).orderedPanes.first)
 
-        project.restart(pane)
+        project.panePrograms.restart(pane)
         #expect(await eventually { pane.command != nil })
         let command = try #require(pane.command?.command)
         #expect(command.contains("--resume \(Self.session)"))
@@ -230,7 +234,7 @@ struct RetiredTabsTests {
         let pane = try #require(try restoredTab(of: fixture.agent.id, in: fixture).orderedPanes.first)
         #expect(!pane.hasTranscript)
 
-        project.restart(pane)
+        project.panePrograms.restart(pane)
         #expect(await eventually { pane.command != nil })
         let command = try #require(pane.command?.command)
         #expect(!command.contains("--resume"))
@@ -255,7 +259,7 @@ struct RetiredTabsTests {
         let project = fixture.project
         let batch = UUID()
         let folder = fixture.workspace.path
-        project.retireTabs(at: [PathKey.normalized(folder)], batch: batch)
+        project.tabState.retireTabs(at: [PathKey.normalized(folder)], batch: batch)
         #expect(project.tabState.retired[batch] != nil)
         _ = try await fixture.disk.git("worktree", "remove", "--force", folder.path, in: fixture.disk.repo())
         #expect(!fixture.disk.exists(folder))
@@ -278,7 +282,7 @@ struct RetiredTabsTests {
             batch: batch,
             folders: [folder]
         )
-        project.retireTabs(at: [key], batch: batch)
+        project.tabState.retireTabs(at: [key], batch: batch)
         #expect(project.tabState.retired[batch] != nil)
         _ = try await fixture.disk.git("worktree", "remove", "--force", folder.path, in: fixture.disk.repo())
 
@@ -306,11 +310,11 @@ struct RetiredTabsTests {
         let place = try #require(project.places.stores.first)
         #expect(await eventually { !place.workspaces.isEmpty })
         let workspace = place.workspaces[0]
-        let tab = place.addTab(in: workspace.path, kind: .defaultAgent, start: .new(sessionID: UUID()))
+        let tab = place.tabState.addTab(in: workspace.path, kind: .defaultAgent, start: .new(sessionID: UUID()))
         let agent = try #require(tab.orderedPanes.first)
         let batch = UUID()
 
-        place.retireTabs(at: [PathKey.normalized(workspace.path)], batch: batch)
+        place.tabState.retireTabs(at: [PathKey.normalized(workspace.path)], batch: batch)
         #expect(!place.tabs.contains { $0 === tab })
 
         server.files.add(workspace.path, .folder)

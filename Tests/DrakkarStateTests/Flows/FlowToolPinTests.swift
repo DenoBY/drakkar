@@ -67,7 +67,7 @@ struct FlowToolPinTests {
         if let own { harness.store.flows.setFlow(own, forProject: project.project.root) }
         let zebra = harness.root.deletingLastPathComponent().appending(path: "zebra-billing")
         harness.store.flows.setFlow("strict", forProject: zebra)
-        let pane = try #require(project.newTab(.claude).orderedPanes.first)
+        let pane = try #require(project.tabState.newTab(.claude).orderedPanes.first)
         let scratch = try #require(await harness.scratchAgent())
         return Fixture(
             harness: harness,

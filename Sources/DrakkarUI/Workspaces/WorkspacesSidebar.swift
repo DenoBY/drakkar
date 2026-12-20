@@ -110,7 +110,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             self.showMainMenu(of: project, at: point)
         }
         mainRow.setAccessibilityIdentifier(Self.mainRowIdentifier)
-        noGit.onInitialize = { [weak project] in Task { @MainActor in await project?.initializeGit() } }
+        noGit.onInitialize = { [weak project] in Task { @MainActor in await project?.gitState.initializeGit() } }
         externalHeader.onToggle = { [weak self] in self?.toggleExternal() }
         placeRows.wire = { [weak self] row, store, path in self?.wirePlaceRow(row, of: store, at: path) }
         [ownTitle, mainRow, workspacesTitle, workspacesCount, noWorkspaces, newWorkspace, noGit]
@@ -334,7 +334,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             row.removeFromSuperview()
             creatingRows[id] = nil
         }
-        for pending in project.namedPending(under: nil) {
+        for pending in project.creations.namedPending(under: nil) {
             order.append(pendingRow(pending, depth: 0))
         }
         if errorCard?.0 != project.creations.error {
@@ -436,7 +436,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         }
         // The rows being made are this place's own: another place's sidebar lists only its workspaces.
         guard project === self.project else { return }
-        for made in project.namedPending(under: workspace) {
+        for made in project.creations.namedPending(under: workspace) {
             order.append(pendingRow(made, depth: depth))
         }
     }
@@ -470,7 +470,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         project: ProjectStore,
         activeTab: TabModel?
     ) -> WorkspaceRowContent {
-        let tab = project.tab(for: workspace)
+        let tab = project.tabState.tab(for: workspace)
         let isCurrent = tab != nil && activeTab === tab && !project.listsTabRows(at: workspace.path)
         var content = WorkspaceRowContent(
             name: workspace.name,
@@ -485,7 +485,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         )
         content.context = project.contextMeter(for: workspace)
         // A workspace of several repositories: its projects after the note, every project's lines.
-        if let group = project.groupRow(of: workspace) {
+        if let group = project.groups.groupRow(of: workspace) {
             content.projects = group.projects
             if !workspace.isMerged { content.diff = (group.additions, group.deletions) }
         }
@@ -493,7 +493,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             content.status = .idle
             content.diff = nil
         }
-        content.runningSetup = project.runningSetup(at: workspace.path)
+        content.runningSetup = project.setups.runningSetup(at: workspace.path)
         markMachine(of: workspace, in: project, content: &content)
         // A merge or rebase stopped halfway waits for the user, whatever its agent does: `merging · 2 conflicts`.
         if workspace.stoppedOperation != nil {
@@ -531,8 +531,8 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         let row = tabRows[tab.id] ?? makeTabRow(tab, of: store)
         row.show(
             tab: tab,
-            title: store.title(of: tab),
-            tip: store.titleTip(of: tab),
+            title: store.tabState.title(of: tab),
+            tip: store.tabState.titleTip(of: tab),
             isCurrent: isCurrent,
             context: store.contextMeter(of: tab),
             unseen: store.unseenEvent(of: tab)
@@ -544,12 +544,12 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         tabRenameRow?.1.removeFromSuperview()
         let row = TabRenameRow(
             kind: tab.primaryKind,
-            title: store.title(of: tab),
-            automatic: store.automaticTitle(of: tab)
+            title: store.tabState.title(of: tab),
+            automatic: store.tabState.automaticTitle(of: tab)
         )
         row.field.onCommit = { [weak store, weak tab] title in
             guard let store, let tab else { return }
-            store.rename(tab, to: title)
+            store.tabState.rename(tab, to: title)
         }
         row.field.onCancel = { [weak store] in store?.viewState.cancelRename() }
         tabRenameRow = (tab.id, row)
@@ -579,7 +579,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         row.onOpen = { [weak store, weak tab] in
             guard let store, let tab else { return }
             if isOwn {
-                store.activate(tab)
+                store.tabState.activate(tab)
             } else {
                 store.tabStore.activate(PlaceTab(store: store, tab: tab))
             }
@@ -632,7 +632,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         }
         row.onStopSetup = { [weak self] in
             guard let project = self?.project else { return }
-            Task { await project.stopSetup(at: path) }
+            Task { await project.setups.stopSetup(at: path) }
         }
         rows[path] = row
         addSubview(row)
@@ -644,7 +644,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         let path = workspace.path
         row.field.onCommit = { [weak project] name in
             guard let workspace = Self.workspace(at: path, in: project) else { return }
-            project?.rename(workspace, to: name)
+            project?.tabState.rename(workspace, to: name)
         }
         row.field.onCancel = { [weak project] in project?.viewState.cancelRename() }
         renameRow = (workspace.path, row)
@@ -659,9 +659,9 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             guard let self, let project else { return }
             switch action {
             case .useSuggested:
-                Task { await project.retryWorkspaceWithSuggestedName() }
+                Task { await project.creations.retryWorkspaceWithSuggestedName() }
             case .tryAgain:
-                Task { await project.retryWorkspace() }
+                Task { await project.creations.retryWorkspace() }
             case .showFolder:
                 let folder = project.workspacesFolder
                 NSWorkspace.shared.activateFileViewerSelecting([
@@ -758,7 +758,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             onNewWorkspaceWithOptions?(NewWorkspaceRequest(agent: agent))
             return
         }
-        Task { @MainActor [weak project] in await project?.newWorkspace(agent: agent) }
+        Task { @MainActor [weak project] in await project?.creations.newWorkspace(agent: agent) }
     }
 
     private func showNewWorkspaceMenu(
@@ -816,7 +816,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
                     "Open tab",
                     icon: .terminal,
                     action: inPlace(of: project) { [weak project] in
-                        project?.openMain()
+                        project?.tabState.openMain()
                     }
                 )
             )
@@ -912,7 +912,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             icon: .update,
             action: inPlace(of: project) { [weak project] in
                 guard let project else { return }
-                Task { await project.runFullSetup(in: path) }
+                Task { await project.setups.runFullSetup(in: path) }
             }
         )
         if let block = project.setups.fullSetupBlock(at: path) {
@@ -931,7 +931,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         let mergeInto = project.mergeTarget(of: workspace).name
         let path = workspace.path
         let stopTitle =
-            project.runningSetup(at: path) != nil
+            project.setups.runningSetup(at: path) != nil
             ? "Stop setup" : project.setups.runsFullSetup(at: path) ? "Stop full setup" : nil
         let stopSetup: [MenuEntry] =
             stopTitle.map { title in
@@ -939,13 +939,13 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
                     .item(
                         MenuItem(title, icon: .close) { [weak project] in
                             guard let project else { return }
-                            Task { await project.stopSetup(at: path) }
+                            Task { await project.setups.stopSetup(at: path) }
                         }
                     ),
                     .divider,
                 ]
             } ?? []
-        let group = project.groupRow(of: workspace)
+        let group = project.groups.groupRow(of: workspace)
         // The root's full setup is its window's: a workspace of several repositories never runs it.
         let fullSetup = group == nil ? fullSetupItems(for: path, in: project) : []
         let several = group.flatMap { $0.names.count > 1 ? $0 : nil }
@@ -959,7 +959,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
                         icon: .terminal,
                         action: inPlace(of: project) { [weak project, weak workspace] in
                             guard let workspace else { return }
-                            project?.open(workspace)
+                            project?.tabState.open(workspace)
                         }
                     )
                 ),
@@ -1047,7 +1047,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             guard let project, let workspace else {
                 return PopupMenu([], width: WorkspacesSidebarMetrics.addProjectMenuWidth)
             }
-            let addable = project.addableProjects(to: workspace)
+            let addable = project.groups.addableProjects(to: workspace)
             guard !addable.isEmpty else {
                 var none = MenuItem("Every project is in it")
                 none.isEnabled = false
@@ -1056,7 +1056,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             let entries: [MenuEntry] = addable.map { addable in
                 var row = MenuItem(addable.name, icon: .folder) { [weak project, weak workspace] in
                     guard let project, let workspace else { return }
-                    Task { await project.addProjectFromMenu(addable.path, to: workspace) }
+                    Task { await project.groups.addProjectFromMenu(addable.path, to: workspace) }
                 }
                 row.iconColor = Theme.Color.textMuted
                 row.note = "from \(addable.base)"

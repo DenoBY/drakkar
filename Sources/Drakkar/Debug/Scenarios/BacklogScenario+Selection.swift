@@ -564,7 +564,7 @@ extension BacklogScenario {
                     got: "workspaces: \(project.workspaces.map { $0.branch ?? $0.folderName })"
                 )
                 try s.check(!project.isPreparing(workspace), "\(branch) made", got: "still being made")
-                let tab = try s.found(project.tab(for: workspace), "a tab of \(branch)")
+                let tab = try s.found(project.tabState.tab(for: workspace), "a tab of \(branch)")
                 try s.check(tab.primaryKind == .defaultAgent, "an agent tab in it", got: "a \(tab.primaryKind) tab")
                 try requireTaken(number, by: workspace, in: project, backlog: place.backlog, s: s)
                 let label = try s.found(try row(number, in: window, s: s).accessibilityLabel(), "the label of the row")

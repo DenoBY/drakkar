@@ -82,7 +82,7 @@ extension AppStore {
                     running[key] = .command
                 }
             }
-            for member in store.workspaceGroups.flatMap(\.members) {
+            for member in store.groups.workspaceGroups.flatMap(\.members) {
                 guard let owner = store.projectStore(at: member.project), owner.setups.runsCommand(at: member.worktree)
                 else {
                     continue

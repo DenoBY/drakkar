@@ -24,7 +24,7 @@ extension ReviewStore {
     func deleteGroupForAgent(_ workspace: WorkspaceModel, caller: String, ask: @escaping HostChangeAsk) async
         -> MCPToolResult
     {
-        guard let project, let app, let group = project.workspaceGroup(of: workspace) else {
+        guard let project, let app, let group = project.groups.workspaceGroup(of: workspace) else {
             return await deleteForAgent(workspace, caller: caller, ask: ask)
         }
         let name = project.toolName(of: workspace)
@@ -84,7 +84,7 @@ extension ReviewStore {
         -> WorkspaceChangeFacts.Hold?
     {
         // The Add would keep the record of a workspace gone; while Delete holds it, no Add starts.
-        project.removalHold(
+        project.removals.removalHold(
             of: workspace,
             folders: [],
             group: own ? nil : group.id,

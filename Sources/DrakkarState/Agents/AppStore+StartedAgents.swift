@@ -257,7 +257,7 @@ extension AppStore {
         if let group = wait.group {
             // A project of a workspace of several repositories: the folder's place asks for all its waiting projects.
             let root = URL(filePath: wait.project, directoryHint: .isDirectory)
-            folderPlace(of: host, holding: root)?.askHostGroupSetup(
+            folderPlace(of: host, holding: root)?.setups.askHostGroupSetup(
                 at: URL(filePath: group, directoryHint: .isDirectory),
                 project: root,
                 commands: wait.commands,

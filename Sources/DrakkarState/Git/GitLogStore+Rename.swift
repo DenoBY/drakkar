@@ -239,7 +239,7 @@ extension GitLogStore {
                 try await place.store.services.git.renameBranch(old, to: name, in: place.folder)
             case .copy(let copy):
                 guard let owner = target.places.first?.store else { return }
-                try await owner.renameBranch(of: copy, from: old, to: name)
+                try await owner.worktrees.renameBranch(of: copy, from: old, to: name)
             case .group(let root, let workspace):
                 guard let members = root.groupMembers(of: workspace, allOn: old) else {
                     throw BranchRenameError("\(workspace.name) changed meanwhile. Try again.")

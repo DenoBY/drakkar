@@ -13,12 +13,12 @@ extension ReviewStore {
     /// - Returns: The facts, `nil` when the row stands for no such copy.
     /// - Throws: Why the host could not read them.
     package func groupCopyDeleteFacts(of row: WorkspaceModel) async throws -> GroupDeleteFacts? {
-        guard let project, let app, let copy = project.groupCopy(of: row) else { return nil }
+        guard let project, let app, let copy = project.agentCopies.groupCopy(of: row) else { return nil }
         var request = try await groupDeleteRequest(of: row, group: copy.group, caller: "")
         request.copy = copy.folder
         let answer = try await app.hostDeletes(of: project).groupFacts(request)
         // Re-check after await: the copy may have gone meanwhile.
-        guard project.groupCopy(of: row) != nil else { return nil }
+        guard project.agentCopies.groupCopy(of: row) != nil else { return nil }
         switch answer {
         case .facts(let read): return groupCopyDeleteFacts(read, of: row, folder: copy.folder)
         case .refused(let refusal): throw GroupDeleteRefusal(reason: refusal.reason)
@@ -91,7 +91,7 @@ extension ReviewStore {
             isRunning = false
             app.removingGroupCopies.remove(key)
         }
-        if let hold = project.removalHold(of: row, folders: facts.removedFolders, checking: .running) {
+        if let hold = project.removals.removalHold(of: row, folders: facts.removedFolders, checking: .running) {
             notice = .failure(title: "\(name) not deleted", detail: hold.notice)
             return
         }

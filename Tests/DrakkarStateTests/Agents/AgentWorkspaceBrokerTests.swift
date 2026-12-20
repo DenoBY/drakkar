@@ -32,7 +32,7 @@ struct AgentWorkspaceBrokerTests {
             hostRunLog: hostKeeps
         )
         let project = await harness.open()
-        let pane = project.addTab(in: project.workspaces[0].path, kind: .shell, start: nil).orderedPanes.first
+        let pane = project.tabState.addTab(in: project.workspaces[0].path, kind: .shell, start: nil).orderedPanes.first
         return Setup(harness: harness, broker: AgentWorkspaceBroker(app: harness.store), agent: pane?.agentID ?? "")
     }
 
@@ -71,7 +71,7 @@ struct AgentWorkspaceBrokerTests {
         let rule = "Edit only files in \(own); the main checkout and other workspaces are read-only"
         #expect(instructions.contains(rule))
 
-        let main = project.addTab(in: project.main.path, kind: .shell, start: nil).orderedPanes.first
+        let main = project.tabState.addTab(in: project.main.path, kind: .shell, start: nil).orderedPanes.first
         let mainAgent = try #require(main?.agentID)
         let mainInstructions = try #require(await setup.instructions(mainAgent))
         #expect(!mainInstructions.contains("Edit only"))
@@ -106,7 +106,7 @@ struct AgentWorkspaceBrokerTests {
         var instructions = try #require(await setup.instructions(agent))
         #expect(instructions.contains(line))
         #expect(!instructions.contains("last ran"))
-        let main = project.addTab(in: project.main.path, kind: .shell, start: nil).orderedPanes.first
+        let main = project.tabState.addTab(in: project.main.path, kind: .shell, start: nil).orderedPanes.first
         #expect(await setup.instructions(try #require(main?.agentID))?.contains("set up light") == false)
 
         let workspace = project.workspaces[0]

@@ -31,7 +31,7 @@ extension WorkspaceSettingsScenario {
         }
         try await s.prepare("Add docs/ with Add file or folder: the system's open panel is beyond a scenario") {
             let shown = project.settings.snapshot()
-            let saved = project.saveWorkspaceSettings(
+            let saved = project.settings.saveWorkspaceSettings(
                 setup: shown.setup,
                 teardown: shown.teardown,
                 copy: shown.copy + ["docs/"],
@@ -223,7 +223,7 @@ extension WorkspaceSettingsScenario {
         let agentFile = "agent.env"
         let ownWarning = "Visible to git: new workspaces don’t get it"
         let agentWarning = "Waits for you: git sees it"
-        let pane = try s.found(project.tab(for: workspace)?.agentPane, "the workspace's claude pane")
+        let pane = try s.found(project.tabState.tab(for: workspace)?.agentPane, "the workspace's claude pane")
         try await s.prepare(
             "shop has \(ownFile) and \(agentFile), neither ignored nor tracked; the user syncs \(ownFile) (Add file or "
                 + "folder's open panel is beyond a scenario)"
@@ -231,7 +231,7 @@ extension WorkspaceSettingsScenario {
             try s.disk.write("- ship it\n", to: ownFile, in: repo)
             try s.disk.write("TOKEN=shop\n", to: agentFile, in: repo)
             let shown = project.settings.snapshot()
-            let saved = project.saveWorkspaceSettings(
+            let saved = project.settings.saveWorkspaceSettings(
                 setup: shown.setup,
                 teardown: shown.teardown,
                 copy: shown.copy,
@@ -334,7 +334,7 @@ extension WorkspaceSettingsScenario {
             try s.disk.write("insert into carts values (1);\n", to: seed, in: repo)
             let shown = project.settings.snapshot()
             try s.check(shown.copy.contains(pattern), "\(pattern) in the copy list", got: "\(shown.copy)")
-            let saved = project.saveWorkspaceSettings(
+            let saved = project.settings.saveWorkspaceSettings(
                 setup: shown.setup,
                 teardown: shown.teardown,
                 copy: shown.copy + [seed],

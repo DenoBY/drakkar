@@ -146,7 +146,7 @@ package final class TerminalPool: PaneTerminals {
     /// answered.
     package func closeFocusedPane(in project: ProjectStore) {
         guard let pane = project.activeTab?.focusedPane, pane.serverSession != nil else {
-            project.requestCloseFocusedPane(foregroundOfFocusedPane(in: project))
+            project.tabState.requestCloseFocusedPane(foregroundOfFocusedPane(in: project))
             return
         }
         Task { [weak self, weak project, weak pane] in
@@ -154,7 +154,7 @@ package final class TerminalPool: PaneTerminals {
             let foreground = await self.askForegrounds(of: [pane])[pane.id] ?? .prompt
             // Re-check after await: the answer is about this pane only.
             guard let project, project.dialog == nil, project.activeTab?.focusedPane === pane else { return }
-            project.requestCloseFocusedPane(foreground)
+            project.tabState.requestCloseFocusedPane(foreground)
         }
     }
 
@@ -162,7 +162,7 @@ package final class TerminalPool: PaneTerminals {
     /// close it in `store`, asking first when programs run; nothing when it closed, or a question came up, meanwhile.
     package func closeTab(_ tab: TabModel, in store: ProjectStore, then: @escaping () -> Void = {}) {
         guard tab.orderedPanes.contains(where: { $0.serverSession != nil }) else {
-            store.requestClose(tab, foregrounds: foregrounds(in: [tab]))
+            store.tabState.requestClose(tab, foregrounds: foregrounds(in: [tab]))
             then()
             return
         }
@@ -171,7 +171,7 @@ package final class TerminalPool: PaneTerminals {
             let foregrounds = await self.askForegrounds(in: [tab])
             // Re-check after await: a second click may have closed it already.
             guard let store, store.dialog == nil, store.tab(id: tab.id) === tab else { return }
-            store.requestClose(tab, foregrounds: foregrounds)
+            store.tabState.requestClose(tab, foregrounds: foregrounds)
             then()
         }
     }
@@ -181,7 +181,7 @@ package final class TerminalPool: PaneTerminals {
     package func closeOtherTabs(than tab: TabModel, in project: ProjectStore) {
         let tabs = project.strip.tabs.map(\.tab)
         guard tabs.flatMap(\.orderedPanes).contains(where: { $0.serverSession != nil }) else {
-            project.closeOtherTabs(than: tab, foregrounds: foregrounds(in: tabs))
+            project.tabState.closeOtherTabs(than: tab, foregrounds: foregrounds(in: tabs))
             return
         }
         Task { [weak self, weak project] in
@@ -191,7 +191,7 @@ package final class TerminalPool: PaneTerminals {
             guard let project, project.dialog == nil,
                 project.strip.tabs.map(\.tab.id) == tabs.map(\.id)
             else { return }
-            project.closeOtherTabs(than: tab, foregrounds: foregrounds)
+            project.tabState.closeOtherTabs(than: tab, foregrounds: foregrounds)
         }
     }
 
@@ -265,17 +265,17 @@ package final class TerminalPool: PaneTerminals {
     private func handle(_ event: TerminalEvent, pane: PaneModel, project: ProjectStore) {
         switch event {
         case .started:
-            project.paneStarted(pane)
+            project.panePrograms.paneStarted(pane)
         case .startFailed:
-            project.paneDidNotStart(pane)
+            project.panePrograms.paneDidNotStart(pane)
         case .commandFinished(let exitCode, let duration):
-            project.commandFinished(in: pane, exitCode: exitCode, duration: duration)
+            project.panePrograms.commandFinished(in: pane, exitCode: exitCode, duration: duration)
         case .childExited(let code, _):
-            project.paneExited(pane, code: Int32(truncatingIfNeeded: code))
+            project.panePrograms.paneExited(pane, code: Int32(truncatingIfNeeded: code))
         case .closeRequested:
-            project.paneRequestedClose(pane)
+            project.tabState.paneRequestedClose(pane)
         case .focusChanged(true):
-            project.paneFocused(pane)
+            project.tabState.paneFocused(pane)
         case .desktopNotification(let title, let body):
             store.terminalNotified(pane: pane, in: project, title: title, body: body)
         default:

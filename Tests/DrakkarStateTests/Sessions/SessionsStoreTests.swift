@@ -388,7 +388,7 @@ struct SessionsStoreTests {
     func liveness() async throws {
         let harness = SessionsHarness()
         let project = await harness.open()
-        let tab = project.newTab(.claude)
+        let tab = project.tabState.newTab(.claude)
         let pane = try #require(tab.agentPane)
         #expect(await eventually { pane.command != nil })
         let id = try #require(pane.sessionID)
@@ -677,8 +677,8 @@ struct SessionsStoreTests {
         #expect(pane.command?.command?.contains("--resume a") == true)
 
         let workspace = try #require(project.workspaces.first)
-        project.open(workspace)
-        let workspaceTab = try #require(project.tab(for: workspace))
+        project.tabState.open(workspace)
+        let workspaceTab = try #require(project.tabState.tab(for: workspace))
         // Claude Code looks the session up by the folder it started in, a subfolder here.
         let subfolder = harness.folder(".worktrees/ws-1/sub")
         harness.files.add(subfolder, .folder)

@@ -1,4 +1,4 @@
-/// Why ``ProjectStore/createWorkspace(_:)`` made no workspace.
+/// Why ``WorkspaceCreation/createWorkspace(_:onAdded:)`` made no workspace.
 package enum WorkspaceCreationFailure: Error {
     /// The project is not a git repository.
     case notARepository

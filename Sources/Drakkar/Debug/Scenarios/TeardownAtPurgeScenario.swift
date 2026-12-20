@@ -52,11 +52,11 @@ enum TeardownAtPurgeScenario {
         try await s.prepare("Set up shop with a teardown that fails; Undo lasts 3 s") {
             let shown = project.settings.snapshot()
             try s.check(
-                project.saveWorkspaceSettings(setup: nil, teardown: teardown, copy: shown.copy, shown: shown),
+                project.settings.saveWorkspaceSettings(setup: nil, teardown: teardown, copy: shown.copy, shown: shown),
                 "the teardown saved",
                 got: "refused"
             )
-            project.markWorkspaceSetupAnswered()
+            project.settings.markWorkspaceSetupAnswered()
             s.app.store.trashUndoWindow = .seconds(3)
             s.ui.exposeSwiftUIAccessibility()
         }

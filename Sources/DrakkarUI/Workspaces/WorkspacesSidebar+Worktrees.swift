@@ -145,7 +145,7 @@ extension WorkspacesSidebar {
         project: ProjectStore,
         into order: inout [Slot]
     ) {
-        let copies = project.agentWorktrees(under: parent.path, tab: tab?.id)
+        let copies = project.agentCopies.agentWorktrees(under: parent.path, tab: tab?.id)
         guard !copies.isEmpty else { return }
         let key = CopyGroupKey(parentPath: parent.path, tab: tab?.id)
         let tabIndent = tab == nil ? 0 : SidebarGridMetrics.levelStep
@@ -160,7 +160,7 @@ extension WorkspacesSidebar {
             count: copies.count,
             isOpen: isOpen,
             rollup: isOpen ? nil : Self.rollup(of: copies, in: project),
-            clean: project.cleanCopyCount(under: parent.path, tab: tab?.id)
+            clean: project.agentCopies.cleanCopyCount(under: parent.path, tab: tab?.id)
         )
         order.append(Slot(group, Metrics.subRowHeight, 0))
         guard isOpen else { return }
@@ -194,7 +194,9 @@ extension WorkspacesSidebar {
     /// every copy is gone.
     private static func rollup(of copies: [WorkspaceModel], in project: ProjectStore) -> CopyStateDisplay {
         let present = copies.filter { $0.availability == .present }
-        guard let state = AgentCopyState.rollup(present.compactMap(project.copyState(of:))) else { return .missing }
+        guard let state = AgentCopyState.rollup(present.compactMap(project.agentCopies.copyState(of:))) else {
+            return .missing
+        }
         return .state(state)
     }
 
@@ -270,7 +272,7 @@ extension WorkspacesSidebar {
     }
 
     private func refreshBusy(of store: ProjectStore) {
-        Task { @MainActor [weak store] in await store?.refreshBusy() }
+        Task { @MainActor [weak store] in await store?.worktrees.refreshBusy() }
     }
 
     // MARK: - Clean up
@@ -278,8 +280,8 @@ extension WorkspacesSidebar {
     /// The menu of `⑂ N agent worktrees` of `project`: Delete clean copies (N)…, Show folder in Finder.
     private func showGroupMenu(for key: CopyGroupKey, of project: ProjectStore, at point: NSPoint) {
         guard let window else { return }
-        let copies = project.agentWorktrees(under: key.parentPath, tab: key.tab)
-        let clean = project.cleanCopyCount(under: key.parentPath, tab: key.tab)
+        let copies = project.agentCopies.agentWorktrees(under: key.parentPath, tab: key.tab)
+        let clean = project.agentCopies.cleanCopyCount(under: key.parentPath, tab: key.tab)
         var delete = MenuItem(
             clean.map { "Delete clean copies (\($0))…" } ?? "Delete clean copies…",
             hint: "The copies with no uncommitted changes whose commits are all in their parent; asks first"
@@ -316,7 +318,8 @@ extension WorkspacesSidebar {
         isAskingCleanup = true
         Task { @MainActor [weak self, weak project] in
             // Without an overlay host the dialog would not show, and nothing would clear the flag.
-            guard let project, let plan = await project.planCleanup(under: parentPath, tab: tab), !plan.going.isEmpty,
+            guard let project, let plan = await project.agentCopies.planCleanup(under: parentPath, tab: tab),
+                !plan.going.isEmpty,
                 let self, let window = self.window, OverlayHost.of(window) != nil
             else {
                 self?.isAskingCleanup = false
@@ -331,7 +334,7 @@ extension WorkspacesSidebar {
             let run: () -> Void = { [weak project] in
                 close()
                 guard let project else { return }
-                Task { await project.runCleanup(plan) }
+                Task { await project.agentCopies.runCleanup(plan) }
             }
             parts.cancel.onPress = close
             parts.confirm.onPress = run
@@ -381,7 +384,7 @@ extension WorkspacesSidebar {
     /// The agent pane of a copy's tabs: the last used tab's first, then any other.
     private func agentPane(in copy: WorkspaceModel, project: ProjectStore) -> (TabModel, PaneModel)? {
         let tabs = project.tabs(for: copy)
-        let preferred = project.tab(for: copy).map { [$0] } ?? []
+        let preferred = project.tabState.tab(for: copy).map { [$0] } ?? []
         for tab in preferred + tabs {
             if let pane = tab.agentPane { return (tab, pane) }
         }
@@ -392,7 +395,7 @@ extension WorkspacesSidebar {
     /// prompt, without sending it.
     private func sendToAgent(_ copy: WorkspaceModel, parent: WorkspaceModel) {
         guard let project, let (tab, pane) = agentPane(in: parent, project: project) else { return }
-        project.activate(tab)
+        project.tabState.activate(tab)
         tab.focusedPaneID = pane.id
         let request = Self.pickUpRequest(for: copy, parent: parent, home: project.machineHome)
         hooks.perform(.typeInAgent(project, pane, text: request))
@@ -443,7 +446,7 @@ extension WorkspacesSidebar {
                 title: "Forget",
                 run: inPlace(of: project) { [weak project, weak workspace] in
                     guard let project, let workspace else { return }
-                    project.requestForget(workspace)
+                    project.worktrees.requestForget(workspace)
                 }
             ),
             RowAction(title: "Show where it was", hint: "The nearest folder still there: \(display)") {
@@ -538,7 +541,7 @@ extension WorkspacesSidebar {
         var terminal = MenuItem(
             "Open terminal here",
             icon: .terminal,
-            action: act { project, copy in project.openShell(in: copy) }
+            action: act { project, copy in project.tabState.openShell(in: copy) }
         )
         terminal.isEnabled = !isMissing
         var entries: [MenuEntry] = [
@@ -571,7 +574,7 @@ extension WorkspacesSidebar {
             ? MenuItem(
                 "Forget…",
                 icon: .trash,
-                action: act { project, copy in project.requestForget(copy) }
+                action: act { project, copy in project.worktrees.requestForget(copy) }
             )
             : MenuItem(
                 "Delete…",
@@ -614,7 +617,7 @@ extension WorkspacesSidebar {
         let run: () -> Void = { [weak dialog, weak project, weak copy] in
             dialog?.close()
             guard let project, let copy else { return }
-            Task { await project.unlock(copy) }
+            Task { await project.worktrees.unlock(copy) }
         }
         cancel.onPress = { [weak dialog] in dialog?.close() }
         unlock.onPress = run

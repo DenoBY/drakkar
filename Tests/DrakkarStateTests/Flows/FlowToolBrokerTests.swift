@@ -49,7 +49,7 @@ struct FlowToolBrokerTests {
         let harness = Harness(flowStore: store, hostPreferences: true, transport: transport)
         let project = await harness.open()
         if let own { harness.store.flows.setFlow(own, forProject: project.project.root) }
-        let pane = try #require(project.newTab(.claude).orderedPanes.first)
+        let pane = try #require(project.tabState.newTab(.claude).orderedPanes.first)
         return Fixture(harness: harness, project: project, tools: DrakkarTools(app: harness.store), agent: pane.agentID)
     }
 
@@ -134,7 +134,7 @@ struct FlowToolBrokerTests {
     func retiredPane() async throws {
         let fixture = try await fixture()
         let place = try #require(fixture.harness.store.place(ofAgent: fixture.agent))
-        place.project.retireTabs(at: [PathKey.normalized(place.tab.workspacePath)], batch: UUID())
+        place.project.tabState.retireTabs(at: [PathKey.normalized(place.tab.workspacePath)], batch: UUID())
 
         let list = await fixture.call(FlowMCPTools.flowsList)
         let save = await fixture.call(FlowMCPTools.flowLineSave, ["kind": "rule", "title": "X", "text": "Y"])
@@ -155,7 +155,7 @@ struct FlowToolBrokerTests {
         let line: [String: JSONValue] = ["kind": "rule", "title": "X", "text": "Y"]
         let saving = Task { await fixture.call(FlowMCPTools.flowLineSave, line) }
         #expect(await eventually { held.isHolding })
-        place.project.removeTab(place.tab)
+        place.project.tabState.removeTab(place.tab)
         held.release()
         let save = await saving.value
 

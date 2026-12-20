@@ -41,6 +41,8 @@ struct PlaceStoresTests {
         let cache = MemoryCache()
         /// Review's notes as its host keeps them.
         let notes = ServerNotes()
+        /// The projects its places' watches were for.
+        let watches = WatchedProjects()
         /// Whether its places keep their preferences on its host, as the app's do; else they keep none.
         var keepsPreferences = false
         /// How long a change of its places' preferences waits before it goes to its host.
@@ -65,7 +67,7 @@ struct PlaceStoresTests {
 
         /// What the harness builds the stores of this server's places over.
         var parts: ServerParts {
-            let (git, worktrees, files, notes, sessions) = (git, worktrees, files, notes, sessions)
+            let (git, worktrees, files, notes, sessions, watches) = (git, worktrees, files, notes, sessions, watches)
             let delay = preferencesDelay
             let keepsPreferences = keepsPreferences
             let preferences: @Sendable (HostClient) -> HostProjectPreferences? = { client in
@@ -79,7 +81,7 @@ struct PlaceStoresTests {
                         git: MachineGit(git: git, workspaceSettings: WorkspaceSettingsDisk(log: DrakkarLog.silent)),
                         worktrees: worktrees,
                         sessions: sessions,
-                        folderWatcher: FakeWatcher(),
+                        folderWatcher: ProjectWatcher(watches: watches),
                         files: files,
                         agentFiles: AgentFilesSync.onThisMac,
                         inventory: FakeInventory(worktrees: worktrees),
@@ -266,7 +268,7 @@ struct PlaceStoresTests {
         let place = try #require(project.places.stores.first)
         #expect(await eventually { !place.workspaces.isEmpty })
 
-        let tab = place.addTab(in: place.workspaces[0].path, kind: .shell, start: nil)
+        let tab = place.tabState.addTab(in: place.workspaces[0].path, kind: .shell, start: nil)
         let pane = try #require(tab.orderedPanes.first)
         #expect(await eventually { pane.command != nil })
         #expect(pane.command?.command == "attach s-1")
@@ -274,13 +276,17 @@ struct PlaceStoresTests {
         #expect(server.terminals.opened.withLock { $0 } == [place.workspaces[0].path.path(percentEncoded: false)])
 
         // Closing the tab ends the session there and lets go of its attach.
-        place.close(tab, answer: .stop)
+        place.tabState.close(tab, answer: .stop)
         #expect(await eventually { server.terminals.closed.withLock { $0 } == [TerminalSessionID(rawValue: "s-1")] })
         #expect(await eventually { await server.attached.released == [pane.id] })
 
         // An agent there starts only as its server's host launches it (`agent.run`), never on this Mac in the server's
         // folder: this host launches none, so its start fails and nothing opens there.
-        let agentTab = place.addTab(in: place.workspaces[0].path, kind: .defaultAgent, start: .new(sessionID: UUID()))
+        let agentTab = place.tabState.addTab(
+            in: place.workspaces[0].path,
+            kind: .defaultAgent,
+            start: .new(sessionID: UUID())
+        )
         let agent = try #require(agentTab.orderedPanes.first)
         #expect(await eventually { agent.status == .error })
         #expect(agent.command == nil)
@@ -299,7 +305,7 @@ struct PlaceStoresTests {
         server.answers(harness, result)
         let place = try #require(project.places.stores.first)
         #expect(await eventually { !place.workspaces.isEmpty })
-        let tab = place.addTab(in: place.workspaces[0].path, kind: .shell, start: nil)
+        let tab = place.tabState.addTab(in: place.workspaces[0].path, kind: .shell, start: nil)
         let pane = try #require(tab.orderedPanes.first)
         #expect(await eventually { pane.serverSession != nil })
         #expect(await eventually { place.places.listFollowing?.client === server.client })
@@ -346,11 +352,44 @@ struct PlaceStoresTests {
         #expect(
             await eventually { await server.attached.moved.contains { $0.pane == pane.id && $0.client === client } }
         )
-        let next = try #require(place.addTab(in: place.workspaces[0].path, kind: .shell, start: nil).orderedPanes.first)
+        let next = try #require(
+            place.tabState.addTab(in: place.workspaces[0].path, kind: .shell, start: nil).orderedPanes.first
+        )
         #expect(await eventually { next.serverSession != nil })
         #expect(next.serverSession?.client === client)
         let onServer = HostProjectPreferences(client: client, delay: .zero)
         #expect(await eventually { await onServer.load()?.first?.favouriteBranches == ["release"] })
+        await client.disconnect()
+    }
+
+    @Test func aPlaceOfAServerRemovedAndAddedAgainWatchesItsFoldersForItsProject() async throws {
+        let server = Server(workspaces: ["ring-buffer"])
+        let harness = Harness(servers: server.parts)
+        let project = await harness.open()
+        let result = try await server.add(to: harness, project: project)
+        server.answers(harness, result)
+        let place = try #require(project.places.stores.first)
+        #expect(await eventually { !place.workspaces.isEmpty && !server.watches.projects.isEmpty })
+        let before = server.watches.projects.count
+
+        await harness.store.machines.remove(server.name)
+        await server.client.disconnect()
+        let client = HostClient(
+            identity: HostClient.Identity(
+                build: "test",
+                client: ClientInfo(kind: .mac, id: "mac", name: "Mac"),
+                requiresExactBuild: true
+            )
+        )
+        try await client.connect(over: await server.host.connect())
+        var saved = SavedServer(name: server.name, address: "dev@dev-1")
+        saved.hostId = result.hostId.rawValue
+        harness.store.machines.add(saved, link: Link(client: client))
+        server.answers(harness, result)
+
+        #expect(place.services.server?.client === client)
+        #expect(await eventually { server.watches.projects.count > before })
+        #expect(server.watches.projects.allSatisfy { $0.map(PathKey.normalized) == PathKey.normalized(server.root) })
         await client.disconnect()
     }
 
@@ -363,10 +402,10 @@ struct PlaceStoresTests {
         let place = try #require(project.places.stores.first)
         #expect(await eventually { place.places.isLive })
         // This Mac's own place has none.
-        #expect(project.openServerProgram(["tail", "-F", "log"]) == nil)
+        #expect(project.tabState.openServerProgram(["tail", "-F", "log"]) == nil)
 
         // Logs of Settings › Machines: the host's log in a tab of its own, the active one.
-        let tab = try #require(place.openServerProgram(["tail", "-F", "log"]))
+        let tab = try #require(place.tabState.openServerProgram(["tail", "-F", "log"]))
         let pane = try #require(tab.orderedPanes.first)
         #expect(await eventually { pane.command != nil })
         #expect(place.activeTabID == tab.id)
@@ -384,10 +423,10 @@ struct PlaceStoresTests {
         let place = try #require(project.places.stores.first)
         #expect(await eventually { !place.workspaces.isEmpty })
         let path = place.workspaces[0].path
-        let shell = try #require(place.addTab(in: path, kind: .shell, start: nil).orderedPanes.first)
+        let shell = try #require(place.tabState.addTab(in: path, kind: .shell, start: nil).orderedPanes.first)
         #expect(await eventually { shell.serverSession != nil })
         // An agent the server launched in its session `s-2`, as its start would have left the pane.
-        let agent = try #require(place.addTab(in: path, kind: .defaultAgent, start: nil).orderedPanes.first)
+        let agent = try #require(place.tabState.addTab(in: path, kind: .defaultAgent, start: nil).orderedPanes.first)
         _ = try await server.client.call(
             .terminalOpen,
             TerminalOpenParams(cwd: nil, command: ["claude"], environment: [:], size: TerminalSize(cols: 80, rows: 24))
@@ -435,8 +474,8 @@ struct PlaceStoresTests {
         #expect(await eventually { !place.workspaces.isEmpty })
         let first = CommitFileTab(hash: "a41c9e2f00", path: "daemon/session.py", subject: "Ring buffer")
         let merge = CommitFileTab(hash: "9b4f310e00", path: "README.md", parent: "77aa", subject: "Merge")
-        place.openCommitFile(first)
-        place.openCommitFile(merge)
+        place.tabState.openCommitFile(first)
+        place.tabState.openCommitFile(merge)
 
         // The place has no terminal tabs: its diff tabs alone keep its layout.
         let saved = try #require(project.layout().places?.first)
@@ -522,15 +561,15 @@ struct PlaceStoresTests {
         #expect(await eventually { !place.workspaces.isEmpty })
         let path = place.workspaces[0].path
         let restart = Date(timeIntervalSince1970: 1_800_000_000)
-        let lost = try #require(place.addTab(in: path, kind: .defaultAgent, start: nil).orderedPanes.first)
-        let ended = try #require(place.addTab(in: path, kind: .defaultAgent, start: nil).orderedPanes.first)
+        let lost = try #require(place.tabState.addTab(in: path, kind: .defaultAgent, start: nil).orderedPanes.first)
+        let ended = try #require(place.tabState.addTab(in: path, kind: .defaultAgent, start: nil).orderedPanes.first)
         for pane in [lost, ended] {
             pane.command = PaneCommand(command: "attach s-9", directory: URL(filePath: "/"))
         }
         await server.attached.endWithMachine(lost.id, at: restart)
 
-        place.paneExited(lost, code: 1)
-        place.paneExited(ended, code: 0)
+        place.panePrograms.paneExited(lost, code: 1)
+        place.panePrograms.paneExited(ended, code: 0)
         #expect(await eventually { lost.exit != nil && ended.exit != nil })
         #expect(lost.endedWithMachine == restart)
         #expect(ended.endedWithMachine == nil)
@@ -549,7 +588,7 @@ struct PlaceStoresTests {
         let place = try #require(project.places.stores.first)
         #expect(await eventually { !place.workspaces.isEmpty })
         let shell = try #require(
-            place.addTab(in: place.workspaces[0].path, kind: .shell, start: nil).orderedPanes.first
+            place.tabState.addTab(in: place.workspaces[0].path, kind: .shell, start: nil).orderedPanes.first
         )
         #expect(await eventually { shell.serverSession != nil })
         let saved = try #require(project.layout().places?.first)
@@ -667,5 +706,31 @@ actor MemoryCache: MachineCacheStoring {
 
     func save(_ cache: MachineCache, for host: HostID) {
         saved[host] = cache
+    }
+}
+
+/// The projects the watches of a server's places were for, `nil` for a watch made for none, as its host refuses.
+nonisolated final class WatchedProjects: Sendable {
+    private let list = Mutex<[URL?]>([])
+
+    var projects: [URL?] { list.withLock { $0 } }
+
+    func add(_ project: URL?) {
+        list.withLock { $0.append(project) }
+    }
+}
+
+/// Watches that tell nothing, each kept with the project it was for.
+nonisolated struct ProjectWatcher: FolderWatcher {
+    let watches: WatchedProjects
+    var project: URL?
+
+    func serving(project root: URL) -> ProjectWatcher {
+        ProjectWatcher(watches: watches, project: root)
+    }
+
+    func changes(under root: URL, latency: Duration) -> AsyncStream<[FileEvent]> {
+        watches.add(project)
+        return AsyncStream { _ in }
     }
 }

@@ -131,7 +131,7 @@ struct MultiRepoRootTests {
         try disk.write("README.md", "x\n", in: root)
         let project = await disk.open(root)
         let api = try #require(project.members.first { $0.project.name == "api" })
-        api.saveWorkspaceSettings(setup: "npm ci", teardown: nil, copy: [], shown: api.settings.snapshot())
+        api.settings.saveWorkspaceSettings(setup: "npm ci", teardown: nil, copy: [], shown: api.settings.snapshot())
         #expect(project.isPlainRoot)
         let choices = project.workspaceSettingsChoices
         #expect(choices.map(\.name) == ["ivroshe", "api", "infra", "web"])
@@ -174,12 +174,12 @@ struct MultiRepoRootTests {
         let root = disk.repo("ivroshe")
         try disk.write("notes/todo.md", "x\n", in: root)
         let project = await disk.open(root)
-        let facts = await project.copyListFacts(for: ["notes", ".idea/", "*.log"])
+        let facts = await project.settings.copyListFacts(for: ["notes", ".idea/", "*.log"])
         #expect(facts.syncable == ["notes", ".idea/"])
         #expect(facts.visibleToGit.isEmpty)
         #expect(facts.presets.allSatisfy { $0.isIgnored })
         let member = try #require(project.members.first)
-        #expect(await member.copyListFacts(for: ["notes"]).syncable.isEmpty)
+        #expect(await member.settings.copyListFacts(for: ["notes"]).syncable.isEmpty)
     }
 
     @Test("Opening Workspace settings from a notice finds a repository of an open folder of several")

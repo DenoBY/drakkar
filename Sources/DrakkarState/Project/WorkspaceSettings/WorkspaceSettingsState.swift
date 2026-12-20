@@ -1,14 +1,55 @@
 import DrakkarModel
+import DrakkarProtocol
 import Foundation
 import Observation
+
+/// What the workspace settings of a project take from the app: the project's saved preferences.
+@MainActor
+protocol WorkspaceSettingsApp: AnyObject {
+    func preferences(for root: URL) -> ProjectPreferences
+    func remember(_ entry: ProjectPreferences)
+}
+
+extension AppStore: WorkspaceSettingsApp {}
 
 /// What the workspace settings of a project need from the project.
 @MainActor
 protocol WorkspaceSettingsStateDelegate: AnyObject {
-    /// The services the files are read through, over the client the project's machine is reached through now.
-    var services: StoreServices { get }
-    /// The project's saved preferences; the defaults for a store without an app.
-    var preferences: ProjectPreferences { get }
+    var isPlainRoot: Bool { get }
+    var placeClient: HostClient? { get }
+    var notice: ProjectNotice? { get set }
+    /// Tells the project's machines that the lines every machine keeps the same changed.
+    func sharedCopyListChanged()
+    /// See ``WorkspaceSetups/promoteSharedDatabaseStrips()``.
+    func promoteSharedDatabaseStrips()
+    /// See ``WorkspaceSetups/settleSetupQuestions()``.
+    func settleSetupQuestions() async
+    /// See ``WorkspaceSetups/settleSetupQuestionsSoon()``.
+    func settleSetupQuestionsSoon()
+    /// See ``WorkspaceSetups/approveSetup(asking:)``.
+    func approveSetup(asking commands: WorkspaceCommands) async
+}
+
+extension ProjectStore: WorkspaceSettingsStateDelegate {
+    func sharedCopyListChanged() {
+        app?.sharedFiles.settingsChanged(of: self)
+    }
+
+    func promoteSharedDatabaseStrips() {
+        setups.promoteSharedDatabaseStrips()
+    }
+
+    func settleSetupQuestions() async {
+        await setups.settleSetupQuestions()
+    }
+
+    func settleSetupQuestionsSoon() {
+        setups.settleSetupQuestionsSoon()
+    }
+
+    func approveSetup(asking commands: WorkspaceCommands) async {
+        await setups.approveSetup(asking: commands)
+    }
 }
 
 /// The workspace settings of a project as its machine last told them: the files that hold them, the settings they
@@ -33,19 +74,39 @@ package final class WorkspaceSettingsState {
     @ObservationIgnored package var openCount = 0
     /// The project whose settings these are.
     @ObservationIgnored weak var delegate: (any WorkspaceSettingsStateDelegate)?
+    /// The project's copies, tabs and services.
+    let model: ProjectModel
+    @ObservationIgnored weak let app: (any WorkspaceSettingsApp)?
+
+    init(model: ProjectModel, app: (any WorkspaceSettingsApp)?) {
+        self.model = model
+        self.app = app
+    }
+
     /// The project's main checkout.
-    private let root: URL
+    var root: URL { model.project.root }
 
-    init(root: URL) {
-        self.root = root
+    /// The services the files are read through, over the client the project's machine is reached through now.
+    var services: StoreServices { model.services }
+
+    /// The project's saved preferences; the defaults for a store without an app.
+    var preferences: ProjectPreferences {
+        app?.preferences(for: root) ?? ProjectPreferences(root: root)
     }
 
-    private var preferences: ProjectPreferences {
-        delegate?.preferences ?? ProjectPreferences(root: root)
+    /// Changes what is kept about the project, starting from the saved entry.
+    func updatePreferences(_ change: (inout ProjectPreferences) -> Void) {
+        guard let app else { return }
+        var entry = app.preferences(for: root)
+        change(&entry)
+        app.remember(entry)
     }
+
+    /// See ``ProjectStore/isPlainRoot``.
+    var isPlainRoot: Bool { delegate?.isPlainRoot ?? false }
 
     private var agents: AgentRegistry {
-        delegate?.services.agents ?? AgentDefinitions.known.registry
+        services.agents
     }
 
     /// Reads the files of the project's workspace settings again from its machine; open Workspace settings reload
@@ -69,7 +130,6 @@ package final class WorkspaceSettingsState {
     /// - Returns: The files read.
     /// - Throws: When the machine cannot be asked.
     func readFiles() async throws -> WorkspaceSettingsFiles {
-        guard let services = delegate?.services else { throw CancellationError() }
         reads.began += 1
         let read = reads.began
         let files = try await services.workspaceSettings.files(of: root, copyListFiles: services.agents.copyListFiles)
@@ -89,7 +149,6 @@ package final class WorkspaceSettingsState {
     /// - Throws: `WorkspaceFilesError`, or the machine's error.
     @discardableResult
     func writeConfig(_ write: WorkspaceConfigWrite) async throws -> Data? {
-        guard let services = delegate?.services else { throw CancellationError() }
         let written = try await services.workspaceSettings.write(write, in: root)
         await reload()
         return written

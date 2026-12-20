@@ -54,5 +54,3 @@ extension ProjectStore {
         return branches.max { counts[$0, default: 0] < counts[$1, default: 0] }
     }
 }
-
-extension ProjectStore: ProjectGitStateDelegate {}

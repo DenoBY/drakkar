@@ -31,16 +31,16 @@ extension WorkspaceSettingsScenario {
         try await s.prepare("Set up halt with a teardown; Undo lasts 3 s") {
             let shown = project.settings.snapshot()
             try s.check(
-                project.saveWorkspaceSettings(setup: nil, teardown: teardown, copy: shown.copy, shown: shown),
+                project.settings.saveWorkspaceSettings(setup: nil, teardown: teardown, copy: shown.copy, shown: shown),
                 "the teardown saved",
                 got: "refused"
             )
-            project.markWorkspaceSetupAnswered()
+            project.settings.markWorkspaceSetupAnswered()
             s.app.store.trashUndoWindow = .seconds(3)
             s.ui.exposeSwiftUIAccessibility()
         }
         let kept = try await newWorkspace(project: project, window: window, s: s)
-        let pane = try s.found(project.tab(for: kept)?.agentPane, "the workspace's claude pane")
+        let pane = try s.found(project.tabState.tab(for: kept)?.agentPane, "the workspace's claude pane")
         try await s.step("Wait for that claude to start", within: .seconds(30)) {
         } expect: {
             _ = try s.found(pane.command?.environment, "the claude pane's environment")
@@ -204,11 +204,11 @@ extension WorkspaceSettingsScenario {
         let project = try s.ui.project(at: repo)
         let agentSetup = "touch agent-ran"
         try await s.prepare("Nothing to set up yet; the accessibility tree a screen reader would use") {
-            project.markWorkspaceSetupAnswered()
+            project.settings.markWorkspaceSetupAnswered()
             s.ui.exposeSwiftUIAccessibility()
         }
         let first = try await newWorkspace(project: project, window: window, s: s)
-        let pane = try s.found(project.tab(for: first)?.agentPane, "the workspace's claude pane")
+        let pane = try s.found(project.tabState.tab(for: first)?.agentPane, "the workspace's claude pane")
         try await s.step("Wait for that claude to start", within: .seconds(30)) {
         } expect: {
             _ = try s.found(pane.command?.environment, "the claude pane's environment")
@@ -243,7 +243,7 @@ extension WorkspaceSettingsScenario {
         let known = Set(project.workspaces.map(\.path))
         let asked = try s.found(project.settings.snapshot().approvable, "the commands asked about")
         try await s.prepare("Meanwhile an agent's request makes a workspace") {
-            await project.newWorkspace(agent: .claude)
+            await project.creations.newWorkspace(agent: .claude)
         }
         var made: WorkspaceModel?
         try await s.step("Look at the question over the sheet") {

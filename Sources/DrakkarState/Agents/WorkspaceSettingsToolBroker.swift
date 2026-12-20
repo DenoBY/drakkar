@@ -28,8 +28,8 @@ import Foundation
 /// (`SettingsToolFacts`, `WorkspaceRowsFacts`): the workspaces it lists and what runs in each. The setup the host decides
 /// `run_workspace_setup` runs the window starts, as Run again on the Setup failed strip does, or the full setup, as Run
 /// full setup does; in a workspace of several repositories each project's, through the folder's
-/// ``ProjectStore/runGroupSetup(at:projects:)``. The trial workspace of `try_workspace_setup` the window makes as it
-/// makes the user's, and shows the host's Delete of it as its own.
+/// ``WorkspaceSetups/runGroupSetup(at:projects:waiter:)``. The trial workspace of `try_workspace_setup` the window
+/// makes as it makes the user's, and shows the host's Delete of it as its own.
 @MainActor
 final class WorkspaceSettingsToolBroker {
     weak var app: AppStore?
@@ -225,11 +225,11 @@ final class WorkspaceSettingsToolBroker {
                     app: app,
                     for: caller
                 )
-                let sharing = await caller.project.workspaceFileSharing()
-                folderNote = Self.fileFolderNote(await caller.project.drakkarFolder(), sharing: sharing)
+                let sharing = await caller.project.settings.workspaceFileSharing()
+                folderNote = Self.fileFolderNote(await caller.project.settings.drakkarFolder(), sharing: sharing)
             } else {
                 saved = saveOnThisMac(arguments, waiting: waiting, app: app, for: caller)
-                let folder = await caller.project.keepDrakkarFolderOutOfGit()
+                let folder = await caller.project.settings.keepDrakkarFolderOutOfGit()
                 folderNote = folder.isUntracked ? Self.carriedOnThisMac : nil
             }
         } catch {
@@ -607,7 +607,7 @@ final class WorkspaceSettingsToolBroker {
     /// and untracked (waits for Allow), tracked, missing, or not to be synced at all.
     ///
     /// In a folder without git every line naming one path counts as ignored, as in
-    /// ``ProjectStore/copyListFacts(for:copied:)``.
+    /// ``WorkspaceSettingsState/copyListFacts(for:copied:)``.
     private static func sorted(_ paths: [String], app: AppStore, for caller: Caller) async -> SyncedLines {
         let files = caller.project.services.workspaceFiles
         let single = paths.filter(WorkspaceCopyList.namesOnePath)

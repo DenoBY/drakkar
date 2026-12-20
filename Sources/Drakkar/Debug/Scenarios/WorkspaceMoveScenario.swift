@@ -111,7 +111,7 @@ enum WorkspaceMoveScenario {
         try await s.prepare("Both machines copy .env into a workspace") {
             for place in project.placeGroup {
                 let shown = place.settings.snapshot()
-                place.saveWorkspaceSettings(setup: shown.setup, teardown: nil, copy: [".env"], shown: shown)
+                place.settings.saveWorkspaceSettings(setup: shown.setup, teardown: nil, copy: [".env"], shown: shown)
             }
         }
         let place = try s.found(project.places.stores.first, "the store of the place on \(server.name)")
@@ -199,7 +199,7 @@ enum WorkspaceMoveScenario {
         -> WorkspaceModel
     {
         try await s.prepare("A workspace of this Mac with a shell tab") {
-            await project.newWorkspace(NewWorkspaceRequest(branchName: name, agent: .shell))
+            await project.creations.newWorkspace(NewWorkspaceRequest(branchName: name, agent: .shell))
         }
         let question = "Set up workspaces for sundial?"
         try await s.step("Look at the question") {
@@ -238,8 +238,8 @@ enum WorkspaceMoveScenario {
             try writeTranscript(session, cwd: path, version: version, s: s)
         }
         try await s.step("Split \(name)'s shell tab") {
-            let tab = try s.found(project.tab(for: workspace), "the shell tab of \(name)")
-            _ = try s.found(project.split(.sideBySide, kind: .shell, in: tab), "the split")
+            let tab = try s.found(project.tabState.tab(for: workspace), "the shell tab of \(name)")
+            _ = try s.found(project.tabState.split(.sideBySide, kind: .shell, in: tab), "the split")
         } expect: {
             try requireSplitTab(of: path, in: project, s: s)
         }

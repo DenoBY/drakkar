@@ -26,7 +26,7 @@ extension ReviewStore {
         let key = PathKey.normalized(workspace.path)
         for copy in project.copies {
             let folder = PathKey.normalized(copy.path)
-            if PathKey.isWithin(folder, key) { await project.syncAgentFiles(of: copy) }
+            if PathKey.isWithin(folder, key) { await project.agentCopies.syncAgentFiles(of: copy) }
         }
         let answer: DeleteFactsAnswer
         do {
@@ -186,7 +186,7 @@ extension ReviewStore {
             uncommitted: removed.uncommitted,
             unmergedCommits: read.unmergedCommits,
             target: read.target,
-            agent: project.tab(for: workspace).map(\.primaryKind),
+            agent: project.tabState.tab(for: workspace).map(\.primaryKind),
             agentBusy: project.tabs(for: workspace).contains(where: \.isBusy),
             isMerged: workspace.isMerged,
             tip: read.tip,
@@ -196,7 +196,7 @@ extension ReviewStore {
             defaultChoice: read.defaultChoice,
             snapshot: snapshot,
             lostAgentFiles: read.lostAgentFiles,
-            unsavedFiles: project.unsavedFiles(at: Set(snapshot.members.map { PathKey.normalized($0.path) })),
+            unsavedFiles: project.tabState.unsavedFiles(at: Set(snapshot.members.map { PathKey.normalized($0.path) })),
             hostKey: read.key
         )
     }
@@ -234,6 +234,6 @@ extension ReviewStore {
     /// own.
     private func showCarried(_ carried: CarriedAgentFiles?, of workspace: WorkspaceModel) {
         guard let carried else { return }
-        project?.showCarry(carried.carry, of: workspace.path, name: workspace.name, base: carried.base)
+        project?.agentCopies.showCarry(carried.carry, of: workspace.path, name: workspace.name, base: carried.base)
     }
 }

@@ -251,7 +251,7 @@ extension ReviewStore {
     package func abortConflicts() async {
         await runConflicts { facts, project, generation in
             guard let operation = facts.stage.operation else { return }
-            if let failure = await project.abortOperation(operation, in: facts.workspace) {
+            if let failure = await project.gitState.abortOperation(operation, in: facts.workspace) {
                 notice = .failure(title: "Not aborted", detail: failure)
                 await reread(facts, generation: generation)
                 return
@@ -275,7 +275,7 @@ extension ReviewStore {
             guard operation.isRebase || !facts.resolvedFiles.isEmpty else { return nil }
             return await question(about: operation, in: facts)
         }
-        let changes = await project.changesSinceStop(operation, in: workspace)
+        let changes = await project.gitState.changesSinceStop(operation, in: workspace)
         return ConflictsQuestion(operation: operation, changes: changes)
     }
 
@@ -299,7 +299,7 @@ extension ReviewStore {
             isRunning = false
             project.removals.finishingByUser.remove(key)
         }
-        if let failure = await project.abortOperation(operation, in: workspace) {
+        if let failure = await project.gitState.abortOperation(operation, in: workspace) {
             notice = .failure(title: "Not aborted", detail: failure)
             return
         }
@@ -321,7 +321,7 @@ extension ReviewStore {
     package func skipConflictsCommit() async {
         await runConflicts { facts, project, generation in
             guard case .rebase(let operation) = facts.stage, operation.canSkip else { return }
-            if let failure = await project.skipOperation(operation, in: facts.workspace) {
+            if let failure = await project.gitState.skipOperation(operation, in: facts.workspace) {
                 notice = .failure(title: "Not skipped", detail: failure)
                 await reread(facts, generation: generation)
                 return
@@ -338,7 +338,7 @@ extension ReviewStore {
         guard let project else { return nil }
         var stop = operation
         stop.unmergedPaths = facts.files.map(\.path)
-        let changes = await project.changesSinceStop(stop, in: facts.workspace)
+        let changes = await project.gitState.changesSinceStop(stop, in: facts.workspace)
         var shown = operation
         shown.unmergedPaths = facts.resolvedFiles
         return ConflictsQuestion(operation: shown, changes: changes)
@@ -360,7 +360,7 @@ extension ReviewStore {
         await runConflicts { facts, project, generation in
             var next = facts
             if let operation = facts.stage.operation {
-                if let failure = await project.continueOperation(operation, in: facts.workspace) {
+                if let failure = await project.gitState.continueOperation(operation, in: facts.workspace) {
                     notice = .failure(title: "Not continued", detail: failure)
                     await reread(facts, generation: generation)
                     return

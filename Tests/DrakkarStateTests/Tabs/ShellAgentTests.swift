@@ -19,7 +19,7 @@ struct ShellAgentTests {
     private func shellPane() async throws -> Setup {
         let harness = Harness()
         let project = await harness.open()
-        let tab = project.newTab(.shell)
+        let tab = project.tabState.newTab(.shell)
         let pane = try #require(tab.orderedPanes.first)
         return Setup(harness: harness, project: project, tab: tab, pane: pane)
     }
@@ -83,19 +83,19 @@ struct ShellAgentTests {
     func commandFinished() async throws {
         let setup = try await shellPane()
         let (store, project, pane) = (setup.harness.store, setup.project, setup.pane)
-        project.commandFinished(in: pane)
+        project.panePrograms.commandFinished(in: pane)
         #expect(pane.kind == .shell)
         store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: "s1", agentID: pane.agentID))
         #expect(pane.kind == .claude)
-        project.commandFinished(in: pane)
+        project.panePrograms.commandFinished(in: pane)
         #expect(pane.kind == .shell)
         #expect(pane.exit == nil)
 
         // The shell exiting while claude ran in it closes the pane as for any shell.
         store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: "s3", agentID: pane.agentID))
-        project.paneExited(pane, code: 0)
+        project.panePrograms.paneExited(pane, code: 0)
         #expect(pane.exit == nil)
-        project.paneRequestedClose(pane)
+        project.tabState.paneRequestedClose(pane)
         #expect(!project.tabs.contains { $0 === setup.tab })
     }
 
@@ -104,7 +104,7 @@ struct ShellAgentTests {
         let setup = try await shellPane()
         let (store, project, pane) = (setup.harness.store, setup.project, setup.pane)
         store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: "s1", agentID: pane.agentID))
-        project.commandFinished(in: pane)
+        project.panePrograms.commandFinished(in: pane)
         store.handle(ClaudeHookEvent(name: .stop, sessionID: "s1", agentID: pane.agentID))
         #expect(pane.kind == .shell)
         store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: "s2", agentID: pane.agentID))

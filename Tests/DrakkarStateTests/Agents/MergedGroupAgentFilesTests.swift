@@ -43,7 +43,7 @@ struct MergedGroupAgentFilesTests {
         try disk.write(Self.skill, Self.agreed, in: api)
         await disk.app.start(launchDirectory: nil)
         let root = await disk.open(disk.repo("ivroshe"))
-        let pane = try #require(root.addTab(in: root.main.path, kind: .shell, start: nil).orderedPanes.first)
+        let pane = try #require(root.tabState.addTab(in: root.main.path, kind: .shell, start: nil).orderedPanes.first)
         let task: JSONValue = ["task": "Do form", "name": "form", "type": "feature", "projects": ["api", "web"]]
         let result = await AgentWorkspaceBroker(app: disk.app)
             .call(tool: DrakkarMCPTools.createWorkspaces, arguments: ["tasks": [task]], agentID: pane.agentID)
@@ -52,7 +52,7 @@ struct MergedGroupAgentFilesTests {
         for member in root.members { await member.refreshGit() }
         let model = try #require(root.workspaces.first { root.toolName(of: $0) == "form" })
         #expect(await eventually { !root.tabs(for: model).isEmpty })
-        let group = try #require(root.workspaceGroup(of: model))
+        let group = try #require(root.groups.workspaceGroup(of: model))
         let worktree = try #require(group.member(of: api)).worktree
         #expect(read(Self.skill, in: worktree) == Self.agreed)
         let sync = AgentFilesSync(git: disk.client)

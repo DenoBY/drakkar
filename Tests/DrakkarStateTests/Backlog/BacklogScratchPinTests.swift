@@ -204,7 +204,7 @@ struct BacklogScratchPinTests {
         let fixture = try await fixture()
         let workspace = try await fixture.disk.newWorkspace(in: fixture.project, type: "feature", name: "count")
         let own = try #require(
-            fixture.project.addTab(in: workspace.path, kind: .shell, start: nil).orderedPanes.first
+            fixture.project.tabState.addTab(in: workspace.path, kind: .shell, start: nil).orderedPanes.first
         )
         for title in ["One", "Two", "Three"] {
             _ = await fixture.call(BacklogMCPTools.backlogAdd, ["backlog_of": "repo", "title": .string(title)])

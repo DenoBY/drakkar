@@ -49,7 +49,7 @@ extension WorkspaceSettingsToolBroker {
     /// The worktrees of the project at `root` in the workspaces of several repositories of the folder `folder`, by
     /// the workspace's name.
     private func worktrees(of root: URL, in folder: ProjectStore) -> [SettingsToolFacts.Workspace] {
-        folder.workspaceGroups.compactMap { group in
+        folder.groups.workspaceGroups.compactMap { group in
             guard let member = group.member(of: root) else { return nil }
             let folderKey = PathKey.normalized(group.folder)
             let name = folder.workspaces.first { PathKey.normalized($0.path) == folderKey }.map(folder.toolName(of:))

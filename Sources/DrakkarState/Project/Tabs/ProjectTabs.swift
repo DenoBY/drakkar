@@ -1,13 +1,78 @@
+import DrakkarCore
 import DrakkarModel
 import DrakkarServices
 import Foundation
 import Observation
 
-/// What a project keeps about its tabs besides the tabs themselves: the one each copy showed last, the closed ones
+/// What the tabs of a project take from the app: the settings of the questions before closing, the save of the
+/// layout, and what follows the agents of the tabs that close.
+@MainActor
+protocol ProjectTabsApp: AnyObject {
+    var settings: Settings { get }
+    var inbox: InboxStore { get }
+    func scheduleSave()
+    func visibilityChanged()
+    func stopAskingBeforeClosingPane()
+    func stopAskingBeforeClosingTab()
+    func agentsStopped(_ panes: [PaneModel])
+    func forgetNotifications(of tab: TabModel)
+    func tellTurn(_ fact: AgentTurnFact, of pane: PaneModel)
+    func preferences(for root: URL) -> ProjectPreferences
+    func remember(_ entry: ProjectPreferences)
+}
+
+extension AppStore: ProjectTabsApp {}
+
+/// What the tabs of a project need from the project: its dialog, its copies and files, the strip of its places, and
+/// what goes with a tab that closes.
+@MainActor
+protocol ProjectTabsDelegate: AnyObject {
+    var dialog: ProjectDialog? { get set }
+    var files: FilesStore? { get }
+    func workspace(at path: URL) -> WorkspaceModel?
+    /// The open tabs of every place of the project's tab, with their places' stores.
+    var strip: PlaceStrip { get }
+    func stripTab(id: UUID) -> PlaceTab?
+    /// The tabs of the project's other places in its tab: a close question there may name a tab of this one.
+    var otherPlaceTabs: [ProjectTabs] { get }
+    /// Shows this place in the project's tab.
+    func showThisPlace()
+    func markSeen(_ tab: TabModel)
+    func forgetMissing(_ copy: WorkspaceModel) async
+    /// Drops the delete Review held back for the agent `agentID`, whose pane closed.
+    func forgetDeferredDelete(of agentID: String)
+    /// Ends the agent of `pane`, whose copy a removal takes.
+    func endAgent(in pane: PaneModel)
+}
+
+extension ProjectStore: ProjectTabsDelegate {
+    func forgetMissing(_ copy: WorkspaceModel) async {
+        await worktrees.forgetMissing(copy)
+    }
+
+    var otherPlaceTabs: [ProjectTabs] {
+        placeGroup.filter { $0 !== self }.map(\.tabState)
+    }
+
+    func showThisPlace() {
+        tabStore.showPlace(self)
+    }
+
+    func forgetDeferredDelete(of agentID: String) {
+        review?.forgetDeferredDelete(of: agentID)
+    }
+
+    func endAgent(in pane: PaneModel) {
+        app?.reviews?.delegate?.endAgent(in: pane, of: self)
+    }
+}
+
+/// The tabs of a project: their opening, closing with the questions before it, order, moves of panes and titles; and
+/// what the project keeps about them besides the tabs themselves: the one each copy showed last, the closed ones
 /// ⇧⌘T and a removal's Undo open again, the saved ones still to place, and whether they are placed yet.
 @MainActor
 @Observable
-final class ProjectTabs {
+package final class ProjectTabs {
     /// The terminal tab each copy showed last, by the copy's path: a click on its row opens it.
     @ObservationIgnored private var lastShown: [URL: UUID] = [:]
     /// Focus changes so far; stamps ``PaneModel/focusOrder``.
@@ -24,6 +89,44 @@ final class ProjectTabs {
     /// True from the project's appearing until ``AppStore`` has loaded it and placed its tabs.
     @ObservationIgnored private(set) var isOpening = false
     @ObservationIgnored private var openingWaiters: [CheckedContinuation<Void, Never>] = []
+    /// The project whose tabs these are.
+    @ObservationIgnored weak var delegate: (any ProjectTabsDelegate)?
+    /// The project's copies, tabs and services.
+    let model: ProjectModel
+    /// The programs of the tabs' panes.
+    let programs: PanePrograms
+    /// How the window shows the project, which a tab coming forward switches to Workspaces.
+    let viewState: ProjectViewState
+    /// The agents' copies, which a closed tab may have been all that kept.
+    let agentCopies: AgentCopies
+    /// The setups of new workspaces, whose agents wait in shells until they ran.
+    let setups: WorkspaceSetups
+    /// The creations of workspaces, which keep the tasks their agents start with.
+    let creations: WorkspaceCreation
+    @ObservationIgnored weak let app: (any ProjectTabsApp)?
+
+    init(
+        model: ProjectModel,
+        programs: PanePrograms,
+        viewState: ProjectViewState,
+        agentCopies: AgentCopies,
+        setups: WorkspaceSetups,
+        creations: WorkspaceCreation,
+        app: (any ProjectTabsApp)?
+    ) {
+        self.model = model
+        self.programs = programs
+        self.viewState = viewState
+        self.agentCopies = agentCopies
+        self.setups = setups
+        self.creations = creations
+        self.app = app
+    }
+
+    /// The working copy a tab runs in.
+    func workspace(of tab: TabModel) -> WorkspaceModel {
+        delegate?.workspace(at: tab.workspacePath) ?? model.main
+    }
 
     /// True while saved tabs may still open: the project loads, or a copy they wait for is not listed yet.
     var waitsForSavedTabs: Bool {

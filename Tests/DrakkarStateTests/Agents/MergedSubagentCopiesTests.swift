@@ -94,7 +94,7 @@ extension SubagentCopiesTests {
         let fixture = try await fixture()
         let (disk, project) = (fixture.disk, fixture.project)
         let workspace = try await disk.newWorkspace(in: project, type: "feature", name: "login-redirect")
-        let tab = project.addTab(in: workspace.path, kind: .shell, start: nil)
+        let tab = project.tabState.addTab(in: workspace.path, kind: .shell, start: nil)
         send(fixture, .subagentStart, subagent: "m3")
         let path = try await makeCopy(fixture, name: "agent-m3", in: workspace.path, tab: tab)
         try disk.write("alpha.txt", "alpha\n", in: URL(filePath: path))
@@ -294,7 +294,7 @@ extension SubagentCopiesTests {
 
         // Even with the marker's branch gone, the rename is older than the copy.
         try await disk.git("branch", "-D", "drakkar/agent-r6", in: repo)
-        fixture.project.scheduleSubagentCopyChecks(of: [model])
+        fixture.project.agentCopies.scheduleSubagentCopyChecks(of: [model])
         #expect(await settled(fixture))
         #expect(disk.exists(URL(filePath: path)))
         #expect(model.markerBranch == "drakkar/agent-r6")
@@ -309,14 +309,14 @@ extension SubagentCopiesTests {
         let project = fixture.project
         let path = try await stoppedCopyWithCommit(fixture, id: "k1")
         let model = try #require(copy(fixture, at: path))
-        let tab = project.addTab(in: model.path, kind: .shell, start: nil)
+        let tab = project.tabState.addTab(in: model.path, kind: .shell, start: nil)
 
         try await fixture.disk.git("merge", "--ff-only", "--quiet", "drakkar/agent-k1", in: fixture.disk.repo())
         try await refreshAfterMove(of: "main", fixture)
         #expect(await settled(fixture))
         #expect(fixture.disk.exists(URL(filePath: path)))
 
-        project.close(tab, answer: .stop)
+        project.tabState.close(tab, answer: .stop)
         #expect(await eventually { !fixture.disk.exists(URL(filePath: path)) })
         #expect(await settled(fixture))
         #expect(try await !branchExists(fixture, "drakkar/agent-k1"))
@@ -336,7 +336,7 @@ extension SubagentCopiesTests {
         #expect(await settled(fixture))
         #expect(fixture.disk.exists(URL(filePath: path)))
         let model = try #require(copy(fixture, at: path))
-        #expect(fixture.project.copyState(of: model) == .working)
+        #expect(fixture.project.agentCopies.copyState(of: model) == .working)
 
         kill(stray, SIGKILL)
         #expect(await eventually { !fixture.disk.exists(URL(filePath: path)) })

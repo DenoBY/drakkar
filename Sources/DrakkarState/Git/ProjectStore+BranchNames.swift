@@ -86,7 +86,7 @@ extension ProjectStore {
     /// when it may.
     ///
     /// An agent working in the copy, or waiting for the user, would find its branch gone under it: one in a tab,
-    /// or a subagent in its own copy (``runsAgent(_:)``). Another copy
+    /// or a subagent in its own copy (``AgentCopies/runsAgent(_:)``). Another copy
     /// with the branch checked out would be left on a name that no longer exists. In a workspace of several
     /// repositories that holds for every project, and the refusal names the project. A member of a folder of
     /// several has no tabs: its agents run in the folder's, its main checkout's in the folder's main tabs.
@@ -99,8 +99,10 @@ extension ProjectStore {
             return .agent(workspace: place.name, needsYou: busy.contains { $0.displayStatus == .needsYou })
         }
         // A subagent's copy has no tabs of its own: its agent works there out of their sight.
-        if !workspace.isMain, runsAgent(workspace) { return .agent(workspace: workspace.name, needsYou: false) }
-        if !workspace.isMain, workspaceGroup(of: workspace) != nil {
+        if !workspace.isMain, agentCopies.runsAgent(workspace) {
+            return .agent(workspace: workspace.name, needsYou: false)
+        }
+        if !workspace.isMain, groups.workspaceGroup(of: workspace) != nil {
             for member in groupMembers(of: workspace) {
                 let store = member.store
                 let holder = ([store.main] + store.copies).first { $0 !== member.worktree && $0.branch == branch }
@@ -130,11 +132,11 @@ extension ProjectStore {
         if main.branch == name { return .main }
         guard let copy = copies.first(where: { $0.branch == name }) else { return .nowhere }
         let root = owner ?? self
-        if let workspace = root.groupWorkspace(withMemberAt: copy.path) {
+        if let workspace = root.groups.groupWorkspace(withMemberAt: copy.path) {
             return .group(root: root, workspace: workspace)
         }
         // A folder that is a repository itself lists its own worktree of the workspace as the workspace's row.
-        if root === self, workspaceGroup(of: copy) != nil, workspaces.contains(where: { $0 === copy }) {
+        if root === self, groups.workspaceGroup(of: copy) != nil, workspaces.contains(where: { $0 === copy }) {
             return .group(root: root, workspace: copy)
         }
         return .copy(copy)
@@ -199,7 +201,7 @@ extension ProjectStore {
     /// record names is listed and on `branch`; `nil` otherwise, as renaming some of them would split it.
     func groupMembers(of workspace: WorkspaceModel, allOn branch: String) -> [GroupMember]? {
         let members = groupMembers(of: workspace)
-        guard workspace.branch == branch, let group = workspaceGroup(of: workspace),
+        guard workspace.branch == branch, let group = groups.workspaceGroup(of: workspace),
             members.count == group.members.count, members.allSatisfy({ $0.worktree.branch == branch })
         else { return nil }
         return members
@@ -222,13 +224,13 @@ extension ProjectStore {
         var renamed: [GroupMember] = []
         do {
             for member in members {
-                try await member.store.renameBranch(of: member.worktree, from: current, to: name)
+                try await member.store.worktrees.renameBranch(of: member.worktree, from: current, to: name)
                 renamed.append(member)
             }
         } catch {
             for member in renamed.reversed() {
                 do {
-                    try await member.store.renameBranch(of: member.worktree, from: name, to: current)
+                    try await member.store.worktrees.renameBranch(of: member.worktree, from: name, to: current)
                 } catch {
                     Self.log.error("Renaming a branch back failed", error: error)
                 }
@@ -236,7 +238,7 @@ extension ProjectStore {
             throw error
         }
         // A project added later takes the record's branch; the row of a root without git shows it.
-        if var record = workspaceGroup(of: workspace) {
+        if var record = groups.workspaceGroup(of: workspace) {
             record.branch = name
             app?.keepGroup(record)
         }

@@ -108,7 +108,7 @@ final class NewGroupWorkspaceDialog {
             self.isSubmitting = false
             guard let request, let project = self.project else { return }
             self.close()
-            await project.newWorkspace(request)
+            await project.creations.newWorkspace(request)
         }
     }
 }
@@ -174,7 +174,7 @@ final class GroupWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelegate {
         let types = project.windowApp?.settings.branchTypes ?? BranchName.defaultTypes
         branchTypes = types
         // The last type chosen for this project, while it is still in the list.
-        branchType = project.lastBranchType.flatMap { types.contains($0) ? $0 : nil } ?? types.first
+        branchType = project.creations.lastBranchType.flatMap { types.contains($0) ? $0 : nil } ?? types.first
         super.init(frame: .zero)
         nameField.field.delegate = self
         branchNote.alignment = .right
@@ -225,11 +225,11 @@ final class GroupWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelegate {
         var roots: [URL]
 
         func problem(in project: ProjectStore) async -> BranchNameProblem? {
-            await project.groupBranchNameProblem(type: type, name: name, in: roots)
+            await project.creations.groupBranchNameProblem(type: type, name: name, in: roots)
         }
 
         func freeName(_ name: String, in project: ProjectStore) async -> String? {
-            await project.freeBranchName(type: type, name: name, in: roots)
+            await project.creations.freeBranchName(type: type, name: name, in: roots)
         }
     }
 
@@ -274,7 +274,7 @@ final class GroupWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelegate {
         let request = NewWorkspaceRequest(projects: form.requestProjects)
         nameTask = Task { [weak self] in
             guard let project = self?.project else { return }
-            let name = await project.suggestedGroupWorkspaceName(for: request)
+            let name = await project.creations.suggestedGroupWorkspaceName(for: request)
             // Re-check after await: the projects may have changed or the form closed.
             guard !Task.isCancelled, let self, self.form.requestProjects == request.projects else { return }
             self.suggestedName = name

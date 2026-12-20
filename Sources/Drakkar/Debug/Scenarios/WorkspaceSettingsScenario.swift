@@ -43,11 +43,13 @@ enum WorkspaceSettingsScenario {
             "Sources/DrakkarUI/WorkspaceSettings/",
             "Sources/DrakkarUI/Settings/SettingsAllowBox.swift",
             "Sources/DrakkarUI/Components/PopupMenu.swift",
-            "Sources/DrakkarState/Project/WorkspaceSettings/ProjectStore+WorkspaceSettings.swift",
+            "Sources/DrakkarState/Project/WorkspaceSettings/WorkspaceSettingsState+Commands.swift",
             "Sources/DrakkarState/Project/WorkspaceSettings/WorkspaceSettingsState.swift",
-            "Sources/DrakkarState/Project/WorkspaceSettings/ProjectStore+WorkspaceFile.swift",
+            "Sources/DrakkarState/Project/WorkspaceSettings/WorkspaceSettingsState+File.swift",
+            "Sources/DrakkarState/Project/WorkspaceSettings/WorkspaceSettingsState+CopyList.swift",
             "Sources/DrakkarState/Project/WorkspaceSettings/WorkspaceSettingsDraft.swift",
-            "Sources/DrakkarState/Project/WorkspaceSettings/ProjectStore+SharedDatabase.swift",
+            "Sources/DrakkarState/Project/Setup/WorkspaceSetups+Approval.swift",
+            "Sources/DrakkarState/Project/Setup/WorkspaceSetups+SharedDatabase.swift",
             "Sources/DrakkarState/Agents/WorkspaceSettingsToolBroker.swift",
             "Sources/DrakkarState/Agents/WorkspaceSettingsToolBroker+Facts.swift",
             "Sources/DrakkarHost/Tools/HostEngine+SettingsTools.swift",
@@ -132,7 +134,7 @@ enum WorkspaceSettingsScenario {
 
         try await s.prepare("Add vendor/ with Add file or folder: the system's open panel is beyond a scenario") {
             let shown = project.settings.snapshot()
-            let saved = project.saveWorkspaceSettings(
+            let saved = project.settings.saveWorkspaceSettings(
                 setup: shown.setup,
                 teardown: shown.teardown,
                 copy: shown.copy + ["vendor/"],
@@ -442,7 +444,7 @@ enum WorkspaceSettingsScenario {
         window: NSWindow,
         s: ScenarioContext
     ) async throws {
-        let pane = try s.found(project.tab(for: workspace)?.agentPane, "the workspace's claude pane")
+        let pane = try s.found(project.tabState.tab(for: workspace)?.agentPane, "the workspace's claude pane")
         try await s.prepare("That claude calls save_workspace_settings with the setup \(agentSetup)") {
             let reply = try await callTool(
                 WorkspaceSettingsMCPTools.saveWorkspaceSettings,
@@ -503,7 +505,7 @@ enum WorkspaceSettingsScenario {
         window: NSWindow,
         s: ScenarioContext
     ) async throws {
-        let pane = try s.found(project.tab(for: workspace)?.agentPane, "the workspace's claude pane")
+        let pane = try s.found(project.tabState.tab(for: workspace)?.agentPane, "the workspace's claude pane")
         try await s.step("Click the \(workspace.name) row") {
             try s.user.press(try s.ui.workspaceRow(workspace.name, in: window))
         } expect: {
@@ -679,7 +681,7 @@ enum WorkspaceSettingsScenario {
         ) {
             try s.disk.write("#!/bin/sh\necho serve\n", to: ".drakkar/workspace/serve.sh", in: repo)
             let shown = project.settings.snapshot()
-            let saved = project.saveWorkspaceSettings(
+            let saved = project.settings.saveWorkspaceSettings(
                 setup: shown.setup,
                 teardown: shown.teardown,
                 copy: shown.copy + [".drakkar/workspace/"],

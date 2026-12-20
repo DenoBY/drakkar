@@ -159,11 +159,11 @@ extension AppStore {
             return AgentStartPlace(
                 place: AgentLaunchPlace(
                     directory: pane.directory,
-                    additionalDirectories: project.additionalDirectories(of: tab),
+                    additionalDirectories: project.worktrees.additionalDirectories(of: tab),
                     pluginFolder: pluginFolder,
                     secrets: secrets
                 ),
-                environment: project.workspaceEnvironment(of: tab)
+                environment: project.worktrees.workspaceEnvironment(of: tab)
             )
         }
     }

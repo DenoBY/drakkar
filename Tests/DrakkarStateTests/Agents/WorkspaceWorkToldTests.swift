@@ -39,7 +39,7 @@ struct WorkspaceWorkToldTests {
         let project = await harness.open()
         let commands = try #require(project.settings.snapshot().repositoryCommands)
         harness.worktrees.createSetup.withLock { $0 = .needsApproval(command: "make up", commands: commands) }
-        let results = await project.newChildWorkspaces(
+        let results = await project.creations.newChildWorkspaces(
             parent: project.main,
             requests: [ChildWorkspaceRequest(task: "One", name: "one", type: "feature")]
         )
@@ -50,8 +50,8 @@ struct WorkspaceWorkToldTests {
         let folder = child.workspace.path.path(percentEncoded: false)
         #expect(await eventually { setups(of: folder, in: log) == [.preparing] })
 
-        await project.approveSetup(hash: try #require(project.setups.approval).hash)
-        let tab = try #require(project.tab(for: child.workspace))
+        await project.setups.approveSetup(hash: try #require(project.setups.approval).hash)
+        let tab = try #require(project.tabState.tab(for: child.workspace))
         #expect(await eventually { tab.agentPane?.command != nil })
         #expect(await eventually { setups(of: folder, in: log) == [.preparing, nil] })
         let calls = log.sent
@@ -81,7 +81,7 @@ struct WorkspaceWorkToldTests {
         harness.worktrees.createSetup.withLock {
             $0 = .finished(ProcessResult(status: 2, stdout: Data(), stderr: Data("make: *** [up] Error 2\n".utf8)))
         }
-        let results = await project.newChildWorkspaces(
+        let results = await project.creations.newChildWorkspaces(
             parent: project.main,
             requests: [ChildWorkspaceRequest(task: "One", name: "one", type: "feature")]
         )
@@ -102,7 +102,7 @@ struct WorkspaceWorkToldTests {
     func hostCountsAsTheWindow() async throws {
         let harness = Harness()
         let project = await harness.open()
-        let creator = try #require(project.newTab(.claude).agentPane)
+        let creator = try #require(project.tabState.newTab(.claude).agentPane)
         #expect(await eventually { creator.command != nil }, "The creator's agent never started")
         harness.store.handle(
             ClaudeHookEvent(name: .sessionStart, sessionID: creator.hookSession, agentID: creator.agentID)
@@ -186,7 +186,7 @@ struct WorkspaceWorkToldTests {
     func rulesBeforeRestoredAgentsStart() async throws {
         let harness = Harness(flowStore: FakeFlowStore(FlowsStoreTests.flows))
         let project = await harness.open()
-        let pane = try #require(project.newTab(.claude).agentPane)
+        let pane = try #require(project.tabState.newTab(.claude).agentPane)
         #expect(await eventually { pane.command != nil })
         let state = harness.store.snapshot()
 
@@ -214,7 +214,7 @@ struct WorkspaceWorkToldTests {
         let harness = Harness(flowStore: FakeFlowStore(FlowsStoreTests.flows), transport: log.wrap)
         let project = await harness.open()
         #expect(await eventually { rules(in: log).count == 2 })
-        let pane = try #require(project.newTab(.shell).orderedPanes.first)
+        let pane = try #require(project.tabState.newTab(.shell).orderedPanes.first)
         let hooks = harness.hooks
         #expect(
             await eventually {

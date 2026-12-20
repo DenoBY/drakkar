@@ -21,7 +21,7 @@ extension ProjectStore {
             if copy === current {
                 shown.append(copy)
             } else if copy.availability == .present {
-                switch copyState(of: copy) ?? .clean {
+                switch agentCopies.copyState(of: copy) ?? .clean {
                 case .clean, .merged: cleanLeftOut += 1
                 case .working, .abandoned, .unmerged, .noAgentRunning: shown.append(copy)
                 }

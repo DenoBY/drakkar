@@ -390,7 +390,11 @@ struct ScratchStoreTests {
         let first = try await fixture.openWindow()
         #expect(first.sessionID == "s1")
 
-        let tab = fixture.project.addTab(in: fixture.project.main.path, kind: .claude, start: .resume(sessionID: "s1"))
+        let tab = fixture.project.tabState.addTab(
+            in: fixture.project.main.path,
+            kind: .claude,
+            start: .resume(sessionID: "s1")
+        )
         let projectPane = try #require(tab.agentPane)
         #expect(await eventually { projectPane.command != nil })
         #expect(try #require(projectPane.command?.command).contains("--fork-session"))
@@ -399,7 +403,7 @@ struct ScratchStoreTests {
         fixture.scratch.resume("s2")
         #expect(await eventually { fixture.scratch.pane?.command != nil && fixture.scratch.pane !== first })
         let main = fixture.project.main.path
-        let other = fixture.project.addTab(in: main, kind: .claude, start: .resume(sessionID: "s1"))
+        let other = fixture.project.tabState.addTab(in: main, kind: .claude, start: .resume(sessionID: "s1"))
         let otherPane = try #require(other.agentPane)
         #expect(await eventually { otherPane.command != nil })
         #expect(!(try #require(otherPane.command?.command).contains("--fork-session")))
@@ -696,7 +700,7 @@ struct ScratchStoreTests {
         #expect(await eventually { fixture.scratch.screen == .didNotStart(.hooksUnavailable) })
         #expect(fixture.scratch.pane?.command == nil)
 
-        let tab = fixture.project.newTab(.claude)
+        let tab = fixture.project.tabState.newTab(.claude)
         let pane = try #require(tab.agentPane)
         #expect(await eventually { pane.command != nil })
         #expect(try #require(pane.command?.command).contains("/hooks.json"))

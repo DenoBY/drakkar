@@ -27,9 +27,9 @@ struct TerminalNoticeTests {
     /// records the sounds and banners the center asks for.
     private func shells() async throws -> Shells {
         let project = await harness.open()
-        let hidden = project.newTab(.shell)
-        let shown = project.newTab(.shell)
-        project.activate(shown)
+        let hidden = project.tabState.newTab(.shell)
+        let shown = project.tabState.newTab(.shell)
+        project.tabState.activate(shown)
         let window = try #require(harness.store.window(of: project))
         harness.store.keyWindowID = window.id
         harness.store.settings.notifications[.terminal].sound = .system("Glass")
@@ -79,8 +79,8 @@ struct TerminalNoticeTests {
     @Test("An agent's pane tells nothing: its state is the agent's notice")
     func agentPaneTellsNothing() async throws {
         let shells = try await shells()
-        let agent = shells.project.newTab(AgentKind.claude)
-        shells.project.activate(shells.shown)
+        let agent = shells.project.tabState.newTab(AgentKind.claude)
+        shells.project.tabState.activate(shells.shown)
         let pane = try #require(agent.agentPane)
         harness.store.terminalNotified(pane: pane, in: shells.project, title: "Claude Code", body: "Needs you")
         #expect(center.stacks.values.joined().isEmpty)

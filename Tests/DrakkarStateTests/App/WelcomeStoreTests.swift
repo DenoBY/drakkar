@@ -130,7 +130,7 @@ struct WelcomeStoreTests {
     func closedTabsComeBack() async throws {
         let harness = Harness()
         let project = await harness.open()
-        project.newTab(.shell)
+        project.tabState.newTab(.shell)
         let window = try #require(harness.store.windows.first)
         harness.store.closeWindow(window)
         let welcome = WelcomeStore(app: harness.store, finder: FakeFinder(), home: project.project.root)
@@ -164,7 +164,7 @@ struct WelcomeStoreTests {
     func tabAge() async throws {
         let harness = Harness()
         let project = await harness.open()
-        let tab = project.newTab(.shell)
+        let tab = project.tabState.newTab(.shell)
         let pane = try #require(tab.orderedPanes.first)
         pane.terminalTitle = "~/Projects/app"
         pane.terminalTitle = "~/Projects/app/Sources"
@@ -201,7 +201,7 @@ struct WelcomeStoreTests {
     func allTabsClosedStayClosed() async throws {
         let harness = Harness(repository: FakeRepository(isGit: false))
         let project = await harness.open()
-        project.requestClose(project.newTab(.shell))
+        project.tabState.requestClose(project.tabState.newTab(.shell))
         #expect(project.tabs.isEmpty)
         harness.store.closeWindow(try #require(harness.store.windows.first))
         let welcome = WelcomeStore(app: harness.store, finder: FakeFinder(), home: project.project.root)
@@ -228,10 +228,10 @@ struct WelcomeStoreTests {
     func closeProjectTab() async throws {
         let harness = Harness(repository: FakeRepository(isGit: false))
         let first = await harness.open()
-        first.newTab(.shell)
+        first.tabState.newTab(.shell)
         let window = try #require(harness.store.window(of: first))
         let second = await harness.store.opened(project("/p/second"), in: window)
-        second.newTab(.shell)
+        second.tabState.newTab(.shell)
         let third = await harness.store.opened(project("/p/third"), in: window)
         harness.store.select(second)
         harness.store.closeProject(second)
@@ -250,7 +250,7 @@ struct WelcomeStoreTests {
         let project = await harness.open()
         let window = try #require(harness.store.window(of: project))
         let other = await harness.store.opened(self.project("/p/other"), in: window)
-        let tab = project.newTab(.claude)
+        let tab = project.tabState.newTab(.claude)
         #expect(await eventually { tab.agentPane?.command != nil })
         let pane = try #require(tab.agentPane)
         harness.store.handle(
@@ -275,7 +275,7 @@ struct WelcomeStoreTests {
     func busyAgentsOfOnePlace() async throws {
         let harness = Harness(repository: FakeRepository(isGit: false))
         let project = await harness.open()
-        let tabs = [project.newTab(.claude), project.newTab(.claude)]
+        let tabs = [project.tabState.newTab(.claude), project.tabState.newTab(.claude)]
         #expect(await eventually { tabs.allSatisfy { $0.agentPane?.command != nil } })
         let panes = try tabs.map { try #require($0.agentPane) }
         harness.store.handle(
@@ -293,7 +293,7 @@ struct WelcomeStoreTests {
     func closeLastProjectTab() async {
         let harness = Harness(repository: FakeRepository(isGit: false))
         let project = await harness.open()
-        project.newTab(.shell)
+        project.tabState.newTab(.shell)
         harness.store.closeProject(project)
         #expect(harness.store.windows.isEmpty)
         #expect(project.tabs.isEmpty)
@@ -305,7 +305,7 @@ struct WelcomeStoreTests {
     func closedTabsSurviveRelaunch() async throws {
         let harness = Harness()
         let project = await harness.open()
-        project.newTab(.shell)
+        project.tabState.newTab(.shell)
         let window = try #require(harness.store.windows.first)
         harness.store.closeWindow(window)
         // Quits as the app does: a save of this run still under way would land after the state the relaunch reads.
@@ -377,7 +377,7 @@ struct WelcomeStoreTests {
         let harness = Harness()
         let project = await harness.open()
         #expect(!harness.store.shouldConfirmQuit)
-        project.newTab(.claude)
+        project.tabState.newTab(.claude)
         let pane = try #require(project.tabs.last?.agentPane)
         #expect(await eventually { pane.command != nil })
         harness.store.handle(

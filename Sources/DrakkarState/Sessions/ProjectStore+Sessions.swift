@@ -74,7 +74,7 @@ extension ProjectStore {
     package func goToTab(of liveness: SessionLiveness) {
         guard case .inTab(let tabID, let paneID, _) = liveness, let tab = tab(id: tabID) else { return }
         if tab.panes[paneID] != nil { tab.focusedPaneID = paneID }
-        activate(tab)
+        tabState.activate(tab)
     }
 
     /// Continues or forks a session in a new agent tab, in the folder it ran in.
@@ -115,11 +115,11 @@ extension ProjectStore {
             openAgentTab(agent, in: copy.path, directory: directory, start: start)
             return
         }
-        if let tab = tab(for: copy) {
+        if let tab = tabState.tab(for: copy) {
             let pane = PaneModel(kind: agent, directory: directory)
             tab.add(pane, beside: tab.focusedPane?.id, axis: .sideBySide)
-            launch(pane, start: start)
-            activate(tab)
+            panePrograms.launch(pane, start: start)
+            tabState.activate(tab)
         } else {
             copy.lastAgent = agent
             copy.markStopped(nil)
@@ -133,8 +133,8 @@ extension ProjectStore {
         let pane = PaneModel(kind: agent, directory: directory)
         tab.add(pane, beside: nil, axis: .sideBySide)
         tabs.append(tab)
-        launch(pane, start: start)
-        activate(tab)
+        panePrograms.launch(pane, start: start)
+        tabState.activate(tab)
     }
 }
 

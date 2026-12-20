@@ -29,7 +29,7 @@ struct HostTurnFactsTests {
 
     /// A claude tab whose agent started and works.
     private func working(_ harness: Harness, in project: ProjectStore) async throws -> PaneModel {
-        let pane = try #require(project.newTab(.claude).agentPane)
+        let pane = try #require(project.tabState.newTab(.claude).agentPane)
         try #require(await eventually { pane.command != nil })
         harness.store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: pane.hookSession, agentID: pane.agentID))
         harness.store.handle(
@@ -46,8 +46,8 @@ struct HostTurnFactsTests {
         let other = try await otherClient(of: harness)
 
         // The window tells the exit, and starts the agent again before the host tells it back.
-        project.paneExited(pane, code: 1)
-        project.restart(pane)
+        project.panePrograms.paneExited(pane, code: 1)
+        project.panePrograms.restart(pane)
         #expect(await eventually { pane.command != nil && pane.exit == nil })
         #expect(await eventually { await harness.hostTurn(of: pane)?.isStarting == true })
 
@@ -77,7 +77,7 @@ struct HostTurnFactsTests {
         let project = await harness.open()
         let pane = try await working(harness, in: project)
         let tab = try #require(project.tab(of: pane))
-        project.newTab(.shell)
+        project.tabState.newTab(.shell)
         harness.store.isActive = false
         harness.store.handle(
             ClaudeHookEvent(name: .subagentStart, sessionID: pane.hookSession, agentID: pane.agentID, subagentID: "a1")

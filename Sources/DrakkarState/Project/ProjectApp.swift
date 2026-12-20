@@ -4,10 +4,15 @@ import DrakkarProtocol
 import DrakkarServices
 import Foundation
 
-/// What a project takes from the app it is open in.
-typealias ProjectApp = ProjectPreferencesApp & ProjectGroupsApp & ProjectAgentsApp & ProjectSubagentsApp
+/// What a project takes from the app it is open in: what its store calls itself, and what it hands its window and
+/// its parts, each only its own.
+typealias ProjectApp = ProjectStoreApp & ProjectWindowApp & ProjectViewApp & WorkspaceCreationApp & WorkspaceSetupsApp
+    & AgentCopiesApp & WorkspaceSettingsApp & WorkspaceGroupsApp & ProjectTabsApp & PaneProgramsApp
+    & ProjectWorktreesApp & WorkspaceRemovalsApp & TabPlacesApp
+
+/// What a project's store itself calls on the app it is open in.
+typealias ProjectStoreApp = ProjectPreferencesApp & ProjectGroupsApp & ProjectAgentsApp & ProjectSubagentsApp
     & ProjectNoticesApp & ProjectStoresApp & ProjectMachinesApp & ProjectDeletesApp
-    & ProjectWindowApp & ProjectViewApp & WorkspaceCreationApp
 
 /// The settings and saved preferences a project reads and changes.
 @MainActor
@@ -17,32 +22,18 @@ protocol ProjectPreferencesApp: AnyObject {
     func preferences(for root: URL) -> ProjectPreferences
     func remember(_ entry: ProjectPreferences)
     func scheduleSave()
-    func stopAskingBeforeClosingPane()
-    func stopAskingBeforeClosingTab()
     var postponedLanguageServers: Set<String> { get set }
     func excludedFolders(of root: URL) -> ExcludedFolders
     func excludedFolderMarks(of root: URL) -> ExcludedFolderMarks
     func setExcludedFolderMarks(_ marks: ExcludedFolderMarks, of root: URL)
-    /// The plugin folder of the flows the agents of the project at `root` start with.
-    func flowPluginFolder(forProject root: URL) -> URL?
 }
 
-extension AppStore: ProjectPreferencesApp {
-    func flowPluginFolder(forProject root: URL) -> URL? {
-        flows.pluginFolder(forProject: root)
-    }
-}
+extension AppStore: ProjectPreferencesApp {}
 
 /// The app's folders of several repositories and the copies their agents made.
 @MainActor
 protocol ProjectGroupsApp: AnyObject {
-    var workspaceGroups: [WorkspaceGroup] { get }
-    func workspaceGroups(of root: URL) -> [WorkspaceGroup]
     func keepGroup(_ group: WorkspaceGroup)
-    func clearGroupID(of worktree: URL) async
-    func groupCopyParts(in folder: URL, of group: WorkspaceGroup) -> [(store: ProjectStore, copy: WorkspaceModel)]
-    func holdsTabs(inside folder: URL, of group: WorkspaceGroup) -> Bool
-    var removingGroupCopies: Set<String> { get set }
     func removeGroupCopyIfClean(containing copy: WorkspaceModel, in store: ProjectStore) async
 }
 
@@ -51,7 +42,6 @@ extension AppStore: ProjectGroupsApp {}
 /// Starting the agents of a project's panes and following what they do.
 @MainActor
 protocol ProjectAgentsApp: AnyObject {
-    func launchAgent(in pane: PaneModel, start: AgentStart?)
     func launchServerAgent(in pane: PaneModel, start: AgentStart?, of store: ProjectStore)
     func reattachServerAgent(
         in pane: PaneModel,
@@ -60,12 +50,9 @@ protocol ProjectAgentsApp: AnyObject {
         of store: ProjectStore
     )
     func agentsStopped(_ panes: [PaneModel])
-    func agentExited(_ pane: PaneModel, code: Int32)
     func statusChanged(of pane: PaneModel, in tab: TabModel, of project: ProjectStore, from before: AgentStatus)
     func commandFinished(in pane: PaneModel, of project: ProjectStore, exitCode: Int?, duration: Duration)
-    func tellTurn(_ fact: AgentTurnFact, of pane: PaneModel)
     func sessionEndedWithMachine(_ pane: PaneModel, of store: ProjectStore, at date: Date)
-    func endServerSessions(of panes: [PaneModel])
     /// The tokens the agents of this Drakkar carry: a process outside its tabs that carries one is theirs.
     var agentTokens: Set<String> { get }
 }
@@ -76,11 +63,6 @@ extension AppStore: ProjectAgentsApp {}
 @MainActor
 protocol ProjectSubagentsApp: AnyObject {
     var subagentActivity: SubagentActivity { get set }
-    var subagentRuns: Int { get }
-    var liveAgentSessions: Set<String> { get }
-    func isAlive(_ runner: SubagentRunner) -> Bool
-    var busyProcessCheckInterval: Duration { get }
-    func endSubagentSessions(of panes: [PaneModel])
 }
 
 extension AppStore: ProjectSubagentsApp {}
@@ -118,31 +100,31 @@ extension AppStore: ProjectNoticesApp {
 @MainActor
 protocol ProjectStoresApp: AnyObject {
     var projects: [ProjectStore] { get }
-    var allStores: [ProjectStore] { get }
     func project(at root: URL) -> ProjectStore?
     func machineStores(of project: ProjectStore) -> (all: [ProjectStore], tabbed: [ProjectStore])
     func isOpen(_ store: ProjectStore) -> Bool
     func showWaitingPlace(of project: ProjectStore)
+    func visibilityChanged()
     func backlog(for store: ProjectStore) -> BacklogStore?
     var reviews: ReviewCenter? { get }
+    /// Makes the hidden store of the repository at `folder` of `owner`, a folder of several, open in this app.
+    func memberStore(at folder: URL, of owner: ProjectStore) -> ProjectStore
 }
 
-extension AppStore: ProjectStoresApp {}
+extension AppStore: ProjectStoresApp {
+    func memberStore(at folder: URL, of owner: ProjectStore) -> ProjectStore {
+        ProjectStore(project: Project(root: folder), services: owner.services, app: self, owner: owner)
+    }
+}
 
-/// The machines a project's places are on, what follows them and what their files share.
+/// The machines a project's places are on and what their files share.
 @MainActor
 protocol ProjectMachinesApp: AnyObject {
     var machines: MachineStore { get }
-    func followServerDeletes(of host: HostID, client: HostClient)
-    func followAgentSettings(of host: HostID, client: HostClient)
-    func followServerStarts(of host: HostID, client: HostClient)
-    func keepCacheSoon(of id: HostID)
     func keepHeldNotes(of places: [ProjectStore])
     /// Looks at the open projects and their places again, so one that came on a machine catches up there.
     func refreshReplicas()
     var sharedFiles: SharedFilesRunner { get }
-    func serverSetup(at folder: URL, on host: HostID) -> HostRunningSetup?
-    func stopServerSetup(at folder: URL, on host: HostID) async
 }
 
 extension AppStore: ProjectMachinesApp {
@@ -151,13 +133,10 @@ extension AppStore: ProjectMachinesApp {
     }
 }
 
-/// The trash a project's removals keep their folders in, and the deletes on a server.
+/// The host a project's Merges and Deletes are asked of.
 @MainActor
 protocol ProjectDeletesApp: AnyObject {
-    var trash: TrashKeeper { get }
-    func undoDelete(_ batch: UUID) async -> [RestoreFailure]?
     func hostDeletes(of store: ProjectStore?) -> HostWorkspaceDeletes
-    func unsavedCount(at keys: Set<String>, agreed: Set<UUID>) -> Int
 }
 
 extension AppStore: ProjectDeletesApp {}

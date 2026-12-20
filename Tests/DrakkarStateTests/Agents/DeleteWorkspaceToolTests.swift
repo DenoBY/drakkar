@@ -68,7 +68,7 @@ struct DeleteWorkspaceToolTests {
             }
             await project.refreshGit()
         }
-        let main = try #require(project.addTab(in: repo, kind: .shell, start: nil).orderedPanes.first)
+        let main = try #require(project.tabState.addTab(in: repo, kind: .shell, start: nil).orderedPanes.first)
         let own = try #require(project.tabs(for: workspace).first?.orderedPanes.first)
         return Fixture(
             disk: disk,
@@ -130,7 +130,7 @@ struct DeleteWorkspaceToolTests {
         let root = fixture.project.project.root
         let key = PathKey.normalized(fixture.workspace.path)
         fixture.disk.preferences.holdsUntilFlush.withLock { $0 = true }
-        fixture.project.rename(fixture.workspace, to: "blocks-constructor")
+        fixture.project.tabState.rename(fixture.workspace, to: "blocks-constructor")
         #expect(fixture.disk.preferences.entry(of: root)?.workspaceNames[key] == nil)
         _ = try await fixture.review.deleteRequest(of: fixture.workspace, caller: "")
         #expect(fixture.disk.preferences.entry(of: root)?.workspaceNames[key] == "blocks-constructor")
@@ -141,7 +141,7 @@ struct DeleteWorkspaceToolTests {
         let fixture = try await fixture(commit: true, merged: true)
         // A claude typed in the workspace's shell, idle: its first event makes the pane an agent's.
         fixture.disk.app.handle(ClaudeHookEvent(name: .sessionStart, sessionID: "ws", agentID: fixture.ownAgent))
-        let shell = fixture.project.addTab(in: fixture.workspace.path, kind: .shell, start: nil)
+        let shell = fixture.project.tabState.addTab(in: fixture.workspace.path, kind: .shell, start: nil)
         let result = await deleteByName(fixture)
         #expect(!result.isError, "\(result.text)")
         #expect(result.text == "Deleted \(fixture.name) \(Self.deleted)")
@@ -464,7 +464,7 @@ struct DeleteWorkspaceToolTests {
         // The user opens a tab in the copy once the host read what the Delete takes, before it asks the window.
         let project = fixture.project
         fixture.disk.leftBehind.afterStop.withLock { hook in
-            hook = { @MainActor in _ = project.addTab(in: copy, kind: .shell, start: nil) }
+            hook = { @MainActor in _ = project.tabState.addTab(in: copy, kind: .shell, start: nil) }
         }
         let result = await deleteByName(fixture)
         #expect(result.isError)
@@ -644,7 +644,7 @@ struct DeleteWorkspaceToolTests {
         // As the window answered the host's ask of that Delete.
         let id = UUID()
         let batch = UUID()
-        fixture.project.retireTabs(at: [PathKey.normalized(path)], batch: batch)
+        fixture.project.tabState.retireTabs(at: [PathKey.normalized(path)], batch: batch)
         fixture.review.retiredForOthers[.now(id)] = (batch, [path])
         #expect(!fixture.project.tabs.contains { $0 === tab })
         await fixture.disk.app.take(

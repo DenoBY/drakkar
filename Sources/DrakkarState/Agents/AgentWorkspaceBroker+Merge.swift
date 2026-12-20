@@ -27,7 +27,7 @@ extension AgentWorkspaceBroker {
         }
         let deleteAfter = arguments["delete"]?.boolValue ?? false
         // Its projects merge together, each into its own target: one repository's Merge would take the root's alone.
-        if project.workspaceGroup(of: workspace) != nil {
+        if project.groups.workspaceGroup(of: workspace) != nil {
             // The conflict Review keeps for Resolve shows the agent's title; one that does not read is the host's to
             // refuse.
             let title = (try? ChildMergeMessage.title(from: arguments["title"]).get()) ?? nil

@@ -297,9 +297,9 @@ extension InboxStore {
         bringForward(store)
         store.viewState.mode = .workspaces
         if let workspace = store.workspace(at: URL(filePath: path, directoryHint: .isDirectory)),
-            let tab = store.tab(for: workspace)
+            let tab = store.tabState.tab(for: workspace)
         {
-            store.activate(tab)
+            store.tabState.activate(tab)
         }
     }
 
@@ -335,7 +335,7 @@ extension InboxStore {
             if let pane = livePane(of: now), let tab = store.tab(of: pane) {
                 bringForward(store)
                 tab.focusedPaneID = pane.id
-                store.activate(tab)
+                store.tabState.activate(tab)
             } else if now.link(hasLivePane: false) == .session {
                 try await showSession(of: now, in: store)
             } else {
@@ -369,8 +369,8 @@ extension InboxStore {
             workspace = store.workspace(at: folder)
         }
         bringForward(store)
-        if let tab = workspace.flatMap(store.tab(for:)) {
-            store.activate(tab)
+        if let tab = workspace.flatMap(store.tabState.tab(for:)) {
+            store.tabState.activate(tab)
         } else {
             store.viewState.show(.workspaces)
         }
@@ -412,7 +412,7 @@ extension ProjectStore {
     /// - Returns: The agent, with the branch it starts on when there is one to name.
     func startInMainCheckout(title: String, prompt: String) -> StartedAgent {
         let session = UUID()
-        let tab = addTab(
+        let tab = tabState.addTab(
             in: main.path,
             kind: .defaultAgent,
             start: .request(sessionID: session, prompt: prompt),
@@ -433,9 +433,9 @@ extension ProjectStore {
 
     /// The store whose setup a task may not run: its own, or in a folder of several repositories any repository's.
     func storeWithSetupNotAllowed() -> ProjectStore? {
-        guard case .multiRepo = repository else { return setupNeedsApproval() ? self : nil }
+        guard case .multiRepo = repository else { return setups.setupNeedsApproval() ? self : nil }
         let stores = repository.projects.filter { !$0.isRoot }.compactMap { projectStore(at: $0.path) }
-        return stores.first { $0.setupNeedsApproval() }
+        return stores.first { $0.setups.setupNeedsApproval() }
     }
 
     /// Makes a workspace from the main branch with an agent on `prompt`, with no agent's pane behind it.
@@ -459,7 +459,7 @@ extension ProjectStore {
                 base: .main,
                 projects: projects
             )
-            let results = await newChildWorkspaces(
+            let results = await creations.newChildWorkspaces(
                 parent: main,
                 requests: [request],
                 checksAgentSetting: !isUsersOwn,

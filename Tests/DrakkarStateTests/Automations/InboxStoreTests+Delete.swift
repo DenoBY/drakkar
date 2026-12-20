@@ -120,17 +120,17 @@ extension InboxStoreTests {
         let running = try #require(fixture.taskCard("One"))
         let path = try #require(fixture.task("One")?.path)
         let workspace = try #require(project.workspace(at: URL(filePath: path, directoryHint: .isDirectory)))
-        #expect(project.tab(for: workspace)?.agentPane != nil)
+        #expect(project.tabState.tab(for: workspace)?.agentPane != nil)
 
         #expect(fixture.inbox.delete(running.id) == .asksFirst)
         #expect(fixture.inbox.item(running.id) != nil)
-        #expect(project.tab(for: workspace)?.agentPane != nil)
+        #expect(project.tabState.tab(for: workspace)?.agentPane != nil)
         #expect(fixture.task("Two")?.status == .queued)
         #expect(fixture.deletion(of: running.id) == nil)
 
         #expect(fixture.inbox.delete(running.id, confirmed: true) == .deleted)
         #expect(fixture.inbox.item(running.id) == nil)
-        #expect(project.tab(for: workspace) == nil)
+        #expect(project.tabState.tab(for: workspace) == nil)
         #expect(project.workspace(at: workspace.path) != nil)
         #expect(await eventually { fixture.task("Two")?.path != nil })
 
@@ -157,15 +157,15 @@ extension InboxStoreTests {
     ) throws -> ShellsBesideAgent {
         let path = try #require(fixture.task(title)?.path)
         let workspace = try #require(project.workspace(at: URL(filePath: path, directoryHint: .isDirectory)))
-        let agentTab = try #require(project.tab(for: workspace))
-        project.activate(agentTab)
-        let split = try #require(project.split(.sideBySide, kind: .shell, in: agentTab))
-        project.openShell(in: workspace)
+        let agentTab = try #require(project.tabState.tab(for: workspace))
+        project.tabState.activate(agentTab)
+        let split = try #require(project.tabState.split(.sideBySide, kind: .shell, in: agentTab))
+        project.tabState.openShell(in: workspace)
         let shellTab = try #require(project.tabs(for: workspace).first { $0 !== agentTab })
-        project.moveTab(shellTab, to: try #require(project.openTabs.firstIndex { $0 === agentTab }))
-        project.activate(shellTab)
+        project.tabState.moveTab(shellTab, to: try #require(project.openTabs.firstIndex { $0 === agentTab }))
+        project.tabState.activate(shellTab)
         #expect(project.tabs(for: workspace).map(\.id) == [shellTab.id, agentTab.id])
-        #expect(project.tab(for: workspace) === shellTab)
+        #expect(project.tabState.tab(for: workspace) === shellTab)
         return ShellsBesideAgent(workspace: workspace, agentTab: agentTab, shellTab: shellTab, split: split)
     }
 
