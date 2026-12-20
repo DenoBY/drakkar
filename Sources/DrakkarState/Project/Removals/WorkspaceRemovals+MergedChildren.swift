@@ -170,7 +170,7 @@ extension WorkspaceRemovals {
 
     /// Marks what the host found merged, and that it saw ahead: the row says "merged", and Backlog moves the task on.
     private func take(_ answer: MergedChildrenAnswer, of child: WorkspaceModel, group: WorkspaceGroup?) {
-        let models = app?.allStores.map(\.model) ?? [model]
+        let models = app?.allModels ?? [model]
         let copy = { (key: String) -> WorkspaceModel? in
             models.lazy.compactMap { model in model.copies.first { PathKey.normalized($0.path) == key } }.first
         }

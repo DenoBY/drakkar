@@ -4,20 +4,37 @@ import DrakkarProtocol
 import Foundation
 import Observation
 
-/// What the merges and removals of a project's workspaces take from the app: the stores whose copies a check marks
+/// What the merges and removals of a project's workspaces take from the app: the projects whose copies a check marks
 /// merged, what a Delete would tell, the Inbox that a check frees, the Undo of a removal and the unsaved edits it
 /// would lose.
 @MainActor
 protocol WorkspaceRemovalsApp: AnyObject {
     var settings: Settings { get }
     var inbox: InboxStore { get }
-    var allStores: [ProjectStore] { get }
+    /// The copies of every project store (``AppStore/allStores``).
+    var allModels: [ProjectModel] { get }
     func preferences(for root: URL) -> ProjectPreferences
     func undoDelete(_ batch: UUID) async -> [RestoreFailure]?
     func unsavedCount(at keys: Set<String>, agreed: Set<UUID>) -> Int
 }
 
-extension AppStore: WorkspaceRemovalsApp {}
+extension AppStore: WorkspaceRemovalsApp {
+    var allModels: [ProjectModel] { allStores.map(\.model) }
+}
+
+/// A store of a project's machine as a removal asks what keeps a folder there: the removals, creations and setups
+/// under way, and the agents of its tabs.
+@MainActor
+protocol RemovalHolder: AnyObject {
+    /// The store's copies and tabs.
+    var model: ProjectModel { get }
+    var removals: WorkspaceRemovals { get }
+    var creations: WorkspaceCreation { get }
+    var setups: WorkspaceSetups { get }
+    func workspace(at path: URL) -> WorkspaceModel?
+}
+
+extension ProjectStore: RemovalHolder {}
 
 /// What the merges and removals of a project's workspaces need from the project: its notice and Review, the host
 /// that removes, the stores of its machine, where its workspaces merge, and the backlog a merge moves on.
@@ -31,7 +48,7 @@ protocol WorkspaceRemovalsDelegate: AnyObject {
     /// The host of the project's machine as its Merges and Deletes are asked for.
     var hostDeletes: HostWorkspaceDeletes? { get }
     /// The stores of the project's machine, and those of them that have tabs.
-    var machineStores: (all: [ProjectStore], tabbed: [ProjectStore]) { get }
+    var machineHolders: (all: [any RemovalHolder], tabbed: [any RemovalHolder]) { get }
     func workspace(at path: URL) -> WorkspaceModel?
     func toolName(of workspace: WorkspaceModel) -> String
     func mergeParent(of workspace: WorkspaceModel) -> WorkspaceModel?
@@ -50,8 +67,9 @@ extension ProjectStore: WorkspaceRemovalsDelegate {
         app?.hostDeletes(of: self)
     }
 
-    var machineStores: (all: [ProjectStore], tabbed: [ProjectStore]) {
-        app?.machineStores(of: self) ?? (all: [self], tabbed: [self])
+    var machineHolders: (all: [any RemovalHolder], tabbed: [any RemovalHolder]) {
+        let stores = app?.machineStores(of: self) ?? (all: [self], tabbed: [self])
+        return (stores.all, stores.tabbed)
     }
 }
 

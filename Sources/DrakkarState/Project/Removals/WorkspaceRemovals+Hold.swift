@@ -44,11 +44,11 @@ extension WorkspaceRemovals {
             return .beingFinished
         }
         if let group, groups.isAddingProject(to: group) { return .addingProject }
-        let stores = delegate?.machineStores ?? (all: [], tabbed: [])
+        let stores = delegate?.machineHolders ?? (all: [], tabbed: [])
         if checks.contains(.running), let running = Self.running(in: folders, stores: stores.all) { return running }
         let keys = Set(folders.map(PathKey.normalized))
         if checks.contains(.workingAgent),
-            stores.tabbed.contains(where: { ReviewStore.hasWorkingAgent(in: $0.tabs, at: keys) })
+            stores.tabbed.contains(where: { ReviewStore.hasWorkingAgent(in: $0.model.tabs, at: keys) })
         {
             return .agentWorking
         }
@@ -61,11 +61,11 @@ extension WorkspaceRemovals {
     }
 
     /// What runs in one of `folders` as `stores` know it; `nil` when nothing does.
-    private static func running(in folders: [URL], stores: [ProjectStore]) -> WorkspaceHold? {
+    private static func running(in folders: [URL], stores: [any RemovalHolder]) -> WorkspaceHold? {
         for folder in folders {
             let key = PathKey.normalized(folder)
             if stores.contains(where: { $0.removals.removingWorktrees.contains(key) }) { return .beingDeleted }
-            let creating = { (store: ProjectStore) in store.workspace(at: folder).map(store.creations.isBeingCreated) }
+            let creating = { (store: any RemovalHolder) in store.workspace(at: folder).map(store.creations.isBeingCreated) }
             if stores.contains(where: { creating($0) == true }) { return .beingCreated }
             if stores.contains(where: { $0.setups.runsCommand(at: folder) }) { return .setupRunning }
         }
