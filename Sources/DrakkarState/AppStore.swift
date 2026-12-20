@@ -679,7 +679,8 @@ private struct AppStoreParts {
             machines: machines,
             noticeCenter: noticeCenter,
             appSettings: appSettings,
-            appWindows: appWindows
+            appWindows: appWindows,
+            knownProjects: knownProjects
         )
         let workspaceTrash = WorkspaceTrash(
             services: services,

@@ -5,12 +5,10 @@ import DrakkarServices
 import Foundation
 import Observation
 
-/// What the projects' preferences need from the app: its places, and the projects Welcome lists, whose names it
-/// shows.
+/// What the projects' preferences need from the app: its places.
 @MainActor
 protocol PreferencesDelegate: AnyObject {
     var placeStores: [ProjectStore] { get }
-    var knownProjects: KnownProjects { get }
     func serverPlace(at root: String) -> (id: HostID, store: ProjectStore)?
 }
 
@@ -46,6 +44,8 @@ package final class Preferences {
     let appSettings: AppSettings
     /// The open projects, whose stores take what changed.
     let appWindows: AppWindows
+    /// The projects Welcome lists, whose names the notices show.
+    let knownProjects: KnownProjects
     /// The app, which knows the places.
     @ObservationIgnored weak var delegate: (any PreferencesDelegate)?
 
@@ -56,13 +56,15 @@ package final class Preferences {
         machines: MachineStore,
         noticeCenter: NoticeCenter,
         appSettings: AppSettings,
-        appWindows: AppWindows
+        appWindows: AppWindows,
+        knownProjects: KnownProjects
     ) {
         self.storage = storage
         self.machines = machines
         self.noticeCenter = noticeCenter
         self.appSettings = appSettings
         self.appWindows = appWindows
+        self.knownProjects = knownProjects
     }
 
     /// Reads what this Mac keeps, at the start.
