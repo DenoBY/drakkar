@@ -83,7 +83,7 @@ struct GitListBenchmarks {
             + (0..<200).map { ("origin/feature/cart-\($0)-total", .remote) }
             + (0..<20).map { ("v1.\($0).0", .tag) }
         var query = ""
-        // The content GitLogPanel.branchContent makes for the query.
+        // The content GitLogFilterMenus.branchContent makes for the query.
         let popover = FilterPopover(width: FilterPopover.width(paths: false), label: "Branch") { _ in
             var rows: [PopoverRow] = [
                 .option(title: "All branches", icon: .list, iconColor: Theme.Color.textMuted, note: nil, isOn: true) {},

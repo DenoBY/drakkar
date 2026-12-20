@@ -24,13 +24,8 @@ final class GitLogPanel: FlippedView {
     private let empty: EmptyStateView
     /// Commit… of the empty state, before the first commit.
     private let commitLink = ChromeButton("Commit…", style: .link)
-    private var openChip: GitLogChip?
+    private let filterMenu: GitLogFilterMenu
     private var popover: FilterPopover?
-    private var rangeOpen = false
-    private var openDirs: Set<String> = []
-    /// Tracked files by folder, folders sorted, for the list they were grouped from: the Paths
-    /// popover filters them on every key, and grouping thousands of files each time held it up.
-    private var pathIndex: (files: [String], folders: [(dir: String, files: [String])])?
     private var loop: ObservationLoop?
     private var sizeLoop: ObservationLoop?
     private var gitSignature: String?
@@ -63,6 +58,7 @@ final class GitLogPanel: FlippedView {
         self.feature = feature
         bar = GitLogFilterBar(store: store)
         branches = GitLogBranchTree(store: store)
+        filterMenu = GitLogFilterMenu(store: store)
         commitLink.textFont = Typography.row
         empty = EmptyStateView(
             title: "No commits yet",
@@ -299,15 +295,14 @@ final class GitLogPanel: FlippedView {
         let isMultiRepo = store.isMultiRepo
         branches.follow()
         tree.show(rows: branches.rows(), selection: branches.selection)
-        let paths = filters.paths
         let values: [GitLogChip: String?] = [
-            .project: Self.projectsName(filters.projects),
-            .branch: Self.branchesName(filters.branches),
+            .project: GitLogFilterMenu.projectsValue(filters.projects),
+            .branch: GitLogFilterMenu.branchesValue(filters.branches),
             .user: filters.author,
-            .date: filters.date.map(Self.dateName),
-            .paths: paths.isEmpty ? nil : (paths.count == 1 ? paths[0] : "\(paths[0]) +\(paths.count - 1)"),
+            .date: filters.date.map(GitLogFilterMenus.dateName),
+            .paths: GitLogFilterMenu.pathsValue(filters.paths),
         ]
-        bar.show(values: values.compactMapValues(\.self), open: openChip, showsProjects: isMultiRepo)
+        bar.show(values: values.compactMapValues(\.self), open: filterMenu.open, showsProjects: isMultiRepo)
         table.show(
             commits: store.commits,
             graph: store.graph,
@@ -348,16 +343,6 @@ final class GitLogPanel: FlippedView {
         gitSignature = signature
     }
 
-    private static func dateName(_ filter: LogDateFilter) -> String {
-        switch filter {
-        case .last24Hours: "Last 24 hours"
-        case .last7Days: "Last 7 days"
-        case .last30Days: "Last 30 days"
-        case .range(let from, let to):
-            "\(GitFormat.day(from, withYear: false)) – \(GitFormat.day(to, withYear: false))"
-        }
-    }
-
     // MARK: - Branch tree
 
     private func click(_ row: BranchTreeRow, modifiers: NSEvent.ModifierFlags) {
@@ -388,361 +373,25 @@ final class GitLogPanel: FlippedView {
         menu.show(in: window, anchor: nil, placement: .at(point))
     }
 
-    /// The Branch chip's value: none for all branches, the one branch with its project, the first of several and
-    /// how many more.
-    private static func branchesName(_ branches: [LogBranch]) -> String? {
-        guard let first = branches.first else { return nil }
-        let name = first.project.map { "\(first.ref) · \($0)" } ?? first.ref
-        return branches.count == 1 ? name : "\(name) +\(branches.count - 1)"
-    }
-
-    /// The Project chip's value: none for all projects, the name of one, how many of several.
-    private static func projectsName(_ projects: Set<String>) -> String? {
-        switch projects.count {
-        case 0: nil
-        case 1: projects.first
-        default: "\(projects.count)"
-        }
-    }
-
     // MARK: - Filters
 
     private func toggle(_ chip: GitLogChip) {
-        let reopen = openChip != chip
+        let reopen = filterMenu.open != chip
         popover?.close()
         guard reopen else { return }
-        if chip == .paths { Task { await store.loadTrackedFiles() } }
         let width = FilterPopover.width(paths: chip == .paths)
         let view = bar.chip(chip)
-        let made = FilterPopover(width: width, label: view.name) { [weak self] query in
-            self?.content(for: chip, query: query) ?? PopoverContent(rows: [])
-        }
+        let menus = GitLogFilterMenus(menu: filterMenu)
+        let made = FilterPopover(width: width, label: view.name) { query in menus.content(for: chip, query: query) }
         popover = made
-        openChip = chip
+        filterMenu.show(chip)
         made.show(under: view) { [weak self, weak made] in
             guard let self, self.popover === made else { return }
             self.popover = nil
-            self.openChip = nil
-            self.rangeOpen = false
+            filterMenu.closed()
             self.render()
         }
         render()
-    }
-
-    private func content(for chip: GitLogChip, query: String) -> PopoverContent {
-        switch chip {
-        case .project: projectContent()
-        case .branch where store.isMultiRepo: projectBranchContent(query)
-        case .branch: branchContent(query)
-        case .user: userContent(query)
-        case .date: dateContent()
-        case .paths: pathContent(query)
-        }
-    }
-
-    private func matches(_ text: String, _ query: String) -> Bool {
-        query.isEmpty || text.localizedCaseInsensitiveContains(query)
-    }
-
-    /// The icon of a ref in the Branch popover, as the branch menu marks it: the tag of the current branch,
-    /// the starred tag when it is a favourite too, a star for a favourite, else the branch or the tag.
-    static func refIcon(isTag: Bool, isCurrent: Bool, favourite: Bool) -> GitIcon {
-        if isTag { return .tag }
-        switch (favourite, isCurrent) {
-        case (true, true): return .currentBranchFavourite
-        case (true, false): return .star
-        case (false, true): return .currentBranch
-        case (false, false): return .branch
-        }
-    }
-
-    /// The accent for the current branch and favourites, the remote purple for the others.
-    static func refIconColor(isTag: Bool, isCurrent: Bool, favourite: Bool) -> RGBA {
-        !isTag && (favourite || isCurrent) ? Theme.Color.accentText : Theme.Color.statusRemote
-    }
-
-    private func branchContent(_ query: String) -> PopoverContent {
-        let filters = store.filters
-        var rows: [PopoverRow] = [
-            .option(
-                title: "All branches",
-                icon: .list,
-                iconColor: Theme.Color.textMuted,
-                note: nil,
-                isOn: filters.branches.isEmpty
-            ) { [weak self] in
-                self?.store.filters.branches = []
-            },
-            .divider,
-        ]
-        let groups: [(String, Ref.Kind)] = [("LOCAL", .local), ("REMOTE", .remote), ("TAGS", .tag)]
-        for (title, kind) in groups {
-            let refs = store.refs.filter { $0.kind == kind && matches($0.name, query) }
-            guard !refs.isEmpty else { continue }
-            rows.append(.label(title))
-            for ref in refs {
-                let favourite = project?.gitState.isFavourite(ref) ?? false
-                rows.append(
-                    .option(
-                        title: ref.name,
-                        icon: Self.refIcon(isTag: ref.kind == .tag, isCurrent: ref.isCurrent, favourite: favourite),
-                        iconColor: Self.refIconColor(
-                            isTag: ref.kind == .tag,
-                            isCurrent: ref.isCurrent,
-                            favourite: favourite
-                        ),
-                        note: nil,
-                        isOn: filters.contains(LogBranch(ref: ref.name))
-                    ) { [weak self] in self?.store.chooseBranch(LogBranch(ref: ref.name)) }
-                )
-            }
-        }
-        return PopoverContent(search: "Search branches", rows: rows)
-    }
-
-    /// The Project popover: a checkbox per project with its commits; none ticked shows them all.
-    private func projectContent() -> PopoverContent {
-        let chosen = store.filters.projects
-        let counts = store.projectCounts
-        var rows: [PopoverRow] = [
-            .tick(
-                title: "All projects",
-                icon: nil,
-                note: "\(counts.values.reduce(0, +))",
-                isOn: chosen.isEmpty
-            ) { [weak self] in self?.store.filters.projects = [] },
-            .divider,
-        ]
-        for logProject in store.projects {
-            let name = logProject.name
-            let toggle: () -> Void = { [weak self] in
-                guard let self else { return }
-                var projects = store.filters.projects
-                if projects.remove(name) == nil { projects.insert(name) }
-                store.filters.projects = projects
-            }
-            let note = "\(counts[name] ?? 0)"
-            rows.append(.tick(title: name, icon: .folder, note: note, isOn: chosen.contains(name), toggle: toggle))
-        }
-        return PopoverContent(rows: rows)
-    }
-
-    /// The Branch popover of a folder of several repositories: each project's branches and tags under its name.
-    private func projectBranchContent(_ query: String) -> PopoverContent {
-        let filters = store.filters
-        var rows: [PopoverRow] = [
-            .option(
-                title: "All branches",
-                icon: .list,
-                iconColor: Theme.Color.textMuted,
-                note: nil,
-                isOn: filters.branches.isEmpty
-            ) { [weak self] in
-                self?.store.filters.branches = []
-            }
-        ]
-        let kinds: [Ref.Kind] = [.local, .remote, .tag]
-        for logProject in store.projects {
-            let name = logProject.name
-            let refs = kinds.flatMap { kind in logProject.refs.filter { $0.kind == kind && matches($0.name, query) } }
-            guard !refs.isEmpty else { continue }
-            let owner = store.store(of: name)
-            rows.append(.divider)
-            rows.append(.label(name.uppercased()))
-            for ref in refs {
-                let favourite = owner?.gitState.isFavourite(ref) ?? false
-                let branch = LogBranch(ref: ref.name, project: name)
-                let isOn = filters.contains(branch)
-                rows.append(
-                    .option(
-                        title: ref.name,
-                        icon: Self.refIcon(isTag: ref.kind == .tag, isCurrent: ref.isCurrent, favourite: favourite),
-                        iconColor: Self.refIconColor(
-                            isTag: ref.kind == .tag,
-                            isCurrent: ref.isCurrent,
-                            favourite: favourite
-                        ),
-                        note: nil,
-                        isOn: isOn
-                    ) { [weak self] in self?.store.chooseBranch(branch) }
-                )
-            }
-        }
-        return PopoverContent(search: "Search branches", rows: rows)
-    }
-
-    private func userContent(_ query: String) -> PopoverContent {
-        let current = store.filters.author
-        var rows: [PopoverRow] = []
-        if let me = store.userName, matches("me \(me)", query) {
-            let pickMe: () -> Void = { [weak self] in self?.store.filters.author = me }
-            rows.append(
-                .option(
-                    title: "me",
-                    icon: .user,
-                    iconColor: Theme.Color.textMuted,
-                    note: me,
-                    isOn: current == me,
-                    action: pickMe
-                )
-            )
-            rows.append(.divider)
-        }
-        for author in store.authors where matches(author.name, query) {
-            rows.append(
-                .option(
-                    title: author.name,
-                    icon: .user,
-                    iconColor: Theme.Color.textMuted,
-                    note: plural(author.commits, "commit"),
-                    isOn: current == author.name
-                ) { [weak self] in self?.store.filters.author = author.name }
-            )
-        }
-        return PopoverContent(search: "Search authors", rows: rows)
-    }
-
-    private func dateContent() -> PopoverContent {
-        let current = store.filters.date
-        let presets: [(String, LogDateFilter)] = [
-            ("Last 24 hours", .last24Hours), ("Last 7 days", .last7Days), ("Last 30 days", .last30Days),
-        ]
-        var rows: [PopoverRow] = presets.map { title, filter in
-            let pick: () -> Void = { [weak self] in self?.store.filters.date = filter }
-            return .option(
-                title: title,
-                icon: .clock,
-                iconColor: Theme.Color.textMuted,
-                note: nil,
-                isOn: current == filter,
-                action: pick
-            )
-        }
-        var isRange = false
-        var from = Calendar.current.date(byAdding: .day, value: -1, to: Date()) ?? Date()
-        var to = Date()
-        if case .range(let start, let end) = current {
-            isRange = true
-            from = start
-            to = end
-        }
-        rows.append(.divider)
-        rows.append(selectRangeRow(isOn: isRange))
-        guard rangeOpen || isRange else { return PopoverContent(rows: rows) }
-        let range = PopoverFooter.range(from: GitFormat.day(from), to: GitFormat.day(to)) { [weak self] start, end in
-            self?.store.filters.date = .range(from: min(start, end), to: max(start, end))
-        }
-        return PopoverContent(rows: rows, footer: range)
-    }
-
-    /// `Select…`: shows the From and To fields without closing the popover.
-    private func selectRangeRow(isOn: Bool) -> PopoverRow {
-        .expander(
-            title: "Select…",
-            icon: .calendar,
-            note: rangeOpen || isOn ? nil : "a range of days",
-            isOn: isOn
-        ) { [weak self] in self?.rangeOpen.toggle() }
-    }
-
-    private func pathContent(_ query: String) -> PopoverContent {
-        let search = "Find a file or folder"
-        guard let files = store.trackedFiles else {
-            return PopoverContent(search: search, rows: [], footer: .hint("Reading files…"))
-        }
-        let chosen = store.filters.paths
-        let folders = foldersOfPaths(files)
-        var rows: [PopoverRow] = []
-        var budget = LogPanelMetrics.pathRowsLimit
-        for (dir, inside) in folders where !dir.isEmpty && budget > 0 {
-            let shown = query.isEmpty || matches(dir, query) ? inside : inside.filter { matches($0, query) }
-            guard query.isEmpty || matches(dir, query) || !shown.isEmpty else { continue }
-            let on = chosen.contains(dir)
-            let some = !on && inside.contains { chosen.contains($0) }
-            let open = openDirs.contains(dir) || !query.isEmpty
-            rows.append(
-                .check(
-                    title: dir,
-                    icon: .folder,
-                    indent: 0,
-                    state: on ? .all : (some ? .some : .none),
-                    isOpen: open,
-                    toggle: { [weak self] in self?.togglePath(dir, folder: dir, siblings: inside) },
-                    expand: { [weak self] in
-                        guard let self else { return }
-                        if self.openDirs.contains(dir) { self.openDirs.remove(dir) } else { self.openDirs.insert(dir) }
-                    }
-                )
-            )
-            budget -= 1
-            guard open else { continue }
-            for file in shown.prefix(budget) {
-                rows.append(
-                    fileRow(
-                        file,
-                        folder: dir,
-                        siblings: inside,
-                        folderOn: on,
-                        indent: LogPanelMetrics.treeIndent + DesignTokens.Space.s4
-                    )
-                )
-                budget -= 1
-            }
-        }
-        let rootFiles = folders.first { $0.dir.isEmpty }?.files ?? []
-        for file in rootFiles where matches(file, query) && budget > 0 {
-            rows.append(fileRow(file, folder: nil, siblings: [], folderOn: false, indent: 0))
-            budget -= 1
-        }
-        return PopoverContent(search: search, rows: rows, footer: .hint("Shows commits that touch any checked path"))
-    }
-
-    private func foldersOfPaths(_ files: [String]) -> [(dir: String, files: [String])] {
-        if let pathIndex, pathIndex.files == files { return pathIndex.folders }
-        var byFolder: [String: [String]] = [:]
-        for file in files {
-            byFolder[file.lastIndex(of: "/").map { String(file[...$0]) } ?? "", default: []].append(file)
-        }
-        let folders = byFolder.keys.sorted().map { (dir: $0, files: byFolder[$0] ?? []) }
-        pathIndex = (files, folders)
-        return folders
-    }
-
-    private func fileRow(_ file: String, folder: String?, siblings: [String], folderOn: Bool, indent: CGFloat)
-        -> PopoverRow
-    {
-        let name = folder.map { String(file.dropFirst($0.count)) } ?? file
-        let on = folderOn || store.filters.paths.contains(file)
-        return .check(
-            title: name,
-            icon: .file,
-            indent: indent,
-            state: on ? .all : .none,
-            isOpen: nil,
-            toggle: { [weak self] in self?.togglePath(file, folder: folder, siblings: siblings) },
-            expand: {}
-        )
-    }
-
-    /// Checks or unchecks a path; a file of a checked folder unchecks the folder and keeps its other files.
-    private func togglePath(_ path: String, folder: String?, siblings: [String]) {
-        var paths = store.filters.paths
-        if path == folder {
-            if paths.contains(path) {
-                paths.removeAll { $0 == path }
-            } else {
-                paths.removeAll { siblings.contains($0) }
-                paths.append(path)
-            }
-        } else if let folder, paths.contains(folder) {
-            paths.removeAll { $0 == folder }
-            paths += siblings.filter { $0 != path }
-        } else if paths.contains(path) {
-            paths.removeAll { $0 == path }
-        } else {
-            paths.append(path)
-        }
-        store.filters.paths = paths
     }
 
     // MARK: - Files of the commit
