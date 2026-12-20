@@ -102,10 +102,11 @@ extension ReviewFinish {
     /// Opens the Delete dialog for a workspace, an agent's copy or an external worktree.
     ///
     /// This Mac's host reads the worktrees removed with it, what keeps each busy, the work each holds and what the
-    /// removal needs (``beginDeleteInHost(_:)``); the dialog's ``DeleteFacts/outcome`` says whether the user must
-    /// confirm first.
+    /// removal needs (``beginDeleteInHost(_:unsavedFailure:)``); the dialog's ``DeleteFacts/outcome`` says whether
+    /// the user must confirm first.
     package func beginDelete(_ workspace: WorkspaceModel) async {
-        // A workspace of several repositories goes with all its projects: ``runGroupDelete(_:choice:)``.
+        // A workspace of several repositories goes with all its projects:
+        // ``ReviewGroupFinish/runGroupDelete(_:choice:)``.
         guard !workspace.isMain, let project, project.groups.workspaceGroup(of: workspace) == nil else { return }
         await beginDeleteInHost(workspace)
     }

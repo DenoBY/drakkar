@@ -564,7 +564,7 @@ package final class WorkspaceSettingsForm {
     }
 
     /// Adds files or folders the user picked in the project as copied lines, of the machine's own list or of the
-    /// shared ones (``addPicked(_:root:to:shared:)``).
+    /// shared ones (``addPicked(_:root:to:shared:isMachineOwn:)``).
     ///
     /// - Returns: The read of what the lines find, done once the list shows it.
     @discardableResult

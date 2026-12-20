@@ -65,7 +65,7 @@ extension ReviewNotebook {
         notesByCopy[waiting.copy] = back + written
     }
 
-    /// The project's copy whose ``key(_:)`` is `key`, `nil` when it is gone.
+    /// The project's copy whose ``ReviewStore/key(_:)`` is `key`, `nil` when it is gone.
     private func copy(withKey key: String) -> WorkspaceModel? {
         guard let project else { return nil }
         return ([project.main] + project.workspaces).first { ReviewStore.key($0) == key }

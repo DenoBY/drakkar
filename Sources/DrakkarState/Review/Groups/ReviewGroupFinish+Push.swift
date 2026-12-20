@@ -78,7 +78,8 @@ extension ReviewGroupFinish {
         return true
     }
 
-    /// Pushes one project's branch where Push of a workspace of one sends it (``finish.pushRoute(of:status:in:)``).
+    /// Pushes one project's branch where Push of a workspace of one sends it
+    /// (``ReviewFinish/pushRoute(of:status:in:)``).
     private func push(_ member: GroupFinishProject) async -> GroupProjectEnd {
         guard let project else {
             return GroupProjectEnd(project: member.name, target: member.into.branch, state: .failed("closed"))
