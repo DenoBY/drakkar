@@ -243,7 +243,7 @@ enum Scenarios {
         "Sources/DrakkarState/Project/ProjectWindowApp.swift",
         "Sources/DrakkarState/Project/Watch/ProjectStore+Git.swift",
         "Sources/DrakkarState/Project/Watch/ProjectWatch.swift",
-        "Sources/DrakkarState/Project/ProjectStore+Worktrees.swift",
+        "Sources/DrakkarState/Project/Worktrees/",
         "Sources/DrakkarState/Project/AgentCopies/CopyRefs.swift",
         "Sources/DrakkarState/Project/Watch/GitRefreshScope.swift",
         "Sources/DrakkarState/Project/Watch/WorktreeEventFilter.swift",

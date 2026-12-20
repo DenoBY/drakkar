@@ -38,7 +38,7 @@ enum MultiRepoScenario {
             "Sources/DrakkarState/AppStore+Groups.swift",
             "Sources/DrakkarState/Project/Groups/ProjectStore+Members.swift",
             "Sources/DrakkarState/Project/Groups/WorkspaceGroups+Records.swift",
-            "Sources/DrakkarState/Project/Groups/ProjectStore+PlainRootRows.swift",
+            "Sources/DrakkarState/Project/Worktrees/ProjectWorktrees+PlainRootRows.swift",
             "Sources/DrakkarState/Project/Creation/WorkspaceCreation+Groups.swift",
             "Sources/DrakkarState/Project/Groups/WorkspaceGroups+Rows.swift",
             "Sources/DrakkarState/Project/Groups/ProjectStore+CopyProjects.swift",
