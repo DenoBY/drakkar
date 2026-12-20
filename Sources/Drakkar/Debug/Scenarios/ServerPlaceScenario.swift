@@ -27,7 +27,7 @@ enum ServerPlaceScenario {
     static let scenario = Scenario(
         block: .machines,
         covers: ScenarioPaths(
-            "Sources/Drakkar/ServerPlaces.swift",
+            "Sources/Drakkar/ServerPlaceParts.swift",
             "Sources/DrakkarState/Machines/ServerPlaces.swift",
             "Sources/DrakkarState/Review/HostDeletes+Servers.swift",
             "Sources/DrakkarState/Project/Places/TabPlaces+MachineCache.swift",
