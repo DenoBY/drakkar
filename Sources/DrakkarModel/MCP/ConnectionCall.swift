@@ -50,6 +50,12 @@ package protocol ConnectionGateway: Sendable {
     /// - Throws: ``ConnectionCallRefusal`` when the caller may not reach it or the server does not answer.
     func tools(of connection: String, for caller: ConnectionCaller) async throws(ConnectionCallRefusal) -> [MCPTool]
 
+    /// The tools of an MCP server or an SSH host whoever may call it, starting the server when it isn't running: what
+    /// `connection_list` shows and an automation's Tools can turn on.
+    ///
+    /// - Throws: ``ConnectionCallRefusal`` when it is not there to run or its server does not answer.
+    func listedTools(of connection: String) async throws(ConnectionCallRefusal) -> [MCPTool]
+
     /// Calls one tool of a connection.
     ///
     /// - Parameters:

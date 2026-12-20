@@ -26,8 +26,7 @@ extension WorkspaceSettingsToolBroker {
             tool,
             arguments: arguments,
             agentID: agentID,
-            settings: settingsFacts(of: place, app: app),
-            rows: app.workspaceRowsFacts(of: place)
+            context: .pane(.settings(settingsFacts(of: place, app: app), rows: app.workspaceRowsFacts(of: place)))
         )
         let answer: AgentToolAnswer
         switch asked {

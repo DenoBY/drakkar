@@ -42,7 +42,7 @@ extension HostEngine {
     /// `merge_workspace`: the engine's Merge of a workspace, of one repository or several, by merge commit, with Delete
     /// after it when asked; where the Merge dialog would ask, it refuses.
     ///
-    /// For this Mac's window the Merge goes as the window tells it (``AgentToolParams/change``), and the answer carries
+    /// For this Mac's window the Merge goes as the window tells it (``PaneToolFacts/change(_:rows:)``), and the answer carries
     /// what it did for the window to show.
     func mergeWorkspace(
         _ params: AgentToolParams,
@@ -57,7 +57,9 @@ extension HostEngine {
         case .success(let found): workspace = found
         case .failure(let refusal): return AgentToolAnswer(text: refusal.message, isError: true)
         }
-        if origin != nil, params.change == nil {
+        let change: WorkspaceChangeFacts? =
+            if case .pane(.change(let facts, _)) = params.context { facts } else { nil }
+        if origin != nil, change == nil {
             return AgentToolAnswer(text: AgentDelete.reviewNotReady, isError: true)
         }
         let title: String?
@@ -76,7 +78,7 @@ extension HostEngine {
             into: project.parent(of: workspace).branch ?? ""
         )
         let deleteAfter = params.arguments["delete"]?.boolValue ?? false
-        guard let origin, let facts = params.change else {
+        guard let origin, let facts = change else {
             let facts = await mergeFacts(of: workspace, in: project, caller: agentID)
             // Re-check after await: the pane may have been forgotten, retired or moved meanwhile.
             guard toolPlace(of: agentID) == place else {
@@ -140,7 +142,7 @@ extension HostEngine {
     /// `delete_workspace`: the engine's Delete of a workspace, of one repository or several, as an agent asks for one:
     /// the caller's own once its turn ends, any other now; where the Delete dialog would ask, it refuses.
     ///
-    /// For this Mac's window the Delete goes as the window tells it (``AgentToolParams/change``), and the answer
+    /// For this Mac's window the Delete goes as the window tells it (``PaneToolFacts/change(_:rows:)``), and the answer
     /// carries what it did for the window to show.
     func deleteWorkspace(
         _ params: AgentToolParams,
@@ -176,10 +178,12 @@ extension HostEngine {
             )
             return await agentDelete(target, ask)
         }
-        guard let facts = params.change else { return AgentToolAnswer(text: AgentDelete.reviewNotReady, isError: true) }
+        guard case .pane(.change(let facts, let rows)) = params.context else {
+            return AgentToolAnswer(text: AgentDelete.reviewNotReady, isError: true)
+        }
         let ask = AgentDeleteAsk(
             facts: facts,
-            rows: params.rows,
+            rows: rows,
             missing: RemovalSnapshot.changedMeanwhile,
             agentID: agentID,
             origin: origin

@@ -100,6 +100,28 @@ struct ServerAutomationConnectionsTests {
         )
     }
 
+    @Test("A connection whose settings the Mac would refuse, such as a host that reads as an option, is not there")
+    func unreadDefinition() async throws {
+        let (source, store) = try await Self.connections()
+        let definition: JSONValue = ["name": "evil", "kind": "ssh", "host": "-oProxyCommand=x", "user": "u"]
+        try await store.put(
+            SyncedConnection(
+                name: "evil",
+                definition: definition,
+                binding: ConnectionBinding(projects: ["/srv/site"]),
+                keyPath: "~/.ssh/id_ed25519",
+                knownHosts: ["evil ssh-ed25519 AAAAC3Nza"]
+            )
+        )
+        let automation = Self.automation(tools: ["evil.exec"])
+        await #expect(
+            throws: AutomationConnectionRefusal("There is no connection evil. Add it in Settings > Connections.")
+        ) {
+            try await source.checkReach(of: automation)
+        }
+        #expect(await source.sshNames(of: automation).isEmpty)
+    }
+
     @Test("A connection gone, not bound to its project or reached over SSH stops the run; of no project, any goes")
     func refused() async throws {
         let (source, _) = try await Self.connections()

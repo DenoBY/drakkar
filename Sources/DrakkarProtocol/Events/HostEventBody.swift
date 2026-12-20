@@ -2,8 +2,9 @@ import DrakkarModel
 
 /// What an event of a host's journal tells: the typed form of its `kind` and `payload`, by topic.
 ///
-/// A kind this build does not know, or a payload it cannot read, is ``unknown(kind:payload:)``: it keeps them as they
-/// came, so an event passes through unchanged.
+/// Each body knows its topic (``topic``); the cases told on several topics carry it, and the wire carries it beside
+/// `kind` and `payload`. A kind this build does not know, or a payload it cannot read, is
+/// ``unknown(_:kind:payload:)``: it keeps them as they came, so an event passes through unchanged.
 package enum HostEventBody: Hashable, Sendable {
     /// `agents`: what a hook or the status line told, or a fact of a turn; `source` is the kind, the hook's route
     /// (`/hook`, `/statusline`) or `agent.turn`.
@@ -45,22 +46,47 @@ package enum HostEventBody: Hashable, Sendable {
     /// What `key` names changed, on `backlog`, `reviewNotes`, `preferences`, `git`, the topics of automations and
     /// another kind of `workspaces`.
     ///
-    /// `kind` is the method of the call that changed it, or the host's own word (``folderChanged``); `origin` is the
+    /// `kind` is the method of the call that changed it, or the host's own word (``folderChanged(on:)``); `origin` is the
     /// connection of the client that made the change, when the event names it.
-    case changed(kind: String, origin: String?)
+    case changed(EventTopic, kind: String, origin: String?)
     /// `connections`, key the connection: a call of it ended.
     case connectionCall(ConnectionCallNews)
     /// `connectionSignIns`, key the connection: where the machine stands with its sign-in.
     case connectionSignIn(ConnectionSignInState)
+    /// `connectionBook`, key `""`: the connections changed through the engine.
+    case connectionsChanged(ConnectionBookChange)
+    /// `connectionBook`, key the connection: it was deleted, its Undo working for a while.
+    case connectionDeleted(ConnectionDeletion)
+    /// `connectionBook`, key the connection: the Undo of its deletion ended.
+    case connectionDeleteEnded(ConnectionDeleteEnd)
     /// A kind this build does not know, or a payload it cannot read, as it came.
-    case unknown(kind: String, payload: JSONValue)
+    case unknown(EventTopic, kind: String, payload: JSONValue)
 
-    /// A folder of an automations topic changed on the host's disk, whoever changed it.
-    package static let folderChanged = HostEventBody.changed(kind: "changed", origin: nil)
+    /// A folder of the automations topic `topic` changed on the host's disk, whoever changed it.
+    package static func folderChanged(on topic: EventTopic) -> Self {
+        .changed(topic, kind: "changed", origin: nil)
+    }
 
     /// Reads the event of `topic` the wire tells by `kind` and `payload`.
     package init(topic: EventTopic, kind: String, payload: JSONValue) {
-        self = Self.read(topic: topic, kind: kind, payload: payload) ?? .unknown(kind: kind, payload: payload)
+        self = Self.read(topic: topic, kind: kind, payload: payload) ?? .unknown(topic, kind: kind, payload: payload)
+    }
+
+    /// The topic of the journal the event is in.
+    package var topic: EventTopic {
+        switch self {
+        case .agentNotice: .agents
+        case .notice: .notices
+        case .awake: .machine
+        case .flowsSynced, .flowProposed, .flowProposalsTaken: .flows
+        case .agentStarted, .agentForgotten, .setupWaiting, .setupSettled, .setupRunning, .setupEnded, .settingsSave:
+            .agentStarts
+        case .workspaceListed, .delete, .trashPurged: .workspaces
+        case .changed(let topic, _, _), .unknown(let topic, _, _): topic
+        case .connectionCall: .connections
+        case .connectionSignIn: .connectionSignIns
+        case .connectionsChanged, .connectionDeleted, .connectionDeleteEnded: .connectionBook
+        }
     }
 
     /// The event's kind on the wire.
@@ -84,10 +110,13 @@ package enum HostEventBody: Hashable, Sendable {
         case .delete(.retiring): Kinds.deleteRetiring
         case .delete(.ended): Kinds.deleteEnded
         case .trashPurged: Kinds.trashPurged
-        case .changed(let kind, _): kind
+        case .changed(_, let kind, _): kind
         case .connectionCall: Kinds.connectionCall
         case .connectionSignIn: Kinds.connectionSignIn
-        case .unknown(let kind, _): kind
+        case .connectionsChanged: Kinds.connectionsChanged
+        case .connectionDeleted: Kinds.connectionDeleted
+        case .connectionDeleteEnded: Kinds.connectionDeleteEnded
+        case .unknown(_, let kind, _): kind
         }
     }
 
@@ -98,8 +127,8 @@ package enum HostEventBody: Hashable, Sendable {
         if let value { return try JSONValue(encoding: value) }
         switch self {
         case .flowsSynced(let version): return .string(version)
-        case .changed(_, let origin): return origin.map { .object(["origin": .string($0)]) } ?? .null
-        case .unknown(_, let payload): return payload
+        case .changed(_, _, let origin): return origin.map { .object(["origin": .string($0)]) } ?? .null
+        case .unknown(_, _, let payload): return payload
         default: return .null
         }
     }
@@ -121,6 +150,9 @@ package enum HostEventBody: Hashable, Sendable {
         case .trashPurged(let purge): purge
         case .connectionCall(let news): news
         case .connectionSignIn(let state): state
+        case .connectionsChanged(let change): change
+        case .connectionDeleted(let deletion): deletion
+        case .connectionDeleteEnded(let end): end
         case .flowsSynced, .agentForgotten, .setupSettled, .setupEnded, .changed, .unknown: nil
         }
     }
@@ -142,14 +174,12 @@ package enum HostEventBody: Hashable, Sendable {
             return flows(kind: kind, payload: payload)
         case (.agentStarts, _):
             return agentStart(kind: kind, payload: payload)
-        case (.connections, Kinds.connectionCall):
-            return (try? payload.decode(ConnectionCallNews.self)).map(Self.connectionCall)
-        case (.connectionSignIns, Kinds.connectionSignIn):
-            return (try? payload.decode(ConnectionSignInState.self)).map(Self.connectionSignIn)
+        case (.connections, _), (.connectionSignIns, _), (.connectionBook, _):
+            return connection(topic: topic, kind: kind, payload: payload)
         case (.workspaces, _):
             return workspaces(kind: kind, payload: payload)
         case _ where changeTopics.contains(topic):
-            return change(kind: kind, payload: payload)
+            return change(topic, kind: kind, payload: payload)
         default:
             return nil
         }
@@ -177,6 +207,22 @@ package enum HostEventBody: Hashable, Sendable {
         }
     }
 
+    private static func connection(topic: EventTopic, kind: String, payload: JSONValue) -> Self? {
+        switch (topic, kind) {
+        case (.connections, Kinds.connectionCall):
+            (try? payload.decode(ConnectionCallNews.self)).map(Self.connectionCall)
+        case (.connectionSignIns, Kinds.connectionSignIn):
+            (try? payload.decode(ConnectionSignInState.self)).map(Self.connectionSignIn)
+        case (.connectionBook, Kinds.connectionsChanged):
+            (try? payload.decode(ConnectionBookChange.self)).map(Self.connectionsChanged)
+        case (.connectionBook, Kinds.connectionDeleted):
+            (try? payload.decode(ConnectionDeletion.self)).map(Self.connectionDeleted)
+        case (.connectionBook, Kinds.connectionDeleteEnded):
+            (try? payload.decode(ConnectionDeleteEnd.self)).map(Self.connectionDeleteEnded)
+        default: nil
+        }
+    }
+
     private static func workspaces(kind: String, payload: JSONValue) -> Self? {
         if let listed = WorkspaceListEvent.Kind(rawValue: kind) {
             return (try? payload.decode(WorkspaceListEvent.self)).map { .workspaceListed(listed, $0) }
@@ -187,14 +233,14 @@ package enum HostEventBody: Hashable, Sendable {
         case Kinds.trashPurged:
             return (try? payload.decode(TrashPurge.self)).map(Self.trashPurged)
         default:
-            return change(kind: kind, payload: payload)
+            return change(.workspaces, kind: kind, payload: payload)
         }
     }
 
-    private static func change(kind: String, payload: JSONValue) -> Self? {
+    private static func change(_ topic: EventTopic, kind: String, payload: JSONValue) -> Self? {
         switch payload {
-        case .null: .changed(kind: kind, origin: nil)
-        case .object: .changed(kind: kind, origin: payload["origin"]?.stringValue)
+        case .null: .changed(topic, kind: kind, origin: nil)
+        case .object: .changed(topic, kind: kind, origin: payload["origin"]?.stringValue)
         default: nil
         }
     }
@@ -217,5 +263,8 @@ package enum HostEventBody: Hashable, Sendable {
         static let trashPurged = "workspace.trash.purged"
         static let connectionCall = "connection.call"
         static let connectionSignIn = "connection.signIn"
+        static let connectionsChanged = "connection.changed"
+        static let connectionDeleted = "connection.deleted"
+        static let connectionDeleteEnded = "connection.delete.ended"
     }
 }

@@ -2,7 +2,7 @@ import DrakkarCore
 import DrakkarModel
 import Foundation
 
-/// Reads `mcpServers` from another program's settings, in the format ``DrakkarCore/Connection`` pastes; it only reads.
+/// Reads `mcpServers` from another program's settings, in the format ``DrakkarModel/Connection`` pastes; it only reads.
 ///
 /// Every value in `env` and `headers` that has no `${NAME}` moves out, since nothing tells a token from a setting
 /// and the file must hold no value. What sits inside `args` or a URL stays: only the user can tell where it starts.

@@ -23,6 +23,8 @@ import Foundation
 final class ConnectionsHarnessFixture {
     /// The services the harness's store runs on.
     let services: AutomationServices
+    /// The connections this Mac's host of the harness reads and changes.
+    let book: MacConnectionsBook
     private let state: String
     private let config: ConnectionsConfig
     private let home: URL
@@ -63,6 +65,7 @@ final class ConnectionsHarnessFixture {
             processes: runner
         )
         config = connections.config
+        book = MacConnectionsBook(services: connections, folder: folder, removesLeftValues: false)
         let agent = AutomationLaunchAgent(
             bundleID: "dev.drakkar.harness",
             launchAgents: home.appending(path: "LaunchAgents", directoryHint: .isDirectory),
@@ -71,6 +74,7 @@ final class ConnectionsHarnessFixture {
         )
         let client = HarnessAutomations.client(
             folder: folder,
+            connections: connections,
             trash: FileFlowStore.trash(into: home.appending(path: "Trash", directoryHint: .isDirectory))
         )
         services = AutomationAssembly.services(
@@ -315,16 +319,7 @@ final class ConnectionsHarnessFixture {
             store.show(.failed(ConnectionFailure(.needsSignIn, detail: "The server asks you to sign in.")), of: "chats")
         }
         if variant == "failed" {
-            store.show(
-                .failed(
-                    ConnectionFailure(
-                        .keyNotAccepted,
-                        detail: "The server answered 401: it did not take the key.",
-                        fix: "The key may be wrong or expired: set a new one."
-                    )
-                ),
-                of: "tracker"
-            )
+            store.show(.failed(.keyNotAccepted), of: "tracker")
         }
         if variant == "editfail" {
             store.show(

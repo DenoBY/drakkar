@@ -26,13 +26,15 @@ package enum ConnectionsConfigError: Error, Sendable, Hashable, UserFacingError,
     case folderRemoval(connection: String, ConnectionNameProblem)
     /// A sign-in of a connection to rename was busy for too long, or the change was cancelled while it waited.
     case signInBusy
+    /// A new name stays taken by a deleted connection's values, as the sentence tells.
+    case notFreed(String)
 
     package var description: String {
         switch self {
         case .invalidName(let name):
             "\(name) can't be a connection's name. Use letters, digits, - and _."
         case .nameTaken(let name):
-            "There is already a connection \(name). Choose another name."
+            ConnectionsBookError.nameTaken(name).sentence
         case .noSuchConnection(let name):
             "There is no connection \(name) any more."
         case .changedSinceShown(let name):
@@ -61,6 +63,8 @@ package enum ConnectionsConfigError: Error, Sendable, Hashable, UserFacingError,
             "Its \(connection) can't move up: \(problem). Rename one of them first."
         case .signInBusy:
             "A connection is signing in. Try again in a moment."
+        case .notFreed(let sentence):
+            sentence
         }
     }
 }
@@ -98,6 +102,10 @@ package actor ConnectionsConfig {
     /// The names ``add(_:)`` writes values under, before the file has them.
     private var importing: Set<String> = []
     private var waitingToMove: [CheckedContinuation<Void, Never>] = []
+    /// The removal of the values no connection names this launch, which ``removeLeftValuesOnce()`` runs.
+    private var leftValuesRemoval: Task<Result<Int, ConnectionsConfigError>, Never>?
+    /// The recovery of the moves a crash stopped, which ``recoverMovesOnce()`` runs.
+    private var movesRecovery: Task<Void, Never>?
 
     /// Takes the files in `folder`.
     ///
@@ -132,7 +140,8 @@ package actor ConnectionsConfig {
             layout = ConnectionLayout.resolved(
                 order: nil,
                 folders: ConnectionFolder.derived([], connections: allowed),
-                connections: allowed
+                connections: allowed,
+                sortingNames: .localized
             )
         }
         let names = Set(current.map(\.name)).union(allowed.map(\.name)).sorted()
@@ -927,7 +936,12 @@ package actor ConnectionsConfig {
         let names = Set(live.map(\.name))
         let connections = live + allowed.filter { !names.contains($0.name) }
         let folders = ConnectionFolder.derived(stored.folders, connections: connections)
-        return ConnectionLayout.resolved(order: stored.order, folders: folders, connections: connections)
+        return ConnectionLayout.resolved(
+            order: stored.order,
+            folders: folders,
+            connections: connections,
+            sortingNames: .localized
+        )
     }
 
     /// The list's order as the files stand before a change: what the change adds is not in it, so it comes last.
@@ -1285,5 +1299,33 @@ private enum StoredConnection: Decodable {
         } else {
             self = .known(try Connection(from: decoder))
         }
+    }
+}
+
+extension ConnectionsConfig {
+    /// ``removeLeftValues()`` once for everyone who keeps values outside the files' names this launch: the window and
+    /// the engine wait for the same removal, and neither's runs again over the other's kept values.
+    ///
+    /// - Returns: How many values went.
+    /// - Throws: `ConnectionsConfigError`.
+    package func removeLeftValuesOnce() async throws(ConnectionsConfigError) -> Int {
+        let removal =
+            leftValuesRemoval
+            ?? Task { () -> Result<Int, ConnectionsConfigError> in
+                do throws(ConnectionsConfigError) {
+                    return .success(try await removeLeftValues())
+                } catch {
+                    return .failure(error)
+                }
+            }
+        leftValuesRemoval = removal
+        return try await removal.value.get()
+    }
+
+    /// ``recoverMoves()`` once a launch; a later call waits for it.
+    package func recoverMovesOnce() async {
+        let recovery = movesRecovery ?? Task { await recoverMoves() }
+        movesRecovery = recovery
+        await recovery.value
     }
 }

@@ -60,7 +60,13 @@ final class BacklogToolBroker {
         // Re-check after await: a new session may have replaced the pane meanwhile.
         guard app.scratch.pane === pane else { return Self.unknown(pane.agentID) }
         let facts = BacklogToolFacts(projects: app.toolProjects, open: root.flatMap(app.backlogToolFacts(at:)))
-        let answer = await app.runBacklogTool(tool, arguments, agentID: pane.agentID, backlog: backlog, facts: facts)
+        let answer = await app.runBacklogTool(
+            tool,
+            arguments,
+            agentID: pane.agentID,
+            backlog: backlog,
+            context: .scratch(.backlog(facts))
+        )
         if let change = answer.backlog, let root {
             let kind = BacklogNotice.Change(change.kind)
             app.noteBacklogFromScratch(kind, of: Self.items(of: change), agent: pane.kind, root: root)
@@ -82,11 +88,11 @@ extension AppStore {
         _ arguments: [String: JSONValue],
         agentID: String,
         backlog: BacklogStore?,
-        facts: BacklogToolFacts? = nil
+        context: ToolContext = .agent
     ) async -> AgentToolAnswer {
         // What the window changed goes to the host first: the host changes the backlog as it keeps it.
         await backlog?.flush()
-        switch await runInHost(tool, arguments: arguments, agentID: agentID, backlog: facts) {
+        switch await runInHost(tool, arguments: arguments, agentID: agentID, context: context) {
         case .success(let answer):
             if tool != BacklogMCPTools.backlogList, tool != BacklogMCPTools.backlogGet { await backlog?.reload() }
             return answer

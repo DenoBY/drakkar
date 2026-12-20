@@ -96,6 +96,10 @@ struct GroupAgentToolsTests {
         #expect(!fixture.disk.exists(group.folder.appending(path: "docs")))
         #expect(model.createdBy == .agent)
         #expect(!fixture.root.tabs(for: model).isEmpty)
+        // Its agent works in the folder's project, whose connections and automations it reaches.
+        let pane = try #require(fixture.root.tabs(for: model).flatMap(\.orderedPanes).first)
+        let placed = fixture.disk.app.agentPlacement(of: pane).workspace
+        #expect(placed?.project == fixture.root.project.root.path(percentEncoded: false))
 
         let taken = await fixture.call(
             DrakkarMCPTools.createWorkspaces,
@@ -463,7 +467,7 @@ struct GroupAgentToolsTests {
         let apiPath = WorkspaceEnvironment.path(of: api.worktree)
         let webPath = WorkspaceEnvironment.path(of: web.worktree)
         let docs = WorkspaceEnvironment.path(of: fixture.disk.repo("ivroshe/docs"))
-        let instructions = try #require(await fixture.broker.instructions(forAgent: pane.agentID))
+        let instructions = try #require(await fixture.disk.app.toolList(forAgent: pane.agentID).instructions)
         #expect(
             instructions.contains(
                 "This workspace holds projects api in \(apiPath) and web in \(webPath), of a folder of several git "

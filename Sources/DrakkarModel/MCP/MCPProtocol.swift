@@ -5,7 +5,7 @@
 #endif
 
 /// A tool an MCP server offers, as `tools/list` describes it.
-package struct MCPTool: Sendable, Hashable {
+package struct MCPTool: Codable, Sendable, Hashable {
     package var name: String
     package var description: String
     /// JSON Schema of the `arguments` object.

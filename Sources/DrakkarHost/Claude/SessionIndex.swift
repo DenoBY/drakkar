@@ -253,7 +253,7 @@ actor SessionIndexWriter {
             try file.write(contents)
             written = snapshot
         } catch {
-            log.error("Session index not written", detail: error.sentence)
+            log.error("Session index not written", error: error)
         }
     }
 }

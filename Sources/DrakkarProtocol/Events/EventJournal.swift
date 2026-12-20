@@ -32,10 +32,9 @@ package struct EventJournal: Sendable {
     /// Events still kept, oldest first.
     package var events: ArraySlice<HostEvent> { retained[first...] }
 
-    /// Adds an event with the next `seq`.
+    /// Adds an event with the next `seq`, in the topic of its body.
     ///
     /// - Parameters:
-    ///   - topic: The topic.
     ///   - key: What the event is about within the topic.
     ///   - body: What happened.
     ///   - at: When it happened.
@@ -43,7 +42,6 @@ package struct EventJournal: Sendable {
     /// - Throws: `EncodingError` when the body's payload cannot be encoded; the journal stays as it was.
     @discardableResult
     package mutating func append(
-        topic: EventTopic,
         key: String,
         body: HostEventBody,
         at: Timestamp
@@ -51,7 +49,6 @@ package struct EventJournal: Sendable {
         let event = try HostEvent(
             hostId: hostId,
             seq: head + 1,
-            topic: topic,
             key: key,
             body: body,
             at: at,

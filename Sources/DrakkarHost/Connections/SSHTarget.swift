@@ -62,36 +62,4 @@ struct SSHTarget: Sendable, Hashable {
         request.stopsProcessGroup = true
         return request
     }
-
-    /// Writes the `ssh` a script finds first in its PATH: `ssh <connection> <command>` through `drakkar-host`, which
-    /// keeps the key.
-    ///
-    /// - Parameters:
-    ///   - names: The connections a script may reach; their names hold nothing a shell would read.
-    ///   - program: The path of `drakkar-host`.
-    ///   - folder: The folder of the command.
-    /// - Throws: When it can't be written.
-    static func writeScriptCommand(for names: [String], program: String, in folder: URL) throws {
-        let script = """
-            #!/bin/sh
-            case "$1" in
-              \(names.map(ShellQuote.word).joined(separator: "|"))) ;;
-              *) echo "ssh: use a connection of this automation: \(names.joined(separator: " "))" >&2; exit 64 ;;
-            esac
-            name=$1
-            shift
-            exec \(ShellQuote.word(program)) \(ServerAutomationConnections.sshCommand) "$name" --exec "$*"
-
-            """
-        try FileManager.default.createDirectory(
-            at: folder,
-            withIntermediateDirectories: true,
-            attributes: [.posixPermissions: 0o700]
-        )
-        try StoredFile.write(
-            Data(script.utf8),
-            to: folder.appending(path: "ssh", directoryHint: .notDirectory),
-            mode: 0o700
-        )
-    }
 }

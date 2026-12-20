@@ -51,12 +51,12 @@ extension HostSuites.HostConformanceTests {
         let read = try await settings.files(of: root, copyListFiles: [])
         #expect(read.config == written)
         #expect(try WorkspaceConfig.decode(try #require(written)).setup == "npm ci")
-        guard case .event(let event) = try await deliveries.next() else {
-            Issue.record("No event of the save")
-            return
+        // A Linux machine's daemon serves the other tests too: their changes of workspaces come on the same topic.
+        var saved: HostEvent?
+        while saved == nil, case .event(let event) = try await deliveries.next() {
+            if event.key == root.path(percentEncoded: false) { saved = event }
         }
-        #expect(event.topic == .workspaces)
-        #expect(event.key == root.path(percentEncoded: false))
+        #expect(try #require(saved, "No event of the save").topic == .workspaces)
 
         // What the host refuses comes back as it threw it.
         await #expect(throws: WorkspaceFilesError.changedMeanwhile) {

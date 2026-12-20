@@ -85,7 +85,7 @@ package struct AutomationRunSupervisor: Sendable {
                 let notices = AutomationRunNotices(items: items.map(\.id))
                 try AutomationRunNotices.write(notices, to: places.runNotices(of: id))
             } catch {
-                parts.log.error("A run's notices were not written", detail: error.description)
+                parts.log.error("A run's notices were not written", error: error)
             }
         }
         end.removeFiles(of: id)

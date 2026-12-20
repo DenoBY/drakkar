@@ -408,19 +408,11 @@ package actor ServerConnectionGateway: ConnectionGateway {
         sendsKey: Bool
     ) -> ConnectionCallRefusal {
         let description = AutomationScriptSecrets(hidden: values).hiding(in: refusal.description)
-        guard var failure = refusal.failure?.hiding(values) else { return ConnectionCallRefusal(description) }
-        if failure.cause == .needsSignIn, sendsKey {
-            failure = ConnectionFailure(
-                .keyNotAccepted,
-                detail: "The server answered 401: it did not take the key.",
-                fix: "The key may be wrong or expired: set a new one."
-            )
-            return ConnectionCallRefusal(
-                "The server did not take its key: ask the user to set a new one in Settings › Connections.",
-                failure: failure
-            )
+        guard let failure = refusal.failure?.hiding(values) else { return ConnectionCallRefusal(description) }
+        guard failure.cause == .needsSignIn, sendsKey else {
+            return ConnectionCallRefusal(description, failure: failure)
         }
-        return ConnectionCallRefusal(description, failure: failure)
+        return ConnectionCallRefusal(ConnectionFailure.keyNotAcceptedWords, failure: .keyNotAccepted)
     }
 
     /// The host's own sign-in the server of `connection` is sent, `nil` when its config sends a key of its own or a

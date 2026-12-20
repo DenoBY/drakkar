@@ -182,13 +182,12 @@ enum DrakkarHostCommand {
             return parts
         }
         let scheduler = Scheduler()
-        let engine = HostEngine(
+        let engine = HostEngine.server(
             identity: HostEngine.Identity(hostId: hostId, build: hostBuild),
             platform: platform,
             storage: storage,
             adapters: HostAgentAdapters([agent.adapter]),
             home: URL(filePath: home, directoryHint: .isDirectory),
-            startsAgents: true,
             gitAccess: gitAccess(home: home, platform: platform, proxy: { setup.proxy() }),
             languageServers: languageServers(),
             connections: connections,

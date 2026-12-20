@@ -54,7 +54,8 @@ struct ServerWorkspaceSettingsToolTests {
         let project = await server.call(WorkspaceSettingsMCPTools.runWorkspaceSetup, #"{"workspace":"x"}"#)
         #expect(project.isError && project.text == WorkspaceCreationWords.projectSettingsNotTold("shop"))
         // The instructions now send the agent to the guide.
-        let instructions = try #require(await server.engine.instructions(forAgent: "main"))
+        let listed = await server.engine.toolList(forAgent: "main", agent: .claude)
+        let instructions = try #require(listed.instructions)
         #expect(instructions.contains(WorkspaceToolInstructions.guideLine))
         await server.finish()
     }

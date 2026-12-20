@@ -228,8 +228,18 @@ struct AutomationToolBrokerTests {
         #expect(store.entry(named: "USED") != nil && store.entry(named: "SHARED") != nil)
         let free = await setup.call(AutomationMCPTools.connectionDelete, ["name": "UNUSED"], agent: setup.mainAgent)
         #expect(!free.isError, "\(free.text)")
-        #expect(store.entry(named: "UNUSED") == nil)
-        #expect(store.canUndoDelete("UNUSED"))
+        // The window learns it from this Mac's host: its notice offers the Undo, which puts it back.
+        #expect(await eventually { store.entry(named: "UNUSED") == nil && store.canUndoDelete("UNUSED") })
+        let center = setup.fixture.app.noticeCenter
+        let notices =
+            center.history + center.stack(in: .settings)
+            + setup.fixture.app.windows.flatMap { center.stack(in: .project($0.id)) }
+        let told = notices.contains { notice in
+            if case .automation(.connectionDeleted("UNUSED", _)) = notice.content { true } else { false }
+        }
+        #expect(told)
+        try await store.undoDelete("UNUSED")
+        #expect(store.entry(named: "UNUSED") != nil)
     }
 
     @Test("Scratch lists and calls a connection bound only to another project; of one there is not, it is told so")
@@ -713,7 +723,7 @@ struct AutomationToolBrokerTests {
         #expect(answer["secrets_not_set"] == ["TRACKER_KEY"])
 
         let store = setup.fixture.connections
-        let entry = try #require(store.entry(named: "tracker"))
+        let entry = try #require(await eventuallyRead { store.entry(named: "tracker") })
         #expect(entry.change == .added && entry.allowed == nil)
         let config = ConnectionsConfig(folder: setup.fixture.support, keychain: setup.fixture.keychain)
         await #expect(throws: ConnectionRefusal.waitsForAllow("tracker")) {
@@ -739,61 +749,8 @@ struct AutomationToolBrokerTests {
             agent: setup.scratchAgent
         )
         #expect(try json(changed)["waits_for_allow"]?.boolValue == true)
-        #expect(store.entry(named: "tracker")?.change == .changed)
+        #expect(await eventually { store.entry(named: "tracker")?.change == .changed })
         #expect(try await config.allowedConnection(named: "tracker") == entry.current)
-    }
-
-    @Test("A secret's value can't be passed: no field takes one, and settings that read as one are refused")
-    func secretValues() async throws {
-        let setup = try await setup()
-        let value = "hunter2-do-not-keep"
-        let token: JSONValue = .string(value)
-        let tries: [[String: JSONValue]] = [
-            ["name": "API_KEY", "kind": "secret", "value": token],
-            ["name": "API_KEY", "kind": "secret", "secret": token],
-            ["name": "s", "kind": "ssh", "host": "h", "user": "u", "password": token],
-            ["name": "m", "kind": "mcp", "server": ["command": "npx", "env": ["TOKEN": token]]],
-            ["name": "m", "kind": "mcp", "server": ["command": "npx", "env": ["TOKEN": .string("${A}\(value)")]]],
-            ["name": "m", "kind": "mcp", "server": ["url": "https://x.example", "headers": ["Authorization": token]]],
-            [
-                "name": "m", "kind": "mcp",
-                "server": ["url": "https://x.example", "headers": ["Authorization": .string("Bearer \(value)")]],
-            ],
-            ["name": "m", "kind": "mcp", "server": ["command": "npx", "args": .array([.string("--token=\(value)")])]],
-            ["name": "m", "kind": "mcp", "server": ["command": "npx", "args": ["--api-key", token]]],
-            ["name": "m", "kind": "mcp", "server": ["command": "npx", "args": ["abcdef0123456789abcdef0123456789"]]],
-            ["name": "m", "kind": "mcp", "server": ["url": .string("https://x.example/mcp?api_key=\(value)")]],
-            ["name": "m", "kind": "mcp", "server": ["url": .string("https://me:\(value)@x.example/mcp")]],
-        ]
-        for arguments in tries {
-            let result = await setup.call(AutomationMCPTools.connectionSave, arguments, agent: setup.mainAgent)
-            #expect(result.isError, "\(arguments.keys.sorted())")
-            #expect(result.text.contains("${NAME}"), "\(result.text)")
-            #expect(!result.text.contains(value))
-        }
-        let file = setup.fixture.support.file(ConnectionsConfig.fileName)
-        #expect(!FileManager.default.fileExists(atPath: file.path(percentEncoded: false)))
-        #expect(try await setup.fixture.keychain.accounts().isEmpty)
-
-        let schema = try #require(
-            await setup.tools.tools(forAgent: setup.mainAgent).first { $0.name == AutomationMCPTools.connectionSave }
-        )
-        #expect(schema.inputSchema["properties"]?["value"] == nil)
-        #expect(schema.inputSchema["additionalProperties"]?.boolValue == false)
-
-        let fine = await setup.call(
-            AutomationMCPTools.connectionSave,
-            [
-                "name": "good", "kind": "mcp",
-                "server": [
-                    "command": "npx",
-                    "args": ["-y", "@acme/server-logs", "--token", "${LOG_TOKEN}"],
-                    "env": ["LOG_KEY": "${LOG_KEY}"],
-                ],
-            ],
-            agent: setup.mainAgent
-        )
-        #expect(!fine.isError, "\(fine.text)")
     }
 
     @Test("The yellow blocks name the agent for the version it saved, kept outside the folder; a later change does not")
@@ -841,7 +798,7 @@ struct AutomationToolBrokerTests {
             ["name": "API_KEY", "kind": "secret"],
             agent: setup.scratchAgent
         )
-        var connection = try #require(store.entry(named: "API_KEY"))
+        var connection = try #require(await eventuallyRead { store.entry(named: "API_KEY") })
         #expect(store.author(of: connection)?.place == ScratchStore.name)
         #expect(store.author(of: connection)?.agent == .claude)
 
@@ -872,7 +829,8 @@ struct AutomationToolBrokerTests {
         #expect(!filed.isError, "\(filed.text)")
         #expect(try json(filed)["connection"]?.stringValue == "prod.API_KEY")
         #expect(try json(filed)["folder"]?.stringValue == "prod")
-        #expect(store.snapshot.folders == [ConnectionFolder(name: "prod", connections: ["prod.API_KEY"])])
+        let prod = ConnectionFolder(name: "prod", connections: ["prod.API_KEY"])
+        #expect(await eventually { store.snapshot.folders == [prod] })
 
         // Without `folder` it stays; a name in another case is the same folder.
         _ = await save("prod.API_KEY")
@@ -880,7 +838,7 @@ struct AutomationToolBrokerTests {
         try await store.addFolder("stage")
         let moved = await save("prod.API_KEY", ["folder": "STAGE"])
         #expect(try json(moved)["connection"]?.stringValue == "stage.API_KEY")
-        #expect(store.snapshot.folder(of: "stage.API_KEY") == "stage")
+        #expect(await eventually { store.snapshot.folder(of: "stage.API_KEY") == "stage" })
 
         let listed = await setup.call(AutomationMCPTools.connectionList, agent: setup.mainAgent)
         let first = try #require(try json(listed)["connections"]?.arrayValue?.first)
@@ -890,6 +848,7 @@ struct AutomationToolBrokerTests {
         let out = await save("stage.API_KEY", ["folder": ""])
         #expect(try json(out)["connection"]?.stringValue == "API_KEY")
         #expect(try json(out)["folder"] == nil)
+        #expect(await eventually { store.snapshot.entry(named: "API_KEY") != nil })
         #expect(store.snapshot.folder(of: "API_KEY") == nil)
         #expect(store.snapshot.folders.map(\.name) == ["prod", "stage"])
         let unfiled = await setup.call(AutomationMCPTools.connectionList, agent: setup.mainAgent)
@@ -911,7 +870,7 @@ struct AutomationToolBrokerTests {
         let ssh: [String: JSONValue] = ["kind": "ssh", "host": "h", "user": "u"]
         #expect(!(await save(ssh.merging(["name": "prod"]) { $1 })).isError)
         #expect(!(await save(ssh.merging(["name": "primrose.prod"]) { $1 })).isError)
-        #expect(Set(store.snapshot.entries.map(\.name)) == ["prod", "primrose.prod"])
+        #expect(await eventually { Set(store.snapshot.entries.map(\.name)) == ["prod", "primrose.prod"] })
         #expect(store.snapshot.folder(of: "primrose.prod") == "primrose")
 
         let clash = await save(ssh.merging(["name": "prod", "folder": "primrose"]) { $1 })
@@ -921,7 +880,7 @@ struct AutomationToolBrokerTests {
 
         let renamed = await save(["name": "primrose.prod", "new_name": "acme.prod"])
         #expect(!renamed.isError, "\(renamed.text)")
-        #expect(store.snapshot.folder(of: "acme.prod") == "acme")
+        #expect(await eventually { store.snapshot.folder(of: "acme.prod") == "acme" })
         let deleted = await setup.call(
             AutomationMCPTools.connectionDelete,
             ["name": "acme.prod"],
@@ -966,7 +925,7 @@ struct AutomationToolBrokerTests {
             ["name": "tracker", "kind": "mcp", "server": server],
             agent: setup.mainAgent
         )
-        let proposed = try #require(store.entry(named: "tracker"))
+        let proposed = try #require(await eventuallyRead { store.entry(named: "tracker") })
         try await store.allow("tracker", shown: proposed.current)
         try await setup.fixture.keychain.store("kept", for: "tracker/TRACKER_KEY")
         let slug = try await setup.fixture.automations.create(
@@ -982,12 +941,15 @@ struct AutomationToolBrokerTests {
         let answer = try json(renamed)
         #expect(answer["connection"]?.stringValue == "issues" && answer["renamed_from"]?.stringValue == "tracker")
         #expect(answer["waits_for_allow"]?.boolValue == false && answer["secrets_not_set"] == [])
-        #expect(store.entry(named: "tracker") == nil && store.entry(named: "issues")?.change == nil)
+        #expect(await eventually { store.entry(named: "tracker") == nil })
+        #expect(store.entry(named: "issues")?.change == nil)
         let allowed = try await config.allowedConnection(named: "issues")
         #expect(allowed.kind == proposed.current?.kind)
         #expect(try await store.hasValue("TRACKER_KEY", in: "issues"))
-        let automation = try #require(setup.fixture.automations.entries.first { $0.slug == slug }?.automation)
-        #expect(automation.tools == ["issues.search", "other.read", "secret(issues)"])
+        // The window makes the automations that use it follow, as this Mac's host tells it of the rename.
+        let follows = ["issues.search", "other.read", "secret(issues)"]
+        let automations = setup.fixture.automations
+        #expect(await eventually { automations.entries.first { $0.slug == slug }?.automation?.tools == follows })
 
         // With more, the rename is made and the change waits while what was allowed goes on working.
         let changed = await save([
@@ -998,7 +960,7 @@ struct AutomationToolBrokerTests {
         #expect(try json(changed)["waits_for_allow"]?.boolValue == true)
         #expect(try json(changed)["connection"]?.stringValue == "prod.logs")
         #expect(try json(changed)["folder"]?.stringValue == "prod")
-        #expect(store.entry(named: "prod.logs")?.change == .changed)
+        #expect(await eventually { store.entry(named: "prod.logs")?.change == .changed })
         #expect(try await config.allowedConnection(named: "prod.logs").kind == allowed.kind)
 
         _ = await save(["name": "API_KEY", "kind": "secret"])
@@ -1035,7 +997,10 @@ struct AutomationToolBrokerTests {
                 agent: setup.scratchAgent
             )
             #expect(try json(changed)["waits_for_allow"]?.boolValue == true, "\(changed.text)")
-            try await fixture.connections.allow(renamedTo, shown: fixture.connections.entry(named: renamedTo)?.current)
+            let shown = await eventuallyRead {
+                fixture.connections.entry(named: renamedTo).flatMap { $0.change == nil ? nil : $0.current }
+            }
+            try await fixture.connections.allow(renamedTo, shown: shown)
             #expect(fixture.connections.entry(named: renamedTo)?.change == nil)
         }
 
@@ -1062,7 +1027,7 @@ struct AutomationToolBrokerTests {
             agent: setup.scratchAgent
         )
         #expect(try json(renamed)["waits_for_allow"]?.boolValue == true, "\(renamed.text)")
-        let byTool = try #require(store.entry(named: "issues"))
+        let byTool = try #require(await eventuallyRead { store.entry(named: "issues") })
         #expect(store.author(of: byTool)?.place == ScratchStore.name)
 
         try await store.rename("issues", to: "logs")

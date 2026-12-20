@@ -381,8 +381,7 @@ package final class AppStore {
         connections = ConnectionsStore(
             services: services.automations,
             adapters: services.adapters,
-            environment: services.environment,
-            watcher: services.fileWatcher
+            environment: services.environment
         )
         inbox = InboxStore(
             services: services.automations,

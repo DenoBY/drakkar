@@ -13,49 +13,17 @@ extension AppStore {
     ///   - tool: The tool.
     ///   - arguments: Its arguments as the agent sent them.
     ///   - agentID: The pane of the agent.
-    ///   - automation: What the window knows of an automation tool's call that the host does not.
-    ///   - settings: What the window knows of a `workspace_settings` call that the host does not.
-    ///   - flow: What the window knows of a flow tool's call that the host does not.
-    ///   - backlog: What the window knows of a backlog tool's call by the agent of its Scratch.
-    ///   - workspaceInfo: What the window knows of a `workspace_info` call that the host does not.
-    ///   - rows: What the window shows of the workspaces of the caller's project, for `list_workspaces`,
-    ///     `workspace_status`, `add_workspace_project`, `run_workspace_setup`, `try_workspace_setup`,
-    ///     `create_workspaces` and `delete_workspace`, and with the report of what it applied.
-    ///   - creation: What the window knows of a `create_workspaces` call that the host does not.
-    ///   - applied: What came of what the host's answer to the same call had the window apply.
-    ///   - change: What the window knows of the Merge or Delete a `merge_workspace` or `delete_workspace` call asks
-    ///     for.
+    ///   - context: What the call is, with what the window knows of it that the host does not.
     /// - Returns: The host's answer, or why there is none: `outcomeUnknown` when it may have run.
     func runInHost(
         _ tool: String,
         arguments: [String: JSONValue],
         agentID: String,
-        automation: AutomationToolFacts? = nil,
-        settings: SettingsToolFacts? = nil,
-        flow: FlowToolFacts? = nil,
-        backlog: BacklogToolFacts? = nil,
-        workspaceInfo: WorkspaceInfoFacts? = nil,
-        rows: WorkspaceRowsFacts? = nil,
-        creation: CreationToolFacts? = nil,
-        applied: WorkspaceToolApplied? = nil,
-        change: WorkspaceChangeFacts? = nil
+        context: ToolContext = .agent
     ) async -> Result<AgentToolAnswer, HostError> {
         placeAgents()
         agentPlacements.tell(running: workspacesRunning())
-        let params = AgentToolParams(
-            agentID: agentID,
-            tool: tool,
-            arguments: arguments,
-            automation: automation,
-            settings: settings,
-            flow: flow,
-            backlog: backlog,
-            workspaceInfo: workspaceInfo,
-            rows: rows,
-            creation: creation,
-            applied: applied,
-            change: change
-        )
+        let params = AgentToolParams(agentID: agentID, tool: tool, arguments: arguments, context: context)
         do {
             return .success(try await agentPlacements.tool(params))
         } catch {
@@ -91,7 +59,8 @@ extension AppStore {
     ) async -> Result<AgentToolAnswer, HostError> {
         var lost = HostError.internal
         for _ in 0..<2 {
-            switch await runInHost(tool, arguments: arguments, agentID: agentID, rows: rows, applied: applied) {
+            let context = ToolContext.applied(applied, rows: rows)
+            switch await runInHost(tool, arguments: arguments, agentID: agentID, context: context) {
             case .success(let answer): return .success(answer)
             case .failure(let error): lost = error
             }
@@ -210,9 +179,7 @@ extension AppStore {
     ///   - check: The tool that shows whether it ran.
     /// - Returns: One sentence for the agent.
     static func hostToolFailure(_ tool: String, _ error: HostError, check: String) -> String {
-        guard error == .outcomeUnknown else {
-            return "Drakkar's host did not run \(tool): \(ErrorText.of(error))"
-        }
-        return "Whether \(tool) went through is unknown: Drakkar's host did not say. Check it with \(check)."
+        guard error == .outcomeUnknown else { return DrakkarMCPTools.hostDidNotRun(tool, reason: ErrorText.of(error)) }
+        return DrakkarMCPTools.outcomeUnknown(tool, check: check)
     }
 }

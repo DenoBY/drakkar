@@ -66,7 +66,7 @@ package struct HostWorkspaceGroups: Sendable {
     package func changes() -> AsyncStream<UUID?> {
         // The topic's other events tell of projects' settings and workspaces, not of these records.
         let keys = sent.changes(of: .workspaces) { event in
-            guard case .changed(Self.changeMethod, _) = event.body else { return nil }
+            guard case .changed(_, Self.changeMethod, _) = event.body else { return nil }
             return event.key
         }
         return AsyncStream { continuation in

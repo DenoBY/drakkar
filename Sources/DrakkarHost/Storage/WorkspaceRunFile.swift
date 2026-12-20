@@ -70,7 +70,7 @@ actor WorkspaceRunFile {
         do throws(VersionedFileError) {
             try file.write(Content(workspaces: new.workspaces, removed: new.removed))
         } catch {
-            log.error("Workspace runs not saved", detail: error.sentence)
+            log.error("Workspace runs not saved", error: error)
         }
     }
 

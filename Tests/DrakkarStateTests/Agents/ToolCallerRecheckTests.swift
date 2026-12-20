@@ -131,7 +131,7 @@ struct ToolCallerRecheckTests {
         #expect(result.text == "Drakkar has no pane \(setup.agent); this agent cannot use Drakkar's tools.")
     }
 
-    @Test("An agent whose tab is in no copy the project lists, as of a workspace gone outside Drakkar, is not main's")
+    @Test("A tab in no copy the project lists, as of a gone workspace, is not main's: no workspace tool, no words")
     func unlistedFolderIsNotMain() async throws {
         let harness = Harness(repository: FakeRepository(workspaces: ["ws-3"]))
         let project = await harness.open()
@@ -139,7 +139,10 @@ struct ToolCallerRecheckTests {
         let tab = project.tabState.addTab(in: gone, kind: .shell, start: nil)
         let agent = try #require(tab.orderedPanes.first?.agentID)
         let broker = AgentWorkspaceBroker(app: harness.store)
-        #expect(await broker.tools(forAgent: agent).isEmpty)
+        let listed = await harness.store.toolList(forAgent: agent)
+        #expect(listed.instructions == nil, "\(listed.instructions ?? "none")")
+        let names = listed.tools.map(\.name)
+        #expect(names.contains(FlowMCPTools.flowsList) && DrakkarMCPTools.names.isDisjoint(with: names), "\(names)")
         let result = await broker.call(tool: DrakkarMCPTools.listWorkspaces, arguments: [:], agentID: agent)
         #expect(result.isError)
         #expect(result.text.contains("which is no workspace \(project.project.name) lists any more"))

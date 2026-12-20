@@ -19,9 +19,11 @@ enum ConnectionCallScenario {
         covers: ScenarioPaths(
             "Sources/DrakkarServices/Connections/MacConnectionGateway.swift",
             "Sources/DrakkarModel/MCP/ConnectionCall.swift",
-            "Sources/DrakkarState/Automations/ConnectionToolBroker.swift",
+            "Sources/DrakkarState/Automations/AppStore+ConnectionTools.swift",
+            "Sources/DrakkarHost/Tools/HostEngine+ConnectionTools.swift",
+            "Sources/DrakkarModel/MCP/ConnectionToolRules.swift",
             "Sources/DrakkarState/Automations/AutomationToolBroker.swift",
-            "Sources/DrakkarHost/Tools/HostEngine+AutomationTools.swift",
+            "Sources/DrakkarHost/Tools/AutomationTools.swift",
             "Sources/DrakkarState/Agents/AppStore+AgentStart.swift",
             "Sources/DrakkarHost/Claude/AgentFiles/ClaudeShim.swift",
             "Sources/DrakkarServices/HookServer/HookServer.swift",

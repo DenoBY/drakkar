@@ -28,8 +28,8 @@ struct WorkspaceService: CallService {
     let processes: MachineProcesses
     /// How far the work of the workspaces agents created is, for their projects' lists.
     let work: WorkspaceWorkSource
-    /// The engine, which keeps the Deletes agents defer to the end of their turns.
-    let deletes: WorkspaceDeleteSource
+    /// The engine, which keeps the Deletes and merges agents ask for and the trash of their folders.
+    let link: EngineLink
     /// The engine's background work: a job runs there to its end apart from its call.
     let background: TaskBag
     /// The setup and teardown going on, for a stop.
@@ -75,15 +75,15 @@ struct WorkspaceService: CallService {
     private func delete(_ request: WorkspaceCall, call: HostCall) async throws -> CallReply {
         switch request {
         case .deleteAfterTurn(let asked):
-            return .value(try await deletes.engine().delete(asked))
+            return .value(try await link.engine().delete(asked))
         case .delete(let params):
-            return .value(try await deletes.engine().deleteNow(params, origin: call.origin))
+            return .value(try await link.engine().deleteNow(params, origin: call.origin))
         case .deleteFacts(let asked):
-            return .value(try await deletes.engine().deleteFacts(asked))
+            return .value(try await link.engine().deleteFacts(asked))
         case .groupDeleteFacts(let asked):
-            return .value(try await deletes.engine().groupDeleteFacts(asked))
+            return .value(try await link.engine().groupDeleteFacts(asked))
         case .groupDelete(let params):
-            return .value(try await deletes.engine().groupDelete(params, origin: call.origin))
+            return .value(try await link.engine().groupDelete(params, origin: call.origin))
         case .mergeFacts, .merge, .mergeStop, .groupMergeFacts, .groupMerge, .mergedChildren:
             return try await merge(request, call: call)
         case .deleteRetired, .dialogs:
@@ -91,10 +91,10 @@ struct WorkspaceService: CallService {
             throw RPCErrorObject(code: RPCErrorObject.invalidParams, message: "answered by the engine")
         case .keepTrashed(let params):
             let undo = params.undoSeconds.map(EngineTrash.clientUndo(seconds:))
-            try await deletes.engine().deleter.trash.keep(params.records, batch: params.batch, undo: undo)
+            try await link.engine().deleter.trash.keep(params.records, batch: params.batch, undo: undo)
             return .value(Empty())
         case .sweepTrash(let root, let projects):
-            try await deletes.engine().deleter.trash.sweep(root: root, projects: projects)
+            try await link.engine().deleter.trash.sweep(root: root, projects: projects)
             return .value(Empty())
         default:
             return try await removal(request)
@@ -105,18 +105,18 @@ struct WorkspaceService: CallService {
     private func merge(_ request: WorkspaceCall, call: HostCall) async throws -> CallReply {
         switch request {
         case .mergeFacts(let asked):
-            return .value(try await deletes.engine().mergeFacts(asked))
+            return .value(try await link.engine().mergeFacts(asked))
         case .merge(let params):
-            return .value(try await deletes.engine().merge(params, origin: call.origin))
+            return .value(try await link.engine().merge(params, origin: call.origin))
         case .mergeStop(let id):
-            try deletes.engine().mergeStops.stop(id)
+            try link.engine().mergeStops.stop(id)
             return .value(Empty())
         case .groupMergeFacts(let asked):
-            return .value(try await deletes.engine().groupMergeFacts(asked))
+            return .value(try await link.engine().groupMergeFacts(asked))
         case .groupMerge(let params):
-            return .value(try await deletes.engine().groupMerge(params, origin: call.origin))
+            return .value(try await link.engine().groupMerge(params, origin: call.origin))
         case .mergedChildren(let asked):
-            return .value(try await deletes.engine().mergedChildren(asked))
+            return .value(try await link.engine().mergedChildren(asked))
         default:
             throw RPCErrorObject(code: RPCErrorObject.invalidParams, message: "not a call of the Merge")
         }
@@ -261,10 +261,10 @@ struct WorkspaceService: CallService {
             }
         // The keeper of the trash runs a client's purge and Undo: its timers and sweeps leave those entries alone.
         case .purge(let id, let trashed, let teardown):
-            let trash = try deletes.engine().deleter.trash
+            let trash = try link.engine().deleter.trash
             return job(id, PurgeLine.self) { await trash.purge(trashed, teardown: teardown, runs: $0) }
         case .restore(let trashed):
-            let trash = try deletes.engine().deleter.trash
+            let trash = try link.engine().deleter.trash
             return .streamed(await trash.restore(trashed))
         case .trashed(let root, let projects):
             return .streamed(await maker.trashedWorktrees(root: root, projects: projects))
@@ -351,7 +351,7 @@ struct WorkspaceService: CallService {
         let maker = maker
         switch request {
         case .runScript(let script):
-            let engine = try? deletes.engine()
+            let engine = try? link.engine()
             return run(script.id) { job in
                 // The engine counted the run as its call came (``HostEngine/noteScriptRun(_:_:)``).
                 await Self.runClientScript(script, maker: maker, engine: engine) {
@@ -481,14 +481,14 @@ struct WorkspaceService: CallService {
             }
             if isRepository {
                 await lists.laidOut(project, as: layout)
-                let engine = try? deletes.engine()
+                let engine = try? link.engine()
                 engine?.sweepTrash(of: project, layout: layout)
                 await engine?.scheduleMergedChildren(laidOut: project)
             } else {
                 scopes.laidOut(folder: project, as: layout)
             }
             // Its agents load the plugins of its flow with or without a client.
-            await (try? deletes.engine())?.linkFlowPlugins(ofProject: project)
+            await (try? link.engine())?.linkFlowPlugins(ofProject: project)
             return .value(layout)
         case .nextFreeName(let project, let layout, let excluding):
             return .value(
@@ -525,7 +525,7 @@ struct WorkspaceService: CallService {
         let job = CreationJob<WorkspaceCreationLine>()
         let maker = maker
         let made = MadeFolders(scopes: scopes)
-        let engine = try? deletes.engine()
+        let engine = try? link.engine()
         let runs = runs
         background.run {
             let prepared: PreparedWorkspace
@@ -613,7 +613,7 @@ struct WorkspaceService: CallService {
                 projects: setup.projects
             )
         )
-        let engine = try? deletes.engine()
+        let engine = try? link.engine()
         let ran = await runs.part(of: setup.id) {
             await Self.runClientScript(request, maker: maker, engine: engine) { _ in }
         }
@@ -696,29 +696,6 @@ final class WorkspaceWorkSource: Sendable {
     func status(of project: URL) async -> [WorkspaceWorkStatus]? {
         guard let read = read.withLock({ $0 }) else { return nil }
         return await read.call(project)
-    }
-}
-
-/// The engine as `workspace.deleteAfterTurn` and the calls that follow it reach it: it keeps the Deletes, what clients told of
-/// their dialogs and their answers.
-final class WorkspaceDeleteSource: Sendable {
-    private struct Reach {
-        let call: @Sendable () -> HostEngine?
-    }
-
-    private let reach = Mutex<Reach?>(nil)
-
-    /// Reaches the engine through `reach` from now on.
-    func follow(_ reach: @escaping @Sendable () -> HostEngine?) {
-        self.reach.withLock { $0 = Reach(call: reach) }
-    }
-
-    /// The engine.
-    ///
-    /// - Throws: `HostError.offline` before the engine follows or once it is gone.
-    func engine() throws(HostError) -> HostEngine {
-        guard let engine = reach.withLock({ $0 })?.call() else { throw HostError.offline }
-        return engine
     }
 }
 

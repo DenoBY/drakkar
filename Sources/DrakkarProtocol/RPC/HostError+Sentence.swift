@@ -29,6 +29,7 @@ extension HostError: UserFacingError {
         case .automation(let error): error
         case .place(let refusal): refusal
         case .automationMove(let refusal): refusal
+        case .connections(let error): error
         default: nil
         }
     }

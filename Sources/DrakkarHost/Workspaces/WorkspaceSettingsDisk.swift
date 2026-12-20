@@ -14,9 +14,20 @@ import DrakkarModel
     import Musl
 #endif
 
+/// What reads the files of the projects' workspace settings for the maker: the host's disk, or a test's gate over it.
+package protocol WorkspaceSettingsReading: Sendable {
+    /// Reads the files of a project's workspace settings.
+    ///
+    /// - Parameters:
+    ///   - project: The project's root.
+    ///   - copyListFiles: The agents' copy-list files to look for, in order (``AgentRegistry/copyListFiles``).
+    /// - Returns: What the files hold.
+    func files(of project: URL, copyListFiles: [String]) async -> WorkspaceSettingsFiles
+}
+
 /// The files of the projects' workspace settings on the host's disk: `.drakkar/workspace/workspace.json`, the
 /// agents' copy-list files and the scripts beside them.
-package struct WorkspaceSettingsDisk: WorkspaceSettingsStore {
+package struct WorkspaceSettingsDisk: WorkspaceSettingsStore, WorkspaceSettingsReading {
     let log: DrakkarLog
     /// The machine's git, which tells what the main checkout's files are to it; `nil` tells nothing.
     let git: (any GitClient)?

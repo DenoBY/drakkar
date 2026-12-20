@@ -131,7 +131,7 @@ package actor PreferencesFile: PreferencesBacking {
             guard !entries.isEmpty || missingReadsAppState else { return try file.remove() }
             try file.write(Content(projectPreferences: entries))
         } catch {
-            log.error("Project preferences not written", detail: error.sentence)
+            log.error("Project preferences not written", error: error)
         }
     }
 }

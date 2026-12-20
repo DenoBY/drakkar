@@ -8,8 +8,6 @@ enum AutomationScriptEnvironment {
     static let dataFolder = "DRAKKAR_DATA"
     /// The variable that names the file with the result, for `Run after`.
     static let result = "DRAKKAR_RESULT"
-    /// The folder the script's `PATH` starts with, for the `ssh` of its connections; it never reaches the script.
-    static let pathPrefix = "DRAKKAR_SSH_BIN"
 
     /// Returns what a script gets of `environment`: the user's own, without Drakkar's variables, an agent session's
     /// (`sessions`), and what reads as a secret: a script gets secrets only by name, from its connection.

@@ -16,7 +16,6 @@ struct ServerStartsTests {
             try HostEvent(
                 hostId: host,
                 seq: 1,
-                topic: .agentStarts,
                 key: key,
                 body: body,
                 at: Timestamp(Date()),

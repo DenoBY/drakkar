@@ -14,12 +14,9 @@ package struct EventTopic: RawRepresentable, Codable, Hashable, Sendable {
         self.rawValue = rawValue
     }
 
-    /// Projects placed on the machine.
-    package static let places = EventTopic(rawValue: "places")
     package static let workspaces = EventTopic(rawValue: "workspaces")
     /// Agent statuses.
     package static let agents = EventTopic(rawValue: "agents")
-    package static let sessions = EventTopic(rawValue: "sessions")
     package static let backlog = EventTopic(rawValue: "backlog")
     /// Review's notes and drafts of a project's copies.
     package static let reviewNotes = EventTopic(rawValue: "reviewNotes")
@@ -39,6 +36,14 @@ package struct EventTopic: RawRepresentable, Codable, Hashable, Sendable {
     package static let connections = EventTopic(rawValue: "connections")
     /// Where the machine stands with its own sign-ins to the MCP servers of connections (``ConnectionSignInState``).
     package static let connectionSignIns = EventTopic(rawValue: "connectionSignIns")
+    /// The connections of the user's Mac changed through its engine, and the deleted ones whose Undo works
+    /// (``ConnectionBookSnapshot``).
+    package static let connectionBook = EventTopic(rawValue: "connectionBook")
+    /// The host's copy of the Mac's flows and the changes its agents ask for (``FlowsTopicSnapshot``).
+    package static let flows = EventTopic(rawValue: "flows")
+    /// The agents a host started itself in the workspaces its agents created, and the setups that wait before it does;
+    /// its state is `{"started": [HostStartedAgent], "waiting": [HostSetupWait], "running": [HostRunningSetup]}`.
+    package static let agentStarts = EventTopic(rawValue: "agentStarts")
 }
 
 /// One entry of a host's event journal.
@@ -56,13 +61,12 @@ package struct HostEvent: Codable, Hashable, Sendable {
     /// The run of the host whose journal the event is in: `seq` counts within one run.
     package var runId: UUID
 
-    /// Creates the event that tells `body`.
+    /// Creates the event that tells `body`, in the body's topic.
     ///
     /// - Throws: `EncodingError` when the body's payload cannot be encoded.
     package init(
         hostId: HostID,
         seq: UInt64,
-        topic: EventTopic,
         key: String,
         body: HostEventBody,
         at: Timestamp,
@@ -70,7 +74,7 @@ package struct HostEvent: Codable, Hashable, Sendable {
     ) throws {
         self.hostId = hostId
         self.seq = seq
-        self.topic = topic
+        topic = body.topic
         self.key = key
         kind = body.kind
         payload = try body.payload()

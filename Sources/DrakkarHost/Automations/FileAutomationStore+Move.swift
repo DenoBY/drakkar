@@ -154,7 +154,7 @@ extension FileAutomationStore {
                 try AutomationRequestFolder(places: places, log: log).submit(action, now: now())
             } catch {
                 // The move stands: the schedule counts from the moment the scheduler first sees it.
-                log.error("A moved automation's schedule times were not passed on", detail: error.description)
+                log.error("A moved automation's schedule times were not passed on", error: error)
             }
         }
         return AutomationImport(slug: slug, key: package.key, allowed: allowed)
@@ -210,7 +210,7 @@ extension FileAutomationStore {
                     current.set(true, for: id, at: ticks.moment(of: id) ?? now())
                 }
             } catch {
-                log.error("An automation's Allow or tick was not put back", detail: error.description)
+                log.error("An automation's Allow or tick was not put back", error: error)
             }
         }
     }

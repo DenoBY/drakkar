@@ -182,10 +182,15 @@ struct ConnectionsSignInTests {
 
     private func setup(server: Bool = false) async throws -> Setup {
         let signIns = FakeSignIns()
-        let fixture = try AutomationsFixture(syncsConnections: true, signIns: signIns) { page in
-            signIns.noteOpened(page)
-            return true
-        }
+        let fixture = try AutomationsFixture(
+            syncsConnections: true,
+            signIns: signIns,
+            openInBrowser: { page in
+                signIns.noteOpened(page)
+                return true
+            },
+            watchesConnections: true
+        )
         _ = await fixture.harness.open()
         try await fixture.connections.save(Self.atlassian, replacing: nil)
         guard server else { return Setup(fixture: fixture, signIns: signIns, server: nil) }
@@ -248,8 +253,8 @@ struct ConnectionsSignInTests {
             name: "keyed",
             kind: .mcpHTTP(MCPHTTPServer(url: Self.url, headers: ["X-Api-Key": "${API_KEY}"]))
         )
-        #expect(ConnectionsStore.keyFailure(asks, of: org).cause == .needsSignIn)
-        #expect(ConnectionsStore.keyFailure(asks, of: keyed).cause == .keyNotAccepted)
+        #expect(asks.keyRefused(sendsKey: org.sendsKey).cause == .needsSignIn)
+        #expect(asks.keyRefused(sendsKey: keyed.sendsKey).cause == .keyNotAccepted)
 
         try await connections.save(org, replacing: nil)
         try await connections.save(keyed, replacing: nil)
@@ -403,13 +408,12 @@ struct ConnectionsSignInTests {
         let setup = try await setup()
         let connections = setup.fixture.connections
         let journal = ConnectionCallJournal(folder: setup.fixture.support)
-        await connections.refreshCalls()
+        #expect(await eventually { connections.callsRead })
         setup.signIns.setRecord(FakeSignIns.record(resource: Self.url).expiring(), of: Self.name)
         let needsSignIn = ConnectionFailure(.needsSignIn, detail: "The server asks you to sign in.", fix: "Sign in.")
 
         await journal.note(Self.name, failure: needsSignIn, caller: "Morning digest")
-        await connections.refreshCalls()
-        #expect(setup.expiries == [Self.mac])
+        #expect(await eventually { setup.expiries == [Self.mac] })
         #expect(setup.failedCalls.isEmpty)
         #expect(setup.fixture.app.noticeProblems.contains(.connectionSignInExpired(Self.mac)))
         #expect(setup.row(.thisMac)?.state == .expired)
@@ -417,7 +421,7 @@ struct ConnectionsSignInTests {
         #expect(setup.store.needsSignIn(Self.name))
 
         await journal.note(Self.name, failure: needsSignIn, caller: "claude in shop")
-        await connections.refreshCalls()
+        #expect(await eventually { connections.calls[Self.name]?.caller == "claude in shop" })
         #expect(setup.expiries == [Self.mac])
 
         setup.store.signIn(Self.name, on: .thisMac)
@@ -474,6 +478,28 @@ struct ConnectionsSignInTests {
         #expect(await eventually { try await server.kept().map(\.name) == ["jira"] })
         #expect(await eventually { try await setup.kept().map(\.connection) == ["jira"] })
         #expect(isSignedIn(setup.row(.server("dev-1"), of: "jira")))
+        setup.fixture.connections.stop()
+    }
+
+    @Test func aRenameAnotherClientMakesTakesTheServersSignInToTheNewNameBeforeTheSync() async throws {
+        let setup = try await setup(server: true)
+        try await signInServer(setup)
+        let server = try #require(setup.server)
+        let other = HostClient(
+            identity: HostClient.Identity(
+                build: setup.fixture.harness.thisMac.build,
+                client: ClientInfo(kind: .mac, id: "other", name: "Other"),
+                requiresExactBuild: true
+            )
+        )
+        _ = try await other.connect(over: await setup.fixture.harness.thisMac.connect())
+
+        _ = try await HostConnectionBook(client: other).rename(Self.name, to: "jira")
+
+        #expect(await eventually { try await server.kept().map(\.name) == ["jira"] })
+        #expect(await eventually { try await setup.kept().map(\.connection) == ["jira"] })
+        #expect(isSignedIn(setup.row(.server("dev-1"), of: "jira")))
+        await other.disconnect()
         setup.fixture.connections.stop()
     }
 

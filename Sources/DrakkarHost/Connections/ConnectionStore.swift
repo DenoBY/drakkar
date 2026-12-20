@@ -92,9 +92,9 @@ package actor ConnectionStore {
     /// The address of the MCP HTTP server of `connection` with its secrets filled in, `nil` when the store keeps no
     /// such connection.
     func serverURL(of connection: String) -> String? {
-        guard let kept = try? loaded()[connection], let url = kept.definition["server"]?["url"]?.stringValue else {
-            return nil
-        }
+        guard let kept = try? loaded()[connection], case .mcpHTTP(let server)? = try? Connection(synced: kept).kind
+        else { return nil }
+        let url = server.url
         var values: [String: String] = [:]
         for name in SecretReference.names(in: url) {
             values[name] = (try? value(of: SecretKey(connection: connection, name: name))) ?? nil
@@ -161,7 +161,7 @@ package actor ConnectionStore {
             do throws(VersionedFileError) {
                 try file.remove()
             } catch {
-                log.error("A secret not removed", detail: error.sentence)
+                log.error("A secret not removed", error: error)
                 throw .internal
             }
         }
@@ -312,7 +312,7 @@ package actor ConnectionStore {
             do throws(StoredFile.Failure) {
                 try StoredFile.remove(folder.appending(path: file, directoryHint: .notDirectory))
             } catch {
-                log.error("A secret not removed", detail: error.reason)
+                log.error("A secret not removed", error: error)
                 throw .internal
             }
         }

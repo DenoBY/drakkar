@@ -2,14 +2,16 @@ import DrakkarModel
 import DrakkarProtocol
 import Foundation
 
-/// The calls of connections on each server whose host answers, as they end.
+/// The calls of connections on this Mac and on each server whose host answers, as they end.
 ///
-/// Each goes into this Mac's journal of calls (``ConnectionsStore/noteServerCalls(_:on:)``), so a server's call
-/// shows in its card and is told as this Mac's. The server's own sign-ins to MCP servers come the same way
+/// This Mac's engine tells the calls its journal holds, whoever made them (``ConnectionsStore/takeCalls(_:)``). A
+/// server's go into that journal (``ConnectionsStore/noteServerCalls(_:on:)``), so a server's call shows in its card
+/// and is told as this Mac's. The server's own sign-ins to MCP servers come the same way
 /// (``ConnectionSignInsStore/take(_:from:)``).
 final class ServerConnectionCallFeeds {
     weak var app: AppStore?
     private var feeds: [String: Feed] = [:]
+    private var thisMac: Task<Void, Never>?
     private var isStarted = false
 
     /// One server's following, over the client it was started on.
@@ -24,15 +26,25 @@ final class ServerConnectionCallFeeds {
         }
     }
 
-    /// Follows the servers that answer, once the connections' files are read and their names settled.
+    /// Follows this Mac and the servers that answer, once the connections' files are read and their names settled.
     func start() {
         isStarted = true
+        if thisMac == nil, let client = app?.machines.thisMac.client {
+            let batches = HostConnections(client: client).callBatches()
+            thisMac = Task { [weak self] in
+                for await batch in batches {
+                    await self?.app?.connections.takeCalls(batch)
+                }
+            }
+        }
         sync()
     }
 
     /// Stops every following, before the app quits.
     func stop() {
         isStarted = false
+        thisMac?.cancel()
+        thisMac = nil
         feeds.values.forEach { $0.cancel() }
         feeds = [:]
     }

@@ -345,12 +345,15 @@ final class DiskWorkspaces {
 
     /// What this Mac's host's own Deletes run on: the app's spies, so they remove, purge and stop processes as the
     /// app's own removals do.
+    ///
+    /// Their wait for the window to retire the tabs never lapses: the window's answer, or its leaving, ends it however
+    /// long a loaded machine takes.
     private static func deleteParts(
         _ removals: RemovalSpy,
         _ occupancy: OccupancySpy,
         _ leftBehind: LeftBehindSpy
     ) -> DeleteParts {
-        DeleteParts(remover: removals, occupancy: occupancy, leftBehind: leftBehind)
+        DeleteParts(remover: removals, occupancy: occupancy, leftBehind: leftBehind, afterRetireWait: { _, _ in })
     }
 
     private static func reviewCenter(details: any GitDetails, app: AppStore) -> ReviewCenter {

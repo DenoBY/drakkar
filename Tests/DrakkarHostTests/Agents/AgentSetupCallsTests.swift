@@ -32,11 +32,11 @@ struct AgentSetupCallsTests {
             setup
             ? ClaudeHostAdapter(setup: claude) : ClaudeHostAdapter(folders: claude.folders.claudeFolders)
         let engine = HostEngine(
+            role: setup ? .server : .userMac,
             identity: HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: "test-build"),
             platform: platform,
             storage: .inMemory,
-            adapters: HostAgentAdapters([adapter]),
-            startsAgents: setup
+            adapters: HostAgentAdapters([adapter])
         )
         return (engine, version)
     }

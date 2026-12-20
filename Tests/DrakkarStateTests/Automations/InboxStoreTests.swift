@@ -1020,7 +1020,7 @@ struct AutomationsConnectionsTests {
         #expect(try await store.save(connection, replacing: nil) == .allowed)
         #expect(store.entry(named: "TELEGRAM_TOKEN")?.change == nil)
 
-        let config = try #require(fixture.app.services.automations?.connections)
+        let config = ConnectionsConfig(folder: fixture.support, keychain: fixture.keychain)
         let proposed = Connection(name: "logs", kind: .mcpHTTP(MCPHTTPServer(url: "https://example.com/mcp")))
         try await config.propose(proposed)
         await store.refresh()

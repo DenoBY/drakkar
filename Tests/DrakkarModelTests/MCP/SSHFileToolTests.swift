@@ -142,6 +142,32 @@ struct SSHFileToolTests {
         #expect(failure.description.contains(tmp))
     }
 
+    @Test("A window's Scratch folder is taken plainly, the home folder too, but not the root or what holds home")
+    func scratchFolder() throws {
+        let root = try TempFolder()
+        let home = try root.folder("home")
+        let scratch = try root.folder("home/scratch")
+        let links = try root.folder("links")
+        try FileManager.default.createSymbolicLink(at: links.appending(path: "to-home"), withDestinationURL: home)
+        try FileManager.default.createSymbolicLink(at: links.appending(path: "to-root"), withDestinationURL: root.url)
+        let plainHome = PathKey.plain(home)
+        func taken(_ told: String) -> String? {
+            SSHLocalFolders.scratchFolder(told, home: plainHome, canonical: Self.canonical)
+        }
+
+        #expect(taken(PathKey.plain(scratch)) == PathKey.plain(scratch))
+        #expect(taken(PathKey.plain(scratch) + "/") == PathKey.plain(scratch))
+        #expect(taken(plainHome) == plainHome)
+        #expect(taken(plainHome + "/") == plainHome)
+        #expect(taken(PathKey.plain(links) + "/to-home") == PathKey.plain(links) + "/to-home")
+        #expect(taken("/Users/u/not-yet") == "/Users/u/not-yet")
+        let refused = [
+            "", "/", ".", "..", "scratch", "~", "~/scratch", PathKey.plain(root.url), "\(plainHome)/scratch/..",
+            "\(plainHome)/./scratch", "\(plainHome)//scratch", "\(plainHome)/..", PathKey.plain(links) + "/to-root",
+        ]
+        for told in refused { #expect(taken(told) == nil, "\(told)") }
+    }
+
     @Test("A caller's folder is where its copies go; none copies nothing")
     func callerFolders() {
         #expect(ConnectionCaller.agent(.scratch).localFolder == nil)

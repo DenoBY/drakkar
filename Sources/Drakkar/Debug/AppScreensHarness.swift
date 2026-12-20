@@ -66,6 +66,8 @@ final class AppScreensHarness {
     private var window: WelcomeWindowController?
     /// What Settings › Automations runs on, on its own states only.
     private let automations: AutomationServices?
+    /// The connections of the automations' pages, which the fixture writes as the user would have.
+    private let automationConnections: ConnectionServices?
     /// The sample machines of the machine states (``MachinesHarnessFixture``).
     private var machines: MachinesModel?
     private var machineCard: MachineCard?
@@ -93,18 +95,6 @@ final class AppScreensHarness {
             cacheDirectory: folder.file("lsp").path(percentEncoded: false)
         )
         let trash = FileFlowStore.trash(into: url.appending(path: "Trash", directoryHint: .isDirectory))
-        let (thisMac, thisMacHooks) = AppDelegate.makeThisMacEngine(
-            trash: { _ = try trash($0) },
-            storage: ThisMacHost.storage(in: folder),
-            claude: ClaudeFolders(root: homes.claude.root),
-            home: homes.home,
-            languageServers: AppDelegate.languageServerSetup(languageServers)
-        )
-        let thisMacServers = HostLanguageServers(client: thisMac.client)
-        let git = HostGitClient(client: thisMac.client)
-        let watcher = SystemFileWatcher(folders: FSEventsWatcher())
-        let locator: any AgentLocator =
-            state == "firstrun-missing" ? MissingClaude() : LoginShellClaudeLocator(runner: runner)
         let connections =
             state.hasPrefix("settings-connections")
             ? ConnectionsHarnessFixture(
@@ -115,14 +105,36 @@ final class AppScreensHarness {
             )
             : nil
         self.connections = connections
-        let automations =
-            state.hasPrefix("settings-automations")
-            ? AutomationsHarnessFixture.services(
+        var automations: AutomationServices?
+        var automationConnections: ConnectionServices?
+        // The window reads and changes the connections through this Mac's host, as the app's does.
+        var book: MacConnectionsBook? = connections?.book
+        if state.hasPrefix("settings-automations") {
+            let made = AutomationsHarnessFixture.connections(of: folder)
+            automationConnections = made
+            automations = AutomationsHarnessFixture.services(
                 folder: folder,
+                connections: made,
                 trash: url.appending(path: "Trash", directoryHint: .isDirectory),
                 turnedOff: state == "settings-automations-login-items"
-            ) : nil
+            )
+            book = MacConnectionsBook(services: made, folder: folder, removesLeftValues: false)
+        }
         self.automations = automations
+        self.automationConnections = automationConnections
+        let (thisMac, thisMacHooks) = AppDelegate.makeThisMacEngine(
+            trash: { _ = try trash($0) },
+            storage: ThisMacHost.storage(in: folder),
+            claude: ClaudeFolders(root: homes.claude.root),
+            home: homes.home,
+            languageServers: AppDelegate.languageServerSetup(languageServers),
+            connections: book
+        )
+        let thisMacServers = HostLanguageServers(client: thisMac.client)
+        let git = HostGitClient(client: thisMac.client)
+        let watcher = SystemFileWatcher(folders: FSEventsWatcher())
+        let locator: any AgentLocator =
+            state == "firstrun-missing" ? MissingClaude() : LoginShellClaudeLocator(runner: runner)
         store = AppStore(
             services: StoreServices(
                 git: MachineGit(git: git, workspaceSettings: HostWorkspaceSettings(client: thisMac.client)),
@@ -267,9 +279,13 @@ final class AppScreensHarness {
     }
 
     private func writeAutomations() async {
-        guard let automations else { return }
+        guard let automations, let automationConnections else { return }
         do {
-            try await AutomationsHarnessFixture.write(state: state, services: automations)
+            try await AutomationsHarnessFixture.write(
+                state: state,
+                services: automations,
+                connections: automationConnections.config
+            )
         } catch {
             Self.log.error("Automations fixture not written", error: error)
         }

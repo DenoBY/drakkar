@@ -58,37 +58,14 @@ package struct ServerAutomationConnections: AutomationConnectionSource {
 
     /// A kept connection as a run uses it.
     private struct Kept {
-        enum Kind {
-            case stdio(MCPStdioServer)
-            case http(MCPHTTPServer)
-            case ssh(SSHTarget)
-            case secret
-        }
-
-        var name: String
-        var kind: Kind
+        var connection: Connection
         /// The agents of the projects it goes to, by their roots here; Scratch's get every one.
         var binding: ConnectionBinding
+        /// Its host as this server reaches it, for an SSH connection.
+        var ssh: SSHTarget?
 
-        /// The folder it is in, `nil` for the top level: `primrose` of `primrose.landing`.
-        var folder: String? { name.firstIndex(of: ".").map { String(name[..<$0]) } }
-
-        /// The name within its folder.
-        var shortName: String { name.firstIndex(of: ".").map { String(name[name.index(after: $0)...]) } ?? name }
-
-        /// The secrets its settings refer to as `${NAME}`; a plain secret names itself.
-        var secretNames: [String] {
-            switch kind {
-            case .stdio(let server):
-                ([server.command] + server.args + server.env.keys.sorted().compactMap { server.env[$0] })
-                    .flatMap(SecretReference.names(in:))
-            case .http(let server):
-                ([server.url] + server.headers.keys.sorted().compactMap { server.headers[$0] })
-                    .flatMap(SecretReference.names(in:))
-            case .ssh: []
-            case .secret: [shortName]
-            }
-        }
+        var name: String { connection.name }
+        var kind: ConnectionKind { connection.kind }
 
         /// Whether an automation of the project at `projectPath` may take it: one bound to its project; any for one of
         /// no project.
@@ -97,44 +74,21 @@ package struct ServerAutomationConnections: AutomationConnectionSource {
             return binding.includes(.project(projectPath), by: SyncedConnection.rootKey)
         }
 
+        /// The connection as the Mac sent it; `nil` for one this Drakkar does not read.
         init?(_ synced: SyncedConnection) {
-            name = synced.name
+            guard let connection = try? Connection(synced: synced) else { return nil }
+            self.connection = connection
             binding = synced.binding
-            let definition = synced.definition
-            if definition["kind"]?.stringValue == "ssh" {
-                guard let host = definition["host"]?.stringValue, let user = definition["user"]?.stringValue else {
-                    return nil
-                }
-                kind = .ssh(
-                    SSHTarget(
-                        host: host,
-                        port: definition["port"]?.intValue ?? 22,
-                        user: user,
-                        keyPath: synced.keyPath,
-                        machine: synced.machine,
-                        knownHosts: synced.knownHosts ?? []
-                    )
+            if case .ssh(let server) = connection.kind {
+                ssh = SSHTarget(
+                    host: server.host,
+                    port: server.port,
+                    user: server.user,
+                    keyPath: synced.keyPath,
+                    machine: synced.machine,
+                    knownHosts: synced.knownHosts ?? []
                 )
-                return
             }
-            switch definition["kind"]?.stringValue {
-            case "mcp":
-                guard let server = definition["server"] else { return nil }
-                if let url = server["url"]?.stringValue {
-                    kind = .http(MCPHTTPServer(url: url, headers: Self.strings(server["headers"])))
-                } else if let command = server["command"]?.stringValue {
-                    let args = server["args"]?.arrayValue?.compactMap(\.stringValue) ?? []
-                    kind = .stdio(MCPStdioServer(command: command, args: args, env: Self.strings(server["env"])))
-                } else {
-                    return nil
-                }
-            case "secret": kind = .secret
-            default: return nil
-            }
-        }
-
-        private static func strings(_ value: JSONValue?) -> [String: String] {
-            (value?.objectValue ?? [:]).compactMapValues(\.stringValue)
         }
     }
 
@@ -146,13 +100,13 @@ package struct ServerAutomationConnections: AutomationConnectionSource {
             let list = try await store.list()
             return Dictionary(list.compactMap(Kept.init).map { ($0.name, $0) }) { first, _ in first }
         } catch {
-            log.error("The connections of a run do not read", detail: "\(error)")
+            log.error("The connections of a run do not read", error: error)
             throw Self.unreadable
         }
     }
 
     private static func folders(of kept: [String: Kept]) -> Set<String> {
-        Set(kept.values.compactMap(\.folder))
+        Set(kept.values.compactMap(\.connection.folder))
     }
 
     /// The first connection the automation names that it cannot have: gone, not bound to its project, or SSH without a
@@ -165,7 +119,7 @@ package struct ServerAutomationConnections: AutomationConnectionSource {
             guard connection.reaches(automation.projectPath) else {
                 return AutomationConnectionRefusal("\(name) isn't bound to this automation's project")
             }
-            if case .ssh(let target) = connection.kind, target.keyPath == nil { return Self.noKey(name, target) }
+            if let target = connection.ssh, target.keyPath == nil { return Self.noKey(name, target) }
         }
         return nil
     }
@@ -228,7 +182,7 @@ package struct ServerAutomationConnections: AutomationConnectionSource {
             }
             // An old `secret_from` of an SSH connection turned on its `ssh` for scripts, nothing in the env.
             guard case .secret = connection.kind else { continue }
-            guard let value = try await values(of: connection)[connection.shortName] else { continue }
+            guard let value = try await values(of: connection)[connection.connection.shortName] else { continue }
             secrets.variables[variable] = value
             secrets.hidden.append(value)
         }
@@ -257,13 +211,13 @@ package struct ServerAutomationConnections: AutomationConnectionSource {
     /// - Throws: ``AutomationConnectionRefusal`` naming the first secret without a value.
     private func values(of connection: Kept) async throws(AutomationConnectionRefusal) -> [String: String] {
         var values: [String: String] = [:]
-        for secret in connection.secretNames {
+        for secret in connection.connection.secretNames {
             let key = SecretKey(connection: connection.name, name: secret)
             let value: String?
             do throws(HostError) {
                 value = try await store.value(of: key)
             } catch {
-                log.error("A secret of a run does not read", detail: "\(connection.name): \(error)")
+                log.error("A secret of a run does not read", error: error, context: connection.name)
                 throw Self.unreadable
             }
             guard let value else {
@@ -284,13 +238,13 @@ package struct ServerAutomationConnections: AutomationConnectionSource {
     package func sshNames(of automation: Automation) async -> [String] {
         let kept = (try? await kept()) ?? [:]
         return automation.connectionNames(folders: Self.folders(of: kept)).filter { name in
-            guard case .ssh(let target) = kept[name]?.kind else { return false }
+            guard let target = kept[name]?.ssh else { return false }
             return target.keyPath != nil && automation.scriptsRunCommands(on: name)
         }
     }
 
     package func writeSSHCommand(for names: [String], in folder: URL) throws {
-        try SSHTarget.writeScriptCommand(for: names, program: program, in: folder)
+        try AutomationSSHCommand(names: names, program: program, subcommand: Self.sshCommand).write(in: folder)
     }
 
     /// Runs `command` on the host of the SSH connection `name`, with the key at this server's path for it.
@@ -379,7 +333,7 @@ package struct ServerAutomationConnections: AutomationConnectionSource {
         } catch {
             return .failure(SSHExecFailure(ErrorText.of(error)))
         }
-        guard case .ssh(let target) = kept[name]?.kind else {
+        guard let target = kept[name]?.ssh else {
             return .failure(SSHExecFailure("There is no SSH connection \(name)."))
         }
         guard let keyPath = target.keyPath else {
@@ -434,7 +388,7 @@ package struct ServerAutomationConnections: AutomationConnectionSource {
 
     /// Where the SSH connection `name` signs in from here, as its failures name it; `nil` for none.
     func sshPlace(of name: String) async -> ConnectionFailure.SSHPlace? {
-        guard case .ssh(let target) = (try? await kept())?[name]?.kind else { return nil }
+        guard let target = (try? await kept())?[name]?.ssh else { return nil }
         return ConnectionFailure.SSHPlace(
             user: target.user,
             host: target.host,
@@ -486,14 +440,14 @@ package struct ServerAutomationConnections: AutomationConnectionSource {
             throw AutomationConnectionRefusal("There is no connection \(name). Add it in Settings > Connections.")
         }
         switch connection.kind {
-        case .stdio:
+        case .mcpStdio:
             let values = try await values(of: connection)
             return Reaching(
                 kind: .stdio(try await launch(name, environment: environment)),
                 values: Array(values.values),
                 sendsKey: false
             )
-        case .http(let server):
+        case .mcpHTTP(let server):
             let values = try await values(of: connection)
             return Reaching(
                 kind: .http(server.filled(with: values)),
@@ -522,7 +476,7 @@ package struct ServerAutomationConnections: AutomationConnectionSource {
         var environment: [String: String] = [:]
         for (variable, name) in pick.connections {
             guard let connection = kept[name], let values = try? await values(of: connection),
-                let value = values[connection.shortName]
+                let value = values[connection.connection.shortName]
             else { continue }
             environment[variable] = value
         }
@@ -540,7 +494,7 @@ package struct ServerAutomationConnections: AutomationConnectionSource {
     package func launch(_ name: String, environment: [String: String]) async throws(AutomationConnectionRefusal)
         -> MCPStdioServer
     {
-        guard let connection = try await kept()[name], case .stdio(let server) = connection.kind else {
+        guard let connection = try await kept()[name], case .mcpStdio(let server) = connection.kind else {
             throw AutomationConnectionRefusal("There is no connection \(name) with a server to start.")
         }
         var filled = server.filled(with: try await values(of: connection))

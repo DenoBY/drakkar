@@ -23,7 +23,8 @@ extension AgentWorkspaceBroker {
         else { return await hostAnswer(tool, arguments, agentID: agentID) }
         let ask: ReviewStore.HostChangeAsk = { facts throws(HostError) in
             let rows = app.workspaceRowsFacts(of: project)
-            let answer = await app.runInHost(tool, arguments: arguments, agentID: agentID, rows: rows, change: facts)
+            let context = ToolContext.pane(.change(facts, rows: rows))
+            let answer = await app.runInHost(tool, arguments: arguments, agentID: agentID, context: context)
             return try answer.get()
         }
         if project.workspaceGroup(of: workspace) != nil {

@@ -14,11 +14,13 @@ extension LocalHost {
     ///   - processes: What the engine starts its programs with, git among them.
     ///   - trash: Where its git moves what a conflict's choice removes; by default nothing goes.
     ///   - automations: The automations whose files the engine serves, as the app's does; `nil` for none.
+    ///   - connections: The Mac's connections, as the app's engine has them; `nil` for none.
     /// - Returns: The host, for an ``AppStore`` or a ``MachineStore``.
     static func inProcess(
         processes: any ProcessRunner = SystemProcessRunner(),
         trash: @escaping DarwinPlatform.Trash = { _ in throw CocoaError(.featureUnsupported) },
-        automations: AutomationRunnerParts? = nil
+        automations: AutomationRunnerParts? = nil,
+        connections: (any ConnectionsBook)? = nil
     ) -> LocalHost {
         let identity = HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: "test")
         let engine = HostEngine(
@@ -33,6 +35,7 @@ extension LocalHost {
                     )
                 )
             ]),
+            connections: connections,
             automations: automations,
             flowFold: FlowSlug.folded
         )

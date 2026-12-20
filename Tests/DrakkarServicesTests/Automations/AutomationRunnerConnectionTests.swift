@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarLocalFiles
 import DrakkarModel
 import DrakkarTestSupport
 import Foundation
@@ -601,13 +602,13 @@ struct AutomationRunnerConnectionTests {
             ofItemAtPath: program.path(percentEncoded: false)
         )
         let support = AppSupportFolder(url: try temp.folder("Application Support"))
-        try SSHScriptWrapper.write(
-            in: bin,
-            connections: ["prod", "stage"],
+        let command = MacAutomationConnections.sshCommand(
+            for: ["prod", "stage"],
             program: program.path(percentEncoded: false),
             supportFolder: support
         )
-        let wrapper = bin.appending(path: "ssh", directoryHint: .notDirectory)
+        try command.write(in: bin)
+        let wrapper = bin.appending(path: AutomationSSHCommand.fileName, directoryHint: .notDirectory)
         #expect(
             try FileManager.default.attributesOfItem(atPath: wrapper.path(percentEncoded: false))[.posixPermissions]
                 as? Int == 0o700

@@ -304,7 +304,7 @@ struct AutomationRunSteps: Sendable {
         } catch {
             throw StepEnd.failed("The ssh command for scripts could not be written: \(ErrorText.of(error))")
         }
-        variables[AutomationScriptEnvironment.pathPrefix] = PathKey.plain(bin)
+        variables[AutomationSSHCommand.pathVariable] = PathKey.plain(bin)
         return variables
     }
 
@@ -318,7 +318,7 @@ struct AutomationRunSteps: Sendable {
     ) async throws -> ProcessResult {
         let context = place.context
         var variables = environment
-        if let bin = variables.removeValue(forKey: AutomationScriptEnvironment.pathPrefix) {
+        if let bin = variables.removeValue(forKey: AutomationSSHCommand.pathVariable) {
             variables["PATH"] = [bin, variables["PATH"]].compactMap { $0 }.joined(separator: ":")
         }
         let folder = places.automation(context.slug)

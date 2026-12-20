@@ -8,6 +8,8 @@ import DrakkarProtocol
 final class AwakeKeeper {
     /// What works on the machine.
     var work = MachineWork()
+    /// The status the `machine` topic last told.
+    var told: AwakeStatus?
     private(set) var enabled: Bool
     private let hold: (any SleepHold)?
     private let releaseDelay: Duration

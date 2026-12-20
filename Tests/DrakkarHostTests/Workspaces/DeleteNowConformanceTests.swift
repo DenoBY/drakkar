@@ -1,6 +1,7 @@
 import DrakkarHost
 import DrakkarModel
 import DrakkarProtocol
+import DrakkarTestSupport
 import Foundation
 import Testing
 
@@ -130,6 +131,33 @@ extension HostSuites.HostConformanceTests {
             await asker.disconnect()
             withExtendedLifetime(fixture) {}
         }
+    }
+
+    @Test("A client that keeps silent keeps the workspace once the engine's wait for it lapses, by the engine's clock")
+    func theWaitForAnAnswerGoesByTheEnginesClock() async throws {
+        let waits = HeldWaits()
+        let host = InProcessHost(deleteParts: DeleteParts(afterRetireWait: waits.start))
+        let asker = client(of: host)
+        let (request, fixture) = try await workspaceToDelete(on: host, with: asker)
+        let silent = client(of: host)
+        try await silent.connect(over: await host.connect())
+        var news = await silent.events([.workspaces]).makeAsyncIterator()
+        guard case .snapshot? = try await news.next() else {
+            Issue.record("expected the snapshot of the topic first")
+            return
+        }
+        async let asked = HostWorkspaceDeletes(client: asker).deleteNow(request, id: UUID(), undo: .seconds(60))
+        _ = try #require(try await Self.nextRetiring(&news))
+        #expect(await eventually { waits.count == 1 })
+        #expect(waits.durations == [HostEngine.retireWait])
+        waits.lapse(0)
+        let done = try await asked
+        let reason = "Drakkar did not answer whether its tabs there may close. Delete it from Review."
+        #expect(done.outcome == .kept(DeleteRefusal(reason: reason)))
+        #expect(try await host.disk.size(of: request.workspace.appending(path: "README.md")) != nil)
+        await silent.disconnect()
+        await asker.disconnect()
+        withExtendedLifetime(fixture) {}
     }
 
     @Test(arguments: HostKind.allCases)

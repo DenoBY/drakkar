@@ -45,18 +45,23 @@ struct WorkspaceToolApplyTests {
             applied: WorkspaceToolApplied? = nil,
             origin: String = "mac"
         ) async -> AgentToolAnswer {
-            await server.engine.answerTool(
+            let rows = rows ?? row()
+            let settings = SettingsToolFacts(projects: [PathKey.normalized(server.repository): .init()])
+            return await server.engine.answerTool(
                 AgentToolParams(
                     agentID: "main",
                     tool: WorkspaceSettingsMCPTools.runWorkspaceSetup,
                     arguments: arguments,
-                    settings: SettingsToolFacts(projects: [PathKey.normalized(server.repository): .init()]),
-                    rows: rows ?? row(),
-                    applied: applied
+                    context: applied.map { .applied($0, rows: rows) } ?? .pane(.settings(settings, rows: rows))
                 ),
                 origin: origin
             )
         }
+    }
+
+    /// What this Mac's window tells of the settings of the fixture's project.
+    private static func settings(_ fixture: Fixture) -> SettingsToolFacts {
+        SettingsToolFacts(projects: [PathKey.normalized(fixture.server.repository): .init()])
     }
 
     /// `try_workspace_setup` from this Mac's window for the main checkout's agent, which shows the workspace `draft`
@@ -66,17 +71,17 @@ struct WorkspaceToolApplyTests {
         applied: WorkspaceToolApplied? = nil,
         origin: String = "mac"
     ) async -> AgentToolAnswer {
-        await fixture.server.engine.answerTool(
+        let rows = WorkspaceRowsFacts(
+            rows: [],
+            creating: [WorkspaceRowsFacts.Creating(name: "setup-trial-1", createdBy: .user, copiedFiles: nil)]
+        )
+        return await fixture.server.engine.answerTool(
             AgentToolParams(
                 agentID: "main",
                 tool: WorkspaceSettingsMCPTools.tryWorkspaceSetup,
                 arguments: [:],
-                settings: SettingsToolFacts(projects: [PathKey.normalized(fixture.server.repository): .init()]),
-                rows: WorkspaceRowsFacts(
-                    rows: [],
-                    creating: [WorkspaceRowsFacts.Creating(name: "setup-trial-1", createdBy: .user, copiedFiles: nil)]
-                ),
-                applied: applied
+                context: applied.map { .applied($0, rows: rows) }
+                    ?? .pane(.settings(Self.settings(fixture), rows: rows))
             ),
             origin: origin
         )
@@ -178,8 +183,7 @@ struct WorkspaceToolApplyTests {
                 agentID: "main",
                 tool: WorkspaceSettingsMCPTools.runWorkspaceSetup,
                 arguments: ["workspace": "fix-it"],
-                settings: SettingsToolFacts(projects: [PathKey.normalized(fixture.server.repository): .init()]),
-                rows: fixture.row()
+                context: .pane(.settings(Self.settings(fixture), rows: fixture.row()))
             )
         )
         let apply = try #require(asked.apply, "\(asked.text)")
@@ -295,8 +299,8 @@ struct WorkspaceToolApplyTests {
                     agentID: "main",
                     tool: DrakkarMCPTools.addWorkspaceProject,
                     arguments: arguments,
-                    rows: WorkspaceRowsFacts(rows: [], creating: []),
-                    applied: applied
+                    context: applied.map { .applied($0, rows: WorkspaceRowsFacts(rows: [], creating: [])) }
+                        ?? .pane(.rows(WorkspaceRowsFacts(rows: [], creating: [])))
                 ),
                 origin: "mac"
             )
@@ -449,10 +453,16 @@ struct WorkspaceToolApplyTests {
                 agentID: "main",
                 tool: WorkspaceSettingsMCPTools.tryWorkspaceSetup,
                 arguments: [:],
-                settings: SettingsToolFacts(projects: [PathKey.normalized(fixture.server.repository): .init()]),
-                rows: WorkspaceRowsFacts(
-                    rows: [],
-                    creating: [WorkspaceRowsFacts.Creating(name: "setup-trial-2", createdBy: .user, copiedFiles: nil)]
+                context: .pane(
+                    .settings(
+                        Self.settings(fixture),
+                        rows: WorkspaceRowsFacts(
+                            rows: [],
+                            creating: [
+                                WorkspaceRowsFacts.Creating(name: "setup-trial-2", createdBy: .user, copiedFiles: nil)
+                            ]
+                        )
+                    )
                 )
             ),
             origin: "mac"
@@ -485,8 +495,7 @@ struct WorkspaceToolApplyTests {
                 agentID: "main",
                 tool: WorkspaceSettingsMCPTools.tryWorkspaceSetup,
                 arguments: [:],
-                settings: SettingsToolFacts(projects: [PathKey.normalized(fixture.server.repository): .init()]),
-                rows: WorkspaceRowsFacts(rows: [], creating: [])
+                context: .pane(.settings(Self.settings(fixture), rows: WorkspaceRowsFacts(rows: [], creating: [])))
             )
         )
         #expect(asked.apply != nil, "\(asked.text)")
@@ -508,17 +517,17 @@ struct WorkspaceToolApplyTests {
         applied: WorkspaceToolApplied? = nil,
         origin: String = "mac"
     ) async -> AgentToolAnswer {
-        await fixture.server.engine.answerTool(
+        let rows = WorkspaceRowsFacts(
+            rows: rows,
+            creating: [WorkspaceRowsFacts.Creating(name: "draft", createdBy: .user, copiedFiles: nil)]
+        )
+        let creation = CreationToolFacts(canCreate: true, branchTypes: ["feature", "fix"], names: [])
+        return await fixture.server.engine.answerTool(
             AgentToolParams(
                 agentID: "main",
                 tool: DrakkarMCPTools.createWorkspaces,
                 arguments: ["tasks": .array(tasks)],
-                rows: WorkspaceRowsFacts(
-                    rows: rows,
-                    creating: [WorkspaceRowsFacts.Creating(name: "draft", createdBy: .user, copiedFiles: nil)]
-                ),
-                creation: CreationToolFacts(canCreate: true, branchTypes: ["feature", "fix"], names: []),
-                applied: applied
+                context: applied.map { .applied($0, rows: rows) } ?? .pane(.creation(creation, rows: rows))
             ),
             origin: origin
         )
@@ -683,8 +692,12 @@ struct WorkspaceToolApplyTests {
             agentID: "main",
             tool: DrakkarMCPTools.createWorkspaces,
             arguments: ["tasks": [Self.task("form")]],
-            rows: WorkspaceRowsFacts(rows: [], creating: []),
-            creation: CreationToolFacts(canCreate: true, branchTypes: ["feature"], names: [])
+            context: .pane(
+                .creation(
+                    CreationToolFacts(canCreate: true, branchTypes: ["feature"], names: []),
+                    rows: WorkspaceRowsFacts(rows: [], creating: [])
+                )
+            )
         )
         let engine = fixture.server.engine
         let asked = try await window.agentTool(params)
@@ -717,11 +730,15 @@ struct WorkspaceToolApplyTests {
                 agentID: "main",
                 tool: DrakkarMCPTools.createWorkspaces,
                 arguments: ["tasks": .array(tasks)],
-                rows: WorkspaceRowsFacts(rows: [], creating: [], reservedBranches: ["feature/list"]),
-                creation: CreationToolFacts(
-                    canCreate: true,
-                    branchTypes: ["feature"],
-                    names: ["forma-vkhoda", "cart", "list"]
+                context: .pane(
+                    .creation(
+                        CreationToolFacts(
+                            canCreate: true,
+                            branchTypes: ["feature"],
+                            names: ["forma-vkhoda", "cart", "list"]
+                        ),
+                        rows: WorkspaceRowsFacts(rows: [], creating: [], reservedBranches: ["feature/list"])
+                    )
                 )
             ),
             origin: "mac"
@@ -741,8 +758,12 @@ struct WorkspaceToolApplyTests {
                 agentID: "main",
                 tool: DrakkarMCPTools.createWorkspaces,
                 arguments: ["tasks": .array(tasks)],
-                rows: WorkspaceRowsFacts(rows: [], creating: []),
-                creation: CreationToolFacts(canCreate: false, branchTypes: [], names: [])
+                context: .pane(
+                    .creation(
+                        CreationToolFacts(canCreate: false, branchTypes: [], names: []),
+                        rows: WorkspaceRowsFacts(rows: [], creating: [])
+                    )
+                )
             ),
             origin: "mac"
         )
