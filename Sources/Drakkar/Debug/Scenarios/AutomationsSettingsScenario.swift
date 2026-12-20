@@ -99,7 +99,7 @@ enum AutomationsSettingsScenario {
             let hanging = s.root.url.appending(path: "hanging-claude")
             var settings = s.app.store.settings
             settings.agentPaths[.claude] = try FakeClaude.program(at: hanging, variables: ["FAKE_CLAUDE_HANG": "1"])
-            await s.app.store.saveSettings(settings)
+            await s.app.store.appSettings.save(settings)
         }
         let settings = try await openPage(s)
 
@@ -434,7 +434,7 @@ enum AutomationsSettingsScenario {
         try await s.prepare("The fake agent answers and ends") {
             var settings = s.app.store.settings
             settings.agentPaths[.claude] = ProcessInfo.processInfo.environment["DRAKKAR_FAKE_CLAUDE"]
-            await s.app.store.saveSettings(settings)
+            await s.app.store.appSettings.save(settings)
         }
         try await s.step("Click Run now", within: .seconds(60)) {
             try s.user.press(try s.ui.accessibleButton("Run now", in: settings))

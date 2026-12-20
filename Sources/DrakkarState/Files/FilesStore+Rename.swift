@@ -131,7 +131,7 @@ extension FilesStore {
         guard let app = project?.app else { return }
         var updated = app.settings
         updated.updateReferencesOnRename = on
-        app.saveSettingsSoon(updated)
+        app.settingsApp.saveSoon(updated)
     }
 
     func apply(_ form: FileNameForm) async {

@@ -18,7 +18,8 @@ typealias ProjectStoreApp = ProjectPreferencesApp & ProjectGroupsApp & ProjectAg
 @MainActor
 protocol ProjectPreferencesApp: AnyObject {
     var settings: Settings { get }
-    func saveSettingsSoon(_ updated: Settings)
+    /// The saves of the settings.
+    var settingsApp: any ProjectSettingsApp { get }
     func preferences(for root: URL) -> ProjectPreferences
     func remember(_ entry: ProjectPreferences)
     func scheduleSave()
@@ -28,7 +29,17 @@ protocol ProjectPreferencesApp: AnyObject {
     func setExcludedFolderMarks(_ marks: ExcludedFolderMarks, of root: URL)
 }
 
-extension AppStore: ProjectPreferencesApp {}
+extension AppStore: ProjectPreferencesApp {
+    var settingsApp: any ProjectSettingsApp { appSettings }
+}
+
+/// The saves of the settings a project changes.
+@MainActor
+protocol ProjectSettingsApp: AnyObject {
+    func saveSoon(_ updated: Settings)
+    func stopAskingBeforeClosingPane()
+    func stopAskingBeforeClosingTab()
+}
 
 /// The app's folders of several repositories and the copies their agents made.
 @MainActor

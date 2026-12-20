@@ -189,7 +189,7 @@ extension AppStore: AgentProxyStoreDelegate {
     package func saveMacProxy(_ setting: MacProxySetting) {
         var updated = settings
         updated.agentProxy = setting
-        saveSettingsSoon(updated)
+        appSettings.saveSoon(updated)
     }
 
     package func macProxyChanged() {

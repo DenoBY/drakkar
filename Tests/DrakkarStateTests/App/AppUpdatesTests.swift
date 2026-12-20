@@ -170,7 +170,7 @@ struct AppUpdatesTests {
     @Test("With automatic updates off a scheduled check's find is told with Install…, which opens the window on it")
     func availableWhenOff() throws {
         let harness = Harness()
-        harness.store.settings.checkForUpdates = false
+        harness.store.appSettings.settings.checkForUpdates = false
         let (updates, updater) = started(harness)
         #expect(updater.started == false)
         updater.tell(.found(Self.offer, downloaded: false, userAsked: false))
@@ -367,11 +367,11 @@ struct AppUpdatesTests {
         #expect(updater.started == true)
         var off = harness.store.settings
         off.checkForUpdates = false
-        await harness.store.saveSettings(off)
+        await harness.store.appSettings.save(off)
         #expect(await eventually { updater.automatic == [false] })
         var changed = off
         changed.dockBadge.toggle()
-        await harness.store.saveSettings(changed)
+        await harness.store.appSettings.save(changed)
         #expect(updater.automatic == [false])
     }
 }

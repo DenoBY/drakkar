@@ -1535,7 +1535,7 @@ struct InboxRun {
             s.app.store.keyWindowID = s.app.store.window(of: project)?.id
             var settings = s.app.store.settings
             settings.agentPaths[.claude] = ProcessInfo.processInfo.environment["DRAKKAR_FAKE_CLAUDE"]
-            await s.app.store.saveSettings(settings)
+            await s.app.store.appSettings.save(settings)
         }
         return InboxRun(s: s, window: window, project: project, repo: repo, morningID: UUID(), chatsID: UUID())
     }

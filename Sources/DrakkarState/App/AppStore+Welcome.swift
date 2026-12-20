@@ -332,13 +332,6 @@ extension AppStore {
         }
     }
 
-    /// Stops asking before quitting ("Don't ask again" in the quit confirmation).
-    package func stopAskingBeforeQuit() async {
-        var updated = settings
-        updated.askBeforeQuitWhileWorking = false
-        await saveSettings(updated)
-    }
-
     /// Where an agent's program is, with the path from Settings when one is set.
     package func locateAgent(_ kind: AgentKind) async -> AgentCheck {
         let configured = settings.agentPaths[kind]

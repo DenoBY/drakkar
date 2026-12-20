@@ -32,7 +32,7 @@ struct TerminalNoticeTests {
         project.tabState.activate(shown)
         let window = try #require(harness.store.window(of: project))
         harness.store.keyWindowID = window.id
-        harness.store.settings.notifications[.terminal].sound = .system("Glass")
+        harness.store.appSettings.settings.notifications[.terminal].sound = .system("Glass")
         harness.store.noticeCenter.clock = hand.clock
         effects.follow(harness.store)
         return Shells(project: project, window: .project(window.id), hidden: hidden, shown: shown)

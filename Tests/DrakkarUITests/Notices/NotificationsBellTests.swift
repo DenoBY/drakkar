@@ -259,7 +259,7 @@ struct NotificationsBellTests {
         )
         fixture.hooks.machineBell = bell
         fixture.app.keyWindowID = fixture.model.id
-        fixture.app.settings.notifications[.needsYou].inWindow = false
+        fixture.app.appSettings.settings.notifications[.needsYou].inWindow = false
         let summary = AwaySummary(since: "12:03", events: 1, waiting: 1, machines: ["HardBox"])
         bell.cameBack(summary)
         fixture.app.tellAway(summary)

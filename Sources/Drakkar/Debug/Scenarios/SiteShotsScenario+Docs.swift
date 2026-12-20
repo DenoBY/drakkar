@@ -174,7 +174,7 @@ extension SiteShotsScenario {
         try await s.prepare("Settings › Notifications: no notices in the window; the pointer leaves the stack") {
             var settings = s.app.store.settings
             for category in NoticeCategory.allCases { settings.notifications[category].inWindow = false }
-            await s.app.store.saveSettings(settings)
+            await s.app.store.appSettings.save(settings)
             center.release(place)
         }
         try await s.step("Leave the notices of the agents unanswered until they go", within: .seconds(60)) {

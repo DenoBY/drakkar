@@ -52,12 +52,12 @@ struct ThisMacAwakeTests {
         #expect(harness.store.thisMacAwake.status?.holding == true)
         var off = harness.store.settings
         off.keepAwakeWhileWorking = false
-        await harness.store.saveSettings(off)
+        await harness.store.appSettings.save(off)
         #expect(await eventually { !harness.sleepHold.isHeld })
         #expect(await eventually { harness.store.thisMacAwake.status?.enabled == false })
         var on = off
         on.keepAwakeWhileWorking = true
-        await harness.store.saveSettings(on)
+        await harness.store.appSettings.save(on)
         #expect(await eventually { harness.sleepHold.isHeld })
         #expect(harness.sleepHold.holds == 2)
     }
@@ -70,7 +70,7 @@ struct ThisMacAwakeTests {
         await harness.store.shutdown()
         var off = harness.store.settings
         off.keepAwakeWhileWorking = false
-        await harness.store.saveSettings(off)
+        await harness.store.appSettings.save(off)
         await harness.hooks.engine.withLock { $0 }?.waitForQueued()
         #expect(await harness.hostAwake()?.enabled == true)
     }
@@ -82,7 +82,7 @@ struct ThisMacAwakeTests {
         #expect(await eventually { harness.store.thisMacAwake.status?.enabled == true })
         var changed = harness.store.settings
         changed.dockBadge.toggle()
-        await harness.store.saveSettings(changed)
+        await harness.store.appSettings.save(changed)
         #expect(harness.store.thisMacAwake.status?.enabled == true)
     }
 

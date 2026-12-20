@@ -328,7 +328,7 @@ extension SiteShotsScenario {
         try await s.prepare("Settings › Agents: the user ticks 5h / week limits again") {
             var settings = s.app.store.settings
             settings.statusBarParts.limits = true
-            await s.app.store.saveSettings(settings)
+            await s.app.store.appSettings.save(settings)
         }
         try await focusAgent(of: .validation, site, s: s)
         let before = Set(site.project.workspaces.map(\.path))
@@ -396,7 +396,7 @@ extension SiteShotsScenario {
         try await s.prepare("The user puts Settings › Notifications back as it came: notices in the window again") {
             var settings = s.app.store.settings
             settings.notifications = NotificationSettings()
-            await s.app.store.saveSettings(settings)
+            await s.app.store.appSettings.save(settings)
         }
         try await openSettings(at: "Notifications", site, s: s)
         try await s.step("Look at the table") {

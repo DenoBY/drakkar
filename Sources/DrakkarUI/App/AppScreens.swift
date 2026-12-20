@@ -240,7 +240,7 @@ package final class AppScreens {
                 return
             }
             Task {
-                await self.store.stopAskingBeforeQuit()
+                await self.store.appSettings.stopAskingBeforeQuit()
                 answer(true)
             }
         }

@@ -242,7 +242,7 @@ struct AutomationsTaskTests {
         let project = await fixture.harness.open()
         var settings = fixture.app.settings
         settings.agentsCanCreateWorkspaces = false
-        await fixture.app.saveSettings(settings)
+        await fixture.app.appSettings.save(settings)
         let (_, run) = try await fixture.taskAutomation()
         try fixture.askForTask("One", run: run.id)
         await fixture.inbox.takeRequests()
@@ -269,7 +269,7 @@ struct AutomationsTaskTests {
 
         var settings = fixture.app.settings
         settings.agentsCanCreateWorkspaces = false
-        await fixture.app.saveSettings(settings)
+        await fixture.app.appSettings.save(settings)
         let pane = try #require(project.workspaces.first.flatMap { project.tabState.tab(for: $0)?.agentPane })
         pane.isStarting = false
         pane.status = .done

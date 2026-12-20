@@ -388,7 +388,7 @@ package final class AppUpdates {
         guard app.settings.checkForUpdates != automatic else { return }
         var updated = app.settings
         updated.checkForUpdates = automatic
-        app.saveSettingsSoon(updated)
+        app.appSettings.saveSoon(updated)
     }
 
     private func answer(_ choice: UpdateChoice) {

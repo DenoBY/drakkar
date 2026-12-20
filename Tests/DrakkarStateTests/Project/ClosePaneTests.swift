@@ -125,7 +125,7 @@ struct ClosePaneTests {
         let project = setup.project, tab = setup.tab, pane = setup.pane
         var settings = harness.store.settings
         settings.askBeforeClosingRunningPane = false
-        await harness.store.saveSettings(settings)
+        await harness.store.appSettings.save(settings)
         project.tabState.requestCloseFocusedPane(.program(pid: nil))
         #expect(project.dialog == nil)
         #expect(tab.panes[pane.id] == nil)
@@ -143,7 +143,7 @@ struct ClosePaneTests {
         )
         var settings = harness.store.settings
         settings.askBeforeClosingRunningPane = false
-        await harness.store.saveSettings(settings)
+        await harness.store.appSettings.save(settings)
         project.tabState.requestCloseFocusedPane(.program(pid: nil))
         #expect(project.dialog == .close(CloseRequest(tabIDs: [tab.id], paneID: agent.id)))
         project.tabState.answerClose(.stop, dontAskAgain: true)

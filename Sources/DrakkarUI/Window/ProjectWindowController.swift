@@ -405,7 +405,7 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
 
     package func windowDidBecomeKey(_ notification: Notification) {
         store.keyWindowID = model.id
-        store.fetchOnActivation(of: model)
+        store.appSettings.fetchOnActivation(of: model)
     }
 
     // Settings in front or the window in the Dock: the user no longer looks at its tabs.

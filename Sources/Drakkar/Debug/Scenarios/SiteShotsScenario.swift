@@ -623,7 +623,7 @@ enum SiteShotsScenario {
             settings.statusBarParts.limits = false
             // Notices go to the history: a stack in the corner would cover the pictures.
             for category in NoticeCategory.allCases { settings.notifications[category].inWindow = false }
-            await s.app.store.saveSettings(settings)
+            await s.app.store.appSettings.save(settings)
         }
         let main = try await startMainAgent(project: project, window: window, s: s)
         try await addBacklog(project: project, pane: main, s: s)
@@ -632,7 +632,7 @@ enum SiteShotsScenario {
             let replay = try ReplayClaude.program(turns: "site", variables: ["CLAUDE_CONFIG_DIR": config], s: s)
             var settings = s.app.store.settings
             settings.agentPaths[.claude] = replay
-            await s.app.store.saveSettings(settings)
+            await s.app.store.appSettings.save(settings)
         }
         try await startAutomations(s: s)
         let workspaces = try await handOut(project: project, pane: main, s: s)

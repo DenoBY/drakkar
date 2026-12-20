@@ -191,7 +191,7 @@ package final class SettingsModel {
         var updated = app.settings
         change(&updated)
         guard updated != app.settings else { return }
-        app.saveSettingsSoon(updated)
+        app.appSettings.saveSoon(updated)
     }
 
     /// Looks up the agents' programs again, for the Agents page.
@@ -214,7 +214,7 @@ package final class SettingsModel {
         if path == nil {
             var updated = app.settings
             updated.agentPaths[agent] = nil
-            app.saveSettingsSoon(updated)
+            app.appSettings.saveSoon(updated)
         }
         Task {
             if let path { await app.useAgent(agent, at: path) }

@@ -87,7 +87,7 @@ struct ExcludedFolderMarksTests {
         let (store, project) = await makeStore(["vendor/a.php", "tmp/b.txt"])
         var settings = harness.store.settings
         settings.excludedFolders = ExcludedFolderSettings(added: ["/tmp"], removedBuiltIns: ["/vendor"])
-        await harness.store.saveSettings(settings)
+        await harness.store.appSettings.save(settings)
         #expect(project.excludedFolders.isExcluded("tmp/b.txt"))
         #expect(!project.excludedFolders.isExcluded("vendor/a.php"))
         #expect(store.excludedFolders == project.excludedFolders)

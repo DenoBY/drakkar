@@ -328,7 +328,7 @@ struct AgentWorkspaceToolsTests {
 
         var settings = fixture.disk.app.settings
         settings.agentsCanCreateWorkspaces = false
-        await fixture.disk.app.saveSettings(settings)
+        await fixture.disk.app.appSettings.save(settings)
         let off = await call(fixture, DrakkarMCPTools.createWorkspaces, ["tasks": [Self.task("form")]])
         #expect(off.isError)
         #expect(off.text == "Creating workspaces is turned off in Drakkar Settings.")

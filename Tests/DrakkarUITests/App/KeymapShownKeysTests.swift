@@ -48,7 +48,7 @@ struct KeymapShownKeysTests {
         let commit = try #require(Keymap.commands.first { $0.id == "commit" })
         var settings = app.settings
         settings.keymap = Keymap.assigning(Shortcut("⌥⌘J"), to: commit, in: settings.keymap)
-        await app.saveSettings(settings)
+        await app.appSettings.save(settings)
 
         #expect(await eventually { link.toolTip == "Commit… (⌥⌘J)" })
         #expect(Self.commitKey(of: project) == "⌥⌘J")

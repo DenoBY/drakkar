@@ -253,7 +253,7 @@ struct MergeWorkspaceToolTests {
 
     /// Opens `shared.txt` of the workspace in the editor and types in it, autosave off: its edits are not on disk.
     private func unsavedFile(in fixture: Fixture) async throws -> (files: FilesStore, document: EditorDocument) {
-        fixture.disk.app.settings.autosave = false
+        fixture.disk.app.appSettings.settings.autosave = false
         let files = FilesStore(
             project: fixture.project,
             services: FilesServices(

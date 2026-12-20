@@ -193,7 +193,7 @@ struct AgentCopyExclusionTests {
         let repo = disk.repo()
         var settings = Settings()
         settings.worktreesFolder = repo.appending(path: "wt").path(percentEncoded: false)
-        await disk.app.saveSettings(settings)
+        await disk.app.appSettings.save(settings)
         let project = await disk.open(repo)
         let tab = project.tabState.addTab(in: project.main.path, kind: .shell, start: nil)
         // A subagent's copy made before any workspace: only opening the project has run.
@@ -226,7 +226,7 @@ struct AgentCopyExclusionTests {
         let repo = disk.repo()
         var settings = Settings()
         settings.worktreesFolder = ".worktrees"
-        await disk.app.saveSettings(settings)
+        await disk.app.appSettings.save(settings)
         let project = await disk.open(repo)
         let workspace = try await disk.newWorkspace(in: project)
         let tab = project.tabState.addTab(in: workspace.path, kind: .shell, start: nil)

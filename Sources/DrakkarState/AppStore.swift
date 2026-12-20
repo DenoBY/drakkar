@@ -61,11 +61,10 @@ package final class WindowModel: Identifiable {
 /// Root of the app state: settings, windows, open projects, and the agents' hook events.
 @Observable
 package final class AppStore {
-    package internal(set) var settings = Settings() {
-        didSet { noticeCenter.settings = settings.notifications }
-    }
-    @ObservationIgnored private var settingsEchoes = SettingsEchoes()
-    @ObservationIgnored private var lastSettingsWrite: Task<Void, Never>?
+    /// The settings in force, their saves and the background fetch they time.
+    package let appSettings: AppSettings
+    /// See ``AppSettings/settings``.
+    package var settings: Settings { appSettings.settings }
     package internal(set) var windows: [WindowModel] = [] {
         didSet {
             let open = Set(windows.map(\.id))
@@ -205,12 +204,8 @@ package final class AppStore {
     @ObservationIgnored var purgeActivities: [UUID: ActivityHandle] = [:]
     /// Follows the projects' purges, as tests do.
     @ObservationIgnored package weak var purgeDelegate: (any ProjectPurgeDelegate)?
-    private let commandShortcut: CommandShortcut
-    /// The shortcuts ``settings`` give the commands a text names.
-    package var commandKeys: CommandKeys {
-        let (shortcut, keymap) = (commandShortcut, settings.keymap)
-        return { shortcut($0, keymap) }
-    }
+    /// See ``AppSettings/commandKeys``.
+    package var commandKeys: CommandKeys { appSettings.commandKeys }
     /// The tabs of projects that live only on a server, waiting at launch for what is known of their servers.
     @ObservationIgnored var serverTabsToRestore: [ServerTabToRestore] = []
     /// True once the servers and what this Mac kept of them are read: the tabs of projects that live only on a server
@@ -255,7 +250,6 @@ package final class AppStore {
     /// True once "… can’t use Drakkar’s tools" was raised in this launch, shown or not.
     @ObservationIgnored var toolsNoticeShown = false
     @ObservationIgnored var tasks: [Task<Void, Never>] = []
-    @ObservationIgnored private var fetchTask: Task<Void, Never>?
     @ObservationIgnored private var saveTask: Task<Void, Never>?
     /// The last write of the state; the next one waits for it, so the newest state lands last.
     @ObservationIgnored private(set) var stateWrite: Task<Void, Never>?
@@ -318,7 +312,6 @@ package final class AppStore {
     ///   - thisMac: This Mac's host, which only ``machines`` connects to.
     ///   - commandShortcut: The shortcut a keymap gives a command a text names.
     package init(services: StoreServices, thisMac: LocalHost, commandShortcut: @escaping CommandShortcut) {
-        self.commandShortcut = commandShortcut
         var services = services
         services.thisMacId = thisMac.hostId
         self.services = services
@@ -375,6 +368,14 @@ package final class AppStore {
         agentProxy = services.agentProxy.map {
             AgentProxyStore(machines: machines, services: $0, watcher: services.fileWatcher)
         }
+        appSettings = AppSettings(
+            storage: services.settings,
+            fetcher: services.fetcher,
+            commandShortcut: commandShortcut,
+            noticeCenter: noticeCenter,
+            flows: flows,
+            agentProxy: agentProxy
+        )
         replicas = ReplicaRunner(machines: machines)
         moveCleanup = MoveCleanupRunner(machines: machines)
         inbox.sessions = inboxPanes
@@ -397,6 +398,7 @@ package final class AppStore {
         panels.delegate = self
         setupActivities.delegate = self
         backlogs.delegate = self
+        appSettings.delegate = self
         connectNoticeCenter()
     }
 
@@ -438,7 +440,7 @@ package final class AppStore {
     package func start(launchDirectory: URL?, settingsLoaded: () -> Void = {}) async {
         followPlaces()
         machines.start()
-        settings = await services.settings.load()
+        await appSettings.load()
         settingsLoaded()
         followAwake()
         // Before the launchers: the agent files carry This Mac's proxy.
@@ -462,7 +464,7 @@ package final class AppStore {
         hostNotices.start()
         listenForHookOutages()
         listenForUnexpandedHeaders()
-        listenForSettings()
+        tasks.append(appSettings.listen())
         listenForNotifications()
         listenForStorageChanges()
         listenForHostDeletes()
@@ -476,7 +478,7 @@ package final class AppStore {
         }
         // The projects' flows are known once their preferences are restored.
         flows.scheduleSync()
-        restartFetch()
+        appSettings.restartFetch()
         tellWorkspaceWork()
         setupActivities.follow()
         trash.startSweeping { [weak self] in
@@ -504,7 +506,7 @@ package final class AppStore {
     /// Stops the app's background work in one turn of the main actor, first of what quitting stops.
     func stopBackgroundWork() {
         tasks.forEach { $0.cancel() }
-        fetchTask?.cancel()
+        appSettings.stopFetch()
         saveTask?.cancel()
         hostNotices.stop()
         thisMacAwake.stop()
@@ -760,7 +762,7 @@ package final class AppStore {
     package func useAgent(_ kind: AgentKind, at path: String) async {
         var updated = settings
         updated.agentPaths[kind] = path
-        await saveSettings(updated)
+        await appSettings.save(updated)
         await services.adapters[kind]?.locator.forget()
         for project in projects {
             for pane in project.tabs.flatMap(\.orderedPanes) where pane.kind == kind && pane.agentMissing != nil {
@@ -769,56 +771,6 @@ package final class AppStore {
         }
         if let pane = scratch.pane, pane.kind == kind, pane.agentMissing != nil { scratch.retry() }
         inboxPanes.retryMissing(kind)
-    }
-
-    /// Tabs with a working agent close without asking from now on ("Don't ask again" in Close ✻ name?).
-    func stopAskingBeforeClosingTab() {
-        var updated = settings
-        updated.askBeforeClosingWorkingAgent = false
-        saveSettingsSoon(updated)
-    }
-
-    /// Stops asking before panes and tabs with a running program close.
-    ///
-    /// "Don't ask again" in Close the pane? and Close the tab?.
-    func stopAskingBeforeClosingPane() {
-        var updated = settings
-        updated.askBeforeClosingRunningPane = false
-        saveSettingsSoon(updated)
-    }
-
-    /// Saves new settings; listeners, this store included, get them through the settings stream.
-    package func saveSettings(_ updated: Settings) async {
-        settings = updated
-        settingsEchoes.saved(updated)
-        await queueSettingsWrite(updated).value
-    }
-
-    /// Takes new settings at once and saves them in a task: until the store notes them, the stream's echo of an
-    /// earlier save would put back what they replace.
-    package func saveSettingsSoon(_ updated: Settings) {
-        settings = updated
-        settingsEchoes.saved(updated)
-        queueSettingsWrite(updated)
-    }
-
-    @discardableResult
-    private func queueSettingsWrite(_ updated: Settings) -> Task<Void, Never> {
-        let earlier = lastSettingsWrite
-        let write = Task {
-            await earlier?.value
-            await writeSettings(updated)
-        }
-        lastSettingsWrite = write
-        return write
-    }
-
-    private func writeSettings(_ updated: Settings) async {
-        do {
-            try await services.settings.save(updated)
-        } catch {
-            Self.log.error("Saving settings failed", error: error)
-        }
     }
 
     func owner(of pane: PaneModel) -> (ProjectStore, TabModel)? {
@@ -1301,81 +1253,6 @@ package final class AppStore {
         }
     }
 
-    // MARK: - Settings and fetch
-
-    private func listenForSettings() {
-        let store = services.settings
-        tasks.append(
-            Task { [weak self] in
-                for await settings in await store.changes() {
-                    guard let self else { return }
-                    guard self.settingsEchoes.shouldApply(settings) else { continue }
-                    let fetchChanged = settings.fetchIntervalMinutes != self.settings.fetchIntervalMinutes
-                    let flowChanged = settings.defaultFlow != self.settings.defaultFlow
-                    let proxyChanged = settings.agentProxy != self.settings.agentProxy
-                    self.settings = settings
-                    if proxyChanged { self.agentProxy?.settingChanged(settings.agentProxy) }
-                    if fetchChanged { self.restartFetch() }
-                    if flowChanged { self.flows.scheduleSync() }
-                }
-            }
-        )
-    }
-
-    private func restartFetch() {
-        fetchTask?.cancel()
-        guard let interval = FetchScheduler.interval(from: settings) else { return }
-        let reports = FetchScheduler(fetcher: services.fetcher).reports(every: interval) { [weak self] in
-            await self?.repositoryRoots() ?? []
-        }
-        fetchTask = Task { [weak self] in
-            for await report in reports {
-                for store in self?.stores(at: report.repository) ?? [] {
-                    await store.gitState.refresh(after: report.outcome)
-                }
-            }
-        }
-    }
-
-    /// Fetches the repository of a window that just came to the front, so ↓ in the branch widget is current.
-    ///
-    /// Skipped when background fetch is off or the repository was fetched less than a minute ago.
-    /// A failure is only logged, like in the interval fetch; a fetch that moved no ref reads only the
-    /// copies no folder watch follows (``ProjectGitState/refresh(after:)``).
-    ///
-    /// - Returns: The task that fetches and refreshes; `nil` when no fetch starts.
-    @discardableResult
-    package func fetchOnActivation(of window: WindowModel) -> Task<Void, Never>? {
-        guard FetchScheduler.interval(from: settings) != nil, let project = window.selectedProject else { return nil }
-        let roots = ([project] + project.members).filter(\.repository.isGit).map(\.project.root)
-        guard !roots.isEmpty else { return nil }
-        let fetcher = services.fetcher
-        return Task { [weak self] in
-            for root in roots {
-                let outcome: FetchOutcome
-                do {
-                    outcome = try await fetcher.fetch(root, unlessFetchedWithin: Self.activationFetchAge)
-                } catch {
-                    Self.log.error("Activation fetch failed", error: error)
-                    continue
-                }
-                for store in self?.stores(at: root) ?? [] {
-                    await store.gitState.refresh(after: outcome)
-                }
-            }
-        }
-    }
-
-    private static let activationFetchAge = Duration.seconds(60)
-
-    /// The repositories to fetch: of every store, members included, each once.
-    private func repositoryRoots() -> [URL] {
-        var seen = Set<String>()
-        return allStores.filter { $0.repository.isGit }.map(\.project.root).filter {
-            seen.insert(PathKey.normalized($0)).inserted
-        }
-    }
-
     // MARK: - Persistence
 
     /// Saves the windows and tabs a moment after the last change.
@@ -1747,7 +1624,7 @@ extension AppStore: TrashKeeperDelegate {
 
 extension AppStore: MoveCleanupDelegate, ReplicaRunnerDelegate, ConnectionsSyncDelegate, AppPanelsDelegate {}
 
-extension AppStore: BacklogsDelegate {}
+extension AppStore: BacklogsDelegate, AppSettingsDelegate {}
 
 extension AppStore: SetupActivitiesDelegate {
     var storesAndPlaces: [ProjectStore] { allStores + placeStores }

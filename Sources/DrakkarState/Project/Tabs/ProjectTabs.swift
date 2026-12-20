@@ -12,8 +12,8 @@ protocol ProjectTabsApp: AnyObject {
     var inbox: InboxStore { get }
     func scheduleSave()
     func visibilityChanged()
-    func stopAskingBeforeClosingPane()
-    func stopAskingBeforeClosingTab()
+    /// The saves of the settings.
+    var settingsApp: any ProjectSettingsApp { get }
     func agentsStopped(_ panes: [PaneModel])
     func forgetNotifications(of tab: TabModel)
     func tellTurn(_ fact: AgentTurnFact, of pane: PaneModel)

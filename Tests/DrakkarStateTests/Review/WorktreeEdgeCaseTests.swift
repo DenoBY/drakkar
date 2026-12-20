@@ -79,7 +79,7 @@ struct WorktreeEdgeCaseTests {
         let disk = try await DiskWorkspaces()
         var settings = Settings()
         settings.deleteBranchWhenMerged = false
-        await disk.app.saveSettings(settings)
+        await disk.app.appSettings.save(settings)
         let repo = disk.repo()
         let project = await disk.open(repo)
         let copy = repo.appending(path: ".claude/worktrees/agent-d1", directoryHint: .isDirectory)
@@ -557,7 +557,7 @@ struct WorktreeEdgeCaseTests {
         let repo = disk.repo("My Repo é")
         var settings = Settings()
         settings.worktreesFolder = disk.base.appending(path: "Wörk trees/Тест").path(percentEncoded: false)
-        await disk.app.saveSettings(settings)
+        await disk.app.appSettings.save(settings)
         let project = await disk.open(repo)
         let workspace = try await disk.newWorkspace(in: project, type: "feature", name: "Ünïcode")
         #expect(workspace.branch == "feature/unicode")
@@ -634,7 +634,7 @@ struct WorktreeEdgeCaseTests {
         let repo = disk.repo()
         var settings = Settings()
         settings.worktreesFolder = ".worktrees"
-        await disk.app.saveSettings(settings)
+        await disk.app.appSettings.save(settings)
         let project = await disk.open(repo)
         let workspace = try await disk.newWorkspace(in: project)
         #expect(PathKey.normalized(workspace.path) == PathKey.normalized(repo.appending(path: ".worktrees/ws-1")))

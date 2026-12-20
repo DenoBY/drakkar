@@ -43,7 +43,7 @@ struct ServerAndSetupNoticeTests {
     func serverSwitchesOff() async throws {
         let harness = Harness()
         _ = await harness.open()
-        harness.store.settings.notifications.setShown(false, for: .server)
+        harness.store.appSettings.settings.notifications.setShown(false, for: .server)
         harness.store.post(.linkLost(machine: "dev-1", reconnecting: true))
         #expect(harness.store.noticeCenter.stacks.values.joined().isEmpty)
         #expect(harness.store.noticeCenter.history.count == 1)

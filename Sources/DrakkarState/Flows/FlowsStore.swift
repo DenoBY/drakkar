@@ -156,7 +156,7 @@ package final class FlowsStore {
         guard let app, app.settings.defaultFlow != slug else { return }
         var settings = app.settings
         settings.defaultFlow = slug
-        await app.saveSettings(settings)
+        await app.appSettings.save(settings)
         scheduleSync()
     }
 

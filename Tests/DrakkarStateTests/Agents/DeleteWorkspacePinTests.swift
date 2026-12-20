@@ -283,7 +283,7 @@ struct DeleteWorkspacePinTests {
     @Test("With Settings keeping branches the answer names the branch that stays; the notice offers Undo")
     func keptBranch() async throws {
         let fixture = try await fixture()
-        fixture.disk.app.settings.deleteBranchWhenMerged = false
+        fixture.disk.app.appSettings.settings.deleteBranchWhenMerged = false
         let branch = try #require(fixture.workspace.branch)
         let result = await fixture.deleteByName()
         #expect(!result.isError, "\(result.text)")
@@ -305,7 +305,7 @@ struct DeleteWorkspacePinTests {
     @Test("Its own workspace kept for the turn's end names the branch that stays")
     func ownKeptBranch() async throws {
         let fixture = try await fixture()
-        fixture.disk.app.settings.deleteBranchWhenMerged = false
+        fixture.disk.app.appSettings.settings.deleteBranchWhenMerged = false
         let branch = try #require(fixture.workspace.branch)
         fixture.disk.app.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: "ws", agentID: fixture.ownAgent))
         let result = await fixture.delete(by: fixture.ownAgent)

@@ -138,7 +138,7 @@ struct WorkspacePortsEndToEndTests {
         let disk = try await disk()
         var settings = Settings()
         settings.worktreesFolder = ".worktrees"
-        await disk.app.saveSettings(settings)
+        await disk.app.appSettings.save(settings)
         let alpha = await disk.open(disk.repo("alpha"))
         _ = await disk.open(disk.repo("beta"))
         let first = try await disk.newWorkspace(in: alpha)

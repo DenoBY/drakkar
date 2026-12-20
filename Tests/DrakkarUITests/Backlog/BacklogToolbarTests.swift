@@ -243,7 +243,7 @@ struct BacklogToolbarTests {
         let folder = try BenchProject(name: "keymap-delete", app: BenchProject.app)
         defer { folder.remove() }
         let bench = try await open(folder, labels: [nil, nil])
-        bench.app.settings.keymap = [TreeCommand.delete.rawValue: "⌥⌘⌫"]
+        bench.app.appSettings.settings.keymap = [TreeCommand.delete.rawValue: "⌥⌘⌫"]
         let numbers = bench.controller.tasks.map(\.number)
         bench.controller.select(numbers[0])
         bench.screen.focusList()

@@ -769,7 +769,7 @@ struct QuitCopiesTests {
         #expect(harness.store.shouldConfirmQuit)
         var settings = harness.store.settings
         settings.askBeforeQuitWhileWorking = false
-        await harness.store.saveSettings(settings)
+        await harness.store.appSettings.save(settings)
         #expect(!harness.store.shouldConfirmQuit)
 
         let empty = Harness()

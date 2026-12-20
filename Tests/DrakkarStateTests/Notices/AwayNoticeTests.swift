@@ -31,7 +31,7 @@ struct AwayNoticeTests {
         var notifications = NotificationSettings()
         notifications[.needsYou] = NoticeCategorySettings(inWindow: true, macOS: true, sound: .system("Glass"))
         notifications[.finished] = NoticeCategorySettings(inWindow: true, macOS: true, sound: .system("Pop"))
-        harness.store.settings.notifications = notifications
+        harness.store.appSettings.settings.notifications = notifications
         return .project(window.id)
     }
 
@@ -84,7 +84,7 @@ struct AwayNoticeTests {
     @Test("A category with no sound shows the toast silent, and its banner too")
     func noSound() async throws {
         let window = try await window()
-        harness.store.settings.notifications[.finished].sound = .none
+        harness.store.appSettings.settings.notifications[.finished].sound = .none
         let shown = harness.store.tellAway(Self.quiet)
         #expect(center.stack(in: window).map(\.id) == [shown])
         #expect(effects.all.isEmpty)
@@ -99,7 +99,7 @@ struct AwayNoticeTests {
     @Test("A category kept out of the window shows no toast and plays nothing; the history keeps it, not missed")
     func outOfTheWindow() async throws {
         let window = try await window()
-        harness.store.settings.notifications[.needsYou].inWindow = false
+        harness.store.appSettings.settings.notifications[.needsYou].inWindow = false
         let told = harness.store.tellAway(Self.waiting)
         #expect(center.stack(in: window).isEmpty)
         #expect(center.history.map(\.id) == [told])

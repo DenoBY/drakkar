@@ -114,7 +114,7 @@ enum FindToggleKeysScenario {
         try await s.prepare("Give Match case \(movedKeys) in the keymap") {
             var settings = s.app.store.settings
             settings.keymap["findMatchCase"] = movedKeys
-            await s.app.store.saveSettings(settings)
+            await s.app.store.appSettings.save(settings)
         }
 
         try await s.step("Look at Match case's tooltip") {

@@ -475,7 +475,7 @@ struct LiveClaudeTests {
         // 2: the switch off in Settings gives the agent an error and makes nothing.
         var settings = fixture.disk.app.settings
         settings.agentsCanCreateWorkspaces = false
-        await fixture.disk.app.saveSettings(settings)
+        await fixture.disk.app.appSettings.save(settings)
         let create = LiveClaude.toolCall(
             DrakkarMCPTools.createWorkspaces,
             ["tasks": [["task": "More", "name": "more", "type": "feature"]]]

@@ -292,7 +292,7 @@ extension SiteShotsScenario {
             for category in NoticeCategory.allCases {
                 settings.notifications[category].inWindow = categories.contains(category)
             }
-            await s.app.store.saveSettings(settings)
+            await s.app.store.appSettings.save(settings)
         }
     }
 

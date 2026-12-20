@@ -317,7 +317,7 @@ final class FilesHarness {
         guard state == "unsaved" else { return }
         var settings = store.settings
         settings.autosave = false
-        await store.saveSettings(settings)
+        await store.appSettings.save(settings)
         for document in files.tabs where document.path.hasPrefix("daemon/") {
             files.edited(document, text: document.buffer + "# mine\n")
         }

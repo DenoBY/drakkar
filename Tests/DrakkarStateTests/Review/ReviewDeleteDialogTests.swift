@@ -198,7 +198,7 @@ struct ReviewDeleteDialogTests {
         // Inside the repository the dialog shows the folder from the project's root.
         var settings = Settings()
         settings.worktreesFolder = ".worktrees"
-        await disk.app.saveSettings(settings)
+        await disk.app.appSettings.save(settings)
         let project = await disk.open(disk.repo())
         let workspace = try await disk.newWorkspace(in: project)
         let review = disk.center.store(for: project)

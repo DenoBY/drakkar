@@ -177,7 +177,7 @@ enum PromoScenario {
             for category in NoticeCategory.allCases { settings.notifications[category].inWindow = false }
             settings.notifications[.gitReview].inWindow = true
             settings.agentPaths[.claude] = try replay(cues: cues, s: s)
-            await s.app.store.saveSettings(settings)
+            await s.app.store.appSettings.save(settings)
         }
         let window = try await s.openProject(repo)
         let project = try s.ui.project(at: repo)

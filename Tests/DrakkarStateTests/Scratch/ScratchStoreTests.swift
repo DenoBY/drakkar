@@ -292,7 +292,7 @@ struct ScratchStoreTests {
         var settings = fixture.app.settings
         settings.scratch.folder = Self.notes.path(percentEncoded: false)
         settings.scratch.permissionMode = .plan
-        await fixture.app.saveSettings(settings)
+        await fixture.app.appSettings.save(settings)
         #expect(fixture.scratch.pane === first)
         #expect(fixture.scratch.currentSession == session)
         #expect(fixture.app.snapshot().scratch?.sessions.first == record(session, in: Self.defaultFolder))
@@ -314,7 +314,7 @@ struct ScratchStoreTests {
         let first = try await fixture.openWindow()
         var settings = fixture.app.settings
         settings.scratch.folder = Self.notes.path(percentEncoded: false)
-        await fixture.app.saveSettings(settings)
+        await fixture.app.appSettings.save(settings)
         let app = fixture.app
         let notes = Self.notes.standardizedFileURL.path(percentEncoded: false)
         fixture.harness.files.beforeAnswer.withLock { hook in
@@ -324,7 +324,7 @@ struct ScratchStoreTests {
                 await Task { @MainActor in
                     var settings = app.settings
                     settings.scratch.folder = nil
-                    await app.saveSettings(settings)
+                    await app.appSettings.save(settings)
                     app.scratch.new()
                 }.value
             }

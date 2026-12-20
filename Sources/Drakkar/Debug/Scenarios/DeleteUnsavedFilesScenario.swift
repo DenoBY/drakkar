@@ -32,7 +32,7 @@ enum DeleteUnsavedFilesScenario {
         try await s.prepare("Autosave is off") {
             var settings = s.app.store.settings
             settings.autosave = false
-            await s.app.store.saveSettings(settings)
+            await s.app.store.appSettings.save(settings)
         }
         let repo = try await s.prepare("Make shop") {
             try await s.disk.makeGitRepository("shop")

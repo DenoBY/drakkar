@@ -338,7 +338,7 @@ enum UpdatesScenario {
         try await s.prepare("Automatic updates are off; the pointer rests on the notices") {
             var settings = s.app.store.settings
             settings.checkForUpdates = false
-            await s.app.store.saveSettings(settings)
+            await s.app.store.appSettings.save(settings)
             s.app.store.noticeCenter.hold(stack.place)
         }
         try await s.step("The daily check finds 0.1.4") {

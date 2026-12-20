@@ -333,7 +333,7 @@ struct WelcomeStoreTests {
         await harness.store.start(launchDirectory: nil)
         var settings = harness.store.settings
         settings.scratch.folder = "/Users/me/notes"
-        await harness.store.saveSettings(settings)
+        await harness.store.appSettings.save(settings)
         let found = [harness.store.scratch.defaultFolder, project("/Users/me/notes")].map {
             AgentProject(folder: $0, sessions: 1, lastActivity: Date())
         }
@@ -385,7 +385,7 @@ struct WelcomeStoreTests {
         )
         #expect(harness.store.busyPlaces.map(\.status) == [.working])
         #expect(harness.store.shouldConfirmQuit)
-        await harness.store.stopAskingBeforeQuit()
+        await harness.store.appSettings.stopAskingBeforeQuit()
         #expect(!harness.store.shouldConfirmQuit)
     }
 

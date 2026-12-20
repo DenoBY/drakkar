@@ -151,7 +151,7 @@ struct CloseTabTests {
         let project = await harness.open()
         var settings = harness.store.settings
         settings.askBeforeClosingRunningPane = false
-        await harness.store.saveSettings(settings)
+        await harness.store.appSettings.save(settings)
         let tab = project.tabState.newTab(.shell)
         let pane = try #require(tab.focusedPane)
         project.tabState.requestClose(tab, foregrounds: [pane.id: .program(pid: 1)])
@@ -237,7 +237,7 @@ struct CloseTabTests {
         let project = await harness.open()
         var settings = harness.store.settings
         settings.askBeforeClosingRunningPane = false
-        await harness.store.saveSettings(settings)
+        await harness.store.appSettings.save(settings)
         let keep = project.tabState.newTab(.shell)
         let npm = project.tabState.newTab(.shell)
         let busy = project.tabState.newTab(.claude)

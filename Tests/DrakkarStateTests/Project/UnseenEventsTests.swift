@@ -494,7 +494,7 @@ struct UnseenRingTests {
         let agents = try await agents(harness)
         var settings = harness.store.settings
         settings.notifications.setShown(false, for: .finished)
-        await harness.store.saveSettings(settings)
+        await harness.store.appSettings.save(settings)
         let pane = try agents.pane(agents.first)
         send(harness, .userPromptSubmit, to: pane)
         send(harness, .stopFailure, to: pane, error: "overloaded")

@@ -205,7 +205,7 @@ struct CopyWorkRefreshTests {
             // An edit in an agent's copy, which no folder watch follows.
             try disk.write("work.txt", "one\ntwo\n", in: copyPath)
             runner.reset()
-            await disk.app.fetchOnActivation(of: window)?.value
+            await disk.app.appSettings.fetchOnActivation(of: window)?.value
             await runner.settle()
             #expect(runner.counts["git fetch", default: 0] == 1)
             #expect(copy.uncommittedCount == 1, "brings: \(brings)")

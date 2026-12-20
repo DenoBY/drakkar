@@ -325,7 +325,7 @@ struct TabCloseStatusTests {
         project.tabState.requestCloseFocusedPane(.prompt)
         #expect(project.dialog == .close(CloseRequest(tabIDs: [tab.id], paneID: agent.id)))
         project.tabState.answerClose(.cancel)
-        harness.store.stopAskingBeforeClosingTab()
+        harness.store.appSettings.stopAskingBeforeClosingTab()
         #expect(await eventually { !harness.store.settings.askBeforeClosingWorkingAgent })
         project.tabState.requestCloseFocusedPane(.prompt)
         #expect(project.dialog == nil)

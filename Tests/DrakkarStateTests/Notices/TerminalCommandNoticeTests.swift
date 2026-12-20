@@ -29,7 +29,7 @@ struct TerminalCommandNoticeTests {
         project.tabState.activate(shown)
         let window = try #require(harness.store.window(of: project))
         harness.store.keyWindowID = window.id
-        harness.store.settings.notifications[.terminal].sound = .system("Glass")
+        harness.store.appSettings.settings.notifications[.terminal].sound = .system("Glass")
         harness.store.noticeCenter.clock = hand.clock
         effects.follow(harness.store)
         return Shells(
@@ -111,10 +111,10 @@ struct TerminalCommandNoticeTests {
         let shells = try await shells()
         let agent = try #require(shells.project.tabState.newTab(.claude).agentPane)
         harness.store.terminalRang(in: agent)
-        harness.store.settings.notifications.setShown(false, for: .terminal)
+        harness.store.appSettings.settings.notifications.setShown(false, for: .terminal)
         harness.store.terminalRang(in: shells.hidden)
-        harness.store.settings.notifications.setShown(true, for: .terminal)
-        harness.store.settings.notifications[.terminal].sound = .none
+        harness.store.appSettings.settings.notifications.setShown(true, for: .terminal)
+        harness.store.appSettings.settings.notifications[.terminal].sound = .none
         hand.advance(by: NoticeCenter.bellPause)
         harness.store.terminalRang(in: shells.hidden)
         #expect(effects.sounds.isEmpty)

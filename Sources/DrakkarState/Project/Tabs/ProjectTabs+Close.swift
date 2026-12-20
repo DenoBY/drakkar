@@ -62,7 +62,7 @@ extension ProjectTabs {
         guard case .closePane(let request) = delegate?.dialog else { return }
         delegate?.dialog = nil
         guard close else { return }
-        if dontAskAgain { app?.stopAskingBeforeClosingPane() }
+        if dontAskAgain { app?.settingsApp.stopAskingBeforeClosingPane() }
         guard let tab = model.tab(id: request.tabID), let pane = tab.panes[request.paneID] else { return }
         if tab.orderedPanes.count == 1 {
             self.close(tab, answer: .stop)
@@ -167,7 +167,7 @@ extension ProjectTabs {
             delegate?.dialog = request.then.map { .close($0) }
             return
         }
-        if dontAskAgain { app?.stopAskingBeforeClosingPane() }
+        if dontAskAgain { app?.settingsApp.stopAskingBeforeClosingPane() }
         // Close other tabs asks about the tabs of every place of the strip.
         let tabs = request.tabs.compactMap { delegate?.stripTab(id: $0.tabID) }
         let askAgent = askBeforeClosingWorkingAgent
@@ -194,7 +194,7 @@ extension ProjectTabs {
         guard case .close(let request) = delegate?.dialog else { return }
         delegate?.dialog = nil
         guard answer != .cancel else { return }
-        if dontAskAgain { app?.stopAskingBeforeClosingTab() }
+        if dontAskAgain { app?.settingsApp.stopAskingBeforeClosingTab() }
         if let path = request.forgetting {
             if let copy = delegate?.workspace(at: path) { Task { await delegate?.forgetMissing(copy) } }
             return

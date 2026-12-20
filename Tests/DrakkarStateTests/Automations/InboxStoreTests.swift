@@ -642,7 +642,7 @@ struct InboxStoreTests {
         await opened(fixture)
         var settings = fixture.app.settings
         settings.agentsCanCreateWorkspaces = false
-        await fixture.app.saveSettings(settings)
+        await fixture.app.appSettings.save(settings)
         let root = fixture.harness.root
         let plan = [InboxPlanPoint(title: "Fix the 500", detail: "On export")]
         let report = try fixture.item(
