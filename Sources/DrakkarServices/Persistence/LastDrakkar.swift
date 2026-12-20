@@ -22,8 +22,9 @@ package struct LastDrakkar: Sendable {
         VersionedFile(url: url, versions: Versions.self)
     }
 
-    /// Returns whether the app or the background program of `version` stops at launch: a Drakkar newer than it
-    /// launched on the folder. A build from source never stops.
+    /// Returns whether the app or the background program of `version` stops at launch.
+    ///
+    /// It stops when a Drakkar newer than it launched on the folder; a build from source never stops.
     package func stopsLaunch(of version: String) -> Bool {
         !DrakkarBuild.isLocal(version) && isNewer(than: version)
     }
