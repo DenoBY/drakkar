@@ -1070,8 +1070,7 @@ struct WorkspaceSettingsView: View {
         DragGesture(minimumDistance: WorkspaceSettingsMetrics.dragThreshold, coordinateSpace: .named(Self.filesSpace))
             .onChanged { value in
                 guard isSplit, form.canMove(row) else { return }
-                let target: Bool? =
-                    sharedBox.contains(value.location) ? true : ownBox.contains(value.location) ? false : nil
+                let target = dropTarget(at: value.location)
                 let canDrop = machines.canDrop(row)
                 // The closed hand while a line is held, as macOS shows a drag; not allowed over the other group when
                 // a drop there would do nothing.
@@ -1080,13 +1079,13 @@ struct WorkspaceSettingsView: View {
             }
             .onEnded { value in
                 defer { endDrag() }
-                guard isSplit, form.canMove(row), machines.canDrop(row) else { return }
-                if !row.isShared, sharedBox.contains(value.location) {
-                    machines.askToShare(row)
-                } else if row.isShared, ownBox.contains(value.location) {
-                    form.move(row, shared: false)
-                }
+                machines.drop(row, on: dropTarget(at: value.location))
             }
+    }
+
+    /// The group under `point`: true for the files on every machine, false for the machine's own, `nil` for neither.
+    private func dropTarget(at point: CGPoint) -> Bool? {
+        sharedBox.contains(point) ? true : ownBox.contains(point) ? false : nil
     }
 
     /// Shows `cursor` while a line is dragged in place of the one pushed before; `nil` takes it off.

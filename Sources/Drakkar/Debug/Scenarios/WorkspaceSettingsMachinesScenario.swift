@@ -30,6 +30,7 @@ enum WorkspaceSettingsMachinesScenario {
             "Sources/DrakkarUI/WorkspaceSettings/WorkspaceSettingsForm+Card.swift",
             "Sources/DrakkarState/Project/WorkspaceSettings/WorkspaceSettingsMachines+Copies.swift",
             "Sources/DrakkarState/Project/WorkspaceSettings/WorkspaceSettingsMachines+Parts.swift",
+            "Sources/DrakkarState/Project/WorkspaceSettings/CopyDrop.swift",
             "Sources/DrakkarModel/Worktrees/AgentSettingsFolder.swift",
             "Sources/DrakkarHost/Files/DiskFiles+Send.swift",
             "Sources/DrakkarState/Project/WorkspaceSettings/WorkspaceCopyRows.swift",
