@@ -77,8 +77,8 @@ struct GitLogPanelStateTests {
         #expect(!state.isEndingStop)
         #expect(calls().isEmpty)
         asker.confirms.first?()
-        #expect(await eventually { calls() == ["abort"] })
-        #expect(project.gitState.inProgress == nil)
+        #expect(await eventually { project.gitState.inProgress == nil && !state.isEndingStop })
+        #expect(calls() == ["abort"])
     }
 
     @Test("A stop that changed while its losses were counted asks nothing")

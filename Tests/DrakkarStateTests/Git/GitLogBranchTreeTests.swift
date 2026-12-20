@@ -25,14 +25,14 @@ struct GitLogBranchTreeTests {
         )
     }
 
-    private func openLog(refs: [BranchRef]) async -> (GitLogStore, ProjectStore, Harness) {
+    private func openLog(refs: [BranchRef]) async -> (GitLogStore, Harness) {
         let harness = Harness(repository: FakeRepository())
         let project = await harness.open()
         let log = GitLogStore(project: project, services: .fake)
         await log.reload()
         log.refs = refs
         log.remotes = ["origin"]
-        return (log, project, harness)
+        return (log, harness)
     }
 
     private static func titles(_ rows: [BranchTreeRow]) -> [String] {
@@ -45,8 +45,8 @@ struct GitLogBranchTreeTests {
             Self.local("feature/login", current: true), Self.local("fix/typo"), Self.local("release"),
             Self.remote("origin/topic"),
         ]
-        let (log, project, harness) = await openLog(refs: refs)
-        project.gitState.toggleFavourite(Self.local("release"))
+        let (log, harness) = await openLog(refs: refs)
+        log.project?.gitState.toggleFavourite(Self.local("release"))
         let tree = GitLogBranchTree(store: log)
 
         let rows = tree.rows()
@@ -69,7 +69,7 @@ struct GitLogBranchTreeTests {
 
     @Test("A folder of several: each project with its branch, closed; opened, its branches and Remote")
     func severalRepositories() async {
-        let (log, _, harness) = await openLog(refs: [])
+        let (log, harness) = await openLog(refs: [])
         log.projects = [
             Self.project("api", refs: [Self.local("main", current: true), Self.remote("origin/topic")]),
             Self.project("web", refs: [Self.local("dev", current: true)]),
@@ -97,7 +97,7 @@ struct GitLogBranchTreeTests {
     @Test("A click picks one branch, ⇧ the shown ones from the last clicked, ⌘ adds or removes one; HEAD alone")
     func clicks() async throws {
         let refs = ["a", "b", "c", "d"].map { Self.local($0) }
-        let (log, _, harness) = await openLog(refs: refs)
+        let (log, harness) = await openLog(refs: refs)
         let tree = GitLogBranchTree(store: log)
         let rows = tree.rows()
 
@@ -120,7 +120,7 @@ struct GitLogBranchTreeTests {
 
     @Test("A double-click adds the branch to the filter and picks it alone; HEAD's adds HEAD")
     func doubleClick() async throws {
-        let (log, _, harness) = await openLog(refs: ["a", "b"].map { Self.local($0) })
+        let (log, harness) = await openLog(refs: ["a", "b"].map { Self.local($0) })
         let tree = GitLogBranchTree(store: log)
         let rows = tree.rows()
 
@@ -139,7 +139,7 @@ struct GitLogBranchTreeTests {
 
     @Test("A filter set elsewhere picks its branch once; branches gone after a reload leave the picks")
     func follow() async throws {
-        let (log, _, harness) = await openLog(refs: ["a", "b", "c"].map { Self.local($0) })
+        let (log, harness) = await openLog(refs: ["a", "b", "c"].map { Self.local($0) })
         let tree = GitLogBranchTree(store: log)
 
         log.filters.branches = [LogBranch(ref: "b")]
@@ -160,7 +160,8 @@ struct GitLogBranchTreeTests {
 
     @Test("The menu of a picked row acts on every pick; of another row, on that row alone, now picked")
     func menuTarget() async throws {
-        let (log, project, harness) = await openLog(refs: ["a", "b", "c"].map { Self.local($0) })
+        let (log, harness) = await openLog(refs: ["a", "b", "c"].map { Self.local($0) })
+        let project = try #require(log.project)
         let tree = GitLogBranchTree(store: log)
         let rows = tree.rows()
 
