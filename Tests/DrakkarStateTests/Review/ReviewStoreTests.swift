@@ -90,24 +90,30 @@ struct ReviewStoreTests {
         let project = setup.project
         let review = setup.review
         let workspace = setup.workspace
-        review.addNote(path: "b.py", line: 4, onRemovedLine: false, code: "x = 1", text: "Why?")
-        let removed = review.addNote(path: "a.py", line: 2, onRemovedLine: true, code: "y", text: "  Keep this  ")
-        #expect(review.addNote(path: "a.py", line: 3, onRemovedLine: false, code: "", text: "   ") == nil)
-        #expect(review.notes.count == 2)
-        #expect(review.notes(inFile: "a.py").first?.note.text == "Keep this")
-        let markdown = try #require(review.notesMarkdown)
+        review.notebook.addNote(path: "b.py", line: 4, onRemovedLine: false, code: "x = 1", text: "Why?")
+        let removed = review.notebook.addNote(
+            path: "a.py",
+            line: 2,
+            onRemovedLine: true,
+            code: "y",
+            text: "  Keep this  "
+        )
+        #expect(review.notebook.addNote(path: "a.py", line: 3, onRemovedLine: false, code: "", text: "   ") == nil)
+        #expect(review.notebook.notes.count == 2)
+        #expect(review.notebook.notes(inFile: "a.py").first?.note.text == "Keep this")
+        let markdown = try #require(review.notebook.notesMarkdown)
         let head = "# Review comments\n" + ReviewMarkdown.instruction + "\n\n"
         #expect(markdown.hasPrefix(head + "## a.py\n- **L2 (removed, old file)** `y`\n  Keep this"))
-        if let removed { review.updateNote(removed.id, text: "Keep it") }
-        #expect(review.notes(inFile: "a.py").first?.note.text == "Keep it")
+        if let removed { review.notebook.updateNote(removed.id, text: "Keep it") }
+        #expect(review.notebook.notes(inFile: "a.py").first?.note.text == "Keep it")
         review.review(project.main)
-        #expect(review.notes.isEmpty)
+        #expect(review.notebook.notes.isEmpty)
         review.review(workspace)
-        #expect(review.notes(of: workspace).count == 2)
-        if let removed { review.updateNote(removed.id, text: "") }
-        #expect(review.notes.count == 1)
-        review.clearNotes()
-        #expect(review.notes.isEmpty)
+        #expect(review.notebook.notes(of: workspace).count == 2)
+        if let removed { review.notebook.updateNote(removed.id, text: "") }
+        #expect(review.notebook.notes.count == 1)
+        review.notebook.clearNotes()
+        #expect(review.notebook.notes.isEmpty)
     }
 
     @Test("A range note covers the new lines of its rows, shows under the last row and quotes the rows")
@@ -123,14 +129,14 @@ struct ReviewStoreTests {
             ]
         )
         let block = excerpt.block(asDiff: true, newFileLines: nil)
-        #expect(review.addRangeNote(excerpt, block: block, rowLine: 3, onRemovedLine: false, text: " ") == nil)
+        #expect(review.notebook.addRangeNote(excerpt, block: block, rowLine: 3, onRemovedLine: false, text: " ") == nil)
         let note = try #require(
-            review.addRangeNote(excerpt, block: block, rowLine: 3, onRemovedLine: false, text: "Why both?")
+            review.notebook.addRangeNote(excerpt, block: block, rowLine: 3, onRemovedLine: false, text: "Why both?")
         )
         #expect(note.note.line == 2)
         #expect(note.note.endLine == 3)
         #expect(note.rowLine == 3)
-        let markdown = try #require(review.notesMarkdown)
+        let markdown = try #require(review.notebook.notesMarkdown)
         #expect(markdown.contains("- **L2-3**\n  ```diff\n  -old\n  +new\n  +more\n  ```\n  Why both?"))
     }
 
@@ -139,9 +145,9 @@ struct ReviewStoreTests {
         let setup = try #require(await reviewed())
         let harness = setup.harness
         let review = setup.review
-        review.addNote(path: "a.py", line: 1, onRemovedLine: false, code: "", text: "Note")
-        review.sendNotes()
-        #expect(review.notes.count == 1)
+        review.notebook.addNote(path: "a.py", line: 1, onRemovedLine: false, code: "", text: "Note")
+        review.notebook.sendNotes()
+        #expect(review.notebook.notes.count == 1)
         #expect(harness.sent.items.withLock { $0.isEmpty })
         guard case .failure(let title, _) = review.notice else {
             Issue.record("expected a failure notice")
@@ -203,9 +209,9 @@ struct ReviewStoreTests {
         let setup = try #require(await reviewed())
         let review = setup.review
         let git = setup.harness.git
-        review.addNote(path: "a.py", line: 1, onRemovedLine: false, code: "", text: "Why?")
+        review.notebook.addNote(path: "a.py", line: 1, onRemovedLine: false, code: "", text: "Why?")
         review.compare(.uncommitted)
-        #expect(!review.notes(of: setup.workspace).isEmpty)
+        #expect(!review.notebook.notes(of: setup.workspace).isEmpty)
         #expect(review.comparisons[ReviewStore.key(setup.workspace)] == .uncommitted)
 
         git.state.withLock { $0.workspaces = [] }
@@ -213,10 +219,10 @@ struct ReviewStoreTests {
         git.state.withLock { $0.workspaces = ["fix"] }
         await setup.project.refreshGit()
         let again = try #require(setup.project.workspaces.first { $0.folderName == "fix" })
-        #expect(!review.notes(of: again).isEmpty)
+        #expect(!review.notebook.notes(of: again).isEmpty)
 
         setup.project.forgetEarlierWorkspace(at: again.path)
-        #expect(review.notes(of: again).isEmpty)
+        #expect(review.notebook.notes(of: again).isEmpty)
         #expect(review.comparisons[ReviewStore.key(again)] == nil)
     }
 
@@ -316,9 +322,9 @@ struct ReviewStoreTests {
         #expect(await eventually { pane.command != nil })
         setup.project.paneExited(pane, code: 1)
         setup.review.review(setup.workspace)
-        setup.review.addNote(path: "a.py", line: 1, onRemovedLine: false, code: "", text: "Note")
-        setup.review.sendNotes()
-        #expect(setup.review.notes.count == 1)
+        setup.review.notebook.addNote(path: "a.py", line: 1, onRemovedLine: false, code: "", text: "Note")
+        setup.review.notebook.sendNotes()
+        #expect(setup.review.notebook.notes.count == 1)
         #expect(setup.harness.sent.items.withLock { $0.isEmpty })
         guard case .failure(let title, _) = setup.review.notice else {
             Issue.record("expected a notice")
@@ -334,9 +340,9 @@ struct ReviewStoreTests {
         let pane = try #require(setup.project.tab(for: setup.workspace)?.agentPane)
         #expect(await eventually { pane.command != nil })
         setup.review.review(setup.workspace)
-        setup.review.addNote(path: "a.py", line: 1, onRemovedLine: false, code: "x", text: "Note")
-        setup.review.sendNotes()
-        #expect(setup.review.notes.isEmpty)
+        setup.review.notebook.addNote(path: "a.py", line: 1, onRemovedLine: false, code: "x", text: "Note")
+        setup.review.notebook.sendNotes()
+        #expect(setup.review.notebook.notes.isEmpty)
         #expect(setup.harness.sent.items.withLock { $0.first?.hasPrefix("# Review comments") == true })
     }
 

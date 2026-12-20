@@ -46,7 +46,7 @@ extension ReviewStore {
         return MergeFacts(
             read: windowSpelling(read),
             of: workspace,
-            unsentNotes: notes(of: workspace).count,
+            unsentNotes: notebook.notes(of: workspace).count,
             unsaved: project.unsavedFiles(at: [PathKey.normalized(workspace.path)], nested: true)
         )
     }

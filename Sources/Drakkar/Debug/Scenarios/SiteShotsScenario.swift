@@ -1839,7 +1839,7 @@ enum SiteShotsScenario {
         let window = site.window
         let review = try s.found(s.app.store.reviews?.store(for: site.project), "the review")
         try await showChangedFile(note.file, site, s: s)
-        let count = review.notes.count
+        let count = review.notebook.notes.count
         try await s.step("Click the line number of \(note.on)") {
             let diff = try s.ui.diffView(in: window)
             let line = try s.found(
@@ -1866,12 +1866,12 @@ enum SiteShotsScenario {
         } expect: {
             try s.check(
                 // The editor types an apostrophe as ’, as macOS's smart quotes do.
-                review.notes.count == count + 1
-                    && review.notes.contains {
+                review.notebook.notes.count == count + 1
+                    && review.notebook.notes.contains {
                         $0.note.text.replacing("’", with: "'") == note.text && $0.note.line == note.line
                     },
                 "the note saved on line \(note.line)",
-                got: review.notes.map { "\($0.note.line): \($0.note.text)" }.joined(separator: " | ")
+                got: review.notebook.notes.map { "\($0.note.line): \($0.note.text)" }.joined(separator: " | ")
             )
         }
     }

@@ -344,7 +344,7 @@ extension ReviewStore {
             layout = try await project.services.worktrees.layout(for: root, settings: app.settings)
         }
         // The dialog counts unsent notes, the ones kept from the last launch too.
-        await notesReady()
+        await notebook.notesReady()
         // The host names a deleted workspace to its creator by the names it keeps: a rename a moment ago goes first.
         await app.flushPreferences(of: project)
         let into = mergeTarget(of: workspace)
@@ -359,7 +359,7 @@ extension ReviewStore {
             agentTokens: app.agentTokens.sorted(),
             runningSetups: context.runningSetups,
             runningFullSetups: context.runningFullSetups.sorted(),
-            unsentNotes: notes(of: workspace).count,
+            unsentNotes: notebook.notes(of: workspace).count,
             tabFolders: Set(project.tabs.map { PathKey.normalized($0.workspacePath) }).sorted()
         )
         return WorkspaceDeleteRequest(

@@ -6,13 +6,7 @@ import Foundation
 /// Review of a place whose server does not answer: the notes written meanwhile wait on this Mac, kept with what the
 /// window last knew of the server, and the notes Send gives an agent there wait in its pane; both go once the server
 /// answers again.
-extension ReviewStore {
-    /// True while the place Review shows is on a server that does not answer.
-    var isPlaceOffline: Bool {
-        guard let project else { return false }
-        return project.isServerPlace && !project.places.isLive
-    }
-
+extension ReviewNotebook {
     /// The notes that wait on this Mac for the server, as the cache of the server keeps them; `nil` when none do.
     package var heldNotes: HeldReviewNotes? {
         // Notes Send gave wait in the agent's pane even once the server took the others: they are nowhere else.
@@ -46,7 +40,7 @@ extension ReviewStore {
         project.paneFocused(pane)
         project.activate(tab)
         holdNotes()
-        let key = Self.key(copy)
+        let key = ReviewStore.key(copy)
         if let index = waitingNotes.firstIndex(where: { $0.copy == key && $0.pane == pane.id }) {
             waitingNotes[index].notes += notes
         } else {
@@ -61,7 +55,7 @@ extension ReviewStore {
     /// running agent of their copy.
     private func waits(_ waiting: WaitingReviewNotes, in pane: PaneModel) -> Bool {
         if let id = waiting.pane { return id == pane.id }
-        return copy(withKey: waiting.copy).flatMap(runningAgent(of:)) === pane
+        return copy(withKey: waiting.copy).flatMap { delegate?.runningAgent(of: $0) } === pane
     }
 
     /// The notes of `waiting` back among their copy's in Review, before those written since.
@@ -74,7 +68,7 @@ extension ReviewStore {
     /// The project's copy whose ``key(_:)`` is `key`, `nil` when it is gone.
     private func copy(withKey key: String) -> WorkspaceModel? {
         guard let project else { return nil }
-        return ([project.main] + project.workspaces).first { Self.key($0) == key }
+        return ([project.main] + project.workspaces).first { ReviewStore.key($0) == key }
     }
 
     /// Takes what this Mac held for the place from the last run: the notes as they were, what the server had, the
@@ -144,16 +138,16 @@ extension ReviewStore {
         }
         let agent: PaneModel?
         if let id {
-            agent = runningAgents(of: copy).first { $0.id == id }
+            agent = delegate?.runningAgents(of: copy).first { $0.id == id }
         } else {
-            agent = runningAgent(of: copy)
+            agent = delegate?.runningAgent(of: copy)
         }
         var attached = true
         // The agent's pane attaches to its session again as the server answers: text typed before is lost.
         if let agent, agent.serverSession != nil, let terminals = project?.services.serverTerminals,
             await !terminals.waitAttached(pane: agent.id, within: Self.attachLimit)
         {
-            Self.log.error("A pane did not attach again in time; its waiting notes go back to Review")
+            ReviewStore.log.error("A pane did not attach again in time; its waiting notes go back to Review")
             attached = false
         }
         // Re-check after await: the server may have gone again, the project closed, Cancel or another Send changed
@@ -174,28 +168,4 @@ extension ReviewStore {
 
     /// How long waiting notes wait for their agent's pane to attach after its server answers: a protection.
     static let attachLimit: Duration = .seconds(60)
-
-    /// True for the failure of a call to a server that does not answer.
-    static func isOffline(_ error: any Error) -> Bool {
-        if case HostError.offline = error { return true }
-        return false
-    }
-
-    /// Merge of a workspace on `machine`, which does not answer: says why nothing runs, once per click.
-    package func refuseMergeOffline(on machine: String) {
-        notice = .mergeOffline(machine: machine)
-    }
-}
-
-/// What Review says of a place whose server does not answer.
-package enum ReviewWording {
-    /// `Can't merge: dev-1 is offline`.
-    package static func mergeOffline(_ machine: String) -> String {
-        "Can't merge: \(machine) is offline"
-    }
-
-    /// Why Merge waits.
-    package static func mergeOfflineDetail(_ machine: String) -> String {
-        "Merge and Push run on \(machine), so they wait for the connection. They are not queued."
-    }
 }

@@ -259,7 +259,7 @@ extension ReviewStore {
     /// Reads the changes of every project of `workspace`, then shows them as one list.
     func loadProjects(_ workspace: WorkspaceModel, _ places: [CopyProject]) async {
         let key = Self.key(workspace)
-        await notesReady()
+        await notebook.notesReady()
         do {
             let wanted = comparisons[key] ?? .initial(kind: workspace.kind)
             var slices: [ReviewProjectSlice] = []
@@ -274,11 +274,22 @@ extension ReviewStore {
                 lines.merge(read.lines) { first, _ in first }
             }
             let comparison = slices.contains { $0.compareBase != nil } ? wanted : .uncommitted
-            let noted = await readNotedFiles(in: workspace, found: found, read: lines, agent: nil)
+            let noted = await notebook.readNotedFiles(in: workspace, found: found, read: lines, agent: nil)
             lines.merge(noted.lines) { read, _ in read }
-            let keptForNotes = keptForNotes(of: workspace, found: found, agent: nil, unreadable: noted.unreadable)
+            let keptForNotes = notebook.keptForNotes(
+                of: workspace,
+                found: found,
+                agent: nil,
+                unreadable: noted.unreadable
+            )
             found += keptForNotes
-            let anchored = await anchoredNotes(of: workspace, found: found, lines: lines, agent: nil)
+            let anchored = await notebook.anchoredNotes(
+                of: workspace,
+                found: found,
+                lines: lines,
+                agent: nil,
+                previous: fileLines
+            )
             // Re-check after await: the target picker or View › Review may have pointed the review elsewhere.
             guard !Task.isCancelled, self.target === workspace else { return }
             projects = slices
@@ -286,7 +297,7 @@ extension ReviewStore {
             takeShownProject()
             targetMergeRefusal = nil
             if agentFiles != ReviewAgentFiles() { take(nil) }
-            take(anchored, of: workspace)
+            notebook.take(anchored, of: workspace)
             apply(found, lines: lines, facts: nil, keptForNotes: Set(keptForNotes.map(\.change.path)))
         } catch {
             guard !Task.isCancelled, self.target === workspace else { return }

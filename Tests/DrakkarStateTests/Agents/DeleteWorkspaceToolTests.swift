@@ -670,12 +670,14 @@ struct DeleteWorkspaceToolTests {
         let review = fixture.review
         let key = ReviewStore.key(fixture.workspace)
         if note {
-            review.notesByCopy[key] = [
+            review.notebook.notesByCopy[key] = [
                 LineNote(note: ReviewNote(path: "shared.txt", line: 1, code: "one", text: "Why?"), onRemovedLine: false)
             ]
         }
-        review.draftPlaces[key] = ["shared.txt": NoteDraft.Place(line: 1, onRemovedLine: false, rowText: "one")]
-        review.draftTexts[key] = ["shared.txt": "Half"]
+        review.notebook.draftPlaces[key] = [
+            "shared.txt": NoteDraft.Place(line: 1, onRemovedLine: false, rowText: "one")
+        ]
+        review.notebook.draftTexts[key] = ["shared.txt": "Half"]
         review.pickedBases[key] = "main"
         return key
     }
@@ -700,9 +702,9 @@ struct DeleteWorkspaceToolTests {
                 delete: id
             )
         )
-        #expect(fixture.review.notesByCopy[key]?.map(\.note.text) == ["Why?"])
-        #expect(fixture.review.draftTexts[key] == ["shared.txt": "Half"])
-        #expect(fixture.review.draftPlaces[key] != nil)
+        #expect(fixture.review.notebook.notesByCopy[key]?.map(\.note.text) == ["Why?"])
+        #expect(fixture.review.notebook.draftTexts[key] == ["shared.txt": "Half"])
+        #expect(fixture.review.notebook.draftPlaces[key] != nil)
         #expect(fixture.review.pickedBases[key] == "main")
     }
 
@@ -719,8 +721,8 @@ struct DeleteWorkspaceToolTests {
             return
         }
         #expect(await eventually { fixture.review.pickedBases[key] == nil })
-        #expect(fixture.review.draftTexts[key] == nil)
-        #expect(fixture.review.draftPlaces[key] == nil)
+        #expect(fixture.review.notebook.draftTexts[key] == nil)
+        #expect(fixture.review.notebook.draftPlaces[key] == nil)
         #expect(!fixture.disk.exists(path))
     }
 

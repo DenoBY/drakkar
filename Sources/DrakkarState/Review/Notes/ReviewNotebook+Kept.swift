@@ -2,7 +2,7 @@ import DrakkarModel
 import DrakkarServices
 import Foundation
 
-extension ReviewStore {
+extension ReviewNotebook {
     // MARK: - Kept between launches
 
     /// Starts reading the notes and drafts the project's copies had at the last quit.
@@ -62,7 +62,7 @@ extension ReviewStore {
             guard heldBase == nil else { return }
             guard keptNotes == before else { continue }
             guard let read else {
-                return Self.log.error("Reading Review's notes again failed; they stay as they are")
+                return ReviewStore.log.error("Reading Review's notes again failed; they stay as they are")
             }
             notesByCopy = read.mapValues(\.notes).filter { !$0.value.isEmpty }
             draftPlaces = read.mapValues { $0.drafts.mapValues(\.place) }.filter { !$0.value.isEmpty }
@@ -81,7 +81,7 @@ extension ReviewStore {
             return
         }
         guard let store = services?.notes, let project else { return }
-        if heldBase != nil || isPlaceOffline {
+        if heldBase != nil || delegate?.isPlaceOffline == true {
             // The server does not answer: the change waits on this Mac with the others, for when it does.
             holdNotes()
             heldNotesChanged()
@@ -128,7 +128,7 @@ extension ReviewStore {
         in workspace: WorkspaceModel,
         found: [FileDiff],
         read: [String: [String]],
-        agent: AgentFilesRead?
+        agent: ReviewStore.AgentFilesRead?
     ) async -> NotedFiles {
         let paths = Set(notes(of: workspace).map(\.note.path))
         var noted = NotedFiles()
@@ -158,13 +158,13 @@ extension ReviewStore {
         guard let services else { return nil }
         let file = folder.appending(path: path)
         do {
-            if let size = try await services.fileSize(file), size > Self.largestUntrackedFile {
+            if let size = try await services.fileSize(file), size > ReviewStore.largestUntrackedFile {
                 return .unreadable(.tooLarge(bytes: size))
             }
             guard let data = try await services.readFile(file) else { return .lines([]) }
             return await Self.decodeNoted(data)
         } catch {
-            Self.log.error("Review failed to read a noted file", error: error)
+            ReviewStore.log.error("Review failed to read a noted file", error: error)
             return nil
         }
     }
@@ -172,7 +172,7 @@ extension ReviewStore {
     @concurrent
     private nonisolated static func decodeNoted(_ data: Data) async -> NotedRead {
         do {
-            return .lines(lines(of: try text(of: data)))
+            return .lines(ReviewStore.lines(of: try ReviewStore.text(of: data)))
         } catch {
             return .unreadable(error)
         }
@@ -183,7 +183,7 @@ extension ReviewStore {
     func keptForNotes(
         of workspace: WorkspaceModel,
         found: [FileDiff],
-        agent: AgentFilesRead?,
+        agent: ReviewStore.AgentFilesRead?,
         unreadable: [String: UnreadableText]
     ) -> [FileDiff] {
         let listed = Set(found.map(\.change.path))
@@ -195,21 +195,22 @@ extension ReviewStore {
     /// Finds, off the main actor, the line each note of the copy is on now, or marks it outdated
     /// (``DiffDocument/anchor(_:previousLines:)``).
     ///
-    /// Called before the new lines replace ``fileLines``: the lines read last let a note follow its line.
-    ///
     /// - Parameters:
     ///   - workspace: The copy.
     ///   - found: The changed files.
     ///   - lines: Lines of files, by path.
     ///   - agent: The copy's agent files.
+    ///   - previous: The lines Review read last, by path, before the new ones replace them: a note follows its line
+    ///     from them.
     /// - Returns: The notes as they were and as they are anchored; `nil` without notes.
     func anchoredNotes(
         of workspace: WorkspaceModel,
         found: [FileDiff],
         lines: [String: [String]],
-        agent: AgentFilesRead?
+        agent: ReviewStore.AgentFilesRead?,
+        previous: [String: [String]]
     ) async -> AnchoredNotes? {
-        guard let notes = notesByCopy[Self.key(workspace)], !notes.isEmpty else { return nil }
+        guard let notes = notesByCopy[ReviewStore.key(workspace)], !notes.isEmpty else { return nil }
         let diffs = Dictionary(found.map { ($0.change.path, $0) }, uniquingKeysWith: { first, _ in first })
         var documents: [NotedDocument] = []
         for path in Set(notes.map(\.note.path)).sorted() {
@@ -226,7 +227,7 @@ extension ReviewStore {
                 NotedDocument(
                     path: path,
                     document: DiffDocument(diff: diff, newFileLines: newLines),
-                    previous: fileLines[path]
+                    previous: previous[path]
                 )
             )
         }
@@ -248,7 +249,7 @@ extension ReviewStore {
     /// Takes the anchored notes of the copy, unless they changed while they were anchored: the next load
     /// anchors them again.
     func take(_ anchored: AnchoredNotes?, of workspace: WorkspaceModel) {
-        let key = Self.key(workspace)
+        let key = ReviewStore.key(workspace)
         guard let anchored, anchored.after != anchored.before, notesByCopy[key] == anchored.before else { return }
         notesByCopy[key] = anchored.after
         notesChanged()

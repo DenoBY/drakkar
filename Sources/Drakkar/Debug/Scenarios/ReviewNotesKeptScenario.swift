@@ -143,7 +143,7 @@ enum ReviewNotesKeptScenario {
     ) throws {
         let project = try s.ui.project(at: repo)
         let review = try s.found(s.app.store.reviews?.store(for: project), "the project's review")
-        let notes = review.notes
+        let notes = review.notebook.notes
         try s.check(
             notes.count == 1 && notes[0].isOutdated && notes[0].rowLine == line && notes[0].note.text == text,
             "one outdated note “\(text)” under line \(line)",
@@ -186,7 +186,7 @@ enum ReviewNotesKeptScenario {
     private static func requireNote(on line: Int, in window: NSWindow, repo: URL, s: ScenarioContext) throws {
         let project = try s.ui.project(at: repo)
         let review = try s.found(s.app.store.reviews?.store(for: project), "the project's review")
-        let notes = review.notes
+        let notes = review.notebook.notes
         try s.check(
             notes.count == 1 && notes[0].note.text == text && notes[0].note.line == line && !notes[0].isOutdated,
             "one note “\(text)” on line \(line)",

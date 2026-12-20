@@ -39,19 +39,19 @@ struct ReviewDraftTests {
         let setup = try await reviewed()
         let (harness, project, review, workspace) = (setup.harness, setup.project, setup.review, setup.workspace)
         try withExtendedLifetime(harness) {
-            review.keepDraft(draft("Check the id"), inFile: "a.py")
-            #expect(review.draft(inFile: "a.py")?.text == "Check the id")
-            #expect(review.draft(inFile: "b.py") == nil)
-            #expect(review.drafts.keys.sorted() == ["a.py"])
+            review.notebook.keepDraft(draft("Check the id"), inFile: "a.py")
+            #expect(review.notebook.draft(inFile: "a.py")?.text == "Check the id")
+            #expect(review.notebook.draft(inFile: "b.py") == nil)
+            #expect(review.notebook.drafts.keys.sorted() == ["a.py"])
             review.pick(project.main)
-            #expect(review.drafts.isEmpty)
+            #expect(review.notebook.drafts.isEmpty)
             review.pick(workspace)
-            let kept = try #require(review.draft(inFile: "a.py"))
+            let kept = try #require(review.notebook.draft(inFile: "a.py"))
             #expect(kept.place.line == 2)
             #expect(kept.place.rowText == "new")
-            review.discardDraft(inFile: "a.py")
-            #expect(review.draft(inFile: "a.py") == nil)
-            #expect(review.drafts.isEmpty)
+            review.notebook.discardDraft(inFile: "a.py")
+            #expect(review.notebook.draft(inFile: "a.py") == nil)
+            #expect(review.notebook.drafts.isEmpty)
         }
     }
 
@@ -60,15 +60,15 @@ struct ReviewDraftTests {
         let setup = try await reviewed()
         let (harness, review) = (setup.harness, setup.review)
         withExtendedLifetime(harness) {
-            review.keepDraft(draft("  \n"), inFile: "a.py")
-            #expect(review.draft(inFile: "a.py") == nil)
-            let note = review.addNote(path: "a.py", line: 2, onRemovedLine: false, code: "new", text: "Why?")
-            review.keepDraft(draft("Why?", note: note), inFile: "a.py")
-            #expect(review.draft(inFile: "a.py") == nil)
-            review.keepDraft(draft("Why not?", note: note), inFile: "a.py")
-            #expect(review.draft(inFile: "a.py")?.text == "Why not?")
-            review.keepDraft(draft("", note: note), inFile: "a.py")
-            #expect(review.drafts.isEmpty)
+            review.notebook.keepDraft(draft("  \n"), inFile: "a.py")
+            #expect(review.notebook.draft(inFile: "a.py") == nil)
+            let note = review.notebook.addNote(path: "a.py", line: 2, onRemovedLine: false, code: "new", text: "Why?")
+            review.notebook.keepDraft(draft("Why?", note: note), inFile: "a.py")
+            #expect(review.notebook.draft(inFile: "a.py") == nil)
+            review.notebook.keepDraft(draft("Why not?", note: note), inFile: "a.py")
+            #expect(review.notebook.draft(inFile: "a.py")?.text == "Why not?")
+            review.notebook.keepDraft(draft("", note: note), inFile: "a.py")
+            #expect(review.notebook.drafts.isEmpty)
         }
     }
 
@@ -77,14 +77,14 @@ struct ReviewDraftTests {
         let setup = try await reviewed()
         let (harness, review) = (setup.harness, setup.review)
         try withExtendedLifetime(harness) {
-            review.addNote(path: "a.py", line: 2, onRemovedLine: false, code: "new", text: "Saved")
-            review.keepDraft(draft("Half written"), inFile: "b.py")
-            let markdown = try #require(review.notesMarkdown)
+            review.notebook.addNote(path: "a.py", line: 2, onRemovedLine: false, code: "new", text: "Saved")
+            review.notebook.keepDraft(draft("Half written"), inFile: "b.py")
+            let markdown = try #require(review.notebook.notesMarkdown)
             #expect(markdown.contains("Saved"))
             #expect(!markdown.contains("Half written"))
-            review.clearNotes()
-            #expect(review.notes.isEmpty)
-            #expect(review.draft(inFile: "b.py")?.text == "Half written")
+            review.notebook.clearNotes()
+            #expect(review.notebook.notes.isEmpty)
+            #expect(review.notebook.draft(inFile: "b.py")?.text == "Half written")
         }
     }
 
@@ -93,17 +93,17 @@ struct ReviewDraftTests {
         let setup = try await reviewed()
         let (harness, review) = (setup.harness, setup.review)
         withExtendedLifetime(harness) {
-            review.keepDraft(draft("C"), inFile: "a.py")
+            review.notebook.keepDraft(draft("C"), inFile: "a.py")
             let changes = ChangeCount()
             withObservationTracking {
-                _ = review.drafts
+                _ = review.notebook.drafts
             } onChange: {
                 changes.value.withLock { $0 += 1 }
             }
-            review.keepDraft(draft("Check"), inFile: "a.py")
+            review.notebook.keepDraft(draft("Check"), inFile: "a.py")
             #expect(changes.value.withLock { $0 } == 0)
-            #expect(review.draft(inFile: "a.py")?.text == "Check")
-            review.keepDraft(draft("Check", line: 1), inFile: "a.py")
+            #expect(review.notebook.draft(inFile: "a.py")?.text == "Check")
+            review.notebook.keepDraft(draft("Check", line: 1), inFile: "a.py")
             #expect(changes.value.withLock { $0 } == 1)
         }
     }
@@ -125,12 +125,12 @@ struct ReviewDraftTests {
                 onRemovedLine: true,
                 rowLine: 5
             )
-            #expect(review.restoreNote(sent, text: "  ") == nil)
-            let restored = try #require(review.restoreNote(sent, text: " Why not? \n"))
+            #expect(review.notebook.restoreNote(sent, text: "  ") == nil)
+            let restored = try #require(review.notebook.restoreNote(sent, text: " Why not? \n"))
             #expect(restored.id != sent.id)
             #expect(restored.note.text == "Why not?")
-            #expect(review.notes == [restored])
-            let kept = try #require(review.notes.first)
+            #expect(review.notebook.notes == [restored])
+            let kept = try #require(review.notebook.notes.first)
             #expect(kept.note.line == 4)
             #expect(kept.note.endLine == 6)
             #expect(kept.note.block == "```py\nold\n```")
@@ -144,12 +144,12 @@ struct ReviewDraftTests {
         let setup = try await reviewed()
         let (harness, project, review, workspace) = (setup.harness, setup.project, setup.review, setup.workspace)
         withExtendedLifetime(harness) {
-            review.keepDraft(draft("Check the id"), inFile: "a.py")
+            review.notebook.keepDraft(draft("Check the id"), inFile: "a.py")
             review.pick(project.main)
             review.forget(copyAt: workspace.path)
             review.pick(workspace)
-            #expect(review.draft(inFile: "a.py") == nil)
-            #expect(review.drafts.isEmpty)
+            #expect(review.notebook.draft(inFile: "a.py") == nil)
+            #expect(review.notebook.drafts.isEmpty)
         }
     }
 }

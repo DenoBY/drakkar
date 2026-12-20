@@ -116,7 +116,7 @@ extension AppStore {
         else { return }
         // The notes the old client did not bring to the server wait on this Mac, and go through the new one with
         // those written while the server did not answer.
-        for review in ([store] + store.members).compactMap(\.review) { review.holdUntaken() }
+        for review in ([store] + store.members).compactMap(\.review) { review.notebook.holdUntaken() }
         store.take(server.services)
         // Its watches and the following of its list went through the old client.
         store.places.isLive = false
@@ -227,7 +227,7 @@ extension AppStore {
 
     /// Keeps the notes held for the servers of `places` now, before their stores close.
     func keepHeldNotes(of places: [ProjectStore]) {
-        let ids = Set(places.filter { $0.review?.heldBase != nil }.compactMap { $0.services.server?.id })
+        let ids = Set(places.filter { $0.review?.notebook.heldBase != nil }.compactMap { $0.services.server?.id })
         for id in ids {
             cacheWrites.removeValue(forKey: id)?.cancel()
             keepCache(of: id, closing: places)
@@ -242,7 +242,7 @@ extension AppStore {
             guard let (_, client) = store.services.server, let review = store.review else { continue }
             if machines.isReached(through: client) { await review.services?.notes?.flush() }
             // Re-check after await: the review may have gone with its project.
-            store.review?.holdUntaken()
+            store.review?.notebook.holdUntaken()
         }
     }
 
@@ -253,7 +253,7 @@ extension AppStore {
         let pending = Set(cacheWrites.keys)
         for write in cacheWrites.values { write.cancel() }
         cacheWrites.removeAll()
-        let kept = placeStores.filter { $0.places.isLive || $0.review?.heldBase != nil }
+        let kept = placeStores.filter { $0.places.isLive || $0.review?.notebook.heldBase != nil }
         // What waited a moment to be kept, such as how far the notices were read, is kept now too.
         let ids = Set(kept.compactMap { $0.services.server?.id }).union(pending)
         for id in ids {

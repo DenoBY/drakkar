@@ -20,7 +20,7 @@ extension ProjectStore {
                     deletions: copy.deletions
                 )
             },
-            heldNotes: review?.heldNotes ?? places.cachedHeldNotes,
+            heldNotes: review?.notebook.heldNotes ?? places.cachedHeldNotes,
             sessions: places.listedSessions
         )
     }
@@ -34,14 +34,14 @@ extension ProjectStore {
     /// How many Review notes Send gave the agent of `pane` wait in it for the place's server; also those the last
     /// run left, before Review takes them.
     package func waitingNoteCount(in pane: PaneModel) -> Int {
-        if let review { return review.waitingNoteCount(of: pane) }
+        if let review { return review.notebook.waitingNoteCount(of: pane) }
         let waiting = places.cachedHeldNotes?.waiting.filter { $0.pane == pane.id } ?? []
         return waiting.reduce(0) { $0 + $1.notes.count }
     }
 
     /// Cancel of the Review notes waiting in `pane`: they go back to Review, unsent.
     package func cancelWaitingNotes(in pane: PaneModel) {
-        (review ?? app?.reviews?.store(for: self))?.cancelWaitingNotes(of: pane)
+        (review ?? app?.reviews?.store(for: self))?.notebook.cancelWaitingNotes(of: pane)
     }
 
     /// The place's server answers again and its place was read: the Review notes held for it go there, and the
@@ -50,7 +50,7 @@ extension ProjectStore {
     func placeAnswers() async {
         if review == nil, places.cachedHeldNotes != nil { _ = app?.reviews?.store(for: self) }
         askStore?.placeAnswers()
-        await review?.placeAnswers()
+        await review?.notebook.placeAnswers()
         await files?.placeAnswers()
     }
 

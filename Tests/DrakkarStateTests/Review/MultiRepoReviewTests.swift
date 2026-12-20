@@ -63,9 +63,9 @@ struct MultiRepoReviewTests {
         #expect(await eventually { review.selection?.file.path == "web/shared.txt" })
         let added = review.selection?.diff.hunks.flatMap(\.lines).filter { $0.kind == .added }.map(\.text)
         #expect(added == ["web"])
-        review.addNote(path: "api/shared.txt", line: 1, onRemovedLine: false, code: "api", text: "Why api?")
-        #expect(review.notes(inFile: "api/shared.txt").count == 1)
-        #expect(review.notes(inFile: "web/shared.txt").isEmpty)
+        review.notebook.addNote(path: "api/shared.txt", line: 1, onRemovedLine: false, code: "api", text: "Why api?")
+        #expect(review.notebook.notes(inFile: "api/shared.txt").count == 1)
+        #expect(review.notebook.notes(inFile: "web/shared.txt").isEmpty)
         let rows = ReviewTree.groupedRows(
             review.files,
             projects: review.treeProjects,

@@ -73,16 +73,6 @@ extension ReviewStore {
         reload()
     }
 
-    /// Where notes and drafts on `hash` shown in `workspace` are kept.
-    static func commitKey(_ workspace: WorkspaceModel, _ hash: String) -> String {
-        commitKeyPrefix(of: key(workspace)) + hash
-    }
-
-    /// The start of the keys of notes on commits of the copy with the key `copy`.
-    static func commitKeyPrefix(of copy: String) -> String {
-        copy + "\u{0}"
-    }
-
     /// Reads what `commit` changed and shows it in place of the target's changes.
     func loadCommit(_ commit: Commit, of workspace: WorkspaceModel) async {
         guard let project else { return }

@@ -113,7 +113,7 @@ extension ReviewStore {
     /// - Throws: Git's error, or why the host could not read them.
     func groupMergeFacts(of workspace: WorkspaceModel) async throws -> GroupMergeFacts? {
         guard let project, let app, let group = project.workspaceGroup(of: workspace) else { return nil }
-        await notesReady()
+        await notebook.notesReady()
         let request = try await groupMergeRequest(of: workspace, group: group, caller: "")
         let read: GroupMergeDialogFacts
         switch try await app.hostDeletes(of: project).groupMergeFacts(request) {
@@ -154,7 +154,7 @@ extension ReviewStore {
             projects: projects,
             leftOut: read.leftOut,
             refusal: read.refusal,
-            unsentNotes: notes(of: workspace).count
+            unsentNotes: notebook.notes(of: workspace).count
         )
         facts.read = read
         facts.group = group

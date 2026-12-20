@@ -182,7 +182,7 @@ extension ReviewStore {
             workspace: workspace,
             branch: read.branch ?? workspace.branch,
             folder: PathKey.relative(folder, to: root).flatMap { $0.isEmpty ? nil : $0 } ?? folder,
-            unsentNotes: notes(of: workspace).count,
+            unsentNotes: notebook.notes(of: workspace).count,
             uncommitted: removed.uncommitted,
             unmergedCommits: read.unmergedCommits,
             target: read.target,

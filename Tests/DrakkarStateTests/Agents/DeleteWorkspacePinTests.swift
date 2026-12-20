@@ -234,7 +234,7 @@ struct DeleteWorkspacePinTests {
     func unsentNotes() async throws {
         let fixture = try await fixture()
         let key = ReviewStore.key(fixture.workspace)
-        fixture.review.notesByCopy[key] = [
+        fixture.review.notebook.notesByCopy[key] = [
             LineNote(note: ReviewNote(path: "shared.txt", line: 1, code: "one", text: "Why?"), onRemovedLine: false)
         ]
         refused(

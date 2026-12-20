@@ -232,7 +232,7 @@ struct MergeWorkspaceToolTests {
         let review = fixture.review
         review.pick(fixture.workspace)
         _ = await eventually { review.target === fixture.workspace && !review.isLoading }
-        review.addNote(path: "work.txt", line: 1, onRemovedLine: false, code: "work", text: "Rename it")
+        review.notebook.addNote(path: "work.txt", line: 1, onRemovedLine: false, code: "work", text: "Rename it")
         let result = await merge(fixture, ["workspace": .string(fixture.name), "delete": true])
         #expect(!result.isError, "\(result.text)")
         #expect(result.text.hasPrefix("Merged"))

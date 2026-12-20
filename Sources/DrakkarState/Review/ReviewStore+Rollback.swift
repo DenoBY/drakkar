@@ -11,12 +11,12 @@ extension ReviewStore {
     /// merged; any copy shows it while it has notes. A commit shown is read-only: only its notes.
     package var showsFooter: Bool {
         guard let target else { return false }
-        if target.isMain || comparison.commit != nil { return !notes.isEmpty }
+        if target.isMain || comparison.commit != nil { return !notebook.notes.isEmpty }
         let hasCommits = !(targetFacts?.commits.isEmpty ?? true) || projects.contains { !$0.facts.commits.isEmpty }
         // Merge and Delete are the whole copy's, whatever project the header picked.
         let isClean =
             targetFiles.allSatisfy(\.isKeptForNotes) && !hasCommits && !isLoading && loadError == nil
-        return !isClean || isTargetMerged || !notes.isEmpty
+        return !isClean || isTargetMerged || !notebook.notes.isEmpty
     }
 
     /// The changed files of the target that `scope` covers, in tree order.

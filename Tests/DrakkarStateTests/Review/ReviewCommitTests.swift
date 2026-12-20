@@ -141,17 +141,23 @@ struct ReviewCommitTests {
     func notesOnCommit() async throws {
         let setup = try #require(await reviewed())
         let (harness, project, review) = (setup.harness, setup.project, setup.review)
-        review.addNote(path: "a.py", line: 2, onRemovedLine: false, code: "new", text: "Copy's note")
+        review.notebook.addNote(path: "a.py", line: 2, onRemovedLine: false, code: "new", text: "Copy's note")
         review.review(project.main, commit: Self.shown, file: "daemon/session.py")
         #expect(await waitFor(review, file: "daemon/session.py"))
-        #expect(review.notes.isEmpty)
-        review.addNote(path: "daemon/session.py", line: 2, onRemovedLine: false, code: "new", text: "Replay later.")
-        #expect(review.notes.map(\.note.text) == ["Replay later."])
-        #expect(review.notes(of: project.main).map(\.note.text) == ["Copy's note"])
+        #expect(review.notebook.notes.isEmpty)
+        review.notebook.addNote(
+            path: "daemon/session.py",
+            line: 2,
+            onRemovedLine: false,
+            code: "new",
+            text: "Replay later."
+        )
+        #expect(review.notebook.notes.map(\.note.text) == ["Replay later."])
+        #expect(review.notebook.notes(of: project.main).map(\.note.text) == ["Copy's note"])
         #expect(review.showsFooter)
-        let kept = review.currentNotes()[PathKey.normalized(project.main.path)]?.notes.map(\.note.text)
+        let kept = review.notebook.currentNotes()[PathKey.normalized(project.main.path)]?.notes.map(\.note.text)
         #expect(kept == ["Copy's note"])
-        let markdown = try #require(review.notesMarkdown)
+        let markdown = try #require(review.notebook.notesMarkdown)
         #expect(
             markdown.hasPrefix(
                 "# Review comments on commit a41c9e2 (feat(daemon): ring buffer per session)\n"
@@ -161,13 +167,13 @@ struct ReviewCommitTests {
             )
         )
         // Nothing runs in main: the notes stay, and say why.
-        review.sendNotes()
+        review.notebook.sendNotes()
         #expect(harness.sent.items.withLock { $0.isEmpty })
-        #expect(review.notes.count == 1)
+        #expect(review.notebook.notes.count == 1)
         review.closeCommit()
-        #expect(review.notes.map(\.note.text) == ["Copy's note"])
+        #expect(review.notebook.notes.map(\.note.text) == ["Copy's note"])
         review.review(project.main, commit: Self.shown, file: nil)
-        #expect(review.notes.map(\.note.text) == ["Replay later."])
+        #expect(review.notebook.notes.map(\.note.text) == ["Replay later."])
     }
 
     @Test("A draft on a commit's file stays with the commit, apart from the copy's drafts")
@@ -177,11 +183,11 @@ struct ReviewCommitTests {
         review.review(project.main, commit: Self.shown, file: "daemon/session.py")
         #expect(await waitFor(review, file: "daemon/session.py"))
         let place = NoteDraft.Place(line: 2, onRemovedLine: false, rowText: "new", note: nil, range: nil)
-        review.keepDraft(NoteDraft(place: place, text: "Half a thought"), inFile: "daemon/session.py")
-        #expect(review.draft(inFile: "daemon/session.py")?.text == "Half a thought")
-        #expect(review.currentNotes().isEmpty)
+        review.notebook.keepDraft(NoteDraft(place: place, text: "Half a thought"), inFile: "daemon/session.py")
+        #expect(review.notebook.draft(inFile: "daemon/session.py")?.text == "Half a thought")
+        #expect(review.notebook.currentNotes().isEmpty)
         review.closeCommit()
-        #expect(review.draft(inFile: "daemon/session.py") == nil)
-        #expect(review.drafts.isEmpty)
+        #expect(review.notebook.draft(inFile: "daemon/session.py") == nil)
+        #expect(review.notebook.drafts.isEmpty)
     }
 }

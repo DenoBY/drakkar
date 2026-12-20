@@ -206,7 +206,7 @@ struct ReviewDeleteDialogTests {
         let pane = try #require(project.tabs(for: workspace).first?.orderedPanes.first)
         disk.app.handle(ClaudeHookEvent(name: .sessionStart, sessionID: "ws", agentID: pane.agentID))
         review.review(workspace)
-        review.addNote(path: "a.py", line: 1, onRemovedLine: false, code: "", text: "Note")
+        review.notebook.addNote(path: "a.py", line: 1, onRemovedLine: false, code: "", text: "Note")
         await review.beginDelete(workspace)
         let facts = try review.deleteDialog()
         #expect(facts.folder == ".worktrees/\(workspace.path.lastPathComponent)")

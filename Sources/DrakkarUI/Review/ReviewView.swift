@@ -241,7 +241,7 @@ final class ReviewView: FlippedView, DiffViewDelegate {
     private func render() {
         guard let project, let target = store.target else { return }
         let files = store.files
-        let notes = store.notes
+        let notes = store.notebook.notes
         let selection = store.selection
         // As Settings promises, a new Open files as applies to the file shown at once.
         if let mode = openMode.take(project.windowApp?.settings.reviewOpenMode ?? .diff) {
@@ -257,7 +257,7 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         if selection != shownSelection { show(selection) }
         var counts: [String: Int] = [:]
         for note in notes { counts[note.note.path, default: 0] += 1 }
-        let drafts = store.drafts
+        let drafts = store.notebook.drafts
         let draftHints = drafts.mapValues { "Unsaved note on " + Self.caption(of: $0) }
         let agentFiles = store.agentFiles
         fileList.showAgentFiles(
@@ -556,7 +556,7 @@ final class ReviewView: FlippedView, DiffViewDelegate {
                 right: noteRight
             )
             view.onEdit = { [weak self] in self?.beginEditing(line, note: self?.notes[line], rowText: nil) }
-            view.onDelete = { [weak self] in self?.store.removeNote(note.id) }
+            view.onDelete = { [weak self] in self?.store.notebook.removeNote(note.id) }
             install(view, below: line)
         }
         // A note in lines folded away opens its fold, so no note is out of sight.
@@ -766,7 +766,7 @@ final class ReviewView: FlippedView, DiffViewDelegate {
     /// A draft whose line is folded away, or removed while Final is shown, is brought on screen first:
     /// the keyboard must never go into an editor the user cannot see.
     private func focusDraft() -> Bool {
-        guard let editing, store.draft(inFile: editing.path) != nil,
+        guard let editing, store.notebook.draft(inFile: editing.path) != nil,
             let editor = noteViews[editing.line] as? NoteEditorView
         else { return false }
         // Still a draft when its line cannot be shown: another note must not take its place.
@@ -800,12 +800,12 @@ final class ReviewView: FlippedView, DiffViewDelegate {
     /// Hands the editor's text to the review as the file's draft, so it outlives the editor.
     private func keepDraft() {
         guard let editing, let editor = noteViews[editing.line] as? NoteEditorView else { return }
-        store.keepDraft(NoteDraft(place: editing.place, text: editor.text), inFile: editing.path)
+        store.notebook.keepDraft(NoteDraft(place: editing.place, text: editor.text), inFile: editing.path)
     }
 
     /// Lines of a file with a saved note, but for the note being edited.
     private func notedLines(inFile path: String, besides edited: LineNote?) -> Set<DiffLineID> {
-        Set(store.notes(inFile: path).filter { $0.id != edited?.id }.map(\.rowID))
+        Set(store.notebook.notes(inFile: path).filter { $0.id != edited?.id }.map(\.rowID))
     }
 
     /// Opens the draft of a file shown again on its line with its text.
@@ -816,7 +816,7 @@ final class ReviewView: FlippedView, DiffViewDelegate {
     private func reopenDraft(inFile path: String) {
         let takesKeyboard = draftKeyboardPath == path || diffView.hasKeyboard
         draftKeyboardPath = nil
-        guard let draft = store.draft(inFile: path), let document = diffView.document else { return }
+        guard let draft = store.notebook.draft(inFile: path), let document = diffView.document else { return }
         let noted = notedLines(inFile: path, besides: draft.place.note)
         let editing = Editing(path: path, place: document.settle(following(draft.place), notedLines: noted))
         openEditor(editing, text: draft.text, focus: false)
@@ -871,14 +871,14 @@ final class ReviewView: FlippedView, DiffViewDelegate {
     /// The saved note a draft edits, as it is now, when its code changed: its editor keeps the quote.
     private func outdatedNote(of place: NoteDraft.Place) -> LineNote? {
         guard let edited = place.note else { return nil }
-        let saved = store.notes.first { $0.id == edited.id } ?? edited
+        let saved = store.notebook.notes.first { $0.id == edited.id } ?? edited
         return saved.isOutdated ? saved : nil
     }
 
     /// The place of a draft that edits a saved note, moved under the row the note shows under now: a write
     /// in the file may have moved the note with its code.
     private func following(_ place: NoteDraft.Place) -> NoteDraft.Place {
-        guard let edited = place.note, let saved = store.notes.first(where: { $0.id == edited.id }) else {
+        guard let edited = place.note, let saved = store.notebook.notes.first(where: { $0.id == edited.id }) else {
             return place
         }
         var place = place
@@ -890,11 +890,11 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         guard let editing, let selection = shownSelection else { return }
         let line = editing.line
         let place = editing.place
-        store.discardDraft(inFile: editing.path)
+        store.notebook.discardDraft(inFile: editing.path)
         closeEditor()
         if let existing = place.note {
-            if store.notes.contains(where: { $0.id == existing.id }) {
-                store.updateNote(existing.id, text: text)
+            if store.notebook.notes.contains(where: { $0.id == existing.id }) {
+                store.notebook.updateNote(existing.id, text: text)
             } else {
                 // Sent or cleared while it was being edited: it comes back as it was, under its row now.
                 var restored = existing
@@ -904,12 +904,12 @@ final class ReviewView: FlippedView, DiffViewDelegate {
                     restored.note.line = place.line
                     restored.note.isOnRemovedLine = place.onRemovedLine
                 }
-                store.restoreNote(restored, text: text)
+                store.notebook.restoreNote(restored, text: text)
             }
             return
         }
         if let range = place.range {
-            store.addRangeNote(
+            store.notebook.addRangeNote(
                 range.excerpt,
                 block: range.block,
                 rowLine: place.line,
@@ -925,7 +925,7 @@ final class ReviewView: FlippedView, DiffViewDelegate {
             place.rowText ?? selection.newFileLines.flatMap {
                 $0.indices.contains(number - 1) ? $0[number - 1] : nil
             } ?? ""
-        store.addNote(
+        store.notebook.addNote(
             path: selection.file.path,
             line: number,
             onRemovedLine: place.onRemovedLine,
@@ -937,7 +937,7 @@ final class ReviewView: FlippedView, DiffViewDelegate {
     /// Cancel or Esc: the note being written goes, and its draft with it.
     private func discardEditor() {
         guard let editing else { return }
-        store.discardDraft(inFile: editing.path)
+        store.notebook.discardDraft(inFile: editing.path)
         closeEditor()
     }
 
@@ -958,7 +958,7 @@ final class ReviewView: FlippedView, DiffViewDelegate {
     // MARK: - Actions
 
     private func wireFooter() {
-        footer.send.main.onPress = { [weak store] in store?.sendNotes() }
+        footer.send.main.onPress = { [weak store] in store?.notebook.sendNotes() }
         footer.send.more.onPress = { [weak self] in self?.showSendMenu() }
         offlineStrip.onReconnect = { [weak self] in self?.reconnect() }
         // Merge looks off while the server does not answer; a click says why, once.
@@ -968,7 +968,7 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         }
         footer.copy.onPress = { [weak self] in self?.copyNotes(from: self?.footer.copy) }
         footer.copyMain.onPress = { [weak self] in self?.copyNotes(from: self?.footer.copyMain) }
-        footer.clear.onPress = { [weak store] in store?.clearNotes() }
+        footer.clear.onPress = { [weak store] in store?.notebook.clearNotes() }
         footer.delete.onPress = { [weak self] in self?.beginDelete() }
         footer.openTerminal.onPress = { [weak self] in
             guard let self, let target = self.store.target else { return }
@@ -1097,7 +1097,7 @@ final class ReviewView: FlippedView, DiffViewDelegate {
             let pane = agent.pane
             var item = MenuItem(agent.label, glyph: pane.kind.mark) { [weak store, weak pane] in
                 guard let pane else { return }
-                store?.sendNotes(to: pane)
+                store?.notebook.sendNotes(to: pane)
             }
             item.iconColor = pane.kind.markColor
             item.tick = pane === chosen
@@ -1120,7 +1120,7 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         let anchor = footer.more
         let entries: [MenuEntry] = [
             .item(MenuItem(footer.noteCopy.title, icon: .copy) { [weak self] in self?.copyNotes(from: nil) }),
-            .item(MenuItem(footer.clear.title, icon: .close) { [weak store] in store?.clearNotes() }),
+            .item(MenuItem(footer.clear.title, icon: .close) { [weak store] in store?.notebook.clearNotes() }),
         ]
         let menu = PopupMenu(entries, width: ReviewMetrics.noteMenuWidth)
         let rect = anchor.convert(anchor.bounds, to: nil)
@@ -1136,7 +1136,7 @@ final class ReviewView: FlippedView, DiffViewDelegate {
     }
 
     private func copyNotes(from button: ChromeButton?) {
-        guard let markdown = store.notesMarkdown else { return }
+        guard let markdown = store.notebook.notesMarkdown else { return }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(markdown, forType: .string)
         if let button { footer.flashCopied(button) }

@@ -103,7 +103,7 @@ enum ReviewSendScenario {
             try s.user.press(try s.ui.menuItem(otherName, in: window))
         } expect: {
             try requireSent(to: other, not: chosen, times: 1, in: project, s: s)
-            try s.check(review.notes.isEmpty, "Review's notes gone", got: "\(review.notes.count)")
+            try s.check(review.notebook.notes.isEmpty, "Review's notes gone", got: "\(review.notebook.notes.count)")
         }
         await s.shot("sent", of: window)
 

@@ -349,7 +349,7 @@ extension AppStore {
         if let copy = Self.tabbedCopy(inside: workspace.path, folders: retiring.folders, in: project) {
             return DeleteRefusal(reason: Self.copyInTab(copy))
         }
-        let notes = review.notes(of: workspace).count
+        let notes = review.notebook.notes(of: workspace).count
         return notes > 0 ? DeleteRefusal(.unsentNotes(notes), of: workspace.name) : nil
     }
 

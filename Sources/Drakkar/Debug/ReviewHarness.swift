@@ -622,7 +622,7 @@ final class ReviewHarness {
         case "rangenote": diff.askNote()
         case "rangenoted":
             if let pick = diff.pick {
-                reviewStore.addRangeNote(
+                reviewStore.notebook.addRangeNote(
                     pick.excerpt,
                     block: pick.block,
                     rowLine: 49,
@@ -649,7 +649,7 @@ final class ReviewHarness {
             path: "daemon/conn.py",
             rows: rows.enumerated().map { DiffExcerpt.Row(kind: .added, text: $1, line: 47 + $0) }
         )
-        reviewStore.addRangeNote(
+        reviewStore.notebook.addRangeNote(
             excerpt,
             block: excerpt.block(asDiff: true, newFileLines: nil),
             rowLine: 49,
@@ -678,7 +678,7 @@ final class ReviewHarness {
         let row = "    assert c.attach(\"s\") is c.attach(\"s\")"
         let place = NoteDraft.Place(line: 10, onRemovedLine: false, rowText: row)
         let text = "Check the session id too, not only that reattach returned"
-        reviewStore.keepDraft(NoteDraft(place: place, text: text), inFile: "tests/test_daemon.py")
+        reviewStore.notebook.keepDraft(NoteDraft(place: place, text: text), inFile: "tests/test_daemon.py")
         guard state == "draftback" else { return }
         // Coming back from the diff, as with a click on the file: the editor takes the keyboard.
         if let window = NSApp.windows.first(where: { $0.windowController is ProjectWindowController }) {
@@ -689,21 +689,21 @@ final class ReviewHarness {
 
     /// Three notes on fix-reattach: two in daemon/conn.py, one in tests/test_daemon.py.
     private func addBoardNotes(_ reviewStore: ReviewStore) {
-        reviewStore.addNote(
+        reviewStore.notebook.addNote(
             path: "daemon/conn.py",
             line: 47,
             onRemovedLine: false,
             code: "        argv = ['ssh', self.host, 'drakkar-daemon', '--stdio']",
             text: "Take the daemon command from settings instead of hardcoding drakkar-daemon."
         )
-        reviewStore.addNote(
+        reviewStore.notebook.addNote(
             path: "daemon/conn.py",
             line: 53,
             onRemovedLine: false,
             code: "            return self._attached[session_id]",
             text: "If the ssh master dropped, reconnect once before failing the attach."
         )
-        reviewStore.addNote(
+        reviewStore.notebook.addNote(
             path: "tests/test_daemon.py",
             line: 3,
             onRemovedLine: false,
@@ -720,7 +720,7 @@ final class ReviewHarness {
 
     /// A note on your branch's uncommitted change in daemon/__init__.py.
     private func addMainNote(_ reviewStore: ReviewStore) {
-        reviewStore.addNote(
+        reviewStore.notebook.addNote(
             path: "daemon/__init__.py",
             line: 1,
             onRemovedLine: false,
