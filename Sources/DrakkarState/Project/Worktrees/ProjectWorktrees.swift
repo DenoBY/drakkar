@@ -18,15 +18,12 @@ protocol ProjectWorktreesApp: AnyObject {
 extension AppStore: ProjectWorktreesApp {}
 
 /// What the lists of a project's copies need from the project: its dialog and notice, its files, Review and
-/// conversations, which follow the copies that go, the merges and the backlog a count can change, and the
-/// members of a folder of several repositories, whose worktrees make its workspaces' rows.
+/// conversations, which follow the copies that go, and the merges and the backlog a count can change.
 @MainActor
 protocol ProjectWorktreesDelegate: AnyObject {
     var dialog: ProjectDialog? { get set }
     var notice: ProjectNotice? { get set }
     var files: FilesStore? { get }
-    /// The hidden stores of the repositories of the folder.
-    var members: [ProjectStore] { get }
     func workspace(at path: URL) -> WorkspaceModel?
     func mergeTarget(of workspace: WorkspaceModel) -> MergeTarget
     func noteMergedInBacklog(_ workspace: WorkspaceModel, commit: String?, wholeGroup: Bool)

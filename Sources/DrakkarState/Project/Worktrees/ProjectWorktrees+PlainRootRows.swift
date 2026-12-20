@@ -89,8 +89,8 @@ extension ProjectWorktrees {
 
     /// The workspace's block of ports as the projects' markers keep it, `nil` until a member store read one.
     private func memberPorts(of group: WorkspaceGroup) -> PortBlock? {
-        for member in delegate?.members ?? [] {
-            for model in member.workspaces where model.groupID == group.id {
+        for member in groups.members {
+            for model in member.model.workspaces where model.groupID == group.id {
                 if let ports = model.ports { return ports }
             }
         }
