@@ -324,7 +324,8 @@ extension InboxStore {
     /// its server did not come up.
     private func whyNotOpened(_ root: String, on server: HostID?, in app: AppStore) -> String {
         let local =
-            server.map { app.knownProjects.projectRoot(ofPlaceAt: root, on: $0) } ?? URL(filePath: root, directoryHint: .isDirectory)
+            server.map { app.knownProjects.projectRoot(ofPlaceAt: root, on: $0) }
+            ?? URL(filePath: root, directoryHint: .isDirectory)
         guard let local, let refusal = app.projectTrash.purgeRefusal(at: local, on: nil) else {
             return Self.offlineBlock.reason
         }

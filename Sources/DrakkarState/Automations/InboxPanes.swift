@@ -202,7 +202,13 @@ package final class InboxPanes: InboxSessions {
         servers[pane.id] = InboxServerPane(pane: pane, host: server, client: client)
         panes[id] = pane
         showingTerminal.insert(id)
-        app.serverAgents.launchInboxServerAgent(in: pane, item: id, session: session.sessionID, on: server, client: client)
+        app.serverAgents.launchInboxServerAgent(
+            in: pane,
+            item: id,
+            session: session.sessionID,
+            on: server,
+            client: client
+        )
     }
 
     private func writeFiles(

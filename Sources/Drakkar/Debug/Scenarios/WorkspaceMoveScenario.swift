@@ -83,7 +83,10 @@ enum WorkspaceMoveScenario {
             )
         }
         let version = try await s.prepare("Claude Code on \(server.name) as on this Mac, signed in") {
-            let version = try s.found(try await store.serverPlaces.thisMacMoveAgent(.claude)?.version(), "this Mac's claude version")
+            let version = try s.found(
+                try await store.serverPlaces.thisMacMoveAgent(.claude)?.version(),
+                "this Mac's claude version"
+            )
             _ = try await server.run(plantedClaude(version.description))
             return version
         }

@@ -227,7 +227,8 @@ extension ServerPlaces {
     /// The link was replaced, as after the server was removed and added again, and the old client never connects
     /// again. The store keeps its tabs, panes and panels, and reads its place again through the new client.
     private func takeCurrentClient(_ store: ProjectStore) {
-        guard let (id, client) = store.services.server, let current = machines.currentClient(of: id), current !== client,
+        guard let (id, client) = store.services.server, let current = machines.currentClient(of: id),
+            current !== client,
             let server = ServerStoreParts(for: store.place, machines: machines, services: services)
         else { return }
         // The notes the old client did not bring to the server wait on this Mac, and go through the new one with

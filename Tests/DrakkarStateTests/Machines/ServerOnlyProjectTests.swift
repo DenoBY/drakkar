@@ -51,9 +51,17 @@ struct ServerOnlyProjectTests {
         #expect(harness.store.knownProjects.serverOnlyHost(ofProjectAt: server.root) == result.hostId)
 
         // Opening it again shows the same tab; another server's folder of the same path is another project's.
-        #expect(try harness.store.serverPlaces.openOnServer(server.root, on: result.hostId, project: ProjectID()).get() === store)
+        #expect(
+            try harness.store.serverPlaces.openOnServer(server.root, on: result.hostId, project: ProjectID()).get()
+                === store
+        )
         let other = HostID(rawValue: UUID().uuidString.lowercased())
-        guard case .failure(let refusal) = harness.store.serverPlaces.openOnServer(server.root, on: other, project: ProjectID())
+        guard
+            case .failure(let refusal) = harness.store.serverPlaces.openOnServer(
+                server.root,
+                on: other,
+                project: ProjectID()
+            )
         else {
             Issue.record("another server's folder of the same path opened")
             return
@@ -67,7 +75,8 @@ struct ServerOnlyProjectTests {
         let harness = Harness(servers: server.parts)
         await harness.store.start(launchDirectory: nil)
         let result = try await connect(server, to: harness)
-        let store = try harness.store.serverPlaces.openOnServer(server.root, on: result.hostId, project: ProjectID()).get()
+        let store = try harness.store.serverPlaces.openOnServer(server.root, on: result.hostId, project: ProjectID())
+            .get()
         #expect(await eventually { !store.workspaces.isEmpty })
         let layout = store.layout()
         harness.store.machines.noteUnreached(server.name)

@@ -35,6 +35,7 @@ enum ServerPlaceScenario {
             "Sources/DrakkarState/Agents/ServerAgents.swift",
             "Sources/DrakkarState/Agents/ServerAgents+Starts.swift",
             "Sources/DrakkarState/Machines/ServerPlaceServices.swift",
+            "Sources/DrakkarState/Machines/MachineStore+Homes.swift",
             "Sources/DrakkarState/Project/Places/ProjectStore+Places.swift",
             "Sources/DrakkarState/Project/Places/ProjectStore+PlaceStrip.swift",
             "Sources/DrakkarState/Project/Places/TabPlaces.swift",
@@ -522,7 +523,11 @@ enum ServerPlaceScenario {
             try ScenarioCheckFailure.requireEqual(left, "0", "nothing of the host running there")
             let logs = NSApp.windows.filter { $0.isVisible && $0.windowController is HostLogWindowController }
             try s.check(logs.isEmpty, "the log's window closed", got: "\(logs.count) open")
-            try s.check(s.app.store.serverPlaces.hostLogs.pane(of: server.name) == nil, "no log's pane", got: "still there")
+            try s.check(
+                s.app.store.serverPlaces.hostLogs.pane(of: server.name) == nil,
+                "no log's pane",
+                got: "still there"
+            )
         }
         try await s.step("Look back at the card while drakkar-host stopped") {
         } expect: {

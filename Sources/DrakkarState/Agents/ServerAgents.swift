@@ -24,10 +24,11 @@ protocol ServerAgentsDelegate: AnyObject {
     func scheduleSave()
 }
 
-/// The agents of servers' places, the Scratch agent and the Inbox's sessions on servers: the server's host launches
-/// each with its own Claude Code and files (`agent.run`) in a session there, the pane's surface attaches to it, and the
-/// server's `agents` topic drives the pane's status. Also what the window tells the servers' hosts of its settings and
-/// takes of the agents and setups they start themselves.
+/// The agents of servers' places, the Scratch agent and the Inbox's sessions on servers.
+///
+/// The server's host launches each with its own Claude Code and files (`agent.run`) in a session there, the pane's
+/// surface attaches to it, and the server's `agents` topic drives the pane's status. The window also tells the servers'
+/// hosts the settings their agents go by, and takes the agents and setups they start themselves.
 @Observable
 package final class ServerAgents {
     /// Tells each server's host where the agents of its places' panes work, by host.
@@ -216,7 +217,9 @@ extension ServerAgents {
                 return
             }
             guard let command = await terminals.attach(pane: pane.id, to: session, on: client, size: size) else {
-                guard self.delegate?.runningAgent(pane.agentID) != nil, pane.agentStartAttempt == attempt else { return }
+                guard self.delegate?.runningAgent(pane.agentID) != nil, pane.agentStartAttempt == attempt else {
+                    return
+                }
                 // Its agent stops with it: Restart resumes the session alone.
                 PanePrograms.close(session, on: client)
                 self.delegate?.cannotLaunchAgent(in: pane, start: .resume(sessionID: id))

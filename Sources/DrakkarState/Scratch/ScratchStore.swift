@@ -586,7 +586,12 @@ package final class ScratchStore {
         makeCurrent(ScratchSessionRecord(id: session, folder: target.folder, machine: host))
         if let server = target.server {
             self.server = server
-            app?.serverAgents.launchScratchServerAgent(in: pane, start: target.start, on: server.host, client: server.client)
+            app?.serverAgents.launchScratchServerAgent(
+                in: pane,
+                start: target.start,
+                on: server.host,
+                client: server.client
+            )
         } else {
             app?.launchAgent(in: pane, start: target.start)
         }

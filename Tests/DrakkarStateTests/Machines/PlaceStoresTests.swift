@@ -194,7 +194,9 @@ struct PlaceStoresTests {
         #expect(harness.store.machines.shownPath(server.root, on: result.hostId) == "~/projects/sundial")
         #expect(harness.store.machines.shownPath(inMacHome, on: result.hostId) == PathKey.plain(inMacHome))
         #expect(harness.store.machines.shownPath(inMacHome, on: nil) == "~/projects/sundial")
-        #expect(harness.store.machines.shownPath(server.root, on: HostID(rawValue: "gone")) == "/home/dev/projects/sundial")
+        #expect(
+            harness.store.machines.shownPath(server.root, on: HostID(rawValue: "gone")) == "/home/dev/projects/sundial"
+        )
         #expect(place.shownPath(server.root) == "~/projects/sundial")
         #expect(project.shownPath(inMacHome) == "~/projects/sundial")
         await server.client.disconnect()

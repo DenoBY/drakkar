@@ -210,7 +210,9 @@ extension ServerAgents {
     /// Shows `started` as a background tab of its workspace in `store`, attached to the session the server runs it in.
     private func show(_ started: HostStartedAgent, in store: ProjectStore) -> ShowStart {
         guard let id = UUID(uuidString: started.agentID) else { return .alreadyShown }
-        let shown = ((delegate?.allStores ?? []) + placeStores).contains { store in store.tabs.contains { $0.panes[id] != nil } }
+        let shown = ((delegate?.allStores ?? []) + placeStores).contains { store in
+            store.tabs.contains { $0.panes[id] != nil }
+        }
         if shown { return .alreadyShown }
         let key = PathKey.normalized(URL(filePath: started.workspace.folder, directoryHint: .isDirectory))
         guard let workspace = store.workspaces.first(where: { PathKey.normalized($0.path) == key }) else {
