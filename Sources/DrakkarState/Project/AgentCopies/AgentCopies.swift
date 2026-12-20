@@ -13,7 +13,10 @@ protocol AgentCopiesApp: AnyObject {
     var liveAgentSessions: Set<String> { get }
     var busyProcessCheckInterval: Duration { get }
     var workspaceGroups: [WorkspaceGroup] { get }
-    func groupCopyParts(in folder: URL, of group: WorkspaceGroup) -> [(store: any GroupCopyLister, copy: WorkspaceModel)]
+    func groupCopyParts(
+        in folder: URL,
+        of group: WorkspaceGroup
+    ) -> [(store: any GroupCopyLister, copy: WorkspaceModel)]
     func holdsTabs(inside folder: URL, of group: WorkspaceGroup) -> Bool
     var removingGroupCopies: Set<String> { get set }
     /// What is kept about each project.

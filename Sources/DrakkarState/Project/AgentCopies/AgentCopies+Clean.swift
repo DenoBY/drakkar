@@ -207,8 +207,8 @@ extension AgentCopies {
         var going: [GroupCopyPart] = []
         for part in parts {
             let store = part.store
-            guard let parentPath = store.model.agentWorktrees.first(where: { $0.value.contains { $0 === part.copy } })?.key
-            else { return .staying(.inUse) }
+            let parent = store.model.agentWorktrees.first { $0.value.contains { $0 === part.copy } }
+            guard let parentPath = parent?.key else { return .staying(.inUse) }
             let parentBranch = store.worktrees.countBase(of: parentPath)
             let verdict = await store.agentCopies.verdict(on: part.copy, parentBranch: parentBranch)
             guard case .clean(let head) = verdict else {
