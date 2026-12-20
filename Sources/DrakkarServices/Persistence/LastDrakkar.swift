@@ -22,6 +22,12 @@ package struct LastDrakkar: Sendable {
         VersionedFile(url: url, versions: Versions.self)
     }
 
+    /// Returns whether the app or the background program of `version` stops at launch: a Drakkar newer than it
+    /// launched on the folder. A build from source never stops.
+    package func stopsLaunch(of version: String) -> Bool {
+        !DrakkarBuild.isLocal(version) && isNewer(than: version)
+    }
+
     /// Returns whether a Drakkar newer than `version` launched on the folder.
     ///
     /// A file this one does not read is a newer one's too. A file that cannot be read, or a broken one, stops nothing.
@@ -33,8 +39,9 @@ package struct LastDrakkar: Sendable {
         }
     }
 
-    /// Records `version` as the last one launched, unless a newer one is recorded.
+    /// Records `version` as the last one launched, unless a newer one is recorded or it is a build from source.
     package func record(_ version: String) {
+        guard !DrakkarBuild.isLocal(version) else { return }
         let file = file
         if let recorded = file.read().content?.drakkar, !Self.isNewer(version, than: recorded) { return }
         do throws(VersionedFileError) {
@@ -46,7 +53,7 @@ package struct LastDrakkar: Sendable {
 
     /// Whether the version `version` is newer than `other`, number by number: `0.1.10` is newer than `0.1.9`.
     package static func isNewer(_ version: String, than other: String) -> Bool {
-        version.compare(other, options: .numeric) == .orderedDescending
+        other.numericallyPrecedes(version)
     }
 
     struct Stamp: Codable, Sendable, Equatable {

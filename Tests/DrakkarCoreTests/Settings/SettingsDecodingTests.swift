@@ -151,8 +151,8 @@ struct SettingsDecodingTests {
 
     @Test("A nested setting this version reads whole is written as this version writes it")
     func knownNestedSettings() throws {
-        let settingsFile = try SettingsFile(data: Data(#"{"scratch": {"folder": "/s"}}"#.utf8))
-        let written = try settingsFile.content(for: settingsFile.settings)
+        let settings = try JSONDecoder().decode(Settings.self, from: Data(#"{"scratch": {"folder": "/s"}}"#.utf8))
+        let written = try JSONValue(encoding: settings)
         #expect(written["scratch"]?["permissionMode"] != nil)
     }
 

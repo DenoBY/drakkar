@@ -480,7 +480,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
     }
 
-    /// Stops the launch at data a newer Drakkar wrote, before anything reads or writes it.
+    /// Stops the launch at data a newer Drakkar wrote, before anything reads or writes the data; only the folder's
+    /// lock and the run's mark in the log come first.
     ///
     /// It shows the window that updates Drakkar instead; otherwise it records this version as the last launched. A
     /// build from source does neither.
@@ -488,9 +489,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// - Returns: True when the launch stopped.
     private func stopsForNewerData(_ environment: LaunchEnvironment) -> Bool {
         let (updater, version) = environment.updater(sparkle: sparkle, version: Self.version)
-        guard !AppUpdates.isLocalBuild(version) else { return false }
         let last = LastDrakkar(folder: environment.folder)
-        guard last.isNewer(than: version) else {
+        guard last.stopsLaunch(of: version) else {
             last.record(version)
             return false
         }

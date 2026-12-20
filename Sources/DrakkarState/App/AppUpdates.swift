@@ -203,6 +203,32 @@ package enum UpdatePhase: Sendable, Hashable {
     }
 }
 
+extension UpdatePhase {
+    /// The phase after `event` told how a download moved: its start, its size or bytes that arrived; any other phase
+    /// stays as it is.
+    package func progressed(by event: AppUpdaterEvent) -> UpdatePhase {
+        guard case .downloading(let offer, let progress) = self else { return self }
+        var current = progress ?? UpdateProgress(received: 0, expected: offer.size)
+        switch event {
+        case .downloadStarted(let expected): current = UpdateProgress(received: 0, expected: expected ?? offer.size)
+        case .downloadSize(let size): current.expected = size
+        case .downloaded(let bytes): current.received += bytes
+        default: return self
+        }
+        return .downloading(offer, current)
+    }
+
+    /// The phase `failure` leaves after `phase`: a download's says how far it got, and a check's, or a download's
+    /// with no update in hand, is a check that failed.
+    package static func failed(_ failure: UpdateFailure, from phase: UpdatePhase) -> UpdatePhase {
+        guard failure.stage == .download, let offer = phase.offer else { return .checkFailed(reason: failure.reason) }
+        var progress: UpdateProgress?
+        if case .downloading(_, let shown) = phase { progress = shown }
+        let sentence = UpdateFailure.downloadStopped(at: progress, because: failure.reason)
+        return .downloadFailed(offer, reason: sentence, progress: progress)
+    }
+}
+
 /// A notice of an update: downloaded, found, or a background download that failed.
 package struct UpdateNotice: Sendable, Hashable {
     package enum Kind: Sendable, Hashable {
@@ -286,8 +312,6 @@ package final class AppUpdates {
     @ObservationIgnored private var download: DownloadActivity?
 
     private static let log = DrakkarLog(.system)
-    /// `Scripts/package_app.sh` stamps this when no `VERSION` is given: a local build.
-    private static let unstamped = "0.0.0"
 
     /// Creates the store; ``start()`` starts the updater, `nil` for none.
     package init(updater: (any AppUpdater)?, currentVersion: String, app: AppStore) {
@@ -301,7 +325,7 @@ package final class AppUpdates {
 
     /// True when `version` is that of a build from source.
     package static func isLocalBuild(_ version: String) -> Bool {
-        version == unstamped || version.isEmpty
+        DrakkarBuild.isLocal(version)
     }
 
     /// True once the updater runs: the menu's Check for Updates… works.
@@ -499,15 +523,7 @@ package final class AppUpdates {
     }
 
     private func progressed(_ event: AppUpdaterEvent) {
-        guard case .downloading(let offer, let progress) = phase else { return }
-        var current = progress ?? UpdateProgress(received: 0, expected: offer.size)
-        switch event {
-        case .downloadStarted(let expected): current = UpdateProgress(received: 0, expected: expected ?? offer.size)
-        case .downloadSize(let size): current.expected = size
-        case .downloaded(let bytes): current.received += bytes
-        default: return
-        }
-        phase = .downloading(offer, current)
+        phase = phase.progressed(by: event)
     }
 
     private func ready(_ offer: UpdateOffer) {
@@ -533,19 +549,8 @@ package final class AppUpdates {
         installWhenFound = nil
         awaitsChoice = false
         isRestarting = false
-        switch failure.stage {
-        case .check:
-            phase = .checkFailed(reason: failure.reason)
-        case .download:
-            let offer = phase.offer
-            var progress: UpdateProgress?
-            if case .downloading(_, let shown) = phase { progress = shown }
-            guard let offer else {
-                phase = .checkFailed(reason: failure.reason)
-                return
-            }
-            let sentence = UpdateFailure.downloadStopped(at: progress, because: failure.reason)
-            phase = .downloadFailed(offer, reason: sentence, progress: progress)
+        phase = .failed(failure, from: phase)
+        if case .downloadFailed(let offer, let sentence, _) = phase {
             tell(UpdateNotice(.downloadFailed(reason: sentence), offer: offer))
         }
     }
