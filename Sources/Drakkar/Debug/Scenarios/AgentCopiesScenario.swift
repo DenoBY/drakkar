@@ -46,12 +46,12 @@ enum AgentCopiesScenario {
         covers: ScenarioPaths(
             "Sources/DrakkarUI/Workspaces/AgentWorktreeRows.swift",
             "Sources/DrakkarUI/Workspaces/WorkspacesSidebar+Worktrees.swift",
-            "Sources/DrakkarState/Project/AgentCopies/ProjectStore+SubagentCopies.swift",
-            "Sources/DrakkarState/Project/AgentCopies/ProjectStore+CopyOwners.swift",
-            "Sources/DrakkarState/Project/AgentCopies/ProjectStore+CleanCopies.swift",
-            "Sources/DrakkarState/Project/AgentCopies/ProjectStore+AgentFiles.swift",
+            "Sources/DrakkarState/Project/AgentCopies/AgentCopies+Subagents.swift",
+            "Sources/DrakkarState/Project/AgentCopies/AgentCopies+Owners.swift",
+            "Sources/DrakkarState/Project/AgentCopies/AgentCopies+Clean.swift",
+            "Sources/DrakkarState/Project/AgentCopies/AgentCopies+Files.swift",
             "Sources/DrakkarState/Project/AgentCopyState.swift",
-            "Sources/DrakkarState/Project/ProjectStore+Worktrees.swift",
+            "Sources/DrakkarState/Project/Worktrees/",
             "Sources/DrakkarState/Review/ProjectStore+ReviewTargets.swift",
             "Sources/DrakkarUI/Review/ReviewView.swift",
             "Sources/DrakkarUI/Review/ReviewHeader.swift",
@@ -314,7 +314,7 @@ enum AgentCopiesScenario {
             try requireNotWorkspace(copy, project: project, s: s)
             let copies = project.agentWorktrees(of: project.main)
             let model = try s.found(copies.first { same($0.path, copy) }, "\(name) among main's agent worktrees")
-            let owner = project.ownerTab(of: model)
+            let owner = project.agentCopies.ownerTab(of: model)
             try s.check(
                 owner?.orderedPanes.contains { $0.agentID == pane.agentID } == true,
                 "the tab of the claude that asked for it",
@@ -479,7 +479,7 @@ enum AgentCopiesScenario {
             if !group.isAccessibilityExpanded() { try s.user.press(group) }
         } expect: {
             try s.ui.statusDot("working", in: window, inside: try s.ui.sidebarButton(strayName, in: window))
-            try s.check(!project.checksSubagentCopies, "the check of its stop done", got: "still checking")
+            try s.check(!project.agentCopies.checksRemovals, "the check of its stop done", got: "still checking")
             try s.check(s.disk.exists(copy), "the copy kept while the sleep runs in it", got: "removed")
         }
 

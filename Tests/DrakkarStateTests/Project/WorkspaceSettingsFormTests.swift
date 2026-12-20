@@ -118,7 +118,7 @@ struct WorkspaceSettingsFormTests {
         await committed?.value
 
         #expect(form.sharing == .committed)
-        #expect(await project.workspaceFileSharing() == .committed)
+        #expect(await project.settings.workspaceFileSharing() == .committed)
     }
 
     @Test("A read of what the copy list finds that ends after a later one is dropped: the later read has the last word")

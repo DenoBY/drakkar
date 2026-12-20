@@ -61,13 +61,13 @@ extension ProjectStore {
         app?.visibilityChanged()
     }
 
-    /// Reads the place's workspaces again whenever its server tells that their list changed, and has the app answer the
-    /// server's Deletes (``AppStore/followServerDeletes(of:client:)``).
-    func followPlaceList() {
-        guard let (host, client) = services.server else { return }
-        app?.followServerDeletes(of: host, client: client)
-        app?.followAgentSettings(of: host, client: client)
-        app?.followServerStarts(of: host, client: client)
-        places.followList(through: client)
+    /// The place's server answers again and its place was read: the Review notes held for it go there, and the
+    /// waiting ones to their agents, its Review opened for them when the last run held them; the edits of Files
+    /// that waited are saved; Ask's conversations the server could not give before are read.
+    func placeAnswers() async {
+        if review == nil, places.cachedHeldNotes != nil { _ = app?.reviews?.store(for: self) }
+        askStore?.placeAnswers()
+        await review?.notebook.placeAnswers()
+        await files?.placeAnswers()
     }
 }

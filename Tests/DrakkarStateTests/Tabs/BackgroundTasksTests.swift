@@ -79,7 +79,7 @@ struct BackgroundTasksTests {
         let pane = try #require(tab.agentPane)
         try #require(await eventually { pane.command != nil })
         harness.store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: session, agentID: pane.agentID))
-        project.newTab(.shell)
+        project.tabState.newTab(.shell)
         harness.store.isActive = false
         return Agent(harness: harness, project: project, tab: tab, pane: pane)
     }

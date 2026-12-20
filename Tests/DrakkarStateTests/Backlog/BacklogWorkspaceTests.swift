@@ -104,7 +104,7 @@ struct BacklogWorkspaceTests {
         let disk = try await DiskWorkspaces()
         let project = await disk.open(disk.repo())
         let parent = try await disk.newWorkspace(in: project, type: "feature", name: "parent")
-        await project.newWorkspace(
+        await project.creations.newWorkspace(
             NewWorkspaceRequest(
                 branchType: "feature",
                 branchName: "child",
@@ -183,7 +183,7 @@ struct BacklogWorkspaceTests {
     private func group() async throws -> Group {
         let disk = try await DiskWorkspaces(repositories: ["ivroshe/api", "ivroshe/web", "ivroshe/docs"])
         let root = await disk.open(disk.repo("ivroshe"))
-        await root.newWorkspace(
+        await root.creations.newWorkspace(
             NewWorkspaceRequest(
                 branchType: "feature",
                 branchName: "count",
@@ -204,7 +204,7 @@ struct BacklogWorkspaceTests {
         let root = fixture.root
         let model = fixture.model
         let backlog = try await backlog(of: root, workingIn: model, projects: ["api", "web"])
-        let group = try #require(root.workspaceGroup(of: model))
+        let group = try #require(root.groups.workspaceGroup(of: model))
         let api = try #require(group.member(of: disk.repo("ivroshe/api"))?.worktree)
         let web = try #require(group.member(of: disk.repo("ivroshe/web"))?.worktree)
         try disk.write("a.txt", "a\n", in: api)
@@ -215,11 +215,11 @@ struct BacklogWorkspaceTests {
 
         let rows = root.groupMembers(of: model)
         try #require(rows.first { $0.place.name == "api" }).worktree.markMerged(tip: apiTip)
-        await root.syncGroupModels()
+        await root.groups.syncGroupModels()
         #expect(backlog.task(1)?.status == .inProgress)
 
         try #require(rows.first { $0.place.name == "web" }).worktree.markMerged(tip: webTip)
-        await root.syncGroupModels()
+        await root.groups.syncGroupModels()
         #expect(backlog.task(1)?.status == .done)
     }
 
@@ -230,7 +230,7 @@ struct BacklogWorkspaceTests {
         let root = fixture.root
         let model = fixture.model
         let backlog = try await backlog(of: root, workingIn: model)
-        let api = try #require(root.workspaceGroup(of: model)?.member(of: disk.repo("ivroshe/api"))?.worktree)
+        let api = try #require(root.groups.workspaceGroup(of: model)?.member(of: disk.repo("ivroshe/api"))?.worktree)
         try disk.write("a.txt", "a\n", in: api)
         try await disk.commitAll("Add a", in: api)
         for member in root.members { await member.refreshGit() }
@@ -270,7 +270,7 @@ struct BacklogWorkspaceTests {
         let root = fixture.root
         let model = fixture.model
         let backlog = try await backlog(of: root, workingIn: model, projects: ["api", "web"])
-        guard case .success = await root.addProject(disk.repo("ivroshe/docs"), to: model) else {
+        guard case .success = await root.groups.addProject(disk.repo("ivroshe/docs"), to: model) else {
             Issue.record("expected docs to be added")
             return
         }
@@ -284,7 +284,7 @@ struct BacklogWorkspaceTests {
         let backlog = try #require(root.rootBacklog)
         await backlog.load()
         try backlog.add(title: "Show the Todo count on the project tab", label: .feature)
-        await root.newWorkspace(
+        await root.creations.newWorkspace(
             NewWorkspaceRequest(
                 branchType: "feature",
                 branchName: "count",
@@ -335,7 +335,7 @@ struct BacklogWorkspaceTests {
         let disk = try await DiskWorkspaces(hasInbox: true)
         let project = await disk.open(disk.repo())
         let workspace = try await disk.newWorkspace(in: project, type: "feature", name: "count")
-        project.addTab(in: workspace.path, kind: .claude, start: .new(sessionID: UUID()), activating: false)
+        project.tabState.addTab(in: workspace.path, kind: .claude, start: .new(sessionID: UUID()), activating: false)
         let id = try await report(takenIn: workspace.path, root: disk.repo(), disk: disk)
         let review = disk.center.store(for: project)
 
@@ -522,7 +522,7 @@ struct BacklogWorkspaceTests {
         await disk.app.inbox.tick()
         #expect(try point(id, disk).taken != nil)
 
-        await project.forgetMissing(row)
+        await project.worktrees.forgetMissing(row)
         #expect(try point(id, disk).taken == nil)
         #expect(try point(id, disk).released == nil)
     }
@@ -554,7 +554,7 @@ struct BacklogWorkspaceTests {
         let id = try await report(takenIn: workspace.path, root: disk.repo(), disk: disk)
         // At the branch's own head: a count that ends after it forgets a merge at any other tip.
         workspace.markMerged(tip: try await disk.git("rev-parse", "HEAD", in: workspace.path))
-        await project.refreshCounts()
+        await project.worktrees.refreshCounts()
         _ = try await delete(workspace, in: disk.center.store(for: project))
         #expect(try point(id, disk).taken?.isMerged == true)
         #expect(try point(id, disk).released == nil)
@@ -567,7 +567,7 @@ struct BacklogWorkspaceTests {
             hasInbox: true
         )
         let root = await disk.open(disk.repo("ivroshe"))
-        await root.newWorkspace(
+        await root.creations.newWorkspace(
             NewWorkspaceRequest(
                 branchType: "feature",
                 branchName: "count",
@@ -578,7 +578,7 @@ struct BacklogWorkspaceTests {
         for member in root.members { await member.refreshGit() }
         let model = try #require(root.workspaces.first { $0.groupID != nil })
         let id = try await report(takenIn: model.path, root: disk.repo("ivroshe"), disk: disk)
-        let api = try #require(root.workspaceGroup(of: model)?.member(of: disk.repo("ivroshe/api"))?.worktree)
+        let api = try #require(root.groups.workspaceGroup(of: model)?.member(of: disk.repo("ivroshe/api"))?.worktree)
         try disk.write("count.txt", "count\n", in: api)
         try await disk.commitAll("Add count", in: api)
         for member in root.members { await member.refreshGit() }

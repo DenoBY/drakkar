@@ -21,7 +21,7 @@ enum SetupSkipScenario {
             "Sources/DrakkarUI/WorkspaceSettings/RunSetupDialog.swift",
             "Sources/DrakkarUI/WorkspaceSettings/SetupStrip.swift",
             "Sources/DrakkarUI/Window/ProjectWindowController.swift",
-            "Sources/DrakkarState/Project/Creation/ProjectStore+ChildWorkspaces.swift",
+            "Sources/DrakkarState/Project/Creation/WorkspaceCreation+Children.swift",
             "Sources/DrakkarState/Project/Setup/SetupApproval.swift",
         ).adding(Scenarios.tabs, Scenarios.newWorkspace),
         summary:
@@ -79,7 +79,7 @@ enum SetupSkipScenario {
         s: ScenarioContext
     ) throws {
         try s.check(
-            project.activeTab === project.tab(for: workspace),
+            project.activeTab === project.tabState.tab(for: workspace),
             "\(workspace.name)'s tab shown",
             got: "another tab"
         )

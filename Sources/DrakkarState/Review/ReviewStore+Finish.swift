@@ -125,7 +125,7 @@ extension ReviewStore {
             marked: marked,
             in: facts.workspace.path
         )
-        project.activate(tab)
+        project.tabState.activate(tab)
         if center?.delegate?.sendToAgent(prompt, in: pane, of: project) != true {
             notice = .failure(title: "Not sent", detail: "The terminal of \(holder.name) is not ready yet.")
         }
@@ -184,8 +184,8 @@ extension ReviewStore {
     ///   why when it failed.
     func joinIntoWorkspace(_ paths: [String], of workspace: WorkspaceModel) async -> [String]? {
         guard let project else { return nil }
-        let joinable = await project.joinableAgentFiles(paths, of: workspace)
-        guard let open = await project.joinAgentFilesIntoCopy(joinable, of: workspace) else { return nil }
+        let joinable = await project.agentCopies.joinableAgentFiles(paths, of: workspace)
+        guard let open = await project.agentCopies.joinAgentFilesIntoCopy(joinable, of: workspace) else { return nil }
         let left = Set(open.map(\.path))
         return joinable.filter { !left.contains($0) }
     }

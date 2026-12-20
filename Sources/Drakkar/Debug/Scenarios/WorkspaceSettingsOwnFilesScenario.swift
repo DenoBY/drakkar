@@ -88,13 +88,13 @@ enum WorkspaceSettingsOwnFilesScenario {
             let box = try s.ui.project(at: repos.box)
             for place in [mac, box] {
                 let shown = place.settings.snapshot()
-                place.saveWorkspaceSettings(
+                place.settings.saveWorkspaceSettings(
                     setup: nil,
                     teardown: nil,
                     copy: [local, ".env.testing", "docs/", ".env"],
                     shown: shown
                 )
-                place.saveSharedCopyList(
+                place.settings.saveSharedCopyList(
                     SharedCopyList(copy: ["prompts/review.md"], sync: ["notes.md", "prompts", ".ai"])
                 )
             }

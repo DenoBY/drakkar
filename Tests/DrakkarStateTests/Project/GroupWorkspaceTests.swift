@@ -58,7 +58,7 @@ struct GroupWorkspaceTests {
     )
     func createsGroup() async throws {
         let (disk, root) = try await plainRoot()
-        await root.newWorkspace(request(disk, ["api", "web"], in: "ivroshe"))
+        await root.creations.newWorkspace(request(disk, ["api", "web"], in: "ivroshe"))
         #expect(root.creations.error == nil)
         let group = try #require(disk.app.workspaceGroups.first)
         #expect(group.name == "ws-1")
@@ -76,7 +76,7 @@ struct GroupWorkspaceTests {
 
         for member in root.members { await member.refreshGit() }
         #expect(root.workspaces.count == 1)
-        #expect(root.workspaceGroup(of: model)?.id == group.id)
+        #expect(root.groups.workspaceGroup(of: model)?.id == group.id)
         let api = try #require(root.members.first { $0.project.name == "api" })
         #expect(api.workspaces.first?.groupID == group.id)
 
@@ -89,7 +89,7 @@ struct GroupWorkspaceTests {
     @Test("The saved list lost, the root makes the workspace again from its projects' markers")
     func recoversFromMarkers() async throws {
         let (disk, root) = try await plainRoot()
-        await root.newWorkspace(request(disk, ["api", "web"], in: "ivroshe"))
+        await root.creations.newWorkspace(request(disk, ["api", "web"], in: "ivroshe"))
         let group = try #require(disk.app.workspaceGroups.first)
         disk.app.forgetGroup(group.id)
         for member in root.members { await member.refreshGit() }
@@ -106,7 +106,7 @@ struct GroupWorkspaceTests {
         let names = (1...8).map { "p\($0)" }
         let disk = try await DiskWorkspaces(repositories: names.map { "many/\($0)" })
         let first = await disk.open(disk.repo("many"))
-        await first.newWorkspace(request(disk, ["p1", "p2"], in: "many"))
+        await first.creations.newWorkspace(request(disk, ["p1", "p2"], in: "many"))
         #expect(first.creations.error == nil)
         let group = try #require(disk.app.workspaceGroups.first)
         // The saved list lost: the next launch makes the record again from the markers.
@@ -116,7 +116,7 @@ struct GroupWorkspaceTests {
         let root = await disk.open(disk.repo("many"))
 
         #expect(root.members.count == names.count)
-        #expect(root.groupState.recoveryReads <= 2 * (names.count + 1))
+        #expect(root.groups.recoveryReads <= 2 * (names.count + 1))
         let found = try #require(disk.app.workspaceGroups.first)
         #expect(found.id == group.id)
         #expect(Set(found.members.map(\.project.lastPathComponent)) == ["p1", "p2"])
@@ -127,7 +127,7 @@ struct GroupWorkspaceTests {
     func branchTaken() async throws {
         let (disk, root) = try await plainRoot()
         try await disk.git("branch", "feature/login", in: disk.repo("ivroshe/web"))
-        await root.newWorkspace(request(disk, ["api", "web"], in: "ivroshe"))
+        await root.creations.newWorkspace(request(disk, ["api", "web"], in: "ivroshe"))
         guard case .failure(_, let detail) = root.notice else {
             Issue.record("expected a notice")
             return
@@ -148,14 +148,14 @@ struct GroupWorkspaceTests {
             ofItemAtPath: hook.path(percentEncoded: false)
         )
 
-        await root.newWorkspace(request(disk, ["api", "web"], in: "ivroshe"))
+        await root.creations.newWorkspace(request(disk, ["api", "web"], in: "ivroshe"))
 
         let card = try #require(root.creations.error)
         #expect(card.cause == .other)
         #expect(card.gitMessage?.hasPrefix("web: ") == true)
         #expect(disk.app.workspaceGroups.isEmpty)
         try FileManager.default.removeItem(at: hook)
-        await root.retryWorkspace()
+        await root.creations.retryWorkspace()
         #expect(root.creations.error == nil)
         #expect(disk.app.workspaceGroups.first?.branch == "feature/login")
     }
@@ -185,16 +185,16 @@ struct GroupWorkspaceTests {
         let api = try #require(root.members.first { $0.project.root.lastPathComponent == "api" })
         let webStore = try #require(root.members.first { $0.project.root.lastPathComponent == "web" })
 
-        let creating = Task { await root.newWorkspace(request(disk, ["api", "web"], in: "ivroshe")) }
+        let creating = Task { await root.creations.newWorkspace(request(disk, ["api", "web"], in: "ivroshe")) }
         #expect(await eventually { disk.exists(started) })
         // api's and web's worktrees with the workspace's marker are there now; their lists are read before the
         // rollback.
-        let reads = root.groupState.recoveryReads
+        let reads = root.groups.recoveryReads
         let refreshing = Task {
             await api.refreshGit()
             await webStore.refreshGit()
         }
-        #expect(await eventually { root.groupState.recoveryReads > reads + 1 })
+        #expect(await eventually { root.groups.recoveryReads > reads + 1 })
         #expect(webStore.copies.contains { $0.branch == "feature/login" })
         FileManager.default.createFile(atPath: go.path(percentEncoded: false), contents: nil)
         await creating.value
@@ -203,20 +203,20 @@ struct GroupWorkspaceTests {
         #expect(disk.app.workspaceGroups.isEmpty)
 
         try FileManager.default.removeItem(at: hook)
-        await root.retryWorkspace()
+        await root.creations.retryWorkspace()
         #expect(root.creations.error == nil)
         #expect(disk.app.workspaceGroups.count == 1)
-        let group = try #require(root.workspaceGroup(of: try groupModel(in: root)))
+        let group = try #require(root.groups.workspaceGroup(of: try groupModel(in: root)))
         #expect(group.members.map(\.project.lastPathComponent) == ["api", "web"])
     }
 
     @Test("Add project puts a worktree of another project in the folder, on the workspace's branch")
     func addsProject() async throws {
         let (disk, root) = try await plainRoot()
-        await root.newWorkspace(request(disk, ["api"], in: "ivroshe"))
+        await root.creations.newWorkspace(request(disk, ["api"], in: "ivroshe"))
         let model = try groupModel(in: root)
         let docs = disk.repo("ivroshe/docs")
-        guard case .success = await root.addProject(docs, to: model) else {
+        guard case .success = await root.groups.addProject(docs, to: model) else {
             Issue.record("expected docs to be added")
             return
         }
@@ -224,7 +224,7 @@ struct GroupWorkspaceTests {
         #expect(group.members.map(\.project.lastPathComponent) == ["api", "docs"])
         let worktree = try #require(group.member(of: docs)?.worktree)
         #expect(try await disk.git("rev-parse", "--abbrev-ref", "HEAD", in: worktree) == "feature/login")
-        guard case .failure = await root.addProject(docs, to: model) else {
+        guard case .failure = await root.groups.addProject(docs, to: model) else {
             Issue.record("a project is added once")
             return
         }
@@ -238,7 +238,7 @@ struct GroupWorkspaceTests {
         let prints =
             #"printf '%s|%s|%s|%s' "$DRAKKAR_PROJECTS" "$PORT" "$DRAKKAR_GROUP_PORT_BASE" "$DRAKKAR_PORT_COUNT" > env.txt"#
         for member in root.members { member.updatePreferences { $0.setupCommand = prints } }
-        await root.newWorkspace(request(disk, ["web", "api"], in: "ivroshe"))
+        await root.creations.newWorkspace(request(disk, ["web", "api"], in: "ivroshe"))
         #expect(root.creations.error == nil)
         let model = try groupModel(in: root)
         let block = try #require(model.ports)
@@ -252,7 +252,7 @@ struct GroupWorkspaceTests {
         #expect(try env("api") == "api\nweb|\(block.base)|\(block.base)|10")
         #expect(try env("web") == "api\nweb|\(block.base + 20)|\(block.base)|10")
 
-        guard case .success = await root.addProject(disk.repo("ivroshe/docs"), to: model) else {
+        guard case .success = await root.groups.addProject(disk.repo("ivroshe/docs"), to: model) else {
             Issue.record("expected docs to be added")
             return
         }
@@ -262,7 +262,7 @@ struct GroupWorkspaceTests {
         let api = try #require(root.members.first { $0.project.name == "api" })
         await api.refreshGit()
         let worktree = try #require(group.member(of: disk.repo("ivroshe/api"))).worktree
-        _ = await api.runSetup(in: worktree, agent: .shell, agentRuns: false)
+        _ = await api.setups.runSetup(in: worktree, agent: .shell, agentRuns: false)
         #expect(try env("api") == "api\ndocs\nweb|\(block.base)|\(block.base)|10")
     }
 
@@ -277,7 +277,7 @@ struct GroupWorkspaceTests {
         web.updatePreferences { $0.setupCommand = "echo ran > ran.txt" }
         var asked = request(disk, ["api", "web"], in: "ivroshe")
         asked.agent = .claude
-        await root.newWorkspace(asked)
+        await root.creations.newWorkspace(asked)
         let model = try groupModel(in: root)
         let group = try #require(disk.app.workspaceGroups.first)
         let worktree = try #require(group.member(of: disk.repo("ivroshe/web"))).worktree
@@ -293,15 +293,15 @@ struct GroupWorkspaceTests {
         #expect(!failure.agentRuns)
         #expect(failure.output == "no database")
         #expect(root.notice == nil)
-        #expect(root.agentStage(of: model) == .setupFailed)
-        let tab = try #require(root.tab(for: model))
+        #expect(root.creations.agentStage(of: model) == .setupFailed)
+        let tab = try #require(root.tabState.tab(for: model))
         #expect(tab.orderedPanes.map(\.kind) == [.shell])
-        #expect(root.setupStrip(in: tab)?.pane.id == failure.shellPaneID)
+        #expect(root.setups.setupStrip(in: tab)?.pane.id == failure.shellPaneID)
 
         // Run again runs only the project that failed; once it passes the strip goes and the agent starts.
         api.updatePreferences { $0.setupCommand = "echo fixed > fixed.txt" }
         try FileManager.default.removeItem(at: worktree.appending(path: "ran.txt"))
-        await root.runFailedSetupAgain(in: model.path)
+        await root.setups.runFailedSetupAgain(in: model.path)
         let apiWorktree = try #require(group.member(of: disk.repo("ivroshe/api"))).worktree
         #expect(disk.exists(apiWorktree.appending(path: "fixed.txt")))
         #expect(!disk.exists(worktree.appending(path: "ran.txt")))
@@ -319,7 +319,7 @@ struct GroupWorkspaceTests {
         let web = try #require(root.members.first { $0.project.name == "web" })
         api.updatePreferences { $0.setupCommand = "echo api broke; exit 3" }
         web.updatePreferences { $0.setupCommand = "echo web broke; exit 4" }
-        await root.newWorkspace(request(disk, ["api", "web"], in: "ivroshe"))
+        await root.creations.newWorkspace(request(disk, ["api", "web"], in: "ivroshe"))
         let model = try groupModel(in: root)
         guard case .failed(let failure) = root.setups.status(at: model.path) else {
             Issue.record("expected Setup failed")
@@ -331,9 +331,9 @@ struct GroupWorkspaceTests {
 
         // api alone runs and passes: web still fails, and the strip names it alone.
         api.updatePreferences { $0.setupCommand = "true" }
-        let group = try #require(root.workspaceGroup(of: model))
-        let targets = await root.groupSetupTargets(of: group, only: ["api"])
-        _ = await root.runGroupSetup(at: model.path, projects: targets)?.value
+        let group = try #require(root.groups.workspaceGroup(of: model))
+        let targets = await root.setups.groupSetupTargets(of: group, only: ["api"])
+        _ = await root.setups.runGroupSetup(at: model.path, projects: targets)?.value
         #expect(root.setups.group(at: model.path)?.failures.map(\.project) == ["web"])
         guard case .failed(let left) = root.setups.status(at: model.path) else {
             Issue.record("expected Setup failed for web")
@@ -342,7 +342,7 @@ struct GroupWorkspaceTests {
         #expect(left.projects == ["web"])
         #expect(left.code == 4)
         #expect(!left.agentRuns)
-        #expect(root.tab(for: model)?.orderedPanes.map(\.kind) == [.shell])
+        #expect(root.tabState.tab(for: model)?.orderedPanes.map(\.kind) == [.shell])
     }
 
     @Test(
@@ -357,24 +357,24 @@ struct GroupWorkspaceTests {
         web.updatePreferences { $0.setupCommand = "echo ran > ran.txt" }
         var asked = request(disk, ["api", "web"], in: "ivroshe")
         asked.agent = .claude
-        let creation = Task { await root.newWorkspace(asked) }
+        let creation = Task { await root.creations.newWorkspace(asked) }
         let group = try await {
             #expect(await eventually { disk.app.workspaceGroups.first != nil })
             return try #require(disk.app.workspaceGroups.first)
         }()
         let apiWorktree = try #require(group.member(of: disk.repo("ivroshe/api"))).worktree
         let webWorktree = try #require(group.member(of: disk.repo("ivroshe/web"))).worktree
-        #expect(await eventually { api.runningSetup(at: apiWorktree) != nil })
+        #expect(await eventually { api.setups.runningSetup(at: apiWorktree) != nil })
         let model = try groupModel(in: root)
         // The row offers Stop setup: its × and the menu item.
-        #expect(root.runningSetup(at: model.path) == "echo started; sleep 3600")
+        #expect(root.setups.runningSetup(at: model.path) == "echo started; sleep 3600")
 
-        await root.stopSetup(at: model.path)
+        await root.setups.stopSetup(at: model.path)
         await creation.value
 
         #expect(!disk.exists(webWorktree.appending(path: "ran.txt")))
-        #expect(root.runningSetup(at: model.path) == nil)
-        #expect(api.runningSetup(at: apiWorktree) == nil && web.runningSetup(at: webWorktree) == nil)
+        #expect(root.setups.runningSetup(at: model.path) == nil)
+        #expect(api.setups.runningSetup(at: apiWorktree) == nil && web.setups.runningSetup(at: webWorktree) == nil)
         #expect(!root.setups.runsCommand(at: model.path))
         #expect(root.setups.group(at: model.path)?.phase == .failed)
         #expect(root.setups.group(at: model.path)?.failures.map(\.project) == ["api", "web"])
@@ -384,9 +384,9 @@ struct GroupWorkspaceTests {
         }
         #expect(stop.projects == ["api", "web"])
         #expect(!stop.agentRuns && !stop.isRunning)
-        let tab = try #require(root.tab(for: model))
+        let tab = try #require(root.tabState.tab(for: model))
         #expect(tab.orderedPanes.map(\.kind) == [.shell])
-        #expect(root.setupStrip(in: tab)?.pane.id == stop.shellPaneID)
+        #expect(root.setups.setupStrip(in: tab)?.pane.id == stop.shellPaneID)
         #expect(
             Self.failedSetupLines(of: model, in: root) == [
                 "Setup of api failed — it can't be run in this workspace.",
@@ -396,7 +396,7 @@ struct GroupWorkspaceTests {
 
         // Run again from Setup stopped runs both; once they pass the agent starts.
         api.updatePreferences { $0.setupCommand = "true" }
-        await root.runFailedSetupAgain(in: model.path)
+        await root.setups.runFailedSetupAgain(in: model.path)
         #expect(disk.exists(webWorktree.appending(path: "ran.txt")))
         #expect(root.setups.status(at: model.path) == nil)
         #expect(root.setups.group(at: model.path) == nil)
@@ -410,16 +410,16 @@ struct GroupWorkspaceTests {
         api.updatePreferences { $0.setupCommand = "exit 3" }
         var asked = request(disk, ["api"], in: "ivroshe")
         asked.agent = .claude
-        await root.newWorkspace(asked)
+        await root.creations.newWorkspace(asked)
         let model = try groupModel(in: root)
         api.updatePreferences { entry in
             entry.pendingCommands = PendingWorkspaceCommands(by: .agent(.claude), setup: "true", teardown: nil)
         }
-        await root.runFailedSetupAgain(in: model.path)
+        await root.setups.runFailedSetupAgain(in: model.path)
         let shown = try #require(root.setups.groupApproval?.projects.first).commands
 
-        #expect(await api.allowWorkspaceCommands(shown: shown, edited: [.setup: "true # mine"]))
-        await root.approveGroupSetup(try #require(root.setups.groupApproval))
+        #expect(await api.settings.allowWorkspaceCommands(shown: shown, edited: [.setup: "true # mine"]))
+        await root.setups.approveGroupSetup(try #require(root.setups.groupApproval))
         #expect(!disk.app.preferences(for: disk.repo("ivroshe/api")).approvedCommands.contains(shown))
     }
 
@@ -432,7 +432,7 @@ struct GroupWorkspaceTests {
         var asked = request(disk, ["api"], in: "ivroshe")
         asked.agent = .claude
 
-        await root.newWorkspace(asked)
+        await root.creations.newWorkspace(asked)
 
         let question = try #require(root.setups.groupApproval)
         #expect(question.projects.map(\.name) == ["api"])
@@ -446,20 +446,20 @@ struct GroupWorkspaceTests {
         let folder = disk.repo("ivroshe").appending(path: "ws-1", directoryHint: .isDirectory)
         let commands = WorkspaceCommands(setup: "echo api > api.txt", teardown: nil)
         let webCommands = WorkspaceCommands(setup: "echo web > web.txt", teardown: nil)
-        root.askHostGroupSetup(
+        root.setups.askHostGroupSetup(
             at: folder,
             project: disk.repo("ivroshe/web"),
             commands: webCommands,
             origin: .agent(.claude)
         )
-        root.askHostGroupSetup(
+        root.setups.askHostGroupSetup(
             at: folder,
             project: disk.repo("ivroshe/api"),
             commands: commands,
             origin: .agent(.claude)
         )
         // Told again, as after a reconnect: asked once.
-        root.askHostGroupSetup(
+        root.setups.askHostGroupSetup(
             at: folder,
             project: disk.repo("ivroshe/api"),
             commands: commands,
@@ -471,10 +471,10 @@ struct GroupWorkspaceTests {
         // The server settled web: it leaves the question.
         root.setups.settleHostGroupSetup(at: folder, project: disk.repo("ivroshe/web"))
         #expect(root.setups.groupApproval?.projects.map(\.name) == ["api"])
-        await root.skipGroupSetup(question)
+        await root.setups.skipGroupSetup(question)
         #expect(root.setups.groupApproval?.projects.map(\.name) == ["api"])
         #expect(root.app?.preferences(for: api.project.root).skippedCommands.contains(commands) == false)
-        await root.skipGroupSetup(try #require(root.setups.groupApproval))
+        await root.setups.skipGroupSetup(try #require(root.setups.groupApproval))
         #expect(root.app?.preferences(for: api.project.root).skippedCommands.contains(commands) == true)
         #expect(root.setups.groupApprovals.isEmpty)
         #expect(root.setups.group(at: folder) == nil)
@@ -491,7 +491,7 @@ struct GroupWorkspaceTests {
         web.updatePreferences { $0.setupCommand = "true" }
         var asked = request(disk, ["api", "web"], in: "ivroshe")
         asked.agent = .claude
-        await root.newWorkspace(asked)
+        await root.creations.newWorkspace(asked)
         let model = try groupModel(in: root)
         #expect(root.setups.group(at: model.path)?.failures.map(\.project) == ["api"])
         // An agent saves a fix for api: it waits for the user's Allow.
@@ -503,19 +503,20 @@ struct GroupWorkspaceTests {
             )
         }
 
-        await root.runFailedSetupAgain(in: model.path)
+        await root.setups.runFailedSetupAgain(in: model.path)
         let question = try #require(root.setups.groupApproval)
         #expect(question.workspace == model.path)
         #expect(question.projects.map(\.name) == ["api"])
         #expect(question.projects.first?.origin == .agent(.claude))
         #expect(question.runs == ["api"])
         #expect(api.setups.approvals.isEmpty)
-        #expect(root.agentStage(of: model) == .waitingForSetupApproval)
-        let tab = try #require(root.tab(for: model))
+        #expect(root.creations.agentStage(of: model) == .waitingForSetupApproval)
+        let tab = try #require(root.tabState.tab(for: model))
         #expect(tab.orderedPanes.map(\.kind) == [.shell])
 
-        await root.approveGroupSetup(try #require(root.setups.groupApproval))
-        let worktree = try #require(root.workspaceGroup(of: model)?.member(of: disk.repo("ivroshe/api"))).worktree
+        await root.setups.approveGroupSetup(try #require(root.setups.groupApproval))
+        let group = try #require(root.groups.workspaceGroup(of: model))
+        let worktree = try #require(group.member(of: disk.repo("ivroshe/api"))).worktree
         #expect(disk.exists(worktree.appending(path: "fixed.txt")))
         #expect(root.setups.groupApprovals.isEmpty)
         #expect(root.setups.status(at: model.path) == nil)
@@ -534,16 +535,17 @@ struct GroupWorkspaceTests {
         }
         var asked = request(disk, ["api", "web"], in: "ivroshe")
         asked.agent = .claude
-        await root.newWorkspace(asked)
+        await root.creations.newWorkspace(asked)
         let model = try groupModel(in: root)
         #expect(try #require(root.setups.groupApproval).projects.map(\.name) == ["api"])
-        let worktree = try #require(root.workspaceGroup(of: model)?.member(of: disk.repo("ivroshe/api"))).worktree
+        let group = try #require(root.groups.workspaceGroup(of: model))
+        let worktree = try #require(group.member(of: disk.repo("ivroshe/api"))).worktree
         await api.refreshGit()
         // api's store does not let its setup start there, as when it has not listed the worktree yet.
         let key = PathKey.normalized(worktree)
         api.setups.running[key] = "busy"
 
-        await root.approveGroupSetup(try #require(root.setups.groupApproval))
+        await root.setups.approveGroupSetup(try #require(root.setups.groupApproval))
         #expect(!disk.exists(worktree.appending(path: "ran")))
         #expect(root.setups.group(at: model.path)?.failures.map(\.project) == ["api"])
         guard case .failed(let failure) = root.setups.status(at: model.path) else {
@@ -553,7 +555,7 @@ struct GroupWorkspaceTests {
         #expect(failure.projects == ["api"])
         #expect(!failure.agentRuns)
         #expect(failure.output.contains("did not start"), "\(failure.output)")
-        let tab = try #require(root.tab(for: model))
+        let tab = try #require(root.tabState.tab(for: model))
         #expect(tab.orderedPanes.map(\.kind) == [.shell])
         guard case .couldNotStart = api.services.workspaceRuns.lastRuns(in: key)?.setup?.result else {
             Issue.record("expected a setup that could not start in api's run log")
@@ -561,7 +563,7 @@ struct GroupWorkspaceTests {
         }
 
         api.setups.running[key] = nil
-        await root.runFailedSetupAgain(in: model.path)
+        await root.setups.runFailedSetupAgain(in: model.path)
         #expect(disk.exists(worktree.appending(path: "ran")))
         #expect(root.setups.status(at: model.path) == nil)
         #expect(tab.orderedPanes.map(\.kind) == [.claude])
@@ -576,13 +578,13 @@ struct GroupWorkspaceTests {
         web.updatePreferences { $0.setupCommand = "true" }
         var asked = request(disk, ["api", "web"], in: "ivroshe")
         asked.agent = .claude
-        await root.newWorkspace(asked)
+        await root.creations.newWorkspace(asked)
         let model = try groupModel(in: root)
-        root.startAgentDespiteSetup(in: model.path)
+        root.setups.startAgentDespiteSetup(in: model.path)
         #expect(root.setups.status(at: model.path) == nil)
         #expect(root.setups.group(at: model.path) == nil)
-        #expect(root.agentStage(of: model) == .agentStarted)
-        #expect(root.tab(for: model)?.orderedPanes.map(\.kind) == [.claude])
+        #expect(root.creations.agentStage(of: model) == .agentStarted)
+        #expect(root.tabState.tab(for: model)?.orderedPanes.map(\.kind) == [.claude])
         #expect(
             Self.failedSetupLines(of: model, in: root)
                 == ["Setup of api failed — it can't be run in this workspace."]
@@ -599,7 +601,7 @@ struct GroupWorkspaceTests {
             rootIsRepository
             ? try await repositoryRoot(fileWatcher: watcher) : try await plainRoot(fileWatcher: watcher)
         let name = rootIsRepository ? "shop" : "ivroshe"
-        await root.newWorkspace(request(disk, ["api", "web"], in: name))
+        await root.creations.newWorkspace(request(disk, ["api", "web"], in: name))
         #expect(root.creations.error == nil)
         for member in root.members { await member.refreshGit() }
         await root.refreshGit()
@@ -624,7 +626,7 @@ struct GroupWorkspaceTests {
     func addIntoGoneWorkspace() async throws {
         let runner = SteppingInRunner(environment: DiskWorkspaces.environment)
         let (disk, root) = try await plainRoot(serviceRunner: runner)
-        await root.newWorkspace(request(disk, ["api"], in: "ivroshe"))
+        await root.creations.newWorkspace(request(disk, ["api"], in: "ivroshe"))
         let model = try groupModel(in: root)
         let group = try #require(disk.app.workspaceGroups.first)
         let docs = disk.repo("ivroshe/docs")
@@ -642,11 +644,11 @@ struct GroupWorkspaceTests {
                 _ = try? await disk.git("worktree", "remove", "--force", api.worktree.path, in: api.project)
                 await MainActor.run { app.forgetGroup(group.id) }
                 // A list read now, as one scheduled after the creation lands, makes no record again.
-                await root.syncGroupModels()
+                await root.groups.syncGroupModels()
             }
         )
 
-        guard case .failure(let failure) = await root.addProject(docs, to: model) else {
+        guard case .failure(let failure) = await root.groups.addProject(docs, to: model) else {
             Issue.record("docs was added to a workspace that went")
             return
         }
@@ -664,7 +666,7 @@ struct GroupWorkspaceTests {
     func addAndDeleteWaitForEachOther() async throws {
         let runner = SteppingInRunner(environment: DiskWorkspaces.environment)
         let (disk, root) = try await plainRoot(serviceRunner: runner)
-        await root.newWorkspace(request(disk, ["api"], in: "ivroshe"))
+        await root.creations.newWorkspace(request(disk, ["api"], in: "ivroshe"))
         for member in root.members { await member.refreshGit() }
         let model = try groupModel(in: root)
         let review = disk.center.store(for: root)
@@ -680,7 +682,7 @@ struct GroupWorkspaceTests {
             }
         )
 
-        guard case .success = await root.addProject(docs, to: model) else {
+        guard case .success = await root.groups.addProject(docs, to: model) else {
             Issue.record("docs was not added")
             return
         }
@@ -691,7 +693,7 @@ struct GroupWorkspaceTests {
         #expect(disk.exists(group.folder))
 
         root.removals.finishingByUser.insert(PathKey.normalized(model.path))
-        guard case .failure(let failure) = await root.addProject(disk.repo("ivroshe/web"), to: model) else {
+        guard case .failure(let failure) = await root.groups.addProject(disk.repo("ivroshe/web"), to: model) else {
             Issue.record("web was added to a workspace being merged or deleted")
             return
         }
@@ -711,7 +713,7 @@ struct GroupWorkspaceTests {
     @Test("The row of a root without git reads merged once its projects with commits are, until one gets more")
     func rowFollowsMergedProjects() async throws {
         let (disk, root) = try await plainRoot()
-        await root.newWorkspace(request(disk, ["api", "web"], in: "ivroshe"))
+        await root.creations.newWorkspace(request(disk, ["api", "web"], in: "ivroshe"))
         let model = try groupModel(in: root)
         let group = try #require(disk.app.workspaceGroups.first)
         let api = try #require(group.member(of: disk.repo("ivroshe/api"))?.worktree)
@@ -723,7 +725,7 @@ struct GroupWorkspaceTests {
 
         let apiRow = try #require(root.groupMembers(of: model).first { $0.place.name == "api" }?.worktree)
         apiRow.markMerged(tip: tip)
-        await root.syncGroupModels()
+        await root.groups.syncGroupModels()
         // web has no commits: it takes no part, api went in.
         #expect(model.isMerged)
 
@@ -736,7 +738,7 @@ struct GroupWorkspaceTests {
     @Test("Delete in a root without git takes the projects, then the links and the folder; Undo brings them back")
     func deletesPlainRootGroup() async throws {
         let (disk, root) = try await plainRoot()
-        await root.newWorkspace(request(disk, ["api", "web"], in: "ivroshe"))
+        await root.creations.newWorkspace(request(disk, ["api", "web"], in: "ivroshe"))
         let group = try #require(disk.app.workspaceGroups.first)
         for member in root.members { await member.refreshGit() }
         let model = try groupModel(in: root)
@@ -774,7 +776,7 @@ struct GroupWorkspaceTests {
             entry.copyPaths = [".idea/"]
             entry.syncPaths = ["notes"]
         }
-        await root.newWorkspace(request(disk, ["api", "web"], in: "ivroshe"))
+        await root.creations.newWorkspace(request(disk, ["api", "web"], in: "ivroshe"))
         #expect(root.creations.error == nil)
         for member in root.members { await member.refreshGit() }
         return (disk, root)
@@ -872,7 +874,7 @@ struct GroupWorkspaceTests {
         try await disk.git("branch", "develop", in: api)
         var request = request(disk, ["api", "web"], in: "ivroshe")
         request.projects[0].base = "develop"
-        await root.newWorkspace(request)
+        await root.creations.newWorkspace(request)
         let group = try #require(disk.app.workspaceGroups.first)
         let apiKey = PathKey.normalized(api)
         let worktree = try #require(group.members.first { PathKey.normalized($0.project) == apiKey }?.worktree)
@@ -903,9 +905,13 @@ struct GroupWorkspaceTests {
     func rootSettingsStayTheRoots() async throws {
         let (disk, root) = try await repositoryRoot()
         #expect(
-            root.saveWorkspaceSettings(setup: "touch root-setup.txt", teardown: "touch gone.txt", copy: ["notes.txt"])
+            root.settings.saveWorkspaceSettings(
+                setup: "touch root-setup.txt",
+                teardown: "touch gone.txt",
+                copy: ["notes.txt"]
+            )
         )
-        await root.newWorkspace(request(disk, ["web"], in: "shop"))
+        await root.creations.newWorkspace(request(disk, ["web"], in: "shop"))
         #expect(root.creations.error == nil)
         let group = try #require(disk.app.workspaceGroups.first)
         #expect(!disk.exists(group.folder.appending(path: "root-setup.txt")))
@@ -932,7 +938,7 @@ struct GroupWorkspaceTests {
     @Test("Delete removes the projects first and the root's own worktree last; one Undo brings all of it back")
     func deletesWithUndo() async throws {
         let (disk, root) = try await repositoryRoot()
-        await root.newWorkspace(request(disk, ["web"], in: "shop"))
+        await root.creations.newWorkspace(request(disk, ["web"], in: "shop"))
         #expect(root.creations.error == nil)
         let group = try #require(disk.app.workspaceGroups.first)
         #expect(group.members.map(\.project.lastPathComponent) == ["shop", "web"])

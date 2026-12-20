@@ -380,7 +380,7 @@ extension AppStore {
             stores(at: URL(filePath: root, directoryHint: .isDirectory))
         }
         for store in readers.sorted(by: { $0.owner != nil && $1.owner == nil }) { await store.refreshGit() }
-        if let group = kept.group { await project(at: group.root)?.syncGroupModels() }
+        if let group = kept.group { await project(at: group.root)?.groups.syncGroupModels() }
         await restoreRetiredTabs(
             batch: batch,
             in: kept.records.map { URL(filePath: $0.originalPath, directoryHint: .isDirectory) }

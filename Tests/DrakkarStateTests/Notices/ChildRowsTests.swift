@@ -20,7 +20,7 @@ struct WorkspacesCreatedNoticeTests {
         let harness = Harness(repository: FakeRepository(workspaces: ["ws-3"]))
         let project = await harness.open()
         let parent = project.workspaces[0]
-        let tab = project.addTab(in: parent.path, kind: .shell, start: nil)
+        let tab = project.tabState.addTab(in: parent.path, kind: .shell, start: nil)
         if let window = harness.store.window(of: project) { harness.store.keyWindowID = window.id }
         return Opened(harness: harness, project: project, parent: parent, tab: tab)
     }
@@ -39,7 +39,7 @@ struct WorkspacesCreatedNoticeTests {
         let opened = await open()
         let (harness, project, parent) = (opened.harness, opened.project, opened.parent)
         let tab = opened.tab
-        project.newTab(.shell)
+        project.tabState.newTab(.shell)
         #expect(!harness.store.isWatching(parent, in: project))
         harness.store.notifyCreated(["form", "api", "docs"], parent: parent, in: project)
         let notice = try #require(harness.store.notices.first)
@@ -54,14 +54,14 @@ struct WorkspacesCreatedNoticeTests {
     func askerInMain() async throws {
         let opened = await open()
         let (harness, project) = (opened.harness, opened.project)
-        let asker = project.newTab(.shell)
-        let front = project.newTab(.shell)
+        let asker = project.tabState.newTab(.shell)
+        let front = project.tabState.newTab(.shell)
         #expect(project.activeTabID == front.id)
         harness.store.notifyCreated(["form"], parent: project.main, in: project, asker: asker)
         let notice = try #require(harness.store.notices.first)
         #expect(notice.tabID == asker.id)
 
-        project.activate(asker)
+        project.tabState.activate(asker)
         let count = harness.store.notices.count
         harness.store.notifyCreated(["api"], parent: project.main, in: project, asker: asker)
         #expect(harness.store.notices.count == count)

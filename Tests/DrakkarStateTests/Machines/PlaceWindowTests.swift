@@ -40,7 +40,9 @@ struct PlaceWindowTests {
         await harness.store.readPlacePreferences(of: place)
 
         let shown = place.settings.snapshot()
-        #expect(place.saveWorkspaceSettings(setup: "make server", teardown: nil, copy: shown.copy, shown: shown))
+        #expect(
+            place.settings.saveWorkspaceSettings(setup: "make server", teardown: nil, copy: shown.copy, shown: shown)
+        )
 
         #expect(place.settings.snapshot().setup == "make server")
         #expect(project.settings.snapshot().setup == nil)

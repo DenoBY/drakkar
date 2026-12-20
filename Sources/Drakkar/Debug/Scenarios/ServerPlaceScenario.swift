@@ -29,7 +29,7 @@ enum ServerPlaceScenario {
         covers: ScenarioPaths(
             "Sources/Drakkar/ServerPlaces.swift",
             "Sources/DrakkarState/Machines/AppStore+PlaceStores.swift",
-            "Sources/DrakkarState/Project/Places/ProjectStore+MachineCache.swift",
+            "Sources/DrakkarState/Project/Places/TabPlaces+MachineCache.swift",
             "Sources/DrakkarServices/Persistence/MachineCacheStore.swift",
             "Sources/DrakkarState/Agents/AppStore+ServerAgents.swift",
             "Sources/DrakkarState/Agents/AppStore+StartedAgents.swift",
@@ -37,9 +37,9 @@ enum ServerPlaceScenario {
             "Sources/DrakkarState/Project/Places/ProjectStore+Places.swift",
             "Sources/DrakkarState/Project/Places/ProjectStore+PlaceStrip.swift",
             "Sources/DrakkarState/Project/Places/TabPlaces.swift",
-            "Sources/DrakkarState/Project/Tabs/ProjectStore+SavedLayout.swift",
+            "Sources/DrakkarState/Project/Tabs/ProjectTabs+SavedLayout.swift",
             "Sources/DrakkarUI/Tabs/TabStripView.swift",
-            "Sources/DrakkarState/Project/Tabs/ProjectStore+ServerTerminals.swift",
+            "Sources/DrakkarState/Project/Tabs/PanePrograms+ServerTerminals.swift",
             "Sources/DrakkarUI/Workspaces/WorkspacesSidebar+Places.swift",
             "Sources/DrakkarUI/Workspaces/WorkspacesSidebar+Machines.swift",
             "Sources/DrakkarMachineLink/PlaceMarks.swift",
@@ -366,7 +366,7 @@ enum ServerPlaceScenario {
         try ScenarioCheckFailure.requireEqual(
             shown.map { $0.accessibilityLabel() ?? "" },
             strip.map { entry in
-                let title = entry.store.title(of: entry.tab)
+                let title = entry.store.tabState.title(of: entry.tab)
                 guard entry.store.isServerPlace, let name = machines.serverName(of: entry.store.place.hostId) else {
                     return title
                 }
@@ -468,7 +468,7 @@ enum ServerPlaceScenario {
             try s.check(tail == "1", "the host's log --follow there", got: tail)
             let tab = try s.found(place.tabs.last, "the Logs tab")
             try ScenarioCheckFailure.requireEqual(
-                place.title(of: tab),
+                place.tabState.title(of: tab),
                 HostLogPanes.title(of: server.name),
                 "the Logs tab's name"
             )

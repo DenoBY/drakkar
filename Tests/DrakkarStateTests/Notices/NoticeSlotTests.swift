@@ -96,7 +96,7 @@ struct NoticeSlotTests {
         _ = await disk.app.launcher?.value
         let project = await disk.open(repo)
         let workspace = try await disk.newWorkspace(in: project)
-        let main = try #require(project.addTab(in: repo, kind: .shell, start: nil).orderedPanes.first)
+        let main = try #require(project.tabState.addTab(in: repo, kind: .shell, start: nil).orderedPanes.first)
         let review = disk.center.store(for: project)
         let pids = try await disk.startLeftBehind(in: workspace.path, ["ugrep"], token: Self.token)
         // Once what was left running is stopped: an older failure lands in the slot, and the workspace goes
@@ -128,7 +128,7 @@ struct NoticeSlotTests {
         let disk = try await DiskWorkspaces()
         let repo = disk.repo()
         var project = await disk.open(repo)
-        #expect(project.saveWorkspaceSettings(setup: nil, teardown: "exit 1", copy: []))
+        #expect(project.settings.saveWorkspaceSettings(setup: nil, teardown: "exit 1", copy: []))
         let workspace = try await disk.newWorkspace(in: project)
         let review = disk.center.store(for: project)
         await review.finish.beginDelete(workspace)

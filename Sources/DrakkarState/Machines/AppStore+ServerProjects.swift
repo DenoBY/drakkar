@@ -110,7 +110,7 @@ extension AppStore {
         if layout?.shownPlace != nil { store.places.toShow = layout?.shownPlace.map(HostID.init(rawValue:)) }
         store.places.cachedHeldNotes = server.cached?.heldNotes
         if !server.isReached, let cached = server.cached {
-            store.showCached(cached)
+            store.places.showCached(cached)
             // Its tabs show grey; their panes start once the server answers.
             if let layout { store.restore(layout, startingPanes: false) }
         }

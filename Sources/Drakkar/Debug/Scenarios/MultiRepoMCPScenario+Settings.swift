@@ -145,8 +145,8 @@ extension MultiRepoMCPScenario {
         window: NSWindow,
         s: ScenarioContext
     ) async throws {
-        let agent = try s.found(project.tab(for: workspace)?.agentPane, "the agent of \(name)")
-        let group = try s.found(project.workspaceGroup(of: workspace), "the record of \(name)")
+        let agent = try s.found(project.tabState.tab(for: workspace)?.agentPane, "the agent of \(name)")
+        let group = try s.found(project.groups.workspaceGroup(of: workspace), "the record of \(name)")
         let api = try s.found(group.members.first { $0.project.lastPathComponent == "api" }, "api in \(name)")
         try await s.step("Click the \(workspace.name) row") {
             try s.user.press(try s.ui.workspaceRow(workspace.name, in: window))
@@ -469,7 +469,7 @@ extension MultiRepoMCPScenario {
                 got: "\(project.workspaces.map(\.name))"
             )
             try s.check(!project.isPreparing(workspace), "\(name) made", got: "still being made; " + s.tail(screen))
-            let group = try s.found(project.workspaceGroup(of: workspace), "the record of \(name)")
+            let group = try s.found(project.groups.workspaceGroup(of: workspace), "the record of \(name)")
             let api = group.members.first { $0.project.lastPathComponent == "api" }
             made = try s.found(api?.worktree, "api in \(name)")
         }

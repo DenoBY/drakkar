@@ -123,14 +123,14 @@ enum SetupAssistant {
     /// the request names it.
     static func ask(in project: ProjectStore) {
         let window = project.owner ?? project
-        window.startSetupAssistant(prompt: prompt(for: project))
+        window.tabState.startSetupAssistant(prompt: prompt(for: project))
     }
 
     /// Ask the agent to fix on the Setup failed strip of the workspace at `path`: a new tab in the main checkout
     /// of `project`, the folder's for a workspace of several repositories, so the workspace's own pane stays
     /// its agent's.
     static func askToFix(in project: ProjectStore, workspace path: URL) {
-        guard let fix = project.setupFix(at: path) else { return }
-        project.startSetupAssistant(prompt: prompt(fixing: fix))
+        guard let fix = project.setups.setupFix(at: path) else { return }
+        project.tabState.startSetupAssistant(prompt: prompt(fixing: fix))
     }
 }

@@ -110,7 +110,7 @@ struct MergeSafetyTests {
         try await disk.commitAll("feature", in: workspace.path)
         await project.refreshGit()
         let agent = try #require(project.tabs(for: workspace).first?.orderedPanes.first)
-        let main = try #require(project.newTab(.claude).agentPane)
+        let main = try #require(project.tabState.newTab(.claude).agentPane)
         #expect(await eventually { main.command != nil })
         disk.app.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: main.hookSession, agentID: main.agentID))
         #expect(main.displayStatus.isBusy)

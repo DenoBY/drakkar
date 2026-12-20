@@ -157,7 +157,9 @@ extension NoticePresenter {
 
     private func undoRemoval(_ undo: DeleteUndo, in project: ProjectStore?, of notice: Notice) -> [NoticeAction] {
         guard let project else { return [] }
-        return [action("Undo", .undo, of: notice, undone: true) { Task { await project.undoMergedRemoval(undo) } }]
+        return [
+            action("Undo", .undo, of: notice, undone: true) { Task { await project.removals.undoMergedRemoval(undo) } }
+        ]
     }
 
     /// `Synced files updated: 2` with the way and the files; a file not carried makes the dot yellow, a red

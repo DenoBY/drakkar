@@ -51,11 +51,11 @@ extension RunSetupDialog {
         )
         let approve = { [weak project] in
             guard let project else { return }
-            Task { await project.approveGroupSetup(approval) }
+            Task { await project.setups.approveGroupSetup(approval) }
         }
         let skipAll = { [weak project] in
             guard let project else { return }
-            Task { await project.skipGroupSetup(approval) }
+            Task { await project.setups.skipGroupSetup(approval) }
         }
         run.onPress = approve
         dialog.onDefault = approve

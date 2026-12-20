@@ -245,11 +245,11 @@ final class GitHarness {
     /// Opens a file of the newest commit in a tab of its own, as a click on it in the commit's files does; with
     /// `gone`, a file of a commit the repository does not have, the Git log closed.
     private func openCommitFile(_ project: ProjectStore, log: GitLogStore, gone: Bool) async {
-        project.newTab(.shell)
+        project.tabState.newTab(.shell)
         guard !gone else {
             project.viewState.toggleGitLog()
             let hash = "a41c9e2" + String(repeating: "0", count: 33)
-            project.openCommitFile(
+            project.tabState.openCommitFile(
                 CommitFileTab(hash: hash, path: "daemon/session.py", subject: "feat(daemon): ring buffer per session")
             )
             return
@@ -284,14 +284,18 @@ final class GitHarness {
 
     /// New workspace in a repository without commits, then Commit all files… as its dialog does.
     private func firstCommit(_ project: ProjectStore) async {
-        await project.newWorkspace(agent: .shell)
+        await project.creations.newWorkspace(agent: .shell)
         await settle()
         hooks.perform(
             .commit(
                 project,
                 CommitRequest(copy: project.main, allFiles: true, message: "Initial commit") { committed in
                     Task { @MainActor in
-                        if committed { await project.firstCommitDone() } else { project.cancelFirstCommit() }
+                        if committed {
+                            await project.creations.firstCommitDone()
+                        } else {
+                            project.creations.cancelFirstCommit()
+                        }
                     }
                 }
             )

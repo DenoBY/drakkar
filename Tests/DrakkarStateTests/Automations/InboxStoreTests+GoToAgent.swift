@@ -69,7 +69,7 @@ extension PointAgent {
         let tab = try #require(self.tab)
         let other = PaneModel(kind: .claude, directory: pane.directory)
         tab.insert(other, at: .left, of: pane.id)
-        project.launch(other, start: .new(sessionID: UUID()))
+        project.panePrograms.launch(other, start: .new(sessionID: UUID()))
         #expect(await eventually { other.command != nil })
         tab.focusedPaneID = other.id
         #expect(tab.agentPane === other)
@@ -78,7 +78,7 @@ extension PointAgent {
 
     /// The user is on another tab of the project, in another mode, with the Inbox over it.
     func userElsewhere() {
-        project.activate(project.newTab(.shell))
+        project.tabState.activate(project.tabState.newTab(.shell))
         project.viewState.show(.backlog)
         project.viewState.openInbox()
     }
@@ -149,7 +149,7 @@ extension InboxStoreTests {
         #expect(await agent.finishes())
         let taken = try #require(agent.taken)
         #expect(agent.inbox.link(of: taken) == .workspace)
-        agent.project.close(try #require(agent.tab), answer: .stop)
+        agent.project.tabState.close(try #require(agent.tab), answer: .stop)
         #expect(agent.inbox.link(of: taken) == .session)
     }
 
@@ -204,7 +204,7 @@ extension InboxStoreTests {
     func goToExitedPane() async throws {
         let agent = try await agent(in: .mainCheckout, try AutomationsFixture())
         #expect(await agent.finishes())
-        agent.project.paneExited(agent.pane, code: 0)
+        agent.project.panePrograms.paneExited(agent.pane, code: 0)
         agent.userElsewhere()
         try await agent.goes()
         agent.expectOnPane(agent.pane, in: agent.project)
@@ -257,7 +257,7 @@ extension InboxStoreTests {
         let agent = try await agent(in: .mainCheckout, fixture)
         #expect(await agent.finishes())
         let session = try agent.listsSession()
-        agent.project.close(try #require(agent.tab), answer: .stop)
+        agent.project.tabState.close(try #require(agent.tab), answer: .stop)
         fixture.app.closeProject(agent.project)
 
         try await agent.goes()
@@ -277,7 +277,7 @@ extension InboxStoreTests {
         let agent = try await agent(in: .mainCheckout, try AutomationsFixture())
         #expect(await agent.finishes())
         let session = try agent.listsSession()
-        agent.project.close(try #require(agent.tab), answer: .stop)
+        agent.project.tabState.close(try #require(agent.tab), answer: .stop)
         agent.project.viewState.openInbox()
 
         try await agent.goes()
@@ -294,7 +294,7 @@ extension InboxStoreTests {
         let agent = try await agent(in: .newWorkspace, try AutomationsFixture())
         #expect(await agent.finishes())
         let session = try agent.listsSession()
-        agent.project.close(try #require(agent.tab), answer: .stop)
+        agent.project.tabState.close(try #require(agent.tab), answer: .stop)
         await agent.inbox.writesEnded()
         #expect(agent.inbox.link(of: try #require(agent.taken)) == .session)
         agent.project.viewState.openInbox()
@@ -312,7 +312,7 @@ extension InboxStoreTests {
         let agent = try await agent(in: .mainCheckout, try AutomationsFixture())
         #expect(await agent.finishes())
         let session = try agent.listsSession()
-        agent.project.close(try #require(agent.tab), answer: .stop)
+        agent.project.tabState.close(try #require(agent.tab), answer: .stop)
         let sessions = SessionsStore(project: agent.project)
         sessions.toggleFavourite("newer")
         sessions.filter = SessionFilter(text: "500", favouritesOnly: true)
@@ -330,7 +330,7 @@ extension InboxStoreTests {
         let agent = try await agent(in: .mainCheckout, try AutomationsFixture())
         #expect(await agent.finishes())
         let session = try agent.listsSession()
-        agent.project.close(try #require(agent.tab), answer: .stop)
+        agent.project.tabState.close(try #require(agent.tab), answer: .stop)
         agent.project.viewState.show(.sessions)
         let sessions = SessionsStore(project: agent.project)
         sessions.resume()
@@ -351,7 +351,7 @@ extension InboxStoreTests {
         let agent = try await agent(in: .mainCheckout, try AutomationsFixture())
         #expect(await agent.finishes())
         let session = try agent.listsSession()
-        agent.project.close(try #require(agent.tab), answer: .stop)
+        agent.project.tabState.close(try #require(agent.tab), answer: .stop)
         let sessions = SessionsStore(project: agent.project)
         sessions.resume()
         defer { sessions.pause() }
@@ -372,7 +372,7 @@ extension InboxStoreTests {
         let agent = try await agent(in: .newWorkspace, fixture)
         agent.starts()
         let was = try #require(agent.taken)
-        agent.project.close(try #require(agent.tab), answer: .stop)
+        agent.project.tabState.close(try #require(agent.tab), answer: .stop)
         var stranded = was
         stranded.paneID = UUID()
         stranded.sessionID = "gone"
@@ -413,7 +413,7 @@ extension InboxStoreTests {
         let agent = try await agent(in: .newWorkspace, try AutomationsFixture())
         agent.starts()
         let was = try #require(agent.taken)
-        agent.project.close(try #require(agent.tab), answer: .stop)
+        agent.project.tabState.close(try #require(agent.tab), answer: .stop)
         var stranded = was
         stranded.paneID = UUID()
         stranded.sessionID = "gone"
@@ -433,7 +433,7 @@ extension InboxStoreTests {
     func goToSessionWithTranscriptGone() async throws {
         let agent = try await agent(in: .mainCheckout, try AutomationsFixture())
         #expect(await agent.finishes())
-        agent.project.close(try #require(agent.tab), answer: .stop)
+        agent.project.tabState.close(try #require(agent.tab), answer: .stop)
         agent.project.viewState.show(.backlog)
         agent.project.viewState.openInbox()
 

@@ -101,7 +101,7 @@ struct GitLogFetchTests {
         let log = log(of: disk, project)
         let before = log.gitSignature
 
-        await project.refresh(after: .updated)
+        await project.gitState.refresh(after: .updated)
 
         #expect(log.gitSignature != before)
         withExtendedLifetime(disk) {}

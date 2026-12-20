@@ -45,7 +45,7 @@ enum CopyStateDisplay: Equatable {
             self = .missing
             return
         }
-        let state = project.copyState(of: copy) ?? .clean
+        let state = project.agentCopies.copyState(of: copy) ?? .clean
         if case .unmerged = state, copy.copyWork.holdsOnlyAgentFiles, let count = copy.agentFileEdits.count {
             self = .agentFiles(count)
         } else {

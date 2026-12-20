@@ -107,7 +107,7 @@ package final class TabStripView: Surface {
                 renameDraft: renamed?.tab === tab ? renamed?.draft : nil
             )
             if isOwn {
-                button.onSelect = { [weak project] in project?.activate(tab) }
+                button.onSelect = { [weak project] in project?.tabState.activate(tab) }
                 // A file's tab has no menu: × closes it, and it neither splits nor takes a pane.
                 if !tab.isFile { button.onMenu = { [weak self] point in self?.showTabMenu(for: tab, at: point) } }
                 button.onClose = { [weak self] in self?.close(tab) }
@@ -342,7 +342,7 @@ package final class TabStripView: Surface {
         guard let button = tabButtons.first(where: { $0.frame.minX <= x && x < $0.frame.maxX }),
             button.tab !== source
         else { return .none }
-        return project.canMove(pane, to: .tab(button.tab.id)) ? .tab(button.tab.id) : .refused(button.tab.id)
+        return project.tabState.canMove(pane, to: .tab(button.tab.id)) ? .tab(button.tab.id) : .refused(button.tab.id)
     }
 
     /// The middle of a tab's button, or of the edge after it, in window coordinates.
@@ -363,7 +363,7 @@ package final class TabStripView: Surface {
             let left = index > 0 ? PaneDestination.newTabAfter(tabButtons[index - 1].tab.id) : nil
             let right = index < tabButtons.count ? PaneDestination.newTabBefore(tabButtons[index].tab.id) : nil
             let place = [left, right].compactMap(\.self).first { destination in
-                draggedPane.map { project.canMove($0, to: destination) } ?? false
+                draggedPane.map { project.tabState.canMove($0, to: destination) } ?? false
             }
             if let place { return .newTab(place, x: edge) }
         }
@@ -384,7 +384,7 @@ package final class TabStripView: Surface {
         for button in tabButtons {
             let tab = button.tab
             // A lone pane's tab closes when the pane goes, so it fades with the tabs that take nothing.
-            let fades = tab === source ? alone : !project.canMove(pane, to: .tab(tab.id))
+            let fades = tab === source ? alone : !project.tabState.canMove(pane, to: .tab(tab.id))
             button.alphaValue = fades ? PaneDragMetrics.fadedAlpha : 1
             button.isDropTarget = paneDrop == .tab(tab.id)
             button.hoverFraction = hoverProgress?.tab == tab.id ? hoverProgress?.fraction : nil
@@ -536,7 +536,7 @@ package final class TabStripView: Surface {
         } else {
             let (title, icon) = placeName(project)
             let place = project.repository.isGit ? project.mainName : project.project.name
-            let rows = Self.agentRows { [weak project] kind in project?.newTab(kind) }
+            let rows = Self.agentRows { [weak project] kind in project?.tabState.newTab(kind) }
             entries = [.header(title, trailingIcon: icon, trailing: place)] + rows
         }
         let menu = PopupMenu(entries, width: Metrics.newTabMenuWidth)
@@ -561,7 +561,7 @@ package final class TabStripView: Surface {
             ) { [weak store] kind in
                 // As New … tab of a row without tabs: the place shown, the tab in front.
                 guard let store else { return }
-                store.openNewTab(kind, in: store.main)
+                store.tabState.openNewTab(kind, in: store.main)
             }
         }
         return (sections, marks.machines.all.map(\.name))
@@ -572,7 +572,7 @@ package final class TabStripView: Surface {
         let button = axis == .sideBySide ? splitRightButton : splitDownButton
         let workspace = project.workspace(of: tab)
         let place = workspace.isMain ? project.mainName : workspace.name
-        let rows = Self.agentRows { [weak project] kind in project?.split(axis, kind: kind, in: tab) }
+        let rows = Self.agentRows { [weak project] kind in project?.tabState.split(axis, kind: kind, in: tab) }
         let title = axis == .sideBySide ? "SPLIT RIGHT" : "SPLIT DOWN"
         let icon: Icon = project.repository.isGit ? .branch : .folder
         let menu = PopupMenu(
@@ -604,7 +604,7 @@ package final class TabStripView: Surface {
                 self?.revealActive()
             }
             let isCurrent = entry.store === project && tab.id == project.activeTabID
-            var item = Self.allTabsRow(entry.store.title(of: tab), isCurrent: isCurrent, pick: pick)
+            var item = Self.allTabsRow(entry.store.tabState.title(of: tab), isCurrent: isCurrent, pick: pick)
             if let mark = TabMachineMark(of: entry.store, marks: hooks.machines) {
                 item.titleCount = (mark.text, mark.color)
                 item.hint = mark.tip
@@ -740,16 +740,16 @@ package final class TabStripView: Surface {
         ) { [weak project] in project?.viewState.beginRename(target ?? .tab(tab.id)) }
         rename.iconColor = Theme.Color.textBody
         let right = MenuItem("Split right", icon: .splitRight) { [weak self] in
-            project.activate(tab)
+            project.tabState.activate(tab)
             self?.showSplitMenu(.sideBySide)
         }
         let down = MenuItem("Split down", icon: .splitDown) { [weak self] in
-            project.activate(tab)
+            project.tabState.activate(tab)
             self?.showSplitMenu(.stacked)
         }
         let programs =
-            project.askBeforeClosingRunningPane
-            ? project.runningPrograms(in: tab, foregrounds: pool.foregrounds(in: [tab])) : nil
+            project.tabState.askBeforeClosingRunningPane
+            ? project.tabState.runningPrograms(in: tab, foregrounds: pool.foregrounds(in: [tab])) : nil
         let closeHint =
             if tab.isBusy {
                 "Asks first: its agent is busy"
@@ -778,7 +778,7 @@ package final class TabStripView: Surface {
                     "TAB",
                     trailingGlyph: tab.primaryKind.mark,
                     glyphColor: tab.primaryKind.markColor,
-                    trailing: project.title(of: tab)
+                    trailing: project.tabState.title(of: tab)
                 ),
                 .item(rename),
                 .item(right),
@@ -888,7 +888,7 @@ private final class TabButton: Surface {
         case .panes:
             icon = IconView(.terminal, size: StripMetrics.icon, color: Theme.Color.textMuted)
         }
-        name = TextLabel(project.title(of: tab), font: DesignTokens.Text.body.nsFont, color: nameColor)
+        name = TextLabel(project.tabState.title(of: tab), font: DesignTokens.Text.body.nsFont, color: nameColor)
         let panes = tab.orderedPanes.count
         count = TextLabel(
             panes > 1 ? "\(panes) panes" : "",
@@ -920,7 +920,8 @@ private final class TabButton: Surface {
         } else {
             showMachine(of: project, marks: hooks.machines)
             toolTip =
-                project.titleTip(of: tab) ?? (name.fittingWidth > StripMetrics.nameMaxWidth ? name.stringValue : nil)
+                project.tabState.titleTip(of: tab)
+                ?? (name.fittingWidth > StripMetrics.nameMaxWidth ? name.stringValue : nil)
         }
         [icon, name, machine, dot, count, close, accentLine, hoverBar].forEach(addSubview)
         accentLine.isHidden = !isSelected
@@ -972,11 +973,11 @@ private final class TabButton: Surface {
     private var pendingDraft: RenameDraft?
 
     private func startRename(_ project: ProjectStore, draft: RenameDraft?) {
-        let draft = draft ?? .selectingAll(of: project.title(of: tab))
+        let draft = draft ?? .selectingAll(of: project.tabState.title(of: tab))
         // An empty name gives the tab back the automatic one.
         let field = FieldBox(
             text: draft.text,
-            placeholder: project.automaticTitle(of: tab),
+            placeholder: project.tabState.automaticTitle(of: tab),
             font: DesignTokens.Text.body.nsFont,
             padding: DesignTokens.Space.s6
         )
@@ -1130,7 +1131,7 @@ extension TabButton: NSTextFieldDelegate {
     func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
         switch selector {
         case #selector(NSResponder.insertNewline(_:)):
-            project?.rename(tab, to: control.stringValue)
+            project?.tabState.rename(tab, to: control.stringValue)
             return true
         case #selector(NSResponder.cancelOperation(_:)):
             project?.viewState.cancelRename()

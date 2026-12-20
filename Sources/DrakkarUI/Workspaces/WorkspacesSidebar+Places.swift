@@ -72,7 +72,7 @@ extension WorkspacesSidebar {
         }
         row.onStopSetup = { [weak store] in
             guard let store else { return }
-            Task { await store.stopSetup(at: path) }
+            Task { await store.setups.stopSetup(at: path) }
         }
     }
 

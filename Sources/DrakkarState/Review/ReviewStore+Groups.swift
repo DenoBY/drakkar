@@ -8,7 +8,7 @@ extension ReviewStore {
     /// True when `workspace` is a workspace of a folder of several repositories: it merges and pushes project
     /// by project.
     package func isGroup(_ workspace: WorkspaceModel) -> Bool {
-        !workspace.isMain && project?.workspaceGroup(of: workspace) != nil
+        !workspace.isMain && project?.groups.workspaceGroup(of: workspace) != nil
     }
 
     // MARK: - Availability
@@ -117,8 +117,8 @@ extension ReviewStore {
         let root = project.owner ?? project
         let group =
             project.owner == nil
-            ? (project.workspaceGroup(of: workspace) != nil ? workspace : nil)
-            : root.groupWorkspace(withMemberAt: workspace.path)
+            ? (project.groups.workspaceGroup(of: workspace) != nil ? workspace : nil)
+            : root.groups.groupWorkspace(withMemberAt: workspace.path)
         guard let group, let review = center?.store(for: root) else { return nil }
         return (review, group)
     }

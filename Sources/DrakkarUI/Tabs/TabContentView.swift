@@ -71,7 +71,7 @@ final class TabContentView: FlippedView {
         guard let splitView, let focused = splitView.focusedPane as? PaneView,
             let neighbour = splitView.neighbour(of: focused, on: side) as? PaneView
         else { return }
-        project?.swap(focused.pane, with: neighbour.pane)
+        project?.tabState.swap(focused.pane, with: neighbour.pane)
     }
 
     /// The pane view under `windowPoint`, while this tab is shown.
@@ -188,7 +188,7 @@ final class TabContentView: FlippedView {
         splitView.frame = bounds
         splitView.onRatiosChange = { [weak self] ratios in
             guard let self else { return }
-            self.project?.setSplitRatios(ratios, in: self.tab)
+            self.project?.tabState.setSplitRatios(ratios, in: self.tab)
         }
         addSubview(splitView)
         self.splitView = splitView

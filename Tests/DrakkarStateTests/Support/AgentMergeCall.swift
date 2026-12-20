@@ -19,7 +19,8 @@ extension ProjectStore {
         caller: String? = nil
     ) async throws -> MCPToolResult {
         let app = try #require(app as? AppStore)
-        let agent = try caller ?? #require(addTab(in: main.path, kind: .shell, start: nil).orderedPanes.first).agentID
+        let agent =
+            try caller ?? #require(tabState.addTab(in: main.path, kind: .shell, start: nil).orderedPanes.first).agentID
         var arguments = arguments
         arguments["workspace"] = .string(toolName(of: workspace))
         return await AgentWorkspaceBroker(app: app).call(

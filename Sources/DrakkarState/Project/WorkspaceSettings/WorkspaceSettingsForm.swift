@@ -352,9 +352,9 @@ package final class WorkspaceSettingsForm {
         guard let project else { return }
         async let teardowns: Void = readFailedTeardowns()
         // On this Mac the folder is kept out of git before the card says so.
-        let folder = await project.keepDrakkarFolderOutOfGit()
+        let folder = await project.settings.keepDrakkarFolderOutOfGit()
         let facts = await readFacts()
-        let sharing = isFromRepository ? await project.workspaceFileSharing() : sharing
+        let sharing = isFromRepository ? await project.settings.workspaceFileSharing() : sharing
         _ = await teardowns
         // All in one turn: the card changes height once, not once per read.
         self.sharing = sharing
@@ -380,8 +380,8 @@ package final class WorkspaceSettingsForm {
         let read = factsReads
         let agents = project.agents
         let paths = copyLines
-        async let readFacts = project.copyListFacts(for: paths, copied: draft.joinedList.copied)
-        async let readMatches = project.copyMatches(paths + agents.presets.map(\.path))
+        async let readFacts = project.settings.copyListFacts(for: paths, copied: draft.joinedList.copied)
+        async let readMatches = project.settings.copyMatches(paths + agents.presets.map(\.path))
         let (facts, found) = await (readFacts, readMatches)
         // Re-check after await: a later read, for lines added meanwhile, has the last word.
         guard read == factsReads else { return nil }
@@ -410,7 +410,7 @@ package final class WorkspaceSettingsForm {
         let previous = sharingWrite
         let write = Task {
             await previous?.value
-            let written = await project?.setWorkspaceFileSharing(sharing) ?? false
+            let written = await project?.settings.setWorkspaceFileSharing(sharing) ?? false
             if written { keptSharing = sharing }
             // Re-check after await: a later pick has the last word.
             if !written, pick == sharingPicks { self.sharing = keptSharing }
@@ -523,11 +523,11 @@ package final class WorkspaceSettingsForm {
     package var isSharedListEdited: Bool { draft.isSharedListEdited }
 
     /// Allow of a line an agent asked every machine to keep the same: it is shared at once and starts to sync
-    /// (``ProjectStore/allowSharedLine(_:)``).
+    /// (``WorkspaceSettingsState/allowSharedLine(_:)``).
     package func allowShared(_ row: WorkspaceCopyRow) {
         guard row.isAsked, canEditShared, let project else { return }
         let line = CopyRow(path: row.pattern, mode: row.mode)
-        guard project.allowSharedLine(line) else { return }
+        guard project.settings.allowSharedLine(line) else { return }
         // Done saves the shared lines as edited here over the ones kept: the line joins them, or Done would drop it.
         if draft.isSharedListEdited {
             draft.share(line.path)
@@ -540,7 +540,7 @@ package final class WorkspaceSettingsForm {
     /// × of a line an agent asked every machine to keep the same: the request goes, nothing is shared.
     package func dismissShared(_ row: WorkspaceCopyRow) {
         guard row.isAsked, let project else { return }
-        project.dismissSharedLine(CopyRow(path: row.pattern, mode: row.mode))
+        project.settings.dismissSharedLine(CopyRow(path: row.pattern, mode: row.mode))
     }
 
     /// Ignore on the machine shown: adds a synced line git sees, or the files of a copied one the row shows, to the
@@ -548,8 +548,8 @@ package final class WorkspaceSettingsForm {
     package func ignore(_ row: WorkspaceCopyRow) async {
         guard let project, row.isVisibleToGit else { return }
         switch row.mode {
-        case .sync: await project.ignoreOnThisMac(row.pattern)
-        case .copy: await project.ignoreOnThisMac(copyLine: row.pattern, paths: row.visiblePaths)
+        case .sync: await project.settings.ignoreOnThisMac(row.pattern)
+        case .copy: await project.settings.ignoreOnThisMac(copyLine: row.pattern, paths: row.visiblePaths)
         }
         // Read even after a failure: a copied line may have hidden some of its files.
         await refreshFacts()
@@ -602,14 +602,14 @@ package final class WorkspaceSettingsForm {
         guard !isFromRepository else {
             // The shared lines live in Drakkar whatever keeps the machine's own settings.
             if draft.isSharedListEdited {
-                project.saveSharedCopyList(draft.sharedList)
+                project.settings.saveSharedCopyList(draft.sharedList)
                 draft = WorkspaceSettingsDraft(project.settings.snapshot())
             }
             return true
         }
         guard draft.isEdited else { return true }
         guard
-            project.saveWorkspaceSettings(
+            project.settings.saveWorkspaceSettings(
                 setup: setup,
                 fullSetup: fullSetup,
                 teardown: teardown,
@@ -623,7 +623,7 @@ package final class WorkspaceSettingsForm {
             return false
         }
         draft = WorkspaceSettingsDraft(project.settings.snapshot())
-        if staysOnThisMac { Task { await project.keepDrakkarFolderOutOfGit() } }
+        if staysOnThisMac { Task { await project.settings.keepDrakkarFolderOutOfGit() } }
         return true
     }
 
@@ -634,12 +634,12 @@ package final class WorkspaceSettingsForm {
     package func saveToRepository(sharing: WorkspaceFileSharing? = nil) {
         guard save(staysOnThisMac: false) else { return }
         Task {
-            guard let project, await project.saveWorkspaceFile(sharing: sharing) else { return }
+            guard let project, await project.settings.saveWorkspaceFile(sharing: sharing) else { return }
             // Edits made meanwhile stay in view (``WorkspaceSettingsDraft/diskChanged(to:)``).
             draft.diskChanged(to: project.settings.snapshot())
-            self.sharing = await project.workspaceFileSharing()
+            self.sharing = await project.settings.workspaceFileSharing()
             keptSharing = self.sharing
-            drakkarFolder = await project.drakkarFolder()
+            drakkarFolder = await project.settings.drakkarFolder()
         }
     }
 
@@ -647,9 +647,9 @@ package final class WorkspaceSettingsForm {
     /// and the file is deleted.
     package func moveToThisMac() {
         Task {
-            guard let project, await project.moveWorkspaceSettingsToThisMac() else { return }
+            guard let project, await project.settings.moveWorkspaceSettingsToThisMac() else { return }
             draft.diskChanged(to: project.settings.snapshot())
-            drakkarFolder = await project.drakkarFolder()
+            drakkarFolder = await project.settings.drakkarFolder()
         }
     }
 
@@ -749,7 +749,7 @@ package final class WorkspaceSettingsForm {
     /// The note under Committed / Kept local in the open list.
     package static func sharingFootnote(_ folder: DrakkarFolderFiles) -> String {
         folder.isTracked == true
-            ? ProjectStore.trackedFolderReason
+            ? WorkspaceSettingsState.trackedFolderReason
             : "Kept local keeps all of .drakkar/workspace/ out of git (.git/info/exclude)."
     }
 
@@ -951,11 +951,11 @@ package final class WorkspaceSettingsForm {
     /// Allow of the box over commands whose scripts changed: approves them as the box shows them.
     package func allowChangedScripts() {
         guard let project, let commands = snapshot.approvable, !isOverridden else { return }
-        Task { await project.allowChangedScripts(shown: commands) }
+        Task { await project.settings.allowChangedScripts(shown: commands) }
     }
 
     /// Allow of the project's box, here or on the folder's item: its commands as the box shows them
-    /// (``ProjectStore/allowWaitingSettings(commands:edited:sync:copy:)``), the synced lines `sync` and the
+    /// (``WorkspaceSettingsState/allowWaitingSettings(commands:edited:sync:copy:)``), the synced lines `sync` and the
     /// copied lines `copy`.
     ///
     /// The edits Allow saved are no longer edits: Done does not save them again, Cancel keeps them.
@@ -969,7 +969,12 @@ package final class WorkspaceSettingsForm {
     package func allow(commands: WorkspaceCommands?, sync: [String], copy: [CopyLinePaths] = []) async -> Bool {
         guard let project else { return false }
         let edited = commands == nil ? [:] : editedWaitingCommands
-        let allowed = await project.allowWaitingSettings(commands: commands, edited: edited, sync: sync, copy: copy)
+        let allowed = await project.settings.allowWaitingSettings(
+            commands: commands,
+            edited: edited,
+            sync: sync,
+            copy: copy
+        )
         // Re-read after await: only an edit still as it was sent and now saved stops being one.
         if !edited.isEmpty { draft.allowSaved(edited, fresh: project.settings.snapshot()) }
         return allowed

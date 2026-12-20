@@ -43,7 +43,7 @@ extension NoticePresenter {
         actions.append(
             action("Retry", running: "Retrying…", .undo, of: notice) { [store] in
                 guard let project = store.store(failedSetupOf: failed) else { return false }
-                await project.runFailedSetupAgain(in: failed.path)
+                await project.setups.runFailedSetupAgain(in: failed.path)
                 return true
             }
         )

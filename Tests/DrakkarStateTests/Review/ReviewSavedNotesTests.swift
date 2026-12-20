@@ -283,7 +283,7 @@ struct ReviewSavedNotesTests {
         )
         await harness.store.start(launchDirectory: nil)
         let project = await harness.store.opened(harness.root)
-        project.forgetEarlierWorkspace(at: fixURL)
+        project.worktrees.forgetEarlierWorkspace(at: fixURL)
         let review = harness.center.store(for: project)
         await review.notebook.notesReady()
         #expect(kept.copies.isEmpty)

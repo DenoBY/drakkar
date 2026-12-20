@@ -228,8 +228,8 @@ extension AppStore {
         if own.copy {
             // A subagent's copy: its row is current while it stands for the copy; the record stays, so an Add goes on.
             kept =
-                project.isGroupCopy(own.workspace)
-                ? project.removalHold(of: own.workspace, folders: retiring.folders, checking: .running)
+                project.agentCopies.isGroupCopy(own.workspace)
+                ? project.removals.removalHold(of: own.workspace, folders: retiring.folders, checking: .running)
                     .map { DeleteRefusal($0, of: name) }
                 : DeleteRefusal(reason: RemovalSnapshot.changedMeanwhile)
         } else if !review.isCurrent(own.workspace) {
@@ -239,7 +239,7 @@ extension AppStore {
             // edits in the editor: they keep it. Nor did one agree to stop an agent: read right before the tabs retire.
             let checks: RemovalChecks = own.byUser ? [.running, .unsaved] : [.running, .unsaved, .workingAgent]
             kept =
-                project.removalHold(
+                project.removals.removalHold(
                     of: own.workspace,
                     folders: retiring.folders,
                     group: retiring.group,
@@ -269,7 +269,7 @@ extension AppStore {
     /// project before they go, under the trash batch `batch`: its agent runs in the folder and writes into every
     /// project; Review forgets the copies there once the folder is gone.
     func retireGroup(_ keys: Set<String>, batch: UUID, in stores: [ProjectStore]? = nil) {
-        for store in stores ?? projects { store.retireTabs(at: keys, batch: batch) }
+        for store in stores ?? projects { store.tabState.retireTabs(at: keys, batch: batch) }
     }
 
     /// The stores of the machine `project` is on, which a Delete there touches: every store that reads its projects,
@@ -311,7 +311,7 @@ extension AppStore {
         // checks would start a turn there.
         let checks: RemovalChecks =
             own.dialog == nil && !own.byUser ? [.running, .unsaved, .workingAgent] : [.running, .unsaved]
-        return project.removalHold(
+        return project.removals.removalHold(
             of: own.workspace,
             folders: retiring.folders,
             checking: checks,
@@ -324,7 +324,7 @@ extension AppStore {
     /// Review forgets the copies there once their folders are gone, as the host may yet keep them.
     func retire(_ keys: Set<String>, batch: UUID, in project: ProjectStore) {
         // Agents must not keep running in folders that are about to disappear.
-        project.retireTabs(at: keys, batch: batch)
+        project.tabState.retireTabs(at: keys, batch: batch)
         if let review = project.review, let target = review.target, keys.contains(PathKey.normalized(target.path)) {
             review.pick(project.main)
         }
@@ -337,7 +337,7 @@ extension AppStore {
             let workspace = project.workspace(at: retiring.workspace)
         else { return nil }
         let checks: RemovalChecks = [.reviewBusy, .finishing, .running, .unsaved]
-        if let hold = project.removalHold(of: workspace, folders: retiring.folders, checking: checks) {
+        if let hold = project.removals.removalHold(of: workspace, folders: retiring.folders, checking: checks) {
             return DeleteRefusal(hold, of: workspace.name)
         }
         // Another client's Delete now is none of the window's deferred ones, whatever pane asked.
@@ -361,7 +361,7 @@ extension AppStore {
             let workspace = project.workspace(at: retiring.workspace)
         else { return nil }
         // The Add would keep the record of a workspace gone.
-        let hold = project.removalHold(
+        let hold = project.removals.removalHold(
             of: workspace,
             folders: retiring.folders,
             group: retiring.group,
@@ -470,7 +470,7 @@ extension AppStore {
         let workspace = project.workspace(at: ended.workspace)
         // Carried before the folder went or the workspace stayed, as the window's own Delete carried with its notice.
         if let carried = ended.carried {
-            project.showCarry(carried.carry, of: ended.workspace, name: ended.name, base: carried.base)
+            project.agentCopies.showCarry(carried.carry, of: ended.workspace, name: ended.name, base: carried.base)
         }
         switch ended.outcome {
         case .kept(let refusal):
@@ -481,7 +481,7 @@ extension AppStore {
             review.finish.showKept(ended.name, refusal, merged: asked?.merged ?? false)
         case .removed(let result, let batch):
             trash.keepElsewhere(result.trashed, batch: batch)
-            project.noteRemoval(result)
+            project.removals.noteRemoval(result)
             review.forgetRemoved(result)
             // The branch the host measured the work against at the end, as the branch that stays was kept for it.
             let target = ended.target ?? asked?.target ?? project.main.branch ?? "HEAD"
@@ -508,7 +508,7 @@ extension AppStore {
 }
 
 // The server of a place runs the Delete its Review asked for as this Mac's host runs the window's own: it asks before
-// the folders go, then tells every client how it ended, which ``ProjectStore/followPlaceList()`` hands over here.
+// the folders go, then tells every client how it ended, which ``TabPlaces/followList()`` hands over here.
 extension AppStore {
     /// Answers the server of the place `store` before the folders of a Delete its Review asked to run now go, as
     /// ``answer(_:)`` answers this Mac's host for the window's own.

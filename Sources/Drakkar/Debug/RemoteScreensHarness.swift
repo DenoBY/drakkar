@@ -150,7 +150,7 @@ final class RemoteScreensHarness {
         guard let ring = workspace("ring-buffer"), let fix = workspace("fix-reattach") else { return }
         marks.places[.workspace(ring.path.path)] = "dev-1"
         marks.places[.branch(project.project.root.path)] = "dev-1"
-        if let tab = project.tab(for: ring) { project.activate(tab) }
+        if let tab = project.tabState.tab(for: ring) { project.tabState.activate(tab) }
         holdNotes(for: ring, in: project)
         showLink(of: ring.path.path)
         if state == "remote-moving" { marks.moves[fix.path.path] = MoveMark(target: "dev-1", share: 0.62) }
@@ -189,7 +189,7 @@ final class RemoteScreensHarness {
 
     /// Three Review notes Send gave ring-buffer's agent while dev-1 reconnects, for remote-notes-waiting.
     private func holdNotes(for ring: WorkspaceModel, in project: ProjectStore) {
-        guard state == "remote-notes-waiting", let pane = project.tab(for: ring)?.agentPane else { return }
+        guard state == "remote-notes-waiting", let pane = project.tabState.tab(for: ring)?.agentPane else { return }
         let notes = ["uptime() in seconds, say so in the key", "a test for a restart", "keep the old field"]
             .enumerated()
             .map { index, text in
@@ -210,8 +210,8 @@ final class RemoteScreensHarness {
 
     /// ring-buffer's agent the server did not start, for the remote-startfail states.
     private func failStart(of ring: WorkspaceModel, in project: ProjectStore) {
-        guard state.hasPrefix("remote-startfail"), let pane = project.tab(for: ring)?.agentPane else { return }
-        project.paneDidNotStart(
+        guard state.hasPrefix("remote-startfail"), let pane = project.tabState.tab(for: ring)?.agentPane else { return }
+        project.panePrograms.paneDidNotStart(
             pane,
             onServer: state == "remote-startfail-claude" ? .agentNotInstalled : .refused("No space left on device.")
         )

@@ -52,7 +52,7 @@ struct AutomationsTaskTests {
         #expect(fixture.harness.worktrees.createdOptions.withLock { $0.count } == 3)
 
         let finished = try #require(project.workspaces.first)
-        let pane = try #require(project.tab(for: finished)?.agentPane)
+        let pane = try #require(project.tabState.tab(for: finished)?.agentPane)
         pane.isStarting = false
         pane.status = .done
         fixture.inbox.followStartedTasks()
@@ -143,7 +143,7 @@ struct AutomationsTaskTests {
         for title in ["One", "Two", "Three", "Four"] { try fixture.askForTask(title, run: run.id) }
         await fixture.inbox.takeRequests()
         #expect(await eventually { startedTasks(fixture).filter { $0.path != nil }.count == 3 })
-        let pane = try #require(project.workspaces.first.flatMap { project.tab(for: $0)?.agentPane })
+        let pane = try #require(project.workspaces.first.flatMap { project.tabState.tab(for: $0)?.agentPane })
         pane.isStarting = false
         // Hooks of another session would not reach the pane.
         #expect(await eventually { pane.sessionID != nil })
@@ -180,7 +180,7 @@ struct AutomationsTaskTests {
         await fixture.inbox.takeRequests()
         #expect(await eventually { startedTasks(fixture).first?.path != nil })
         let workspace = try #require(project.workspaces.first)
-        let pane = try #require(project.tab(for: workspace)?.agentPane)
+        let pane = try #require(project.tabState.tab(for: workspace)?.agentPane)
         pane.isStarting = false
 
         pane.status = .working
@@ -270,7 +270,7 @@ struct AutomationsTaskTests {
         var settings = fixture.app.settings
         settings.agentsCanCreateWorkspaces = false
         await fixture.app.saveSettings(settings)
-        let pane = try #require(project.workspaces.first.flatMap { project.tab(for: $0)?.agentPane })
+        let pane = try #require(project.workspaces.first.flatMap { project.tabState.tab(for: $0)?.agentPane })
         pane.isStarting = false
         pane.status = .done
         fixture.inbox.followStartedTasks()
@@ -437,7 +437,7 @@ struct AutomationsTaskTests {
         let card = try #require(fixture.taskCard("One"))
         let path = try #require(fixture.task("One")?.path)
         let workspace = try #require(project.workspace(at: URL(filePath: path, directoryHint: .isDirectory)))
-        #expect(project.agentStage(of: workspace) == .waitingForSetupApproval)
+        #expect(project.creations.agentStage(of: workspace) == .waitingForSetupApproval)
         let hash = try #require(project.setups.approval).hash
         fixture.harness.worktrees.createSetup.withLock { $0 = nil }
 
@@ -448,8 +448,8 @@ struct AutomationsTaskTests {
         #expect(project.setups.approvals.isEmpty)
 
         // An answer sent from the question as it was shown.
-        await project.approveSetup(hash: hash)
-        #expect(project.tab(for: workspace) == nil)
+        await project.setups.approveSetup(hash: hash)
+        #expect(project.tabState.tab(for: workspace) == nil)
         let key = PathKey.normalized(workspace.path)
         #expect(!fixture.harness.worktrees.setupRuns.withLock { $0.map(PathKey.normalized) }.contains(key))
     }
@@ -469,7 +469,7 @@ struct AutomationsTaskTests {
         let card = try #require(fixture.taskCard("One"))
         let path = try #require(fixture.task("One")?.path)
         let workspace = try #require(project.workspace(at: URL(filePath: path, directoryHint: .isDirectory)))
-        #expect(project.agentStage(of: workspace) == .setupFailed)
+        #expect(project.creations.agentStage(of: workspace) == .setupFailed)
         #expect(project.agentTab(of: workspace) == nil)
 
         #expect(fixture.inbox.delete(card.id, confirmed: true) == .deleted)
@@ -478,9 +478,9 @@ struct AutomationsTaskTests {
         #expect(project.creations.agentTasks[key] == nil)
 
         // Run again is the strip's: the setup, then the agent; the deleted task's prompt is not sent to it.
-        await project.runFailedSetupAgain(in: workspace.path)
+        await project.setups.runFailedSetupAgain(in: workspace.path)
         #expect(fixture.harness.worktrees.setupRuns.withLock { $0.map(PathKey.normalized) }.contains(key))
-        #expect(project.agentStage(of: workspace) == .agentStarted)
+        #expect(project.creations.agentStage(of: workspace) == .agentStarted)
         let agent = try #require(project.agentTab(of: workspace)?.agentPane)
         #expect(!agent.startsWithPrompt)
         #expect(fixture.inbox.endingTasks.isEmpty)

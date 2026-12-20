@@ -548,7 +548,7 @@ final class ReviewView: FlippedView {
         footer.delete.onPress = { [weak self] in self?.beginDelete() }
         footer.openTerminal.onPress = { [weak self] in
             guard let self, let target = self.store.target else { return }
-            self.project?.openShell(in: target)
+            self.project?.tabState.openShell(in: target)
         }
         footer.deleteMerged.onPress = { [weak self] in self?.beginDelete() }
         footer.more.onPress = { [weak self] in self?.showNoteMenu() }

@@ -80,7 +80,7 @@ extension PromoScenario {
     /// pagination's tests in front; meanwhile health-endpoint ends, and validate-urls makes its edit and ends too.
     private static func overview(_ site: Site, s: ScenarioContext, timeline: FilmTimeline) async throws {
         let project = site.project
-        let status = { (agent: Agent) in site.workspaces[agent].flatMap { project.tab(for: $0)?.status } }
+        let status = { (agent: Agent) in site.workspaces[agent].flatMap { project.tabState.tab(for: $0)?.status } }
         let words = { (agent: Agent) in status(agent).map { "\($0)" } ?? "no tab" }
         timeline.beat("overview", caption: "Your agents, side by side", readme: true)
         if let pane = project.activeTab?.agentPane {
@@ -117,7 +117,7 @@ extension PromoScenario {
             try s.user.press(button)
         } expect: {
             let workspace = try s.found(made(), "a new workspace", got: s.ui.summary(of: window))
-            let found = try s.found(project.tab(for: workspace), "its tab")
+            let found = try s.found(project.tabState.tab(for: workspace), "its tab")
             let pane = try s.found(found.agentPane, "its claude")
             try s.check(project.activeTab === found, "its tab in front", got: "another tab")
             try s.check(try s.ui.screen(of: pane).contains("Claude Code v"), "claude started", got: "not yet")
@@ -228,7 +228,7 @@ extension PromoScenario {
             try s.user.press(row)
         } expect: {
             let tab = try s.found(project.activeTab, "a tab in front")
-            try s.check(tab.isFile, "index.html's tab in front", got: project.title(of: tab))
+            try s.check(tab.isFile, "index.html's tab in front", got: project.tabState.title(of: tab))
             _ = try s.ui.editorText(in: window)
         }
         try await editPage(project: project, window: window, s: s, timeline: timeline)
@@ -352,7 +352,7 @@ extension PromoScenario {
         let window = site.window
         let project = site.project
         let health = try s.found(site.workspaces[.health], "health-endpoint")
-        let tab = try s.found(project.tab(for: health), "the tab of health-endpoint")
+        let tab = try s.found(project.tabState.tab(for: health), "the tab of health-endpoint")
         let pane = try s.found(tab.agentPane, "its claude")
         let review = try s.found(s.app.store.reviews?.store(for: project), "the review of bookmarks")
         timeline.beat("note", caption: "Leave notes on the diff", readme: true)

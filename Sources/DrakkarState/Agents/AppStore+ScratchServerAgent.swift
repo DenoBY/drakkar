@@ -65,12 +65,12 @@ extension AppStore {
         guard runningAgent(pane.agentID) != nil, pane.agentStartAttempt == attempt,
             let command = await terminals.attach(pane: pane.id, to: opened, on: client, size: size)
         else {
-            ProjectStore.close(opened, on: client)
+            PanePrograms.close(opened, on: client)
             return
         }
         guard runningAgent(pane.agentID) != nil, pane.agentStartAttempt == attempt else {
             await terminals.release(pane: pane.id)
-            ProjectStore.close(opened, on: client)
+            PanePrograms.close(opened, on: client)
             return
         }
         pane.serverSession = ServerSession(id: opened, client: client)

@@ -85,7 +85,7 @@ struct ToolCallerRecheckTests {
         let reads = HeldSettingsReads()
         let harness = Harness(repository: FakeRepository(workspaces: ["ws-3"]), workspaceSettings: reads)
         let project = await harness.open()
-        let tab = project.addTab(in: project.workspaces[0].path, kind: .shell, start: nil)
+        let tab = project.tabState.addTab(in: project.workspaces[0].path, kind: .shell, start: nil)
         let agent = try #require(tab.orderedPanes.first?.agentID)
         return Setup(harness: harness, reads: reads, project: project, tab: tab, agent: agent)
     }
@@ -99,7 +99,7 @@ struct ToolCallerRecheckTests {
         setup.reads.hold()
         let answer = Task { await call() }
         #expect(await eventually { setup.reads.waiting > 0 })
-        setup.project.removeTab(setup.tab)
+        setup.project.tabState.removeTab(setup.tab)
         setup.reads.release()
         return await answer.value
     }
@@ -136,7 +136,7 @@ struct ToolCallerRecheckTests {
         let harness = Harness(repository: FakeRepository(workspaces: ["ws-3"]))
         let project = await harness.open()
         let gone = project.project.root.deletingLastPathComponent().appending(path: "gone", directoryHint: .isDirectory)
-        let tab = project.addTab(in: gone, kind: .shell, start: nil)
+        let tab = project.tabState.addTab(in: gone, kind: .shell, start: nil)
         let agent = try #require(tab.orderedPanes.first?.agentID)
         let broker = AgentWorkspaceBroker(app: harness.store)
         let listed = await harness.store.toolList(forAgent: agent)

@@ -318,8 +318,8 @@ extension ReviewConflicts {
         let workspace = facts.workspace
         var entries: [ConflictEntry] = []
         var versions: [String: AgentFileVersions] = [:]
-        for file in await project.agentFileMergeConflicts(of: workspace) {
-            guard let read = await project.agentFileVersions(of: file.path, in: workspace) else { continue }
+        for file in await project.agentCopies.agentFileMergeConflicts(of: workspace) {
+            guard let read = await project.agentCopies.agentFileVersions(of: file.path, in: workspace) else { continue }
             let branch = Self.change(from: read.snapshot, to: read.copy)
             let incoming = Self.change(from: read.snapshot, to: read.base)
             let sides = branch == .deleted || incoming == .deleted ? [] : [read.copy, read.base]

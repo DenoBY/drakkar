@@ -26,9 +26,9 @@ enum WorkspaceNumbersScenario {
         "Sources/DrakkarHost/Workspaces/DiskWorkspaceMaker+Groups.swift",
         "Sources/DrakkarHost/Move/WorkspaceMover+Target.swift",
         "Sources/DrakkarModel/Worktrees/WorkspaceEnvironment.swift",
-        "Sources/DrakkarState/Project/Setup/ProjectStore+Setup.swift",
+        "Sources/DrakkarState/Project/Setup/WorkspaceSetups+Run.swift",
         "Sources/DrakkarState/Project/Setup/WorkspaceSetups.swift",
-        "Sources/DrakkarState/Project/Creation/ProjectStore+Workspaces.swift",
+        "Sources/DrakkarState/Project/Creation/WorkspaceCreation+Workspaces.swift",
         "Sources/DrakkarState/Project/Creation/GroupWorkspaceForm.swift",
     )
 
@@ -46,7 +46,7 @@ enum WorkspaceNumbersScenario {
         let window = try await s.openProject(repo)
         let project = try s.ui.project(at: repo)
         try await s.prepare("shop's workspaces are set up; Undo lasts 3 s") {
-            project.markWorkspaceSetupAnswered()
+            project.settings.markWorkspaceSetupAnswered()
             s.app.store.trashUndoWindow = .seconds(3)
         }
 

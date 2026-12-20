@@ -146,22 +146,4 @@ extension ProjectStore {
             workspacesFolder: layout?.workspacesFolder(project: project.root)
         )
     }
-
-    /// The next `ws-N` a workspace of the projects of `request` would get, for the form's placeholder.
-    package func suggestedGroupWorkspaceName(for request: NewWorkspaceRequest) async -> String {
-        do {
-            let options = try await groupOptions(for: request, chosen: chosenProjects(of: request))
-            return try await services.worktrees.nextFreeGroupName(in: options, excluding: creations.reservedNames)
-        } catch {
-            Self.log.error("Next workspace name failed", error: error)
-            return nameAboveListed
-        }
-    }
-
-    /// What is wrong with the branch of `type` and `name` in the projects at `roots`; `nil` without a name or
-    /// when every one can take it.
-    package func groupBranchNameProblem(type: String?, name: String?, in roots: [URL]) async -> BranchNameProblem? {
-        guard let name, !name.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
-        return await groupBranchProblem(BranchName.compose(type: type, name: name), in: roots)
-    }
 }

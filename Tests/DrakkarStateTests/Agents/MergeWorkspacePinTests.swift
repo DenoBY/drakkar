@@ -63,7 +63,7 @@ struct MergeWorkspacePinTests {
             try await disk.commitAll("work", in: workspace.path)
             await refresh(project)
         }
-        let main = try #require(project.addTab(in: repo, kind: .shell, start: nil).orderedPanes.first)
+        let main = try #require(project.tabState.addTab(in: repo, kind: .shell, start: nil).orderedPanes.first)
         let own = try #require(project.tabs(for: workspace).first?.orderedPanes.first)
         return Fixture(
             disk: disk,
@@ -138,7 +138,9 @@ struct MergeWorkspacePinTests {
         let model = try #require(
             fixture.project.copies.first { PathKey.normalized($0.path) == PathKey.normalized(copy) }
         )
-        let agent = try #require(fixture.project.addTab(in: model.path, kind: .shell, start: nil).orderedPanes.first)
+        let agent = try #require(
+            fixture.project.tabState.addTab(in: model.path, kind: .shell, start: nil).orderedPanes.first
+        )
         let result = await fixture.merge(by: agent.agentID)
         let reason = "agent-a1 is not a workspace: only workspaces merge."
         #expect(result.isError)
@@ -490,7 +492,7 @@ struct MergeWorkspacePinTests {
         )
         await disk.app.start(launchDirectory: nil)
         let root = await disk.open(disk.repo("ivroshe"))
-        let pane = try #require(root.addTab(in: root.main.path, kind: .shell, start: nil).orderedPanes.first)
+        let pane = try #require(root.tabState.addTab(in: root.main.path, kind: .shell, start: nil).orderedPanes.first)
         let broker = AgentWorkspaceBroker(app: disk.app)
         let task: JSONValue = ["task": "Do form", "name": "form", "type": "feature", "projects": ["api", "web"]]
         let made = await broker.call(
@@ -503,7 +505,7 @@ struct MergeWorkspacePinTests {
         for member in root.members { await member.refreshGit() }
         let model = try #require(root.workspaces.first { root.toolName(of: $0) == "form" })
         #expect(await eventually { !root.tabs(for: model).isEmpty })
-        let group = try #require(root.workspaceGroup(of: model))
+        let group = try #require(root.groups.workspaceGroup(of: model))
         let agent = try #require(root.tabs(for: model).first?.agentPane)
         #expect(await eventually { agent.command != nil })
         disk.app.handle(ClaudeHookEvent(name: .stop, sessionID: agent.hookSession, agentID: agent.agentID))

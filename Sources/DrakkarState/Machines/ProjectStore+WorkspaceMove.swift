@@ -152,7 +152,7 @@ extension ProjectStore {
             if let saved = tab.savedLayout {
                 moved.append(MovedTab(title: saved.title, content: saved.content, workspace: workspace.path))
             }
-            close(tab, answer: .stop)
+            tabState.close(tab, answer: .stop)
         }
         return moved
     }
@@ -175,13 +175,13 @@ extension ProjectStore {
             tabs.append(tab)
             for (pane, session) in panes {
                 guard pane.kind.isAgent else {
-                    launch(pane, start: nil)
+                    panePrograms.launch(pane, start: nil)
                     continue
                 }
                 pane.isStarting = true
-                launch(pane, start: session.map { .resume(sessionID: $0) } ?? .new(sessionID: UUID()))
+                panePrograms.launch(pane, start: session.map { .resume(sessionID: $0) } ?? .new(sessionID: UUID()))
             }
-            if index == 0 { activate(tab) }
+            if index == 0 { tabState.activate(tab) }
         }
         if let last = moved.last, let workspace = workspace(at: path), !workspace.isMain {
             workspace.lastAgent = last.kind
@@ -240,7 +240,7 @@ extension ProjectStore {
             }
         }
         guard setups.markRunning(at: path) else { return .notRun }
-        guard let run = await runSetup(in: path, agent: agent, agentRuns: true) else { return .notRun }
+        guard let run = await setups.runSetup(in: path, agent: agent, agentRuns: true) else { return .notRun }
         switch run.result {
         case .succeeded: return .passed
         case .notApproved: return setups.approvals.contains { $0.asks(about: path) } ? .waits : .notRun
@@ -251,7 +251,7 @@ extension ProjectStore {
     /// How the setup of the workspace at `path` went once its "Run this setup?" was answered: `nil` while the question
     /// is open or the setup runs; ``MovedSetup/notRun`` after Skip.
     package func answeredSetup(at path: URL) -> MovedSetup? {
-        guard !setups.approvals.contains(where: { $0.asks(about: path) }), runningSetup(at: path) == nil else {
+        guard !setups.approvals.contains(where: { $0.asks(about: path) }), setups.runningSetup(at: path) == nil else {
             return nil
         }
         switch setups.status(at: path) {

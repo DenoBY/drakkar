@@ -170,8 +170,8 @@ struct ServerSessionsTests {
             branch: "main",
             sessions: [summary("s-old", title: "Daemon: one pty per session", in: fixture.server.root, updated: 50)]
         )
-        fixture.place.showCached(snapshot)
+        fixture.place.places.showCached(snapshot)
         #expect(fixture.place.places.listedSessions?.map(\.id) == ["s-old"])
-        #expect(fixture.place.snapshot(home: URL(filePath: "/home/dev")).sessions?.map(\.id) == ["s-old"])
+        #expect(fixture.place.places.snapshot(home: URL(filePath: "/home/dev")).sessions?.map(\.id) == ["s-old"])
     }
 }

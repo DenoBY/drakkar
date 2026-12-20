@@ -223,7 +223,7 @@ package final class WorkspaceSettingsMachines {
         let saved = Set(shownForms.compactMap { $0.project.map(ObjectIdentifier.init) })
         for index in machines.indices where isReachable(machines[index].name) {
             guard let store = store(on: index), !saved.contains(ObjectIdentifier(store)) else { continue }
-            store.saveSharedCopyList(shared)
+            store.settings.saveSharedCopyList(shared)
         }
     }
 

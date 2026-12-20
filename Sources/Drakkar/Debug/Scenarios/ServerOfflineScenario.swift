@@ -24,7 +24,7 @@ enum ServerOfflineScenario {
         block: .machines,
         covers: ScenarioPaths(
             "Sources/DrakkarState/Review/Notes/ReviewNotebook+Offline.swift",
-            "Sources/DrakkarState/Project/Places/ProjectStore+MachineCache.swift",
+            "Sources/DrakkarState/Project/Places/TabPlaces+MachineCache.swift",
             "Sources/DrakkarServices/Persistence/MachineCacheStore.swift",
             "Sources/DrakkarUI/Machines/OfflineStrip.swift",
             "Sources/DrakkarUI/Machines/MachineBannerView.swift",
@@ -192,7 +192,7 @@ enum ServerOfflineScenario {
         }
         let place = try s.found(project.places.stores.first, "the store of the place on \(server.name)")
         try await s.prepare("A workspace of sundial on \(server.name) with a shell tab") {
-            await place.newWorkspace(NewWorkspaceRequest(branchName: "notes", agent: .shell))
+            await place.creations.newWorkspace(NewWorkspaceRequest(branchName: "notes", agent: .shell))
         }
         // The place's first workspace asks about its setup first.
         let question = "Set up workspaces for sundial?"

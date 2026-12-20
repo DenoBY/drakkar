@@ -107,7 +107,8 @@ struct OfflinePlaceTests {
         let place = opened.place
         let workspace = place.workspaces[0]
         let pane = try #require(
-            place.addTab(in: workspace.path, kind: .defaultAgent, start: .new(sessionID: UUID())).orderedPanes.first
+            place.tabState.addTab(in: workspace.path, kind: .defaultAgent, start: .new(sessionID: UUID())).orderedPanes
+                .first
         )
         #expect(await eventually { pane.status == .error })
         pane.command = PaneCommand(command: "attach s-9", directory: URL(filePath: "/"))
@@ -143,7 +144,7 @@ struct OfflinePlaceTests {
         review.notebook.addNote(path: "a.py", line: 2, onRemovedLine: false, code: "two", text: "One more")
         review.notebook.sendNotes()
         #expect(review.notebook.waitingNoteCount(of: agent.pane) == 3)
-        #expect(opened.place.waitingNoteCount(in: agent.pane) == 3)
+        #expect(opened.place.places.waitingNoteCount(in: agent.pane) == 3)
         // The cache of the server holds them for a relaunch.
         let cached = await eventually {
             let held = await opened.server.cache.saved[opened.result.hostId]?.places.first?.heldNotes
@@ -175,7 +176,7 @@ struct OfflinePlaceTests {
         review.notebook.sendNotes()
         review.notebook.addNote(path: "a.py", line: 3, onRemovedLine: false, code: "three", text: "Written after")
         #expect(review.notebook.waitingNoteCount(of: agent.pane) == 1)
-        opened.place.cancelWaitingNotes(in: agent.pane)
+        opened.place.places.cancelWaitingNotes(in: agent.pane)
         #expect(review.notebook.waitingNoteCount(of: agent.pane) == 0)
         #expect(review.notebook.notes(of: agent.workspace).map(\.note.text) == ["Later", "Written after"])
         #expect(review.notebook.heldNotes?.waiting == [])
@@ -189,7 +190,8 @@ struct OfflinePlaceTests {
         let workspace = place.workspaces[0]
         let key = PathKey.normalized(workspace.path)
         let pane = try #require(
-            place.addTab(in: workspace.path, kind: .defaultAgent, start: .new(sessionID: UUID())).orderedPanes.first
+            place.tabState.addTab(in: workspace.path, kind: .defaultAgent, start: .new(sessionID: UUID())).orderedPanes
+                .first
         )
         let note = LineNote(
             note: ReviewNote(path: "a.py", line: 1, code: "one", text: "Sent last run", isOnRemovedLine: false),
@@ -202,16 +204,16 @@ struct OfflinePlaceTests {
             notes: [:],
             waiting: [WaitingReviewNotes(copy: key, pane: pane.id, notes: [note])]
         )
-        #expect(place.waitingNoteCount(in: pane) == 1)
+        #expect(place.places.waitingNoteCount(in: pane) == 1)
         let changed = Mutex(false)
         withObservationTracking {
-            _ = place.waitingNoteCount(in: pane)
+            _ = place.places.waitingNoteCount(in: pane)
         } onChange: {
             changed.withLock { $0 = true }
         }
-        place.cancelWaitingNotes(in: pane)
+        place.places.cancelWaitingNotes(in: pane)
         #expect(changed.withLock { $0 })
-        #expect(place.waitingNoteCount(in: pane) == 0)
+        #expect(place.places.waitingNoteCount(in: pane) == 0)
         let review = try #require(place.review)
         #expect(review.notebook.notes(of: workspace).map(\.note.text) == ["Sent last run"])
         await opened.server.client.disconnect()
@@ -223,7 +225,8 @@ struct OfflinePlaceTests {
         let workspace = place.workspaces[0]
         let key = PathKey.normalized(workspace.path)
         let pane = try #require(
-            place.addTab(in: workspace.path, kind: .defaultAgent, start: .new(sessionID: UUID())).orderedPanes.first
+            place.tabState.addTab(in: workspace.path, kind: .defaultAgent, start: .new(sessionID: UUID())).orderedPanes
+                .first
         )
         #expect(await eventually { pane.status == .error })
         pane.command = PaneCommand(command: "attach s-9", directory: URL(filePath: "/"))
@@ -237,7 +240,7 @@ struct OfflinePlaceTests {
             notes: [:],
             waiting: [WaitingReviewNotes(copy: key, pane: nil, notes: [note])]
         )
-        #expect(place.waitingNoteCount(in: pane) == 0)
+        #expect(place.places.waitingNoteCount(in: pane) == 0)
         let review = Self.review(of: place, in: opened.harness.store)
         await review.notebook.notesReady()
         #expect(review.notebook.notesByCopy[key] == nil)
@@ -273,7 +276,7 @@ struct OfflinePlaceTests {
             note: ReviewNote(path: "a.py", line: 1, code: "one", text: "From the last run", isOnRemovedLine: false),
             onRemovedLine: false
         )
-        var snapshot = opened.place.snapshot(home: URL(filePath: "/home/dev", directoryHint: .isDirectory))
+        var snapshot = opened.place.places.snapshot(home: URL(filePath: "/home/dev", directoryHint: .isDirectory))
         snapshot.heldNotes = HeldReviewNotes(base: [:], notes: [key: CopyReviewNotes(notes: [note])])
 
         let relaunch = Harness(servers: opened.server.parts)

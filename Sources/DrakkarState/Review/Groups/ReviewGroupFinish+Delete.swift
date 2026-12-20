@@ -67,7 +67,7 @@ extension ReviewGroupFinish {
     /// - Returns: The facts, `nil` when the row is no such workspace.
     /// - Throws: Why the host could not read them.
     package func groupDeleteFacts(of workspace: WorkspaceModel) async throws -> GroupDeleteFacts? {
-        guard let project, let app, let group = project.workspaceGroup(of: workspace) else {
+        guard let project, let app, let group = project.groups.workspaceGroup(of: workspace) else {
             return nil
         }
         let request = try await groupDeleteRequest(of: workspace, group: group, caller: "")
@@ -187,7 +187,7 @@ extension ReviewGroupFinish {
             project.removals.finishingByUser.remove(key)
         }
         // The Add would keep the record of a workspace gone; while Delete holds it, no Add starts.
-        if let hold = project.removalHold(
+        if let hold = project.removals.removalHold(
             of: workspace,
             folders: facts.removedFolders,
             group: facts.group.id,
@@ -304,7 +304,7 @@ extension ReviewGroupFinish {
         await app.reloadGroups()
         // The members first: the root makes records from the markers they list.
         for store in project.members + [project] { await store.refreshGit() }
-        await project.syncGroupModels()
+        await project.groups.syncGroupModels()
         notice = notice ?? firstProblem ?? deletedNotice(removal, of: workspace, app: app)
         // A folder that stayed keeps its agents, stopped.
         await app.restoreRetiredTabs(batch: batch, in: worktrees)
@@ -357,7 +357,7 @@ extension ReviewGroupFinish {
                 group: group,
                 on: app.serverDeletes(of: project)
             )
-            groupStore(at: part.projectRoot)?.noteRemoval(part.result)
+            groupStore(at: part.projectRoot)?.removals.noteRemoval(part.result)
             notice = nil
             guard !part.isRoot else {
                 _ = finish.report(part.result, name: workspace.name, target: part.base, undo: nil)

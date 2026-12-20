@@ -25,7 +25,7 @@ struct GroupFinishBaseTests {
         let disk = try await DiskWorkspaces(repositories: ["ivroshe/api", "ivroshe/web"])
         try await disk.git("branch", "develop", in: disk.repo("ivroshe/api"))
         let root = await disk.open(disk.repo("ivroshe"))
-        await root.newWorkspace(
+        await root.creations.newWorkspace(
             NewWorkspaceRequest(
                 branchType: "feature",
                 branchName: "login",

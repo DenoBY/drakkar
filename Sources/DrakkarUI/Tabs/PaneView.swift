@@ -100,7 +100,7 @@ package final class PaneView: Surface {
             strip.onPrimary = { [weak self] in self?.fixServerStart() }
             strip.onSecondary = { [weak self] in
                 guard let self else { return }
-                self.project?.restart(self.pane)
+                self.project?.panePrograms.restart(self.pane)
             }
             addSubview(strip)
         }
@@ -110,7 +110,7 @@ package final class PaneView: Surface {
         }
         linkStrips[.linkLost]?.onSecondary = { [weak self] in
             guard let self else { return }
-            self.project?.openShell(in: self.pane)
+            self.project?.panePrograms.openShell(in: self.pane)
         }
         addSubview(setupStrip)
         setupStrip.isHidden = true
@@ -130,11 +130,11 @@ package final class PaneView: Surface {
         }
         exitStrip.onPrimary = { [weak self] in
             guard let self else { return }
-            self.project?.restart(self.pane)
+            self.project?.panePrograms.restart(self.pane)
         }
         exitStrip.onSecondary = { [weak self] in
             guard let self else { return }
-            self.project?.openShell(in: self.pane)
+            self.project?.panePrograms.openShell(in: self.pane)
         }
         startStrip.onPrimary = { [weak self] in self?.terminal?.retryStart() }
         setUpFind()
@@ -208,7 +208,7 @@ package final class PaneView: Surface {
         if let exit = pane.exit { exitStrip.show(.exited(exit, of: pane.kind)) }
         showStartFailure(in: project)
         showLink(in: project)
-        let setup = tab.flatMap { project.setupStrip(in: $0) }.flatMap { $0.pane === pane ? $0.status : nil }
+        let setup = tab.flatMap { project.setups.setupStrip(in: $0) }.flatMap { $0.pane === pane ? $0.status : nil }
         setupStrip.isHidden = setup == nil
         if let setup { setupStrip.show(setup) }
         updateContent(project)
@@ -257,15 +257,15 @@ package final class PaneView: Surface {
         return SetupStripActions(
             runSkipped: { [weak self] in
                 guard let project = self?.project, let path = path() else { return }
-                Task { await project.runSkippedSetup(in: path) }
+                Task { await project.setups.runSkippedSetup(in: path) }
             },
             runAgain: { [weak self] in
                 guard let project = self?.project, let path = path() else { return }
-                Task { await project.runFailedSetupAgain(in: path) }
+                Task { await project.setups.runFailedSetupAgain(in: path) }
             },
             startAnyway: { [weak self] in
                 guard let path = path() else { return }
-                self?.project?.startAgentDespiteSetup(in: path)
+                self?.project?.setups.startAgentDespiteSetup(in: path)
             },
             editSettings: { [weak self] in
                 guard let self, let project = self.project else { return }
@@ -284,7 +284,7 @@ package final class PaneView: Surface {
             },
             dismiss: { [weak self] in
                 guard let path = path() else { return }
-                self?.project?.dismissSetupStatus(at: path)
+                self?.project?.setups.dismissSetupStatus(at: path)
             },
             askAgent: { [weak self] in
                 guard let project = self?.project else { return }
@@ -294,7 +294,7 @@ package final class PaneView: Surface {
                 guard let project = self?.project, let path = path() else { return }
                 SetupAssistant.askToFix(in: project, workspace: path)
             },
-            dontShowAgain: { [weak self] in self?.project?.dismissSharedDatabaseWarning() }
+            dontShowAgain: { [weak self] in self?.project?.setups.dismissSharedDatabaseWarning() }
         )
     }
 
@@ -566,7 +566,7 @@ extension PaneView {
         guard pane.serverStartFailure == .agentNotInstalled,
             let machine = hooks.machines?.machine(of: .branch(project.project.root.path))
         else {
-            project.restart(pane)
+            project.panePrograms.restart(pane)
             return
         }
         hooks.machines?.machines.perform(.installAgent(machine.name))
@@ -622,11 +622,11 @@ extension PaneView {
         guard let shown, let link, let machine, let strip = linkStrips[shown.strip] else { return }
         strip.show(shown.shown)
         // Review's notes Send gave the agent while its server does not answer wait here, in the quiet strip.
-        let waiting = shown.strip == .linkQuiet ? project.waitingNoteCount(in: pane) : 0
+        let waiting = shown.strip == .linkQuiet ? project.places.waitingNoteCount(in: pane) : 0
         strip.showWaiting(waiting > 0 ? Self.waitingWords(waiting, for: machine.name) : nil)
         strip.onCancelWaiting = { [weak self] in
             guard let self else { return }
-            self.project?.cancelWaitingNotes(in: self.pane)
+            self.project?.places.cancelWaitingNotes(in: self.pane)
         }
         // A quiet link's words are the strip's alone: the header keeps the agent's status.
         if let word = shown.headerWord { Self.showLink(word, in: status) }
@@ -635,7 +635,7 @@ extension PaneView {
             if case .signInExpired = link {
                 marks?.machines.perform(.signIn(machine.name))
             } else {
-                self.project?.restart(self.pane)
+                self.project?.panePrograms.restart(self.pane)
             }
         }
     }

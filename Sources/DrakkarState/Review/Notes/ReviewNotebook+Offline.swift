@@ -37,8 +37,8 @@ extension ReviewNotebook {
         guard let pane = sendingAgent(agent, of: copy), let tab = project.tab(of: pane) else {
             return refuseNotRunning(in: copy)
         }
-        project.paneFocused(pane)
-        project.activate(tab)
+        project.tabState.paneFocused(pane)
+        project.tabState.activate(tab)
         holdNotes()
         let key = ReviewStore.key(copy)
         if let index = waitingNotes.firstIndex(where: { $0.copy == key && $0.pane == pane.id }) {
@@ -102,7 +102,7 @@ extension ReviewNotebook {
 
     /// Hands the notes held now to the cache of the place's server.
     func heldNotesChanged() {
-        project?.heldNotesChanged()
+        project?.places.heldNotesChanged()
     }
 
     /// The place's server answers again and its place was read: the notes written meanwhile go to it, then the

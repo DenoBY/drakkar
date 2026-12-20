@@ -23,7 +23,7 @@ enum WorkspaceSettingsIgnoreMachinesScenario {
             "Sources/DrakkarUI/WorkspaceSettings/WorkspaceFilesPart.swift",
             "Sources/DrakkarState/Project/WorkspaceSettings/WorkspaceCopyRows.swift",
             "Sources/DrakkarState/Project/WorkspaceSettings/WorkspaceSettingsForm.swift",
-            "Sources/DrakkarState/Project/WorkspaceSettings/ProjectStore+WorkspaceFile.swift",
+            "Sources/DrakkarState/Project/WorkspaceSettings/WorkspaceSettingsState+File.swift",
             "Sources/DrakkarHost/Workspaces/InfoExclude.swift",
         ),
         summary:
@@ -91,7 +91,7 @@ enum WorkspaceSettingsIgnoreMachinesScenario {
             let box = try s.ui.project(at: repos.box)
             for place in [mac, box] where !place.settings.snapshot().own.syncedRoots.contains(todo) {
                 let shown = place.settings.snapshot()
-                let saved = place.saveWorkspaceSettings(
+                let saved = place.settings.saveWorkspaceSettings(
                     setup: shown.setup,
                     teardown: shown.teardown,
                     copy: shown.copy,
@@ -100,7 +100,7 @@ enum WorkspaceSettingsIgnoreMachinesScenario {
                     shown: shown
                 )
                 try s.check(saved, "the copy list saved", got: "refused")
-                place.saveSharedCopyList(SharedCopyList(sync: [notes]))
+                place.settings.saveSharedCopyList(SharedCopyList(sync: [notes]))
             }
             let controller = try s.found(
                 window.windowController as? ProjectWindowController,

@@ -99,7 +99,8 @@ extension WorkspaceSettingsToolBroker {
         var request = NewWorkspaceRequest(branchType: trial.branchType, branchName: trial.name, agent: .shell)
         request.projects = trial.projects.map { GroupProject(projectRoot: $0) }
         request.setupTrial = true
-        return trial.projects.isEmpty ? await place.createWorkspace(request) : await place.createGroupWorkspace(request)
+        return trial.projects.isEmpty
+            ? await place.creations.createWorkspace(request) : await place.creations.createGroupWorkspace(request)
     }
 
     /// Reports the trial made, with its Delete, or not made; the host's answer.
@@ -135,7 +136,7 @@ extension WorkspaceSettingsToolBroker {
         let ask: ReviewFinish.HostChangeAsk = { facts throws(HostError) in
             try answered.take(await report.send(made(.asked(facts)), app: app))
         }
-        if place.workspaceGroup(of: workspace) != nil {
+        if place.groups.workspaceGroup(of: workspace) != nil {
             _ = await review.groupFinish.deleteGroupForAgent(workspace, caller: report.agentID, ask: ask)
         } else {
             _ = await review.finish.deleteForAgent(workspace, caller: report.agentID, ask: ask)

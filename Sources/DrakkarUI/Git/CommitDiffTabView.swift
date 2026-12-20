@@ -133,7 +133,7 @@ final class CommitDiffTabView: FlippedView, DiffViewDelegate, CustomTabView {
     private func missingView() -> MissingCommitView {
         MissingCommitView(hash: model.file.shortHash) { [weak self] in
             guard let self, let project, let tab else { return }
-            project.requestClose(tab)
+            project.tabState.requestClose(tab)
         }
     }
 

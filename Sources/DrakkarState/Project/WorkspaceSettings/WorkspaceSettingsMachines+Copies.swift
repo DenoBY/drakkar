@@ -232,7 +232,7 @@ extension WorkspaceSettingsMachines {
         } else {
             let paths: [String]
             do {
-                paths = try await source.store?.copyPatternPaths(row.pattern) ?? []
+                paths = try await source.store?.settings.copyPatternPaths(row.pattern) ?? []
             } catch {
                 let item = FileSendItem(path: path, isFolder: false)
                 sender.tell(failedReading: item, on: source.machine, to: ends.map(\.machine), error, notifying: store)

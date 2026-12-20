@@ -44,7 +44,7 @@ extension MultiRepoWorkspaceScenario {
             try s.disk.write(ideaText, to: ".idea/workspace.xml", in: root)
             try s.disk.write(notesText, to: "notes/todo.md", in: root)
             let shown = project.settings.snapshot()
-            let saved = project.saveWorkspaceSettings(
+            let saved = project.settings.saveWorkspaceSettings(
                 setup: nil,
                 teardown: nil,
                 copy: [".idea/"],
@@ -161,7 +161,7 @@ extension MultiRepoWorkspaceScenario {
         }
         await s.shot("run-this-setup", of: window)
         let workspace = try s.found(made, "the workspace \(askedName)")
-        let group = try s.found(project.workspaceGroup(of: workspace), "the record of \(askedName)")
+        let group = try s.found(project.groups.workspaceGroup(of: workspace), "the record of \(askedName)")
 
         try await s.step("Click Run", within: .seconds(40)) {
             let dialog = try s.ui.requireDialog(question, in: window)
@@ -169,7 +169,7 @@ extension MultiRepoWorkspaceScenario {
         } expect: {
             try s.check(s.ui.dialog(question, in: window) == nil, "the question closed", got: "still open")
             try s.check(project.setups.group(at: workspace.path) == nil, "the setups passed", got: "not yet")
-            let pane = try s.found(project.tab(for: workspace)?.agentPane, "the claude of \(askedName)")
+            let pane = try s.found(project.tabState.tab(for: workspace)?.agentPane, "the claude of \(askedName)")
             let screen = try s.ui.screen(of: pane)
             try s.check(screen.contains(FakeClaude.banner), "claude started", got: s.tail(screen))
             try requireOwnCopies(in: group.folder, s: s)
@@ -265,7 +265,7 @@ extension MultiRepoWorkspaceScenario {
         }
         await s.shot("setup-failed", of: window)
         let workspace = try s.found(made, "the workspace \(failedName)")
-        let group = try s.found(project.workspaceGroup(of: workspace), "the record of \(failedName)")
+        let group = try s.found(project.groups.workspaceGroup(of: workspace), "the record of \(failedName)")
 
         try await s.prepare("web gets its database back") {
             try FileManager.default.removeItem(at: flag)
@@ -276,7 +276,7 @@ extension MultiRepoWorkspaceScenario {
         } expect: {
             try s.check(project.setups.status(at: workspace.path) == nil, "the strip gone", got: "still there")
             try s.check(s.ui.labels("Setup failed", in: window).isEmpty, "no Setup failed", got: "still shown")
-            let pane = try s.found(project.tab(for: workspace)?.agentPane, "the claude of \(failedName)")
+            let pane = try s.found(project.tabState.tab(for: workspace)?.agentPane, "the claude of \(failedName)")
             let screen = try s.ui.screen(of: pane)
             try s.check(screen.contains(FakeClaude.banner), "claude started", got: s.tail(screen))
             let web = try s.found(group.members.first { $0.project.lastPathComponent == "web" }, "web in it")
@@ -323,7 +323,7 @@ extension MultiRepoWorkspaceScenario {
     {
         try s.found(
             project.workspaces.first { model in
-                guard let branch = project.workspaceGroup(of: model)?.branch else { return false }
+                guard let branch = project.groups.workspaceGroup(of: model)?.branch else { return false }
                 return branch == name || branch.hasSuffix("/\(name)")
             },
             "the workspace \(name)",

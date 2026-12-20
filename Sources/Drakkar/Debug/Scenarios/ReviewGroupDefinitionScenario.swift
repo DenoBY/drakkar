@@ -176,7 +176,7 @@ enum ReviewGroupDefinitionScenario {
             try s.check(s.ui.dialog(title, in: window) == nil, "the form closed", got: "still open")
             let workspace = try s.found(project.workspaces.first { $0.groupID != nil }, "a workspace of the folder")
             try s.check(!project.isPreparing(workspace), "\(workspace.name) made", got: "still being made")
-            let group = try s.found(project.workspaceGroup(of: workspace), "its record")
+            let group = try s.found(project.groups.workspaceGroup(of: workspace), "its record")
             let member = try s.found(group.members.first { $0.project.lastPathComponent == "backend" }, "backend")
             try s.check(
                 MultiRepoScenario.same(member.worktree.deletingLastPathComponent(), group.folder),

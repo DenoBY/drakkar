@@ -23,6 +23,7 @@ enum SplitCloseScenario {
             "Sources/DrakkarHost/Claude/AgentFiles/ClaudeShim.swift",
             "Sources/Drakkar/ThisMacHost.swift",
             "Sources/DrakkarUI/Tabs/PaneMoving.swift",
+            "Sources/DrakkarState/Project/Tabs/ProjectTabs+Close.swift",
             "Sources/DrakkarUI/Tabs/PaneDropOverlay.swift",
             "Sources/DrakkarUI/Panes/PaneDropZone.swift",
         ).adding(Scenarios.tabs),

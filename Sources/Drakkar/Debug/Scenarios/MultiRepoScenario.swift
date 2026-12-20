@@ -37,8 +37,10 @@ enum MultiRepoScenario {
             "Sources/DrakkarHost/Claude/EditGuard.swift",
             "Sources/DrakkarState/AppStore+Groups.swift",
             "Sources/DrakkarState/Project/Groups/ProjectStore+Members.swift",
-            "Sources/DrakkarState/Project/Groups/ProjectStore+Groups.swift",
-            "Sources/DrakkarState/Project/Groups/ProjectStore+GroupRows.swift",
+            "Sources/DrakkarState/Project/Groups/WorkspaceGroups+Records.swift",
+            "Sources/DrakkarState/Project/Worktrees/ProjectWorktrees+PlainRootRows.swift",
+            "Sources/DrakkarState/Project/Creation/WorkspaceCreation+Groups.swift",
+            "Sources/DrakkarState/Project/Groups/WorkspaceGroups+Rows.swift",
             "Sources/DrakkarState/Project/Groups/ProjectStore+CopyProjects.swift",
             "Sources/DrakkarState/Project/Creation/GroupWorkspaceForm.swift",
             "Sources/DrakkarUI/Dialogs/NewGroupWorkspaceDialog.swift",
@@ -206,7 +208,7 @@ enum MultiRepoScenario {
                 got: "workspaces: \(project.workspaces.map(\.name))"
             )
             try s.check(!project.isPreparing(workspace), "\(workspace.name) made", got: "still being made")
-            let group = try s.found(project.workspaceGroup(of: workspace), "its record")
+            let group = try s.found(project.groups.workspaceGroup(of: workspace), "its record")
             try s.check(group.branch.hasSuffix(name), "the branch …\(name)", got: group.branch)
             try ScenarioCheckFailure.requireEqual(
                 group.members.map { $0.project.lastPathComponent }.sorted(),
@@ -274,7 +276,7 @@ enum MultiRepoScenario {
         window: NSWindow,
         s: ScenarioContext
     ) async throws {
-        let group = try s.found(project.workspaceGroup(of: workspace), "the record of \(workspace.name)")
+        let group = try s.found(project.groups.workspaceGroup(of: workspace), "the record of \(workspace.name)")
         let pane = try s.runningClaude(in: project)
         let inApi = group.folder.appending(path: "api/pay.txt").path(percentEncoded: false)
         try await s.step("The workspace's claude writes api/pay.txt in its folder", within: .seconds(30)) {
@@ -350,7 +352,7 @@ enum MultiRepoScenario {
             try s.user.press(try s.ui.menuItem("infra", in: window))
         } expect: {
             notice = notice || !s.ui.labels("Added infra to \(workspace.name)", in: window).isEmpty
-            let group = try s.found(project.workspaceGroup(of: workspace), "the record of \(workspace.name)")
+            let group = try s.found(project.groups.workspaceGroup(of: workspace), "the record of \(workspace.name)")
             let member = try s.found(
                 group.members.first { $0.project.lastPathComponent == "infra" },
                 "infra in \(workspace.name)",
@@ -370,7 +372,7 @@ enum MultiRepoScenario {
         }
         await s.shot("project-added", of: window)
 
-        let group = try s.found(project.workspaceGroup(of: workspace), "the record of \(workspace.name)")
+        let group = try s.found(project.groups.workspaceGroup(of: workspace), "the record of \(workspace.name)")
         let inInfra = group.folder.appending(path: "infra/alerts.txt").path(percentEncoded: false)
         try await s.step("The workspace's claude writes infra/alerts.txt in its folder", within: .seconds(30)) {
             s.user.type("edit Write \(inInfra)\n", in: window)
@@ -389,7 +391,7 @@ enum MultiRepoScenario {
         window: NSWindow,
         s: ScenarioContext
     ) async throws {
-        let group = try s.found(project.workspaceGroup(of: workspace), "the record of \(workspace.name)")
+        let group = try s.found(project.groups.workspaceGroup(of: workspace), "the record of \(workspace.name)")
         try await s.prepare("claude edits api/README.md and web/README.md") {
             for (project, text) in edits { try s.disk.write(text, to: "\(project)/README.md", in: group.folder) }
         }
@@ -425,7 +427,7 @@ enum MultiRepoScenario {
         window: NSWindow,
         s: ScenarioContext
     ) async throws {
-        let group = try s.found(project.workspaceGroup(of: workspace), "the record of \(workspace.name)")
+        let group = try s.found(project.groups.workspaceGroup(of: workspace), "the record of \(workspace.name)")
         let web = try s.found(group.members.first { $0.project.lastPathComponent == "web" }, "web")
         let branch = try await s.disk.currentBranch(of: web.worktree)
         try await s.step("Click All projects ▾ in Review's header") {
@@ -476,7 +478,7 @@ enum MultiRepoScenario {
         window: NSWindow,
         s: ScenarioContext
     ) async throws {
-        let group = try s.found(project.workspaceGroup(of: workspace), "the record of \(workspace.name)")
+        let group = try s.found(project.groups.workspaceGroup(of: workspace), "the record of \(workspace.name)")
         let added = ["web/TODO.md", "infra/notes.md"]
         try await s.prepare("claude writes \(added.joined(separator: " and ")), new to git") {
             for path in added { try s.disk.write("# \(path)\n", to: path, in: group.folder) }
@@ -558,7 +560,7 @@ enum MultiRepoScenario {
         window: NSWindow,
         s: ScenarioContext
     ) async throws {
-        let group = try s.found(project.workspaceGroup(of: workspace), "the record of \(workspace.name)")
+        let group = try s.found(project.groups.workspaceGroup(of: workspace), "the record of \(workspace.name)")
         try await s.step("Press ⌘K (Commit…)") {
             try s.user.press("k", .command, in: window)
         } expect: {

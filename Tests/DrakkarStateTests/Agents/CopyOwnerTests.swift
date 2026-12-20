@@ -32,8 +32,8 @@ struct CopyOwnerTests {
         let disk = try await DiskWorkspaces()
         await disk.app.start(launchDirectory: nil)
         let project = await disk.open(disk.repo())
-        let first = project.addTab(in: project.main.path, kind: .shell, start: nil)
-        let second = project.addTab(in: project.main.path, kind: .shell, start: nil)
+        let first = project.tabState.addTab(in: project.main.path, kind: .shell, start: nil)
+        let second = project.tabState.addTab(in: project.main.path, kind: .shell, start: nil)
         let scripts = try WorktreeHooks.write(
             in: disk.base.appending(path: "support", directoryHint: .isDirectory)
         )
@@ -56,7 +56,7 @@ struct CopyOwnerTests {
         session: String,
         pane: PaneModel?
     ) async throws -> WorkspaceModel {
-        var environment = fixture.project.workspaceEnvironment(of: fixture.first)
+        var environment = fixture.project.worktrees.workspaceEnvironment(of: fixture.first)
         if let pane { environment[DrakkarEnvironment.agentID] = pane.agentID }
         let input = try JSONSerialization.data(withJSONObject: [
             "session_id": session, "cwd": fixture.disk.repo().path(percentEncoded: false),
@@ -82,7 +82,7 @@ struct CopyOwnerTests {
     }
 
     private func names(under tab: TabModel?, _ fixture: Fixture) -> [String] {
-        fixture.project.agentWorktrees(under: fixture.project.main.path, tab: tab?.id).map(\.folderName)
+        fixture.project.agentCopies.agentWorktrees(under: fixture.project.main.path, tab: tab?.id).map(\.folderName)
     }
 
     @Test("The pane in the marker puts the copy under its tab, even when the session names the other tab")
@@ -94,7 +94,7 @@ struct CopyOwnerTests {
             session: Self.firstSession,
             pane: try fixture.pane(of: fixture.second)
         )
-        #expect(fixture.project.ownerTab(of: copy) === fixture.second)
+        #expect(fixture.project.agentCopies.ownerTab(of: copy) === fixture.second)
         #expect(names(under: fixture.second, fixture) == ["feat-pane"])
         #expect(names(under: fixture.first, fixture).isEmpty)
         #expect(names(under: nil, fixture).isEmpty)
@@ -110,7 +110,7 @@ struct CopyOwnerTests {
             pane: try fixture.pane(of: fixture.second)
         )
         try start("7e6f5a4b-0000-4c3d-8e9f-000000000003", in: fixture.second, fixture)
-        #expect(fixture.project.ownerTab(of: copy) === fixture.second)
+        #expect(fixture.project.agentCopies.ownerTab(of: copy) === fixture.second)
     }
 
     @Test("A marker without a pane, as older ones, matches the tab by its session")
@@ -118,7 +118,7 @@ struct CopyOwnerTests {
         let fixture = try await fixture()
         let copy = try await makeCopy(fixture, name: "feat-session", session: Self.firstSession, pane: nil)
         #expect(copy.requester.pane == nil)
-        #expect(fixture.project.ownerTab(of: copy) === fixture.first)
+        #expect(fixture.project.agentCopies.ownerTab(of: copy) === fixture.first)
         #expect(names(under: fixture.first, fixture) == ["feat-session"])
         #expect(names(under: nil, fixture).isEmpty)
     }
@@ -132,7 +132,7 @@ struct CopyOwnerTests {
             session: "9a9a9a9a-0000-4000-8000-000000000009",
             pane: nil
         )
-        #expect(fixture.project.ownerTab(of: copy) == nil)
+        #expect(fixture.project.agentCopies.ownerTab(of: copy) == nil)
         #expect(names(under: nil, fixture) == ["feat-unknown"])
         #expect(names(under: fixture.first, fixture).isEmpty)
         #expect(names(under: fixture.second, fixture).isEmpty)
@@ -142,7 +142,9 @@ struct CopyOwnerTests {
     /// its own so nothing removes it, and lists the worktrees again.
     private func addBeforeMarker(_ name: String, _ fixture: Fixture) async throws -> URL {
         let main = fixture.project.main.path
-        let folder = try #require(fixture.project.agentWorktreesFolder(workspace: WorktreeLocation.mainAgentsName))
+        let folder = try #require(
+            fixture.project.worktrees.agentWorktreesFolder(workspace: WorktreeLocation.mainAgentsName)
+        )
         let path = folder.appending(path: name, directoryHint: .isDirectory)
         let add = ["worktree", "add", "--quiet", "-b", "drakkar/\(name)", path.path(percentEncoded: false), "HEAD"]
         try await fixture.disk.git(add, in: main)
@@ -186,7 +188,7 @@ struct CopyOwnerTests {
         await fixture.project.refreshGit()
         let copy = try #require(listed(path, in: fixture.project).first)
         #expect(copy.ownerName == "Claude")
-        #expect(fixture.project.ownerTab(of: copy) === fixture.second)
+        #expect(fixture.project.agentCopies.ownerTab(of: copy) === fixture.second)
         #expect(names(under: fixture.second, fixture) == ["feat-early"])
         #expect(names(under: nil, fixture).isEmpty)
     }
@@ -200,7 +202,7 @@ struct CopyOwnerTests {
         #expect(await eventually { names(under: nil, fixture) == ["feat-orphan"] })
         let copy = try #require(listed(path, in: fixture.project).first)
         #expect(copy.ownerName == "Claude")
-        #expect(fixture.project.ownerTab(of: copy) == nil)
+        #expect(fixture.project.agentCopies.ownerTab(of: copy) == nil)
     }
 
     @Test("A copy without a marker that the project finds on opening shows at once in the workspace's own row")
@@ -213,20 +215,22 @@ struct CopyOwnerTests {
         await fixture.disk.relaunch()
         let project = await fixture.disk.open(fixture.disk.repo())
         let copy = try #require(listed(path, in: project).first)
-        #expect(project.ownerTab(of: copy) == nil)
-        #expect(project.agentWorktrees(under: project.main.path, tab: nil).map(\.folderName) == ["feat-earlier"])
+        #expect(project.agentCopies.ownerTab(of: copy) == nil)
+        #expect(
+            project.agentCopies.agentWorktrees(under: project.main.path, tab: nil).map(\.folderName) == ["feat-earlier"]
+        )
     }
 
     @Test("Once its tab closes, the copy goes back to the workspace's row; with one tab there is no tab row")
     func closedTab() async throws {
         let fixture = try await fixture()
-        let third = fixture.project.addTab(in: fixture.project.main.path, kind: .shell, start: nil)
+        let third = fixture.project.tabState.addTab(in: fixture.project.main.path, kind: .shell, start: nil)
         let thirdSession = "8b8b8b8b-0000-4000-8000-000000000008"
         try start(thirdSession, in: third, fixture)
         _ = try await makeCopy(fixture, name: "feat-closed", session: thirdSession, pane: try fixture.pane(of: third))
         #expect(names(under: third, fixture) == ["feat-closed"])
 
-        fixture.project.close(third, answer: .stop)
+        fixture.project.tabState.close(third, answer: .stop)
         #expect(names(under: nil, fixture) == ["feat-closed"])
 
         // One tab left with a copy of its own: no tab rows, so the copy is in the main row too.
@@ -236,7 +240,7 @@ struct CopyOwnerTests {
             session: Self.firstSession,
             pane: try fixture.pane(of: fixture.first)
         )
-        fixture.project.close(fixture.second, answer: .stop)
+        fixture.project.tabState.close(fixture.second, answer: .stop)
         #expect(!fixture.project.listsTabRows(at: fixture.project.main.path))
         #expect(Set(names(under: nil, fixture)) == ["feat-closed", "feat-one"])
         #expect(names(under: fixture.first, fixture).isEmpty)
@@ -258,9 +262,9 @@ struct CopyOwnerTests {
             pane: try fixture.pane(of: fixture.second)
         )
         let main = fixture.project.main.path
-        let plan = try #require(await fixture.project.planCleanup(under: main, tab: fixture.second.id))
+        let plan = try #require(await fixture.project.agentCopies.planCleanup(under: main, tab: fixture.second.id))
         #expect(Set(plan.staying.map(\.name)) == ["feat-b"])
         #expect(plan.going.isEmpty)
-        #expect(await fixture.project.planCleanup(under: main, tab: nil) == nil)
+        #expect(await fixture.project.agentCopies.planCleanup(under: main, tab: nil) == nil)
     }
 }

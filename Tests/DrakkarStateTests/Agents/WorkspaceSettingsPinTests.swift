@@ -36,7 +36,9 @@ struct WorkspaceSettingsPinTests {
         try await prepare(disk)
         await disk.app.start(launchDirectory: nil)
         let project = await disk.open(disk.repo(folder))
-        let pane = try #require(project.addTab(in: project.main.path, kind: .shell, start: nil).orderedPanes.first)
+        let pane = try #require(
+            project.tabState.addTab(in: project.main.path, kind: .shell, start: nil).orderedPanes.first
+        )
         return Fixture(disk: disk, project: project, tools: DrakkarTools(app: disk.app), agent: pane.agentID)
     }
 
@@ -175,7 +177,7 @@ struct WorkspaceSettingsPinTests {
             )
             try disk.write(".drakkar/workspace/setup.sh", "echo set\n", in: disk.repo())
         }
-        #expect(await fixture.project.setWorkspaceFileSharing(.keptLocal))
+        #expect(await fixture.project.settings.setWorkspaceFileSharing(.keptLocal))
 
         pin(
             await fixture.read(),
@@ -299,7 +301,7 @@ struct WorkspaceSettingsPinTests {
         for member in fixture.project.members { await member.refreshGit() }
         let model = try #require(fixture.project.workspaces.first { fixture.project.toolName(of: $0) == name })
         #expect(await eventually { !fixture.project.tabs(for: model).isEmpty })
-        return try #require(fixture.project.workspaceGroup(of: model))
+        return try #require(fixture.project.groups.workspaceGroup(of: model))
     }
 
     private func folder() async throws -> Fixture {

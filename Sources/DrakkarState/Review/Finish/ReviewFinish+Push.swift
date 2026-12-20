@@ -47,7 +47,7 @@ extension ReviewFinish {
         guard canPush(workspace), let branch = workspace.branch, Self.isUnnamed(branch) else { return nil }
         let types = app?.settings.branchTypes ?? BranchName.defaultTypes
         let type = types.contains(Self.defaultBranchType) ? Self.defaultBranchType : types.first
-        let title = project?.tab(for: workspace)?.agentPane?.sessionTitle
+        let title = project?.tabState.tab(for: workspace)?.agentPane?.sessionTitle
         let slug = title.map { BranchName.slug(from: $0) } ?? ""
         return BranchProposal(
             current: branch,
@@ -120,7 +120,7 @@ extension ReviewFinish {
             return .name("\(workspace.name) changed meanwhile. Try again.")
         }
         if let refusal = renameRefusal(of: workspace) { return .busy(refusal) }
-        try await project.renameBranch(of: workspace, from: current, to: name)
+        try await project.worktrees.renameBranch(of: workspace, from: current, to: name)
         return nil
     }
 

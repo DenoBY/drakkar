@@ -493,7 +493,7 @@ struct FlowsStoreTests {
         let folder = plugins.projectFolder(forProject: URL(filePath: PathKey.normalized(harness.root)))
             .path(percentEncoded: false)
 
-        let pane = project.newTab(.claude).orderedPanes.first
+        let pane = project.tabState.newTab(.claude).orderedPanes.first
         #expect(await eventually { pane?.command != nil })
         #expect(pane?.command?.command?.contains("--plugin-dir \(folder)") == true)
         #expect(plugins.flow(of: harness.root) == "default")
@@ -501,7 +501,7 @@ struct FlowsStoreTests {
         harness.store.flows.setFlow("work", forProject: harness.root)
         #expect(await eventually { plugins.flow(of: harness.root) == "work" })
 
-        let shell = project.newTab(.shell).orderedPanes.first
+        let shell = project.tabState.newTab(.shell).orderedPanes.first
         #expect(shell?.command?.environment["DRAKKAR_FLOW_PLUGINS"] == folder)
     }
 
@@ -525,7 +525,7 @@ struct FlowsStoreTests {
         let plugins = TestFlowPlugins()
         let harness = Harness(flowStore: FakeFlowStore(flows), flowPlugins: plugins, hostPreferences: true)
         let project = await harness.open()
-        let pane = project.newTab(.claude).orderedPanes.first
+        let pane = project.tabState.newTab(.claude).orderedPanes.first
         #expect(await eventually { pane?.command != nil })
         harness.store.flows.setFlow("work", forProject: harness.root)
         #expect(await eventually { plugins.flow(of: harness.root) == "work" })
@@ -560,12 +560,12 @@ struct FlowsStoreTests {
             transport: { log.wrap($0) }
         )
         let project = await harness.open()
-        let first = project.newTab(.claude).orderedPanes.first
+        let first = project.tabState.newTab(.claude).orderedPanes.first
         #expect(await eventually { first?.command != nil })
         let links = log.sent.filter { $0.method == RPCMethod.flowsPlugins.name }.count
         #expect(links > 0)
 
-        let second = project.newTab(.claude).orderedPanes.first
+        let second = project.tabState.newTab(.claude).orderedPanes.first
         #expect(await eventually { second?.command != nil })
         #expect(second?.command?.command?.contains("--plugin-dir") == true)
         #expect(log.sent.filter { $0.method == RPCMethod.flowsPlugins.name }.count == links)
@@ -577,14 +577,14 @@ struct FlowsStoreTests {
         let plugins = TestFlowPlugins()
         let harness = Harness(flowStore: store, flowPlugins: plugins)
         let project = await harness.open()
-        let first = project.newTab(.claude).orderedPanes.first
+        let first = project.tabState.newTab(.claude).orderedPanes.first
         #expect(await eventually { first?.command != nil })
         #expect(plugins.flow(of: harness.root) == "default")
 
         store.replace([])
         #expect(await eventually { harness.store.flows.flows.isEmpty })
         #expect(await eventually { plugins.flow(of: harness.root) == nil })
-        let pane = project.newTab(.claude).orderedPanes.first
+        let pane = project.tabState.newTab(.claude).orderedPanes.first
         #expect(await eventually { pane?.command != nil })
         #expect(pane?.command?.command?.contains("--plugin-dir") == false)
     }
@@ -593,10 +593,10 @@ struct FlowsStoreTests {
     func noFlows() async {
         let harness = Harness()
         let project = await harness.open()
-        let pane = project.newTab(.claude).orderedPanes.first
+        let pane = project.tabState.newTab(.claude).orderedPanes.first
         #expect(await eventually { pane?.command != nil })
         #expect(pane?.command?.command?.contains("--plugin-dir") == false)
-        #expect(project.newTab(.shell).orderedPanes.first?.command?.environment["DRAKKAR_FLOW_PLUGINS"] == "")
+        #expect(project.tabState.newTab(.shell).orderedPanes.first?.command?.environment["DRAKKAR_FLOW_PLUGINS"] == "")
     }
 
     /// The hook of a subagent's start in a session.
@@ -612,9 +612,9 @@ struct FlowsStoreTests {
         )
         let project = await harness.open()
         let workspace = try #require(
-            project.addTab(in: project.workspaces[0].path, kind: .shell, start: nil).orderedPanes.first
+            project.tabState.addTab(in: project.workspaces[0].path, kind: .shell, start: nil).orderedPanes.first
         )
-        let main = try #require(project.newTab(.shell).orderedPanes.first)
+        let main = try #require(project.tabState.newTab(.shell).orderedPanes.first)
         let rules = """
             Rules of the Drakkar flow "Default" for this project; follow them.
 
@@ -655,7 +655,7 @@ struct FlowsStoreTests {
         flow.lines.append(FlowLine(id: "lost", title: "Lost", set: "gone", kind: .rule(text: "Lost rule.")))
         let harness = Harness(flowStore: FakeFlowStore([flow]))
         let project = await harness.open()
-        let pane = try #require(project.newTab(.shell).orderedPanes.first)
+        let pane = try #require(project.tabState.newTab(.shell).orderedPanes.first)
         let hooks = harness.hooks
         #expect(
             await eventually {

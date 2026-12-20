@@ -37,7 +37,7 @@ extension WorkspaceSettingsMachines {
             showsMachines && row.isShared ? ignoreTargets.reached.filter { $0 != selected }.compactMap(store(on:)) : []
         await shown.ignore(row)
         for store in others {
-            await store.ignoreSharedLine(row.pattern, mode: row.mode)
+            await store.settings.ignoreSharedLine(row.pattern, mode: row.mode)
         }
     }
 

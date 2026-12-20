@@ -105,7 +105,7 @@ struct ServerStartsTests {
         #expect(question.startsOnHost)
         #expect(place.setups.waitsForApproval(workspace.path))
         let tabs = place.tabs.count
-        place.skipSetup(hash: try #require(place.setups.approval).hash)
+        place.setups.skipSetup(hash: try #require(place.setups.approval).hash)
         // Skip is remembered in the preferences the server goes by; no agent starts here.
         #expect(harness.store.preferences(for: place.project.root).skippedCommands == [commands])
         #expect(place.tabs.count == tabs)
@@ -124,11 +124,11 @@ struct ServerStartsTests {
         harness.store.takeStarts(try Self.event(.setupRunning(running), key: key, on: host), from: host)
         #expect(harness.store.serverSetup(at: workspace.path, on: host) == running)
         // Its row reads as setting up, with Stop setup, as one the window runs.
-        #expect(place.runningSetup(at: workspace.path) == "npm ci")
+        #expect(place.setups.runningSetup(at: workspace.path) == "npm ci")
         #expect(place.note(for: workspace) == "setting up · npm ci")
         harness.store.takeStarts(try Self.event(.setupEnded, key: key, on: host), from: host)
         #expect(harness.store.serverSetup(at: workspace.path, on: host) == nil)
-        #expect(place.runningSetup(at: workspace.path) == nil)
+        #expect(place.setups.runningSetup(at: workspace.path) == nil)
         await server.client.disconnect()
     }
 

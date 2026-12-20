@@ -221,7 +221,7 @@ struct ReviewStoreTests {
         let again = try #require(setup.project.workspaces.first { $0.folderName == "fix" })
         #expect(!review.notebook.notes(of: again).isEmpty)
 
-        setup.project.forgetEarlierWorkspace(at: again.path)
+        setup.project.worktrees.forgetEarlierWorkspace(at: again.path)
         #expect(review.notebook.notes(of: again).isEmpty)
         #expect(review.memory.comparisons[ReviewStore.key(again)] == nil)
     }
@@ -316,11 +316,11 @@ struct ReviewStoreTests {
     @Test("Notes are not sent to an exited claude and stay")
     func sendToExitedAgent() async throws {
         let setup = try #require(await reviewed())
-        setup.project.open(setup.workspace)
-        let tab = try #require(setup.project.tab(for: setup.workspace))
+        setup.project.tabState.open(setup.workspace)
+        let tab = try #require(setup.project.tabState.tab(for: setup.workspace))
         let pane = try #require(tab.agentPane)
         #expect(await eventually { pane.command != nil })
-        setup.project.paneExited(pane, code: 1)
+        setup.project.panePrograms.paneExited(pane, code: 1)
         setup.review.review(setup.workspace)
         setup.review.notebook.addNote(path: "a.py", line: 1, onRemovedLine: false, code: "", text: "Note")
         setup.review.notebook.sendNotes()
@@ -336,8 +336,8 @@ struct ReviewStoreTests {
     @Test("Notes go to a running claude as one message and are cleared")
     func sendToRunningAgent() async throws {
         let setup = try #require(await reviewed())
-        setup.project.open(setup.workspace)
-        let pane = try #require(setup.project.tab(for: setup.workspace)?.agentPane)
+        setup.project.tabState.open(setup.workspace)
+        let pane = try #require(setup.project.tabState.tab(for: setup.workspace)?.agentPane)
         #expect(await eventually { pane.command != nil })
         setup.review.review(setup.workspace)
         setup.review.notebook.addNote(path: "a.py", line: 1, onRemovedLine: false, code: "x", text: "Note")

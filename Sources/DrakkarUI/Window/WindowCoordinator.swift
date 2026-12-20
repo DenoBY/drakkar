@@ -199,7 +199,7 @@ package final class WindowCoordinator: WindowPerformer {
             controller = frontmostController
         }
         guard let controller, let target = project ?? controller.project,
-            let pane = target.openShellOnTheRight()
+            let pane = target.tabState.openShellOnTheRight()
         else { return nil }
         lastInstall = InstallTarget(project: target, pane: pane)
         bringForward(target, in: controller)
@@ -219,7 +219,7 @@ package final class WindowCoordinator: WindowPerformer {
         guard !target.isServerPlace else { return false }
         let before = Set(target.tabs.map(ObjectIdentifier.init))
         target.showPlace(target)
-        target.openNewTab(.shell, in: target.main)
+        target.tabState.openNewTab(.shell, in: target.main)
         guard let tab = target.tabs.first(where: { !before.contains(ObjectIdentifier($0)) }),
             let pane = tab.orderedPanes.first
         else { return false }
@@ -253,7 +253,7 @@ package final class WindowCoordinator: WindowPerformer {
             let tab = project.tabs.first(where: { $0.orderedPanes.contains { $0 === pane } }),
             let controller = ProjectWindowController.holding(project, among: Array(controllers.values))
         else { return }
-        project.activate(tab)
+        project.tabState.activate(tab)
         bringForward(project, in: controller)
     }
 

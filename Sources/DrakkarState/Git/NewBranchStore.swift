@@ -239,7 +239,7 @@ package final class NewBranchStore {
 
     /// Says what failed: git's own line, or for a long output the command, and whether the branch came to be.
     private func showFailure(_ failure: any Error, in store: ProjectStore) async {
-        guard let long = ProjectStore.longFailure(of: failure) else {
+        guard let long = ProjectGitState.longFailure(of: failure) else {
             error = ErrorText.of(failure)
             return
         }

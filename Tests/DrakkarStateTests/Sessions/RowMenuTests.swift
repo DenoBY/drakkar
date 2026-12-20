@@ -15,9 +15,9 @@ struct RowMenuTests {
         let project = await harness.open()
         let workspace = try #require(project.workspaces.first)
         let tab = project.openNewTabForTest(.shell, in: workspace)
-        project.newTab(.shell)
+        project.tabState.newTab(.shell)
         #expect(project.activeTab !== tab)
-        #expect(project.clickRow(workspace) == .showedTab)
+        #expect(project.tabState.clickRow(workspace) == .showedTab)
         #expect(project.activeTab === tab)
     }
 
@@ -27,17 +27,17 @@ struct RowMenuTests {
         let project = await harness.open()
         let workspace = try #require(project.workspaces.first)
         let tabs = project.tabs.count
-        #expect(project.clickRow(workspace) == .opensMenu)
+        #expect(project.tabState.clickRow(workspace) == .opensMenu)
         #expect(project.tabs.count == tabs)
-        #expect(project.tab(for: workspace) == nil)
+        #expect(project.tabState.tab(for: workspace) == nil)
     }
 
     @Test("The main row without tabs gets its menu and opens nothing")
     func mainWithoutTabs() async throws {
         let harness = SessionsHarness(workspaces: ["ws-1"])
         let project = await harness.open()
-        for tab in project.mainTabs { project.close(tab, answer: .stop) }
-        #expect(project.clickRow(project.main) == .opensMenu)
+        for tab in project.mainTabs { project.tabState.close(tab, answer: .stop) }
+        #expect(project.tabState.clickRow(project.main) == .opensMenu)
         #expect(project.mainTabs.isEmpty)
     }
 
@@ -48,19 +48,19 @@ struct RowMenuTests {
         harness.files.add(folder, .folder)
         let project = await harness.open()
         let workspace = try #require(project.workspaces.first)
-        #expect(project.clickRow(workspace) == .opensMenu)
-        project.openNewTab(.shell, in: workspace)
-        let shellTab = try #require(project.tab(for: workspace))
+        #expect(project.tabState.clickRow(workspace) == .opensMenu)
+        project.tabState.openNewTab(.shell, in: workspace)
+        let shellTab = try #require(project.tabState.tab(for: workspace))
         #expect(project.activeTab === shellTab)
         #expect(shellTab.orderedPanes.map(\.kind) == [.shell])
         #expect(shellTab.orderedPanes.first?.directory == workspace.path)
         // A tab that appeared while the menu was open takes the new claude as a split.
-        project.openNewTab(.claude, in: workspace)
+        project.tabState.openNewTab(.claude, in: workspace)
         #expect(project.tabs(for: workspace).count == 1)
         #expect(shellTab.orderedPanes.map(\.kind) == [.shell, .claude])
 
         let mainTabs = project.mainTabs.count
-        project.openNewTab(.claude, in: project.main)
+        project.tabState.openNewTab(.claude, in: project.main)
         #expect(project.mainTabs.count == mainTabs + 1)
         #expect(project.activeTab?.agentPane?.kind == .claude)
     }
@@ -103,7 +103,7 @@ struct RowMenuTests {
 extension ProjectStore {
     /// A tab of `workspace` with one pane, as the row menu's New items open it.
     fileprivate func openNewTabForTest(_ kind: AgentKind, in workspace: WorkspaceModel) -> TabModel? {
-        openNewTab(kind, in: workspace)
-        return tab(for: workspace)
+        tabState.openNewTab(kind, in: workspace)
+        return tabState.tab(for: workspace)
     }
 }

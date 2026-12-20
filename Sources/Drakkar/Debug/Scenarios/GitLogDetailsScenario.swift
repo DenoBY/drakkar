@@ -175,7 +175,7 @@ enum GitLogDetailsScenario {
             )
             try ScenarioCheckFailure.requireEqual(active.commitFile?.hash, hash, "the commit of the tab")
             try s.check(project.openTabs.last === active, "the tab last in the strip", got: "another place")
-            try ScenarioCheckFailure.requireEqual(project.title(of: active), "receipt.txt", "the tab's title")
+            try ScenarioCheckFailure.requireEqual(project.tabState.title(of: active), "receipt.txt", "the tab's title")
             let diff = try shownDiff(in: window, s: s)
             try s.check(diff.rows.contains { $0.line?.kind == .added }, "added lines in the diff", got: "none")
             try s.check(

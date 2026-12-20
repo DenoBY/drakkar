@@ -119,7 +119,7 @@ enum WorkspaceSettingsMachinesScenario {
             let box = try s.ui.project(at: repos.box)
             for place in [mac, box] {
                 let shown = place.settings.snapshot()
-                place.saveWorkspaceSettings(
+                place.settings.saveWorkspaceSettings(
                     setup: place === mac ? "bash setup.sh" : nil,
                     teardown: nil,
                     copy: shown.copy + [".env", notes],
@@ -132,7 +132,7 @@ enum WorkspaceSettingsMachinesScenario {
                 SharedFilesMachine(id: "box", name: "HardBox", isThisMac: false, store: box),
             ]
             // The replica of the shared settings brings the shared lines to every machine.
-            for place in [mac, box] { place.saveSharedCopyList(SharedCopyList(sync: ["docs"])) }
+            for place in [mac, box] { place.settings.saveSharedCopyList(SharedCopyList(sync: ["docs"])) }
             let controller = try s.found(
                 window.windowController as? ProjectWindowController,
                 "the window's controller"

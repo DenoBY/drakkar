@@ -22,7 +22,7 @@ enum MoveToProjectMetrics {
 /// The body of "Move settings to the project?": the scripts beside `.drakkar/workspace/workspace.json`, and
 /// Committed / Kept local with what the choice means.
 package final class MoveToProjectBody: FlippedView, DialogBody {
-    /// The choice; it starts where the project stands (``ProjectStore/movingFolderSharing()``).
+    /// The choice; it starts where the project stands (``WorkspaceSettingsState/movingFolderSharing()``).
     package private(set) var sharing: WorkspaceFileSharing
     private let intro = TextLabel().wraps()
     private let list: ScriptList

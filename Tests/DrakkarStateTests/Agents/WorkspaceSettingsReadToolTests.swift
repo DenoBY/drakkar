@@ -40,7 +40,8 @@ struct WorkspaceSettingsReadToolTests {
 
         /// A shell pane in `workspace`, standing for its agent.
         func agent(in workspace: WorkspaceModel) throws -> String {
-            try #require(project.addTab(in: workspace.path, kind: .shell, start: nil).orderedPanes.first).agentID
+            try #require(project.tabState.addTab(in: workspace.path, kind: .shell, start: nil).orderedPanes.first)
+                .agentID
         }
     }
 
@@ -49,7 +50,9 @@ struct WorkspaceSettingsReadToolTests {
         try await prepare(disk)
         await disk.app.start(launchDirectory: nil)
         let project = await disk.open(disk.repo())
-        let pane = try #require(project.addTab(in: project.main.path, kind: .shell, start: nil).orderedPanes.first)
+        let pane = try #require(
+            project.tabState.addTab(in: project.main.path, kind: .shell, start: nil).orderedPanes.first
+        )
         return Fixture(disk: disk, project: project, tools: DrakkarTools(app: disk.app), mainAgent: pane.agentID)
     }
 
@@ -193,7 +196,7 @@ struct WorkspaceSettingsReadToolTests {
         let line = settings["copy"]?.arrayValue?.first { $0["path"] == ".env" }
         #expect(line?["note"]?.stringValue?.hasPrefix("waits for the user's Allow") == true)
 
-        #expect(await fixture.project.ignoreOnThisMac(".env"))
+        #expect(await fixture.project.settings.ignoreOnThisMac(".env"))
         let after = try #require(try await fixture.read()["settings"])
         #expect(after["waiting_for_allow"]?["sync"] == nil)
         #expect(after["waiting_for_allow"]?["commands"] == ["setup"])
@@ -209,7 +212,7 @@ struct WorkspaceSettingsReadToolTests {
             )
             try disk.write(".drakkar/workspace/setup.sh", "echo set\n", in: disk.repo())
         }
-        #expect(await fixture.project.setWorkspaceFileSharing(.keptLocal))
+        #expect(await fixture.project.settings.setWorkspaceFileSharing(.keptLocal))
         let settings = try #require(try await fixture.read()["settings"])
         #expect(
             settings["stored_in"]
@@ -415,7 +418,7 @@ struct WorkspaceSettingsReadToolTests {
         setUp(fixture, setup: nil)
         let workspace = try await fixture.disk.newWorkspace(in: fixture.project)
         #expect(!fixture.project.setups.approvals.isEmpty)
-        fixture.project.skipSetup(hash: try #require(fixture.project.setups.approval).hash)
+        fixture.project.setups.skipSetup(hash: try #require(fixture.project.setups.approval).hash)
         let result = await fixture.run(workspace.name)
         #expect(result.isError && result.text.contains("skipped: the user answered"), "\(result.text)")
         #expect(fixture.project.setups.approvals.isEmpty)
@@ -537,7 +540,7 @@ struct WorkspaceSettingsReadToolTests {
         )
         #expect(result.isError && result.text.contains("setup failed"), "\(result.text)")
         // After a restart only the log knows the setup failed.
-        fixture.project.dismissSetupStatus(at: workspace.path)
+        fixture.project.setups.dismissSetupStatus(at: workspace.path)
         #expect(fixture.project.setups.fullSetupBlock(at: workspace.path) == .setupFailed)
         #expect(!FileManager.default.fileExists(atPath: marker.path(percentEncoded: false)))
     }
@@ -550,7 +553,7 @@ struct WorkspaceSettingsReadToolTests {
         let touch = "touch '\(marker.path(percentEncoded: false))'"
         fixture.project.updatePreferences { $0.fullSetupCommand = "\(touch)\nsleep 60" }
         let workspace = try await fixture.disk.newWorkspace(in: fixture.project)
-        let run = Task { await fixture.project.runFullSetup(in: workspace.path) }
+        let run = Task { await fixture.project.setups.runFullSetup(in: workspace.path) }
         #expect(await eventually { FileManager.default.fileExists(atPath: marker.path(percentEncoded: false)) })
         #expect(fixture.project.setups.runsFullSetup(at: workspace.path))
 
@@ -576,7 +579,7 @@ struct WorkspaceSettingsReadToolTests {
         setUp(fixture, setup: "touch '\(marker.path(percentEncoded: false))'; sleep 60")
         let run = Task { await fixture.run(workspace.name) }
         #expect(await eventually { FileManager.default.fileExists(atPath: marker.path(percentEncoded: false)) })
-        await fixture.project.stopSetup(at: workspace.path)
+        await fixture.project.setups.stopSetup(at: workspace.path)
         let result = await run.value
         #expect(!result.isError, "\(result.text)")
         let answer = try JSONDecoder().decode(JSONValue.self, from: Data(result.text.utf8))
@@ -597,7 +600,7 @@ struct WorkspaceSettingsReadToolTests {
         let workspace = try await fixture.disk.newWorkspace(in: fixture.project)
         let elsewhere = fixture.disk.base.appending(path: "elsewhere", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: elsewhere, withIntermediateDirectories: true)
-        let tab = fixture.project.addTab(in: elsewhere, kind: .shell, start: nil)
+        let tab = fixture.project.tabState.addTab(in: elsewhere, kind: .shell, start: nil)
         let agent = try #require(tab.orderedPanes.first).agentID
         #expect(fixture.project.workspace(of: tab).isMain)
 

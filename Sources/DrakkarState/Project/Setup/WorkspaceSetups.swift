@@ -1,23 +1,65 @@
 import DrakkarModel
+import DrakkarProtocol
 import DrakkarServices
 import Foundation
 import Observation
 
+/// What the setups of a project's workspaces take from the app: the user's answers to "Run this setup?" and the
+/// setups a server runs itself.
+@MainActor
+protocol WorkspaceSetupsApp: AnyObject {
+    func preferences(for root: URL) -> ProjectPreferences
+    func remember(_ entry: ProjectPreferences)
+    func serverSetup(at folder: URL, on host: HostID) -> HostRunningSetup?
+    func stopServerSetup(at folder: URL, on host: HostID) async
+}
+
+extension AppStore: WorkspaceSetupsApp {}
+
 /// What the setups of a project's workspaces need from the project.
 @MainActor
 protocol WorkspaceSetupsDelegate: AnyObject {
-    /// The services the setups run through, over the client the project's machine is reached through now.
-    var services: StoreServices { get }
-    /// The project's saved preferences: the user's answers to "Run this setup?".
-    var preferences: ProjectPreferences { get }
-    var workspaces: [WorkspaceModel] { get }
     func workspace(at path: URL) -> WorkspaceModel?
     func isBeingCreated(_ workspace: WorkspaceModel) -> Bool
     /// True while a removal plan takes down the worktree at the normalized path `key`.
     func isRemovingWorktree(_ key: String) -> Bool
-    /// The project's workspace settings, which the setups run.
-    var settings: WorkspaceSettingsState { get }
-    func groupProjectNames(at path: URL) -> [String]?
+    func toolName(of workspace: WorkspaceModel) -> String
+    /// The setups of the project at `root`: this one, a member of its folder or another open project.
+    func setups(at root: URL) -> WorkspaceSetups?
+    func refreshGit() async
+    func tellSetupFailed(_ failure: SetupFailure, at path: URL)
+}
+
+/// What the setups of a project's workspaces need from its tabs: the shell that waits in an agent's place, and the
+/// agent once its setup let it start.
+@MainActor
+protocol WorkspaceSetupsTabs: AnyObject {
+    /// Opens a shell tab in the workspace at `path` to wait in its agent's place.
+    ///
+    /// - Returns: The shell's pane.
+    func openShell(inPlaceOfAgentIn path: URL) -> UUID?
+    /// Starts the agent in the shell pane that waited for it, or in a new tab.
+    func startAgent(at path: URL, agent: AgentKind, replacing shellPaneID: UUID?)
+}
+
+extension ProjectStore: WorkspaceSetupsDelegate {
+    func isRemovingWorktree(_ key: String) -> Bool {
+        removals.removingWorktrees.contains(key)
+    }
+
+    /// True while `workspace`, listed already, still copies files or runs its first setup: a refresh lists
+    /// a new worktree before its creation ends.
+    func isBeingCreated(_ workspace: WorkspaceModel) -> Bool {
+        creations.isBeingCreated(workspace)
+    }
+
+    func setups(at root: URL) -> WorkspaceSetups? {
+        projectStore(at: root)?.setups
+    }
+
+    func tellSetupFailed(_ failure: SetupFailure, at path: URL) {
+        app?.tellSetupFailed(failure, at: path, in: self)
+    }
 }
 
 /// The setups and full setups of a project's workspaces: what runs, what waits for "Run this setup?" and the strips
@@ -52,11 +94,39 @@ package final class WorkspaceSetups {
     @ObservationIgnored var groupTasks: [String: Task<[GroupSetupRun], Never>] = [:]
     /// The project whose workspaces these are.
     @ObservationIgnored weak var delegate: (any WorkspaceSetupsDelegate)?
-    /// The project's main checkout.
-    private let root: URL
+    /// The project's tabs, which the agents of new workspaces start in.
+    @ObservationIgnored weak var agentTabs: (any WorkspaceSetupsTabs)?
+    /// The project's copies, tabs and services.
+    let model: ProjectModel
+    /// The project's workspace settings, which the setups run.
+    let settings: WorkspaceSettingsState
+    /// The workspaces of the folder of several repositories, whose projects' setups run together.
+    let multiRepo: WorkspaceGroups
+    @ObservationIgnored weak let app: (any WorkspaceSetupsApp)?
 
-    init(root: URL) {
-        self.root = root
+    init(
+        model: ProjectModel,
+        settings: WorkspaceSettingsState,
+        multiRepo: WorkspaceGroups,
+        app: (any WorkspaceSetupsApp)?
+    ) {
+        self.model = model
+        self.settings = settings
+        self.multiRepo = multiRepo
+        self.app = app
+    }
+
+    /// The project's saved preferences: the user's answers to "Run this setup?"; the defaults without an app.
+    var preferences: ProjectPreferences {
+        app?.preferences(for: model.project.root) ?? ProjectPreferences(root: model.project.root)
+    }
+
+    /// Changes what is kept about the project, starting from the saved entry.
+    func updatePreferences(_ change: (inout ProjectPreferences) -> Void) {
+        guard let app else { return }
+        var entry = app.preferences(for: model.project.root)
+        change(&entry)
+        app.remember(entry)
     }
 
     /// The question the dialog shows: the first in line.
@@ -148,7 +218,7 @@ package final class WorkspaceSetups {
                     runs: waiter.runs,
                     startsOnHost: waiter.startsOnHost,
                     origin: origin,
-                    changedFiles: delegate?.settings.changedFiles(of: commands) ?? []
+                    changedFiles: settings.changedFiles(of: commands)
                 )
             )
             return
@@ -241,11 +311,11 @@ package final class WorkspaceSetups {
     func markRunning(at path: URL) -> Bool {
         guard let delegate else { return false }
         let key = PathKey.normalized(path)
-        guard let workspace = delegate.workspaces.first(where: { PathKey.normalized($0.path) == key }),
+        guard let workspace = model.workspaces.first(where: { PathKey.normalized($0.path) == key }),
             !delegate.isBeingCreated(workspace), !delegate.isRemovingWorktree(key),
             running[key] == nil, runningFull[key] == nil
         else { return false }
-        running[key] = Self.firstCommand(of: delegate.settings.snapshot().setup)
+        running[key] = Self.firstCommand(of: settings.snapshot().setup)
         return true
     }
 
@@ -275,13 +345,13 @@ package final class WorkspaceSetups {
         let key = PathKey.normalized(worktree)
         running[key] = nil
         let run = WorkspaceCommandRun(
-            command: delegate?.settings.snapshot().setup ?? "",
+            command: settings.snapshot().setup ?? "",
             started: Date(),
             duration: nil,
             result: .cancelled,
             output: ""
         )
-        delegate?.services.workspaceRuns.record(run, as: .setup, in: key)
+        model.services.workspaceRuns.record(run, as: .setup, in: key)
         return run
     }
 
@@ -299,7 +369,7 @@ package final class WorkspaceSetups {
         if runningFull[key] != nil { return .running }
         if running[key] != nil || waitsForApproval(path) { return .setupRunning }
         if let block = Self.fullSetupBlock(by: status(at: path)) { return block }
-        return Self.fullSetupBlock(byLogged: delegate.services.workspaceRuns.lastRuns(in: key)?.setup?.result)
+        return Self.fullSetupBlock(byLogged: model.services.workspaceRuns.lastRuns(in: key)?.setup?.result)
     }
 
     /// What the workspace's strip says against a full setup, `nil` when it says nothing against one.
@@ -366,29 +436,28 @@ package final class WorkspaceSetups {
 
     private func performFullSetup(in path: URL, asksApproval: Bool) async -> WorkspaceCommandRun? {
         let key = PathKey.normalized(path)
-        guard let delegate, let workspace = delegate.workspaces.first(where: { PathKey.normalized($0.path) == key }),
-            let command = delegate.settings.snapshot().fullSetup
+        guard delegate != nil, let workspace = model.workspaces.first(where: { PathKey.normalized($0.path) == key }),
+            let command = settings.snapshot().fullSetup
         else {
             // Nothing runs, so nothing may show as running there.
             stopShowingFullSetupRunning(at: path)
             return nil
         }
-        let preferences = delegate.preferences
-        let services = delegate.services
+        let services = model.services
         runningFull[key] = Self.firstCommand(of: command)
         let started = Date()
         let clock = ContinuousClock()
         let start = clock.now
         let outcome = await services.worktrees.fullSetup(
             path,
-            in: root,
+            in: model.project.root,
             preferences: preferences,
-            projects: delegate.groupProjectNames(at: path)
+            projects: multiRepo.groupProjectNames(at: path)
         )
         let duration = clock.now - start
         // Re-check after await: the workspace may have been deleted meanwhile, its state with it
         // (``forget(_:)``), and another made at its path.
-        guard let delegate = self.delegate, delegate.workspaces.contains(where: { $0 === workspace }) else {
+        guard model.workspaces.contains(where: { $0 === workspace }) else {
             return nil
         }
         runningFull[key] = nil
@@ -406,7 +475,7 @@ package final class WorkspaceSetups {
         asksApproval: Bool
     ) {
         let path = workspace.path
-        if let run { delegate?.services.workspaceRuns.record(run, as: .fullSetup, in: PathKey.normalized(path)) }
+        if let run { model.services.workspaceRuns.record(run, as: .fullSetup, in: PathKey.normalized(path)) }
         if let failure = Self.failure(of: outcome) {
             let shown = SetupFailure(
                 code: failure.code,
@@ -451,11 +520,11 @@ package final class WorkspaceSetups {
     /// - Returns: False, with nothing shown, when the workspace is not listed, the project has no full
     ///   setup or ``fullSetupBlock(at:)`` gives a reason.
     func markFullSetupRunning(at path: URL) -> Bool {
-        guard let delegate else { return false }
+        guard delegate != nil else { return false }
         let key = PathKey.normalized(path)
-        guard delegate.workspaces.contains(where: { PathKey.normalized($0.path) == key }),
+        guard model.workspaces.contains(where: { PathKey.normalized($0.path) == key }),
             fullSetupBlock(at: path) == nil,
-            let command = delegate.settings.snapshot().fullSetup
+            let command = settings.snapshot().fullSetup
         else { return false }
         runningFull[key] = Self.firstCommand(of: command)
         switch status(at: path) {
@@ -494,13 +563,13 @@ package final class WorkspaceSetups {
     func stopBeforeFullSetup(at worktree: URL) -> WorkspaceCommandRun {
         stopShowingFullSetupRunning(at: worktree)
         let run = WorkspaceCommandRun(
-            command: delegate?.settings.snapshot().fullSetup ?? "",
+            command: settings.snapshot().fullSetup ?? "",
             started: Date(),
             duration: nil,
             result: .cancelled,
             output: ""
         )
-        delegate?.services.workspaceRuns.record(run, as: .fullSetup, in: PathKey.normalized(worktree))
+        model.services.workspaceRuns.record(run, as: .fullSetup, in: PathKey.normalized(worktree))
         return run
     }
 

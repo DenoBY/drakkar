@@ -27,7 +27,7 @@ extension AgentWorkspaceBroker {
             let answer = await app.runInHost(tool, arguments: arguments, agentID: agentID, context: context)
             return try answer.get()
         }
-        if project.workspaceGroup(of: workspace) != nil {
+        if project.groups.workspaceGroup(of: workspace) != nil {
             return await review.groupFinish.deleteGroupForAgent(workspace, caller: agentID, ask: ask)
         }
         return await review.finish.deleteForAgent(workspace, caller: agentID, ask: ask)

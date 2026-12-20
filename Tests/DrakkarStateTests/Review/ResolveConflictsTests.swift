@@ -277,7 +277,7 @@ struct ResolveConflictsTests {
     @Test("A working agent asks first; Resolve myself anyway starts the merge")
     func busyAgentAsks() async throws {
         let opened = try await open { $0.operationAfterStart = Self.mergeStop(["a.py"]) }
-        _ = opened.project.addTab(in: opened.workspace.path, kind: .claude, start: .new(sessionID: UUID()))
+        _ = opened.project.tabState.addTab(in: opened.workspace.path, kind: .claude, start: .new(sessionID: UUID()))
         _ = try await mergeIntoConflict(opened)
         await opened.review.conflicts.resolveMyself()
         guard case .conflict(let facts) = opened.review.dialog else {

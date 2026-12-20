@@ -1377,7 +1377,7 @@ enum InboxScenario {
                 project.workspace(at: URL(filePath: path, directoryHint: .isDirectory)),
                 "the workspace of “\(first)”"
             )
-            let pane = try s.found(project.tab(for: workspace)?.agentPane, "the agent of “\(first)”")
+            let pane = try s.found(project.tabState.tab(for: workspace)?.agentPane, "the agent of “\(first)”")
             try s.check(pane.command != nil, "the agent launched", got: "not yet")
             picked = (first, queued)
             limited = pane

@@ -179,7 +179,7 @@ package final class GitFeature {
             openInReview(project, commit: commit, path: path, parent: parent)
             return
         }
-        window.openCommitFile(CommitFileTab(commit: commit, path: path, parent: parent))
+        window.tabState.openCommitFile(CommitFileTab(commit: commit, path: path, parent: parent))
     }
 
     /// The Git log of a project, for the harness and the panel.

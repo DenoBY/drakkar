@@ -282,8 +282,8 @@ package final class ReviewNotebook {
         }
         if activating {
             // Focus makes it the agent Send picks next.
-            project.paneFocused(pane)
-            project.activate(tab)
+            project.tabState.paneFocused(pane)
+            project.tabState.activate(tab)
         }
         guard center?.delegate?.sendToAgent(markdown, in: pane, of: project) == true else {
             refuseNotReady(in: copy)

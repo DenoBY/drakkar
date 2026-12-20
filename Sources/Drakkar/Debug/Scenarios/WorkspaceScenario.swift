@@ -37,13 +37,13 @@ enum WorkspaceScenario {
             "Sources/DrakkarState/App/FoundProject.swift",
             "Sources/DrakkarUI/Dialogs/NewWorkspaceDialog.swift",
             "Sources/DrakkarUI/Dialogs/NewWorkspaceParts.swift",
-            "Sources/DrakkarState/Project/Creation/ProjectStore+NewWorkspaceForm.swift",
-            "Sources/DrakkarState/Project/Creation/ProjectStore+ChildWorkspaces.swift",
-            "Sources/DrakkarState/Project/Removals/ProjectStore+MergedChildren.swift",
+            "Sources/DrakkarState/Project/Creation/WorkspaceCreation+Form.swift",
+            "Sources/DrakkarState/Project/Creation/WorkspaceCreation+Children.swift",
+            "Sources/DrakkarState/Project/Removals/WorkspaceRemovals+MergedChildren.swift",
             "Sources/DrakkarUI/Workspaces/WorkspacesSidebar+Worktrees.swift",
             "Sources/DrakkarUI/Components/FinderPaths.swift",
             "Sources/DrakkarUI/Workspaces/WorkspacesSidebar+RowMenu.swift",
-            "Sources/DrakkarState/Project/Tabs/ProjectStore+RowMenu.swift",
+            "Sources/DrakkarState/Project/Tabs/ProjectTabs+RowMenu.swift",
             "Sources/DrakkarState/Agents/AgentWorkspaceBroker+Delete.swift",
             "Sources/DrakkarState/Review/Finish/ReviewFinish+AgentDelete.swift",
             "Sources/DrakkarUI/Window/ProjectPickerMenu.swift",
@@ -252,7 +252,11 @@ enum WorkspaceScenario {
                 ChildWorkspaceRequest(task: "Show the order history", name: agentMade, type: "feature"),
                 ChildWorkspaceRequest(task: "Export the orders", name: agentDeleted, type: "feature"),
             ]
-            let results = await project.newChildWorkspaces(parent: project.main, requests: requests, notifies: false)
+            let results = await project.creations.newChildWorkspaces(
+                parent: project.main,
+                requests: requests,
+                notifies: false
+            )
             try s.check(results.count == 2, "two results", got: "\(results.count)")
         }
         try await s.step("Look at the WORKSPACES section", within: .seconds(30)) {
@@ -264,7 +268,7 @@ enum WorkspaceScenario {
                 "the workspace \(agentMade)"
             )
             try s.check(!project.isPreparing(child), "\(agentMade) set up", got: "still preparing")
-            try s.check(project.tab(for: child) != nil, "a tab of \(agentMade)", got: "none yet")
+            try s.check(project.tabState.tab(for: child) != nil, "a tab of \(agentMade)", got: "none yet")
             let front = project.activeTab.map { same($0.workspacePath, project.main.path) } ?? false
             try s.check(front, "your branch still in front", got: "another tab")
             let row = try s.ui.workspaceRow(agentMade, in: window)
@@ -406,14 +410,14 @@ enum WorkspaceScenario {
         let past = UUID().uuidString.lowercased()
         try await s.step("Look at the \(workspace.name) tab", within: .seconds(30)) {
         } expect: {
-            let tab = try s.found(project.tab(for: workspace), "the tab of \(workspace.name)")
+            let tab = try s.found(project.tabState.tab(for: workspace), "the tab of \(workspace.name)")
             try s.check(project.activeTab === tab, "its tab in front", got: "another tab")
             try s.check(!project.isPreparing(workspace), "\(workspace.name) set up", got: "still preparing")
         }
         try await s.prepare("A past session of claude in \(workspace.name); its claude past its start") {
             let claudeHome = ClaudeHome(root: s.root.home.appending(path: "claude", directoryHint: .isDirectory))
             try writeTranscript(past, cwd: workspace.path, in: claudeHome)
-            if let agent = project.tab(for: workspace)?.agentPane {
+            if let agent = project.tabState.tab(for: workspace)?.agentPane {
                 s.app.store.handle(
                     ClaudeHookEvent(name: .sessionStart, sessionID: agent.sessionID ?? past, agentID: agent.agentID)
                 )
@@ -422,7 +426,7 @@ enum WorkspaceScenario {
         try await s.step("Press ⌘W", within: .seconds(30)) {
             try s.user.press("w", .command, in: window)
         } expect: {
-            try s.check(project.tab(for: workspace) == nil, "no tab of \(workspace.name)", got: "still open")
+            try s.check(project.tabState.tab(for: workspace) == nil, "no tab of \(workspace.name)", got: "still open")
             // The row the next step clicks, laid out with what it says without a tab.
             let row = try s.ui.workspaceRow(workspace.name, in: window)
             _ = try s.ui.label("No tab open · click to open", in: window, inside: row)
@@ -441,7 +445,7 @@ enum WorkspaceScenario {
         try await s.step("Click Resume claude", within: .seconds(30)) {
             try s.user.press(try s.ui.menuItem("Resume claude", in: window))
         } expect: {
-            let tab = try s.found(project.tab(for: workspace), "a tab of \(workspace.name)")
+            let tab = try s.found(project.tabState.tab(for: workspace), "a tab of \(workspace.name)")
             try s.check(project.activeTab === tab, "its tab in front", got: "another tab")
             let pane = try s.found(tab.agentPane, "claude in it")
             try ScenarioCheckFailure.requireEqual(pane.sessionID, past, "claude's session")
@@ -478,7 +482,7 @@ enum WorkspaceScenario {
             project.workspaces.first { $0.branch?.hasSuffix(name) == true },
             "the workspace \(name)"
         )
-        let agent = try s.found(project.tab(for: workspace)?.agentPane, "the agent of \(name)")
+        let agent = try s.found(project.tabState.tab(for: workspace)?.agentPane, "the agent of \(name)")
         let call = "mcp \(DrakkarMCPTools.deleteWorkspace) {\"workspace\":\"\(name)\"}\n"
         try await s.step("Look at claude in your branch") {
         } expect: {
@@ -615,7 +619,7 @@ enum WorkspaceScenario {
             // 4 above, the 18-point name line, the 16-point note, 2 apart from the 18-point links line, 4 under.
             let block = [4, 18, 16, 2, 18, 4].map(Scale.length).reduce(0, +)
             try ScenarioCheckFailure.requireEqual(row.frame.height, block, "the height of the block")
-            try s.check(project.tab(for: workspace) != nil, "its tab still open", got: "closed")
+            try s.check(project.tabState.tab(for: workspace) != nil, "its tab still open", got: "closed")
             let tabRows = s.ui.views(in: window).filter { $0 is TabRowView }
             try s.check(tabRows.isEmpty, "no tab rows in the sidebar", got: "\(tabRows.count)")
         }
@@ -640,7 +644,7 @@ enum WorkspaceScenario {
         } expect: {
             try s.check((try? s.ui.workspaceRow(name, in: window)) == nil, "no \(name) row", got: "the row")
             try s.check(!project.workspaces.contains { $0 === workspace }, "\(name) forgotten", got: "still listed")
-            try s.check(project.tab(for: workspace) == nil, "its tab closed", got: "still open")
+            try s.check(project.tabState.tab(for: workspace) == nil, "its tab closed", got: "still open")
         }
     }
 

@@ -302,7 +302,7 @@ final class DeleteDialog {
         let rows: [NSView] = kept.map { child in
             let status = project.status(of: child)
             let dot = StatusDotView(
-                project.tab(for: child) == nil ? .idle : status.dotStyle,
+                project.tabState.tab(for: child) == nil ? .idle : status.dotStyle,
                 diameter: Metrics.dotMedium
             )
             let detail = project.note(for: child) + " · merges into \(main)"

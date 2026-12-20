@@ -84,10 +84,15 @@ struct WorkspaceSettingsMachinesTests {
         let fixture = try fixture()
         defer { fixture.remove() }
         for store in [fixture.mac, fixture.dev, fixture.home] {
-            store.saveSharedCopyList(SharedCopyList(sync: ["notes.md"]))
+            store.settings.saveSharedCopyList(SharedCopyList(sync: ["notes.md"]))
         }
         let shown = fixture.mac.settings.snapshot()
-        fixture.mac.saveWorkspaceSettings(setup: nil, teardown: nil, copy: shown.copy + [".env.local"], shown: shown)
+        fixture.mac.settings.saveWorkspaceSettings(
+            setup: nil,
+            teardown: nil,
+            copy: shown.copy + [".env.local"],
+            shown: shown
+        )
         let card = fixture.card(showing: fixture.mac)
         await card.firstRead()
         #expect(card.form.sharedRows.map(\.title) == ["notes.md"])
@@ -413,7 +418,7 @@ struct WorkspaceSettingsMachinesTests {
         for store in [fixture.mac, fixture.dev, fixture.home] {
             try Data("notes\n".utf8).write(to: store.project.root.appending(path: "notes.md"))
             // Copied: the bench's settings disk has no git to tell a synced line's facts.
-            store.saveSharedCopyList(SharedCopyList(copy: ["notes.md"]))
+            store.settings.saveSharedCopyList(SharedCopyList(copy: ["notes.md"]))
         }
         let card = fixture.card(showing: fixture.mac)
         await card.firstRead()
@@ -440,7 +445,12 @@ struct WorkspaceSettingsMachinesTests {
         for store in [fixture.mac, fixture.dev] {
             try Data("todo\n".utf8).write(to: store.project.root.appending(path: "todo.txt"))
             let shown = store.settings.snapshot()
-            store.saveWorkspaceSettings(setup: nil, teardown: nil, copy: shown.copy + ["todo.txt"], shown: shown)
+            store.settings.saveWorkspaceSettings(
+                setup: nil,
+                teardown: nil,
+                copy: shown.copy + ["todo.txt"],
+                shown: shown
+            )
         }
         let card = fixture.card(showing: fixture.dev)
         await card.firstRead()

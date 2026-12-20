@@ -280,7 +280,7 @@ extension AppStore {
     /// are in ``busyPlaces``.
     package var workingCopies: [WorkingCopy] {
         projects.flatMap { project in
-            project.agentWorktrees.values.flatMap(\.self).filter(project.isStoppedByQuit).map {
+            project.agentWorktrees.values.flatMap(\.self).filter(project.agentCopies.isStoppedByQuit).map {
                 WorkingCopy(project: project.project.name, name: $0.name)
             }
         }
@@ -322,7 +322,7 @@ extension AppStore {
                 continuation.resume()
             }
             Task { @MainActor in
-                for project in checked { await project.checkCopiesStoppedByQuit() }
+                for project in checked { await project.agentCopies.checkCopiesStoppedByQuit() }
                 answer()
             }
             Task { @MainActor in

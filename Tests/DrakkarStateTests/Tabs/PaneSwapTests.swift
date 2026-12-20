@@ -69,12 +69,12 @@ struct PaneSwapTests {
     private func splitWorkspace() async throws -> (ProjectStore, TabModel) {
         let harness = Harness(repository: FakeRepository(workspaces: ["fix"]))
         let project = await harness.open()
-        project.newTab(.shell)
+        project.tabState.newTab(.shell)
         let workspace = try #require(project.workspaces.first)
-        project.open(workspace)
-        let tab = try #require(project.tab(for: workspace))
-        project.split(.sideBySide, kind: .shell, in: tab)
-        project.split(.stacked, kind: .shell, in: tab)
+        project.tabState.open(workspace)
+        let tab = try #require(project.tabState.tab(for: workspace))
+        project.tabState.split(.sideBySide, kind: .shell, in: tab)
+        project.tabState.split(.stacked, kind: .shell, in: tab)
         return (project, tab)
     }
 
@@ -83,9 +83,9 @@ struct PaneSwapTests {
         let harness = Harness(repository: FakeRepository(workspaces: ["fix"]))
         let project = await harness.open()
         let workspace = try #require(project.workspaces.first)
-        project.open(workspace)
-        let tab = try #require(project.tab(for: workspace))
-        project.split(.sideBySide, kind: .shell, in: tab)
+        project.tabState.open(workspace)
+        let tab = try #require(project.tabState.tab(for: workspace))
+        project.tabState.split(.sideBySide, kind: .shell, in: tab)
         return (project, tab)
     }
 
@@ -93,13 +93,13 @@ struct PaneSwapTests {
     func noOpBesideNeighbour() async throws {
         let (project, tab) = try await twoPanes()
         let (claude, zsh) = (tab.orderedPanes[0], tab.orderedPanes[1])
-        project.swap(zsh, with: claude)
-        #expect(project.isNoOp(zsh, to: .pane(claude.id, .left)))
-        #expect(project.isNoOp(claude, to: .pane(zsh.id, .right)))
-        #expect(!project.isNoOp(zsh, to: .pane(claude.id, .right)))
-        #expect(!project.isNoOp(zsh, to: .pane(claude.id, .top)))
-        #expect(!project.isNoOp(zsh, to: .pane(claude.id, .bottom)))
-        #expect(project.canMove(zsh, to: .pane(claude.id, .right)))
+        project.tabState.swap(zsh, with: claude)
+        #expect(project.tabState.isNoOp(zsh, to: .pane(claude.id, .left)))
+        #expect(project.tabState.isNoOp(claude, to: .pane(zsh.id, .right)))
+        #expect(!project.tabState.isNoOp(zsh, to: .pane(claude.id, .right)))
+        #expect(!project.tabState.isNoOp(zsh, to: .pane(claude.id, .top)))
+        #expect(!project.tabState.isNoOp(zsh, to: .pane(claude.id, .bottom)))
+        #expect(project.tabState.canMove(zsh, to: .pane(claude.id, .right)))
     }
 
     @Test("Claude | (tests / swift): sides inside the stack that keep it are no-ops; claude onto tests' left is not")
@@ -107,12 +107,12 @@ struct PaneSwapTests {
         let (project, tab) = try await splitWorkspace()
         let panes = tab.orderedPanes
         let (claude, tests, swift) = (panes[0], panes[1], panes[2])
-        #expect(project.isNoOp(tests, to: .pane(swift.id, .top)))
-        #expect(project.isNoOp(swift, to: .pane(tests.id, .bottom)))
-        #expect(!project.isNoOp(swift, to: .pane(tests.id, .top)))
+        #expect(project.tabState.isNoOp(tests, to: .pane(swift.id, .top)))
+        #expect(project.tabState.isNoOp(swift, to: .pane(tests.id, .bottom)))
+        #expect(!project.tabState.isNoOp(swift, to: .pane(tests.id, .top)))
         // Claude leaves the stack alone, then splits tests: (claude | tests) over swift.
-        #expect(!project.isNoOp(claude, to: .pane(tests.id, .left)))
-        project.move(claude, to: .pane(tests.id, .left))
+        #expect(!project.tabState.isNoOp(claude, to: .pane(tests.id, .left)))
+        project.tabState.move(claude, to: .pane(tests.id, .left))
         let top = PaneTree.split(.sideBySide, ratio: 0.5, .pane(claude.id), .pane(tests.id))
         #expect(tab.tree == .split(.stacked, ratio: 0.5, top, .pane(swift.id)))
     }
@@ -121,13 +121,13 @@ struct PaneSwapTests {
     func swapEdgeBesideNeighbour() async throws {
         let (project, tab) = try await twoPanes()
         let (claude, zsh) = (tab.orderedPanes[0], tab.orderedPanes[1])
-        #expect(project.isSwap(zsh, to: .pane(claude.id, .left)))
-        #expect(project.isSwap(claude, to: .pane(zsh.id, .right)))
-        #expect(!project.isSwap(zsh, to: .pane(claude.id, .right)))
-        #expect(project.isNoOp(zsh, to: .pane(claude.id, .right)))
+        #expect(project.tabState.isSwap(zsh, to: .pane(claude.id, .left)))
+        #expect(project.tabState.isSwap(claude, to: .pane(zsh.id, .right)))
+        #expect(!project.tabState.isSwap(zsh, to: .pane(claude.id, .right)))
+        #expect(project.tabState.isNoOp(zsh, to: .pane(claude.id, .right)))
         for edge in [PaneEdge.top, .bottom] {
-            #expect(!project.isSwap(zsh, to: .pane(claude.id, edge)))
-            #expect(!project.isNoOp(zsh, to: .pane(claude.id, edge)))
+            #expect(!project.tabState.isSwap(zsh, to: .pane(claude.id, edge)))
+            #expect(!project.tabState.isNoOp(zsh, to: .pane(claude.id, edge)))
         }
     }
 
@@ -136,21 +136,21 @@ struct PaneSwapTests {
         let (project, tab) = try await splitWorkspace()
         let panes = tab.orderedPanes
         let (claude, tests, swift) = (panes[0], panes[1], panes[2])
-        #expect(project.isSwap(tests, to: .pane(swift.id, .bottom)))
-        #expect(project.isSwap(swift, to: .pane(tests.id, .top)))
-        #expect(!project.isSwap(tests, to: .pane(swift.id, .top)))
-        #expect(!project.isSwap(tests, to: .pane(swift.id, .left)))
-        #expect(!project.isSwap(claude, to: .pane(tests.id, .left)))
-        #expect(!project.isSwap(claude, to: .pane(tests.id, .right)))
+        #expect(project.tabState.isSwap(tests, to: .pane(swift.id, .bottom)))
+        #expect(project.tabState.isSwap(swift, to: .pane(tests.id, .top)))
+        #expect(!project.tabState.isSwap(tests, to: .pane(swift.id, .top)))
+        #expect(!project.tabState.isSwap(tests, to: .pane(swift.id, .left)))
+        #expect(!project.tabState.isSwap(claude, to: .pane(tests.id, .left)))
+        #expect(!project.tabState.isSwap(claude, to: .pane(tests.id, .right)))
     }
 
     @Test("A drop on a pane in another tab is never a no-op")
     func noOpOtherTab() async throws {
         let (project, tab) = try await splitWorkspace()
         let panes = tab.orderedPanes
-        project.move(panes[2], to: .newTabAfter(tab.id))
-        #expect(!project.isNoOp(panes[2], to: .pane(panes[1].id, .bottom)))
-        #expect(!project.isNoOp(panes[1], to: .tab(tab.id)))
+        project.tabState.move(panes[2], to: .newTabAfter(tab.id))
+        #expect(!project.tabState.isNoOp(panes[2], to: .pane(panes[1].id, .bottom)))
+        #expect(!project.tabState.isNoOp(panes[1], to: .tab(tab.id)))
     }
 
     @Test("A drop on the left edge of a pane in the same tab splits it there; the pane keeps its process")
@@ -160,10 +160,10 @@ struct PaneSwapTests {
         let (claude, tests, swift) = (ids[0], ids[1], ids[2])
         let pane = try #require(tab.panes[tests])
         let generation = pane.generation
-        #expect(project.canMove(pane, to: .pane(claude, .left)))
-        #expect(!project.canMove(pane, to: .pane(tests, .left)))
+        #expect(project.tabState.canMove(pane, to: .pane(claude, .left)))
+        #expect(!project.tabState.canMove(pane, to: .pane(tests, .left)))
 
-        let result = try #require(project.move(pane, to: .pane(claude, .left)))
+        let result = try #require(project.tabState.move(pane, to: .pane(claude, .left)))
         #expect(result === tab)
         let left = PaneTree.split(.sideBySide, ratio: 0.5, .pane(tests), .pane(claude))
         #expect(tab.tree == .split(.sideBySide, ratio: 0.5, left, .pane(swift)))
@@ -176,10 +176,10 @@ struct PaneSwapTests {
         let (project, tab) = try await splitWorkspace()
         let ids = tab.orderedPanes.map(\.id)
         let tests = try #require(tab.panes[ids[1]])
-        let alone = try #require(project.move(tests, to: .newTabAfter(tab.id)))
-        #expect(project.canMove(tests, to: .pane(ids[2], .top)))
+        let alone = try #require(project.tabState.move(tests, to: .newTabAfter(tab.id)))
+        #expect(project.tabState.canMove(tests, to: .pane(ids[2], .top)))
 
-        let result = try #require(project.move(tests, to: .pane(ids[2], .top)))
+        let result = try #require(project.tabState.move(tests, to: .pane(ids[2], .top)))
         #expect(result === tab)
         #expect(tab.orderedPanes.map(\.id) == ids)
         #expect(!project.tabs.contains { $0 === alone })
@@ -191,10 +191,10 @@ struct PaneSwapTests {
     func moveToTabBottom() async throws {
         let (project, tab) = try await splitWorkspace()
         let pane = try #require(tab.orderedPanes.last)
-        project.move(pane, to: .newTabAfter(tab.id))
+        project.tabState.move(pane, to: .newTabAfter(tab.id))
         let before = try #require(tab.tree)
 
-        project.move(pane, to: .tabBottom(tab.id))
+        project.tabState.move(pane, to: .tabBottom(tab.id))
         #expect(tab.tree == .split(.stacked, ratio: 0.5, before, .pane(pane.id)))
         #expect(tab.focusedPaneID == pane.id)
     }
@@ -202,13 +202,13 @@ struct PaneSwapTests {
     @Test("Two panes of a tab swap places; ratios stay; the moved pane keeps focus")
     func swapInTab() async throws {
         let (project, tab) = try await splitWorkspace()
-        project.setSplitRatios([0.6, 0.3], in: tab)
+        project.tabState.setSplitRatios([0.6, 0.3], in: tab)
         let panes = tab.orderedPanes
         let (claude, tests) = (panes[0], panes[1])
-        #expect(project.canSwap(tests, with: claude))
-        #expect(!project.canSwap(tests, with: tests))
+        #expect(project.tabState.canSwap(tests, with: claude))
+        #expect(!project.tabState.canSwap(tests, with: tests))
 
-        let result = try #require(project.swap(tests, with: claude))
+        let result = try #require(project.tabState.swap(tests, with: claude))
         #expect(result === tab)
         #expect(tab.orderedPanes.map(\.id) == [tests.id, claude.id, panes[2].id])
         #expect(tab.tree?.ratios == [0.6, 0.3])
@@ -219,9 +219,9 @@ struct PaneSwapTests {
     func swapAcrossTabs() async throws {
         let (project, tab) = try await splitWorkspace()
         let panes = tab.orderedPanes
-        let moved = try #require(project.move(panes[2], to: .newTabAfter(tab.id)))
+        let moved = try #require(project.tabState.move(panes[2], to: .newTabAfter(tab.id)))
 
-        let result = try #require(project.swap(panes[2], with: panes[0]))
+        let result = try #require(project.tabState.swap(panes[2], with: panes[0]))
         #expect(result === tab)
         #expect(tab.orderedPanes.map(\.id) == [panes[2].id, panes[1].id])
         #expect(moved.orderedPanes.map(\.id) == [panes[0].id])
@@ -231,8 +231,8 @@ struct PaneSwapTests {
 
         let main = try #require(project.mainTabs.first)
         let mainPane = try #require(main.orderedPanes.first)
-        #expect(!project.canSwap(panes[1], with: mainPane))
-        #expect(!project.canMove(panes[1], to: .pane(mainPane.id, .left)))
-        #expect(project.swap(panes[1], with: mainPane) == nil)
+        #expect(!project.tabState.canSwap(panes[1], with: mainPane))
+        #expect(!project.tabState.canMove(panes[1], to: .pane(mainPane.id, .left)))
+        #expect(project.tabState.swap(panes[1], with: mainPane) == nil)
     }
 }

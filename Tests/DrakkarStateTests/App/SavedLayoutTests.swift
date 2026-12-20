@@ -147,7 +147,7 @@ struct SavedLayoutTests {
     func removeKeepsTabs() async throws {
         let harness = Harness()
         let project = await harness.open()
-        project.newTab(.shell)
+        project.tabState.newTab(.shell)
         harness.store.closeProject(project)
         harness.store.removeKnownProject(harness.root)
         #expect(harness.store.knownProjects.isEmpty)
@@ -162,8 +162,8 @@ struct SavedLayoutTests {
         let project = await harness.open()
         let external = try #require(project.externalWorktrees.first)
         let agentCopy = try #require(project.agentWorktrees(of: project.main).first)
-        project.addTab(in: agentCopy.path, kind: .shell, start: nil).rename("copy")
-        project.addTab(in: external.path, kind: .shell, start: nil).rename("external")
+        project.tabState.addTab(in: agentCopy.path, kind: .shell, start: nil).rename("copy")
+        project.tabState.addTab(in: external.path, kind: .shell, start: nil).rename("external")
         let saved = try #require(harness.store.snapshot().windows.first?.projects.first)
         #expect(saved.workspaces.map(\.path) == [agentCopy.path, external.path])
 
@@ -176,9 +176,9 @@ struct SavedLayoutTests {
     func backgroundTabSaved() async throws {
         let harness = Harness()
         let project = await harness.open()
-        let kept = project.newTab(.shell)
-        project.newTab(.shell)
-        project.close(kept, answer: .keepRunning)
+        let kept = project.tabState.newTab(.shell)
+        project.tabState.newTab(.shell)
+        project.tabState.close(kept, answer: .keepRunning)
         let saved = try #require(harness.store.snapshot().windows.first?.projects.first?.workspaces.first)
         #expect(saved.tabs.map(\.inBackground) == [true, nil])
 
@@ -192,10 +192,10 @@ struct SavedLayoutTests {
     func reopenKeepsName() async throws {
         let harness = Harness()
         let project = await harness.open()
-        let tab = project.newTab(.shell)
+        let tab = project.tabState.newTab(.shell)
         tab.rename("server")
-        project.close(tab, answer: .stop)
-        project.reopenClosedTab()
+        project.tabState.close(tab, answer: .stop)
+        project.tabState.reopenClosedTab()
         #expect(project.tabs.map(\.customTitle) == ["server"])
     }
 }

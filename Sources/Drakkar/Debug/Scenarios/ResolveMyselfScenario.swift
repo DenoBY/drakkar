@@ -83,7 +83,7 @@ enum ResolveMyselfScenario {
             "Sources/DrakkarModel/Text/ThreeWayMerge.swift",
             "Sources/DrakkarState/Git/AskFirst.swift",
             "Sources/DrakkarState/Git/OperationText.swift",
-            "Sources/DrakkarState/Project/Git/ProjectStore+GitOperation.swift",
+            "Sources/DrakkarState/Project/Git/ProjectGitState+Operation.swift",
             "Sources/DrakkarHost/Git/CLIGitClient+Resolve.swift",
             "Sources/DrakkarHost/Git/CLIGitClient+Operation.swift",
             "Sources/DrakkarHost/Git/OperationCache.swift",

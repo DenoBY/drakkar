@@ -172,7 +172,8 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
         let kinds =
             closed.map { $0.map(\.kind) }
             ?? route.source?.tabs(for: route.workspace).flatMap { $0.orderedPanes.map(\.kind) } ?? []
-        return kinds.first(where: \.isAgent) ?? route.source?.agentToResume(in: route.workspace) ?? .defaultAgent
+        return kinds.first(where: \.isAgent) ?? route.source?.tabState.agentToResume(in: route.workspace)
+            ?? .defaultAgent
     }
 
     /// Starts the look at the target's sign-in again, in place of the one under way.

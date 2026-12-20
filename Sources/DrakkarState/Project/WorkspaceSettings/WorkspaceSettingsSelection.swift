@@ -231,8 +231,8 @@ package final class WorkspaceSettingsSelection {
         let store = choices[index].store
         let read = (waitReads[index] ?? 0) + 1
         waitReads[index] = read
-        let sync = await store.syncAwaitingAllow()
-        let copy = await store.copyAwaitingAllow()
+        let sync = await store.settings.syncAwaitingAllow()
+        let copy = await store.settings.copyAwaitingAllow()
         // Re-check after await: a later read has the last word.
         guard waitReads[index] == read else { return }
         let settings = store.settings.snapshot()
@@ -265,12 +265,12 @@ package final class WorkspaceSettingsSelection {
             let commands = project.waits.commands?.commands
             let waits = project.waits
             if let changed = waits.changedScripts {
-                await choices[project.index].store.allowChangedScripts(shown: changed.commands)
+                await choices[project.index].store.settings.allowChangedScripts(shown: changed.commands)
             }
             if let form = forms[project.index] {
                 await form.allow(commands: commands, sync: waits.sync, copy: waits.copy)
             } else {
-                await choices[project.index].store.allowWaitingSettings(
+                await choices[project.index].store.settings.allowWaitingSettings(
                     commands: commands,
                     sync: waits.sync,
                     copy: waits.copy
@@ -295,10 +295,10 @@ package struct ProjectWaits: Hashable {
     /// The commands allowed before their scripts changed, which wait for Allow again; `nil` for none, and while
     /// ``commands`` wait: their Allow comes first.
     package var changedScripts: ChangedScripts?
-    /// The synced lines an agent saved that git still sees (``ProjectStore/syncAwaitingAllow()``).
+    /// The synced lines an agent saved that git still sees (``WorkspaceSettingsState/syncAwaitingAllow()``).
     package var sync: [String] = []
     /// The copied lines an agent saved whose files git still sees, with those files
-    /// (``ProjectStore/copyAwaitingAllow()``).
+    /// (``WorkspaceSettingsState/copyAwaitingAllow()``).
     package var copy: [CopyLinePaths] = []
 
     package var isEmpty: Bool { commands == nil && changedScripts == nil && sync.isEmpty && copy.isEmpty }

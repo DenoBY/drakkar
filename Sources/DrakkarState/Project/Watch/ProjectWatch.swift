@@ -137,6 +137,13 @@ final class ProjectWatch {
         return inventory?.entries.first { PathKey.normalized($0.worktree.path) == key }
     }
 
+    /// The ref `workspace` was made from, as its marker records it, for a workspace made from the main
+    /// checkout; `nil` for any other copy, one made from a workspace, and one without a marker.
+    func recordedBase(of workspace: WorkspaceModel) -> String? {
+        guard workspace.isWorkspace, workspace.markerParent == nil else { return nil }
+        return entry(at: workspace.path)?.marker?.base
+    }
+
     /// When git made the gitdir of the copy at `path`, as the last worktree list read it; `nil` when unknown.
     func madeAt(of path: URL) -> Date? {
         let key = PathKey.normalized(path)

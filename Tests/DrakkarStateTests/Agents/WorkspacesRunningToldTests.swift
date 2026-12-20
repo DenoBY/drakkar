@@ -17,7 +17,9 @@ struct WorkspacesRunningToldTests {
         let disk = try await DiskWorkspaces(repositories: ["repo"], hostPreferences: true, hostRunLog: true)
         await disk.app.start(launchDirectory: nil)
         let project = await disk.open(disk.repo("repo"))
-        let pane = try #require(project.addTab(in: project.main.path, kind: .shell, start: nil).orderedPanes.first)
+        let pane = try #require(
+            project.tabState.addTab(in: project.main.path, kind: .shell, start: nil).orderedPanes.first
+        )
         let tools = DrakkarTools(app: disk.app)
         let engine = try #require(disk.played.engine.withLock { $0 })
         let setup = PathKey.normalized(try await disk.newWorkspace(in: project, type: "feature", name: "up").path)

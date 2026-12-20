@@ -59,7 +59,7 @@ extension PlaceSheets {
             Self.log.notice("git init after Add to: the project has no tab open")
             return
         }
-        Task { await store.initializeGit() }
+        Task { await store.gitState.initializeGit() }
     }
 }
 

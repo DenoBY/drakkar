@@ -25,18 +25,18 @@ struct SetupAssistantEndToEndTests {
         let repo = disk.repo()
         let project = await disk.open(repo)
         let workspace = try await disk.newWorkspace(in: project)
-        let mainClaude = project.newTab(.claude)
+        let mainClaude = project.tabState.newTab(.claude)
         let mainPane = try #require(mainClaude.orderedPanes.first)
         #expect(await eventually { mainPane.command != nil })
-        let workspaceTab = try #require(project.tab(for: workspace))
-        project.activate(workspaceTab)
+        let workspaceTab = try #require(project.tabState.tab(for: workspace))
+        project.tabState.activate(workspaceTab)
         project.viewState.mode = .review
         let before = project.tabs.map(\.id)
         let mainCommand = mainPane.command
         let mainGeneration = mainPane.generation
         let mainSession = mainPane.sessionID
 
-        let pane = project.startSetupAssistant(prompt: Self.hostilePrompt)
+        let pane = project.tabState.startSetupAssistant(prompt: Self.hostilePrompt)
 
         let tab = try #require(project.tab(of: pane))
         #expect(project.tabs.map(\.id) == before + [tab.id])
@@ -44,7 +44,7 @@ struct SetupAssistantEndToEndTests {
         #expect(project.viewState.mode == .workspaces)
         #expect(tab.workspacePath == project.main.path)
         #expect(tab.customTitle == "workspace setup")
-        #expect(project.title(of: tab) == "workspace setup")
+        #expect(project.tabState.title(of: tab) == "workspace setup")
         #expect(pane.kind == .claude)
         #expect(pane.directory == project.main.path)
         #expect(await eventually { pane.command != nil })
@@ -53,7 +53,7 @@ struct SetupAssistantEndToEndTests {
         #expect(mainPane.command == mainCommand)
         #expect(mainPane.generation == mainGeneration)
         #expect(mainPane.sessionID == mainSession)
-        #expect(project.tab(for: workspace) === workspaceTab)
+        #expect(project.tabState.tab(for: workspace) === workspaceTab)
         #expect(workspaceTab.isOpen)
 
         let words = try await Self.shellWords(of: try #require(pane.command?.command))
@@ -70,10 +70,10 @@ struct SetupAssistantEndToEndTests {
     func askTwice() async throws {
         let disk = try await Self.started()
         let project = await disk.open(disk.repo())
-        let first = project.startSetupAssistant(prompt: "first")
+        let first = project.tabState.startSetupAssistant(prompt: "first")
         #expect(await eventually { first.command != nil })
         let firstCommand = first.command
-        let second = project.startSetupAssistant(prompt: "second")
+        let second = project.tabState.startSetupAssistant(prompt: "second")
         #expect(await eventually { second.command != nil })
         #expect(first.command == firstCommand)
         #expect(first.sessionID != second.sessionID)
@@ -89,14 +89,14 @@ struct SetupAssistantEndToEndTests {
         let disk = try await Self.started()
         let repo = disk.repo()
         let earlier = await disk.open(repo)
-        earlier.newTab(.shell)
+        earlier.tabState.newTab(.shell)
         disk.app.closeProject(earlier)
         #expect(disk.app.project(at: repo) == nil)
         #expect(disk.app.knownProject(at: repo) != nil)
 
         // Welcome's Workspace settings opens the project first, then the card asks.
         let project = await disk.app.opened(repo)
-        let pane = project.startSetupAssistant(prompt: Self.hostilePrompt)
+        let pane = project.tabState.startSetupAssistant(prompt: Self.hostilePrompt)
 
         let tab = try #require(project.tab(of: pane))
         #expect(project.tabs.count == 2)
@@ -115,9 +115,9 @@ struct SetupAssistantEndToEndTests {
         let repo = disk.repo(name)
         let project = await disk.open(repo)
         let workspace = try await disk.newWorkspace(in: project)
-        project.activate(try #require(project.tab(for: workspace)))
+        project.tabState.activate(try #require(project.tabState.tab(for: workspace)))
 
-        let pane = project.startSetupAssistant(prompt: Self.hostilePrompt)
+        let pane = project.tabState.startSetupAssistant(prompt: Self.hostilePrompt)
 
         #expect(await eventually { pane.command != nil })
         #expect(pane.command?.directory == project.main.path)
@@ -143,7 +143,7 @@ struct SetupAssistantEndToEndTests {
             WorkspaceSetupGuide.request(project: "xyz-backend", folder: "xyz", agents: AgentDefinitions.known.registry)
             + "\n\nProjects of xyz by place:\n0 auth\n1 xyz-backend\n\nCurrent settings: {\"setup\":null}"
 
-        let pane = window.startSetupAssistant(prompt: request)
+        let pane = window.tabState.startSetupAssistant(prompt: request)
 
         let tab = try #require(folder.tab(of: pane))
         #expect(folder.activeTab === tab)
@@ -161,7 +161,7 @@ struct SetupAssistantEndToEndTests {
             WorkspaceSetupGuide.request(allProjectsOf: "xyz", agents: AgentDefinitions.known.registry)
             + "\n\nProjects of xyz by place, with their "
             + "current settings:\n0 auth: not read yet\n1 xyz-backend: not read yet"
-        let second = folder.startSetupAssistant(prompt: all)
+        let second = folder.tabState.startSetupAssistant(prompt: all)
         #expect(await eventually { second.command != nil })
         #expect(try await Self.shellWords(of: try #require(second.command?.command)).last == all)
         #expect(folder.tabs.filter { $0.customTitle == "workspace setup" }.count == 2)
@@ -178,7 +178,7 @@ struct SetupAssistantEndToEndTests {
         let folder = await disk.open(root)
         let backend = try #require(folder.members.first { $0.project.name == "xyz-backend" })
         backend.updatePreferences { $0.setupCommand = "echo \"Unknown database 'app_auth'\" >&2; exit 1" }
-        await folder.newWorkspace(
+        await folder.creations.newWorkspace(
             NewWorkspaceRequest(
                 branchType: "feature",
                 branchName: "login",
@@ -190,8 +190,8 @@ struct SetupAssistantEndToEndTests {
             )
         )
         let model = try #require(folder.workspaces.first { $0.groupID != nil })
-        let workspaceTab = try #require(folder.tab(for: model))
-        let fix = try #require(folder.setupFix(at: model.path))
+        let workspaceTab = try #require(folder.tabState.tab(for: model))
+        let fix = try #require(folder.setups.setupFix(at: model.path))
         #expect(fix.workspace == folder.toolName(of: model))
         #expect(fix.folderOfSeveral)
         #expect(fix.projects.map(\.name) == ["xyz-backend"])
@@ -199,7 +199,7 @@ struct SetupAssistantEndToEndTests {
         #expect(fix.projects.first?.output == "Unknown database 'app_auth'")
         #expect(fix.projects.first?.settings?.setup == backend.settings.snapshot().setup)
 
-        let pane = folder.startSetupAssistant(prompt: Self.hostilePrompt)
+        let pane = folder.tabState.startSetupAssistant(prompt: Self.hostilePrompt)
         let tab = try #require(folder.tab(of: pane))
         #expect(tab !== workspaceTab)
         #expect(tab.customTitle == "workspace setup")
@@ -221,7 +221,7 @@ struct SetupAssistantEndToEndTests {
         let project = await disk.open(disk.repo())
         disk.locator.missing.withLock { $0 = true }
 
-        let pane = project.startSetupAssistant(prompt: Self.hostilePrompt)
+        let pane = project.tabState.startSetupAssistant(prompt: Self.hostilePrompt)
         #expect(await eventually { pane.agentMissing != nil })
         #expect(pane.command == nil)
 
@@ -241,11 +241,11 @@ struct SetupAssistantEndToEndTests {
         let disk = try await Self.started()
         let project = await disk.open(disk.repo())
         disk.locator.missing.withLock { $0 = true }
-        let pane = project.startSetupAssistant(prompt: "set up")
+        let pane = project.tabState.startSetupAssistant(prompt: "set up")
         #expect(await eventually { pane.agentMissing != nil })
 
         disk.locator.missing.withLock { $0 = false }
-        project.restart(pane)
+        project.panePrograms.restart(pane)
 
         #expect(await eventually { pane.command != nil })
         #expect(try await Self.shellWords(of: try #require(pane.command?.command)).last == "set up")
@@ -255,11 +255,11 @@ struct SetupAssistantEndToEndTests {
     func restartAfterStart() async throws {
         let disk = try await Self.started()
         let project = await disk.open(disk.repo())
-        let pane = project.startSetupAssistant(prompt: "set up")
+        let pane = project.tabState.startSetupAssistant(prompt: "set up")
         #expect(await eventually { pane.command != nil })
         let generation = pane.generation
 
-        project.restart(pane)
+        project.panePrograms.restart(pane)
 
         #expect(await eventually { pane.generation > generation })
         let words = try await Self.shellWords(of: try #require(pane.command?.command))
@@ -272,7 +272,7 @@ struct SetupAssistantEndToEndTests {
         let disk = try await Self.started()
         let repo = disk.repo()
         let project = await disk.open(repo)
-        let pane = project.startSetupAssistant(prompt: "set up")
+        let pane = project.tabState.startSetupAssistant(prompt: "set up")
         #expect(await eventually { pane.command != nil })
 
         await disk.relaunch()

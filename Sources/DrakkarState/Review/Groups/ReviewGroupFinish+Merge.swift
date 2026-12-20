@@ -47,7 +47,7 @@ extension ReviewGroupFinish {
     /// - Returns: The facts; `nil` when `workspace` is no such workspace.
     /// - Throws: Git's error, or why the host could not read them.
     func groupMergeFacts(of workspace: WorkspaceModel) async throws -> GroupMergeFacts? {
-        guard let project, let app, let group = project.workspaceGroup(of: workspace) else { return nil }
+        guard let project, let app, let group = project.groups.workspaceGroup(of: workspace) else { return nil }
         await delegate?.notebook.notesReady()
         let request = try await groupMergeRequest(of: workspace, group: group, caller: "")
         let read: GroupMergeDialogFacts
@@ -108,7 +108,7 @@ extension ReviewGroupFinish {
         return GroupMergeRequest(
             delete: try await groupDeleteRequest(of: workspace, group: group, caller: caller),
             names: names,
-            sessionTitle: project.tab(for: workspace)?.agentPane?.sessionTitle,
+            sessionTitle: project.tabState.tab(for: workspace)?.agentPane?.sessionTitle,
             projects: project.projects(of: workspace).map {
                 GroupMergeRequest.NamedProject(project: $0.root, name: $0.name)
             }
@@ -125,7 +125,7 @@ extension ReviewGroupFinish {
         let status = try await git.status(in: member.place.folder)
         guard let branch = status.branch ?? member.worktree.branch else { return nil }
         // A base checked out nowhere is merged into only once read as a local branch.
-        await member.store.readLocalBranches()
+        await member.store.gitState.readLocalBranches()
         let into = member.store.mergeTarget(of: member.worktree)
         let commits = try await git.log(
             LogQuery(scope: .revisions(["\(into.branch)..\(branch)"])),
@@ -152,7 +152,7 @@ extension ReviewGroupFinish {
         let key = PathKey.normalized(into.folder)
         let copy =
             into.isParent
-            ? project.groupWorkspace(withMemberAt: into.folder)
+            ? project.groups.groupWorkspace(withMemberAt: into.folder)
             : project.main
         if let copy {
             let places = project.projects(of: copy)
@@ -209,7 +209,7 @@ extension ReviewGroupFinish {
         }
         groupConflicts[ReviewStore.key(facts.workspace)] = nil
         let delete = UUID()
-        guard let group = facts.group ?? project.workspaceGroup(of: facts.workspace) else {
+        guard let group = facts.group ?? project.groups.workspaceGroup(of: facts.workspace) else {
             let done = GroupMergeDone(refusal: WorkspaceHold.gone.sentence(of: facts.workspace.name), hold: .gone)
             return GroupMergeAsk(done: done, delete: delete)
         }
@@ -306,7 +306,7 @@ extension ReviewGroupFinish {
         }
         if deleteAfter, !done.isMerged { finish.forget(asked.delete) }
         var facts = facts
-        if let read = done.facts, let group = facts.group ?? project.workspaceGroup(of: workspace) {
+        if let read = done.facts, let group = facts.group ?? project.groups.workspaceGroup(of: workspace) {
             let title = facts.title
             let way = facts.way
             facts = groupMergeFacts(read, of: workspace, group: group)
@@ -377,7 +377,7 @@ extension ReviewGroupFinish {
         mergedGroups[key] = facts.projects.map { "\($0.name) → \($0.into.branch)" }.joined(separator: ", ")
         groupConflicts[key] = nil
         if let carried = done.carried {
-            project.showCarry(
+            project.agentCopies.showCarry(
                 carried.carry,
                 of: workspace.path,
                 name: workspace.name,
@@ -392,7 +392,7 @@ extension ReviewGroupFinish {
             workspace: workspace.path,
             projects: result.projects
         )
-        if let delete, let group = facts.group ?? project.workspaceGroup(of: workspace) {
+        if let delete, let group = facts.group ?? project.groups.workspaceGroup(of: workspace) {
             await takeGroupDelete(
                 done.deleted,
                 id: delete,
@@ -566,7 +566,7 @@ extension ReviewGroupFinish {
         ask: ReviewFinish.HostChangeAsk
     ) async -> MCPToolResult {
         let name = project?.toolName(of: workspace) ?? workspace.name
-        guard let project, let app, let group = project.workspaceGroup(of: workspace) else {
+        guard let project, let app, let group = project.groups.workspaceGroup(of: workspace) else {
             let result = GroupMergeResult(workspace: name, refusal: WorkspaceHold.gone.sentence(of: name))
             return MCPToolResult(text: result.answer(undo: TrashKeeper.undoWindow), isError: true)
         }

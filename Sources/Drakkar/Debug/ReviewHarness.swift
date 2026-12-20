@@ -176,11 +176,11 @@ final class ReviewHarness {
             return
         }
         await settle()
-        if let shell = project.tabs.first { project.split(.sideBySide, kind: .shell, in: shell) }
-        if state != "mainnoclaude" { project.newTab(.claude) }
+        if let shell = project.tabs.first { project.tabState.split(.sideBySide, kind: .shell, in: shell) }
+        if state != "mainnoclaude" { project.tabState.newTab(.claude) }
         for name in ["fix-reattach", "ring-buffer", "docs-update"] {
             guard let workspace = project.workspaces.first(where: { $0.folderName == name }) else { continue }
-            project.open(workspace)
+            project.tabState.open(workspace)
             await settle(0.4)
         }
         if state == "sendmany" { addSecondAgent(to: project) }
@@ -192,9 +192,9 @@ final class ReviewHarness {
     /// `sendmany`: a second claude tab on your branch, the two named tests and api-docs.
     private func addSecondAgent(to project: ProjectStore) {
         guard let first = project.mainTabs.first(where: { $0.agentPane != nil }) else { return }
-        let second = project.newTab(.claude)
-        project.rename(first, to: "tests")
-        project.rename(second, to: "api-docs")
+        let second = project.tabState.newTab(.claude)
+        project.tabState.rename(first, to: "tests")
+        project.tabState.rename(second, to: "api-docs")
     }
 
     private func workspace(_ name: String, in project: ProjectStore) -> WorkspaceModel? {
@@ -271,7 +271,9 @@ final class ReviewHarness {
         guard state.hasPrefix("ask") else { return }
         guard state != "ask-term" else {
             project.viewState.show(.workspaces)
-            if let tab = project.tabs.first(where: { project.workspace(of: $0) === fix }) { project.activate(tab) }
+            if let tab = project.tabs.first(where: { project.workspace(of: $0) === fix }) {
+                project.tabState.activate(tab)
+            }
             await settle(0.4)
             await AskHarnessSample.showPanel(of: project, typing: nil)
             return

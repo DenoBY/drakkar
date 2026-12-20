@@ -544,7 +544,7 @@ package final class SharedFilesRunner {
         if WorkspaceCopyList.namesOnePath(line.pattern) {
             paths = [line.key]
         } else {
-            guard let found = try? await machine.store.copyPatternPaths(line.pattern) else { return nil }
+            guard let found = try? await machine.store.settings.copyPatternPaths(line.pattern) else { return nil }
             paths = found
         }
         var sent: [SentFile] = []

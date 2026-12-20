@@ -28,7 +28,7 @@ enum AgentFilesScenario {
             "Sources/DrakkarUI/Review/",
             "Sources/DrakkarUI/Diff/",
             "Sources/DrakkarState/Review/",
-            "Sources/DrakkarState/Project/AgentCopies/ProjectStore+AgentFiles.swift",
+            "Sources/DrakkarState/Project/AgentCopies/AgentCopies+Files.swift",
             "Sources/DrakkarState/Project/AgentCopies/AgentCopies.swift",
             "Sources/DrakkarModel/Git/GitParser+Tree.swift",
         ).adding(Scenarios.notices, Scenarios.tabs, Scenarios.newWorkspace, Scenarios.deleteWorkspace),
@@ -681,7 +681,7 @@ enum AgentFilesScenario {
             try s.check(
                 tab.agentPane === pane,
                 "the tab of \(made.name)'s claude in front",
-                got: project.title(of: tab)
+                got: project.tabState.title(of: tab)
             )
             let screen = try s.ui.screen(of: pane).replacingOccurrences(of: "\n", with: "")
             let task =

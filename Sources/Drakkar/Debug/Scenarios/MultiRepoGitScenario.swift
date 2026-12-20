@@ -42,6 +42,7 @@ enum MultiRepoGitScenario {
             "Sources/DrakkarUI/Components/SubmenuPanel.swift",
             "Sources/DrakkarUI/Window/BranchMenuRefresh.swift",
             "Sources/DrakkarState/Project/Groups/ProjectStore+Members.swift",
+            "Sources/DrakkarState/Project/Groups/WorkspaceGroups+Events.swift",
             "Sources/DrakkarState/Git/CommitFileDiff.swift",
         ).adding(Scenarios.notices),
         summary:

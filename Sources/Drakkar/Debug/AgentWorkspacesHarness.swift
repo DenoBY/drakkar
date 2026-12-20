@@ -122,13 +122,13 @@ final class AgentWorkspacesHarness {
 
     /// `login-redirect` with three children: login-form, token-refresh, api-auth.
     private func buildNested(_ backend: ProjectStore) async {
-        await backend.newWorkspace(
+        await backend.creations.newWorkspace(
             NewWorkspaceRequest(branchType: "feature", branchName: "login-redirect", agent: .claude)
         )
         await backend.refreshGit()
         guard let parent = backend.workspaces.first else { return }
         try? await run(Self.parentWork, extra: ["DIR": parent.path])
-        let results = await backend.newChildWorkspaces(
+        let results = await backend.creations.newChildWorkspaces(
             parent: parent,
             requests: [
                 ChildWorkspaceRequest(
@@ -168,7 +168,7 @@ final class AgentWorkspacesHarness {
             await settle()
             hooks.perform(.deleteWorkspace(backend, parent))
         } else {
-            backend.open(parent)
+            backend.tabState.open(parent)
         }
     }
 

@@ -131,13 +131,13 @@ extension InboxStore {
             return followed
         }
         if let workspace, taken.paneID == nil, taken.sessionID == nil {
-            if project.agentStage(of: workspace) != .agentStarted {
+            if project.creations.agentStage(of: workspace) != .agentStarted {
                 followed.status = .needsYou
                 return followed
             }
             // No pane yet, which is no closed tab: the agent starts after the setup.
             let waitsToStart = project.creations.agentTasks[PathKey.normalized(workspace.path)] != nil
-            if waitsToStart || project.runningSetup(at: workspace.path) != nil { return taken }
+            if waitsToStart || project.setups.runningSetup(at: workspace.path) != nil { return taken }
         }
         return taken.status == .finished ? taken : nil
     }

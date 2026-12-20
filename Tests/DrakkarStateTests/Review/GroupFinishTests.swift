@@ -40,7 +40,7 @@ struct GroupFinishTests {
         for (path, text) in rootFiles { try disk.write(path, text, in: disk.repo("ivroshe")) }
         let root = await disk.open(disk.repo("ivroshe"))
         if let rootSync { root.updatePreferences { $0.syncPaths = rootSync } }
-        await root.newWorkspace(
+        await root.creations.newWorkspace(
             NewWorkspaceRequest(
                 branchType: "feature",
                 branchName: "login",
@@ -416,7 +416,7 @@ struct GroupFinishTests {
         let setup = try await setup()
         let disk = setup.disk
         try disk.write("notes.txt", "agent's draft\n", in: setup.api)
-        let main = try #require(setup.root.newTab(.claude).agentPane)
+        let main = try #require(setup.root.tabState.newTab(.claude).agentPane)
         let apiBefore = try await head(setup.api, disk)
         let webBefore = try await head(setup.web, disk)
         await refresh(setup.root)
@@ -517,7 +517,7 @@ struct GroupFinishTests {
     func childMergesIntoParentProjects() async throws {
         let setup = try await setup(change: [:])
         let disk = setup.disk
-        await setup.root.newWorkspace(
+        await setup.root.creations.newWorkspace(
             NewWorkspaceRequest(
                 branchType: "feature",
                 branchName: "child",

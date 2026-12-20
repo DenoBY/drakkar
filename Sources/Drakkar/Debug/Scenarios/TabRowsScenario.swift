@@ -39,16 +39,16 @@ enum TabRowsScenario {
             "Sources/DrakkarUI/Workspaces/AgentWorktreeRows.swift",
             "Sources/DrakkarUI/Workspaces/WorkspacesSidebar+Worktrees.swift",
             "Sources/DrakkarState/App/AppStore+StatusLine.swift",
-            "Sources/DrakkarState/Project/AgentCopies/ProjectStore+CopyOwners.swift",
-            "Sources/DrakkarState/Project/AgentCopies/ProjectStore+SubagentCopies.swift",
-            "Sources/DrakkarState/Project/AgentCopies/ProjectStore+CleanCopies.swift",
+            "Sources/DrakkarState/Project/AgentCopies/AgentCopies+Owners.swift",
+            "Sources/DrakkarState/Project/AgentCopies/AgentCopies+Subagents.swift",
+            "Sources/DrakkarState/Project/AgentCopies/AgentCopies+Clean.swift",
             "Sources/DrakkarState/Project/AgentCopyState.swift",
-            "Sources/DrakkarState/Project/ProjectStore+Worktrees.swift",
+            "Sources/DrakkarState/Project/Worktrees/",
             "Sources/DrakkarHost/Claude/AgentFiles/WorktreeHooks.swift",
             "Sources/Drakkar/Debug/Scenarios/AgentCopiesScenario.swift",
             "Sources/DrakkarUI/Workspaces/WorkspaceRows.swift",
             "Sources/DrakkarUI/Components/InlineRename.swift",
-            "Sources/DrakkarState/Project/Tabs/ProjectStore+TabTitles.swift",
+            "Sources/DrakkarState/Project/Tabs/ProjectTabs+Titles.swift",
         ).adding(Scenarios.tabs),
         summary:
             "The context meter and an agent's copies stand under the tab they belong to once there are two tabs; "
@@ -245,7 +245,7 @@ enum TabRowsScenario {
             try s.check(
                 project.openTabs.count == 1,
                 "one tab left",
-                got: project.openTabs.map(project.title).joined(separator: ", ")
+                got: project.openTabs.map(project.tabState.title).joined(separator: ", ")
             )
             let rows = tabRows(in: window, s: s)
             try s.check(rows.isEmpty, "no tab rows with one tab", got: "\(rows.count)")
@@ -305,7 +305,7 @@ enum TabRowsScenario {
             } expect: {
                 let names = back ? automatic : [automatic[0], rowName]
                 try ScenarioCheckFailure.requireEqual(rowNames(in: window, s: s), names, "the tab rows")
-                try ScenarioCheckFailure.requireEqual(project.openTabs.map(project.title), names, "the tabs")
+                try ScenarioCheckFailure.requireEqual(project.openTabs.map(project.tabState.title), names, "the tabs")
                 try s.check(
                     sidebarViews(in: window, s: s).allSatisfy { !($0 is TabRenameRow) },
                     "no name field in the sidebar",
@@ -478,7 +478,7 @@ enum TabRowsScenario {
             let main = project.main.path
             let tabs: [UUID?] = [nil] + project.tabs(for: project.main).map(\.id)
             return tabs.first { tab in
-                project.agentWorktrees(under: main, tab: tab).contains { $0.folderName == name }
+                project.agentCopies.agentWorktrees(under: main, tab: tab).contains { $0.folderName == name }
             }
         }
     }

@@ -19,7 +19,7 @@ struct HostAgentEventsTests {
     func hooksReachTheStoreByTheTopic() async throws {
         let harness = Harness()
         let project = await harness.open()
-        let pane = try #require(project.newTab(.claude).agentPane)
+        let pane = try #require(project.tabState.newTab(.claude).agentPane)
         #expect(await eventually { pane.command != nil })
         let session = pane.hookSession
 
@@ -53,7 +53,7 @@ struct HostAgentEventsTests {
     func statusLineWithoutSession() async throws {
         let harness = Harness()
         let project = await harness.open()
-        let pane = try #require(project.newTab(.claude).agentPane)
+        let pane = try #require(project.tabState.newTab(.claude).agentPane)
         #expect(await eventually { pane.command != nil })
         let line = Data(
             #"{"model":{"display_name":"Opus"},"rate_limits":{"five_hour":{"used_percentage":40,"resets_at":1792504800}}}"#
@@ -68,7 +68,7 @@ struct HostAgentEventsTests {
     func recordsAfterAGap() async throws {
         let harness = Harness()
         let project = await harness.open()
-        let pane = try #require(project.newTab(.claude).agentPane)
+        let pane = try #require(project.tabState.newTab(.claude).agentPane)
         let session = try await startedSession(of: pane, harness: harness)
         let at = Date()
         harness.store.adoptAgentRecords([
@@ -101,7 +101,7 @@ struct HostAgentEventsTests {
     func recordHoldAfterAGap() async throws {
         let harness = Harness()
         let project = await harness.open()
-        let pane = try #require(project.newTab(.claude).agentPane)
+        let pane = try #require(project.tabState.newTab(.claude).agentPane)
         let session = try await doneSession(of: pane, harness: harness)
         var held = AgentHold()
         held.workspaces = 2
@@ -129,7 +129,7 @@ struct HostAgentEventsTests {
     func recordWithoutHold() async throws {
         let harness = Harness()
         let project = await harness.open()
-        let pane = try #require(project.newTab(.claude).agentPane)
+        let pane = try #require(project.tabState.newTab(.claude).agentPane)
         let session = try await doneSession(of: pane, harness: harness)
         let hold = pane.turn.hold
         harness.store.adoptAgentRecords([

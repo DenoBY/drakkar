@@ -305,7 +305,7 @@ final class WorkspaceSettingsSheet {
     private func done() {
         let projects = machines.shownForms.compactMap(\.project)
         guard close(saving: true) else { return }
-        for project in projects { project.markWorkspaceSetupAnswered() }
+        for project in projects { project.settings.markWorkspaceSetupAnswered() }
         onDone?()
     }
 
@@ -406,14 +406,14 @@ final class WorkspaceSettingsSheet {
     private func moveToProject() {
         Task {
             guard let project = form.project else { return }
-            let folder = await project.drakkarFolder()
+            let folder = await project.settings.drakkarFolder()
             let cardStillOpen = card.window != nil
             guard cardStillOpen else { return }
             guard folder.isUntracked, !folder.scripts.isEmpty else {
                 form.saveToRepository()
                 return
             }
-            confirmMoveToProject(scripts: folder.scripts, sharing: await project.movingFolderSharing())
+            confirmMoveToProject(scripts: folder.scripts, sharing: await project.settings.movingFolderSharing())
         }
     }
 
@@ -447,7 +447,7 @@ final class WorkspaceSettingsSheet {
     private func confirmMove() {
         Task {
             guard let project = form.project else { return }
-            confirmMove(folder: await project.drakkarFolder())
+            confirmMove(folder: await project.settings.drakkarFolder())
         }
     }
 

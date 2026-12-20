@@ -200,7 +200,7 @@ package final class CommitStore {
             if let name = request.branchName {
                 pending = name
             } else {
-                pending = await project.suggestedWorkspaceName()
+                pending = await project.creations.suggestedWorkspaceName()
             }
         }
         // Re-check after await: another copy may have been picked meanwhile.
@@ -461,25 +461,25 @@ package final class CommitStore {
 
     /// Counts the files changed since the stop that Abort loses besides the resolutions; `nil` when git could not.
     package func changesSinceStop(_ operation: GitOperation) async -> Int? {
-        await project?.changesSinceStop(operation, in: copy)
+        await project?.gitState.changesSinceStop(operation, in: copy)
     }
 
     /// Undoes the stopped merge or rebase after the user confirmed it, then reads the copy again;
     /// a refusal shows under the message.
     package func abortOperation(_ operation: GitOperation) async {
-        await finishOperation { project, copy in await project.abortOperation(operation, in: copy) }
+        await finishOperation { project, copy in await project.gitState.abortOperation(operation, in: copy) }
     }
 
     /// Finishes the stopped merge, or replays the rest of the rebase, then reads the copy again;
     /// a refusal shows under the message.
     package func continueOperation(_ operation: GitOperation) async {
-        await finishOperation { project, copy in await project.continueOperation(operation, in: copy) }
+        await finishOperation { project, copy in await project.gitState.continueOperation(operation, in: copy) }
     }
 
     /// Leaves out the commit the rebase stopped on after the user confirmed it, then reads the copy again;
     /// a refusal shows under the message.
     package func skipOperation(_ operation: GitOperation) async {
-        await finishOperation { project, copy in await project.skipOperation(operation, in: copy) }
+        await finishOperation { project, copy in await project.gitState.skipOperation(operation, in: copy) }
     }
 
     /// Returns true when Resolve… of `path` opens Merge…: a text file the stop still waits on; any other
@@ -573,7 +573,7 @@ package final class CommitStore {
                 in: copy.path
             )
         } catch {
-            if let failure = ProjectStore.longFailure(of: error) {
+            if let failure = ProjectGitState.longFailure(of: error) {
                 self.error = "git commit exited with \(failure.status). Nothing was committed."
                 errorOutput = failure.lines
             } else {
@@ -622,7 +622,7 @@ package final class CommitStore {
         // What is committed leaves the list; what is not stays checked for another try.
         await load()
         error = Self.partialFailure(committed: committed, failures: failures)
-        if failures.count == 1, let failure = ProjectStore.longFailure(of: failures[0].error) {
+        if failures.count == 1, let failure = ProjectGitState.longFailure(of: failures[0].error) {
             errorOutput = failure.lines
         }
         return false
@@ -632,7 +632,7 @@ package final class CommitStore {
     private static func partialFailure(committed: [String], failures: [(project: String, error: any Error)]) -> String {
         let failed = failures.map { failure in
             let reason =
-                ProjectStore.longFailure(of: failure.error).map { "git commit exited with \($0.status)" }
+                ProjectGitState.longFailure(of: failure.error).map { "git commit exited with \($0.status)" }
                 ?? ErrorText.of(failure.error)
             return "Not committed in \(failure.project): \(reason)."
         }

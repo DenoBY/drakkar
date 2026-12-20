@@ -9,10 +9,11 @@ import Foundation
 /// an unknown pane gets an error result. Every workspace tool this Mac's host decides and words (`agent.tool`), told
 /// what only the window knows (`WorkspaceInfoFacts`, `WorkspaceRowsFacts`, `CreationToolFacts`,
 /// `WorkspaceChangeFacts`); the window only does what the host's answer asks of it: adds the project, makes the
-/// children through ``ProjectStore/newChildWorkspaces(parent:requests:)``, or holds the workspace for a Merge or Delete
-/// and shows it as Review's own (``ReviewFinish/mergeForAgent(_:deleteAfter:caller:ask:)``,
-/// ``ReviewFinish/deleteForAgent(_:caller:ask:)``). No tool pushes, and none merges or deletes but those two, which the
-/// user asks for (SEC-5).
+/// children through
+/// ``WorkspaceCreation/newChildWorkspaces(parent:requests:checksAgentSetting:notifies:asker:requester:observer:)``, or
+/// holds the workspace for a Merge or Delete and shows it as Review's own
+/// (``ReviewFinish/mergeForAgent(_:deleteAfter:caller:ask:)``, ``ReviewFinish/deleteForAgent(_:caller:ask:)``). No tool
+/// pushes, and none merges or deletes but those two, which the user asks for (SEC-5).
 @MainActor
 final class AgentWorkspaceBroker {
     weak var app: AppStore?

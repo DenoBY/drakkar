@@ -45,7 +45,7 @@ struct MergedChildAgentFilesTests {
             try FileManager.default.moveItem(atPath: claude, toPath: elsewhere)
             try FileManager.default.createSymbolicLink(atPath: claude, withDestinationPath: elsewhere)
         }
-        let pane = try #require(project.addTab(in: parent.path, kind: .shell, start: nil).orderedPanes.first)
+        let pane = try #require(project.tabState.addTab(in: parent.path, kind: .shell, start: nil).orderedPanes.first)
         let task: JSONValue = ["task": "Do form", "name": "form", "type": "feature"]
         let result = await AgentWorkspaceBroker(app: disk.app)
             .call(tool: DrakkarMCPTools.createWorkspaces, arguments: ["tasks": [task]], agentID: pane.agentID)
@@ -227,7 +227,7 @@ struct MergedChildAgentFilesTests {
         #expect(child.isMerged)
         #expect(read(Self.skill, in: repo) == "one\nchild's\nthree\nfour from main\n")
         #expect(!child.agentFilesElsewhere)
-        #expect(await project.uncarriedAgentFiles(of: child) == .none)
+        #expect(await project.agentCopies.uncarriedAgentFiles(of: child) == .none)
     }
 
     @Test("A child kept for a conflict with its parent merges into main once the parent is gone")
@@ -296,7 +296,7 @@ struct MergedChildAgentFilesTests {
         }
         #expect(disk.app.trash.takeForUndo(undo.batch) != nil)
         // The folder is on its way back: the child's files do not move to the parent's target.
-        #expect(project.agentFilesBase(of: child)?.replacing == nil)
+        #expect(project.agentCopies.agentFilesBase(of: child)?.replacing == nil)
         disk.app.trash.finishUndo(undo.batch)
     }
 
