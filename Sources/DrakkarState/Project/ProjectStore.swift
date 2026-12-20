@@ -107,6 +107,8 @@ package final class ProjectStore: Identifiable {
     @ObservationIgnored package let tabState: ProjectTabs
     /// The programs of the project's panes: their starts, exits and sessions on a server.
     @ObservationIgnored package let panePrograms: PanePrograms
+    /// The lists of the project's copies, their tree, counts and busy state, and the Forget of a missing one.
+    @ObservationIgnored package let worktrees: ProjectWorktrees
     /// How the window shows the project: its mode and panels, the name being renamed, the saved positions.
     @ObservationIgnored package let viewState: ProjectViewState
 
@@ -164,6 +166,18 @@ package final class ProjectStore: Identifiable {
             creations: creations,
             app: app
         )
+        worktrees = ProjectWorktrees(
+            model: model,
+            watch: watch,
+            groups: groups,
+            removals: removals,
+            agentCopies: agentCopies,
+            setups: setups,
+            creations: creations,
+            tabState: tabState,
+            viewState: viewState,
+            app: app
+        )
         let preferences = app?.preferences(for: project.root)
         languageServersAllowed = preferences?.languageServersAllowed ?? false
         gitState = ProjectGitState(
@@ -186,6 +200,7 @@ package final class ProjectStore: Identifiable {
         viewState.delegate = self
         tabState.delegate = self
         panePrograms.delegate = self
+        worktrees.delegate = self
     }
 
     /// Takes what was saved about the project again, as its start does: a server's place once its server's word is
@@ -231,6 +246,22 @@ package final class ProjectStore: Identifiable {
 
     /// See ``ProjectModel/mainTabs``.
     package var mainTabs: [TabModel] { model.mainTabs }
+
+    /// See ``ProjectModel/topLevelWorkspaces``.
+    package var topLevelWorkspaces: [WorkspaceModel] { model.topLevelWorkspaces }
+
+    /// See ``ProjectModel/workspaceTree``.
+    package var workspaceTree: [(workspace: WorkspaceModel, depth: Int)] { model.workspaceTree }
+
+    /// See ``ProjectModel/children(of:)``.
+    package func children(of workspace: WorkspaceModel) -> [WorkspaceModel] {
+        model.children(of: workspace)
+    }
+
+    /// See ``ProjectModel/parentWorkspace(of:)``.
+    package func parentWorkspace(of copy: WorkspaceModel) -> WorkspaceModel? {
+        model.parentWorkspace(of: copy)
+    }
 
     /// See ``ProjectModel/tab(id:)``.
     package func tab(id: UUID) -> TabModel? {

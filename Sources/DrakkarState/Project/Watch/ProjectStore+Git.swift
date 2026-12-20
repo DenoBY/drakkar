@@ -85,14 +85,14 @@ extension ProjectStore: ProjectWatchDelegate {
             guard repository.rootHasCommits == true, let inventory else { return }
             // Creations still copying or setting up don't hold the list back: `adopt` leaves them out.
             if watch.takesList(of: started) {
-                adopt(inventory)
+                worktrees.adopt(inventory)
                 await (owner ?? self).groups.syncGroupModels(listed: self)
             }
             // Before the counts: they measure a workspace against where it merges.
             await readLocalBranches()
             await watch.updateFolderWatches()
-            await assignMissingPorts()
-            let workRead = await refreshCounts()
+            await worktrees.assignMissingPorts()
+            let workRead = await worktrees.refreshCounts()
             for copy in [main] + copies { copy.gitRevision += 1 }
             gitState.refsRevision += 1
             // A closed `⑂ N agent worktrees` row shows `N clean · Clean up` once each copy was checked:
@@ -102,7 +102,7 @@ extension ProjectStore: ProjectWatchDelegate {
             let unchecked = agentWorktrees.values.contains {
                 $0.contains { $0.availability == .present && $0.busyReasons == nil }
             }
-            if unchecked { await refreshBusy(workRead: workRead) }
+            if unchecked { await worktrees.refreshBusy(workRead: workRead) }
         } catch {
             Self.log.error("Git refresh failed", error: error)
         }
@@ -126,7 +126,7 @@ extension ProjectStore: ProjectWatchDelegate {
         guard repository.rootHasCommits == true else { return }
         let unwatched = (agentWorktrees.values.joined() + externalWorktrees).filter { $0.availability == .present }
         guard !unwatched.isEmpty else { return }
-        await refreshCounts(of: unwatched)
+        await worktrees.refreshCounts(of: unwatched)
         for copy in unwatched { copy.gitRevision += 1 }
         for copy in unwatched {
             // Re-check after await: a copy may have left the list meanwhile.
@@ -162,7 +162,7 @@ extension ProjectStore: ProjectWatchDelegate {
             main.gitRevision += 1
             // Every copy is measured against the main checkout's branch.
             if main.branch != branch {
-                await refreshCounts()
+                await worktrees.refreshCounts()
                 for copy in copies { copy.gitRevision += 1 }
                 return
             }
@@ -170,7 +170,7 @@ extension ProjectStore: ProjectWatchDelegate {
             agentCopies.scheduleAgentFileChecks(after: [main])
         }
         let touched = copies.filter { targets.copies.contains(GitRefreshRouter.key(PathKey.normalized($0.path))) }
-        await refreshCounts(of: touched)
+        await worktrees.refreshCounts(of: touched)
         for copy in touched { copy.gitRevision += 1 }
     }
 
@@ -233,8 +233,8 @@ extension ProjectStore: ProjectWatchDelegate {
     /// The branch whose move reads `copy` again: a workspace's default base, an agent's copy's parent's
     /// branch; `nil` for external worktrees.
     private func refreshBase(of copy: WorkspaceModel) -> String? {
-        if workspaces.contains(where: { $0 === copy }) { return defaultBase(of: copy) }
-        return agentWorktrees.first { $0.value.contains { $0 === copy } }.map { countBase(of: $0.key) }
+        if workspaces.contains(where: { $0 === copy }) { return worktrees.defaultBase(of: copy) }
+        return agentWorktrees.first { $0.value.contains { $0 === copy } }.map { worktrees.countBase(of: $0.key) }
     }
 
     /// Returns whether `path` may be a file of workspace settings: a settings file, an agent's copy-list file, or

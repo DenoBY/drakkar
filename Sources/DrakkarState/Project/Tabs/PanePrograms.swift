@@ -45,6 +45,10 @@ protocol PaneProgramsDelegate: AnyObject {
 }
 
 extension ProjectStore: PaneProgramsDelegate {
+    func workspaceEnvironment(of tab: TabModel) -> [String: String] {
+        worktrees.workspaceEnvironment(of: tab)
+    }
+
     var askedSessionIDs: Set<String> {
         askStore?.sessionIDs ?? []
     }

@@ -193,13 +193,13 @@ struct RefreshBenchmarks {
             print("BENCH Full refresh #\(run) checks after it, \(label): \(after.line); \(runner.summary)")
         }
         runner.reset()
-        let counts = await LoadSample.measure { await project.refreshCounts() }
+        let counts = await LoadSample.measure { await project.worktrees.refreshCounts() }
         print("BENCH refreshCounts(), \(label): \(counts.line); \(runner.summary)")
         await runner.settle()
         if let copy = project.agentWorktrees.values.joined().first {
             runner.reset()
             let one = await LoadSample.measure {
-                await project.refreshCounts(of: copy)
+                await project.worktrees.refreshCounts(of: copy)
                 await runner.settle()
             }
             print("BENCH refreshCounts(of:) one agent's copy with its checks, \(label): \(one.line); \(runner.summary)")
@@ -207,7 +207,7 @@ struct RefreshBenchmarks {
         if let workspace = project.workspaces.first {
             runner.reset()
             let one = await LoadSample.measure {
-                await project.refreshCounts(of: workspace)
+                await project.worktrees.refreshCounts(of: workspace)
                 await runner.settle()
             }
             print("BENCH refreshCounts(of:) one workspace with its checks, \(label): \(one.line); \(runner.summary)")

@@ -60,7 +60,7 @@ struct GroupCopiesTests {
         let fixture = try await agent.fixture()
         let root = fixture.root
         let copy = try await keptCopy(fixture, name: "c1")
-        for store in root.members { await store.refreshBusy() }
+        for store in root.members { await store.worktrees.refreshBusy() }
 
         #expect(root.agentCopies.cleanCopyCount(under: fixture.model.path) == 1)
         let plan = try #require(await root.agentCopies.planCleanup(under: fixture.model.path))
@@ -126,7 +126,7 @@ struct GroupCopiesTests {
         let copy = try await keptCopy(fixture, name: "c2")
         try fixture.disk.write("feature.txt", "done\n", in: copy.appending(path: "web"))
         await agent.refresh(fixture)
-        for store in root.members { await store.refreshBusy() }
+        for store in root.members { await store.worktrees.refreshBusy() }
 
         #expect(root.agentCopies.cleanCopyCount(under: fixture.model.path) == 0)
         let plan = try #require(await root.agentCopies.planCleanup(under: fixture.model.path))

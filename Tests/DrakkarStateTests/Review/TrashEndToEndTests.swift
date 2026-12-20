@@ -599,7 +599,7 @@ struct TrashEndToEndTests {
         #expect(try await tip("feature/vanished", in: repo, disk: disk) != nil)
         await project.refreshGit()
         #expect(workspace.availability == .missing)
-        await project.forgetMissing(workspace)
+        await project.worktrees.forgetMissing(workspace)
         #expect(disk.gitdirEntries(in: repo).isEmpty)
         #expect(project.workspaces.isEmpty)
     }

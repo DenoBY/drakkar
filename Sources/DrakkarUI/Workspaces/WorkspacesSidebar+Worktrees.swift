@@ -272,7 +272,7 @@ extension WorkspacesSidebar {
     }
 
     private func refreshBusy(of store: ProjectStore) {
-        Task { @MainActor [weak store] in await store?.refreshBusy() }
+        Task { @MainActor [weak store] in await store?.worktrees.refreshBusy() }
     }
 
     // MARK: - Clean up
@@ -446,7 +446,7 @@ extension WorkspacesSidebar {
                 title: "Forget",
                 run: inPlace(of: project) { [weak project, weak workspace] in
                     guard let project, let workspace else { return }
-                    project.requestForget(workspace)
+                    project.worktrees.requestForget(workspace)
                 }
             ),
             RowAction(title: "Show where it was", hint: "The nearest folder still there: \(display)") {
@@ -574,7 +574,7 @@ extension WorkspacesSidebar {
             ? MenuItem(
                 "Forget…",
                 icon: .trash,
-                action: act { project, copy in project.requestForget(copy) }
+                action: act { project, copy in project.worktrees.requestForget(copy) }
             )
             : MenuItem(
                 "Delete…",
@@ -617,7 +617,7 @@ extension WorkspacesSidebar {
         let run: () -> Void = { [weak dialog, weak project, weak copy] in
             dialog?.close()
             guard let project, let copy else { return }
-            Task { await project.unlock(copy) }
+            Task { await project.worktrees.unlock(copy) }
         }
         cancel.onPress = { [weak dialog] in dialog?.close() }
         unlock.onPress = run

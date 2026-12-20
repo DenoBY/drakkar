@@ -56,7 +56,7 @@ struct CopyOwnerTests {
         session: String,
         pane: PaneModel?
     ) async throws -> WorkspaceModel {
-        var environment = fixture.project.workspaceEnvironment(of: fixture.first)
+        var environment = fixture.project.worktrees.workspaceEnvironment(of: fixture.first)
         if let pane { environment[DrakkarEnvironment.agentID] = pane.agentID }
         let input = try JSONSerialization.data(withJSONObject: [
             "session_id": session, "cwd": fixture.disk.repo().path(percentEncoded: false),
@@ -142,7 +142,9 @@ struct CopyOwnerTests {
     /// its own so nothing removes it, and lists the worktrees again.
     private func addBeforeMarker(_ name: String, _ fixture: Fixture) async throws -> URL {
         let main = fixture.project.main.path
-        let folder = try #require(fixture.project.agentWorktreesFolder(workspace: WorktreeLocation.mainAgentsName))
+        let folder = try #require(
+            fixture.project.worktrees.agentWorktreesFolder(workspace: WorktreeLocation.mainAgentsName)
+        )
         let path = folder.appending(path: name, directoryHint: .isDirectory)
         let add = ["worktree", "add", "--quiet", "-b", "drakkar/\(name)", path.path(percentEncoded: false), "HEAD"]
         try await fixture.disk.git(add, in: main)

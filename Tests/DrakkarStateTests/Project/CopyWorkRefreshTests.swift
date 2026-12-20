@@ -151,10 +151,10 @@ struct CopyWorkRefreshTests {
         try await fixture.disk.git("merge", "--ff-only", "--quiet", "worktree-agent-a1", in: fixture.repo)
         let newer = await fixture.project.agentCopies.readRefs()
 
-        await fixture.project.refreshCounts(of: copy, refs: newer)
+        await fixture.project.worktrees.refreshCounts(of: copy, refs: newer)
         #expect(copy.commitsAhead == 0)
         // The older refs still name main before the merge: that read finishing last changes nothing.
-        await fixture.project.refreshCounts(of: copy, refs: older)
+        await fixture.project.worktrees.refreshCounts(of: copy, refs: older)
         #expect(copy.commitsAhead == 0)
     }
 

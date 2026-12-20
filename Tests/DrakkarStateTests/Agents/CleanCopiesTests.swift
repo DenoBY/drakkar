@@ -152,7 +152,7 @@ struct CleanCopiesTests {
         let result = try await disk.runner.run(
             ProcessRequest(
                 executable: scripts.create.path(percentEncoded: false),
-                environment: project.workspaceEnvironment(of: tab),
+                environment: project.worktrees.workspaceEnvironment(of: tab),
                 input: input
             )
         )
@@ -178,7 +178,7 @@ struct CleanCopiesTests {
         await project.refreshGit()
         #expect(await eventually { project.agentCopies.removalCheckTask == nil && project.watch.refreshTask == nil })
         #expect(disk.exists(copy))
-        await project.refreshBusy()
+        await project.worktrees.refreshBusy()
         let stopped = try #require(project.agentWorktrees(of: project.main).first)
         #expect(project.agentCopies.copyState(of: stopped) == .clean)
         #expect(project.agentCopies.cleanCopyCount(under: project.main.path) == 1)
@@ -208,7 +208,7 @@ struct CleanCopiesTests {
         // Pushed: another branch holds every commit, so none is unique.
         try await disk.git("update-ref", "refs/remotes/origin/test/editor-fixes", tip, in: repo)
         await project.refreshGit()
-        await project.refreshBusy()
+        await project.worktrees.refreshBusy()
 
         let row = try #require(project.agentWorktrees(of: project.main).first)
         #expect(row.uniqueCommits == 0)
@@ -252,7 +252,7 @@ struct CleanCopiesTests {
         let foreign = try await disk.addClaudeCopy("wf_foreign-1", base: base, in: repo)
         try await disk.git("worktree", "lock", "--reason", "backup tool", foreign.path(percentEncoded: false), in: repo)
         await project.refreshGit()
-        await project.refreshBusy()
+        await project.worktrees.refreshBusy()
         #expect(project.agentCopies.cleanCopyCount(under: project.main.path) == 1)
 
         let plan = try #require(await project.agentCopies.planCleanup(under: project.main.path))
@@ -312,7 +312,7 @@ struct CleanCopiesTests {
         try await disk.git("merge", "--squash", "--quiet", "worktree-editor-fixes-test", in: repo)
         try await disk.commitAll("editor fixes", in: repo)
         await project.refreshGit()
-        await project.refreshBusy()
+        await project.worktrees.refreshBusy()
         return copy
     }
 
@@ -347,7 +347,7 @@ struct CleanCopiesTests {
         let copy = try await squashedCopy(disk, project: project)
         try disk.write("c.txt", "c\n", in: copy)
         try await disk.commitAll("c", in: copy)
-        await project.refreshBusy()
+        await project.worktrees.refreshBusy()
 
         let row = try #require(project.agentWorktrees(of: project.main).first)
         #expect(!row.changesInParent)
@@ -405,7 +405,7 @@ struct CleanCopiesTests {
         try disk.write("m2.txt", "m2\n", in: second)
         try await disk.commitAll("second work", in: second)
         await project.refreshGit()
-        await project.refreshBusy()
+        await project.worktrees.refreshBusy()
         let rows = project.agentWorktrees(of: project.main)
         let firstRow = try #require(rows.first { $0.folderName == "agent-m1" })
         let secondRow = try #require(rows.first { $0.folderName == "agent-m2" })
@@ -442,7 +442,7 @@ struct CleanCopiesTests {
         try disk.write("w1.txt", "w1\n", in: copy)
         try await disk.commitAll("copy work", in: copy)
         await project.refreshGit()
-        await project.refreshBusy()
+        await project.worktrees.refreshBusy()
         let row = try #require(project.agentWorktrees(of: workspace).first)
         #expect(row.copyState == .unmerged(additions: 1, deletions: 0))
 
@@ -471,7 +471,7 @@ struct CleanCopiesTests {
         }
         send(.subagentStart)
         await project.refreshGit()
-        await project.refreshBusy()
+        await project.worktrees.refreshBusy()
         let row = try #require(project.agentWorktrees(of: project.main).first)
         guard case .unmerged = row.copyState else {
             Issue.record("expected unmerged work, got \(String(describing: row.copyState))")

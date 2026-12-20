@@ -235,7 +235,7 @@ extension WorkspaceSetups {
         )
         let duration = clock.now - start
         // Re-check after await: the workspace may have been deleted meanwhile, its state with it
-        // (``ProjectStore/forgetWorkspaceState(at:stoppingServers:)``), and another made at its path.
+        // (``ProjectWorktrees/forgetWorkspaceState(at:stoppingServers:)``), and another made at its path.
         guard model.workspaces.contains(where: { $0 === workspace }) else { return nil }
         running[key] = nil
         let run = outcome.map { WorkspaceCommandRun($0, command: setup ?? "", started: started, duration: duration) }

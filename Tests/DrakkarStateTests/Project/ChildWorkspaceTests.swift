@@ -79,7 +79,7 @@ struct ChildWorkspaceTests {
         #expect(Set(project.children(of: parent).map(\.path)) == Set(children.map(\.workspace.path)))
         #expect(project.topLevelWorkspaces.map(\.path) == [parent.path])
         #expect(project.workspaces.count == 4)
-        #expect(project.defaultBase(of: children[0].workspace) == "feature/login-redirect")
+        #expect(project.worktrees.defaultBase(of: children[0].workspace) == "feature/login-redirect")
         #expect(project.mergeTarget(of: children[0].workspace).folder == parent.path)
 
         #expect(project.activeTabID == activeBefore)
@@ -223,14 +223,14 @@ struct ChildWorkspaceTests {
         ).workspace
         try await disk.git("worktree", "remove", "--force", parent.path.path(percentEncoded: false), in: disk.repo())
         await project.refreshGit()
-        await project.forgetMissing(parent)
+        await project.worktrees.forgetMissing(parent)
         await project.refreshGit()
         #expect(project.workspaces.map(\.path) == [child.path])
         #expect(project.topLevelWorkspaces.map(\.path) == [child.path])
         #expect(project.childWorkspaces.isEmpty)
         #expect(child.parentPath == nil)
         #expect(child.parentBranch == "feature/login-redirect")
-        #expect(project.defaultBase(of: child) == "main")
+        #expect(project.worktrees.defaultBase(of: child) == "main")
     }
 
     @Test("A workspace typed later at a deleted parent's folder is not the child's parent: its marker id differs")
@@ -253,7 +253,7 @@ struct ChildWorkspaceTests {
         let path = parent.path
         try await disk.git("worktree", "remove", "--force", path.path(percentEncoded: false), in: disk.repo())
         await project.refreshGit()
-        await project.forgetMissing(parent)
+        await project.worktrees.forgetMissing(parent)
         await project.refreshGit()
         let layout = try #require(project.watch.worktreeLayout)
         _ = try await project.services.worktrees.create(
@@ -271,7 +271,7 @@ struct ChildWorkspaceTests {
         #expect(child.parentPath == nil)
         #expect(project.parentWorkspace(of: child) == nil)
         #expect(!project.mergeTarget(of: child).isParent)
-        #expect(project.defaultBase(of: child) == "main")
+        #expect(project.worktrees.defaultBase(of: child) == "main")
     }
 
     @Test("A setup that needs approval asks once for the batch; the agents start with their tasks after Run")

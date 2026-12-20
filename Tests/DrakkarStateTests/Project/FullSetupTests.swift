@@ -256,7 +256,7 @@ struct FullSetupTests {
         let fixture = try await workspaceWithFullSetup()
         let (project, workspace) = (fixture.project, fixture.workspace)
         project.setups.runningFull[PathKey.normalized(workspace.path)] = "make full"
-        project.forgetWorkspaceState(at: workspace.path)
+        project.worktrees.forgetWorkspaceState(at: workspace.path)
         #expect(!project.setups.runsFullSetup(at: workspace.path))
     }
 

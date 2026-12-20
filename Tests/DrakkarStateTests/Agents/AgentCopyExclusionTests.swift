@@ -54,7 +54,7 @@ struct AgentCopyExclusionTests {
         let result = try await disk.runner.run(
             ProcessRequest(
                 executable: scripts.create.path(percentEncoded: false),
-                environment: project.workspaceEnvironment(of: tab),
+                environment: project.worktrees.workspaceEnvironment(of: tab),
                 input: input
             )
         )
@@ -167,7 +167,7 @@ struct AgentCopyExclusionTests {
         let workspace = try await disk.newWorkspace(in: project)
         #expect(!isInside(workspace.path, repo))
         let tab = project.tabState.addTab(in: workspace.path, kind: .shell, start: nil)
-        let folder = try #require(project.workspaceEnvironment(of: tab)[WorkspaceEnvironment.agentWorktrees])
+        let folder = try #require(project.worktrees.workspaceEnvironment(of: tab)[WorkspaceEnvironment.agentWorktrees])
         #expect(folder.hasSuffix("/agents/ws-1"))
         #expect(!isInside(URL(filePath: folder, directoryHint: .isDirectory), repo))
 
@@ -230,7 +230,7 @@ struct AgentCopyExclusionTests {
         let project = await disk.open(repo)
         let workspace = try await disk.newWorkspace(in: project)
         let tab = project.tabState.addTab(in: workspace.path, kind: .shell, start: nil)
-        #expect(project.workspaceEnvironment(of: tab)[WorkspaceEnvironment.agentWorktrees] == nil)
+        #expect(project.worktrees.workspaceEnvironment(of: tab)[WorkspaceEnvironment.agentWorktrees] == nil)
 
         let copy = try await runCreateHook(
             disk: disk,

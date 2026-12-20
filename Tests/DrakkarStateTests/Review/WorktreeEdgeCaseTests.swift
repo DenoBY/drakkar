@@ -544,7 +544,7 @@ struct WorktreeEdgeCaseTests {
         await project.refreshGit()
         #expect(project.agentWorktrees(of: second).map(\.folderName) == ["agent-p1"])
         #expect(project.agentWorktrees(of: project.main).map(\.folderName) == ["agent-p0"])
-        await project.refreshBusy()
+        await project.worktrees.refreshBusy()
         #expect(project.agentWorktrees(of: second).first?.copyState == .clean)
         _ = ambiguous
     }
@@ -608,7 +608,7 @@ struct WorktreeEdgeCaseTests {
         try FileManager.default.removeItem(at: second.path)
         await project.refreshGit()
         #expect(second.availability == .missing)
-        await project.forgetMissing(second)
+        await project.worktrees.forgetMissing(second)
         await disk.app.trash.purgeWaiting()
         #expect(disk.gitdirEntries(in: disk.repo()) == ["agent-s"])
     }

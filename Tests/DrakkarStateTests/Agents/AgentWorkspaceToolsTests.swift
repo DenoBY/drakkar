@@ -676,7 +676,7 @@ struct AgentWorkspaceToolsTests {
         let fixture = try await parentOnDisk()
         let project = fixture.project
         let child = try await child(fixture)
-        try await project.renameBranch(of: child, from: "feature/form", to: "feature/form-renamed")
+        try await project.worktrees.renameBranch(of: child, from: "feature/form", to: "feature/form-renamed")
         let marker = try await WorktreeMarkerStore(git: fixture.disk.client).read(in: child.path)
         #expect(marker?.branch == "feature/form-renamed")
         #expect(child.branch == "feature/form-renamed")

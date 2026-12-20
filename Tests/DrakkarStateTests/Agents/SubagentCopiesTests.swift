@@ -89,7 +89,7 @@ struct SubagentCopiesTests {
         tab: TabModel? = nil,
         environment: [String: String]? = nil
     ) async throws -> String {
-        let environment = environment ?? fixture.project.workspaceEnvironment(of: tab ?? fixture.tab)
+        let environment = environment ?? fixture.project.worktrees.workspaceEnvironment(of: tab ?? fixture.tab)
         let input = try JSONSerialization.data(withJSONObject: [
             "session_id": session, "cwd": (folder ?? fixture.disk.repo()).path(percentEncoded: false),
             "hook_event_name": "WorktreeCreate", "name": name,
@@ -146,7 +146,7 @@ struct SubagentCopiesTests {
         let fixture = try await fixture()
         let project = fixture.project
         let folder = try #require(
-            fixture.project.workspaceEnvironment(of: fixture.tab)[WorkspaceEnvironment.agentWorktrees]
+            fixture.project.worktrees.workspaceEnvironment(of: fixture.tab)[WorkspaceEnvironment.agentWorktrees]
         )
         #expect(folder.hasSuffix("/agents/main"))
         #expect(folder.hasPrefix(WorkspaceEnvironment.path(of: fixture.disk.workspacesRoot)))
@@ -454,7 +454,7 @@ struct SubagentCopiesTests {
     func unmarkedCopyStays() async throws {
         let fixture = try await fixture()
         let folder = try #require(
-            fixture.project.workspaceEnvironment(of: fixture.tab)[WorkspaceEnvironment.agentWorktrees]
+            fixture.project.worktrees.workspaceEnvironment(of: fixture.tab)[WorkspaceEnvironment.agentWorktrees]
         )
         let path = folder + "/agent-a14"
         let repo = fixture.disk.repo()
@@ -1055,7 +1055,7 @@ struct SubagentCopiesTests {
         let model = try await keptCopy(fixture, name: "agent-a25", writing: [:])
         let skills = model.path.appending(path: ".claude/skills/build", directoryHint: .isDirectory)
         try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: skills.path(percentEncoded: false))
-        await fixture.project.refreshBusy()
+        await fixture.project.worktrees.refreshBusy()
         #expect(model.agentFileEdits == .unreadable)
         // Kept, but its row names no count: `unmerged`.
         #expect(model.copyWork.exists && !model.copyWork.holdsOnlyAgentFiles)
@@ -1524,13 +1524,15 @@ struct SubagentCopiesTests {
         let (disk, project) = (fixture.disk, fixture.project)
         let workspace = try await disk.newWorkspace(in: project, type: "feature", name: "scoped")
         let workspaceTab = project.tabState.addTab(in: workspace.path, kind: .shell, start: nil)
-        let agents = try #require(project.workspaceEnvironment(of: workspaceTab)[WorkspaceEnvironment.agentWorktrees])
+        let agents = try #require(
+            project.worktrees.workspaceEnvironment(of: workspaceTab)[WorkspaceEnvironment.agentWorktrees]
+        )
         let path = try await makeCopy(fixture, name: "agent-a33", in: workspace.path, tab: workspaceTab)
         await project.refreshGit()
         let model = try #require(copy(fixture, at: path))
         let tab = project.tabState.addTab(in: model.path, kind: .shell, start: nil)
 
-        #expect(project.workspaceEnvironment(of: tab)[WorkspaceEnvironment.agentWorktrees] == agents)
+        #expect(project.worktrees.workspaceEnvironment(of: tab)[WorkspaceEnvironment.agentWorktrees] == agents)
     }
 
     @Test("Another Drakkar's clean copy stays: neither its stop nor opening the project nor Clean up removes it")
@@ -1622,7 +1624,7 @@ struct SubagentCopiesTests {
         let tab = fixture.project.tabState.addTab(in: fixture.project.main.path, kind: .shell, start: nil)
         let pane = try #require(tab.orderedPanes.first)
         let session = "9a8b7c6d-0000-4e5f-8a9b-000000000006"
-        var environment = fixture.project.workspaceEnvironment(of: tab)
+        var environment = fixture.project.worktrees.workspaceEnvironment(of: tab)
         environment[DrakkarEnvironment.agentID] = pane.agentID
         let second = try await makeCopy(fixture, name: "again", session: session, environment: environment)
         #expect(PathKey.normalized(URL(filePath: first)) == PathKey.normalized(URL(filePath: second)))

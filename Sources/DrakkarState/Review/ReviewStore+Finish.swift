@@ -254,7 +254,7 @@ extension ReviewStore {
             return .name("\(workspace.name) changed meanwhile. Try again.")
         }
         if let refusal = renameRefusal(of: workspace) { return .busy(refusal) }
-        try await project.renameBranch(of: workspace, from: current, to: name)
+        try await project.worktrees.renameBranch(of: workspace, from: current, to: name)
         return nil
     }
 

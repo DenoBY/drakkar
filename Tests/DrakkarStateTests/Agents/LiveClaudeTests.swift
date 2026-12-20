@@ -1197,7 +1197,7 @@ struct LiveClaudeTests {
         let fixture = try await fixture(serviceRunner: runner)
         let disk = fixture.disk
         let tab = try #require(disk.app.place(ofAgent: fixture.agent)?.tab)
-        var environment = fixture.project.workspaceEnvironment(of: tab)
+        var environment = fixture.project.worktrees.workspaceEnvironment(of: tab)
         let folder = try #require(environment[WorkspaceEnvironment.agentWorktrees])
         let scriptLog = try logRemoveScript(of: fixture)
         // Every git `claude` runs, its own and the hook scripts', goes through a logging `git` first.
@@ -1323,7 +1323,7 @@ struct LiveClaudeTests {
         let (fixture, tab) = try await groupFixture(runner: runner)
         let disk = fixture.disk
         let group = try #require(disk.app.workspaceGroups.first)
-        let environment = fixture.project.workspaceEnvironment(of: tab)
+        let environment = fixture.project.worktrees.workspaceEnvironment(of: tab)
         let folder = try #require(environment[WorkspaceEnvironment.agentWorktrees])
         #expect(environment[WorkspaceEnvironment.group] == WorkspaceEnvironment.path(of: group.folder))
         let run = try await claude(
@@ -1450,7 +1450,7 @@ struct LiveClaudeTests {
         )
         let (disk, workspace) = (fixture.disk, fixture.parent)
         let tab = try #require(disk.app.place(ofAgent: fixture.agent)?.tab)
-        let environment = fixture.project.workspaceEnvironment(of: tab)
+        let environment = fixture.project.worktrees.workspaceEnvironment(of: tab)
         let folder = try #require(environment[WorkspaceEnvironment.agentWorktrees])
         let base = try await disk.git("rev-parse", "HEAD", in: workspace.path)
         let scriptLog = try logRemoveScript(of: fixture)
@@ -1584,7 +1584,7 @@ struct LiveClaudeTests {
         )
         let (disk, workspace) = (fixture.disk, fixture.parent)
         let tab = try #require(disk.app.place(ofAgent: fixture.agent)?.tab)
-        let environment = fixture.project.workspaceEnvironment(of: tab)
+        let environment = fixture.project.worktrees.workspaceEnvironment(of: tab)
         let folder = try #require(environment[WorkspaceEnvironment.agentWorktrees])
         let base = try await disk.git("rev-parse", "HEAD", in: workspace.path)
         fixture.hooks.received.events.withLock { $0 = [] }

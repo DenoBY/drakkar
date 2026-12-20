@@ -44,6 +44,14 @@ protocol WorkspaceCreationDelegate: AnyObject {
 }
 
 extension ProjectStore: WorkspaceCreationDelegate {
+    func forgetEarlierWorkspace(at path: URL) {
+        worktrees.forgetEarlierWorkspace(at: path)
+    }
+
+    func adoptCreated(_ created: Workspace, origin: WorkspaceOrigin?, ports: PortBlock?) -> WorkspaceModel {
+        worktrees.adoptCreated(created, origin: origin, ports: ports)
+    }
+
     func creations(at root: URL) -> WorkspaceCreation? {
         projectStore(at: root)?.creations
     }

@@ -69,7 +69,7 @@ struct GroupAgentTests {
         let made = try await fixture.disk.runner.run(
             ProcessRequest(
                 executable: scripts.create.path(percentEncoded: false),
-                environment: fixture.root.workspaceEnvironment(of: fixture.tab),
+                environment: fixture.root.worktrees.workspaceEnvironment(of: fixture.tab),
                 input: input
             )
         )
@@ -101,7 +101,7 @@ struct GroupAgentTests {
         let fixture = try await fixture()
         let (root, group, tab) = (fixture.root, fixture.group, fixture.tab)
         #expect(PathKey.normalized(tab.workspacePath) == PathKey.normalized(group.folder))
-        let environment = root.workspaceEnvironment(of: tab)
+        let environment = root.worktrees.workspaceEnvironment(of: tab)
         #expect(environment[WorkspaceEnvironment.group] == WorkspaceEnvironment.path(of: group.folder))
         #expect(environment[WorkspaceEnvironment.workspace] == "ws-1")
         #expect(environment[WorkspaceEnvironment.agentWorktrees]?.hasSuffix("/agents/ws-1") == true)
@@ -113,7 +113,7 @@ struct GroupAgentTests {
         #expect(environment[WorkspaceEnvironment.groupPortBase] == String(block.base))
         #expect(environment[WorkspaceEnvironment.projects] == "api\nweb")
         let docs = fixture.disk.repo("ivroshe/docs")
-        #expect(root.additionalDirectories(of: tab).map(PathKey.normalized) == [PathKey.normalized(docs)])
+        #expect(root.worktrees.additionalDirectories(of: tab).map(PathKey.normalized) == [PathKey.normalized(docs)])
 
         // This Mac's host knows the pane's place once the window told it, before any hook of its agent.
         let played = fixture.disk.played
@@ -161,7 +161,7 @@ struct GroupAgentTests {
         let copy = try await makeCopy(fixture, name: "agent-g1")
         #expect(RootLink.isLink("plan.md", in: copy, root: fixture.model.path))
         #expect(RootLink.isLink("compose.yml", in: copy, root: disk.repo("ivroshe")))
-        let environment = root.workspaceEnvironment(of: fixture.tab)
+        let environment = root.worktrees.workspaceEnvironment(of: fixture.tab)
         #expect(
             WorkspaceEnvironment.path(of: copy) == (environment[WorkspaceEnvironment.agentWorktrees] ?? "")
                 + "/agent-g1"

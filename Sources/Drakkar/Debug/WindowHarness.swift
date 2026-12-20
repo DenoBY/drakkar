@@ -481,7 +481,7 @@ final class WindowHarness {
         project.markAllSeen()
         guard state == "tabrows-copies" else { return }
         await project.refreshGit()
-        await project.refreshBusy()
+        await project.worktrees.refreshBusy()
         for window in NSApp.windows {
             for sidebar in views(of: WorkspacesSidebar.self, in: window.contentView) { sidebar.openWorktreeGroups() }
         }
@@ -583,7 +583,7 @@ final class WindowHarness {
     private func showWorktrees(_ project: ProjectStore, open: Bool) async {
         await demo.markMissing("ring-buffer")
         await project.refreshGit()
-        await project.refreshBusy()
+        await project.worktrees.refreshBusy()
         guard open else { return }
         for window in NSApp.windows {
             for sidebar in views(of: WorkspacesSidebar.self, in: window.contentView) {

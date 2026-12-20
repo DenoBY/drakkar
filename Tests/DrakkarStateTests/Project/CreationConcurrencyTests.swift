@@ -106,7 +106,9 @@ struct CreationConcurrencyTests {
         let harness = Harness()
         let project = await harness.open()
         let path = harness.root.appending(path: ".worktrees/ws-1", directoryHint: .isDirectory)
-        let leftover = project.adoptCreated(Workspace(name: "ws-1", path: path, branch: "feature/old", isMain: false))
+        let leftover = project.worktrees.adoptCreated(
+            Workspace(name: "ws-1", path: path, branch: "feature/old", isMain: false)
+        )
         let fresh = try await project.creations.createWorkspace(NewWorkspaceRequest(agent: .shell)).get()
         #expect(fresh !== leftover)
         #expect(fresh.branch == "worktree-ws-1")

@@ -64,7 +64,7 @@ struct WorkspaceServerTests {
         #expect(store.copyPath == copy)
         #expect(roots.withLock { $0 } == [project.project.root])
 
-        project.forgetWorkspaceState(at: copy)
+        project.worktrees.forgetWorkspaceState(at: copy)
         #expect(await eventually { servers.stopped.withLock { $0 } == [folder] })
     }
 
@@ -108,8 +108,8 @@ struct WorkspaceServerTests {
         let document = store.open("b.py", in: taken)
         #expect(await eventually { document.languageStatus == .ready("pyright") })
 
-        project.forgetEarlierWorkspace(at: taken)
-        project.forgetWorkspaceState(at: gone)
+        project.worktrees.forgetEarlierWorkspace(at: taken)
+        project.worktrees.forgetWorkspaceState(at: gone)
         #expect(await eventually { servers.stopped.withLock { $0 }.contains(gone.path(percentEncoded: false)) })
         #expect(!servers.stopped.withLock { $0 }.contains(taken.path(percentEncoded: false)))
     }

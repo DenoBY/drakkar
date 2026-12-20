@@ -77,7 +77,7 @@ struct AgentCopyFilesTests {
             "cwd": fixture.workspace.path.path(percentEncoded: false),
             "hook_event_name": "WorktreeCreate", "name": name,
         ])
-        var environment = fixture.project.workspaceEnvironment(of: fixture.tab)
+        var environment = fixture.project.worktrees.workspaceEnvironment(of: fixture.tab)
         environment[DrakkarEnvironment.hookURL] = fixture.endpoint.url.absoluteString
         environment[DrakkarEnvironment.token] = fixture.endpoint.token
         environment[DrakkarEnvironment.agentID] = agentID

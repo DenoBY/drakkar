@@ -224,13 +224,13 @@ extension ProjectStore {
         var renamed: [GroupMember] = []
         do {
             for member in members {
-                try await member.store.renameBranch(of: member.worktree, from: current, to: name)
+                try await member.store.worktrees.renameBranch(of: member.worktree, from: current, to: name)
                 renamed.append(member)
             }
         } catch {
             for member in renamed.reversed() {
                 do {
-                    try await member.store.renameBranch(of: member.worktree, from: name, to: current)
+                    try await member.store.worktrees.renameBranch(of: member.worktree, from: name, to: current)
                 } catch {
                     Self.log.error("Renaming a branch back failed", error: error)
                 }

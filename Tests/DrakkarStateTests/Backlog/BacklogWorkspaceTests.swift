@@ -522,7 +522,7 @@ struct BacklogWorkspaceTests {
         await disk.app.inbox.tick()
         #expect(try point(id, disk).taken != nil)
 
-        await project.forgetMissing(row)
+        await project.worktrees.forgetMissing(row)
         #expect(try point(id, disk).taken == nil)
         #expect(try point(id, disk).released == nil)
     }
@@ -554,7 +554,7 @@ struct BacklogWorkspaceTests {
         let id = try await report(takenIn: workspace.path, root: disk.repo(), disk: disk)
         // At the branch's own head: a count that ends after it forgets a merge at any other tip.
         workspace.markMerged(tip: try await disk.git("rev-parse", "HEAD", in: workspace.path))
-        await project.refreshCounts()
+        await project.worktrees.refreshCounts()
         _ = try await delete(workspace, in: disk.center.store(for: project))
         #expect(try point(id, disk).taken?.isMerged == true)
         #expect(try point(id, disk).released == nil)

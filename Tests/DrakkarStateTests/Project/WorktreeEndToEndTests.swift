@@ -85,7 +85,7 @@ struct WorktreeEndToEndTests {
         try await disk.lockAsClaude(reused, pid: other, start: "Thu Jan  1 00:00:00 2026", in: repo)
 
         await project.refreshGit()
-        await project.refreshBusy()
+        await project.worktrees.refreshBusy()
         let copies = Dictionary(
             project.agentWorktrees(of: project.main).map { ($0.folderName, $0) },
             uniquingKeysWith: { first, _ in first }
@@ -163,7 +163,7 @@ struct WorktreeEndToEndTests {
         let elsewhere = disk.base.appending(path: "elsewhere", directoryHint: .isDirectory)
         try await disk.git("worktree", "add", "--quiet", "-b", "other", elsewhere.path(percentEncoded: false), in: repo)
         let project = await disk.open(repo)
-        await project.refreshBusy()
+        await project.worktrees.refreshBusy()
         let copy = try #require(project.agentWorktrees(of: project.main).first)
         #expect(copy.ownerName == "Codex")
         #expect(copy.copyState == .noAgentRunning || copy.copyState == .unmerged(additions: 1, deletions: 0))
@@ -372,7 +372,7 @@ struct WorktreeEndToEndTests {
         #expect(project.tabs(for: gone).count == 1)
         #expect(kept.availability == .present)
 
-        await project.forgetMissing(gone)
+        await project.worktrees.forgetMissing(gone)
         #expect(project.tabs(for: gone).isEmpty)
         #expect(!project.workspaces.contains { $0 === gone })
         #expect(disk.gitdirEntries(in: repo).count == 1)

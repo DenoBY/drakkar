@@ -82,7 +82,7 @@ extension ReviewStore {
     /// The branch a copy is measured against by default: its parent's branch for a child workspace, else
     /// the main checkout's branch.
     package func baseBranch(of workspace: WorkspaceModel) -> String {
-        project?.defaultBase(of: workspace) ?? mainBranch
+        project?.worktrees.defaultBase(of: workspace) ?? mainBranch
     }
 
     /// Finds the base of a copy's branch from the default branch (`origin/HEAD`, else `main` or `master`) and

@@ -8,7 +8,7 @@ import Foundation
 typealias ProjectApp = ProjectPreferencesApp & ProjectGroupsApp & ProjectAgentsApp & ProjectSubagentsApp
     & ProjectNoticesApp & ProjectStoresApp & ProjectMachinesApp & ProjectDeletesApp
     & ProjectWindowApp & ProjectViewApp & WorkspaceCreationApp & WorkspaceSetupsApp & AgentCopiesApp
-    & WorkspaceSettingsApp & WorkspaceGroupsApp & ProjectTabsApp & PaneProgramsApp
+    & WorkspaceSettingsApp & WorkspaceGroupsApp & ProjectTabsApp & PaneProgramsApp & ProjectWorktreesApp
 
 /// The settings and saved preferences a project reads and changes.
 @MainActor
@@ -59,7 +59,6 @@ extension AppStore: ProjectAgentsApp {}
 @MainActor
 protocol ProjectSubagentsApp: AnyObject {
     var subagentActivity: SubagentActivity { get set }
-    func isAlive(_ runner: SubagentRunner) -> Bool
 }
 
 extension AppStore: ProjectSubagentsApp {}
@@ -130,10 +129,9 @@ extension AppStore: ProjectMachinesApp {
     }
 }
 
-/// The trash a project's removals keep their folders in, and the deletes on a server.
+/// The Undo of a project's removals, the deletes on a server and the unsaved edits a removal would lose.
 @MainActor
 protocol ProjectDeletesApp: AnyObject {
-    var trash: TrashKeeper { get }
     func undoDelete(_ batch: UUID) async -> [RestoreFailure]?
     func hostDeletes(of store: ProjectStore?) -> HostWorkspaceDeletes
     func unsavedCount(at keys: Set<String>, agreed: Set<UUID>) -> Int

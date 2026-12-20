@@ -124,6 +124,43 @@ package final class ProjectModel {
         childWorkspaces[workspace.path] ?? []
     }
 
+    /// The workspaces shown at the top of the list: every one whose parent is not listed.
+    package var topLevelWorkspaces: [WorkspaceModel] {
+        workspaces.filter { $0.parentPath == nil }
+    }
+
+    /// Every workspace in tree order, each child right under its parent, with its depth: 0 for a
+    /// top-level one, 1 for its child.
+    package var workspaceTree: [(workspace: WorkspaceModel, depth: Int)] {
+        var tree: [(workspace: WorkspaceModel, depth: Int)] = []
+        var seen = Set<ObjectIdentifier>()
+        func add(_ workspace: WorkspaceModel, depth: Int) {
+            guard seen.insert(ObjectIdentifier(workspace)).inserted else { return }
+            tree.append((workspace, depth))
+            children(of: workspace).forEach { add($0, depth: depth + 1) }
+        }
+        topLevelWorkspaces.forEach { add($0, depth: 0) }
+        return tree
+    }
+
+    /// The listed copy `copy` is compared with and merged into: an agent's copy's parent, or a child
+    /// workspace's parent workspace while its folder is there; `nil` for any other copy.
+    ///
+    /// The one answer to "who is my parent": Review's base, the counts and ``ProjectStore/mergeTarget(of:)`` ask it.
+    package func parentWorkspace(of copy: WorkspaceModel) -> WorkspaceModel? {
+        guard let parentPath = copy.parentPath else { return nil }
+        let key = PathKey.normalized(parentPath)
+        let parent = ([main] + workspaces).first { PathKey.normalized($0.path) == key }
+        // A missing parent keeps its row while it has tabs, but there is nothing to merge into.
+        if copy.isWorkspace, parent?.availability != .present { return nil }
+        return parent
+    }
+
+    /// The workspaces whose folders are there, before a read of the list.
+    var presentWorkspaces: Set<ObjectIdentifier> {
+        Set(workspaces.filter { $0.availability == .present }.map(ObjectIdentifier.init))
+    }
+
     /// The present agents' copies and external worktrees.
     var watchedCopies: [WorkspaceModel] {
         (agentWorktrees.values.flatMap(\.self) + externalWorktrees).filter { $0.availability == .present }

@@ -42,7 +42,7 @@ extension AppStore {
             agent: pane.kind,
             session: start.session,
             cwd: pane.directory.path(percentEncoded: false),
-            environment: store.workspaceEnvironment(of: tab),
+            environment: store.worktrees.workspaceEnvironment(of: tab),
             size: size,
             placement: placement
         )

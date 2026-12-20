@@ -82,7 +82,7 @@ extension AgentCopies {
 
     /// The copies of the row under `parentPath` that hold nothing their parent lacks and that nothing
     /// uses, as the last check of the group saw them; `nil` before any was checked
-    /// (``ProjectStore/refreshBusy(workRead:)``, which a refresh runs for copies it lists first).
+    /// (``ProjectWorktrees/refreshBusy(workRead:)``, which a refresh runs for copies it lists first).
     ///
     /// Clean up reads them again before it asks and before each goes.
     ///
@@ -197,7 +197,7 @@ extension AgentCopies {
         let onDisk = await model.services.worktrees.groupCopyProjects(in: group.folder).count
         var stores: [ProjectStore] = []
         for part in group.parts where !stores.contains(where: { $0 === part.store }) { stores.append(part.store) }
-        for store in stores where store.agentCopies !== self { await store.refreshBusy() }
+        for store in stores where store.agentCopies !== self { await store.worktrees.refreshBusy() }
         // Re-read after await: a project's copy may have gone, or a tab opened in the folder.
         let parts = app.groupCopyParts(in: group.folder, of: group.group)
         // A project's copy no store lists yet is being made: the copy is its subagent's.
@@ -209,7 +209,7 @@ extension AgentCopies {
             let store = part.store
             guard let parentPath = store.agentWorktrees.first(where: { $0.value.contains { $0 === part.copy } })?.key
             else { return .staying(.inUse) }
-            let parentBranch = store.countBase(of: parentPath)
+            let parentBranch = store.worktrees.countBase(of: parentPath)
             let verdict = await store.agentCopies.verdict(on: part.copy, parentBranch: parentBranch)
             guard case .clean(let head) = verdict else {
                 return .staying(store.agentCopies.reason(for: verdict, of: part.copy) ?? .inUse)

@@ -28,7 +28,11 @@ protocol WorkspaceGroupsDelegate: AnyObject {
     func listGroups(_ groups: [WorkspaceGroup], present: [String: Bool])
 }
 
-extension ProjectStore: WorkspaceGroupsDelegate {}
+extension ProjectStore: WorkspaceGroupsDelegate {
+    func listGroups(_ groups: [WorkspaceGroup], present: [String: Bool]) {
+        worktrees.listGroups(groups, present: present)
+    }
+}
 
 extension ProjectStore {
     /// See ``WorkspaceGroups/workspaceGroups``.

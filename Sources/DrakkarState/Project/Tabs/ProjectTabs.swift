@@ -46,6 +46,10 @@ protocol ProjectTabsDelegate: AnyObject {
 }
 
 extension ProjectStore: ProjectTabsDelegate {
+    func forgetMissing(_ copy: WorkspaceModel) async {
+        await worktrees.forgetMissing(copy)
+    }
+
     var otherPlaceTabs: [ProjectTabs] {
         placeGroup.filter { $0 !== self }.map(\.tabState)
     }

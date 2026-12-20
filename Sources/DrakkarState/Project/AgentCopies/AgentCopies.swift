@@ -8,6 +8,7 @@ import Observation
 @MainActor
 protocol AgentCopiesApp: AnyObject {
     var subagentActivity: SubagentActivity { get set }
+    func isAlive(_ runner: SubagentRunner) -> Bool
     var subagentRuns: Int { get }
     var liveAgentSessions: Set<String> { get }
     var busyProcessCheckInterval: Duration { get }
@@ -46,6 +47,18 @@ protocol AgentCopiesDelegate: AnyObject {
 }
 
 extension ProjectStore: AgentCopiesDelegate {
+    func countBase(of parentPath: URL) -> String {
+        worktrees.countBase(of: parentPath)
+    }
+
+    func refreshBusy(workRead: Set<ObjectIdentifier>) async {
+        await worktrees.refreshBusy(workRead: workRead)
+    }
+
+    func refreshBusy(of checked: [WorkspaceModel], workRead: Set<ObjectIdentifier>) async {
+        await worktrees.refreshBusy(of: checked, workRead: workRead)
+    }
+
     func stopLanguageServers(in path: URL) async {
         await files?.languages.stopLanguageServers(in: path)?.value
     }
@@ -224,6 +237,29 @@ package final class AgentCopies {
         }
     }
 
+    /// Checks which agents' copies hold work that quitting Drakkar would stop: a process its tabs run
+    /// or a live lock of an agent they run.
+    ///
+    /// A copy with a Drakkar tab is left out: the quit confirmation names its agents. So is everyone
+    /// else's work, which goes on after Drakkar quits.
+    func checkCopiesStoppedByQuit() async {
+        let checked = model.agentWorktrees.values.flatMap(\.self).filter {
+            $0.availability == .present && model.tabs(for: $0).isEmpty
+        }
+        await checkStoppedByQuit(checked.compactMap { watch.entry(at: $0.path) })
+    }
+
+    /// True when quitting Drakkar would stop work in the agent's copy, by the last quit check and the
+    /// subagents Drakkar's hooks follow; a copy with a Drakkar tab never, its agents are named instead.
+    func isStoppedByQuit(_ copy: WorkspaceModel) -> Bool {
+        guard model.tabs(for: copy).isEmpty else { return false }
+        if stoppedByQuit.contains(PathKey.normalized(copy.path)) { return true }
+        guard let app else { return false }
+        let activity = app.subagentActivity
+        let runner = subagentMarker(of: copy).flatMap { activity.runner(in: $0, at: copy.path) }
+        return (runner ?? activity.workflowRunner(at: copy.path)).map(app.isAlive) ?? false
+    }
+
     /// Checks which of the agents' copies at `entries` hold work that quitting Drakkar would stop: a process
     /// its tabs run or a live lock of an agent they run.
     func checkStoppedByQuit(_ entries: [ClassifiedWorktree]) async {
@@ -251,7 +287,7 @@ package final class AgentCopies {
     ///
     /// `worktree-create` writes the marker, which names the tab whose agent asked for the copy, right after
     /// `git worktree add`, and git lists the copy from the start of the add. Listed in between, its row would
-    /// stand under its parent's own row and jump under its tab once the marker came: ``ProjectStore/adopt(_:)``
+    /// stand under its parent's own row and jump under its tab once the marker came: ``ProjectWorktrees/adopt(_:)``
     /// leaves it out for up to ``markerWait`` from this moment. One found on opening the project is an earlier
     /// run's copy whose hook failed, and shows at once without an owner.
     ///

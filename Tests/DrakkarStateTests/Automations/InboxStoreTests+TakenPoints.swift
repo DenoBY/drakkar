@@ -902,7 +902,7 @@ extension InboxStoreTests {
         await project.refreshGit()
         #expect(project.workspaces.contains { $0 === workspace })
 
-        await project.forgetMissing(workspace)
+        await project.worktrees.forgetMissing(workspace)
         #expect(agent.taken == nil)
         await project.refreshGit()
         #expect(!project.workspaces.contains { $0.path == workspace.path })

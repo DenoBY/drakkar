@@ -3,7 +3,7 @@ import Foundation
 
 /// The rows of the workspaces of a folder of several repositories that is no repository itself: no worktree list
 /// names their folders, so the records do.
-extension ProjectStore {
+extension ProjectWorktrees {
     /// Puts a row per workspace in a root without git, which no worktree list names, and tells of the folders
     /// gone on a server.
     ///
@@ -11,15 +11,15 @@ extension ProjectStore {
     ///   - groups: The records of the root's workspaces.
     ///   - present: Whether their folders are there; one it leaves out stays as it was.
     func listGroups(_ groups: [WorkspaceGroup], present: [String: Bool]) {
-        let wasPresent = presentWorkspaces
+        let wasPresent = model.presentWorkspaces
         listRows(of: groups, present: present)
-        tellWorkspacesLost(present: wasPresent)
+        delegate?.tellWorkspacesLost(present: wasPresent)
     }
 
     /// Puts a row per workspace in a root without git as ``listGroups(_:present:)`` does.
     private func listRows(of groups: [WorkspaceGroup], present: [String: Bool]) {
-        let known = Dictionary(workspaces.map { (PathKey.normalized($0.path), $0) }) { first, _ in first }
-        let savedNames = app?.preferences(for: project.root).workspaceNames ?? [:]
+        let known = Dictionary(model.workspaces.map { (PathKey.normalized($0.path), $0) }) { first, _ in first }
+        let savedNames = app?.preferences(for: model.project.root).workspaceNames ?? [:]
         var next: [WorkspaceModel] = []
         for group in groups {
             let key = PathKey.normalized(group.folder)
@@ -43,25 +43,26 @@ extension ProjectStore {
             if model.ports == nil, let ports = memberPorts(of: group) { model.update(ports: ports) }
             syncMerged(model)
             if present[key] == false {
-                guard !tabs(for: model).isEmpty else { continue }
+                guard !self.model.tabs(for: model).isEmpty else { continue }
                 model.markMissing()
             }
             next.append(model)
         }
         // A row whose record went keeps its tabs until they close.
-        for model in workspaces where !next.contains(where: { $0 === model }) && !tabs(for: model).isEmpty {
+        for model in self.model.workspaces
+        where !next.contains(where: { $0 === model }) && !self.model.tabs(for: model).isEmpty {
             model.markMissing()
             next.append(model)
         }
         forgetGoneNames(savedNames, keeping: Set(next.map { PathKey.normalized($0.path) }))
         defer {
             watch.copiesWereListed = true
-            askStore?.copiesListed()
+            delegate?.copiesListed()
         }
-        guard next.map(\.path) != workspaces.map(\.path) else { return }
+        guard next.map(\.path) != model.workspaces.map(\.path) else { return }
         let kept = Set(next.map { PathKey.normalized($0.path) })
-        let gone = workspaces.filter { !kept.contains(PathKey.normalized($0.path)) }
-        workspaces = next
+        let gone = model.workspaces.filter { !kept.contains(PathKey.normalized($0.path)) }
+        model.workspaces = next
         for workspace in gone { forgetWorkspaceState(at: workspace.path) }
         rebuildWorkspaceTree()
     }
@@ -72,23 +73,23 @@ extension ProjectStore {
     /// takes it back; a project its store has not listed yet changes nothing.
     private func syncMerged(_ model: WorkspaceModel) {
         guard let group = groups.workspaceGroup(of: model) else { return }
-        let rows = groupMembers(of: model).map(\.worktree)
+        let rows = (delegate?.groupMembers(of: model) ?? []).map(\.worktree)
         guard !rows.isEmpty, rows.count == group.members.count else { return }
         let merged = rows.filter(\.isMerged)
         if let first = merged.first, rows.allSatisfy({ $0.isMerged || $0.commitsAhead == 0 }) {
             if !model.isMerged {
                 model.markMerged(tip: first.mergedTip, commit: first.mergeCommit)
-                noteMergedInBacklog(model, commit: first.mergeCommit, wholeGroup: true)
+                delegate?.noteMergedInBacklog(model, commit: first.mergeCommit, wholeGroup: true)
             }
         } else if model.isMerged, rows.contains(where: { !$0.isMerged && ($0.commitsAhead ?? 0) > 0 }) {
             model.markMerged(tip: nil)
-            noteMergeUndoneInBacklog(model)
+            delegate?.noteMergeUndoneInBacklog(model)
         }
     }
 
     /// The workspace's block of ports as the projects' markers keep it, `nil` until a member store read one.
     private func memberPorts(of group: WorkspaceGroup) -> PortBlock? {
-        for member in members {
+        for member in delegate?.members ?? [] {
             for model in member.workspaces where model.groupID == group.id {
                 if let ports = model.ports { return ports }
             }

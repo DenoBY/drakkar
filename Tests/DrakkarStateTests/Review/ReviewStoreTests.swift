@@ -215,7 +215,7 @@ struct ReviewStoreTests {
         let again = try #require(setup.project.workspaces.first { $0.folderName == "fix" })
         #expect(!review.notes(of: again).isEmpty)
 
-        setup.project.forgetEarlierWorkspace(at: again.path)
+        setup.project.worktrees.forgetEarlierWorkspace(at: again.path)
         #expect(review.notes(of: again).isEmpty)
         #expect(review.comparisons[ReviewStore.key(again)] == nil)
     }

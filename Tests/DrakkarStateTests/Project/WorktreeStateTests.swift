@@ -172,7 +172,7 @@ struct MissingWorkspaceTests {
         harness.inventory.goneWorkspaces.withLock { $0 = ["ws-1"] }
         await project.refreshGit()
 
-        await project.forgetMissing(workspace)
+        await project.worktrees.forgetMissing(workspace)
         #expect(harness.entries.dropped.withLock { $0 } == [gitdir])
         #expect(project.workspaces.isEmpty)
         #expect(project.tabs(for: workspace).isEmpty)
@@ -191,7 +191,7 @@ struct MissingWorkspaceTests {
         await project.refreshGit()
         harness.entries.failure.withLock { $0 = .worktreeExists(path: "/x") }
 
-        await project.forgetMissing(workspace)
+        await project.worktrees.forgetMissing(workspace)
         #expect(project.workspaces.count == 1)
         #expect(project.tabs(for: workspace).count == 1)
         guard case .failure = project.notice else {
@@ -217,12 +217,12 @@ struct MissingWorkspaceTests {
         harness.inventory.goneWorkspaces.withLock { $0 = ["ws-1"] }
         await project.refreshGit()
 
-        project.requestForget(workspace)
+        project.worktrees.requestForget(workspace)
         #expect(project.dialog == .close(CloseRequest(tabIDs: [tab.id], forgetting: workspace.path)))
         project.tabState.answerClose(.cancel)
         #expect(project.workspaces.count == 1)
 
-        project.requestForget(workspace)
+        project.worktrees.requestForget(workspace)
         project.tabState.answerClose(.stop)
         #expect(await eventually { project.workspaces.isEmpty })
         #expect(project.tabs(for: workspace).isEmpty)
@@ -245,7 +245,7 @@ struct MissingWorkspaceTests {
         harness.inventory.goneWorkspaces.withLock { $0 = ["ws-1"] }
         await project.refreshGit()
 
-        project.requestForget(workspace)
+        project.worktrees.requestForget(workspace)
         #expect(project.dialog == .close(CloseRequest(tabIDs: [tab.id], forgetting: workspace.path)))
         project.tabState.removeTab(tab)
         #expect(project.dialog == nil)
@@ -256,7 +256,7 @@ struct MissingWorkspaceTests {
     func forgetIgnoresPresent() async {
         let harness = Harness(repository: FakeRepository(workspaces: ["ws-1"]))
         let project = await harness.open()
-        await project.forgetMissing(project.workspaces[0])
+        await project.worktrees.forgetMissing(project.workspaces[0])
         #expect(project.workspaces.count == 1)
         #expect(harness.entries.dropped.withLock { $0 }.isEmpty)
     }
@@ -277,7 +277,7 @@ struct BusyCopyTests {
         #expect(copies.map(\.busyReasons) == [[.agentLock(agent: .claude, alive: true)], []])
         project.tabState.addTab(in: tabbed, kind: .shell, start: nil)
 
-        await project.refreshBusy()
+        await project.worktrees.refreshBusy()
         #expect(copies[0].busyReasons == [.agentLock(agent: .claude, alive: true)])
         #expect(copies[1].busyReasons == [.drakkarTab])
         #expect(copies.allSatisfy { $0.isBusy })
