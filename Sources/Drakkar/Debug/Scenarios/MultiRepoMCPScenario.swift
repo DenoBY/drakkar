@@ -65,7 +65,7 @@ enum MultiRepoMCPScenario {
             "Sources/DrakkarState/Project/WorkspaceSettings/WorkspaceSettingsSelection.swift",
             "Sources/DrakkarUI/WorkspaceSettings/WorkspaceSettingsSheet.swift",
             "Sources/DrakkarUI/Settings/SettingsAllowBox.swift",
-            "Sources/DrakkarState/Agents/AppStore+WorkspaceNotices.swift",
+            "Sources/DrakkarState/Notices/AppNotices+Workspaces.swift",
             "Sources/DrakkarState/Agents/WorkspaceSettingsToolBroker+Run.swift",
             "Sources/DrakkarState/Agents/WorkspaceSettingsToolBroker+Try.swift",
             "Sources/DrakkarState/Project/Setup/WorkspaceSetups+Groups.swift",
