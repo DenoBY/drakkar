@@ -5,7 +5,10 @@ import DrakkarServices
 import Foundation
 import Observation
 
-/// Root of the app state: settings, windows, open projects, and the agents' hook events.
+/// The app's state: its areas, made and linked together.
+///
+/// The areas hold the app's state and logic, and views call them (``appWindows``, ``appSettings``, ``knownProjects``…);
+/// the store starts and stops them in order, opens projects, and answers what an area asks of the app as a whole.
 @Observable
 package final class AppStore {
     /// The settings in force, their saves and the background fetch they time.
