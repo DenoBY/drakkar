@@ -13,7 +13,7 @@ extension DiffDocument {
     ///   - place: Where the note was being written.
     ///   - notedLines: Lines of the file with a saved note, other than the note being edited.
     /// - Returns: The place, or `place` itself when the document has no line to go to.
-    func settle(_ place: NoteDraft.Place, notedLines: Set<DiffLineID>) -> NoteDraft.Place {
+    package func settle(_ place: NoteDraft.Place, notedLines: Set<DiffLineID>) -> NoteDraft.Place {
         let line = place.lineID
         let current = text(of: line)
         let isFree = !notedLines.contains(line)

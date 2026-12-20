@@ -1,9 +1,8 @@
 import DrakkarCore
 import DrakkarModel
-import DrakkarState
 import Testing
 
-@testable import DrakkarUI
+@testable import DrakkarState
 
 /// `app.py` with `lines` as its new text: its first line added, or with `removed` set, line 51 of the
 /// old file removed before new line 51.
