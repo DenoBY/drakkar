@@ -87,7 +87,11 @@ extension AgentCopies {
         if let row = groupCopyRow(of: copy),
             let group = app.groupsApp.all.first(where: { $0.id == row.group })
         {
-            return GroupCopy(folder: copy.path, group: group, parts: app.groupsApp.groupCopyParts(in: copy.path, of: group))
+            return GroupCopy(
+                folder: copy.path,
+                group: group,
+                parts: app.groupsApp.groupCopyParts(in: copy.path, of: group)
+            )
         }
         guard let marker = subagentMarker(of: copy), let id = marker.groupID,
             let group = app.groupsApp.all.first(where: { $0.id == id })
