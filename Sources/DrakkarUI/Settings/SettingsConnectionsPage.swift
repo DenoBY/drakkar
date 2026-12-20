@@ -457,7 +457,8 @@ struct SettingsConnectionsPage: View {
     // MARK: - Menu at the pointer
 
     @ViewBuilder private var contextMenu: some View {
-        if let menu = pointer.contextMenu, model.openMenu == ConnectionMenu.row, let items = menuItems(of: menu.target) {
+        if let menu = pointer.contextMenu, model.openMenu == ConnectionMenu.row, let items = menuItems(of: menu.target)
+        {
             SettingsContextMenuPlacement(point: menu.point) {
                 SettingsMenu(items: items, width: ConnectionsMetrics.rowMenuWidth, leadingSlot: true) { id in
                     pick(id, on: menu.target, at: menu.point)
