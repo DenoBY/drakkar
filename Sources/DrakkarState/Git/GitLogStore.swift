@@ -568,24 +568,25 @@ package final class GitLogStore {
         case `continue`
     }
 
-    /// Counts what Abort or Skip of `operation` loses besides the resolutions, with the bar's buttons waiting.
+    /// What Abort or Skip of `operation` asks first: the question naming the files changed since the stop that it
+    /// loses besides the resolutions, answered with the stop to end.
     ///
-    /// The buttons wait from the call on, before the count starts.
-    /// - Parameters:
-    ///   - operation: The stop the bar shows.
-    ///   - then: Runs with the files changed since the stop, `nil` when git could not count them.
-    /// - Returns: The count; `nil` when it did not start, as while Abort, Skip or Continue runs.
-    @discardableResult
-    package func countChanges(
-        since operation: GitOperation,
-        then: @escaping (Int?) async -> Void
-    ) -> Task<Void, Never>? {
-        guard !isFinishingOperation else { return nil }
+    /// The bar's buttons wait while the files are counted.
+    /// - Returns: The question; `.drop` while Abort, Skip or Continue runs or another count is read, and when the
+    ///   stop changed while counted.
+    package func stopQuestion(
+        _ exit: OperationExit,
+        of operation: GitOperation
+    ) async -> AskFirstReading<GitOperation> {
+        guard !isFinishingOperation else { return .drop }
         isFinishingOperation = true
-        return Task {
-            let changes = await changesSinceStop(operation)
-            isFinishingOperation = false
-            await then(changes)
+        let changes = await changesSinceStop(operation)
+        isFinishingOperation = false
+        // Re-check after await: the stop may have moved on, or ended, while counted.
+        guard project?.mainStop?.operation.isSameStop(as: operation) == true else { return .drop }
+        switch exit {
+        case .abort: return .ask(.abort(operation, changes: changes), operation)
+        case .skip: return .ask(.skip(operation, changes: changes), operation)
         }
     }
 

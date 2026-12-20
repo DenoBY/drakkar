@@ -26,6 +26,8 @@ enum MergeInProgressScenario {
         covers: ScenarioPaths(
             "Sources/DrakkarUI/Git/OperationBar.swift",
             "Sources/DrakkarUI/Git/GitLogPanel.swift",
+            "Sources/DrakkarState/Git/GitLogPanelState.swift",
+            "Sources/DrakkarState/Git/AskFirst.swift",
             "Sources/DrakkarUI/Git/GitLogTable.swift",
             "Sources/DrakkarUI/Git/GitLogFilters.swift",
             "Sources/DrakkarUI/Git/SearchBox.swift",

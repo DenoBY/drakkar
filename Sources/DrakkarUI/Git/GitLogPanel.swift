@@ -112,11 +112,12 @@ final class GitLogPanel: FlippedView {
         noMatch.addSubview(noMatchText)
         noMatch.addSubview(clearFilters)
         [treeScroll, bar, tableScroll, noMatch, details, empty, operationBar].forEach(addSubview)
-        operationBar.onAbort = { [weak self] in self?.countChangesThenAsk(.abort) }
-        operationBar.onSkip = { [weak self] in self?.countChangesThenAsk(.skip) }
+        state.askFirst.delegate = self
+        operationBar.onAbort = { [weak self] in self?.endStop(.abort) }
+        operationBar.onSkip = { [weak self] in self?.endStop(.skip) }
         operationBar.onContinue = { [weak self] in
-            guard let self, let operation = project?.mainStop?.operation else { return }
-            finishOperation(.continue, operation)
+            guard self?.state.continueStop() != nil else { return }
+            self?.render()
         }
         treeEdge.dividers = [.right]
         treeEdge.identifier = NSUserInterfaceItemIdentifier("treeEdge")
@@ -190,32 +191,9 @@ final class GitLogPanel: FlippedView {
 
     // MARK: - Merge or rebase in progress
 
-    /// Counts what Abort or Skip loses besides the resolutions, with the bar's buttons grey, then asks.
-    private func countChangesThenAsk(_ exit: OperationExit) {
-        guard let operation = project?.mainStop?.operation else { return }
-        let counting = store.countChanges(since: operation) { [weak self] changes in
-            // Re-check after await: the panel may have gone, or the stop with it.
-            guard let self else { return }
-            render()
-            guard let window, project?.mainStop?.operation.isSameStop(as: operation) == true else { return }
-            switch exit {
-            case .abort:
-                OperationAbortQuestion.ask(operation, changes: changes, in: window) { [weak self] in
-                    self?.finishOperation(.abort, operation)
-                }
-            case .skip:
-                OperationSkipQuestion.ask(operation, changes: changes, in: window) { [weak self] in
-                    self?.finishOperation(.skip, operation)
-                }
-            }
-        }
-        guard counting != nil else { return }
-        render()
-    }
-
-    /// Runs the bar's Abort, Skip or Continue with its buttons grey meanwhile.
-    private func finishOperation(_ end: GitLogStore.OperationEnd, _ operation: GitOperation) {
-        guard store.finishOperation(end, of: operation) != nil else { return }
+    /// Abort or Skip: counts what it loses besides the resolutions, with the bar's buttons grey, then asks.
+    private func endStop(_ exit: OperationExit) {
+        guard state.end(exit) != nil else { return }
         render()
     }
 
@@ -272,7 +250,7 @@ final class GitLogPanel: FlippedView {
         treeScroll.isHidden = !hasCommits || columns.isTreeClosed
         if columns.isTreeClosed { treeEdge.isHidden = true }
         let stop = hasCommits ? project?.mainStop : nil
-        if let stop { operationBar.show(stop.operation, isBusy: store.isFinishingOperation, project: stop.project) }
+        if let stop { operationBar.show(stop.operation, isBusy: state.isEndingStop, project: stop.project) }
         operationBar.isHidden = stop == nil
         let filters = store.filters
         let isMultiRepo = store.isMultiRepo
@@ -532,5 +510,12 @@ extension GitLogPanel: GitLogFilterBarDelegate {
         let hidden = !columns.isTreeHidden
         hideTree(hidden)
         project?.windowApp?.hideGitTree(hidden)
+    }
+}
+
+extension GitLogPanel: AskFirstDelegate {
+    func askFirst(_ askFirst: AskFirst, ask question: StopQuestion, confirm: @escaping @MainActor () -> Void) {
+        guard let window else { return }
+        question.ask(in: window, onConfirm: confirm)
     }
 }

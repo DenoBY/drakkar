@@ -12,6 +12,12 @@ package enum StopQuestion: Sendable, Hashable {
     case choice(ConflictQuestion)
 }
 
+/// The two ways out of a stop that ask first: both lose the changes since it.
+package enum OperationExit: Sendable, Hashable {
+    case abort
+    case skip
+}
+
 /// What the read before an action of ``AskFirst`` came to.
 package enum AskFirstReading<Answer: Sendable>: Sendable {
     /// Nothing to ask: the action runs at once with the answer.

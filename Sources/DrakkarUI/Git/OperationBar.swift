@@ -136,12 +136,6 @@ final class OperationBar: Surface {
     }
 }
 
-/// The two ways out of a stop that ask first: both lose the changes since it.
-enum OperationExit {
-    case abort
-    case skip
-}
-
 /// The question Skip asks before the commit a rebase stopped on is left out, naming it and what is lost.
 @MainActor
 enum OperationSkipQuestion {
