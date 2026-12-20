@@ -54,7 +54,7 @@ extension WorkspaceRemovals {
         }
         if checks.contains(.onlyIdleAgents), !onlyIdleAgents(in: workspace) { return .notOnlyIdleAgents }
         if checks.contains(.unsaved), let app {
-            let count = app.unsavedCount(at: keys, agreed: agreedUnsaved)
+            let count = app.deletesApp.unsavedCount(at: keys, agreed: agreedUnsaved)
             if count > 0 { return .unsavedFiles(count) }
         }
         return nil

@@ -12,7 +12,7 @@ typealias ProjectApp = ProjectStoreApp & ProjectWindowApp & ProjectViewApp & Wor
 
 /// What a project's store itself calls on the app it is open in.
 typealias ProjectStoreApp = ProjectPreferencesApp & ProjectAgentsApp & ProjectSubagentsApp
-    & ProjectNoticesApp & ProjectStoresApp & ProjectMachinesApp & ProjectDeletesApp
+    & ProjectNoticesApp & ProjectStoresApp & ProjectMachinesApp
 
 /// The settings and saved preferences a project reads and changes.
 @MainActor
@@ -157,7 +157,6 @@ extension AppStore: ProjectNoticesApp {
 protocol ProjectStoresApp: AnyObject {
     var projects: [ProjectStore] { get }
     func project(at root: URL) -> ProjectStore?
-    func machineStores(of project: ProjectStore) -> (all: [ProjectStore], tabbed: [ProjectStore])
     func isOpen(_ store: ProjectStore) -> Bool
     func showWaitingPlace(of project: ProjectStore)
     func visibilityChanged()
@@ -165,6 +164,8 @@ protocol ProjectStoresApp: AnyObject {
     var backlogsApp: any ProjectBacklogsApp { get }
     /// The workspaces of several repositories and the copies their agents made.
     var groupsApp: any ProjectGroupsApp { get }
+    /// The hosts a project's Merges and Deletes are asked of.
+    var deletesApp: any ProjectDeletesApp { get }
     var reviews: ReviewCenter? { get }
     /// Makes the hidden store of the repository at `folder` of `owner`, a folder of several, open in this app.
     func memberStore(at folder: URL, of owner: ProjectStore) -> ProjectStore
@@ -200,10 +201,15 @@ extension AppStore: ProjectMachinesApp {
     }
 }
 
-/// The host a project's Merges and Deletes are asked of.
+/// The host a project's Merges and Deletes are asked of, the stores they touch and the edits they would lose.
 @MainActor
 protocol ProjectDeletesApp: AnyObject {
     func hostDeletes(of store: ProjectStore?) -> HostWorkspaceDeletes
+    func machineStores(of project: ProjectStore) -> (all: [ProjectStore], tabbed: [ProjectStore])
+    func unsavedCount(at keys: Set<String>, agreed: Set<UUID>) -> Int
+    func followServerDeletes(of host: HostID, client: HostClient)
 }
 
-extension AppStore: ProjectDeletesApp {}
+extension AppStore {
+    var deletesApp: any ProjectDeletesApp { deletes }
+}

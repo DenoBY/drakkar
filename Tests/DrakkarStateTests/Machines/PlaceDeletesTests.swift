@@ -65,13 +65,13 @@ struct PlaceDeletesTests {
         }
 
         // This Mac's own news finds no Review of its own that asked: the place's end is not its.
-        await harness.store.take(ended(id))
+        await harness.store.deletes.take(ended(id))
         #expect(review.unknownInHost[id] != nil)
         // Another Delete of the server, such as another client's, is not the place's own.
-        await harness.store.takePlace(ended(UUID()), of: place)
+        await harness.store.deletes.takePlace(ended(UUID()), of: place)
         #expect(review.unknownInHost[id] != nil)
 
-        await harness.store.takePlace(ended(id), of: place)
+        await harness.store.deletes.takePlace(ended(id), of: place)
         #expect(review.unknownInHost.isEmpty)
         #expect(!review.askedInHost.contains(id))
         #expect(
@@ -94,10 +94,10 @@ struct PlaceDeletesTests {
         trash.keepElsewhere(
             [Self.trashed(batch: onServer)],
             batch: onServer,
-            on: harness.store.serverDeletes(of: place)
+            on: harness.store.deletes.serverDeletes(of: place)
         )
         trash.keepElsewhere([Self.trashed(batch: onMac)], batch: onMac)
-        #expect(harness.store.serverDeletes(of: harness.store.projects[0]) == nil)
+        #expect(harness.store.deletes.serverDeletes(of: harness.store.projects[0]) == nil)
 
         // The server is gone: its Undo does not reach it, and is offered again.
         await server.client.disconnect()

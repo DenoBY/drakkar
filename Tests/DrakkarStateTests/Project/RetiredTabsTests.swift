@@ -264,7 +264,7 @@ struct RetiredTabsTests {
         _ = try await fixture.disk.git("worktree", "remove", "--force", folder.path, in: fixture.disk.repo())
         #expect(!fixture.disk.exists(folder))
 
-        await fixture.disk.app.restoreRetiredTabs(batch: batch, in: [folder])
+        await fixture.disk.app.deletes.restoreRetiredTabs(batch: batch, in: [folder])
         #expect(project.tabState.retired.isEmpty)
     }
 
@@ -286,7 +286,7 @@ struct RetiredTabsTests {
         #expect(project.tabState.retired[batch] != nil)
         _ = try await fixture.disk.git("worktree", "remove", "--force", folder.path, in: fixture.disk.repo())
 
-        await app.takeMerged(
+        await app.deletes.takeMerged(
             DeleteEnded(
                 project: project.project.root,
                 workspace: folder,
@@ -318,7 +318,7 @@ struct RetiredTabsTests {
         #expect(!place.tabs.contains { $0 === tab })
 
         server.files.add(workspace.path, .folder)
-        await harness.store.restoreRetiredTabs(batch: batch, in: [workspace.path])
+        await harness.store.deletes.restoreRetiredTabs(batch: batch, in: [workspace.path])
         let restored = try #require(place.tabs.first { $0.orderedPanes.first?.id == agent.id })
         #expect(restored.orderedPanes.first?.status == .stopped)
         #expect(restored.orderedPanes.first?.command == nil)

@@ -299,6 +299,7 @@ enum Scenarios {
         "Sources/DrakkarState/Review/ReviewStore+Delete.swift",
         "Sources/DrakkarState/Review/ReviewTypes.swift",
         "Sources/DrakkarState/Project/Tabs/ProjectTabs+Retired.swift",
+        "Sources/DrakkarState/Review/HostDeletes+RetiredTabs.swift",
         "Sources/DrakkarState/App/TrashKeeper.swift",
         "Sources/DrakkarProtocol/Workspaces/HostWorkspaceMaker+Removal.swift",
         "Sources/DrakkarModel/Worktrees/WorkspaceRemoval.swift",

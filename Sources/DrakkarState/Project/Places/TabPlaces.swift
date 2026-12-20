@@ -8,7 +8,8 @@ import Observation
 /// What the places of a project take from the app: what follows a server's place, and the cache of its server.
 @MainActor
 protocol TabPlacesApp: AnyObject {
-    func followServerDeletes(of host: HostID, client: HostClient)
+    /// Answers the server's Deletes.
+    var deletesApp: any ProjectDeletesApp { get }
     func followAgentSettings(of host: HostID, client: HostClient)
     func followServerStarts(of host: HostID, client: HostClient)
     func keepCacheSoon(of id: HostID)
@@ -79,10 +80,10 @@ package final class TabPlaces {
     var root: URL { model.project.root }
 
     /// Reads the place's workspaces again whenever its server tells that their list changed, and has the app answer
-    /// the server's Deletes (``AppStore/followServerDeletes(of:client:)``).
+    /// the server's Deletes (``HostDeletes/followServerDeletes(of:client:)``).
     func followList() {
         guard let (host, client) = model.services.server else { return }
-        app?.followServerDeletes(of: host, client: client)
+        app?.deletesApp.followServerDeletes(of: host, client: client)
         app?.followAgentSettings(of: host, client: client)
         app?.followServerStarts(of: host, client: client)
         let changes = HostWorkspaceLists(client: client).changes()

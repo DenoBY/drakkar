@@ -171,8 +171,6 @@ package final class AppStore {
     /// The setups each server's host runs itself, by host and the normalized path of their workspace: their rows read
     /// as setting up, with Stop setup.
     package internal(set) var serverRunningSetups: [HostID: [String: HostRunningSetup]] = [:]
-    /// Follows what each server's host tells of its Deletes and its trash, by host, with the client it follows through.
-    @ObservationIgnored var serverDeleteFollowing: [HostID: (client: HostClient, task: Task<Void, Never>)] = [:]
     /// The writes of servers' caches waiting a moment for the Review notes held for them to stop changing.
     @ObservationIgnored var cacheWrites: [HostID: Task<Void, Never>] = [:]
     /// See ``AppSettings/commandKeys``.
@@ -225,6 +223,8 @@ package final class AppStore {
     package let projectTrash: ProjectTrash
     /// The places taken from servers whose Undo still runs.
     package let placeRemovals: PlaceRemovals
+    /// The window's part of the hosts' Deletes, and the tabs they retire.
+    let deletes: HostDeletes
     /// What the hooks told about subagents and sessions this run, so Drakkar never removes the copy
     /// of a subagent that may still work in it.
     @ObservationIgnored var subagentActivity: SubagentActivity
@@ -357,6 +357,12 @@ package final class AppStore {
             services: services,
             preferences: preferences
         )
+        deletes = HostDeletes(
+            machines: machines,
+            agentPlacements: agentPlacements,
+            workspaceTrash: workspaceTrash,
+            workspaceGroups: workspaceGroups
+        )
         replicas = ReplicaRunner(machines: machines)
         moveCleanup = MoveCleanupRunner(machines: machines)
         inbox.sessions = inboxPanes
@@ -379,6 +385,7 @@ package final class AppStore {
         workspaceTrash.delegate = self
         projectTrash.delegate = self
         placeRemovals.delegate = self
+        deletes.delegate = self
         panels.delegate = self
         setupActivities.delegate = self
         backlogs.delegate = self
@@ -454,7 +461,7 @@ package final class AppStore {
         tasks.append(appSettings.listen())
         listenForNotifications()
         listenForStorageChanges()
-        listenForHostDeletes()
+        tasks.append(deletes.listen())
         // The projects open, and read their lists, once the host's word on them is followed.
         for await _ in listenForWorkspaceLists() {}
         await restore()
@@ -1472,7 +1479,7 @@ extension AppStore: TrashKeeperDelegate {
     func batchGone(_ batch: UUID) {
         backlogs.noteBatchPurged(batch)
         inbox.record(.batchPurged(batch))
-        forgetRetiredTabs(of: batch)
+        deletes.forgetRetiredTabs(of: batch)
     }
 
     /// Forgets the names the user gave the workspaces at `folders`: a workspace a typed name makes in one of them
@@ -1494,7 +1501,7 @@ extension AppStore: MoveCleanupDelegate, ReplicaRunnerDelegate, AppPanelsDelegat
 
 extension AppStore: BacklogsDelegate, AppSettingsDelegate, PreferencesDelegate, AppWorkspaceGroupsDelegate {}
 
-extension AppStore: WorkspaceTrashDelegate, ProjectTrashDelegate, PlaceRemovalsDelegate {}
+extension AppStore: WorkspaceTrashDelegate, ProjectTrashDelegate, PlaceRemovalsDelegate, HostDeletesDelegate {}
 
 extension AppStore: SetupActivitiesDelegate {
     var storesAndPlaces: [ProjectStore] { allStores + placeStores }

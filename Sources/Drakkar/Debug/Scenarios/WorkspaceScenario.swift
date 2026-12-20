@@ -40,6 +40,7 @@ enum WorkspaceScenario {
             "Sources/DrakkarState/Project/Creation/WorkspaceCreation+Form.swift",
             "Sources/DrakkarState/Project/Creation/WorkspaceCreation+Children.swift",
             "Sources/DrakkarState/Project/Removals/WorkspaceRemovals+MergedChildren.swift",
+            "Sources/DrakkarState/Review/HostDeletes+MergedChildren.swift",
             "Sources/DrakkarUI/Workspaces/WorkspacesSidebar+Worktrees.swift",
             "Sources/DrakkarUI/Components/FinderPaths.swift",
             "Sources/DrakkarUI/Workspaces/WorkspacesSidebar+RowMenu.swift",

@@ -77,12 +77,54 @@ enum OthersDelete: Hashable {
     }
 }
 
+/// What the window's part of the hosts' Deletes needs from the app: its stores and the places on servers, and Review.
+@MainActor
+protocol HostDeletesDelegate: AnyObject {
+    var projects: [ProjectStore] { get }
+    var allStores: [ProjectStore] { get }
+    var placeStores: [ProjectStore] { get }
+    var reviews: ReviewCenter? { get }
+    func projectOrMember(at root: URL) -> ProjectStore?
+}
+
+/// The window's part of the Deletes this Mac's host and the servers' hosts run: it answers before their folders go,
+/// retiring the tabs there or keeping the workspace, shows how they ended, and opens the retired tabs again.
+final class HostDeletes {
+    /// Follows what each server's host tells of its Deletes and its trash, by host, with the client it follows through.
+    var serverDeleteFollowing: [HostID: (client: HostClient, task: Task<Void, Never>)] = [:]
+    let machines: MachineStore
+    /// Tells this Mac's host the workspaces the Review dialogs are open about.
+    let agentPlacements: AgentPlacements
+    /// The trash the Deletes' folders go to.
+    let workspaceTrash: WorkspaceTrash
+    /// The records of the workspaces of several repositories a merged child may be.
+    let workspaceGroups: AppWorkspaceGroups
+    /// The app, which knows the stores.
+    weak var delegate: (any HostDeletesDelegate)?
+
+    init(
+        machines: MachineStore,
+        agentPlacements: AgentPlacements,
+        workspaceTrash: WorkspaceTrash,
+        workspaceGroups: AppWorkspaceGroups
+    ) {
+        self.machines = machines
+        self.agentPlacements = agentPlacements
+        self.workspaceTrash = workspaceTrash
+        self.workspaceGroups = workspaceGroups
+    }
+
+    var projects: [ProjectStore] { delegate?.projects ?? [] }
+    var allStores: [ProjectStore] { delegate?.allStores ?? [] }
+    var placeStores: [ProjectStore] { delegate?.placeStores ?? [] }
+}
+
 // This Mac's host runs the Delete an agent asked for of its own workspace once the agent's turn is over, one of
 // another workspace now (``ReviewStore/deleteForAgent(_:caller:ask:)``), and the one the user confirmed in the Delete
 // dialog (``ReviewStore/runDeleteInHost(_:key:choice:)``). Before the folders go it asks the window, which retires
 // their tabs or keeps the workspace for what only it knows; then it tells how the Delete ended, and the window shows
 // it. The end of a Delete the window asked to run now shows through its answer, unless that answer was lost.
-extension AppStore {
+extension HostDeletes {
     /// This Mac's host as its Deletes are asked for and followed.
     var hostDeletes: HostWorkspaceDeletes {
         HostWorkspaceDeletes(client: machines.thisMac.client)
@@ -109,22 +151,20 @@ extension AppStore {
     }
 
     /// Follows what this Mac's host tells of its Deletes and its trash.
-    func listenForHostDeletes() {
+    func listen() -> Task<Void, Never> {
         let news = hostDeletes.news()
-        tasks.append(
-            Task { [weak self] in
-                for await told in news {
-                    guard let self else { return }
-                    switch told {
-                    // Answered at once, in its own task: the host waits for it while the outcome of an earlier
-                    // Delete is shown.
-                    case .delete(.retiring(let retiring)): Task { await self.answer(retiring) }
-                    case .delete(.ended(let ended)): await self.take(ended)
-                    case .purged(let purge): self.trash.took(purge)
-                    }
+        return Task { [weak self] in
+            for await told in news {
+                guard let self else { return }
+                switch told {
+                // Answered at once, in its own task: the host waits for it while the outcome of an earlier
+                // Delete is shown.
+                case .delete(.retiring(let retiring)): Task { await self.answer(retiring) }
+                case .delete(.ended(let ended)): await self.take(ended)
+                case .purged(let purge): self.workspaceTrash.trash.took(purge)
                 }
             }
-        )
+        }
     }
 
     /// Answers the host before the folders of a Delete go: retires their tabs, or keeps the workspace for what only
@@ -143,7 +183,7 @@ extension AppStore {
         }
         // At the end of an agent's turn, or another client's Delete: the window keeps what only it knows.
         let kept = retiring.group == nil ? keeps(retiring) : keepsGroup(retiring)
-        if kept == nil, let project = projectOrMember(at: retiring.project) {
+        if kept == nil, let project = delegate?.projectOrMember(at: retiring.project) {
             let keys = Set(retiring.folders.map(PathKey.normalized))
             // Being removed now: a Merge, Delete or setup of it waits for the outcome (``take(_:)``).
             let asked = retiring.delete == nil ? project.review?.deferredInHost[retiring.caller] : nil
@@ -333,7 +373,7 @@ extension AppStore {
     /// Why the window keeps the workspace of `retiring` from the Delete: what the user started there since the ask, a
     /// Merge or Delete of it under way, unsent review notes, a setup that runs there; `nil` when it may go.
     private func keeps(_ retiring: DeleteRetiring) -> DeleteRefusal? {
-        guard let project = projectOrMember(at: retiring.project), let review = project.review,
+        guard let project = delegate?.projectOrMember(at: retiring.project), let review = project.review,
             let workspace = project.workspace(at: retiring.workspace)
         else { return nil }
         let checks: RemovalChecks = [.reviewBusy, .finishing, .running, .unsaved]
@@ -357,7 +397,7 @@ extension AppStore {
     /// the user started there since the ask, a Merge or Delete of it under way, its creation, or a removal, setup or
     /// teardown that runs in its folders; `nil` when it may go.
     private func keepsGroup(_ retiring: DeleteRetiring) -> DeleteRefusal? {
-        guard let project = projectOrMember(at: retiring.project), let review = project.review,
+        guard let project = delegate?.projectOrMember(at: retiring.project), let review = project.review,
             let workspace = project.workspace(at: retiring.workspace)
         else { return nil }
         // The Add would keep the record of a workspace gone.
@@ -445,7 +485,7 @@ extension AppStore {
     func take(_ ended: DeleteEnded) async {
         if ended.mergedInto != nil { return await takeMerged(ended) }
         if await takeOwn(ended) { return }
-        guard let project = projectOrMember(at: ended.project), let review = project.review else { return }
+        guard let project = delegate?.projectOrMember(at: ended.project), let review = project.review else { return }
         let asked = endDeferred(ended, in: project, review: review)
         if let asked, let group = asked.group, let removal = ended.group {
             return await review.showAfterTurn(
@@ -478,7 +518,7 @@ extension AppStore {
             guard workspace != nil, ended.delete == nil else { return }
             review.showKept(ended.name, refusal, merged: asked?.merged ?? false)
         case .removed(let result, let batch):
-            trash.keepElsewhere(result.trashed, batch: batch)
+            workspaceTrash.trash.keepElsewhere(result.trashed, batch: batch)
             project.removals.noteRemoval(result)
             review.forgetRemoved(result)
             // The branch the host measured the work against at the end, as the branch that stays was kept for it.
@@ -493,7 +533,7 @@ extension AppStore {
                     : .deleted(title: title, detail: detail, teardownFailed: teardownFailed, output: output, undo: nil)
             }
             if gone {
-                let undo = trash.keeps(batch) ? batch : nil
+                let undo = workspaceTrash.trash.keeps(batch) ? batch : nil
                 let wasMerged = asked?.merged == true || workspace?.isMerged == true
                 project.noteWorkspaceDeleted(at: PathKey.normalized(ended.workspace), batch: undo, wasMerged: wasMerged)
             }
@@ -507,7 +547,7 @@ extension AppStore {
 
 // The server of a place runs the Delete its Review asked for as this Mac's host runs the window's own: it asks before
 // the folders go, then tells every client how it ended, which ``TabPlaces/followList()`` hands over here.
-extension AppStore {
+extension HostDeletes {
     /// Answers the server of the place `store` before the folders of a Delete its Review asked to run now go, as
     /// ``answer(_:)`` answers this Mac's host for the window's own.
     ///
@@ -531,5 +571,39 @@ extension AppStore {
         guard ended.mergedInto == nil, let id = ended.delete, let review = store.review, review.askedInHost.contains(id)
         else { return }
         await take(ended, id: id, askedBy: review)
+    }
+}
+
+extension HostDeletes: ProjectDeletesApp {}
+
+extension AppStore {
+    /// See ``HostDeletes/hostDeletes(of:)``: Review reads it here.
+    func hostDeletes(of store: ProjectStore?) -> HostWorkspaceDeletes {
+        deletes.hostDeletes(of: store)
+    }
+
+    /// See ``HostDeletes/serverDeletes(of:)``: Review reads it here.
+    func serverDeletes(of store: ProjectStore?) -> HostWorkspaceDeletes? {
+        deletes.serverDeletes(of: store)
+    }
+
+    /// See ``HostDeletes/tellDialogs()``: Review calls it here.
+    func tellDialogs() {
+        deletes.tellDialogs()
+    }
+
+    /// See ``HostDeletes/retire(_:batch:in:)``: Review calls it here.
+    func retire(_ keys: Set<String>, batch: UUID, in project: ProjectStore) {
+        deletes.retire(keys, batch: batch, in: project)
+    }
+
+    /// See ``HostDeletes/retireGroup(_:batch:in:)``: Review calls it here.
+    func retireGroup(_ keys: Set<String>, batch: UUID) {
+        deletes.retireGroup(keys, batch: batch)
+    }
+
+    /// See ``HostDeletes/restoreRetiredTabs(batch:in:)``: Review calls it here.
+    func restoreRetiredTabs(batch: UUID, in folders: [URL]) async {
+        await deletes.restoreRetiredTabs(batch: batch, in: folders)
     }
 }

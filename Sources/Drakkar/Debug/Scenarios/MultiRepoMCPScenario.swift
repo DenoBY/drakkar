@@ -39,6 +39,7 @@ enum MultiRepoMCPScenario {
             "Sources/DrakkarHost/Tools/HostEngine+WorkspaceTools.swift",
             "Sources/DrakkarState/Agents/AgentWorkspaceBroker+Merge.swift",
             "Sources/DrakkarState/Project/Removals/WorkspaceRemovals+MergedChildren.swift",
+            "Sources/DrakkarState/Review/HostDeletes+MergedChildren.swift",
             "Sources/DrakkarState/Project/Creation/WorkspaceCreation+Children.swift",
             "Sources/DrakkarState/Project/Creation/WorkspaceCreation+GroupChildren.swift",
             "Sources/DrakkarState/Project/Groups/WorkspaceGroups+Records.swift",

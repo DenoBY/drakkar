@@ -16,7 +16,8 @@ protocol WorkspaceRemovalsApp: AnyObject {
     /// What is kept about each project.
     var preferencesApp: any SavedPreferencesApp { get }
     func undoDelete(_ batch: UUID) async -> [RestoreFailure]?
-    func unsavedCount(at keys: Set<String>, agreed: Set<UUID>) -> Int
+    /// The edits a removal would lose.
+    var deletesApp: any ProjectDeletesApp { get }
 }
 
 extension AppStore: WorkspaceRemovalsApp {
@@ -65,11 +66,11 @@ extension ProjectStore: WorkspaceRemovalsDelegate {
     }
 
     var hostDeletes: HostWorkspaceDeletes? {
-        app?.hostDeletes(of: self)
+        app?.deletesApp.hostDeletes(of: self)
     }
 
     var machineHolders: (all: [any RemovalHolder], tabbed: [any RemovalHolder]) {
-        let stores = app?.machineStores(of: self) ?? (all: [self], tabbed: [self])
+        let stores = app?.deletesApp.machineStores(of: self) ?? (all: [self], tabbed: [self])
         return (stores.all, stores.tabbed)
     }
 }

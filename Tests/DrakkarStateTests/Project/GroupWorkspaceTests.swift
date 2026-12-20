@@ -827,7 +827,7 @@ struct GroupWorkspaceTests {
         let review = disk.center.store(for: root)
 
         // As this Mac's host runs the agent's Delete the window asks for.
-        let hostDeletes = disk.app.hostDeletes
+        let hostDeletes = disk.app.deletes.hostDeletes
         let refused = await review.deleteGroupForAgent(model, caller: "another-pane") { facts throws(HostError) in
             guard case .group(let params)? = facts.delete else { throw .internal }
             let done = try await hostDeletes.groupDelete(
