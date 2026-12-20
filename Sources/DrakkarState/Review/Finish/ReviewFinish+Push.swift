@@ -141,7 +141,7 @@ extension ReviewFinish {
         let newName = BranchName.compose(type: type, name: name)
         // A workspace of several repositories renames the branch in every project first.
         if delegate?.isGroup(workspace) == true {
-            return await delegate?.pushGroup(workspace, only: nil, renamingTo: newName) ?? false
+            return await delegate?.groupFinish.pushGroup(workspace, renamingTo: newName) ?? false
         }
         if let stopped = stoppedRefusal(of: workspace, title: "Not pushed") {
             notice = stopped
@@ -188,7 +188,7 @@ extension ReviewFinish {
     package func push(_ workspace: WorkspaceModel) async {
         guard canPush(workspace), !isRunning else { return }
         if delegate?.isGroup(workspace) == true {
-            await delegate?.pushGroup(workspace, only: nil, renamingTo: nil)
+            await delegate?.groupFinish.pushGroup(workspace)
             return
         }
         if let stopped = stoppedRefusal(of: workspace, title: "Not pushed") {

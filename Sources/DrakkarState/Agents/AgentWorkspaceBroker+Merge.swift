@@ -31,7 +31,7 @@ extension AgentWorkspaceBroker {
             // The conflict Review keeps for Resolve shows the agent's title; one that does not read is the host's to
             // refuse.
             let title = (try? ChildMergeMessage.title(from: arguments["title"]).get()) ?? nil
-            return await review.mergeGroupForAgent(
+            return await review.groupFinish.mergeGroupForAgent(
                 workspace,
                 deleteAfter: deleteAfter,
                 title: title,

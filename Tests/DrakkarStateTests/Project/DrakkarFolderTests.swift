@@ -289,9 +289,9 @@ struct DrakkarFolderTests {
 
         let review = disk.center.store(for: root)
         let model = try #require(root.workspaces.first { $0.groupID != nil })
-        let facts = try #require(try await review.groupDeleteFacts(of: model))
+        let facts = try #require(try await review.groupFinish.groupDeleteFacts(of: model))
         #expect(facts.keptFiles.isEmpty)
-        await review.runGroupDelete(facts, choice: facts.defaultChoice)
+        await review.groupFinish.runGroupDelete(facts, choice: facts.defaultChoice)
         #expect(!disk.exists(group.folder))
         #expect(disk.exists(disk.repo("ivroshe").appending(path: ".drakkar/workspace/setup.sh")))
         #expect(disk.exists(disk.repo("ivroshe").appending(path: ".drakkar/own.md")))
@@ -312,8 +312,8 @@ struct DrakkarFolderTests {
 
         let review = disk.center.store(for: root)
         let model = try #require(root.workspaces.first { $0.groupID != nil })
-        let facts = try #require(try await review.groupDeleteFacts(of: model))
-        await review.runGroupDelete(facts, choice: facts.defaultChoice)
+        let facts = try #require(try await review.groupFinish.groupDeleteFacts(of: model))
+        await review.groupFinish.runGroupDelete(facts, choice: facts.defaultChoice)
         #expect(disk.exists(group.folder.appending(path: ".drakkar/notes.md")))
         #expect(!disk.exists(group.folder.appending(path: ".drakkar/workspace")))
     }

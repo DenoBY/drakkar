@@ -78,8 +78,8 @@ enum OthersDelete: Hashable {
 }
 
 // This Mac's host runs the Delete an agent asked for of its own workspace once the agent's turn is over, one of
-// another workspace now (``ReviewStore/deleteForAgent(_:caller:ask:)``), and the one the user confirmed in the Delete
-// dialog (``ReviewStore/runDeleteInHost(_:key:choice:)``). Before the folders go it asks the window, which retires
+// another workspace now (``ReviewFinish/deleteForAgent(_:caller:ask:)``), and the one the user confirmed in the Delete
+// dialog (``ReviewFinish/runDeleteInHost(_:key:choice:)``). Before the folders go it asks the window, which retires
 // their tabs or keeps the workspace for what only it knows; then it tells how the Delete ended, and the window shows
 // it. The end of a Delete the window asked to run now shows through its answer, unless that answer was lost.
 extension AppStore {
@@ -450,7 +450,7 @@ extension AppStore {
         guard let project = projectOrMember(at: ended.project), let review = project.review else { return }
         let asked = endDeferred(ended, in: project, review: review)
         if let asked, let group = asked.group, let removal = ended.group {
-            return await review.showAfterTurn(
+            return await review.groupFinish.showAfterTurn(
                 removal,
                 of: asked.workspace,
                 group: group,

@@ -4,16 +4,7 @@ import Foundation
 
 /// Push of a workspace of a folder of several repositories: project by project, each with
 /// commits; one that fails leaves the others pushed, and Retry runs only the failed ones again.
-extension ReviewStore {
-    /// Why Push of the workspace `workspace` of several repositories is not offered, `nil` when it is: a merge
-    /// or rebase stopped in any project, naming it, then no project with commits.
-    package func groupPushBlock(of workspace: WorkspaceModel) -> FinishBlock? {
-        if let stopped = stoppedProject(of: workspace) { return .stoppedIn(stopped.operation, project: stopped.name) }
-        guard target === workspace, !projects.isEmpty else { return nil }
-        if projects.contains(where: { !$0.facts.commits.isEmpty }) { return nil }
-        return projects.contains { !$0.facts.status.changes.isEmpty } ? .commitFirst : .noCommits
-    }
-
+extension ReviewGroupFinish {
     /// The projects of `workspace` with commits to finish, read now; projects in `prefixes` only, when given.
     ///
     /// - Returns: The projects in the workspace's order; why none may finish, naming the project.
@@ -21,7 +12,7 @@ extension ReviewStore {
         -> Result<[GroupFinishProject], GroupFinishRefusal>
     {
         guard let project else { return .failure(GroupFinishRefusal("The project closed.")) }
-        if let stopped = stoppedProject(of: workspace) {
+        if let stopped = delegate?.stoppedProject(of: workspace) {
             return .failure(GroupFinishRefusal(FinishBlock.stoppedIn(stopped.operation, project: stopped.name).reason))
         }
         var found: [GroupFinishProject] = []
@@ -154,7 +145,7 @@ extension ReviewStore {
             return false
         }
         guard name != current else { return true }
-        if let stopped = stoppedProject(of: workspace) {
+        if let stopped = delegate?.stoppedProject(of: workspace) {
             let reason = FinishBlock.stoppedIn(stopped.operation, project: stopped.name).reason
             notice = .failure(title: "Not renamed", detail: reason)
             return false

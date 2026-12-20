@@ -366,8 +366,8 @@ extension NoticePresenter {
                 action("Retry", .undo, of: notice) {
                     Task {
                         switch retry {
-                        case .merge: await review.beginGroupMerge(workspace)
-                        case .push(let prefixes): await review.pushGroup(workspace, only: prefixes)
+                        case .merge: await review.groupFinish.beginGroupMerge(workspace)
+                        case .push(let prefixes): await review.groupFinish.pushGroup(workspace, only: prefixes)
                         }
                     }
                 }

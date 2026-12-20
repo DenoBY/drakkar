@@ -3,7 +3,7 @@ import DrakkarProtocol
 import DrakkarServices
 import Foundation
 
-extension ReviewStore {
+extension ReviewGroupFinish {
     /// Runs the Delete of a workspace of several repositories an agent asked for in this Mac's host, under the id the
     /// window follows it by; what the host did.
     typealias HostGroupDeleteRun = @MainActor (GroupDeleteRequest, UUID) async throws(HostError) -> GroupDeleteDone

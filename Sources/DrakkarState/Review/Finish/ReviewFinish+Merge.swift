@@ -12,7 +12,7 @@ extension ReviewFinish {
     package func beginMerge(_ workspace: WorkspaceModel) async {
         guard canMerge(workspace) else { return }
         if delegate?.isGroup(workspace) == true {
-            await delegate?.beginGroupMerge(workspace)
+            await delegate?.groupFinish.beginGroupMerge(workspace)
             return
         }
         do {

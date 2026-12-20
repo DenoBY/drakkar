@@ -546,7 +546,7 @@ struct MergeWorkspacePinTests {
     func groupRefused() async throws {
         let fixture = try await groupFixture()
         try await fixture.commit("a.txt", in: "api")
-        await fixture.review.beginGroupMerge(fixture.model)
+        await fixture.review.groupFinish.beginGroupMerge(fixture.model)
         guard case .groupMerge? = fixture.review.dialog else {
             Issue.record("expected the Merge dialog, got \(String(describing: fixture.review.dialog))")
             return
@@ -580,7 +580,7 @@ struct MergeWorkspacePinTests {
     func groupRefusedByDialogFirst() async throws {
         let fixture = try await groupFixture()
         try await fixture.commit("a.txt", in: "api")
-        await fixture.review.beginGroupMerge(fixture.model)
+        await fixture.review.groupFinish.beginGroupMerge(fixture.model)
         guard case .groupMerge? = fixture.review.dialog else {
             Issue.record("expected the Merge dialog, got \(String(describing: fixture.review.dialog))")
             return

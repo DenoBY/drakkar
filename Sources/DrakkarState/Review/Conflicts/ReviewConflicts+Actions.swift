@@ -443,8 +443,8 @@ extension ReviewConflicts {
         if let holding = delegate?.groupHolding(workspace) {
             conflictSessions[ReviewStore.key(workspace)] = nil
             closeDialog(ifStill: generation)
-            holding.review.groupConflicts[ReviewStore.key(holding.group)] = nil
-            await holding.review.beginGroupMerge(holding.group)
+            holding.review.groupFinish.groupConflicts[ReviewStore.key(holding.group)] = nil
+            await holding.review.groupFinish.beginGroupMerge(holding.group)
             return
         }
         var merge: MergeFacts

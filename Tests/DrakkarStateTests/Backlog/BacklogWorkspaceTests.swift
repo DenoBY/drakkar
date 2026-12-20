@@ -235,8 +235,8 @@ struct BacklogWorkspaceTests {
         try await disk.commitAll("Add a", in: api)
         for member in root.members { await member.refreshGit() }
         let review = disk.center.store(for: root)
-        await review.beginGroupMerge(model)
-        await review.runGroupMerge(deleteAfter: false)
+        await review.groupFinish.beginGroupMerge(model)
+        await review.groupFinish.runGroupMerge(deleteAfter: false)
         #expect(backlog.task(1)?.status == .done)
         #expect(backlog.task(1)?.commit != nil)
     }
@@ -250,8 +250,8 @@ struct BacklogWorkspaceTests {
         let path = PathKey.normalized(model.path)
         let backlog = try await backlog(of: root, workingIn: model)
         let review = disk.center.store(for: root)
-        let facts = try #require(try await review.groupDeleteFacts(of: model))
-        await review.runGroupDelete(facts, choice: facts.defaultChoice)
+        let facts = try #require(try await review.groupFinish.groupDeleteFacts(of: model))
+        await review.groupFinish.runGroupDelete(facts, choice: facts.defaultChoice)
         guard case .deleted(_, _, _, _, let undo?) = review.notice else {
             Issue.record("expected a Delete notice with Undo, got \(String(describing: review.notice))")
             return
@@ -368,10 +368,10 @@ struct BacklogWorkspaceTests {
         #expect(PathKey.normalized(URL(filePath: try #require(taken.workspacePath))) == PathKey.normalized(model.path))
 
         let review = disk.center.store(for: root)
-        let facts = try #require(try await review.groupDeleteFacts(of: model))
+        let facts = try #require(try await review.groupFinish.groupDeleteFacts(of: model))
         var choice = facts.defaultChoice
         choice.confirmedLosingWork = true
-        await review.runGroupDelete(facts, choice: choice)
+        await review.groupFinish.runGroupDelete(facts, choice: choice)
         guard case .deleted(_, _, _, _, let undo?) = review.notice else {
             Issue.record("expected a Delete notice with Undo, got \(String(describing: review.notice))")
             return
@@ -583,8 +583,8 @@ struct BacklogWorkspaceTests {
         try await disk.commitAll("Add count", in: api)
         for member in root.members { await member.refreshGit() }
         let review = disk.center.store(for: root)
-        await review.beginGroupMerge(model)
-        await review.runGroupMerge(deleteAfter: true)
+        await review.groupFinish.beginGroupMerge(model)
+        await review.groupFinish.runGroupMerge(deleteAfter: true)
         #expect(!FileManager.default.fileExists(atPath: model.path.path(percentEncoded: false)))
         #expect(try point(id, disk).taken?.isMerged == true)
         #expect(try point(id, disk).released == nil)

@@ -139,7 +139,7 @@ extension ProjectStore: WorkspaceRemovalsDelegate {
         review: ReviewStore
     ) async throws -> MergedChildrenRequest {
         guard let app else { throw CancellationError() }
-        let delete = try await review.groupDeleteRequest(of: row, group: group, caller: "")
+        let delete = try await review.groupFinish.groupDeleteRequest(of: row, group: group, caller: "")
         let hold = removalHold(
             of: row,
             folders: [row.path] + members.map(\.worktree.path),
@@ -323,7 +323,7 @@ extension AppStore {
         guard let review = project.review ?? reviews?.store(for: project) else { return }
         let told = await review.holdingNotices {
             let shown = review.notice
-            await review.show(removal, of: row, group: record, retired: asked.folders)
+            await review.groupFinish.show(removal, of: row, group: record, retired: asked.folders)
             let told = review.notice
             review.notice = shown
             return told

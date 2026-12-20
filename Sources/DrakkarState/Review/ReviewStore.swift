@@ -71,11 +71,6 @@ package final class ReviewStore {
     ///
     /// Its parent workspace holds uncommitted changes; the footer and its menu say so before the dialog opens.
     package internal(set) var targetMergeRefusal: MergeRefusal?
-    /// What the last Merge of each workspace of several repositories put in, by ``key(_:)``: `api → main, web →
-    /// main`; the footer says it while no project has commits again.
-    var mergedGroups: [String: String] = [:]
-    /// The conflict that stopped the last Merge of each workspace of several repositories, by ``key(_:)``.
-    var groupConflicts: [String: ConflictFacts] = [:]
     /// Bases picked in the base list, by branch; they last until the project closes.
     var pickedBases: [String: String] = [:]
     /// The project picked in the header of each copy of several repositories, by ``key(_:)``: its prefix.
@@ -102,6 +97,8 @@ package final class ReviewStore {
     package let conflicts: ReviewConflicts
     /// Merge, Push and Delete of workspaces of one repository.
     package let finish: ReviewFinish
+    /// Merge, Push and Delete of workspaces of several repositories.
+    package let groupFinish: ReviewGroupFinish
     @ObservationIgnored private var diffs: [String: FileDiff] = [:]
     /// Lines of files read for the diff, by path: new files, the selected file and files with notes.
     @ObservationIgnored var fileLines: [String: [String]] = [:]
@@ -126,10 +123,12 @@ package final class ReviewStore {
         notebook = ReviewNotebook(project: project, center: center)
         conflicts = ReviewConflicts(project: project)
         finish = ReviewFinish(project: project, center: center)
+        groupFinish = ReviewGroupFinish(project: project, center: center, finish: finish)
         project.review = self
         notebook.delegate = self
         conflicts.delegate = self
         finish.delegate = self
+        groupFinish.delegate = self
         notebook.restoreNotes()
     }
 
@@ -824,6 +823,8 @@ extension ReviewStore: ReviewNotebookDelegate {}
 extension ReviewStore: ReviewConflictsDelegate {}
 
 extension ReviewStore: ReviewFinishDelegate {}
+
+extension ReviewStore: ReviewGroupFinishDelegate {}
 
 /// What Review says of a place whose server does not answer.
 package enum ReviewWording {

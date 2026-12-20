@@ -28,15 +28,8 @@ protocol ReviewFinishDelegate: AnyObject, ReviewFlow {
     func forgetRemoved(_ result: RemovalResult)
     /// True for a workspace of several repositories, which merges and pushes with all its projects.
     func isGroup(_ workspace: WorkspaceModel) -> Bool
-    /// Opens the Merge dialog of a workspace of several repositories.
-    func beginGroupMerge(_ workspace: WorkspaceModel) async
-    /// Pushes the branch of a workspace of several repositories in its projects with commits.
-    @discardableResult
-    func pushGroup(_ workspace: WorkspaceModel, only prefixes: [String]?, renamingTo name: String?) async -> Bool
-    /// Shows what the host removed of a subagent's copy of a workspace of several repositories.
-    func showCopy(_ removal: GroupRemoval, of row: WorkspaceModel, folder: URL, retired: [URL]?) async
-    /// Shows what the host removed of a workspace of several repositories.
-    func show(_ removal: GroupRemoval, of workspace: WorkspaceModel, group: WorkspaceGroup, retired: [URL]?) async
+    /// Merge, Push and Delete of workspaces of several repositories, which some of these hand over to.
+    var groupFinish: ReviewGroupFinish { get }
 }
 
 /// The ways a workspace of one repository ends from Review: Merge, Push and Delete, by the user or by an agent's

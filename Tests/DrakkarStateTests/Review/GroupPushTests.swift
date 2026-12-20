@@ -70,7 +70,7 @@ struct GroupPushTests {
     func pushRenamesEveryProject() async throws {
         let setup = try await setup()
         let remotes = [try await setup.addOrigin(to: "api"), try await setup.addOrigin(to: "web")]
-        let proposal = try #require(await setup.review.groupBranchProposal(of: setup.model))
+        let proposal = try #require(await setup.review.groupFinish.groupBranchProposal(of: setup.model))
         #expect(proposal.current == setup.unnamed)
 
         #expect(await setup.review.finish.renameAndPush(setup.model, type: "feature", name: "login"))
@@ -88,7 +88,7 @@ struct GroupPushTests {
             #expect(try await setup.disk.git("branch", "--list", "feature/login", in: remote).contains("feature/login"))
         }
         // On origin now: the name is kept, nothing is offered again.
-        #expect(await setup.review.groupBranchProposal(of: setup.model) == nil)
+        #expect(await setup.review.groupFinish.groupBranchProposal(of: setup.model) == nil)
     }
 
     @Test("A project whose branch tracks origin's other branch is not pushed into it; the others still go")
@@ -102,7 +102,7 @@ struct GroupPushTests {
         let release = try await setup.disk.git("rev-parse", "origin/release", in: repo)
         try await setup.disk.git("branch", "--quiet", "--set-upstream-to=origin/release", in: setup.worktree("api"))
 
-        #expect(await setup.review.pushGroup(setup.model))
+        #expect(await setup.review.groupFinish.pushGroup(setup.model))
 
         guard case .groupFinished(let report)? = setup.review.notice else {
             Issue.record("No notice: \(String(describing: setup.review.notice))")

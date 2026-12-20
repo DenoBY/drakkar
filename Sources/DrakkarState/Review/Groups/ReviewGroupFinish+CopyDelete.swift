@@ -6,7 +6,7 @@ import Foundation
 /// Delete of a subagent's copy of a workspace of a folder of several repositories, which this Mac's host reads and
 /// runs: the copy of every project, each by the rules of its own repository, into one trash batch, then the copy's
 /// folder; one Undo brings all of it back. A copy goes only as a whole, as Clean up takes it.
-extension ReviewStore {
+extension ReviewGroupFinish {
     /// Reads what Delete of the subagent's copy shown as the row `row` removes, through this Mac's host: the copy of
     /// every project, its work measured against the branch of the worktree it was made from.
     ///

@@ -277,9 +277,9 @@ extension ReviewFinish {
     {
         let retired = late.retired?.folders
         if late.copy {
-            await delegate?.showCopy(removal, of: late.workspace, folder: folder, retired: retired)
+            await delegate?.groupFinish.showCopy(removal, of: late.workspace, folder: folder, retired: retired)
         } else {
-            await delegate?.show(removal, of: late.workspace, group: group, retired: retired)
+            await delegate?.groupFinish.show(removal, of: late.workspace, group: group, retired: retired)
         }
         guard removal.folderStays else { return nil }
         if case .failure(_, let detail)? = notice { return detail }

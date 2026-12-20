@@ -37,8 +37,8 @@ struct WorkspaceNameReuseTests {
         -> DeleteUndo?
     {
         let review = disk.center.store(for: root)
-        let facts = try #require(try await review.groupDeleteFacts(of: model))
-        await review.runGroupDelete(facts, choice: facts.defaultChoice)
+        let facts = try #require(try await review.groupFinish.groupDeleteFacts(of: model))
+        await review.groupFinish.runGroupDelete(facts, choice: facts.defaultChoice)
         guard case .deleted(_, _, _, _, let undo) = review.notice else {
             Issue.record("expected a Delete notice, got \(String(describing: review.notice))")
             return nil

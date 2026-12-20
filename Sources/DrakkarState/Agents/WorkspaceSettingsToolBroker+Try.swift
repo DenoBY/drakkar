@@ -136,7 +136,7 @@ extension WorkspaceSettingsToolBroker {
             try answered.take(await report.send(made(.asked(facts)), app: app))
         }
         if place.workspaceGroup(of: workspace) != nil {
-            _ = await review.deleteGroupForAgent(workspace, caller: report.agentID, ask: ask)
+            _ = await review.groupFinish.deleteGroupForAgent(workspace, caller: report.agentID, ask: ask)
         } else {
             _ = await review.finish.deleteForAgent(workspace, caller: report.agentID, ask: ask)
         }

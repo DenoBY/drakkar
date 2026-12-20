@@ -56,7 +56,7 @@ struct GroupDeleteRefusal: Error, UserFacingError {
 // A workspace of several repositories is deleted by this Mac's host: the dialog shows what the host reads, adding the
 // agents of its tabs, and the Delete the user confirms runs only while every project is no riskier than the dialog
 // showed. The window retires the tabs when the host asks before the folders go and shows how it ended, with Undo.
-extension ReviewStore {
+extension ReviewGroupFinish {
     // MARK: - Workspace of several repositories
 
     /// Reads what Delete of a workspace of several repositories shows and removes, through this Mac's host.
@@ -296,8 +296,8 @@ extension ReviewStore {
             let undo = app.trash.holds(batch) ? batch : nil
             project.noteWorkspaceDeleted(at: PathKey.normalized(workspace.path), batch: undo, wasMerged: wasMerged)
             for copy in project.copies where keys.contains(PathKey.normalized(copy.path)) {
-                if target === copy { pick(project.main) }
-                forget(copyAt: copy.path)
+                if target === copy { delegate?.pick(project.main) }
+                delegate?.forget(copyAt: copy.path)
             }
         }
         // The host keeps the record of what stayed, or forgot it.

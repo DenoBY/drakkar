@@ -37,8 +37,8 @@ package final class ReviewCoordinator {
             let isCopy = store.project?.isGroupCopy(workspace) == true
             let facts =
                 isCopy
-                ? await store.freshGroupCopyDeleteFacts(of: workspace)
-                : await store.freshGroupDeleteFacts(of: workspace)
+                ? await store.groupFinish.freshGroupCopyDeleteFacts(of: workspace)
+                : await store.groupFinish.freshGroupDeleteFacts(of: workspace)
             // Re-check after await: the window may have closed meanwhile.
             guard let facts, let window else { return }
             GroupDeleteDialog(facts, store: store).show(in: window)
@@ -72,10 +72,10 @@ package final class ReviewCoordinator {
     /// pushed yet is named in Push branch first, for all of them.
     private func pushGroup(_ workspace: WorkspaceModel, store: ReviewStore, in window: NSWindow?) {
         Task { [weak self, weak window] in
-            let proposal = await store.groupBranchProposal(of: workspace)
+            let proposal = await store.groupFinish.groupBranchProposal(of: workspace)
             // Re-check after await: the window may have closed meanwhile.
             guard let self, let proposal, let window else {
-                await store.pushGroup(workspace)
+                await store.groupFinish.pushGroup(workspace)
                 return
             }
             self.showPushDialog(workspace, proposal: proposal, store: store, in: window)
@@ -170,7 +170,7 @@ package final class ReviewCoordinator {
         let single = store.targetProjects.count == 1
         let mergeTitle =
             single ? "Merge into \(ahead.first?.mergeBranch ?? store.mainBranch)…" : GroupFinishTitle.merge(count)
-        var merge = MenuItem(mergeTitle, icon: .merge) { Task { await store.beginGroupMerge(workspace) } }
+        var merge = MenuItem(mergeTitle, icon: .merge) { Task { await store.groupFinish.beginGroupMerge(workspace) } }
         merge.note =
             ahead.isEmpty ? "local" : ahead.map { "\($0.project.name) → \($0.mergeBranch)" }.joined(separator: " · ")
         var push = MenuItem("Push branch", icon: .push) { [weak self, weak window] in
