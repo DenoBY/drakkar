@@ -1,5 +1,4 @@
 import DrakkarModel
-import DrakkarState
 import Observation
 
 /// A machine the project lives on, as the Machine select of Workspace settings offers it.
@@ -16,10 +15,8 @@ package struct WorkspaceSettingsMachine {
         self.store = store
     }
 
-    var icon: Icon { isThisMac ? .mac : .server }
-
     /// The machine as a sentence names it: `this Mac`, `dev-1`.
-    var inSentence: String { isThisMac ? "this Mac" : name }
+    package var inSentence: String { isThisMac ? "this Mac" : name }
 }
 
 /// The machine whose settings Workspace settings show, and the settings of each machine shown so far.
@@ -32,44 +29,44 @@ package struct WorkspaceSettingsMachine {
 /// picked keeps its projects and their edits until Done or Cancel, as the project list of a folder does
 /// (``WorkspaceSettingsSelection``).
 @Observable
-final class WorkspaceSettingsMachines {
+package final class WorkspaceSettingsMachines {
     /// The machines of the project's places, this Mac first; empty when the card does not know them.
-    let machines: [WorkspaceSettingsMachine]
+    package let machines: [WorkspaceSettingsMachine]
     /// The machine shown; `nil` without machines.
-    private(set) var selected: Int?
+    package private(set) var selected: Int?
     /// The projects of the machine shown and the form on screen.
-    private(set) var selection: WorkspaceSettingsSelection
+    package private(set) var selection: WorkspaceSettingsSelection
     /// The open list, as `SettingsSelect` wants it.
-    var isMenuOpen = false
+    package var isMenuOpen = false
     /// The selections of the machines shown so far, by machine.
     @ObservationIgnored private var selections: [Int: WorkspaceSettingsSelection] = [:]
     /// Whether the machine named so answers now; one that does not cannot be picked.
-    @ObservationIgnored var isReachable: (String) -> Bool = { _ in true }
+    @ObservationIgnored package var isReachable: (String) -> Bool = { _ in true }
     /// Told when another machine's selection comes on screen.
-    @ObservationIgnored var onShow: ((WorkspaceSettingsSelection) -> Void)?
+    @ObservationIgnored package var onShow: ((WorkspaceSettingsSelection) -> Void)?
     @ObservationIgnored private var isCounting = false
     /// Counts the machines picked: a machine still being read gives way to a later pick.
     @ObservationIgnored private var picks = 0
     /// The question of Share with all machines or of Choose on screen, while it waits for the user.
-    var pendingQuestion: ShareQuestion?
+    package var pendingQuestion: ShareQuestion?
     /// The questions of Share of the folders Share parts of `.claude/` picked that differ on the machines, each asked
     /// once the one before is answered.
-    @ObservationIgnored var queuedQuestions: [ShareQuestion] = []
+    @ObservationIgnored package var queuedQuestions: [ShareQuestion] = []
     /// Share parts of `.claude/` on screen, while it waits for the user.
-    var pendingParts: SharePartsQuestion?
+    package var pendingParts: SharePartsQuestion?
     /// What lies directly in each agent's settings folder on each machine that answered, by folder, as last read
     /// (``readParts()``): by name, true for a folder.
-    var foundParts: [(machine: String, folders: [String: [String: Bool]])] = []
+    package var foundParts: [(machine: String, folders: [String: [String: Bool]])] = []
     /// Counts the reads of ``foundParts``: only the latest one is kept.
-    @ObservationIgnored var partsReads = 0
+    @ObservationIgnored package var partsReads = 0
     /// The machine whose version each line shared on this card keeps, by the line's normalized path: the answers to
     /// the question of Share with all machines, handed to the runner on Done.
-    @ObservationIgnored var chosenVersions: [String: String] = [:]
+    @ObservationIgnored package var chosenVersions: [String: String] = [:]
     /// Send of a line of a machine's own list, with its question while it waits for the user.
-    let sender = FileSender(origin: "Workspace settings")
+    package let sender = FileSender(origin: "Workspace settings")
 
     /// Shows `project` on its machine among `machines`; alone when none of them is its place.
-    init(project: ProjectStore, machines: [WorkspaceSettingsMachine]) {
+    package init(project: ProjectStore, machines: [WorkspaceSettingsMachine]) {
         let selection = WorkspaceSettingsSelection(project: project)
         let root = project.owner ?? project
         let index = machines.firstIndex { $0.store === root }
@@ -82,15 +79,15 @@ final class WorkspaceSettingsMachines {
     }
 
     /// Whether the card shows the Machine select: the project lives on two machines or more.
-    var showsMachines: Bool { machines.count > 1 }
+    package var showsMachines: Bool { machines.count > 1 }
 
     /// The machine shown; `nil` when the card does not know it.
-    var machine: WorkspaceSettingsMachine? {
+    package var machine: WorkspaceSettingsMachine? {
         selected.map { machines[$0] }
     }
 
     /// The form on screen.
-    var form: WorkspaceSettingsForm { selection.form }
+    package var form: WorkspaceSettingsForm { selection.form }
 
     /// The selection of every machine shown so far, the one on screen first.
     private var shownSelections: [(index: Int?, selection: WorkspaceSettingsSelection)] {
@@ -99,34 +96,18 @@ final class WorkspaceSettingsMachines {
     }
 
     /// The form of every project shown so far on every machine.
-    var shownForms: [WorkspaceSettingsForm] {
+    package var shownForms: [WorkspaceSettingsForm] {
         shownSelections.flatMap(\.selection.shownForms)
     }
 
     /// True when a form of any project shown on any machine has edits Done would keep.
-    var hasEdits: Bool {
+    package var hasEdits: Bool {
         shownForms.contains(where: \.hasEdits)
-    }
-
-    /// The machines as the list offers them: a machine that does not answer is grey, `offline`, and not picked.
-    var options: [SettingsOption] {
-        machines.indices.map { index in
-            let machine = machines[index]
-            let reachable = isReachable(machine.name)
-            return SettingsOption(
-                id: String(index),
-                label: machine.name,
-                note: reachable ? nil : "offline",
-                noteColor: reachable ? nil : Theme.Color.textDisabled,
-                isEnabled: reachable,
-                icon: machine.icon
-            )
-        }
     }
 
     /// Shows the machine at `index` with the project shown now, when it has it, with the edits it had when the
     /// card last showed it.
-    func select(_ index: Int) {
+    package func select(_ index: Int) {
         picks += 1
         guard let next = selection(for: index) else { return }
         show(next, at: index)
@@ -134,7 +115,7 @@ final class WorkspaceSettingsMachines {
 
     /// Shows the machine at `index` once its form has read, so the card changes height once; after
     /// ``WorkspaceSettingsSelection/readLimit`` at the latest.
-    func selectOnceRead(_ index: Int) {
+    package func selectOnceRead(_ index: Int) {
         picks += 1
         guard let next = selection(for: index) else { return }
         let pick = picks
@@ -154,7 +135,7 @@ final class WorkspaceSettingsMachines {
 
     /// The store of the entry shown, on the machine at `index`: the project of the same name in its folder; `nil`
     /// when it has none.
-    func store(on index: Int) -> ProjectStore? {
+    package func store(on index: Int) -> ProjectStore? {
         guard machines.indices.contains(index) else { return nil }
         if index == selected { return form.project }
         let root = machines[index].store
@@ -190,12 +171,12 @@ final class WorkspaceSettingsMachines {
     }
 
     /// Counts the project shown as open until ``stopCounting()``, following the machine and the entry picked.
-    func startCounting() {
+    package func startCounting() {
         isCounting = true
         selection.startCounting()
     }
 
-    func stopCounting() {
+    package func stopCounting() {
         isCounting = false
         selection.stopCounting()
     }
@@ -204,7 +185,7 @@ final class WorkspaceSettingsMachines {
     /// shown instead.
     ///
     /// - Returns: False when a project's edits could not be kept: the card shows it, and it says why.
-    func save() -> Bool {
+    package func save() -> Bool {
         // A form left with older shared lines would save them over the latest ones.
         for form in shownForms { takeLatestCopyList(into: form) }
         let edited = shownForms.filter(\.isSharedListEdited).max { $0.copyListEdit < $1.copyListEdit }

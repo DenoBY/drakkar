@@ -1,5 +1,4 @@
 import DrakkarModel
-import DrakkarState
 import Foundation
 
 /// The lines of the copy list in Workspace settings and what they say.
@@ -20,7 +19,7 @@ extension WorkspaceSettingsForm {
     ///   - carriesDrakkarFolder: True while Drakkar brings `.drakkar/workspace/` itself.
     ///   - order: The places of the lines, by ``WorkspaceCopyRow/orderKey``; `nil` for the order above.
     /// - Returns: The rows top to bottom.
-    static func copyRows(
+    package static func copyRows(
         lines: [CopyRow],
         removedPresets: [String],
         shared: SharedCopyList = SharedCopyList(),
@@ -60,7 +59,7 @@ extension WorkspaceSettingsForm {
     }
 
     /// The lines an agent asked every machine to keep the same, as the shared lines show them, each waiting for Allow.
-    static func askedRows(_ asked: SharedCopyList, disk: CopyListDisk) -> [WorkspaceCopyRow] {
+    package static func askedRows(_ asked: SharedCopyList, disk: CopyListDisk) -> [WorkspaceCopyRow] {
         asked.rows.filter { !WorkspaceConfig.namesDrakkarFolder($0.path) }
             .map { line in
                 var row = line.row(disk)
@@ -85,7 +84,7 @@ extension WorkspaceSettingsForm {
     ///   - rows: The lines of the group, in the order they were read or added.
     ///   - order: The places of the lines, by ``WorkspaceCopyRow/orderKey``; `nil` for the order above.
     /// - Returns: The rows top to bottom, with their steps and short names.
-    static func arranged(_ rows: [WorkspaceCopyRow], order: [String]?) -> [WorkspaceCopyRow] {
+    package static func arranged(_ rows: [WorkspaceCopyRow], order: [String]?) -> [WorkspaceCopyRow] {
         let paths = rows.map { WorkspaceCopyList.normalizedPath($0.pattern) }
         // The nearest folder line holding each line.
         let parents: [Int?] = rows.indices.map { index in
@@ -147,21 +146,21 @@ extension WorkspaceSettingsForm {
 
     /// The presets Add file or folder suggests (``CopyListFacts/suggestedPresets(for:)``), as the synced
     /// lines they become.
-    static func suggestions(disk: CopyListDisk, list: WorkspaceCopyList) -> [WorkspaceCopyRow] {
+    package static func suggestions(disk: CopyListDisk, list: WorkspaceCopyList) -> [WorkspaceCopyRow] {
         disk.facts.suggestedPresets(for: list).map { CopyRow(path: $0.path, mode: .sync).row(disk) }
     }
 
     // MARK: - Edits
 
     /// Gives `row` the mode `mode` in `draft`; synced only for a line that may be synced.
-    static func setMode(_ mode: CopyMode, of row: WorkspaceCopyRow, in draft: inout WorkspaceSettingsDraft) {
+    package static func setMode(_ mode: CopyMode, of row: WorkspaceCopyRow, in draft: inout WorkspaceSettingsDraft) {
         guard row.kind == .line, row.mode != mode, mode == .copy || row.canSync else { return }
         // Copied again, a folder keeps its `/`.
         draft.setMode(mode, of: mode == .copy ? row.title : row.pattern)
     }
 
     /// Adds the preset of a suggestion to `draft` as a synced line, at the end of the machine's own list.
-    static func addSuggestion(_ row: WorkspaceCopyRow, to draft: inout WorkspaceSettingsDraft) {
+    package static func addSuggestion(_ row: WorkspaceCopyRow, to draft: inout WorkspaceSettingsDraft) {
         guard let preset = row.preset else { return }
         draft.addRow(preset.path, mode: .sync)
     }
@@ -175,7 +174,7 @@ extension WorkspaceSettingsForm {
     /// A path the list already shows is left out, a preset synced without a line among them; so is
     /// `.drakkar/workspace/`, which Drakkar brings itself, anything outside `root`, and of the shared lines what
     /// `isMachineOwn` says each machine keeps its own.
-    static func addPicked(
+    package static func addPicked(
         _ urls: [URL],
         root: URL,
         to draft: inout WorkspaceSettingsDraft,
@@ -197,7 +196,7 @@ extension WorkspaceSettingsForm {
         }
     }
 
-    static func finds(_ match: CopyMatch?) -> Bool {
+    package static func finds(_ match: CopyMatch?) -> Bool {
         switch match {
         case .files, .file, .folder, .unknown: true
         case .notFound, nil: false
@@ -207,7 +206,7 @@ extension WorkspaceSettingsForm {
     // MARK: - Texts
 
     /// What the copy list shows after a line: `2 files`, `1 file`, `folder`, `not found`.
-    static func matchText(_ match: CopyMatch?) -> String {
+    package static func matchText(_ match: CopyMatch?) -> String {
         switch match {
         case .files(let count): plural(count, "file")
         case .folder: "folder"
@@ -217,7 +216,7 @@ extension WorkspaceSettingsForm {
     }
 
     /// What a mode means, on hover over it.
-    static func modeHint(_ mode: CopyMode) -> String {
+    package static func modeHint(_ mode: CopyMode) -> String {
         switch mode {
         case .copy: "Copied when a workspace or agent copy is made; edits stay there"
         case .sync: "A workspace brings edits back on Merge; agent copies share its files"
@@ -225,12 +224,12 @@ extension WorkspaceSettingsForm {
     }
 
     /// Why sync is greyed out for the line `title`: git does not ignore it, or it is a pattern.
-    static func cannotSyncHint(_ title: String) -> String {
+    package static func cannotSyncHint(_ title: String) -> String {
         "Add \(title) to .gitignore to sync it"
     }
 
     /// The tooltip of × on `row`.
-    static func removeHint(_ row: WorkspaceCopyRow) -> String {
+    package static func removeHint(_ row: WorkspaceCopyRow) -> String {
         if row.isAsked { return "Don't share it: the agent's request goes" }
         return row.preset == nil
             ? "Stop copying \(row.title)"
@@ -239,7 +238,7 @@ extension WorkspaceSettingsForm {
 
     /// Whether a line parts the row at `index` of a group's `rows` from the next one: not when the next stands inside
     /// a folder's line above it, so a folder and the lines in it read as one block.
-    static func partsFromNext(_ index: Int, of rows: [WorkspaceCopyRow]) -> Bool {
+    package static func partsFromNext(_ index: Int, of rows: [WorkspaceCopyRow]) -> Bool {
         let next = index + 1
         return !rows.indices.contains(next) || rows[next].depth == 0
     }
@@ -248,7 +247,7 @@ extension WorkspaceSettingsForm {
     ///
     /// One an agent saved waits for the user; the user's own synced line does not reach new workspaces, a
     /// copied one shows there as uncommitted. A copied pattern counts the files git sees.
-    static func visibleToGitWarning(_ row: WorkspaceCopyRow) -> String {
+    package static func visibleToGitWarning(_ row: WorkspaceCopyRow) -> String {
         guard row.mode == .copy, !WorkspaceCopyList.namesOnePath(row.pattern) else {
             if row.awaitsAllow { return "Waits for you: git sees it" }
             return row.mode == .sync
@@ -260,22 +259,22 @@ extension WorkspaceSettingsForm {
     }
 
     /// Says under a line an agent asked every machine to keep the same that it waits for Allow.
-    static let askedWarning = "Waits for you: the agent asks to share it"
+    package static let askedWarning = "Waits for you: the agent asks to share it"
     /// The link after ``askedWarning``.
-    static let allowSharedTitle = "Allow"
+    package static let allowSharedTitle = "Allow"
     /// The tooltip of Allow under a line an agent asked every machine to keep the same.
-    static let allowSharedHint = "Keeps it the same on every machine: Drakkar starts syncing it"
+    package static let allowSharedHint = "Keeps it the same on every machine: Drakkar starts syncing it"
 
     /// The link after ``visibleToGitWarning(_:)`` of a project only on this Mac.
-    static let ignoreTitle = "Ignore on this Mac"
+    package static let ignoreTitle = "Ignore on this Mac"
     /// The link after ``visibleToGitWarning(_:)`` under a line kept the same on every machine.
-    static let ignoreEverywhereTitle = "Ignore everywhere"
+    package static let ignoreEverywhereTitle = "Ignore everywhere"
     /// The tooltip of Ignore on this Mac.
-    static let ignoreHint = "Adds it to .git/info/exclude on this Mac; nothing is committed"
+    package static let ignoreHint = "Adds it to .git/info/exclude on this Mac; nothing is committed"
 
     /// The link after ``visibleToGitWarning(_:)`` under a line of one machine, which it hides there: `Ignore on
     /// HardBox`, `Ignore on This Mac`.
-    static func ignoreTitle(on machine: String) -> String {
+    package static func ignoreTitle(on machine: String) -> String {
         "Ignore on \(machine)"
     }
 
@@ -288,7 +287,11 @@ extension WorkspaceSettingsForm {
     ///   - offline: The machines of a shared line it cannot write on now: `Adds it to .git/info/exclude on This Mac,
     ///     not on HardBox, which is offline; nothing is committed`.
     /// - Returns: `Adds it to .git/info/exclude on This Mac and HardBox; nothing is committed`.
-    static func ignoreHint(for row: WorkspaceCopyRow, on machines: [String] = ["this Mac"], offline: [String] = [])
+    package static func ignoreHint(
+        for row: WorkspaceCopyRow,
+        on machines: [String] = ["this Mac"],
+        offline: [String] = []
+    )
         -> String
     {
         var listed = "it"
@@ -307,47 +310,47 @@ extension WorkspaceSettingsForm {
     }
 
     /// How many files the tooltip of Ignore on this Mac names before `and 3 more`.
-    static let ignoreHintNames = 5
+    package static let ignoreHintNames = 5
 
     /// The tooltip of Send to: `Sends it from this Mac to dev-1 and nas now`.
-    static func sendHint(from source: String, to targets: [String]) -> String {
+    package static func sendHint(from source: String, to targets: [String]) -> String {
         "Sends it from \(source) to \(SharedFilesRunner.sentence(targets)) now"
     }
 
     /// An item of the menu of a line of a machine's own list: `Send to dev-1`.
-    static func sendToTitle(_ machine: String) -> String {
+    package static func sendToTitle(_ machine: String) -> String {
         "Send to \(machine)"
     }
 
     /// The last item of Send to several machines.
-    static let sendToAllTitle = "Send to all of them"
+    package static let sendToAllTitle = "Send to all of them"
 
     // MARK: - Files on every machine
 
     /// The head of the files kept the same on every machine.
-    static let sharedGroupTitle = "On every machine"
+    package static let sharedGroupTitle = "On every machine"
     /// The caption under it.
-    static let sharedGroupCaption = "Kept the same everywhere: a change on one machine goes to the others."
+    package static let sharedGroupCaption = "Kept the same everywhere: a change on one machine goes to the others."
     /// What the empty group says.
-    static let emptySharedHint =
+    package static let emptySharedHint =
         "Put here what must match on every machine, such as your skills and notes: a change on one machine goes to "
         + "the others. Right-click a line below and pick Share with all machines, or drag it here."
 
     /// The head of the files only on the machine picked: `Only on HardBox`.
-    static func ownGroupTitle(_ machine: String) -> String {
+    package static func ownGroupTitle(_ machine: String) -> String {
         "Only on \(machine)"
     }
 
     /// The caption under the head of the files only on `machine`, as a sentence names it: who gets them, then where
     /// the list comes from.
-    static func ownGroupCaption(_ machine: String, fromRepository: Bool, copyListFiles: [String]) -> String {
+    package static func ownGroupCaption(_ machine: String, fromRepository: Bool, copyListFiles: [String]) -> String {
         let lead = "Only \(machine)'s workspaces get these."
         let source = copySource(fromRepository: fromRepository, copyListFiles: copyListFiles)
         return source.isEmpty ? lead : lead + " " + source
     }
 
     /// What the files on every machine do: the last paragraph of the help under ⓘ beside them.
-    static let sharedHelp =
+    package static let sharedHelp =
         "Files on every machine stay the same: a change on one goes to the others by itself, a machine that was off "
         + "gets it once it is back, and a file deleted on one goes to the Trash on the others. Changed on two "
         + "machines while they were apart, a line waits for you to choose. Files only on one machine are never "
@@ -355,7 +358,7 @@ extension WorkspaceSettingsForm {
 
     /// What a shared line says after its name: `syncing to HardBox`, `HardBox offline · will sync`, `changed on this
     /// Mac and HardBox`; `nil` for one in step everywhere.
-    static func syncText(_ status: SharedLineStatus) -> String? {
+    package static func syncText(_ status: SharedLineStatus) -> String? {
         func machines(_ names: [String]) -> String {
             names.count == 1 ? names[0] : "\(names.count) machines"
         }
@@ -370,7 +373,7 @@ extension WorkspaceSettingsForm {
     }
 
     /// The tooltip of what a shared line says: the machines it names.
-    static func statusHint(of status: SharedLineStatus?) -> String? {
+    package static func statusHint(of status: SharedLineStatus?) -> String? {
         guard let status else { return nil }
         switch status.state {
         case .conflict(let sides):
@@ -385,55 +388,49 @@ extension WorkspaceSettingsForm {
     }
 
     /// The tooltip of a shared line's name while it is the same everywhere: `Same on this Mac and HardBox`.
-    static func sameHint(_ machines: [String]) -> String {
+    package static func sameHint(_ machines: [String]) -> String {
         machines.count == 2 ? "Same on \(machines[0]) and \(machines[1])" : "Same on all \(machines.count) machines"
     }
 
     /// The link after a shared line changed on several machines.
-    static let chooseTitle = "Choose"
+    package static let chooseTitle = "Choose"
     /// The item of a shared line's menu that does the same.
-    static let chooseItemTitle = "Choose…"
+    package static let chooseItemTitle = "Choose…"
     /// The tooltip of Choose.
-    static let chooseHint = "Keeps one version on every machine; the others go to the Trash on their machines"
+    package static let chooseHint = "Keeps one version on every machine; the others go to the Trash on their machines"
 
     /// The title of the question of Choose: `docs/ changed on this Mac and HardBox`.
-    static func chooseQuestionTitle(_ line: String, machines: [String]) -> String {
+    package static func chooseQuestionTitle(_ line: String, machines: [String]) -> String {
         "\(line) changed on \(SharedFilesRunner.sentence(machines))"
     }
 
     /// Its first line.
-    static let chooseQuestionText = "Every machine keeps one version."
+    package static let chooseQuestionText = "Every machine keeps one version."
     /// Its button.
-    static let keepButtonTitle = "Keep"
-
-    /// When a version changed: `changed today 14:20`.
-    static func changedWhen(_ date: Date) -> String {
-        let when = GitFormat.date(date, now: Date(), calendar: .current)
-        return "changed " + when.prefix(1).lowercased() + when.dropFirst()
-    }
+    package static let keepButtonTitle = "Keep"
 
     /// The item of a shared line's menu that moves it to the machine's own files.
-    static let keepOwnTitle = "Keep on this machine only"
+    package static let keepOwnTitle = "Keep on this machine only"
 
     /// The tooltip of Keep on this machine only.
-    static func keepOwnHint(_ machine: String) -> String {
+    package static func keepOwnHint(_ machine: String) -> String {
         "Moves it to \(machine)'s own files; the other machines stop copying it"
     }
 
     /// The item of a line of the machine's own files that moves it to the files on every machine.
-    static let shareTitle = "Share with all machines"
+    package static let shareTitle = "Share with all machines"
     /// The tooltip of Share with all machines.
-    static let shareHint = "Moves it to the files kept the same on every machine"
+    package static let shareHint = "Moves it to the files kept the same on every machine"
     /// The tooltip of a suggestion that goes to the files on every machine.
-    static let sharedSuggestionHint = "Adds it as sync, kept the same on every machine"
+    package static let sharedSuggestionHint = "Adds it as sync, kept the same on every machine"
     /// The tooltip of Add file or folder of the files on every machine.
-    static let addSharedHint = "Pick an untracked file or folder to keep the same on every machine"
+    package static let addSharedHint = "Pick an untracked file or folder to keep the same on every machine"
     /// What VoiceOver and the scenarios call it.
-    static let addSharedLabel = "Add file or folder on every machine"
+    package static let addSharedLabel = "Add file or folder on every machine"
 
     /// What a folder of the machine's own files says it holds of the machine's own: `Includes settings.local.json,
     /// each machine's own`.
-    static func includesOwnNote(_ files: [String]) -> String {
+    package static func includesOwnNote(_ files: [String]) -> String {
         files.isEmpty
             ? "Includes what each machine keeps its own"
             : "Includes \(SharedFilesRunner.sentence(files)), each machine's own"
@@ -442,7 +439,7 @@ extension WorkspaceSettingsForm {
     /// The link after it, naming what of the settings folder no machine shares yet, without slashes: `Share skills,
     /// agents and commands with all machines`; past three, `Share skills, agents, commands and 2 more with all
     /// machines`.
-    static func sharePartsLink(_ names: [String]) -> String {
+    package static func sharePartsLink(_ names: [String]) -> String {
         let shown =
             names.count > sharePartsNamed
             ? names.prefix(sharePartsNamed).joined(separator: ", ")
@@ -454,21 +451,21 @@ extension WorkspaceSettingsForm {
     private static let sharePartsNamed = 3
 
     /// The tooltip of the link: `Picks folders and files of .claude/ to keep the same on every machine`.
-    static func sharePartsHint(_ folder: String) -> String {
+    package static func sharePartsHint(_ folder: String) -> String {
         "Picks folders and files of \(folder) to keep the same on every machine"
     }
 
     /// The item of the menu of an agent's settings folder of the machine's own files: it asks which of its folders.
-    static let sharePartsItemTitle = "Share with all machines…"
+    package static let sharePartsItemTitle = "Share with all machines…"
     /// The tooltip of Share with all machines… of an agent's settings folder.
-    static let sharePartsItemHint = "Picks folders and files of it to keep the same on every machine"
+    package static let sharePartsItemHint = "Picks folders and files of it to keep the same on every machine"
     /// What Share with all machines… says at its right, grey, once everything it offers is shared.
-    static let allPartsSharedNote = "all shared"
+    package static let allPartsSharedNote = "all shared"
 
     /// What stands under an agent's settings folder of the machine's own files when none of it may be shared, naming
     /// what lies in it: `Nothing to share yet: settings.local.json and worktrees/ stay on each machine.`; the same is
     /// the tooltip of its greyed-out Share with all machines….
-    static func nothingToShareNote(_ names: [String]) -> String {
+    package static func nothingToShareNote(_ names: [String]) -> String {
         switch names.count {
         case 0: "Nothing to share yet."
         case 1: "Nothing to share yet: \(names[0]) stays on each machine."
@@ -478,10 +475,10 @@ extension WorkspaceSettingsForm {
 
     /// What Share with all machines… of an agent's settings folder says at its right, grey, when none of it may be
     /// shared.
-    static let nothingToShareItemNote = "nothing to share"
+    package static let nothingToShareItemNote = "nothing to share"
 
     /// What Share with all machines says at its right, grey, for what each machine keeps its own.
-    static let machineOwnItemNote = "each machine's own"
+    package static let machineOwnItemNote = "each machine's own"
 
     /// Why a line each machine keeps its own is never shared: the tooltip of its name and of its greyed-out Share with
     /// all machines. `settings.local.json is Claude Code's own on each machine: its permissions and paths.`
@@ -491,7 +488,7 @@ extension WorkspaceSettingsForm {
     ///   - isFolder: True when the line names a folder, which the text ends with `/`.
     ///   - path: The line's path: one deeper than the own part names that part as a folder.
     /// - Returns: The sentence.
-    static func machineOwnHint(_ own: MachineOwnLine, isFolder: Bool, path: String? = nil) -> String {
+    package static func machineOwnHint(_ own: MachineOwnLine, isFolder: Bool, path: String? = nil) -> String {
         switch own {
         case .settingsFolder(let folder):
             return "\(folder.shownPath) holds each machine's own settings and agent copies."
@@ -510,69 +507,63 @@ extension WorkspaceSettingsForm {
     }
 
     /// The title of Share parts of `.claude/`, the folder following in mono.
-    static let sharePartsTitle = "Share parts of"
+    package static let sharePartsTitle = "Share parts of"
     /// Its first line.
-    static let sharePartsText = "The whole folder holds each machine's own settings and agent copies."
+    package static let sharePartsText = "The whole folder holds each machine's own settings and agent copies."
 
     /// The line under its choices: `The rest of .claude/ stays each machine's own.`.
-    static func sharePartsNote(_ folder: String) -> String {
+    package static func sharePartsNote(_ folder: String) -> String {
         "The rest of \(folder) stays each machine's own."
     }
 
     /// What a choice says at its right: the machines that have the folder, `on This Mac and HardBox`, or `shared`.
-    static func sharePartWhere(_ part: SharePart) -> String {
+    package static func sharePartWhere(_ part: SharePart) -> String {
         part.isShared ? "shared" : "on \(SharedFilesRunner.sentence(part.machines))"
     }
 
     /// The tooltip of a folder shared already, ticked and grey.
-    static let sharedPartHint = "Already on every machine: Keep on this machine only in its menu takes it back"
+    package static let sharedPartHint = "Already on every machine: Keep on this machine only in its menu takes it back"
 
     /// The title of the question of Share with all machines: `docs/ differs on This Mac and HardBox`.
-    static func shareQuestionTitle(_ line: String, machines: [String]) -> String {
+    package static func shareQuestionTitle(_ line: String, machines: [String]) -> String {
         "\(line) differs on \(SharedFilesRunner.sentence(machines))"
     }
 
     /// Its button.
-    static let shareButtonTitle = "Share"
+    package static let shareButtonTitle = "Share"
 
     /// Its first line.
-    static func shareQuestionText(machines: Int) -> String {
+    package static func shareQuestionText(machines: Int) -> String {
         machines == 2 ? "Sharing keeps one version on both machines." : "Sharing keeps one version on every machine."
     }
 
-    /// A choice of the question of Share and of Choose: `This Mac's — changed today 14:20`.
-    static func shareChoice(_ version: ShareVersion) -> String {
-        let name = version.name.prefix(1).uppercased() + version.name.dropFirst() + "'s"
-        return version.modified.map { "\(name) — \(changedWhen($0))" } ?? name
-    }
-
     /// The note under the choices of the question of Share and of Choose.
-    static func shareQuestionNote(machines: Int) -> String {
+    package static func shareQuestionNote(machines: Int) -> String {
         machines == 2
             ? "The other one goes to the Trash on its machine." : "The others go to the Trash on their machines."
     }
 
     /// The tooltip of a preset's tag: who reads the file.
-    static func tagHint(_ preset: SyncPreset) -> String {
+    package static func tagHint(_ preset: SyncPreset) -> String {
         "\(preset.reader) reads it"
     }
 
     /// The tooltip of a suggested preset in the menu of Add file or folder.
-    static let suggestionHint = "Adds it as sync"
+    package static let suggestionHint = "Adds it as sync"
     /// The last row of the menu of Add file or folder: the system's open panel.
-    static let chooseFilesTitle = "Choose file or folder…"
+    package static let chooseFilesTitle = "Choose file or folder…"
     /// The tooltip of Add file or folder.
-    static let addHint = "Pick an untracked file or folder of the project"
+    package static let addHint = "Pick an untracked file or folder of the project"
 
     /// What copy and sync do: the help under ⓘ beside the copy list.
-    static let copyHelp = [
+    package static let copyHelp = [
         "Copy: made once, edits stay. Sync: edits come back on Merge; agent copies use the original.",
         "Folders are cloned on APFS: no extra space, a big one takes a few seconds.",
     ]
 
     /// Where the list comes from: the repository's files, or the agents' copy-list files it also reads; empty when
     /// neither.
-    static func copySource(fromRepository: Bool, copyListFiles: [String]) -> String {
+    package static func copySource(fromRepository: Bool, copyListFiles: [String]) -> String {
         let files = copyListFiles.joined(separator: " or ")
         return fromRepository
             ? "The list comes from the repository: "
@@ -583,28 +574,28 @@ extension WorkspaceSettingsForm {
 
 /// What the main checkout says about the copy list: which lines may be synced, the presets, what each
 /// line finds.
-struct CopyListDisk: Hashable {
-    var facts = CopyListFacts()
+package struct CopyListDisk: Hashable {
+    package var facts = CopyListFacts()
     /// What each pattern finds, by the pattern as asked.
-    var matches: [String: CopyMatch] = [:]
+    package var matches: [String: CopyMatch] = [:]
     /// Every agent's presets (``AgentRegistry/presets``).
-    var presets: [SyncPreset] = []
+    package var presets: [SyncPreset] = []
     /// The lines a project copies when it names none (``AgentRegistry/defaultCopy``).
-    var defaultCopy: [String] = []
+    package var defaultCopy: [String] = []
     /// Every agent's folder of settings (``AgentRegistry/settingsFolders``).
-    var settingsFolders: [AgentSettingsFolder] = []
+    package var settingsFolders: [AgentSettingsFolder] = []
     /// What any machine has as a folder directly in an agent's settings folder, by line: `.claude/skills`.
-    var partFolders: Set<String> = []
+    package var partFolders: Set<String> = []
 
     /// The preset a line names, such as `.claude` for `/.claude/`; `nil` for any other line.
-    func preset(named line: String) -> SyncPreset? {
+    package func preset(named line: String) -> SyncPreset? {
         let path = WorkspaceCopyList.normalizedPath(line)
         return presets.first { $0.path == path }
     }
 
     /// What a line names directly in an agent's settings folder that may be shared, such as `.claude/agents` for
     /// `.claude/agents/`: tagged with its agent as a preset is; `nil` for any other line.
-    func settingsPart(named line: String) -> SyncPreset? {
+    package func settingsPart(named line: String) -> SyncPreset? {
         let path = WorkspaceCopyList.normalizedPath(line)
         guard let folder = settingsFolders.first(where: { $0.name(of: path) != nil }) else { return nil }
         let isFolder = partFolders.contains(path) || match(path) == .folder
@@ -612,20 +603,20 @@ struct CopyListDisk: Hashable {
     }
 
     /// The agent's settings folder a line names, such as `.claude` for `/.claude/`; `nil` for any other line.
-    func settingsFolder(named line: String) -> AgentSettingsFolder? {
+    package func settingsFolder(named line: String) -> AgentSettingsFolder? {
         let path = WorkspaceCopyList.normalizedPath(line)
         return settingsFolders.first { $0.path == path }
     }
 
     /// What `pattern` finds, asked as written, normalized or as a folder: a line keeps its match when its
     /// mode drops or brings back the `/`.
-    func match(_ pattern: String) -> CopyMatch? {
+    package func match(_ pattern: String) -> CopyMatch? {
         let path = WorkspaceCopyList.normalizedPath(pattern)
         return matches[pattern] ?? matches[path] ?? matches[path + "/"]
     }
 
     /// True when the line `pattern` may be synced: one path git ignores, a preset by its own facts.
-    func canSync(_ pattern: String) -> Bool {
+    package func canSync(_ pattern: String) -> Bool {
         if let preset = preset(named: pattern) { return facts.preset(preset.path)?.isIgnored == true }
         let path = WorkspaceCopyList.normalizedPath(pattern)
         return WorkspaceCopyList.namesOnePath(pattern)

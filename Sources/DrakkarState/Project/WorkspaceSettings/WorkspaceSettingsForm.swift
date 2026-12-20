@@ -1,12 +1,11 @@
-import AppKit
 import DrakkarModel
-import DrakkarState
+import Foundation
 import Observation
 
 /// A line of the copy list in Workspace settings.
-struct WorkspaceCopyRow: Identifiable, Hashable {
+package struct WorkspaceCopyRow: Identifiable, Hashable {
     /// What brings the line's files into a new folder.
-    enum Kind: String, Hashable {
+    package enum Kind: String, Hashable {
         /// A line of the copy list, copied or synced: it has a mode and ×.
         case line
         /// `.drakkar/workspace/`, which git does not see: Drakkar brings it, the line has no mode and no ×.
@@ -14,67 +13,67 @@ struct WorkspaceCopyRow: Identifiable, Hashable {
     }
 
     /// The line as the list keeps it; for a preset synced without a line, its path.
-    var pattern: String
+    package var pattern: String
     /// What the line shows: a folder ends with `/`.
-    var title: String
-    var kind: Kind
-    var mode: CopyMode = .copy
+    package var title: String
+    package var kind: Kind
+    package var mode: CopyMode = .copy
     /// The preset the line names, such as `.claude`: a tag with its agent in place of what it finds.
-    var preset: SyncPreset?
+    package var preset: SyncPreset?
     /// What the line finds: `folder`, `2 files`, `not found`; empty for a preset or a file.
-    var meta = ""
+    package var meta = ""
     /// True when the line may be synced: one path git ignores.
-    var canSync = false
+    package var canSync = false
     /// True for a line whose files the main checkout has and git neither tracks nor ignores.
     ///
     /// Synced, new workspaces do not get it; copied, they show it as uncommitted. The row offers Ignore
     /// (``WorkspaceSettingsMachines/ignoreTitle(for:)``).
-    var isVisibleToGit = false
+    package var isVisibleToGit = false
     /// True for a line ``isVisibleToGit`` an agent saved: it waits for the user's Allow.
-    var awaitsAllow = false
+    package var awaitsAllow = false
     /// True for a line every machine of the project keeps the same; false for one of the machine's own.
-    var isShared = false
+    package var isShared = false
     /// True for a line an agent asked every machine to keep the same: it stands with the shared lines and waits for
     /// the user's Allow, neither shared nor synced until then.
-    var isAsked = false
+    package var isAsked = false
     /// The files of a copied line git sees, which Ignore hides; empty for a synced line.
-    var visiblePaths: [String] = []
+    package var visiblePaths: [String] = []
     /// True for a line that names a folder, though its title may lack the `/`.
-    var isFolder = false
+    package var isFolder = false
     /// Steps under the line of its group whose folder holds it; 0 at the top.
-    var depth = 0
+    package var depth = 0
     /// What the row shows under the line whose folder holds it, the rest of its path: `review.md` under `prompts/`;
     /// `nil` at the top, where the row shows ``title``.
-    var shortName: String?
+    package var shortName: String?
 
-    var id: String { "\(kind.rawValue):\(pattern)" }
+    package var id: String { "\(kind.rawValue):\(pattern)" }
 
     /// What the row shows: ``shortName`` under the line that holds it, else ``title``.
-    var shownName: String { shortName ?? title }
+    package var shownName: String { shortName ?? title }
 
     /// True for a folder: what it names is one, or its title ends with `/`.
-    var namesFolder: Bool { isFolder || title.hasSuffix("/") }
+    package var namesFolder: Bool { isFolder || title.hasSuffix("/") }
 
     /// Where the line keeps its place while the sheet is open: the same for both modes of a line.
-    var orderKey: String { kind == .scripts ? WorkspaceSettingsForm.drakkarFolderTitle : Self.key(pattern) }
+    package var orderKey: String { kind == .scripts ? WorkspaceSettingsForm.drakkarFolderTitle : Self.key(pattern) }
 
     /// The place key of `pattern`, as ``orderKey`` compares it.
-    static func key(_ pattern: String) -> String { WorkspaceCopyList.normalizedPath(pattern) }
+    package static func key(_ pattern: String) -> String { WorkspaceCopyList.normalizedPath(pattern) }
 }
 
 /// A command in the box over the commands waiting for Allow.
-struct AllowCommand: Hashable {
-    var command: PendingWorkspaceCommands.Command
+package struct AllowCommand: Hashable {
+    package var command: PendingWorkspaceCommands.Command
     /// `Setup`, `Full setup` or `Teardown`.
-    var label: String
+    package var label: String
     /// The command as it runs; `nil` when it clears the user's.
-    var text: String?
+    package var text: String?
     /// True when the text is the user's edit, which Allow saves in place of the waiting command.
-    var isEdited = false
+    package var isEdited = false
 }
 
 /// Where Workspace settings show a project's settings.
-enum WorkspaceSettingsPlace: Hashable {
+package enum WorkspaceSettingsPlace: Hashable {
     /// In the project's own window.
     case project
     /// A repository of the folder of several repositories `folder`, in the folder's window: its file lies in
@@ -94,11 +93,11 @@ enum WorkspaceSettingsPlace: Hashable {
 /// (``allowCommands()``) apart from the user's own; editing one makes it the user's. The copy list
 /// shows what a new folder gets, each line copied or synced (``copyRows``).
 @Observable
-final class WorkspaceSettingsForm {
-    @ObservationIgnored weak var project: ProjectStore?
+package final class WorkspaceSettingsForm {
+    @ObservationIgnored package weak var project: ProjectStore?
     private var draft: WorkspaceSettingsDraft
     /// What the main checkout says about the lines and the presets, as last read.
-    private(set) var disk: CopyListDisk
+    package private(set) var disk: CopyListDisk
     /// Where each line stays while the sheet is open, by ``WorkspaceCopyRow/orderKey``: taken when the list
     /// is read, so a line whose mode changes keeps its place; lines added since go last.
     private var order: [String]?
@@ -109,24 +108,24 @@ final class WorkspaceSettingsForm {
     ///
     /// Of the forms of one project on several machines, the one edited last holds the list of all
     /// (``takeCopyList(from:)``).
-    @ObservationIgnored private(set) var copyListEdit = 0
+    @ObservationIgnored package private(set) var copyListEdit = 0
     /// Counts the edits of the copy list in every form.
     private static var copyListEdits = 0
     /// The read the form starts with.
     @ObservationIgnored private var initialRead: Task<Void, Never>?
     /// What `.drakkar/workspace/` holds and whether git tracks it, as last read.
-    private(set) var drakkarFolder = DrakkarFolderFiles()
-    private(set) var sharing: WorkspaceFileSharing = .committed
+    package private(set) var drakkarFolder = DrakkarFolderFiles()
+    package private(set) var sharing: WorkspaceFileSharing = .committed
     /// The open dropdown, as `SettingsSelect` wants it.
-    var isSharingMenuOpen = false
+    package var isSharingMenuOpen = false
     /// The record file of the Teardown failed row whose menu is open: the row stays lit.
-    var teardownMenuEntry: URL?
-    let projectName: String
-    let place: WorkspaceSettingsPlace
+    package var teardownMenuEntry: URL?
+    package let projectName: String
+    package let place: WorkspaceSettingsPlace
     /// The agents' files: what of them each machine keeps its own.
     @ObservationIgnored private let agents: AgentRegistry
 
-    init(project: ProjectStore, place: WorkspaceSettingsPlace = .project) {
+    package init(project: ProjectStore, place: WorkspaceSettingsPlace = .project) {
         self.project = project
         self.place = place
         agents = project.agents
@@ -141,62 +140,62 @@ final class WorkspaceSettingsForm {
     }
 
     /// Waits for the read the form starts with, so the card first shows the list whole.
-    func firstRead() async {
+    package func firstRead() async {
         await initialRead?.value
     }
 
     /// The settings the card shows, as last read.
-    var snapshot: WorkspaceSettingsSnapshot { draft.snapshot }
+    package var snapshot: WorkspaceSettingsSnapshot { draft.snapshot }
 
-    var setup: String {
+    package var setup: String {
         get { draft.setup }
         set { draft.setup = newValue }
     }
 
-    var teardown: String {
+    package var teardown: String {
         get { draft.teardown }
         set { draft.teardown = newValue }
     }
 
-    var fullSetup: String {
+    package var fullSetup: String {
         get { draft.fullSetup }
         set { draft.fullSetup = newValue }
     }
 
     /// True when the settings come from `.drakkar/workspace/workspace.json` and are read-only here.
-    var isFromRepository: Bool { draft.isFromRepository }
+    package var isFromRepository: Bool { draft.isFromRepository }
 
     /// True when `.drakkar/workspace/workspace.json` took over while the user edited: the edits stay in view,
     /// read-only, until Reload or Cancel.
-    var isOverridden: Bool { draft.isOverridden }
+    package var isOverridden: Bool { draft.isOverridden }
 
     /// True when the fields are shown, not edited.
-    var isReadOnly: Bool { isFromRepository || isOverridden }
+    package var isReadOnly: Bool { isFromRepository || isOverridden }
 
     /// True when a command or the copy list differs from what was read: closing the card unsaved loses it, also
     /// while the repository's file took over.
-    var hasEdits: Bool { draft.isEdited }
+    package var hasEdits: Bool { draft.isEdited }
 
     /// True when the machine's own list can be changed here.
-    var canEditCopy: Bool { !isReadOnly && !snapshot.copyFromRepository }
+    package var canEditCopy: Bool { !isReadOnly && !snapshot.copyFromRepository }
 
     /// True when the lines every machine shares can be changed here: they live in Drakkar wherever the machine keeps
     /// the rest.
-    var canEditShared: Bool { !isOverridden }
+    package var canEditShared: Bool { !isOverridden }
 
     /// True when `row` can be changed here: a shared line while the shared lines can, an own one while the own list
     /// can.
-    func canEdit(_ row: WorkspaceCopyRow) -> Bool {
+    package func canEdit(_ row: WorkspaceCopyRow) -> Bool {
         !row.isAsked && (row.isShared ? canEditShared : canEditCopy)
     }
 
     /// The text of each command waiting for Allow that the user changed: the box shows it, and Allow saves
     /// it as theirs (``WorkspaceSettingsDraft/editedWaitingCommands``).
-    var editedWaitingCommands: [PendingWorkspaceCommands.Command: String] { draft.editedWaitingCommands }
+    package var editedWaitingCommands: [PendingWorkspaceCommands.Command: String] { draft.editedWaitingCommands }
 
     /// The lines of the copy list as shown, the shared first
     /// (``copyRows(lines:removedPresets:shared:disk:carriesDrakkarFolder:order:)``).
-    var copyRows: [WorkspaceCopyRow] {
+    package var copyRows: [WorkspaceCopyRow] {
         Self.copyRows(
             lines: draft.rows,
             removedPresets: draft.removedPresets,
@@ -208,96 +207,98 @@ final class WorkspaceSettingsForm {
     }
 
     /// The lines every machine keeps the same, as shown, then those an agent asked for that wait for Allow.
-    var sharedRows: [WorkspaceCopyRow] { copyRows.filter(\.isShared) + askedRows }
+    package var sharedRows: [WorkspaceCopyRow] { copyRows.filter(\.isShared) + askedRows }
 
     /// The lines an agent asked every machine to keep the same, waiting for Allow; none once shared here.
-    var askedRows: [WorkspaceCopyRow] {
+    package var askedRows: [WorkspaceCopyRow] {
         Self.askedRows(snapshot.pendingShared, disk: disk).filter { !draft.isShared($0.pattern) }
     }
 
     /// The lines of the machine's own list, as shown.
-    var ownRows: [WorkspaceCopyRow] { copyRows.filter { !$0.isShared } }
+    package var ownRows: [WorkspaceCopyRow] { copyRows.filter { !$0.isShared } }
 
     /// The lines of the copy list as the lists keep them, shown or not: the shared, then the own.
-    var copyLines: [String] { draft.sharedRows.map(\.path) + draft.rows.map(\.path) }
+    package var copyLines: [String] { draft.sharedRows.map(\.path) + draft.rows.map(\.path) }
 
     /// The presets Add file or folder suggests, as synced lines.
-    var suggestions: [WorkspaceCopyRow] {
+    package var suggestions: [WorkspaceCopyRow] {
         Self.suggestions(disk: disk, list: draft.joinedList)
     }
 
     /// The agent's settings folder `row` of the machine's own list is, such as `.claude/`, while the shared lines can
     /// change: sharing it shares what lies in it, one by one (``AgentSettingsFolder``); `nil` for any other line.
-    func settingsFolder(of row: WorkspaceCopyRow) -> AgentSettingsFolder? {
+    package func settingsFolder(of row: WorkspaceCopyRow) -> AgentSettingsFolder? {
         guard !row.isShared, row.kind == .line, canEditShared else { return nil }
         return disk.settingsFolder(named: row.pattern)
     }
 
     /// The agent's settings folder `url`, picked in the project, is; `nil` for any other file or folder.
-    func settingsFolder(at url: URL) -> AgentSettingsFolder? {
+    package func settingsFolder(at url: URL) -> AgentSettingsFolder? {
         guard let root = project?.project.root else { return nil }
         let path = WorkspaceSettingsMachines.prefix(of: url, in: root)
         return path.isEmpty ? nil : disk.settingsFolder(named: path)
     }
 
     /// The agents' settings folders.
-    var settingsFolders: [AgentSettingsFolder] { disk.settingsFolders }
+    package var settingsFolders: [AgentSettingsFolder] { disk.settingsFolders }
 
     /// Takes what the machines have as folders directly in the agents' settings folders, by line: a shared one shows
     /// with its `/` on a machine that lacks it yet.
-    func takePartFolders(_ folders: Set<String>) {
+    package func takePartFolders(_ folders: Set<String>) {
         if disk.partFolders != folders { disk.partFolders = folders }
     }
 
     /// True when the line `path` is what an agent's settings folder may share directly in it, such as `.claude/skills`.
-    func isSettingsPart(_ path: String) -> Bool {
+    package func isSettingsPart(_ path: String) -> Bool {
         disk.settingsPart(named: path) != nil
     }
 
     /// True when every machine shares the line `path` already.
-    func isSharedLine(_ path: String) -> Bool {
+    package func isSharedLine(_ path: String) -> Bool {
         draft.isShared(path)
     }
 
     /// True while Drakkar keeps `.drakkar/workspace/` out of git and brings it into every copy: its files are
     /// untracked and the settings are on this Mac, or in the project's file Kept local.
-    var carriesDrakkarFolder: Bool {
+    package var carriesDrakkarFolder: Bool {
         Self.carries(drakkarFolder, isFromRepository: isFromRepository, sharing: sharing)
     }
 
     /// True when `folder` has scripts git does not track and Drakkar keeps it out of git.
-    static func carries(_ folder: DrakkarFolderFiles, isFromRepository: Bool, sharing: WorkspaceFileSharing) -> Bool {
+    package static func carries(_ folder: DrakkarFolderFiles, isFromRepository: Bool, sharing: WorkspaceFileSharing)
+        -> Bool
+    {
         folder.isCarried(inProjectFile: isFromRepository, keptLocal: sharing == .keptLocal)
     }
 
     /// True once the user let the project's language servers run: the card offers Revoke.
-    var languageServersAllowed: Bool { project?.languageServersAllowed ?? false }
+    package var languageServersAllowed: Bool { project?.languageServersAllowed ?? false }
 
     /// Takes back the permission of the project's language servers; they stop, and the next file asks.
-    func revokeLanguageServers() {
+    package func revokeLanguageServers() {
         guard let project else { return }
         Task { await project.revokeLanguageServers() }
     }
 
     /// The line of the copy list for `.drakkar/workspace/`.
-    static let drakkarFolderTitle = ".drakkar/workspace/"
+    package static let drakkarFolderTitle = ".drakkar/workspace/"
 
     // MARK: - Teardown failed
 
     /// The deleted workspaces of the project whose teardown failed when the trash was purged, newest first:
     /// they stay in the trash until it runs.
-    var failedTeardowns: [TrashedWorktree] {
+    package var failedTeardowns: [TrashedWorktree] {
         guard let project, let app = project.windowApp else { return [] }
         return app.failedTeardowns(of: project.project.root)
     }
 
     /// True while Run teardown again or Erase anyway works on `entry`.
-    func isRunningTeardown(_ entry: TrashedWorktree) -> Bool {
+    package func isRunningTeardown(_ entry: TrashedWorktree) -> Bool {
         project?.windowApp?.isRunningTeardown(entry) ?? false
     }
 
     /// `running` while the teardown of `entry` runs again, `erasing` while Erase anyway erases it.
-    func workWord(_ entry: TrashedWorktree) -> String? {
+    package func workWord(_ entry: TrashedWorktree) -> String? {
         switch project?.windowApp?.trashEntryWork[entry.recordFile] {
         case .teardown: "running"
         case .erase: "erasing"
@@ -305,40 +306,14 @@ final class WorkspaceSettingsForm {
         }
     }
 
-    func runTeardownAgain(_ entry: TrashedWorktree) {
+    package func runTeardownAgain(_ entry: TrashedWorktree) {
         guard let app = project?.windowApp else { return }
         Task { await app.runTeardownAgain(entry) }
     }
 
-    func eraseWithoutTeardown(_ entry: TrashedWorktree) {
+    package func eraseWithoutTeardown(_ entry: TrashedWorktree) {
         guard let app = project?.windowApp else { return }
         Task { await app.eraseWithoutTeardown(entry) }
-    }
-
-    /// `exit 1 · 2 min ago`, `exit 2 · yesterday 18:40`: how the teardown of a Teardown failed row ended,
-    /// and when.
-    static func failedTeardownLine(_ run: WorkspaceCommandRun, now: Date = Date(), calendar: Calendar = .current)
-        -> String
-    {
-        let outcome =
-            switch run.result {
-            case .failed(let status): "exit \(status)"
-            case .couldNotStart: "did not start"
-            case .succeeded, .cancelled, .keptChanges, .notApproved: "did not finish"
-            }
-        let ended = run.started.addingTimeInterval(run.duration ?? 0)
-        let seconds = now.timeIntervalSince(ended)
-        let when: String
-        if seconds < 60 {
-            when = "just now"
-        } else if seconds < 3600 {
-            when = "\(Int(seconds / 60)) min ago"
-        } else {
-            // `Today 17:01` as Git writes it, in the middle of a line.
-            let date = GitFormat.date(ended, now: now, calendar: calendar)
-            when = date.prefix(1).lowercased() + date.dropFirst()
-        }
-        return "\(outcome) · \(when)"
     }
 
     private func readFailedTeardowns() async {
@@ -393,7 +368,7 @@ final class WorkspaceSettingsForm {
 
     /// Committed or Kept local, for `.drakkar/workspace/workspace.json`; Kept local is not offered while git
     /// tracks files in `.drakkar/workspace/`.
-    func setSharing(_ sharing: WorkspaceFileSharing) {
+    package func setSharing(_ sharing: WorkspaceFileSharing) {
         guard sharing != .keptLocal || drakkarFolder.isTracked != true else { return }
         let previous = self.sharing
         self.sharing = sharing
@@ -406,7 +381,7 @@ final class WorkspaceSettingsForm {
     }
 
     /// Gives a line of the copy list the mode `mode`; synced only for a line that may be synced.
-    func setMode(_ mode: CopyMode, of row: WorkspaceCopyRow) {
+    package func setMode(_ mode: CopyMode, of row: WorkspaceCopyRow) {
         guard canEdit(row) else { return }
         Self.setMode(mode, of: row, in: &draft)
         copyListEdited()
@@ -414,7 +389,7 @@ final class WorkspaceSettingsForm {
 
     /// × of a line: a preset is remembered as removed, so it is not synced on its own; a shared one on every
     /// machine.
-    func removeCopy(_ row: WorkspaceCopyRow) {
+    package func removeCopy(_ row: WorkspaceCopyRow) {
         guard canEdit(row), row.kind == .line else { return }
         draft.removeRow(row.pattern)
         copyListEdited()
@@ -424,20 +399,20 @@ final class WorkspaceSettingsForm {
 
     /// True when `row` can go to the other part: Share with all machines from the machine's own list, Keep on this
     /// machine only from the shared lines.
-    func canMove(_ row: WorkspaceCopyRow) -> Bool {
+    package func canMove(_ row: WorkspaceCopyRow) -> Bool {
         !row.isAsked && canEditShared && canEditCopy
     }
 
     /// True when `row` of the machine's own list can go to the files on every machine: it can move, and it is not
     /// what each machine keeps its own (``machineOwn(_:)``).
-    func canShare(_ row: WorkspaceCopyRow) -> Bool {
+    package func canShare(_ row: WorkspaceCopyRow) -> Bool {
         !row.isShared && canMove(row) && machineOwn(row) == nil
     }
 
     /// What of each machine's own `row` names, such as `.claude/settings.local.json` or an agent's whole settings
     /// folder: it never goes to the files on every machine (``AgentRegistry/machineOwn(_:)``, which the agent's
     /// tools refuse too); `nil` for any other line and `.drakkar/workspace/`.
-    func machineOwn(_ row: WorkspaceCopyRow) -> MachineOwnLine? {
+    package func machineOwn(_ row: WorkspaceCopyRow) -> MachineOwnLine? {
         row.kind == .line ? agents.machineOwn(row.pattern) : nil
     }
 
@@ -451,7 +426,7 @@ final class WorkspaceSettingsForm {
     /// - Parameters:
     ///   - row: The line, or `.drakkar/workspace/`.
     ///   - shared: True to share it, false to keep it on this machine only.
-    func move(_ row: WorkspaceCopyRow, shared: Bool) {
+    package func move(_ row: WorkspaceCopyRow, shared: Bool) {
         guard shared ? canShare(row) : row.isShared && canMove(row) else { return }
         if shared { draft.share(row.pattern) } else { draft.keepOwn(row.pattern) }
         copyListEdited()
@@ -461,7 +436,7 @@ final class WorkspaceSettingsForm {
     }
 
     /// The names of the files inside the folder of `row` each machine keeps its own, such as `settings.local.json`.
-    func ownFiles(inside row: WorkspaceCopyRow) -> [String] {
+    package func ownFiles(inside row: WorkspaceCopyRow) -> [String] {
         guard let preset = row.preset else { return [] }
         return disk.defaultCopy
             .filter {
@@ -473,7 +448,7 @@ final class WorkspaceSettingsForm {
     /// Share of Share parts of `.claude/`: `path`, directly in an agent's settings folder, such as `.claude/skills`,
     /// goes to the end of the shared lines, synced, a line of the machine's own list of its name with it; the settings
     /// folder stays the machine's own.
-    func sharePart(_ path: String) {
+    package func sharePart(_ path: String) {
         guard canEditShared, !draft.isShared(path), agents.machineOwn(path) == nil else { return }
         draft.share(path)
         if !draft.isShared(path) { draft.addRow(path, mode: .sync, shared: true) }
@@ -489,13 +464,13 @@ final class WorkspaceSettingsForm {
 
     /// True when `other` shows the copy list of this form's project: the same project on another machine, whose
     /// list is one with this one's.
-    func sharesCopyList(with other: WorkspaceSettingsForm) -> Bool {
+    package func sharesCopyList(with other: WorkspaceSettingsForm) -> Bool {
         other !== self && other.place == place && other.projectName == projectName
     }
 
     /// Takes the lines every machine shares as `other` shows them when they were edited there after here: the same
     /// project on another machine, whose own list stays its own.
-    func takeCopyList(from other: WorkspaceSettingsForm) {
+    package func takeCopyList(from other: WorkspaceSettingsForm) {
         guard sharesCopyList(with: other), canEditShared, other.copyListEdit > copyListEdit else { return }
         copyListEdit = other.copyListEdit
         guard other.draft.sharedList != draft.sharedList else { return }
@@ -504,14 +479,14 @@ final class WorkspaceSettingsForm {
     }
 
     /// The lines every machine shares, as edited here.
-    var sharedList: SharedCopyList { draft.sharedList }
+    package var sharedList: SharedCopyList { draft.sharedList }
 
     /// True when the lines every machine shares were edited here.
-    var isSharedListEdited: Bool { draft.isSharedListEdited }
+    package var isSharedListEdited: Bool { draft.isSharedListEdited }
 
     /// Allow of a line an agent asked every machine to keep the same: it is shared at once and starts to sync
     /// (``ProjectStore/allowSharedLine(_:)``).
-    func allowShared(_ row: WorkspaceCopyRow) {
+    package func allowShared(_ row: WorkspaceCopyRow) {
         guard row.isAsked, canEditShared, let project else { return }
         let line = CopyRow(path: row.pattern, mode: row.mode)
         guard project.allowSharedLine(line) else { return }
@@ -525,14 +500,14 @@ final class WorkspaceSettingsForm {
     }
 
     /// × of a line an agent asked every machine to keep the same: the request goes, nothing is shared.
-    func dismissShared(_ row: WorkspaceCopyRow) {
+    package func dismissShared(_ row: WorkspaceCopyRow) {
         guard row.isAsked, let project else { return }
         project.dismissSharedLine(CopyRow(path: row.pattern, mode: row.mode))
     }
 
     /// Ignore on the machine shown: adds a synced line git sees, or the files of a copied one the row shows, to the
     /// repository's `info/exclude` there; the row turns plain once the facts are read again.
-    func ignore(_ row: WorkspaceCopyRow) async {
+    package func ignore(_ row: WorkspaceCopyRow) async {
         guard let project, row.isVisibleToGit else { return }
         switch row.mode {
         case .sync: await project.ignoreOnThisMac(row.pattern)
@@ -544,7 +519,7 @@ final class WorkspaceSettingsForm {
 
     /// Adds a preset Add file or folder suggested as a synced line, at the end of the machine's own list; a folder
     /// of an agent's settings folder it suggests for the shared lines goes there by ``sharePart(_:)``.
-    func addSuggestion(_ row: WorkspaceCopyRow) {
+    package func addSuggestion(_ row: WorkspaceCopyRow) {
         guard canEditCopy else { return }
         Self.addSuggestion(row, to: &draft)
         copyListEdited()
@@ -552,7 +527,7 @@ final class WorkspaceSettingsForm {
 
     /// Adds files or folders the user picked in the project as copied lines, of the machine's own list or of the
     /// shared ones (``addPicked(_:root:to:shared:)``).
-    func addCopy(_ urls: [URL], shared: Bool = false) {
+    package func addCopy(_ urls: [URL], shared: Bool = false) {
         guard shared ? canEditShared : canEditCopy, let root = project?.project.root else { return }
         let agents = agents
         Self.addPicked(urls, root: root, to: &draft, shared: shared) { agents.machineOwn($0) != nil }
@@ -562,13 +537,13 @@ final class WorkspaceSettingsForm {
 
     /// Shows the settings again after the repository's file changed on disk; edits the file takes
     /// over from stay in view until Reload (``WorkspaceSettingsDraft/diskChanged(to:)``).
-    func diskChanged() {
+    package func diskChanged() {
         guard let project, draft.diskChanged(to: project.settings.snapshot()) else { return }
         Task { await load() }
     }
 
     /// Reload: drops the edits and shows the settings of the repository's file.
-    func reloadFromFile() {
+    package func reloadFromFile() {
         draft.reloadFromFile()
         Task { await load() }
     }
@@ -580,7 +555,7 @@ final class WorkspaceSettingsForm {
     /// - Returns: False when the edits could not be kept: the repository's file took over, and the
     ///   card now says so.
     @discardableResult
-    func save(staysOnThisMac: Bool = true) -> Bool {
+    package func save(staysOnThisMac: Bool = true) -> Bool {
         guard !isOverridden else { return false }
         guard let project else { return true }
         guard !isFromRepository else {
@@ -615,7 +590,7 @@ final class WorkspaceSettingsForm {
     ///
     /// - Parameter sharing: What "Move settings to the project?" chose for `.drakkar/workspace/`; `nil` when it
     ///   did not ask, and `info/exclude` stays as it is.
-    func saveToRepository(sharing: WorkspaceFileSharing? = nil) {
+    package func saveToRepository(sharing: WorkspaceFileSharing? = nil) {
         guard save(staysOnThisMac: false) else { return }
         Task {
             guard let project, await project.saveWorkspaceFile(sharing: sharing) else { return }
@@ -628,7 +603,7 @@ final class WorkspaceSettingsForm {
 
     /// Stored in Project → This Mac, once the user said Move: the file's settings become Drakkar's
     /// and the file is deleted.
-    func moveToThisMac() {
+    package func moveToThisMac() {
         Task {
             guard let project, await project.moveWorkspaceSettingsToThisMac() else { return }
             draft.diskChanged(to: project.settings.snapshot())
@@ -639,17 +614,17 @@ final class WorkspaceSettingsForm {
     // MARK: - Texts
 
     /// The title of the question before Cancel, Esc or closing the window drops the card's edits.
-    static let discardTitle = "Discard changes?"
+    package static let discardTitle = "Discard changes?"
 
     /// The line of the question before the card's edits are dropped, naming what is lost.
     ///
     /// `Your edits to Workspace settings of shop aren't saved.`
-    static func discardLine(project: String) -> String {
+    package static func discardLine(project: String) -> String {
         "Your edits to Workspace settings of \(project) aren't saved."
     }
 
     /// What the line under Stored in of a project on several machines begins with.
-    static let machineLead = "Its own on each machine."
+    package static let machineLead = "Its own on each machine."
 
     /// The help under ⓘ beside Setup, a paragraph each, names of variables in backticks: the ports each workspace
     /// gets, then the variables setup, full setup and teardown get.
@@ -659,7 +634,7 @@ final class WorkspaceSettingsForm {
     ///     in each workspace.
     ///   - name: The project's name.
     /// - Returns: The paragraphs.
-    static func commandsHelp(place: WorkspaceSettingsPlace, name: String) -> [String] {
+    package static func commandsHelp(place: WorkspaceSettingsPlace, name: String) -> [String] {
         // In a workspace of a folder each project has its own ten, by its place in the folder.
         let owner = if case .member = place { "Each project of a workspace" } else { "Each workspace" }
         let ports = "\(owner) gets 10 ports: `$PORT`, `$DRAKKAR_PORT_BASE`…`$DRAKKAR_PORT_BASE+9`."
@@ -675,12 +650,12 @@ final class WorkspaceSettingsForm {
     }
 
     /// The name of ⓘ beside Setup: its tooltip, and the title of its help.
-    static let commandsHelpTitle = "Ports and variables"
+    package static let commandsHelpTitle = "Ports and variables"
     /// The name of ⓘ beside the copy list.
-    static let copyHelpTitle = "Copy and sync"
+    package static let copyHelpTitle = "Copy and sync"
 
     /// A field's note as a line of its own under its name, such as `Runs when a deleted workspace is erased.`.
-    static func noteSentence(_ note: String) -> String {
+    package static func noteSentence(_ note: String) -> String {
         guard let first = note.first else { return note }
         return first.uppercased() + note.dropFirst() + "."
     }
@@ -696,7 +671,7 @@ final class WorkspaceSettingsForm {
     ///   - machine: The machine they are on, as a sentence names it (`this Mac`, `dev-1`), while the card offers
     ///     the project's machines; `nil` names none.
     /// - Returns: The line.
-    static func storedInLine(
+    package static func storedInLine(
         isFromRepository: Bool,
         sharing: WorkspaceFileSharing,
         folder: DrakkarFolderFiles,
@@ -724,20 +699,20 @@ final class WorkspaceSettingsForm {
     }
 
     /// The help under ⓘ beside the copy list of the folder: what becomes of the files it does not name.
-    static func folderCopyNote(_ folder: String) -> String {
+    package static func folderCopyNote(_ folder: String) -> String {
         "Other files of \(folder) are linked into each workspace as they are. Copy: made once, edits stay. "
             + "Sync: edits come back on Merge."
     }
 
     /// The note under Committed / Kept local in the open list.
-    static func sharingFootnote(_ folder: DrakkarFolderFiles) -> String {
+    package static func sharingFootnote(_ folder: DrakkarFolderFiles) -> String {
         folder.isTracked == true
             ? ProjectStore.trackedFolderReason
             : "Kept local keeps all of .drakkar/workspace/ out of git (.git/info/exclude)."
     }
 
     /// What "Move settings to the project?" says under its list for each choice.
-    static func moveToProjectNote(_ sharing: WorkspaceFileSharing, scripts: Int) -> String {
+    package static func moveToProjectNote(_ sharing: WorkspaceFileSharing, scripts: Int) -> String {
         switch sharing {
         case .committed:
             scripts == 1
@@ -750,7 +725,7 @@ final class WorkspaceSettingsForm {
 
     /// The lines "Move settings back to this Mac?" adds about `.drakkar/workspace/` under "Setup, teardown and the
     /// copy list stay as they are.".
-    static func moveBackLines(_ folder: DrakkarFolderFiles) -> [String] {
+    package static func moveBackLines(_ folder: DrakkarFolderFiles) -> [String] {
         var lines: [String] = []
         let count = folder.scripts.count
         switch folder.isTracked {
@@ -779,7 +754,7 @@ final class WorkspaceSettingsForm {
     ///
     /// The text is what Allow applies: the user's edit (``editedWaitingCommands``) in place of the waiting one;
     /// `nil` for one that clears the user's. A cleared field over a removal is no edit: it says what the box says.
-    static func allowCommands(
+    package static func allowCommands(
         _ pending: WorkspaceCommandsAwaitingAllow,
         edited: [PendingWorkspaceCommands.Command: String] = [:]
     ) -> [AllowCommand] {
@@ -802,7 +777,7 @@ final class WorkspaceSettingsForm {
     }
 
     /// Every command of `commands`, for the box over commands whose scripts changed.
-    static func allowCommands(_ commands: WorkspaceCommands) -> [AllowCommand] {
+    package static func allowCommands(_ commands: WorkspaceCommands) -> [AllowCommand] {
         fieldOrder.compactMap { command in
             let text = command.pick(setup: commands.setup, teardown: commands.teardown, fullSetup: commands.fullSetup)
             return text.map { AllowCommand(command: command, label: label(of: command), text: $0) }
@@ -810,11 +785,11 @@ final class WorkspaceSettingsForm {
     }
 
     /// The head of the box over commands allowed before the scripts of `.drakkar/workspace/` changed.
-    static let changedScriptsHead =
+    package static let changedScriptsHead =
         "The scripts changed since you allowed them. The commands run only after you allow them:"
 
     /// The line naming the files of `.drakkar/workspace/` changed since the user allowed the commands.
-    static func changedScriptsNote(_ files: [String]) -> String {
+    package static func changedScriptsNote(_ files: [String]) -> String {
         "Changed since you approved: " + files.joined(separator: ", ")
     }
 
@@ -824,7 +799,7 @@ final class WorkspaceSettingsForm {
     /// running, so the old command is in its field and the box lists nothing when only removals wait.
     ///
     /// It names only the commands still as they wait, not those the user edited; with every one edited, all.
-    static func allowHead(
+    package static func allowHead(
         _ pending: WorkspaceCommandsAwaitingAllow,
         edited: [PendingWorkspaceCommands.Command: String] = [:]
     ) -> String {
@@ -851,7 +826,7 @@ final class WorkspaceSettingsForm {
 
     /// The rows of the box: none when only removals wait, as its head names them and their fields show what
     /// keeps running until Allow.
-    static func allowBoxCommands(
+    package static func allowBoxCommands(
         _ pending: WorkspaceCommandsAwaitingAllow,
         edited: [PendingWorkspaceCommands.Command: String] = [:]
     ) -> [AllowCommand] {
@@ -906,13 +881,13 @@ final class WorkspaceSettingsForm {
     }
 
     /// Under a command of the box the user edited: the box shows their text, and Allow saves it.
-    static let yourEditCaption = "Your edit: Allow saves it"
+    package static let yourEditCaption = "Your edit: Allow saves it"
 
     /// What a command that clears the user's shows in the box.
-    static let clearedCommandText = "removed"
+    package static let clearedCommandText = "removed"
 
     /// The field the box stands above: the first of the commands that wait.
-    static func allowBoxField(_ pending: WorkspaceCommandsAwaitingAllow) -> PendingWorkspaceCommands.Command? {
+    package static func allowBoxField(_ pending: WorkspaceCommandsAwaitingAllow) -> PendingWorkspaceCommands.Command? {
         fieldOrder.first(where: pending.waiting.contains)
     }
 
@@ -925,14 +900,14 @@ final class WorkspaceSettingsForm {
 
     /// Allow: applies the commands waiting for it exactly as the box shows them, the user's edits saved
     /// as theirs and the others approved.
-    func allowCommands() {
+    package func allowCommands() {
         guard let pending = snapshot.pending, !isOverridden else { return }
         // A refusal means they changed since they were shown; the card reloads with the change.
         Task { await allow(commands: pending.commands, sync: []) }
     }
 
     /// Allow of the box over commands whose scripts changed: approves them as the box shows them.
-    func allowChangedScripts() {
+    package func allowChangedScripts() {
         guard let project, let commands = snapshot.approvable, !isOverridden else { return }
         Task { await project.allowChangedScripts(shown: commands) }
     }
@@ -949,7 +924,7 @@ final class WorkspaceSettingsForm {
     ///   - copy: The copied lines the box showed as waiting, with the files it showed.
     /// - Returns: False when the commands changed since they were shown or a line was not ignored.
     @discardableResult
-    func allow(commands: WorkspaceCommands?, sync: [String], copy: [CopyLinePaths] = []) async -> Bool {
+    package func allow(commands: WorkspaceCommands?, sync: [String], copy: [CopyLinePaths] = []) async -> Bool {
         guard let project else { return false }
         let edited = commands == nil ? [:] : editedWaitingCommands
         let allowed = await project.allowWaitingSettings(commands: commands, edited: edited, sync: sync, copy: copy)

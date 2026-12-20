@@ -1,5 +1,4 @@
 import DrakkarModel
-import DrakkarState
 import Observation
 
 /// Whose settings Workspace settings show, and the edits kept while the card is open.
@@ -9,20 +8,20 @@ import Observation
 /// or Cancel. While the card is open, the project shown is counted in its
 /// ``WorkspaceSettingsState/openCount``, and only it: an agent's save to another one shows a notice.
 @Observable
-final class WorkspaceSettingsSelection {
+package final class WorkspaceSettingsSelection {
     /// The entries of the list; empty outside a folder of several repositories, where the card has none.
-    let choices: [WorkspaceSettingsChoice]
+    package let choices: [WorkspaceSettingsChoice]
     /// The entry shown; `nil` without a list.
-    private(set) var selected: Int?
+    package private(set) var selected: Int?
     /// The form shown.
-    private(set) var form: WorkspaceSettingsForm
+    package private(set) var form: WorkspaceSettingsForm
     /// The forms of the entries shown so far, by entry.
     private var forms: [Int: WorkspaceSettingsForm] = [:]
     /// The open list, as `SettingsSelect` wants it.
-    var isMenuOpen = false
+    package var isMenuOpen = false
     /// What each project of the list waits for, by entry, as last read (``readWaits(of:)``); a project that
     /// waits for nothing has none.
-    private(set) var waits: [Int: ProjectWaits] = [:]
+    package private(set) var waits: [Int: ProjectWaits] = [:]
     /// Counts reads of what each project waits for: only the latest one is kept.
     @ObservationIgnored private var waitReads: [Int: Int] = [:]
     /// The project counted as open while the card is.
@@ -33,20 +32,20 @@ final class WorkspaceSettingsSelection {
     /// Counts the entries picked: an entry still being read gives way to a later pick.
     @ObservationIgnored private var picks = 0
     /// Told when another entry's form comes on screen.
-    @ObservationIgnored var onShow: ((WorkspaceSettingsForm) -> Void)?
+    @ObservationIgnored package var onShow: ((WorkspaceSettingsForm) -> Void)?
 
     /// How long the card waits for a read before it shows anyway: a slow git does not hold it back.
-    static let readLimit: Duration = .milliseconds(400)
+    package static let readLimit: Duration = .milliseconds(400)
 
     /// Shows `project`: in the list of its folder of several repositories when there is one.
-    convenience init(project: ProjectStore) {
+    package convenience init(project: ProjectStore) {
         let root = project.owner ?? project
         self.init(project: project, root: root, choices: root.workspaceSettingsChoices)
     }
 
     /// Shows `project` among `choices`, the list of the window of `root`; alone when it is none of them, such
     /// as a repository the folder has not read yet.
-    init(project: ProjectStore, root: ProjectStore, choices: [WorkspaceSettingsChoice]) {
+    package init(project: ProjectStore, root: ProjectStore, choices: [WorkspaceSettingsChoice]) {
         self.root = root
         if let index = choices.firstIndex(where: { $0.store === project }) {
             self.choices = choices
@@ -70,12 +69,12 @@ final class WorkspaceSettingsSelection {
     }
 
     /// The form of every entry shown so far, the one on screen first.
-    var shownForms: [WorkspaceSettingsForm] {
+    package var shownForms: [WorkspaceSettingsForm] {
         [form] + forms.sorted { $0.key < $1.key }.map(\.value).filter { $0 !== form }
     }
 
     /// Shows the entry at `index`, with the edits it had when the card last showed it.
-    func select(_ index: Int) {
+    package func select(_ index: Int) {
         picks += 1
         guard choices.indices.contains(index), index != selected else { return }
         guard let next = forms[index] ?? root.map({ Self.form(for: choices[index], in: $0) }) else { return }
@@ -88,7 +87,7 @@ final class WorkspaceSettingsSelection {
 
     /// Shows the entry at `index` once its form has read the list, so the card changes height once; after
     /// ``readLimit`` at the latest.
-    func selectOnceRead(_ index: Int) {
+    package func selectOnceRead(_ index: Int) {
         picks += 1
         guard choices.indices.contains(index), index != selected else { return }
         guard let next = forms[index] ?? root.map({ Self.form(for: choices[index], in: $0) }) else { return }
@@ -109,36 +108,36 @@ final class WorkspaceSettingsSelection {
     }
 
     /// Waits for what the card first shows: the form's list and what each project waits for.
-    func firstRead() async {
+    package func firstRead() async {
         let reads = choices.indices.map { index in Task { await readWaits(of: index) } }
         await form.firstRead()
         for read in reads { await read.value }
     }
 
     /// Shows the project `store` of the list, when it is one.
-    func select(_ store: ProjectStore) {
+    package func select(_ store: ProjectStore) {
         guard let index = choices.firstIndex(where: { $0.store === store }) else { return }
         select(index)
     }
 
     /// The name of the entry shown; `nil` without a list.
-    var shownName: String? {
+    package var shownName: String? {
         selected.map { choices[$0].name }
     }
 
     /// Shows the entry called `name`, when the list has one: the same project on another machine.
-    func select(named name: String) {
+    package func select(named name: String) {
         guard let index = choices.firstIndex(where: { $0.name == name }) else { return }
         select(index)
     }
 
     /// Counts the project shown as open until ``stopCounting()``, following the entry picked.
-    func startCounting() {
+    package func startCounting() {
         isCounting = true
         count(form.project)
     }
 
-    func stopCounting() {
+    package func stopCounting() {
         isCounting = false
         count(nil)
     }
@@ -152,7 +151,7 @@ final class WorkspaceSettingsSelection {
     /// Keeps the edits of every entry shown; one the repository's file took over from is shown instead.
     ///
     /// - Returns: False when an entry's edits could not be kept: the card shows it, and it says why.
-    func save() -> Bool {
+    package func save() -> Bool {
         for form in shownForms where !form.save() {
             if let index = forms.first(where: { $0.value === form })?.key { select(index) }
             return false
@@ -164,7 +163,7 @@ final class WorkspaceSettingsSelection {
 
     /// `folder`, `setup` or `no setup` beside each entry, `waits` for a project with commands or lines
     /// waiting for the user; a project shown so far by what its Setup holds now.
-    func mark(of index: Int) -> String {
+    package func mark(of index: Int) -> String {
         switch choices[index].kind {
         case .folder: "folder"
         case .project: waits[index] != nil ? "waits" : hasSetup(index) ? "setup" : "no setup"
@@ -178,29 +177,15 @@ final class WorkspaceSettingsSelection {
         return setup ?? saved
     }
 
-    /// The entries as the list offers them, the folder over a divider; `waits` in the colour of needs you.
-    var options: [SettingsOption] {
-        choices.indices.map { index in
-            let mark = mark(of: index)
-            return SettingsOption(
-                id: String(index),
-                label: choices[index].name,
-                note: mark,
-                noteColor: mark == "waits" ? Theme.Color.statusWaiting : nil,
-                isSeparated: choices[index].kind == .folder
-            )
-        }
-    }
-
     /// What Ask the agent sets up: `all projects` for the folder, else the project's name; `nil` without a list.
-    var askTarget: String? {
+    package var askTarget: String? {
         guard let selected else { return nil }
         return choices[selected].kind == .folder ? "all projects" : choices[selected].name
     }
 
     /// The projects of the folder with a setup, for the folder's line about whose setup runs; one that waits
     /// for the user is among them too.
-    var projectsWithSetup: [(index: Int, name: String)] {
+    package var projectsWithSetup: [(index: Int, name: String)] {
         choices.indices.compactMap { index in
             guard case .project = choices[index].kind, hasSetup(index) else { return nil }
             return (index, choices[index].name)
@@ -211,7 +196,7 @@ final class WorkspaceSettingsSelection {
 
     /// The projects that wait for the user, in the order of the list, for the folder's boxes; each with the
     /// edits of its waiting commands its item holds, which its box shows and its Allow saves.
-    var waitingProjects: [WaitingProject] {
+    package var waitingProjects: [WaitingProject] {
         choices.indices.compactMap { index in
             guard let waits = waits[index] else { return nil }
             let edited = waits.commands == nil ? [:] : forms[index]?.editedWaitingCommands ?? [:]
@@ -220,7 +205,7 @@ final class WorkspaceSettingsSelection {
     }
 
     /// Reads again what the project at `index` waits for: its commands, and its lines git still sees.
-    func readWaits(of index: Int) async {
+    package func readWaits(of index: Int) async {
         guard choices.indices.contains(index), case .project = choices[index].kind else { return }
         let store = choices[index].store
         let read = (waitReads[index] ?? 0) + 1
@@ -235,26 +220,26 @@ final class WorkspaceSettingsSelection {
     }
 
     /// Shows `waits` as what the project at `index` waits for; the folder itself waits for nothing.
-    func show(_ waits: ProjectWaits, of index: Int) {
+    package func show(_ waits: ProjectWaits, of index: Int) {
         guard choices.indices.contains(index), case .project = choices[index].kind else { return }
         self.waits[index] = waits.isEmpty ? nil : waits
     }
 
     /// Allow of a project's box: its commands and lines, exactly as the box shows them.
-    func allow(_ project: WaitingProject) {
+    package func allow(_ project: WaitingProject) {
         Task { await allowNow([project]) }
     }
 
     /// Allow all: each project in turn with what its box shows; one that fails keeps its box and its notice,
     /// the others stay allowed.
-    func allowAll() {
+    package func allowAll() {
         let projects = waitingProjects
         Task { await allowNow(projects) }
     }
 
     /// Allows `projects` in turn, each through its form when its item was shown, so the edits Allow saves
     /// stop being edits there.
-    func allowNow(_ projects: [WaitingProject]) async {
+    package func allowNow(_ projects: [WaitingProject]) async {
         for project in projects where choices.indices.contains(project.index) {
             let commands = project.waits.commands?.commands
             let waits = project.waits
@@ -276,43 +261,43 @@ final class WorkspaceSettingsSelection {
 
     /// Reads the form of the entry at `index` again after its settings changed on disk, when it was shown
     /// before and is not on screen: the sheet reads the form on screen again itself.
-    func diskChanged(of index: Int) {
+    package func diskChanged(of index: Int) {
         guard let shown = forms[index], shown !== form else { return }
         shown.diskChanged()
     }
 }
 
 /// What a project of the folder waits for the user: the commands it would run and its lines git sees.
-struct ProjectWaits: Hashable {
+package struct ProjectWaits: Hashable {
     /// The commands waiting for Allow; `nil` for none.
-    var commands: WorkspaceCommandsAwaitingAllow?
+    package var commands: WorkspaceCommandsAwaitingAllow?
     /// The commands allowed before their scripts changed, which wait for Allow again; `nil` for none, and while
     /// ``commands`` wait: their Allow comes first.
-    var changedScripts: ChangedScripts?
+    package var changedScripts: ChangedScripts?
     /// The synced lines an agent saved that git still sees (``ProjectStore/syncAwaitingAllow()``).
-    var sync: [String] = []
+    package var sync: [String] = []
     /// The copied lines an agent saved whose files git still sees, with those files
     /// (``ProjectStore/copyAwaitingAllow()``).
-    var copy: [CopyLinePaths] = []
+    package var copy: [CopyLinePaths] = []
 
-    var isEmpty: Bool { commands == nil && changedScripts == nil && sync.isEmpty && copy.isEmpty }
+    package var isEmpty: Bool { commands == nil && changedScripts == nil && sync.isEmpty && copy.isEmpty }
 
     /// The files of ``copy`` in its order, each once: two lines may find the same file.
-    var copiedPaths: [String] {
+    package var copiedPaths: [String] {
         var seen = Set<String>()
         return copy.flatMap(\.paths).filter { seen.insert($0).inserted }
     }
 }
 
 /// Commands the user allowed whose files of `.drakkar/workspace/` changed since: they run only once allowed again.
-struct ChangedScripts: Hashable {
+package struct ChangedScripts: Hashable {
     /// The commands as they run now, with the fingerprints Allow approves (``WorkspaceSettingsSnapshot/approvable``).
-    var commands: WorkspaceCommands
+    package var commands: WorkspaceCommands
     /// The files changed since the user allowed the commands.
-    var files: [String]
+    package var files: [String]
 
     /// The changed scripts of `settings`, as the project's own box shows them; `nil` when none changed.
-    init?(_ settings: WorkspaceSettingsSnapshot) {
+    package init?(_ settings: WorkspaceSettingsSnapshot) {
         guard let commands = settings.approvable, !settings.changedScripts.isEmpty else { return nil }
         self.commands = commands
         files = settings.changedScripts
@@ -320,12 +305,12 @@ struct ChangedScripts: Hashable {
 }
 
 /// A box on the folder's item: a project that waits for the user.
-struct WaitingProject: Hashable {
+package struct WaitingProject: Hashable {
     /// The project's entry in the list.
-    var index: Int
-    var name: String
-    var waits: ProjectWaits
+    package var index: Int
+    package var name: String
+    package var waits: ProjectWaits
     /// The text of each waiting command the user edited in its item without Done: the box shows it, and
     /// Allow saves it as theirs.
-    var edited: [PendingWorkspaceCommands.Command: String] = [:]
+    package var edited: [PendingWorkspaceCommands.Command: String] = [:]
 }

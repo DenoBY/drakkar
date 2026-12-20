@@ -1,42 +1,41 @@
 import DrakkarModel
-import DrakkarState
 import Foundation
 
 /// An item of the menu of Send of a line of a machine's own list: a one-off send to another machine, unchecked.
-struct CopySendChoice: Hashable {
+package struct CopySendChoice: Hashable {
     /// `Send to dev-1`, `Send to all of them`.
-    var title: String
+    package var title: String
     /// The machines it sends to, by their place in the Machine select.
-    var targets: [Int]
+    package var targets: [Int]
     /// The tooltip: `Sends it from this Mac to dev-1 now`.
-    var hint: String?
+    package var hint: String?
 }
 
 /// A machine's version of a line, as the question of which one every machine keeps offers it.
-struct ShareVersion: Hashable {
+package struct ShareVersion: Hashable {
     /// The machine, as ``SharedFilesMachine/id`` names it.
-    var machine: String
+    package var machine: String
     /// `This Mac`, `HardBox`; `this Mac` for Choose, as its title names the machines in a sentence.
-    var name: String
-    var modified: Date?
+    package var name: String
+    package var modified: Date?
 }
 
 /// The question of which version of a line every machine keeps: on Share with all machines of a line whose versions
 /// differ, and on Choose of a shared line changed on several machines.
-struct ShareQuestion: Identifiable {
-    enum Kind {
+package struct ShareQuestion: Identifiable {
+    package enum Kind {
         /// Share with all machines: the line moves to the files on every machine once answered.
         case share
         /// Choose: the line is shared already; the version picked goes to the other machines at once.
         case choose
     }
 
-    let id = UUID()
-    var kind: Kind
-    var row: WorkspaceCopyRow
+    package let id = UUID()
+    package var kind: Kind
+    package var row: WorkspaceCopyRow
     /// For Share, one per machine that has the line, in the order of the Machine select; for Choose, one per machine
     /// that changed it.
-    var versions: [ShareVersion]
+    package var versions: [ShareVersion]
 }
 
 /// The copy list across the project's machines: where each shared line stands (``SharedFilesRunner``), Choose of a
@@ -44,7 +43,7 @@ struct ShareQuestion: Identifiable {
 /// machine's own list.
 extension WorkspaceSettingsMachines {
     /// The store of the project's tab whose settings hold the shared lines the runner syncs.
-    var syncTab: ProjectStore? {
+    package var syncTab: ProjectStore? {
         machines.first?.store
     }
 
@@ -55,7 +54,7 @@ extension WorkspaceSettingsMachines {
 
     /// Where the shared `row` stands; `nil` on one machine, for a line of a machine's own list, a line not saved as
     /// shared yet, and one of a repository of a folder of several, which the runner leaves alone.
-    func syncStatus(of row: WorkspaceCopyRow) -> SharedLineStatus? {
+    package func syncStatus(of row: WorkspaceCopyRow) -> SharedLineStatus? {
         let saved =
             row.kind == .scripts ? form.snapshot.shared.drakkarFolder : form.snapshot.shared.contains(row.pattern)
         guard showsMachines, row.isShared, !isMember, saved, let tab = syncTab, let runner else { return nil }
@@ -69,25 +68,25 @@ extension WorkspaceSettingsMachines {
 
     /// What `row` says after its name: `syncing to HardBox`, `HardBox offline · will sync`, `changed on this Mac and
     /// HardBox`; `nil` for a line in step everywhere.
-    func statusText(of row: WorkspaceCopyRow) -> String? {
+    package func statusText(of row: WorkspaceCopyRow) -> String? {
         syncStatus(of: row).flatMap(WorkspaceSettingsForm.syncText)
     }
 
     /// The tooltip of a shared line's name: `Same on this Mac and HardBox` while it is in step everywhere.
-    func sameHint(of row: WorkspaceCopyRow) -> String? {
+    package func sameHint(of row: WorkspaceCopyRow) -> String? {
         guard let status = syncStatus(of: row), status.state == .inStep, status.offline.isEmpty else { return nil }
         return WorkspaceSettingsForm.sameHint(machines.map(\.inSentence))
     }
 
     /// The versions Choose offers for `row`, changed on several machines; empty for none.
-    func conflictSides(of row: WorkspaceCopyRow) -> [SharedFilesSide] {
+    package func conflictSides(of row: WorkspaceCopyRow) -> [SharedFilesSide] {
         guard case .conflict(let sides)? = syncStatus(of: row)?.state else { return [] }
         return sides
     }
 
     /// Choose beside `row`, changed on several machines: the question of which version every machine keeps
     /// (``pendingQuestion``); nothing for a line in step again.
-    func askToChoose(_ row: WorkspaceCopyRow) {
+    package func askToChoose(_ row: WorkspaceCopyRow) {
         let sides = conflictSides(of: row)
         guard !sides.isEmpty else { return }
         pendingQuestion = ShareQuestion(
@@ -98,7 +97,7 @@ extension WorkspaceSettingsMachines {
     }
 
     /// Choose of the shared line `line` (`docs/`), as Choose… of the notice of its conflict asks.
-    func askToChoose(line: String) {
+    package func askToChoose(line: String) {
         let path = WorkspaceCopyList.normalizedPath(line)
         guard let row = form.sharedRows.first(where: { WorkspaceCopyList.normalizedPath($0.pattern) == path }) else {
             return
@@ -108,7 +107,7 @@ extension WorkspaceSettingsMachines {
 
     /// Takes the answer to `question`: `version` is the one every machine keeps; `nil` on Cancel, which leaves the line
     /// as it was.
-    func answer(_ question: ShareQuestion, with version: ShareVersion?) {
+    package func answer(_ question: ShareQuestion, with version: ShareVersion?) {
         if pendingQuestion?.id == question.id { pendingQuestion = nil }
         // The next folder Share parts of `.claude/` picked asks once this one is answered.
         defer { askNextQuestion() }
@@ -127,7 +126,7 @@ extension WorkspaceSettingsMachines {
 
     /// The question of Share with all machines of `row`, when the machines that answer hold different versions of
     /// it; `nil` when they hold one version, or one at most has it: the line is shared at once.
-    func readShareQuestion(of row: WorkspaceCopyRow) async -> ShareQuestion? {
+    package func readShareQuestion(of row: WorkspaceCopyRow) async -> ShareQuestion? {
         guard showsMachines, let tab = syncTab else { return nil }
         let ends = syncMachines(of: tab)
         let found = await SharedFilesRunner.versions(of: row.pattern, on: ends)
@@ -147,7 +146,7 @@ extension WorkspaceSettingsMachines {
     ///
     /// An agent's settings folder, such as `.claude/`, asks which of its folders go instead (``askToShareParts(of:)``);
     /// what each machine keeps its own does not go (``WorkspaceSettingsForm/canShare(_:)``).
-    func askToShare(_ row: WorkspaceCopyRow) {
+    package func askToShare(_ row: WorkspaceCopyRow) {
         if let folder = form.settingsFolder(of: row) {
             askToShareParts(of: folder)
             return
@@ -163,7 +162,7 @@ extension WorkspaceSettingsMachines {
     }
 
     /// Share with all machines once the question is answered: `version` is the one every machine keeps.
-    func share(_ row: WorkspaceCopyRow, keeping version: ShareVersion) {
+    package func share(_ row: WorkspaceCopyRow, keeping version: ShareVersion) {
         if form.isSettingsPart(row.pattern) { form.sharePart(row.pattern) } else { form.move(row, shared: true) }
         chosenVersions[WorkspaceCopyList.normalizedPath(row.pattern)] = version.machine
     }
@@ -187,7 +186,7 @@ extension WorkspaceSettingsMachines {
     }
 
     /// Hands the versions the user kept on Share to the runner, once the shared lines are saved.
-    func applyChosenVersions() {
+    package func applyChosenVersions() {
         guard let tab = syncTab, let runner else { return }
         for (line, machine) in chosenVersions { runner.choose(line, of: tab, on: machine) }
         chosenVersions = [:]
@@ -195,7 +194,7 @@ extension WorkspaceSettingsMachines {
 
     /// The items of the menu of a line of the machine's own list on several machines: Send to each other machine
     /// that answers, then to all of them; `nil` on one machine and for a shared line.
-    func sendChoices(of row: WorkspaceCopyRow) -> [CopySendChoice]? {
+    package func sendChoices(of row: WorkspaceCopyRow) -> [CopySendChoice]? {
         guard showsMachines, !row.isShared, row.kind == .line, let selected else { return nil }
         let others = machines.indices.filter { $0 != selected && isReachable(machines[$0].name) }
         let from = machines[selected].inSentence
@@ -220,7 +219,7 @@ extension WorkspaceSettingsMachines {
 
     /// Send of a line of the machine's own list: its files go from the machine shown to each of `targets` at once,
     /// where files differ once the user says Replace.
-    func send(_ row: WorkspaceCopyRow, to targets: [Int]) async {
+    package func send(_ row: WorkspaceCopyRow, to targets: [Int]) async {
         guard let from = selected, let source = end(on: from) else { return }
         let ends = targets.compactMap(end(on:))
         guard !ends.isEmpty else { return }
@@ -246,12 +245,12 @@ extension WorkspaceSettingsMachines {
     }
 
     /// Answers the question of Send on screen.
-    func answerSend(_ request: FileSendRequest, _ confirmed: Bool) async {
+    package func answerSend(_ request: FileSendRequest, _ confirmed: Bool) async {
         await sender.answer(request, confirmed)
     }
 
     /// Waits for what the card first shows: the projects of the machine shown.
-    func firstRead() async {
+    package func firstRead() async {
         await selection.firstRead()
     }
 
@@ -276,7 +275,7 @@ extension WorkspaceSettingsMachines {
 
     /// The path of `root` inside `place` with a `/` at its end, `api/`; empty for the place itself or a folder
     /// outside it.
-    static func prefix(of root: URL, in place: URL) -> String {
+    package static func prefix(of root: URL, in place: URL) -> String {
         guard let inner = PathKey.relative(PathKey.standard(root), to: PathKey.standard(place)) else { return "" }
         let path = WorkspaceCopyList.normalizedPath(inner)
         return path.isEmpty ? "" : path + "/"

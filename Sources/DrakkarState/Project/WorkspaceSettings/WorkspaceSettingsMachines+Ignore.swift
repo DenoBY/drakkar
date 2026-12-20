@@ -1,5 +1,3 @@
-import DrakkarState
-
 /// Ignore under a line git sees: on a project on several machines a shared line is hidden from git on every machine
 /// that answers, a line of a machine's own list on that machine; on one machine, on it.
 ///
@@ -7,7 +5,7 @@ import DrakkarState
 extension WorkspaceSettingsMachines {
     /// The link: `Ignore everywhere` under a shared line, `Ignore on HardBox` under one of the machine shown,
     /// `Ignore on this Mac` for a project only on this Mac.
-    func ignoreTitle(for row: WorkspaceCopyRow) -> String {
+    package func ignoreTitle(for row: WorkspaceCopyRow) -> String {
         guard let machine else { return WorkspaceSettingsForm.ignoreTitle }
         if showsMachines {
             return row.isShared
@@ -18,7 +16,7 @@ extension WorkspaceSettingsMachines {
     }
 
     /// The link's tooltip, naming the machines it writes on and those of a shared line it cannot reach now.
-    func ignoreHint(for row: WorkspaceCopyRow) -> String {
+    package func ignoreHint(for row: WorkspaceCopyRow) -> String {
         guard let machine else { return WorkspaceSettingsForm.ignoreHint(for: row) }
         guard showsMachines else { return WorkspaceSettingsForm.ignoreHint(for: row, on: [machine.inSentence]) }
         guard row.isShared else { return WorkspaceSettingsForm.ignoreHint(for: row, on: [machine.name]) }
@@ -32,7 +30,7 @@ extension WorkspaceSettingsMachines {
 
     /// Ignore under `row`: on the machine shown, whose list then reads its facts again, and for a shared line on every
     /// other machine that answers, by the files git sees there.
-    func ignore(_ row: WorkspaceCopyRow) async {
+    package func ignore(_ row: WorkspaceCopyRow) async {
         guard row.isVisibleToGit else { return }
         let shown = form
         let others =
