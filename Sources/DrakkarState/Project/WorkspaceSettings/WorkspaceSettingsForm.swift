@@ -565,12 +565,15 @@ package final class WorkspaceSettingsForm {
 
     /// Adds files or folders the user picked in the project as copied lines, of the machine's own list or of the
     /// shared ones (``addPicked(_:root:to:shared:)``).
-    package func addCopy(_ urls: [URL], shared: Bool = false) {
-        guard shared ? canEditShared : canEditCopy, let root = project?.project.root else { return }
+    ///
+    /// - Returns: The read of what the lines find, done once the list shows it.
+    @discardableResult
+    package func addCopy(_ urls: [URL], shared: Bool = false) -> Task<Void, Never>? {
+        guard shared ? canEditShared : canEditCopy, let root = project?.project.root else { return nil }
         let agents = agents
         Self.addPicked(urls, root: root, to: &draft, shared: shared) { agents.machineOwn($0) != nil }
         copyListEdited()
-        Task { await refreshFacts() }
+        return Task { await refreshFacts() }
     }
 
     /// Shows the settings again after the repository's file changed on disk; edits the file takes
