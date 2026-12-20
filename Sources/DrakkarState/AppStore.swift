@@ -106,8 +106,6 @@ package final class AppStore {
     package let activities: ActivityCenter
     /// The corner's activities of the setups under way, and the machine of a project's activity.
     package let setupActivities: SetupActivities
-    /// The notices of every machine's host: its agents' in the window, what a server did while this Mac was away.
-    package let hostNotices = HostNoticeRelay()
     /// The flows, which project follows which, and the plugins built from them.
     package let flows: FlowsStore
     /// The agent of the Scratch window, outside every project.
@@ -167,10 +165,6 @@ package final class AppStore {
     ///
     /// The composition root sets it.
     @ObservationIgnored package weak var reviews: ReviewCenter?
-    /// The app's updates, for the links of their notices.
-    ///
-    /// The composition root sets it.
-    @ObservationIgnored package weak var updates: AppUpdates?
     /// The backlogs of the project roots and the notices of what agents changed in them.
     package let backlogs: Backlogs
     /// The windows opened before the host's lists of workspaces were followed: the start of the following reads
@@ -199,6 +193,7 @@ package final class AppStore {
         self.activities = activities
         setupActivities = SetupActivities(activities: activities, machines: machines)
         let agentPlacements = AgentPlacements(client: machines.thisMac.client)
+        let hostNotices = HostNoticeRelay()
         thisMacAwake = ThisMacAwake(client: machines.thisMac.client)
         let noticeCenter = NoticeCenter()
         self.noticeCenter = noticeCenter
@@ -343,6 +338,7 @@ package final class AppStore {
             scratch: scratch,
             inbox: inbox,
             inboxPanes: inboxPanes,
+            hostNotices: hostNotices,
             agentRuns: agentRuns
         )
         inbox.sessions = inboxPanes
@@ -356,7 +352,7 @@ package final class AppStore {
         inboxPanes.app = self
         serverPlaces.hostLogs.app = self
         serverPlaces.hostShells.app = self
-        hostNotices.app = self
+        appNotices.hostNotices.app = self
         agentProxy?.delegate = hookListening
         serverPlaces.serverCalls.app = self
         workspaceTrash.trash.delegate = self
@@ -453,7 +449,7 @@ package final class AppStore {
             )
         )
         listenForHooks()
-        hostNotices.start()
+        appNotices.hostNotices.start()
         tasks.append(hookListening.listenForOutages())
         tasks.append(hookListening.listenForUnexpandedHeaders())
         tasks.append(appSettings.listen())
@@ -500,7 +496,7 @@ package final class AppStore {
         tasks.forEach { $0.cancel() }
         appSettings.stopFetch()
         saveTask?.cancel()
-        hostNotices.stop()
+        appNotices.hostNotices.stop()
         thisMacAwake.stop()
         workspaceTrash.trash.stop()
         // A project's purge goes on at the next launch: its record is saved.

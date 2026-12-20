@@ -39,12 +39,18 @@ package final class AppNotices {
     @ObservationIgnored var endedSessions: [HostID: EndedSessions] = [:]
     /// Tells that a server's host started anew under the sessions of panes.
     @ObservationIgnored package weak var machineRestarts: (any MachineRestartDelegate)?
+    /// The app's updates, for the links of their notices.
+    ///
+    /// The composition root sets it.
+    @ObservationIgnored package weak var updates: AppUpdates?
     let services: StoreServices
     let noticeCenter: NoticeCenter
     let preferences: Preferences
     let scratch: ScratchStore
     let inbox: InboxStore
     let inboxPanes: InboxPanes
+    /// The notices of every machine's host: its agents' in the window, what a server did while this Mac was away.
+    package let hostNotices: HostNoticeRelay
     /// This Mac's agents, whose panes the agents' notices name.
     let agentRuns: AgentRuns
     /// The app, which knows the projects, their windows and what the user sees.
@@ -57,6 +63,7 @@ package final class AppNotices {
         scratch: ScratchStore,
         inbox: InboxStore,
         inboxPanes: InboxPanes,
+        hostNotices: HostNoticeRelay,
         agentRuns: AgentRuns
     ) {
         self.services = services
@@ -65,6 +72,7 @@ package final class AppNotices {
         self.scratch = scratch
         self.inbox = inbox
         self.inboxPanes = inboxPanes
+        self.hostNotices = hostNotices
         self.agentRuns = agentRuns
     }
 

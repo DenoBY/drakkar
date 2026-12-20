@@ -186,7 +186,7 @@ final class AppScreensHarness {
             currentVersion: HarnessUpdater.version(for: state),
             app: store
         )
-        store.updates = updates
+        store.appNotices.updates = updates
         self.updates = updates
         screens = AppScreens(
             store: store,

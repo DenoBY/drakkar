@@ -119,7 +119,7 @@ struct ServerWiring {
             store: store.machines,
             thisMac: MachineSummary(name: "This Mac", address: ThisMacFacts.listLine(model: nil), kind: .thisMac),
             kit: kit,
-            notices: store.hostNotices,
+            notices: store.appNotices.hostNotices,
             agentProxy: store.agentProxy,
             connectionsSync: store.connectionsSync
         )

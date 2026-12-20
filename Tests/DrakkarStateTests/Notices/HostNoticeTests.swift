@@ -289,13 +289,13 @@ struct HostNoticeRelayTests {
         let harness = stoppedHarness()
         let server = HostID(rawValue: "server-1")
         let servers = ServerNotices()
-        harness.store.hostNotices.delegate = servers
+        harness.store.appNotices.hostNotices.delegate = servers
         var waiting = HostNotice(at: Timestamp(rawValue: 1), kind: .needsYou, subject: "agent:a")
         waiting.agentID = UUID().uuidString
         waiting.agent = .claude
         waiting.title = "ring-buffer"
         waiting.body = "Allow Bash?"
-        harness.store.hostNotices.take(NoticeFeed.Delivery(live: [waiting]), of: server)
+        harness.store.appNotices.hostNotices.take(NoticeFeed.Delivery(live: [waiting]), of: server)
         let shown = harness.store.noticeCenter.firstNotice { content in
             if case .agent(let state) = content { return state.kind == .needsYou && state.place == "ring-buffer" }
             return false
@@ -305,7 +305,10 @@ struct HostNoticeRelayTests {
         // This Mac's own agents always have their panes: an unknown one is not shown.
         var own = waiting
         own.id = UUID()
-        harness.store.hostNotices.take(NoticeFeed.Delivery(live: [own]), of: harness.store.services.thisMacId)
+        harness.store.appNotices.hostNotices.take(
+            NoticeFeed.Delivery(live: [own]),
+            of: harness.store.services.thisMacId
+        )
         #expect(harness.store.noticeCenter.history.count { if case .agent = $0.content { true } else { false } } == 1)
     }
 
@@ -313,13 +316,16 @@ struct HostNoticeRelayTests {
     func away() {
         let harness = stoppedHarness()
         let servers = ServerNotices()
-        harness.store.hostNotices.delegate = servers
+        harness.store.appNotices.hostNotices.delegate = servers
         let server = HostID(rawValue: "server-1")
         let waiting = HostNotice(at: Timestamp(rawValue: 1), kind: .needsYou, subject: "agent:a")
         let done = HostNotice(at: Timestamp(rawValue: 2), kind: .done, subject: "agent:b")
-        harness.store.hostNotices.take(NoticeFeed.Delivery(missed: [waiting, done]), of: server)
-        harness.store.hostNotices.take(NoticeFeed.Delivery(missed: [done]), of: harness.store.services.thisMacId)
-        harness.store.hostNotices.take(NoticeFeed.Delivery(missed: [done], complete: true), of: server)
+        harness.store.appNotices.hostNotices.take(NoticeFeed.Delivery(missed: [waiting, done]), of: server)
+        harness.store.appNotices.hostNotices.take(
+            NoticeFeed.Delivery(missed: [done]),
+            of: harness.store.services.thisMacId
+        )
+        harness.store.appNotices.hostNotices.take(NoticeFeed.Delivery(missed: [done], complete: true), of: server)
         #expect(servers.away.count == 1)
         #expect(servers.away.first?.0 == server)
         #expect(servers.away.first?.1 == NoticeSummary(events: 2, waiting: 1))

@@ -114,7 +114,7 @@ struct InboxMachinesTests {
         _ = try server.requests.submit(.startTask(task), now: Date())
         // The app syncs the machines of its own once it read their caches: this Mac knows no server, so that comes
         // first, else it would forget this one.
-        #expect(await eventually { fixture.app.hostNotices.serversReady })
+        #expect(await eventually { fixture.app.appNotices.hostNotices.serversReady })
         fixture.inbox.syncServers(reached: [server.id: client], cached: [:])
         #expect(await eventually { fixture.inbox.items.contains { $0.title == "Can't start: Fix the logs" } })
         let item = try #require(fixture.inbox.items.first { $0.title == "Can't start: Fix the logs" })

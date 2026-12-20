@@ -367,7 +367,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.review = review
         let (updater, version) = environment.updater(sparkle: sparkle, version: Self.version)
         let updates = AppUpdates(updater: updater, currentVersion: version, app: store)
-        store.updates = updates
+        store.appNotices.updates = updates
         let screens = AppScreens(
             store: store,
             updates: updates,

@@ -8,7 +8,7 @@ extension NoticePresenter {
     /// The stack shows the release's first change and how many more; a history row says when a downloaded one
     /// installs.
     func updateFace(_ update: UpdateNotice, of notice: Notice, inHistory: Bool) -> NoticeFace {
-        let updates = store.updates
+        let updates = store.appNotices.updates
         let whatsNew = whatsNewLink(update.offer)
         switch update.kind {
         case .ready:

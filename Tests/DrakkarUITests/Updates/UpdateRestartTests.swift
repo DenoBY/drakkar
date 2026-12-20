@@ -37,7 +37,7 @@ struct UpdateRestartTests {
                 commandShortcut: Keymap.keys(ofNamed:in:)
             )
             updates = AppUpdates(updater: updater, currentVersion: "0.1.0", app: app)
-            app.updates = updates
+            app.appNotices.updates = updates
             updates.start()
             updater.onEvent?(.ready(UpdateOffer(version: "0.2.0", notes: ReleaseNotes(groups: []))))
         }

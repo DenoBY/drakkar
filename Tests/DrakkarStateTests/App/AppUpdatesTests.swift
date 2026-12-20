@@ -46,7 +46,7 @@ struct AppUpdatesTests {
     private func started(_ harness: Harness, version: String = "0.1.0") -> (AppUpdates, FakeUpdater) {
         let updater = FakeUpdater()
         let updates = AppUpdates(updater: updater, currentVersion: version, app: harness.store)
-        harness.store.updates = updates
+        harness.store.appNotices.updates = updates
         updates.start()
         return (updates, updater)
     }

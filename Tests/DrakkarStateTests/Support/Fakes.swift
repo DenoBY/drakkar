@@ -1401,7 +1401,7 @@ struct Harness {
     func noticesTold() async {
         _ = await eventually { !store.holdsPlayedHooks }
         await hooks.engine.withLock { $0 }?.waitForQueued()
-        await store.hostNotices.caughtUp()
+        await store.appNotices.hostNotices.caughtUp()
     }
 
     /// The turn of the agent in `pane` as this Mac's host follows it.

@@ -386,7 +386,7 @@ struct NoticePresenterTests {
         defer { fixture.remove() }
         let updater = FakeUpdates()
         let updates = AppUpdates(updater: updater, currentVersion: "0.1.0", app: fixture.app)
-        fixture.app.updates = updates
+        fixture.app.appNotices.updates = updates
         updates.start()
         let found = try #require(fixture.post(.update(UpdateNotice(.available, offer: Self.offer))))
         #expect(fixture.presenter.face(of: found).title == "Drakkar 0.2.0 is available")

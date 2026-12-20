@@ -85,7 +85,7 @@ struct AutomationMachinesTests {
         _ = await fixture.harness.open()
         let server = try Server(base: fixture.base)
         let client = try await server.client()
-        #expect(await eventually { fixture.app.hostNotices.serversReady })
+        #expect(await eventually { fixture.app.appNotices.hostNotices.serversReady })
         fixture.automations.syncServers(
             reached: [server.id: ("dev-1", client)],
             known: [server.id: "dev-1"],
@@ -117,7 +117,7 @@ struct AutomationMachinesTests {
         let author = AgentChangeAuthor(agent: .claude, place: "sundial", savedAt: Date(timeIntervalSince1970: 1e9))
         try server.places.agentChanges.update { $0.noteSave(ofAutomation: id, hash: hash, by: author, known: [id]) }
         // The app syncs the machines of its own once it read their caches: that comes first, else it forgets this one.
-        #expect(await eventually { fixture.app.hostNotices.serversReady })
+        #expect(await eventually { fixture.app.appNotices.hostNotices.serversReady })
         fixture.automations.syncServers(
             reached: [server.id: ("dev-1", client)],
             known: [server.id: "dev-1"],
