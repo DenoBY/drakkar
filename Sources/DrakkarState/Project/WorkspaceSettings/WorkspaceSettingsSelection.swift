@@ -1,6 +1,11 @@
 import DrakkarModel
 import Observation
 
+/// Hears when the form of another entry of Workspace settings comes on screen.
+package protocol WorkspaceSettingsSelectionDelegate: AnyObject {
+    func selection(_ selection: WorkspaceSettingsSelection, shows form: WorkspaceSettingsForm)
+}
+
 /// Whose settings Workspace settings show, and the edits kept while the card is open.
 ///
 /// In the window of a folder of several repositories the card lists the folder and its projects over the
@@ -32,7 +37,7 @@ package final class WorkspaceSettingsSelection {
     /// Counts the entries picked: an entry still being read gives way to a later pick.
     @ObservationIgnored private var picks = 0
     /// Told when another entry's form comes on screen.
-    @ObservationIgnored package var onShow: ((WorkspaceSettingsForm) -> Void)?
+    @ObservationIgnored package weak var delegate: (any WorkspaceSettingsSelectionDelegate)?
 
     /// How long the card waits for a read before it shows anyway: a slow git does not hold it back.
     package static let readLimit: Duration = .milliseconds(400)
@@ -79,7 +84,7 @@ package final class WorkspaceSettingsSelection {
         guard choices.indices.contains(index), index != selected else { return }
         guard let next = forms[index] ?? root.map({ Self.form(for: choices[index], in: $0) }) else { return }
         forms[index] = next
-        onShow?(next)
+        delegate?.selection(self, shows: next)
         selected = index
         form = next
         if isCounting { count(next.project) }

@@ -77,8 +77,7 @@ final class WorkspaceSettingsSheet {
         askAgent: @escaping (ProjectStore) -> Void,
         onDone: (() -> Void)? = nil
     ) {
-        self.machines = WorkspaceSettingsMachines(project: project, machines: machines)
-        self.machines.isReachable = isReachable
+        self.machines = WorkspaceSettingsMachines(project: project, machines: machines, isReachable: isReachable)
         card = WorkspaceSettingsCard()
         self.askAgent = askAgent
         self.onDone = onDone
@@ -88,7 +87,7 @@ final class WorkspaceSettingsSheet {
         card.onWindowClose = { [weak self] in self?.close(saving: false) }
         // A window narrowed or widened past the wide card's room changes its layout.
         card.onResize = { [weak self] in self?.render(measuring: false) }
-        self.machines.onShow = { [weak self] selection in self?.followWaits(of: selection) }
+        self.machines.delegate = self
     }
 
     /// The projects of the machine shown.
@@ -534,6 +533,12 @@ extension WorkspaceSettingsSheet {
             machines.askToShareParts(of: folder)
         }
         if !urls.isEmpty { form.addCopy(urls, shared: shared) }
+    }
+}
+
+extension WorkspaceSettingsSheet: WorkspaceSettingsMachinesDelegate {
+    func machines(_ machines: WorkspaceSettingsMachines, shows selection: WorkspaceSettingsSelection) {
+        followWaits(of: selection)
     }
 }
 

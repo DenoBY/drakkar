@@ -19,6 +19,11 @@ package struct WorkspaceSettingsMachine {
     package var inSentence: String { isThisMac ? "this Mac" : name }
 }
 
+/// Hears when the selection of another machine of Workspace settings comes on screen.
+package protocol WorkspaceSettingsMachinesDelegate: AnyObject {
+    func machines(_ machines: WorkspaceSettingsMachines, shows selection: WorkspaceSettingsSelection)
+}
+
 /// The machine whose settings Workspace settings show, and the settings of each machine shown so far.
 ///
 /// Setup, full setup, teardown, their Allow and the machine's own copy list are each machine's own; the shared lines
@@ -41,9 +46,9 @@ package final class WorkspaceSettingsMachines {
     /// The selections of the machines shown so far, by machine.
     @ObservationIgnored private var selections: [Int: WorkspaceSettingsSelection] = [:]
     /// Whether the machine named so answers now; one that does not cannot be picked.
-    @ObservationIgnored package var isReachable: (String) -> Bool = { _ in true }
+    @ObservationIgnored package let isReachable: (String) -> Bool
     /// Told when another machine's selection comes on screen.
-    @ObservationIgnored package var onShow: ((WorkspaceSettingsSelection) -> Void)?
+    @ObservationIgnored package weak var delegate: (any WorkspaceSettingsMachinesDelegate)?
     @ObservationIgnored private var isCounting = false
     /// Counts the machines picked: a machine still being read gives way to a later pick.
     @ObservationIgnored private var picks = 0
@@ -66,7 +71,17 @@ package final class WorkspaceSettingsMachines {
     package let sender = FileSender(origin: "Workspace settings")
 
     /// Shows `project` on its machine among `machines`; alone when none of them is its place.
-    package init(project: ProjectStore, machines: [WorkspaceSettingsMachine]) {
+    ///
+    /// - Parameters:
+    ///   - project: The project shown first.
+    ///   - machines: The machines the project lives on, the store of `project`'s among them.
+    ///   - isReachable: Whether the machine named so answers now.
+    package init(
+        project: ProjectStore,
+        machines: [WorkspaceSettingsMachine],
+        isReachable: @escaping (String) -> Bool = { _ in true }
+    ) {
+        self.isReachable = isReachable
         let selection = WorkspaceSettingsSelection(project: project)
         let root = project.owner ?? project
         let index = machines.firstIndex { $0.store === root }
@@ -166,7 +181,7 @@ package final class WorkspaceSettingsMachines {
         }
         selected = index
         selection = next
-        onShow?(next)
+        delegate?.machines(self, shows: next)
         Task { await readParts() }
     }
 
@@ -216,6 +231,12 @@ package final class WorkspaceSettingsMachines {
 
     /// Lets the forms `selection` shows as it picks a project of its folder take the list edited on another machine.
     private func follow(_ selection: WorkspaceSettingsSelection) {
-        selection.onShow = { [weak self] form in self?.takeLatestCopyList(into: form) }
+        selection.delegate = self
+    }
+}
+
+extension WorkspaceSettingsMachines: WorkspaceSettingsSelectionDelegate {
+    package func selection(_ selection: WorkspaceSettingsSelection, shows form: WorkspaceSettingsForm) {
+        takeLatestCopyList(into: form)
     }
 }
