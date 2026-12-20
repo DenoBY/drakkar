@@ -62,7 +62,7 @@ struct ProjectRemovalTests {
         facts.workspaces = [folder("/w/1"), folder("/w/2")]
         let removed = try #require(store.projectTrash.moveProjectToTrash(facts))
         #expect(store.knownProjects.all.map(\.name) == ["a"])
-        #expect(store.snapshot().trashedProjects.map(\.id) == [removed.id])
+        #expect(store.stateKeeper.snapshot().trashedProjects.map(\.id) == [removed.id])
         #expect(removed.title == "b moved to the Trash")
         #expect(removed.detail == "2 workspaces with it.")
         store.projectTrash.undoProjectRemoval(removed)
@@ -147,7 +147,7 @@ struct ProjectRemovalTests {
         #expect(await store.open(harness.root) != nil)
         #expect(store.projectTrash.trashedProjects.isEmpty)
         #expect(store.projectTrash.projectPurges.isEmpty)
-        #expect(store.snapshot().trashedProjects.isEmpty)
+        #expect(store.stateKeeper.snapshot().trashedProjects.isEmpty)
         #expect(!store.canAct(on: .projectRemoved(removed)))
         // Off the list later, it is not erased by the purge it had escaped.
         store.knownProjects.removeKnownProject(harness.root)

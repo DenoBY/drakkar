@@ -31,7 +31,7 @@ struct ProjectTabOrderTests {
         #expect(window.selectedProject === drakkar)
         #expect(store.windows.count == 1)
 
-        let state = store.snapshot()
+        let state = store.stateKeeper.snapshot()
         let names = state.windows.map { $0.projects.map(\.root.lastPathComponent) }
         #expect(names == [["meridian", "backend", "drakkar"]])
         let again = Harness(repository: FakeRepository(isGit: false))

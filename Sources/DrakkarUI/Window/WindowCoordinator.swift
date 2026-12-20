@@ -140,7 +140,7 @@ package final class WindowCoordinator: WindowPerformer {
             store.select(project)
             project.viewState.openInbox()
             inbox.showHandled()
-        } else if store.isReady, !isOpeningForInbox {
+        } else if store.stateKeeper.isReady, !isOpeningForInbox {
             isOpeningForInbox = true
             Task { [weak self] in
                 // With no project known, Welcome stays and the request waits for a project.
@@ -282,7 +282,7 @@ package final class WindowCoordinator: WindowPerformer {
             controllers[model.id] = controller
             controller.showWindow(nil)
         }
-        if store.isReady, windows.isEmpty {
+        if store.stateKeeper.isReady, windows.isEmpty {
             if !showsWelcome { showWelcome() }
         } else if showsWelcome {
             showsWelcome = false

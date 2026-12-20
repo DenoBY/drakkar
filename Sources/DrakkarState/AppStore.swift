@@ -79,8 +79,6 @@ package final class AppStore {
     }
     /// The projects Welcome lists, its groups and the tabs of the projects that are not open.
     package let knownProjects: KnownProjects
-    /// True once settings and the saved state are loaded.
-    package internal(set) var isReady = false
     /// A window the UI should bring to the front, such as after a click on a notification.
     package internal(set) var windowToFocus: UUID?
     /// A window whose history of notices the UI should open, as after a click on a macOS notification.
@@ -138,6 +136,8 @@ package final class AppStore {
     package let agentRuns: AgentRuns
     /// What the app tells the user of agents, terminals, setups, machines and workspace settings.
     package let appNotices: AppNotices
+    /// The saved state: what is saved a moment after a change, and opened again at the launch.
+    package let stateKeeper: AppStateKeeper
     /// See ``AppSettings/commandKeys``.
     package var commandKeys: CommandKeys { appSettings.commandKeys }
 
@@ -145,10 +145,6 @@ package final class AppStore {
     /// The hook server the agents report to, its launchers and tokens.
     package let hookListening: HookListening
     @ObservationIgnored var tasks: [Task<Void, Never>] = []
-    @ObservationIgnored private var saveTask: Task<Void, Never>?
-    /// The last write of the state; the next one waits for it, so the newest state lands last.
-    @ObservationIgnored private(set) var stateWrite: Task<Void, Never>?
-    @ObservationIgnored var restoring = false
     /// This Mac's host keeping the Mac awake while its own agents and automation runs work.
     @ObservationIgnored package let thisMacAwake: ThisMacAwake
     /// Deleted workspaces waiting in this Mac's trash, and those whose teardown failed.
@@ -167,15 +163,11 @@ package final class AppStore {
     @ObservationIgnored package weak var reviews: ReviewCenter?
     /// The backlogs of the project roots and the notices of what agents changed in them.
     package let backlogs: Backlogs
-    /// The windows opened before the host's lists of workspaces were followed: the start of the following reads
-    /// every list again.
-    @ObservationIgnored private var listsMissedFollowing = false
     /// The current time an agent's turn ends at, when the usage limit of an event starts over and when a project
     /// opens; tests move it on instead of waiting.
     @ObservationIgnored package var now: () -> Date = { Date() }
 
     private static let log = DrakkarLog(.app)
-    private static let saveDelay = Duration.seconds(1)
 
     /// Creates the store; nothing runs until ``start(launchDirectory:)``.
     ///
@@ -341,6 +333,18 @@ package final class AppStore {
             hostNotices: hostNotices,
             agentRuns: agentRuns
         )
+        stateKeeper = AppStateKeeper(
+            services: services,
+            machines: machines,
+            appSettings: appSettings,
+            preferences: preferences,
+            knownProjects: knownProjects,
+            projectTrash: projectTrash,
+            panels: panels,
+            workspaceGroups: workspaceGroups,
+            scratch: scratch,
+            serverPlaces: serverPlaces
+        )
         inbox.sessions = inboxPanes
         flows.app = self
         scratch.app = self
@@ -374,6 +378,7 @@ package final class AppStore {
         serverAgents.runs = agentRuns
         agentRuns.delegate = self
         appNotices.delegate = self
+        stateKeeper.delegate = self
         connectNoticeCenter()
     }
 
@@ -457,8 +462,10 @@ package final class AppStore {
         listenForStorageChanges()
         tasks.append(deletes.listen())
         // The projects open, and read their lists, once the host's word on them is followed.
-        for await _ in listenForWorkspaceLists() {}
-        await restore()
+        let lists = stateKeeper.listenForWorkspaceLists()
+        tasks += lists.following
+        for await _ in lists.started {}
+        await stateKeeper.restore()
         serverPlaces.syncAllPlaces()
         serverPlaces.replicas.start()
         if windows.isEmpty, let launchDirectory, launchDirectory.path(percentEncoded: false) != "/" {
@@ -475,7 +482,7 @@ package final class AppStore {
         // Teardowns that failed in earlier runs wait in the trash: unsolved problems from the start.
         tasks.append(Task { [weak self] in await self?.workspaceTrash.failedTeardowns() })
         projectTrash.schedulePurges()
-        isReady = true
+        stateKeeper.isReady = true
         // Changes made while the windows were restored were not saved yet.
         scheduleSave()
         // After the windows and settings: a task an automation asked for opens in them.
@@ -495,7 +502,7 @@ package final class AppStore {
     func stopBackgroundWork() {
         tasks.forEach { $0.cancel() }
         appSettings.stopFetch()
-        saveTask?.cancel()
+        stateKeeper.stopSaving()
         appNotices.hostNotices.stop()
         thisMacAwake.stop()
         workspaceTrash.trash.stop()
@@ -833,72 +840,7 @@ package final class AppStore {
     func scheduleSave() {
         // Every change of the panes a window keeps comes here: a pane opened, moved or closed.
         agentRuns.placeAgents()
-        guard !restoring else { return }
-        saveTask?.cancel()
-        saveTask = Task { [weak self] in
-            try? await Task.sleep(for: Self.saveDelay)
-            guard !Task.isCancelled else { return }
-            await self?.save()
-        }
-    }
-
-    /// The state to save: Welcome projects, windows, tabs and panes, what is kept per project.
-    package func snapshot() -> AppState {
-        AppState(
-            projects: knownProjects.all,
-            groups: knownProjects.groups,
-            windows: windows.map { window in
-                WindowLayout(
-                    frame: window.frame?.saved,
-                    projects: window.projects.map { $0.layout() },
-                    selectedProject: window.selectedProject?.project.root
-                )
-            },
-            closedProjects: knownProjects.savedLayouts.values.sorted {
-                $0.root.path(percentEncoded: false) < $1.root.path(percentEncoded: false)
-            },
-            panels: panels.saved,
-            scratch: scratch.saved,
-            trashedProjects: projectTrash.trashedProjects
-        )
-    }
-
-    /// Follows the host's lists of workspaces: a workspace made or deleted past the app, as with `git worktree` in a
-    /// terminal, shows as the host sees it.
-    ///
-    /// - Returns: A stream that ends once the following has started, or could not: a project that reads its list
-    ///   before then misses what the host tells between the read and the start. It ends too once this Mac's host did
-    ///   not connect at the first attempt: the windows open without the following, and its start, once it comes,
-    ///   reads every list again.
-    private func listenForWorkspaceLists() -> AsyncStream<Never> {
-        let listChanges = HostWorkspaceLists(client: machines.thisMac.client).changes()
-        let (started, start) = AsyncStream.makeStream(of: Never.self)
-        tasks.append(
-            Task { [weak self] in
-                guard let self, await !self.machines.firstAttempt() else { return }
-                self.listsMissedFollowing = true
-                start.finish()
-            }
-        )
-        tasks.append(
-            Task { [weak self] in
-                defer { start.finish() }
-                var following = false
-                for await project in listChanges {
-                    start.finish()
-                    guard let self else { return }
-                    // The start of following tells nothing new: each project reads its list after it, as it opens.
-                    // A gap after it, as when the host was out of reach, may hide any change.
-                    defer { following = true }
-                    if project == nil, !following, !self.listsMissedFollowing { continue }
-                    let key = project.map(PathKey.normalized)
-                    for store in self.allStores where key == nil || PathKey.normalized(store.project.root) == key {
-                        store.watch.scheduleRefresh()
-                    }
-                }
-            }
-        )
-        return started
+        stateKeeper.scheduleSave()
     }
 
     /// Follows what other clients change on the host: backlogs, Review's notes and the projects' preferences.
@@ -922,93 +864,6 @@ package final class AppStore {
                 }
             )
         }
-    }
-
-    func save() async {
-        // Until the restore ends the windows hold only part of the saved state; the file still
-        // has all of it.
-        guard isReady else { return }
-        let state = snapshot()
-        let previous = stateWrite
-        let write = Task { [services] in
-            // The store may take writes out of order: an older state landing after this one would
-            // undo what changed since, such as a tab opened just before quitting.
-            await previous?.value
-            do {
-                try await services.appState.save(state)
-            } catch {
-                Self.log.error("Saving the app state failed", error: error)
-            }
-        }
-        stateWrite = write
-        await write.value
-    }
-
-    private func restore() async {
-        let state: AppState?
-        do {
-            state = try await services.appState.load()
-        } catch {
-            Self.log.error("Reading the app state failed", error: error)
-            state = nil
-        }
-        await preferences.load()
-        guard let state else {
-            scratch.restore(nil)
-            return
-        }
-        knownProjects.restore(state.projects, groups: state.groups)
-        projectTrash.trashedProjects = state.trashedProjects
-        panels.restore(state.panels)
-        await workspaceGroups.load()
-        scratch.restore(state.scratch)
-        // Tabs of a project removed from Welcome wait for Open folder only while its folder is
-        // there; a listed project keeps them even then, its disk may just not be mounted yet.
-        knownProjects.keepLayouts(await knownProjects.layoutsThatWait(state.closedProjects))
-        guard settings.onStart == .reopen else {
-            knownProjects.keepLayouts(of: state.windows)
-            return
-        }
-        restoring = true
-        defer { restoring = false }
-        for (windowIndex, windowLayout) in state.windows.enumerated() {
-            let window = makeWindow(frame: windowLayout.frame.map(WindowGeometry.init))
-            for projectLayout in windowLayout.projects {
-                // A project that lives only on a server opens once its server is known (``ServerPlaces/restoreServerTabs()``).
-                if knownProjects.serverOnlyHost(ofProjectAt: projectLayout.root) != nil {
-                    // Its tabs wait on Welcome until then: a save meanwhile keeps them.
-                    knownProjects.keepLayouts([projectLayout])
-                    serverPlaces.serverTabsToRestore.append(
-                        ServerTabToRestore(
-                            window: window,
-                            windowIndex: windowIndex,
-                            frame: windowLayout.frame.map(WindowGeometry.init),
-                            index: window.projects.count,
-                            layout: projectLayout,
-                            wasSelected: windowLayout.selectedProject.map(PathKey.normalized)
-                                == PathKey.normalized(projectLayout.root)
-                        )
-                    )
-                    continue
-                }
-                // A folder on a disk that is not mounted yet: its tabs wait on Welcome.
-                guard await services.files.isFolder(projectLayout.root) == true else {
-                    knownProjects.keepLayouts([projectLayout])
-                    continue
-                }
-                let store = ProjectStore(project: Project(root: projectLayout.root), services: services, app: self)
-                store.tabState.layoutToRestore = projectLayout
-                store.places.pendingLayouts = projectLayout.places ?? []
-                window.projects.append(store)
-                await store.load()
-                if store.tabState.layoutToRestore != nil { store.restore(projectLayout) }
-            }
-            window.selectedProjectID = windowLayout.selectedProject ?? window.projects.first?.id
-            if window.projects.isEmpty { windows.removeAll { $0 === window } }
-        }
-        // The servers' caches may be read already: the tabs waiting for them open now.
-        restoring = false
-        serverPlaces.restoreServerTabs()
     }
 }
 
@@ -1038,7 +893,10 @@ extension AppStore: TrashKeeperDelegate {
     }
 }
 
-extension AppStore: AppPanelsDelegate, ServerPlacesDelegate {
+extension AppStore: AppPanelsDelegate, ServerPlacesDelegate, AppStateKeeperDelegate {
+    /// See ``AppStateKeeper/restoring``.
+    var restoring: Bool { stateKeeper.restoring }
+
     func makeStore(of project: Project, services: StoreServices, home: ProjectStore?) -> ProjectStore {
         ProjectStore(project: project, services: services, app: self, home: home)
     }

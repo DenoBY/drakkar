@@ -151,7 +151,7 @@ struct PaneMoveTests {
         let (harness, project, workspace, tab) = (setup.harness, setup.project, setup.workspace, setup.tab)
         let pane = try #require(tab.orderedPanes.last)
         project.tabState.move(pane, to: .newTabAfter(tab.id))
-        let state = harness.store.snapshot()
+        let state = harness.store.stateKeeper.snapshot()
         let saved = try #require(state.windows.first?.projects.first?.workspaces.first { $0.path == workspace.path })
         #expect(saved.tabs.map(\.content.panes.count) == [2, 1])
         #expect(saved.selectedTab == 1)

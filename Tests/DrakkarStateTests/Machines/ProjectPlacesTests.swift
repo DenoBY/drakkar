@@ -32,7 +32,7 @@ struct ProjectPlacesTests {
                 ProjectPlace(hostId: thisMac, path: root), server,
             ]
         )
-        #expect(harness.store.snapshot().projects.first { $0.root == root }?.places == [server])
+        #expect(harness.store.stateKeeper.snapshot().projects.first { $0.root == root }?.places == [server])
 
         // Another place on the same server stands in for the first.
         let moved = ProjectPlace(hostId: server.hostId, path: URL(filePath: "/srv/sundial/"))
@@ -68,7 +68,7 @@ struct ProjectPlacesTests {
         #expect(
             harness.store.knownProjects.places(ofProjectAt: root) == [ProjectPlace(hostId: thisMac, path: root), other]
         )
-        #expect(harness.store.snapshot().projects.first { $0.root == root }?.places == [other])
+        #expect(harness.store.stateKeeper.snapshot().projects.first { $0.root == root }?.places == [other])
         #expect(harness.store.knownProjects.knownProject(at: onlyThere)?.rootHost == old)
     }
 }

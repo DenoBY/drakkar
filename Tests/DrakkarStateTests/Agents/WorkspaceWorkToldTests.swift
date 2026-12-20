@@ -188,7 +188,7 @@ struct WorkspaceWorkToldTests {
         let project = await harness.open()
         let pane = try #require(project.tabState.newTab(.claude).agentPane)
         #expect(await eventually { pane.command != nil })
-        let state = harness.store.snapshot()
+        let state = harness.store.stateKeeper.snapshot()
 
         let log = HostCallLog()
         let again = Harness(flowStore: FakeFlowStore(FlowsStoreTests.flows), transport: log.wrap)

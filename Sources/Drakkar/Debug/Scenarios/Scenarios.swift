@@ -237,6 +237,7 @@ enum Scenarios {
         "Sources/DrakkarServices/Claude/SandboxHomes.swift",
         "Sources/DrakkarState/App/HookListening.swift",
         "Sources/DrakkarState/Agents/AgentRuns.swift",
+        "Sources/DrakkarState/App/AppStateKeeper.swift",
         "Sources/DrakkarState/App/ThisMacAwake.swift",
         "Sources/DrakkarState/App/SettingsEchoes.swift",
         "Sources/DrakkarState/App/AppSettings.swift",

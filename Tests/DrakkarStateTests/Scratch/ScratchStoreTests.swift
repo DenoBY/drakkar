@@ -186,7 +186,7 @@ struct ScratchStoreTests {
         #expect(pane.sessionID == "s1")
         #expect(try #require(pane.command?.command).contains("--resume s1"))
         #expect(scratch.currentSession == "s1")
-        let state = try #require(harness.store.snapshot().scratch)
+        let state = try #require(harness.store.stateKeeper.snapshot().scratch)
         #expect(state.sessions.map(\.id) == ["s1", "s2"])
     }
 
@@ -205,7 +205,7 @@ struct ScratchStoreTests {
         #expect(await eventually { scratch.pane?.command != nil })
         let pane = try #require(scratch.pane)
         #expect(scratch.currentSession == pane.sessionID)
-        #expect(try #require(harness.store.snapshot().scratch).sessions.map(\.id) == [pane.sessionID])
+        #expect(try #require(harness.store.stateKeeper.snapshot().scratch).sessions.map(\.id) == [pane.sessionID])
     }
 
     @Test("A window hidden again before the state is read stays hidden, and nothing starts")
@@ -245,7 +245,7 @@ struct ScratchStoreTests {
         let pane = try await fixture.openWindow()
         let session = try #require(pane.sessionID)
         #expect(session != "s1")
-        let state = try #require(fixture.app.snapshot().scratch)
+        let state = try #require(fixture.app.stateKeeper.snapshot().scratch)
         #expect(state.currentSession == session)
         #expect(state.sessions.map(\.id) == [session, "s2"])
     }
@@ -262,19 +262,19 @@ struct ScratchStoreTests {
             await eventually { fixture.scratch.screen == .didNotStart(.folderNotFound(gone, home: .homeDirectory)) }
         )
         #expect(fixture.scratch.currentSession == nil)
-        #expect(fixture.app.snapshot().scratch == nil)
+        #expect(fixture.app.stateKeeper.snapshot().scratch == nil)
     }
 
     @Test("The sessions go into the saved state, and an older file loads without them")
     func savedState() async throws {
         let fixture = try await fixture()
-        #expect(fixture.app.snapshot().scratch == nil)
+        #expect(fixture.app.stateKeeper.snapshot().scratch == nil)
         let pane = try await fixture.openWindow()
-        let saved = try #require(fixture.app.snapshot().scratch)
+        let saved = try #require(fixture.app.stateKeeper.snapshot().scratch)
         #expect(saved.currentSession == pane.sessionID)
         #expect(saved.sessions == [record(try #require(pane.sessionID), in: Self.defaultFolder)])
 
-        let data = try JSONEncoder().encode(fixture.app.snapshot())
+        let data = try JSONEncoder().encode(fixture.app.stateKeeper.snapshot())
         #expect(try JSONDecoder().decode(AppState.self, from: data).scratch == saved)
         let withoutScratch = #"{"version":4,"projects":[],"groups":[],"windows":[]}"#
         #expect(try JSONDecoder().decode(AppState.self, from: Data(withoutScratch.utf8)).scratch == nil)
@@ -295,7 +295,7 @@ struct ScratchStoreTests {
         await fixture.app.appSettings.save(settings)
         #expect(fixture.scratch.pane === first)
         #expect(fixture.scratch.currentSession == session)
-        #expect(fixture.app.snapshot().scratch?.sessions.first == record(session, in: Self.defaultFolder))
+        #expect(fixture.app.stateKeeper.snapshot().scratch?.sessions.first == record(session, in: Self.defaultFolder))
 
         fixture.scratch.new()
         #expect(await eventually { fixture.scratch.pane?.command != nil && fixture.scratch.pane !== first })
@@ -304,7 +304,7 @@ struct ScratchStoreTests {
         #expect(try #require(second.command?.command).contains("--permission-mode plan"))
         #expect(fixture.scratch.currentSession == second.sessionID)
         // The old one keeps its folder, for a resume.
-        let sessions = try #require(fixture.app.snapshot().scratch?.sessions)
+        let sessions = try #require(fixture.app.stateKeeper.snapshot().scratch?.sessions)
         #expect(sessions.contains(record(session, in: Self.defaultFolder)))
     }
 
@@ -334,7 +334,7 @@ struct ScratchStoreTests {
         #expect(await eventually { fixture.scratch.pane?.command != nil && fixture.scratch.pane !== first })
         let started = try #require(fixture.scratch.pane)
         #expect(started.directory == Self.defaultFolder)
-        #expect(fixture.app.snapshot().scratch?.sessions.contains { $0.folder == Self.notes } != true)
+        #expect(fixture.app.stateKeeper.snapshot().scratch?.sessions.contains { $0.folder == Self.notes } != true)
     }
 
     @Test("New drops a session that never got a prompt: nothing can resume it")
@@ -344,7 +344,7 @@ struct ScratchStoreTests {
         let session = try #require(first.sessionID)
         fixture.scratch.new()
         #expect(await eventually { fixture.scratch.pane?.command != nil && fixture.scratch.pane !== first })
-        #expect(fixture.app.snapshot().scratch?.sessions.contains { $0.id == session } == false)
+        #expect(fixture.app.stateKeeper.snapshot().scratch?.sessions.contains { $0.id == session } == false)
     }
 
     @Test("/clear moves the window to the new session and keeps the old one in the history")
@@ -359,7 +359,7 @@ struct ScratchStoreTests {
         )
         #expect(pane.sessionID == cleared)
         #expect(fixture.scratch.currentSession == cleared)
-        let sessions = try #require(fixture.app.snapshot().scratch?.sessions)
+        let sessions = try #require(fixture.app.stateKeeper.snapshot().scratch?.sessions)
         #expect(sessions.map(\.id) == [cleared, old])
         #expect(sessions.allSatisfy { $0.folder == Self.defaultFolder })
     }
@@ -799,7 +799,7 @@ struct ScratchStoreTests {
         #expect(await eventually { fixture.scratch.pane !== resumed && fixture.scratch.pane?.command != nil })
         #expect(fixture.scratch.pane?.sessionID != session)
         #expect(fixture.scratch.canStartNew == false)
-        #expect(fixture.app.snapshot().scratch?.sessions.map(\.id).contains(session) == true)
+        #expect(fixture.app.stateKeeper.snapshot().scratch?.sessions.map(\.id).contains(session) == true)
     }
 
     @Test(
@@ -819,7 +819,7 @@ struct ScratchStoreTests {
         #expect(await eventually { fixture.scratch.screen == .didNotStart(.notConnected) })
         #expect(ScratchStartFailure.notConnected.reason == "Not connected — couldn't check this conversation.")
         #expect(fixture.scratch.pane == nil)
-        #expect(fixture.app.snapshot().scratch?.sessions.map(\.id).contains(session) == true)
+        #expect(fixture.app.stateKeeper.snapshot().scratch?.sessions.map(\.id).contains(session) == true)
 
         fixture.harness.sessions.transcriptsUnknown.withLock { $0 = false }
         fixture.scratch.retry()

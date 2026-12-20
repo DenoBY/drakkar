@@ -148,7 +148,7 @@ final class ScenarioRun {
             try await context.step("Drakkar starts") {
             } expect: {
                 try context.check(
-                    app.delegate.launched && app.store.isReady,
+                    app.delegate.launched && app.store.stateKeeper.isReady,
                     "the saved windows restored",
                     got: "still starting"
                 )

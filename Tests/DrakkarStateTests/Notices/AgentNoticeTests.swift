@@ -185,7 +185,7 @@ struct AgentNoticeTests {
         #expect(await eventually { pane.command != nil })
         let kept = try #require(pane.sessionID)
         harness.store.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: kept, agentID: pane.agentID))
-        let state = harness.store.snapshot()
+        let state = harness.store.stateKeeper.snapshot()
 
         let again = Harness()
         again.appState.saved.withLock { value in

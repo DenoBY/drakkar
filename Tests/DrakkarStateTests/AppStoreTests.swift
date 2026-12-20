@@ -483,7 +483,7 @@ struct ProjectStoreTests {
         #expect(await eventually { pane.command != nil })
         let session = try #require(pane.sessionID)
         harness.store.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: session, agentID: pane.agentID))
-        let state = harness.store.snapshot()
+        let state = harness.store.stateKeeper.snapshot()
         #expect(state.windows.first?.projects.first?.workspaces.first?.tabs.count == 2)
 
         let again = Harness()
@@ -506,7 +506,7 @@ struct ProjectStoreTests {
     func settingsBeforeRestore() async throws {
         let harness = Harness()
         _ = await harness.open()
-        let state = harness.store.snapshot()
+        let state = harness.store.stateKeeper.snapshot()
 
         let again = Harness()
         again.settings.current.withLock { $0.terminalFontSize = 17 }
@@ -529,7 +529,7 @@ struct ProjectStoreTests {
         let harness = Harness()
         let project = await harness.open()
         #expect(project.tabs.isEmpty)
-        let state = harness.store.snapshot()
+        let state = harness.store.stateKeeper.snapshot()
         #expect(state.windows.first?.projects.first?.workspaces.flatMap(\.tabs).isEmpty != false)
 
         let again = Harness()
@@ -551,7 +551,7 @@ struct ProjectStoreTests {
         await harness.store.start(launchDirectory: nil)
         harness.store.panels.resizeSidebar(to: 360)
         harness.store.panels.resizeGitLog(to: 200)
-        let state = harness.store.snapshot()
+        let state = harness.store.stateKeeper.snapshot()
         #expect(state.panels == PanelSizes(sidebarWidth: 360, gitLogHeight: 200))
 
         let again = Harness()
@@ -561,7 +561,7 @@ struct ProjectStoreTests {
         #expect(again.store.panels.gitLogHeight == 200)
 
         again.store.panels.resizeSidebar(to: nil)
-        #expect(again.store.snapshot().panels == PanelSizes(gitLogHeight: 200))
+        #expect(again.store.stateKeeper.snapshot().panels == PanelSizes(gitLogHeight: 200))
     }
 
     @Test("Hidden branches of the Git log are saved and restored; shown again, they keep their dragged width")
@@ -571,7 +571,7 @@ struct ProjectStoreTests {
         #expect(!harness.store.panels.gitTreeHidden)
         harness.store.panels.resizeGitTree(to: 240)
         harness.store.panels.hideGitTree(true)
-        let state = harness.store.snapshot()
+        let state = harness.store.stateKeeper.snapshot()
         #expect(state.panels == PanelSizes(gitTreeWidth: 240, gitTreeHidden: true))
 
         let again = Harness()
@@ -580,7 +580,7 @@ struct ProjectStoreTests {
         #expect(again.store.panels.gitTreeHidden)
 
         again.store.panels.hideGitTree(false)
-        #expect(again.store.snapshot().panels == PanelSizes(gitTreeWidth: 240))
+        #expect(again.store.stateKeeper.snapshot().panels == PanelSizes(gitTreeWidth: 240))
     }
 
     @Test("The dragged width of the Session screen's PROMPTS column is saved, restored, and reset to the default")
@@ -588,7 +588,7 @@ struct ProjectStoreTests {
         let harness = Harness()
         await harness.store.start(launchDirectory: nil)
         harness.store.panels.resizeSessionPrompts(to: 420)
-        let state = harness.store.snapshot()
+        let state = harness.store.stateKeeper.snapshot()
         #expect(state.panels == PanelSizes(sessionPromptsWidth: 420))
 
         let again = Harness()
@@ -597,7 +597,7 @@ struct ProjectStoreTests {
         #expect(again.store.panels.sessionPromptsWidth == 420)
 
         again.store.panels.resizeSessionPrompts(to: nil)
-        #expect(again.store.snapshot().panels == PanelSizes())
+        #expect(again.store.stateKeeper.snapshot().panels == PanelSizes())
     }
 
     @Test("The share of a commit's files in the Git log details is saved, restored, and reset to the default")
@@ -605,7 +605,7 @@ struct ProjectStoreTests {
         let harness = Harness()
         await harness.store.start(launchDirectory: nil)
         harness.store.panels.resizeGitCommitFiles(to: 0.6)
-        let state = harness.store.snapshot()
+        let state = harness.store.stateKeeper.snapshot()
         #expect(state.panels == PanelSizes(gitCommitFilesShare: 0.6))
 
         let again = Harness()
@@ -614,7 +614,7 @@ struct ProjectStoreTests {
         #expect(again.store.panels.gitCommitFilesShare == 0.6)
 
         again.store.panels.resizeGitCommitFiles(to: nil)
-        #expect(again.store.snapshot().panels == PanelSizes())
+        #expect(again.store.stateKeeper.snapshot().panels == PanelSizes())
     }
 
     @Test("Dragged dialog sizes are saved by dialog, restored, and forgotten on reset")
@@ -624,7 +624,7 @@ struct ProjectStoreTests {
         let commit = DialogSize(width: 1240, height: 760)
         harness.store.panels.resizeDialog("commit", to: commit)
         harness.store.panels.resizeDialog("push", to: DialogSize(width: 900, height: 500))
-        let state = harness.store.snapshot()
+        let state = harness.store.stateKeeper.snapshot()
         #expect(state.panels.dialogs.count == 2)
 
         let again = Harness()
@@ -633,7 +633,7 @@ struct ProjectStoreTests {
         #expect(again.store.panels.dialogSizes["commit"] == commit)
 
         again.store.panels.resizeDialog("push", to: nil)
-        #expect(again.store.snapshot().panels.dialogs == ["commit": commit])
+        #expect(again.store.stateKeeper.snapshot().panels.dialogs == ["commit": commit])
     }
 }
 

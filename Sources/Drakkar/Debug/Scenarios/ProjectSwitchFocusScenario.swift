@@ -99,7 +99,7 @@ enum ProjectSwitchFocusScenario {
         } expect: {
             let order = s.app.store.window(of: project)?.projects.map(\.project.name)
             try ScenarioCheckFailure.requireEqual(order, [name, otherName], "the projects of the window")
-            let saved = s.app.store.snapshot().windows.first { kept in
+            let saved = s.app.store.stateKeeper.snapshot().windows.first { kept in
                 kept.projects.contains { $0.root == project.project.root }
             }
             try ScenarioCheckFailure.requireEqual(

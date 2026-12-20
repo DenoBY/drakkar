@@ -81,7 +81,7 @@ struct WelcomeStoreTests {
         #expect(known?.lastOpened == second)
         #expect(known?.name == "renamed")
         #expect(known?.group == "Work")
-        #expect(store.snapshot().projects.first?.lastOpened == second)
+        #expect(store.stateKeeper.snapshot().projects.first?.lastOpened == second)
     }
 
     @Test("Deleting a group moves its projects to the top level; renaming refuses a taken name")

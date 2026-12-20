@@ -7,7 +7,7 @@ extension AppStore {
         let machineStop = ServiceGroup.Wait.processes
         return [
             ServiceGroup.Entry("background work", waits: stop) { await self.stopBackgroundWork() },
-            ServiceGroup.Entry("the saved state", waits: .toEnd) { await self.save() },
+            ServiceGroup.Entry("the saved state", waits: .toEnd) { await self.stateKeeper.save() },
             ServiceGroup.Entry("the servers' shells", waits: machineStop) { await self.serverAgents.endServerShells() },
             ServiceGroup.Entry("the purges of removed places", waits: machineStop) {
                 await self.placeRemovals.purgeRemovedPlaces()

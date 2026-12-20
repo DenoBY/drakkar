@@ -31,7 +31,7 @@ struct SavedLayoutTests {
         await harness.store.start(launchDirectory: nil)
         let project = try #require(harness.store.projects.first)
         #expect(project.tabs.isEmpty)
-        #expect(harness.store.snapshot().windows.first?.projects.first?.workspaces == [saved])
+        #expect(harness.store.stateKeeper.snapshot().windows.first?.projects.first?.workspaces == [saved])
 
         harness.worktrees.failList.withLock { $0 = false }
         await project.refreshGit()
@@ -49,7 +49,7 @@ struct SavedLayoutTests {
         // Restored after the load's own refresh: the next one tells it is gone for good.
         await project.refreshGit()
         #expect(project.tabState.unplacedLayouts.isEmpty)
-        #expect(harness.store.snapshot().windows.first?.projects.first?.workspaces.isEmpty == true)
+        #expect(harness.store.stateKeeper.snapshot().windows.first?.projects.first?.workspaces.isEmpty == true)
     }
 
     @Test("A project whose folder is missing at launch keeps its tabs for when it opens again")
@@ -63,7 +63,7 @@ struct SavedLayoutTests {
         )
         await harness.store.start(launchDirectory: nil)
         #expect(harness.store.windows.isEmpty)
-        #expect(harness.store.snapshot().closedProjects == [layout])
+        #expect(harness.store.stateKeeper.snapshot().closedProjects == [layout])
     }
 
     @Test("A project closed while it still loads keeps its saved tabs and opens none")
@@ -80,7 +80,7 @@ struct SavedLayoutTests {
         }
         let project = await harness.store.opened(harness.root)
         #expect(project.tabs.isEmpty)
-        #expect(harness.store.snapshot().closedProjects.first?.workspaces == [saved])
+        #expect(harness.store.stateKeeper.snapshot().closedProjects.first?.workspaces == [saved])
     }
 
     @Test("A repository check git failed leaves the project unchecked, not a plain folder, and asks again")
@@ -116,12 +116,12 @@ struct SavedLayoutTests {
         harness.appState.holdsNextSave.withLock { $0 = true }
         harness.store.panels.resizeSidebar(to: 200)
         #expect(await eventually { harness.appState.isHoldingSave })
-        let slowWrite = harness.store.stateWrite
+        let slowWrite = harness.store.stateKeeper.stateWrite
 
         harness.store.panels.resizeSidebar(to: 300)
         let quitting = Task { await harness.store.shutdown() }
         // The quit's write is made while the slow one still waits.
-        #expect(await eventually { harness.store.stateWrite != slowWrite })
+        #expect(await eventually { harness.store.stateKeeper.stateWrite != slowWrite })
         harness.appState.releaseHeldSave()
         await quitting.value
         #expect(harness.appState.saved.withLock { $0?.panels.sidebarWidth } == 300)
@@ -140,7 +140,7 @@ struct SavedLayoutTests {
             ])
         }
         await harness.store.start(launchDirectory: nil)
-        #expect(harness.store.snapshot().closedProjects.map(\.root) == [kept])
+        #expect(harness.store.stateKeeper.snapshot().closedProjects.map(\.root) == [kept])
     }
 
     @Test("Remove from list keeps the project's saved tabs: Open folder brings them back")
@@ -164,7 +164,7 @@ struct SavedLayoutTests {
         let agentCopy = try #require(project.agentWorktrees(of: project.main).first)
         project.tabState.addTab(in: agentCopy.path, kind: .shell, start: nil).rename("copy")
         project.tabState.addTab(in: external.path, kind: .shell, start: nil).rename("external")
-        let saved = try #require(harness.store.snapshot().windows.first?.projects.first)
+        let saved = try #require(harness.store.stateKeeper.snapshot().windows.first?.projects.first)
         #expect(saved.workspaces.map(\.path) == [agentCopy.path, external.path])
 
         harness.store.closeProject(project)
@@ -179,7 +179,7 @@ struct SavedLayoutTests {
         let kept = project.tabState.newTab(.shell)
         project.tabState.newTab(.shell)
         project.tabState.close(kept, answer: .keepRunning)
-        let saved = try #require(harness.store.snapshot().windows.first?.projects.first?.workspaces.first)
+        let saved = try #require(harness.store.stateKeeper.snapshot().windows.first?.projects.first?.workspaces.first)
         #expect(saved.tabs.map(\.inBackground) == [true, nil])
 
         harness.store.closeProject(project)
