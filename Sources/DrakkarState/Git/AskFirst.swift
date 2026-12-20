@@ -18,6 +18,16 @@ package enum OperationExit: Sendable, Hashable {
     case skip
 }
 
+extension StopQuestion {
+    /// The question before `exit` ends `operation`, which loses `changes`.
+    package init(exit: OperationExit, operation: GitOperation, changes: Int?) {
+        switch exit {
+        case .abort: self = .abort(operation, changes: changes)
+        case .skip: self = .skip(operation, changes: changes)
+        }
+    }
+}
+
 /// What the read before an action of ``AskFirst`` came to.
 package enum AskFirstReading<Answer: Sendable>: Sendable {
     /// Nothing to ask: the action runs at once with the answer.

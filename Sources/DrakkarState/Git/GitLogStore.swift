@@ -584,10 +584,7 @@ package final class GitLogStore {
         isFinishingOperation = false
         // Re-check after await: the stop may have moved on, or ended, while counted.
         guard project?.mainStop?.operation.isSameStop(as: operation) == true else { return .drop }
-        switch exit {
-        case .abort: return .ask(.abort(operation, changes: changes), operation)
-        case .skip: return .ask(.skip(operation, changes: changes), operation)
-        }
+        return .ask(StopQuestion(exit: exit, operation: operation, changes: changes), operation)
     }
 
     /// Runs the bar's Abort, Skip or Continue of `operation`, with its buttons waiting.

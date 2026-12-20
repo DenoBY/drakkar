@@ -476,10 +476,7 @@ package final class CommitStore {
         let changes = await changesSinceStop(operation)
         // Re-check after await: the stop may have moved on, or ended, while counted.
         guard self.operation?.isSameStop(as: operation) == true else { return .drop }
-        switch exit {
-        case .abort: return .ask(.abort(operation, changes: changes), operation)
-        case .skip: return .ask(.skip(operation, changes: changes), operation)
-        }
+        return .ask(StopQuestion(exit: exit, operation: operation, changes: changes), operation)
     }
 
     /// Abort or Skip of the stop the bar shows: counts what it loses with the bar's buttons waiting, asks through
