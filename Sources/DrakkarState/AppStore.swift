@@ -176,107 +176,33 @@ package final class AppStore {
     ///   - thisMac: This Mac's host, which only ``machines`` connects to.
     ///   - commandShortcut: The shortcut a keymap gives a command a text names.
     package init(services: StoreServices, thisMac: LocalHost, commandShortcut: @escaping CommandShortcut) {
-        var services = services
-        services.thisMacId = thisMac.hostId
+        let parts = AppStoreParts(services: services, thisMac: thisMac, commandShortcut: commandShortcut)
+        let services = parts.services
         self.services = services
-        let machines = MachineStore(thisMac: thisMac)
-        self.machines = machines
-        let activities = ActivityCenter()
-        self.activities = activities
-        setupActivities = SetupActivities(activities: activities, machines: machines)
+        machines = parts.machines
+        activities = parts.activities
+        setupActivities = parts.setupActivities
+        thisMacAwake = parts.thisMacAwake
+        noticeCenter = parts.noticeCenter
+        flows = parts.flows
+        scratch = parts.scratch
+        automations = parts.automations
+        connections = parts.connections
+        inbox = parts.inbox
+        inboxPanes = parts.inboxPanes
+        connectionsSync = parts.connectionsSync
+        knownProjects = parts.knownProjects
+        agentProxy = parts.agentProxy
+        appSettings = parts.appSettings
+        hookListening = parts.hookListening
+        preferences = parts.preferences
+        workspaceTrash = parts.workspaceTrash
+        backlogs = parts.backlogs
+        projectTrash = parts.projectTrash
+        placeRemovals = parts.placeRemovals
+        workspaceGroups = parts.workspaceGroups
         let agentPlacements = AgentPlacements(client: machines.thisMac.client)
         let hostNotices = HostNoticeRelay()
-        thisMacAwake = ThisMacAwake(client: machines.thisMac.client)
-        let noticeCenter = NoticeCenter()
-        self.noticeCenter = noticeCenter
-        flows = FlowsStore(
-            store: services.flowStore,
-            plugins: services.flowPlugins,
-            imports: services.flowImports,
-            dialect: services.adapters.flowDialect,
-            reservedNames: services.adapters.agents.reservedFlowNames,
-            loading: services.adapters.agents.flowLoadCommands
-        )
-        scratch = ScratchStore(services: services)
-        automations = AutomationsStore(
-            services: services.automations,
-            watcher: services.fileWatcher,
-            createFolder: services.createFolder
-        )
-        connections = ConnectionsStore(
-            services: services.automations,
-            adapters: services.adapters,
-            environment: services.environment
-        )
-        inbox = InboxStore(
-            services: services.automations,
-            watcher: services.fileWatcher,
-            createFolder: services.createFolder
-        )
-        inboxPanes = InboxPanes(services: services.automations, adapters: services.adapters)
-        connectionsSync = services.connectionsSource.map { source in
-            ConnectionsSyncRunner(
-                machines: machines,
-                source: source,
-                renameQueue: services.automations?.renameQueue,
-                activities: activities
-            )
-        }
-        knownProjects = KnownProjects(
-            services: services,
-            noticeCenter: noticeCenter,
-            connectionsSync: connectionsSync
-        )
-        agentProxy = services.agentProxy.map {
-            AgentProxyStore(machines: machines, services: $0, watcher: services.fileWatcher)
-        }
-        appSettings = AppSettings(
-            storage: services.settings,
-            fetcher: services.fetcher,
-            commandShortcut: commandShortcut,
-            noticeCenter: noticeCenter,
-            flows: flows,
-            agentProxy: agentProxy
-        )
-        hookListening = HookListening(
-            services: services,
-            flows: flows,
-            appSettings: appSettings,
-            agentProxy: agentProxy,
-            noticeCenter: noticeCenter
-        )
-        preferences = Preferences(
-            storage: services.preferences,
-            machines: machines,
-            noticeCenter: noticeCenter,
-            appSettings: appSettings
-        )
-        let workspaceTrash = WorkspaceTrash(
-            services: services,
-            client: machines.thisMac.client,
-            activities: activities,
-            noticeCenter: noticeCenter,
-            appSettings: appSettings
-        )
-        self.workspaceTrash = workspaceTrash
-        backlogs = Backlogs(storage: services.backlog, trash: workspaceTrash.trash, noticeCenter: noticeCenter)
-        projectTrash = ProjectTrash(
-            services: services,
-            machines: machines,
-            activities: activities,
-            noticeCenter: noticeCenter,
-            appSettings: appSettings,
-            preferences: preferences,
-            knownProjects: knownProjects,
-            workspaceTrash: workspaceTrash,
-            hookListening: hookListening
-        )
-        placeRemovals = PlaceRemovals(machines: machines, noticeCenter: noticeCenter, knownProjects: knownProjects)
-        workspaceGroups = AppWorkspaceGroups(
-            client: machines.thisMac.client,
-            services: services,
-            preferences: preferences
-        )
         deletes = HostDeletes(
             machines: machines,
             agentPlacements: agentPlacements,
@@ -345,40 +271,7 @@ package final class AppStore {
             scratch: scratch,
             serverPlaces: serverPlaces
         )
-        inbox.sessions = inboxPanes
-        flows.app = self
-        scratch.app = self
-        automations.app = self
-        connections.app = self
-        connectionsSync?.delegate = knownProjects
-        sharedFiles.app = self
-        inbox.app = self
-        inboxPanes.app = self
-        serverPlaces.hostLogs.app = self
-        serverPlaces.hostShells.app = self
-        appNotices.hostNotices.app = self
-        agentProxy?.delegate = hookListening
-        serverPlaces.serverCalls.app = self
-        workspaceTrash.trash.delegate = self
-        workspaceTrash.delegate = self
-        projectTrash.delegate = self
-        placeRemovals.delegate = self
-        deletes.delegate = self
-        panels.delegate = self
-        setupActivities.delegate = self
-        backlogs.delegate = self
-        appSettings.delegate = self
-        preferences.delegate = self
-        workspaceGroups.delegate = self
-        knownProjects.delegate = self
-        hookListening.delegate = self
-        serverPlaces.delegate = self
-        serverPlaces.agentsDelegate = serverAgents
-        serverAgents.delegate = self
-        serverAgents.runs = agentRuns
-        agentRuns.delegate = self
-        appNotices.delegate = self
-        stateKeeper.delegate = self
+        connectAreas()
         connectNoticeCenter()
     }
 
@@ -864,6 +757,174 @@ package final class AppStore {
                 }
             )
         }
+    }
+}
+
+extension AppStore {
+    private func connectAreas() {
+        inbox.sessions = inboxPanes
+        flows.app = self
+        scratch.app = self
+        automations.app = self
+        connections.app = self
+        connectionsSync?.delegate = knownProjects
+        sharedFiles.app = self
+        inbox.app = self
+        inboxPanes.app = self
+        serverPlaces.hostLogs.app = self
+        serverPlaces.hostShells.app = self
+        appNotices.hostNotices.app = self
+        agentProxy?.delegate = hookListening
+        serverPlaces.serverCalls.app = self
+        workspaceTrash.trash.delegate = self
+        workspaceTrash.delegate = self
+        projectTrash.delegate = self
+        placeRemovals.delegate = self
+        deletes.delegate = self
+        panels.delegate = self
+        setupActivities.delegate = self
+        backlogs.delegate = self
+        appSettings.delegate = self
+        preferences.delegate = self
+        workspaceGroups.delegate = self
+        knownProjects.delegate = self
+        hookListening.delegate = self
+        serverPlaces.delegate = self
+        serverPlaces.agentsDelegate = serverAgents
+        serverAgents.delegate = self
+        serverAgents.runs = agentRuns
+        agentRuns.delegate = self
+        appNotices.delegate = self
+        stateKeeper.delegate = self
+    }
+}
+
+/// The stores and areas the app makes first, from the services and this Mac's host alone: the rest take them.
+private struct AppStoreParts {
+    let services: StoreServices
+    let machines: MachineStore
+    let activities: ActivityCenter
+    let setupActivities: SetupActivities
+    let thisMacAwake: ThisMacAwake
+    let noticeCenter: NoticeCenter
+    let flows: FlowsStore
+    let scratch: ScratchStore
+    let automations: AutomationsStore
+    let connections: ConnectionsStore
+    let inbox: InboxStore
+    let inboxPanes: InboxPanes
+    let connectionsSync: ConnectionsSyncRunner?
+    let knownProjects: KnownProjects
+    let agentProxy: AgentProxyStore?
+    let appSettings: AppSettings
+    let hookListening: HookListening
+    let preferences: Preferences
+    let workspaceTrash: WorkspaceTrash
+    let backlogs: Backlogs
+    let projectTrash: ProjectTrash
+    let placeRemovals: PlaceRemovals
+    let workspaceGroups: AppWorkspaceGroups
+
+    init(services: StoreServices, thisMac: LocalHost, commandShortcut: @escaping CommandShortcut) {
+        var services = services
+        services.thisMacId = thisMac.hostId
+        self.services = services
+        let machines = MachineStore(thisMac: thisMac)
+        self.machines = machines
+        let activities = ActivityCenter()
+        self.activities = activities
+        setupActivities = SetupActivities(activities: activities, machines: machines)
+        thisMacAwake = ThisMacAwake(client: machines.thisMac.client)
+        let noticeCenter = NoticeCenter()
+        self.noticeCenter = noticeCenter
+        flows = FlowsStore(
+            store: services.flowStore,
+            plugins: services.flowPlugins,
+            imports: services.flowImports,
+            dialect: services.adapters.flowDialect,
+            reservedNames: services.adapters.agents.reservedFlowNames,
+            loading: services.adapters.agents.flowLoadCommands
+        )
+        scratch = ScratchStore(services: services)
+        automations = AutomationsStore(
+            services: services.automations,
+            watcher: services.fileWatcher,
+            createFolder: services.createFolder
+        )
+        connections = ConnectionsStore(
+            services: services.automations,
+            adapters: services.adapters,
+            environment: services.environment
+        )
+        inbox = InboxStore(
+            services: services.automations,
+            watcher: services.fileWatcher,
+            createFolder: services.createFolder
+        )
+        inboxPanes = InboxPanes(services: services.automations, adapters: services.adapters)
+        connectionsSync = services.connectionsSource.map { source in
+            ConnectionsSyncRunner(
+                machines: machines,
+                source: source,
+                renameQueue: services.automations?.renameQueue,
+                activities: activities
+            )
+        }
+        knownProjects = KnownProjects(
+            services: services,
+            noticeCenter: noticeCenter,
+            connectionsSync: connectionsSync
+        )
+        agentProxy = services.agentProxy.map {
+            AgentProxyStore(machines: machines, services: $0, watcher: services.fileWatcher)
+        }
+        appSettings = AppSettings(
+            storage: services.settings,
+            fetcher: services.fetcher,
+            commandShortcut: commandShortcut,
+            noticeCenter: noticeCenter,
+            flows: flows,
+            agentProxy: agentProxy
+        )
+        hookListening = HookListening(
+            services: services,
+            flows: flows,
+            appSettings: appSettings,
+            agentProxy: agentProxy,
+            noticeCenter: noticeCenter
+        )
+        preferences = Preferences(
+            storage: services.preferences,
+            machines: machines,
+            noticeCenter: noticeCenter,
+            appSettings: appSettings
+        )
+        let workspaceTrash = WorkspaceTrash(
+            services: services,
+            client: machines.thisMac.client,
+            activities: activities,
+            noticeCenter: noticeCenter,
+            appSettings: appSettings
+        )
+        self.workspaceTrash = workspaceTrash
+        backlogs = Backlogs(storage: services.backlog, trash: workspaceTrash.trash, noticeCenter: noticeCenter)
+        projectTrash = ProjectTrash(
+            services: services,
+            machines: machines,
+            activities: activities,
+            noticeCenter: noticeCenter,
+            appSettings: appSettings,
+            preferences: preferences,
+            knownProjects: knownProjects,
+            workspaceTrash: workspaceTrash,
+            hookListening: hookListening
+        )
+        placeRemovals = PlaceRemovals(machines: machines, noticeCenter: noticeCenter, knownProjects: knownProjects)
+        workspaceGroups = AppWorkspaceGroups(
+            client: machines.thisMac.client,
+            services: services,
+            preferences: preferences
+        )
     }
 }
 
