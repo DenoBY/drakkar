@@ -151,7 +151,9 @@ struct AgentFilesEndToEndTests {
         try disk.write(Self.skill, "one\nmain's\nthree\nfour\n", in: disk.repo())
         try disk.write(Self.skill, "one\nworkspace's\nthree\nfour\n", in: path)
         try await commitWork(fixture)
-        let agent = try #require(project.tabState.addTab(in: path, kind: .claude, start: .new(sessionID: UUID())).agentPane)
+        let agent = try #require(
+            project.tabState.addTab(in: path, kind: .claude, start: .new(sessionID: UUID())).agentPane
+        )
         #expect(await eventually { agent.command != nil })
         let review = disk.center.store(for: project)
         await review.beginMerge(workspace)

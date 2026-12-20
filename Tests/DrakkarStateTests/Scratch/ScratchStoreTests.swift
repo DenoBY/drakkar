@@ -390,7 +390,11 @@ struct ScratchStoreTests {
         let first = try await fixture.openWindow()
         #expect(first.sessionID == "s1")
 
-        let tab = fixture.project.tabState.addTab(in: fixture.project.main.path, kind: .claude, start: .resume(sessionID: "s1"))
+        let tab = fixture.project.tabState.addTab(
+            in: fixture.project.main.path,
+            kind: .claude,
+            start: .resume(sessionID: "s1")
+        )
         let projectPane = try #require(tab.agentPane)
         #expect(await eventually { projectPane.command != nil })
         #expect(try #require(projectPane.command?.command).contains("--fork-session"))

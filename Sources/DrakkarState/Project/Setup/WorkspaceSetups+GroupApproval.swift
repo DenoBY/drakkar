@@ -64,7 +64,8 @@ extension WorkspaceSetups {
             for project in groupSetupProjects(of: group) { await project.setups.settings.reload() }
             if running[key] == "" { running[key] = nil }
             // Re-check after await: the workspace may have gone, or its record changed, meanwhile.
-            guard self.model.workspaces.contains(where: { $0 === model }), let fresh = multiRepo.workspaceGroup(of: model)
+            guard self.model.workspaces.contains(where: { $0 === model }),
+                let fresh = multiRepo.workspaceGroup(of: model)
             else { return }
             group = fresh
         }

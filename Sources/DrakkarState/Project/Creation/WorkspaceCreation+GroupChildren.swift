@@ -171,7 +171,8 @@ extension WorkspaceCreation {
     /// The branch checked out in a project's worktree of a workspace, as that project's store lists it.
     private func branch(ofMember member: WorkspaceGroup.Member) -> String? {
         let key = PathKey.normalized(member.worktree)
-        return delegate?.creations(at: member.project)?.model.copies.first { PathKey.normalized($0.path) == key }?.branch
+        return delegate?.creations(at: member.project)?.model.copies.first { PathKey.normalized($0.path) == key }?
+            .branch
     }
 
     /// Creates one planned workspace of several repositories through ``createGroupWorkspace(_:onAdded:)``.

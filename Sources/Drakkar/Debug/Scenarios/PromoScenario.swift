@@ -211,7 +211,9 @@ enum PromoScenario {
         try await s.prepare("The user clicks pagination in the sidebar") {
             project.showPlace(project)
             project.viewState.show(.workspaces)
-            if let workspace = workspaces[.pagination], let tab = project.tabState.tab(for: workspace) { project.tabState.activate(tab) }
+            if let workspace = workspaces[.pagination], let tab = project.tabState.tab(for: workspace) {
+                project.tabState.activate(tab)
+            }
         }
         try await SiteShotsScenario.waitForQuiet(window, s: s)
         try await holdNotices(in: window, s: s)

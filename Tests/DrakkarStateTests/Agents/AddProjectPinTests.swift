@@ -114,7 +114,9 @@ struct AddProjectPinTests {
         let disk = try await DiskWorkspaces(repositories: ["repo"], hostPreferences: true, hostRunLog: true)
         await disk.app.start(launchDirectory: nil)
         let project = await disk.open(disk.repo())
-        let pane = try #require(project.tabState.addTab(in: project.main.path, kind: .shell, start: nil).orderedPanes.first)
+        let pane = try #require(
+            project.tabState.addTab(in: project.main.path, kind: .shell, start: nil).orderedPanes.first
+        )
         let fixture = Fixture(
             disk: disk,
             root: project,

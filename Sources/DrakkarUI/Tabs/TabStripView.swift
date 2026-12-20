@@ -920,7 +920,8 @@ private final class TabButton: Surface {
         } else {
             showMachine(of: project, marks: hooks.machines)
             toolTip =
-                project.tabState.titleTip(of: tab) ?? (name.fittingWidth > StripMetrics.nameMaxWidth ? name.stringValue : nil)
+                project.tabState.titleTip(of: tab)
+                ?? (name.fittingWidth > StripMetrics.nameMaxWidth ? name.stringValue : nil)
         }
         [icon, name, machine, dot, count, close, accentLine, hoverBar].forEach(addSubview)
         accentLine.isHidden = !isSelected

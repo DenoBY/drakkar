@@ -48,7 +48,9 @@ struct TabOrderTests {
     @Test("⇧⌘T puts a closed tab back between the tabs it was between, in front")
     func reopenInPlace() async throws {
         let project = await Harness().open()
-        let (first, middle, last) = (project.tabState.newTab(.shell), project.tabState.newTab(.shell), project.tabState.newTab(.shell))
+        let (first, middle, last) = (
+            project.tabState.newTab(.shell), project.tabState.newTab(.shell), project.tabState.newTab(.shell)
+        )
         project.tabState.rename(middle, to: "notes")
         project.tabState.close(middle, answer: .stop)
         project.tabState.newTab(.shell)

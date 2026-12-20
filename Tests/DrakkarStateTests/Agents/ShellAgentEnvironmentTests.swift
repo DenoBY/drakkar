@@ -23,9 +23,13 @@ struct ShellAgentEnvironmentTests {
             try await store.setValue("\(name)-value", for: name, in: name)
             try await store.bind(connection: name, to: ConnectionBinding(projects: [bound]), notifying: false)
         }
-        let main = try #require(project.tabState.addTab(in: project.main.path, kind: .shell, start: nil).orderedPanes.first)
+        let main = try #require(
+            project.tabState.addTab(in: project.main.path, kind: .shell, start: nil).orderedPanes.first
+        )
         let workspace = try #require(project.workspaces.first { !$0.isMain })
-        let child = try #require(project.tabState.addTab(in: workspace.path, kind: .shell, start: nil).orderedPanes.first)
+        let child = try #require(
+            project.tabState.addTab(in: workspace.path, kind: .shell, start: nil).orderedPanes.first
+        )
         let scratch = try #require(await fixture.harness.scratchAgent())
 
         #expect(await fixture.app.shellAgentEnvironment(ofPane: main.agentID) == ["MINE": "MINE-value"])
@@ -40,8 +44,12 @@ struct ShellAgentEnvironmentTests {
     func paneSessionFromItsTerminal() async throws {
         let fixture = try AutomationsFixture(repository: FakeRepository())
         let project = await fixture.harness.open()
-        let pane = try #require(project.tabState.addTab(in: project.main.path, kind: .shell, start: nil).orderedPanes.first)
-        let other = try #require(project.tabState.addTab(in: project.main.path, kind: .shell, start: nil).orderedPanes.first)
+        let pane = try #require(
+            project.tabState.addTab(in: project.main.path, kind: .shell, start: nil).orderedPanes.first
+        )
+        let other = try #require(
+            project.tabState.addTab(in: project.main.path, kind: .shell, start: nil).orderedPanes.first
+        )
         let scratch = try #require(await fixture.harness.scratchAgent())
         let terminals = SessionsOfPanes(sessions: [pane.id: 4242])
         fixture.app.paneTerminals = terminals

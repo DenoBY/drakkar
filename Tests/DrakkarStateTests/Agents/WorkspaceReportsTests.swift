@@ -1040,7 +1040,9 @@ struct WorkspaceReportsTests {
         try disk.write(".drakkar/workspace/workspace.json", #"{"setup": "true"}"#, in: disk.repo("ivroshe/api"))
         await disk.app.start(launchDirectory: nil)
         let root = await disk.open(disk.repo("ivroshe"))
-        let creator = try #require(root.tabState.addTab(in: root.main.path, kind: .shell, start: nil).orderedPanes.first)
+        let creator = try #require(
+            root.tabState.addTab(in: root.main.path, kind: .shell, start: nil).orderedPanes.first
+        )
         let result = await AgentWorkspaceBroker(app: disk.app).call(
             tool: DrakkarMCPTools.createWorkspaces,
             arguments: [
@@ -1082,7 +1084,9 @@ struct WorkspaceReportsTests {
             entry.setupCommand = "echo SQLSTATE unknown database >&2; exit 1"
             entry.workspaceSetupAnswered = true
         }
-        let creator = try #require(root.tabState.addTab(in: root.main.path, kind: .shell, start: nil).orderedPanes.first)
+        let creator = try #require(
+            root.tabState.addTab(in: root.main.path, kind: .shell, start: nil).orderedPanes.first
+        )
         let broker = AgentWorkspaceBroker(app: disk.app)
         let result = await broker.call(
             tool: DrakkarMCPTools.createWorkspaces,

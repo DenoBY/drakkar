@@ -68,7 +68,9 @@ extension AppStore {
                 }
                 if let command = store.setups.running[key] { setup(false, command, false) }
                 if let command = store.setups.runningFull[key] { setup(true, command, false) }
-                if let server = store.setups.serverSetup(at: workspace.path) { setup(server.isFull, server.command, true) }
+                if let server = store.setups.serverSetup(at: workspace.path) {
+                    setup(server.isFull, server.command, true)
+                }
             }
             for pending in store.creations.pending where !pending.name.isEmpty {
                 guard let command = pending.setupCommand else { continue }

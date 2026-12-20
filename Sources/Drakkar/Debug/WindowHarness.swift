@@ -268,7 +268,8 @@ final class WindowHarness {
         }
         // A workspace gets a second tab only by moving a pane out of its first.
         if manyCopies, let docs = project.workspaces.first(where: { $0.folderName == "docs-update" }),
-            let tab = project.tabState.tab(for: docs), let pane = project.tabState.split(.sideBySide, kind: .shell, in: tab)
+            let tab = project.tabState.tab(for: docs),
+            let pane = project.tabState.split(.sideBySide, kind: .shell, in: tab)
         {
             project.tabState.move(pane, to: .newTabAfter(tab.id))
         }
@@ -387,7 +388,8 @@ final class WindowHarness {
             project.tabState.requestClose(tab, foregrounds: [pane.id: .program(pid: DemoCommandLines.npm)])
         case "closetab-two":
             let tab = project.tabState.newTab(.shell)
-            guard let left = tab.focusedPane, let right = project.tabState.split(.sideBySide, kind: .shell, in: tab) else {
+            guard let left = tab.focusedPane, let right = project.tabState.split(.sideBySide, kind: .shell, in: tab)
+            else {
                 return
             }
             let foregrounds: [UUID: PaneForeground] = [
@@ -448,7 +450,8 @@ final class WindowHarness {
         if let waiting { project.tabState.activate(waiting) }
         let working = project.tabState.newTab(.claude)
         _ = project.tabState.newTab(.shell)
-        let mixed = state == "tabrows-mixed" ? [project.tabState.newTab(.claude), project.tabState.newTab(.claude)] : []
+        let mixed =
+            state == "tabrows-mixed" ? [project.tabState.newTab(.claude), project.tabState.newTab(.claude)] : []
         try? await Task.sleep(for: .seconds(1))
         for (index, tab) in mixed.enumerated() {
             guard let pane = tab.agentPane else { continue }
@@ -825,7 +828,9 @@ final class WindowHarness {
         project.tabState.activate(tab)
         // After the terminal's own start, which would clear the mark.
         await settle()
-        if let shell = tab.orderedPanes.first(where: { $0.kind == .shell }) { project.panePrograms.paneDidNotStart(shell) }
+        if let shell = tab.orderedPanes.first(where: { $0.kind == .shell }) {
+            project.panePrograms.paneDidNotStart(shell)
+        }
     }
 
     /// The history under the bell, open: besides the agents' notices raised in the background, a build that

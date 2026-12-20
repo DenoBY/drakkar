@@ -142,7 +142,11 @@ struct RetiredTabsTests {
         let head = try await disk.git("rev-parse", "HEAD", in: fixture.workspace.path)
         let copy = try await disk.addClaudeCopy("agent-a1", base: head, in: disk.repo())
         await project.refreshGit()
-        let copyTab = project.tabState.addTab(in: copy, kind: .claude, start: .resume(sessionID: UUID().uuidString.lowercased()))
+        let copyTab = project.tabState.addTab(
+            in: copy,
+            kind: .claude,
+            start: .resume(sessionID: UUID().uuidString.lowercased())
+        )
         let review = fixture.review
         await review.beginDelete(fixture.workspace)
         var choice = try review.deleteDialog().defaultChoice

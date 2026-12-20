@@ -291,7 +291,11 @@ final class GitHarness {
                 project,
                 CommitRequest(copy: project.main, allFiles: true, message: "Initial commit") { committed in
                     Task { @MainActor in
-                        if committed { await project.creations.firstCommitDone() } else { project.creations.cancelFirstCommit() }
+                        if committed {
+                            await project.creations.firstCommitDone()
+                        } else {
+                            project.creations.cancelFirstCommit()
+                        }
                     }
                 }
             )

@@ -278,7 +278,11 @@ enum MergeManyScenario {
         } expect: {
             try s.check(s.ui.dialog("Can’t merge cleanly", in: window) == nil, "the dialog closed", got: "still open")
             let tab = try s.found(project.activeTab, "an active tab")
-            try s.check(tab.agentPane === pane, "the tab of \(name)'s claude in front", got: project.tabState.title(of: tab))
+            try s.check(
+                tab.agentPane === pane,
+                "the tab of \(name)'s claude in front",
+                got: project.tabState.title(of: tab)
+            )
             let screen = try s.ui.screen(of: pane).replacingOccurrences(of: "\n", with: "")
             try s.check(
                 screen.contains("Merging \(workspace.branch ?? name) into main stops on conflicts"),

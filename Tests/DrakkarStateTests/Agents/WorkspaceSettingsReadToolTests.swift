@@ -40,7 +40,8 @@ struct WorkspaceSettingsReadToolTests {
 
         /// A shell pane in `workspace`, standing for its agent.
         func agent(in workspace: WorkspaceModel) throws -> String {
-            try #require(project.tabState.addTab(in: workspace.path, kind: .shell, start: nil).orderedPanes.first).agentID
+            try #require(project.tabState.addTab(in: workspace.path, kind: .shell, start: nil).orderedPanes.first)
+                .agentID
         }
     }
 
@@ -49,7 +50,9 @@ struct WorkspaceSettingsReadToolTests {
         try await prepare(disk)
         await disk.app.start(launchDirectory: nil)
         let project = await disk.open(disk.repo())
-        let pane = try #require(project.tabState.addTab(in: project.main.path, kind: .shell, start: nil).orderedPanes.first)
+        let pane = try #require(
+            project.tabState.addTab(in: project.main.path, kind: .shell, start: nil).orderedPanes.first
+        )
         return Fixture(disk: disk, project: project, tools: DrakkarTools(app: disk.app), mainAgent: pane.agentID)
     }
 

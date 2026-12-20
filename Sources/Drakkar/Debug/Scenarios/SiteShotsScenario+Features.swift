@@ -271,7 +271,9 @@ extension SiteShotsScenario {
         var asks: [(PaneModel, String)] = []
         for (name, ask) in attentionAsks {
             let workspace = try s.found(handedOutWorkspace(name, site), "the workspace \(name)")
-            asks.append((try s.found(site.project.tabState.tab(for: workspace)?.agentPane, "the claude of \(name)"), ask))
+            asks.append(
+                (try s.found(site.project.tabState.tab(for: workspace)?.agentPane, "the claude of \(name)"), ask)
+            )
         }
         let health = try s.found(site.workspaces[.health], "the workspace of \(Agent.health.name)")
         let asking = try s.found(site.project.tabState.tab(for: health)?.agentPane, "the claude of health-endpoint")

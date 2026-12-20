@@ -133,7 +133,9 @@ struct DeleteWorkspacePinTests {
         let model = try #require(
             fixture.project.copies.first { PathKey.normalized($0.path) == PathKey.normalized(copy) }
         )
-        let agent = try #require(fixture.project.tabState.addTab(in: model.path, kind: .shell, start: nil).orderedPanes.first)
+        let agent = try #require(
+            fixture.project.tabState.addTab(in: model.path, kind: .shell, start: nil).orderedPanes.first
+        )
         let result = await fixture.delete(by: agent.agentID)
         let reason = "agent-a1 is not a workspace: only workspaces are deleted here."
         error(result, "Not deleted: \(reason)")

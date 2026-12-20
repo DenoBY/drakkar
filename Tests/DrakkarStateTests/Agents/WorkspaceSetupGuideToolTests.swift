@@ -19,7 +19,9 @@ struct WorkspaceSetupGuideToolTests {
     ) async throws -> (result: MCPToolResult, instructions: String?) {
         await disk.app.start(launchDirectory: nil)
         let project = await disk.open(folder)
-        let pane = try #require(project.tabState.addTab(in: project.main.path, kind: .shell, start: nil).orderedPanes.first)
+        let pane = try #require(
+            project.tabState.addTab(in: project.main.path, kind: .shell, start: nil).orderedPanes.first
+        )
         let tools = DrakkarTools(app: disk.app)
         let result = await tools.call(
             tool: WorkspaceSettingsMCPTools.workspaceSetupGuide,

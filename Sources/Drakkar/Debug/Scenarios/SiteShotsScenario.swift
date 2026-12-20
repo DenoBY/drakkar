@@ -1233,7 +1233,9 @@ enum SiteShotsScenario {
         let workspace = try s.found(site.workspaces[agent], "the workspace of \(agent.name)")
         let tab = try s.found(site.project.tabState.tab(for: workspace), "the tab of \(agent.name)")
         let pane = try s.found(tab.agentPane, "the agent pane of \(agent.name)")
-        try await trustFolder(of: pane, named: agent.name, in: site.window, s: s) { site.project.tabState.activate(tab) }
+        try await trustFolder(of: pane, named: agent.name, in: site.window, s: s) {
+            site.project.tabState.activate(tab)
+        }
     }
 
     /// Answers the trust question of the claude in `pane` in `window`, when it asks, once `show` brought it in front.
@@ -2033,7 +2035,10 @@ enum SiteShotsScenario {
     /// The title the Sessions list gives the session in the tab of `agent`, read as Drakkar reads it.
     private static func sessionTitle(of agent: Agent, _ site: Site, s: ScenarioContext) throws -> String {
         let workspace = try s.found(site.workspaces[agent], "the workspace of \(agent.name)")
-        let id = try s.found(site.project.tabState.tab(for: workspace)?.agentPane?.sessionID, "the session of \(agent.name)")
+        let id = try s.found(
+            site.project.tabState.tab(for: workspace)?.agentPane?.sessionID,
+            "the session of \(agent.name)"
+        )
         let projects = s.root.home.appending(path: "claude/projects", directoryHint: .isDirectory)
         let folders =
             (try? FileManager.default.contentsOfDirectory(at: projects, includingPropertiesForKeys: nil)) ?? []

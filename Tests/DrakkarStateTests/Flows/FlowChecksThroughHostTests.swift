@@ -148,7 +148,9 @@ struct FlowChecksThroughHostTests {
         let runner = ScriptedRunner()
         let harness = Harness(flowStore: store, flowCommands: runner, hostPreferences: true)
         let project = await harness.open()
-        let pane = try #require(project.tabState.addTab(in: project.main.path, kind: .claude, start: nil).orderedPanes.first)
+        let pane = try #require(
+            project.tabState.addTab(in: project.main.path, kind: .claude, start: nil).orderedPanes.first
+        )
         try await Self.placed(pane, on: harness)
         return Setup(harness: harness, flows: store, runner: runner, project: project, agent: pane.agentID)
     }
@@ -473,7 +475,9 @@ struct FlowChecksThroughHostTests {
             flowCommands: SystemProcessRunner(environment: TestEnvironment.inherited)
         )
         let project = await harness.open()
-        let pane = try #require(project.tabState.addTab(in: project.main.path, kind: .claude, start: nil).orderedPanes.first)
+        let pane = try #require(
+            project.tabState.addTab(in: project.main.path, kind: .claude, start: nil).orderedPanes.first
+        )
         try await Self.placed(pane, on: harness)
         func reply(_ planText: String) async throws -> Data? {
             let input: [String: Any] = [

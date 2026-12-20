@@ -495,7 +495,11 @@ struct WorkspaceEnvironmentTests {
         #expect(shell?.command?.environment["DRAKKAR_WORKSPACE"] == "ws-3")
         #expect(shell?.command?.environment["DRAKKAR_WORKSPACE_INDEX"] == "3")
 
-        let agent = project.tabState.addTab(in: project.workspaces[0].path, kind: .claude, start: .new(sessionID: UUID()))
+        let agent = project.tabState.addTab(
+            in: project.workspaces[0].path,
+            kind: .claude,
+            start: .new(sessionID: UUID())
+        )
         let pane = agent.orderedPanes.first
         #expect(await eventually { pane?.command != nil })
         #expect(pane?.command?.environment["DRAKKAR_WORKSPACE"] == "ws-3")

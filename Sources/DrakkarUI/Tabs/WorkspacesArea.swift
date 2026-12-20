@@ -140,7 +140,9 @@ package final class WorkspacesArea: FlippedView {
         guard empty == nil || message != emptyMessage else { return }
         empty?.removeFromSuperview()
         emptyMessage = message
-        let shell = ChromeButton("New shell tab", style: .secondary) { [weak project] in project?.tabState.newTab(.shell) }
+        let shell = ChromeButton("New shell tab", style: .secondary) { [weak project] in
+            project?.tabState.newTab(.shell)
+        }
         let agent = ChromeButton("New \(AgentKind.defaultAgent.name) tab", style: .primary) { [weak project] in
             project?.tabState.newTab(.defaultAgent)
         }

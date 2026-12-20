@@ -39,7 +39,9 @@ struct TrySetupToolTests {
         )
         await disk.app.start(launchDirectory: nil)
         let project = await disk.open(folder ? disk.repo("ivroshe") : disk.repo())
-        let pane = try #require(project.tabState.addTab(in: project.main.path, kind: .shell, start: nil).orderedPanes.first)
+        let pane = try #require(
+            project.tabState.addTab(in: project.main.path, kind: .shell, start: nil).orderedPanes.first
+        )
         let fixture = Fixture(disk: disk, project: project, tools: DrakkarTools(app: disk.app), agent: pane.agentID)
         try await fixture.answerWithin(Self.outcomeLimit)
         return fixture

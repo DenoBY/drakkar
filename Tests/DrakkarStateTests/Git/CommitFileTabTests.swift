@@ -56,7 +56,9 @@ struct CommitFileTabTests {
     func otherParent() async throws {
         let (project, _) = await ReviewHarness(Self.repository).open()
         let first = project.tabState.openCommitFile(CommitFileTab(commit: Self.shown, path: "daemon/session.py"))
-        let second = project.tabState.openCommitFile(CommitFileTab(commit: Self.shown, path: "daemon/session.py", parent: "p2"))
+        let second = project.tabState.openCommitFile(
+            CommitFileTab(commit: Self.shown, path: "daemon/session.py", parent: "p2")
+        )
         #expect(first !== second)
         #expect(second.commitFile?.parent == "p2")
         #expect(project.openTabs.count == 2)

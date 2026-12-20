@@ -134,7 +134,9 @@ struct TabTitleTests {
                 == ["New session", "New session", "New session 2", "New session 3"]
         )
         project.tabState.close(first, answer: .stop)
-        #expect([named, second, third].map(project.tabState.title(of:)) == ["New session", "New session", "New session 2"])
+        #expect(
+            [named, second, third].map(project.tabState.title(of:)) == ["New session", "New session", "New session 2"]
+        )
     }
 
     // MARK: - Shells

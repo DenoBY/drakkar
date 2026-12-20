@@ -271,7 +271,9 @@ final class ReviewHarness {
         guard state.hasPrefix("ask") else { return }
         guard state != "ask-term" else {
             project.viewState.show(.workspaces)
-            if let tab = project.tabs.first(where: { project.workspace(of: $0) === fix }) { project.tabState.activate(tab) }
+            if let tab = project.tabs.first(where: { project.workspace(of: $0) === fix }) {
+                project.tabState.activate(tab)
+            }
             await settle(0.4)
             await AskHarnessSample.showPanel(of: project, typing: nil)
             return

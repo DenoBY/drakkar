@@ -36,7 +36,9 @@ struct BacklogToolBrokerTests {
         await disk.app.start(launchDirectory: nil)
         let project = await disk.open(disk.repo())
         let workspace = try await disk.newWorkspace(in: project, type: "feature", name: "count")
-        let main = try #require(project.tabState.addTab(in: project.main.path, kind: .shell, start: nil).orderedPanes.first)
+        let main = try #require(
+            project.tabState.addTab(in: project.main.path, kind: .shell, start: nil).orderedPanes.first
+        )
         let own = try #require(project.tabState.addTab(in: workspace.path, kind: .shell, start: nil).orderedPanes.first)
         return Fixture(
             disk: disk,

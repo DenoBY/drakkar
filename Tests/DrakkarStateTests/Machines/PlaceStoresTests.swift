@@ -282,7 +282,11 @@ struct PlaceStoresTests {
 
         // An agent there starts only as its server's host launches it (`agent.run`), never on this Mac in the server's
         // folder: this host launches none, so its start fails and nothing opens there.
-        let agentTab = place.tabState.addTab(in: place.workspaces[0].path, kind: .defaultAgent, start: .new(sessionID: UUID()))
+        let agentTab = place.tabState.addTab(
+            in: place.workspaces[0].path,
+            kind: .defaultAgent,
+            start: .new(sessionID: UUID())
+        )
         let agent = try #require(agentTab.orderedPanes.first)
         #expect(await eventually { agent.status == .error })
         #expect(agent.command == nil)
@@ -348,7 +352,9 @@ struct PlaceStoresTests {
         #expect(
             await eventually { await server.attached.moved.contains { $0.pane == pane.id && $0.client === client } }
         )
-        let next = try #require(place.tabState.addTab(in: place.workspaces[0].path, kind: .shell, start: nil).orderedPanes.first)
+        let next = try #require(
+            place.tabState.addTab(in: place.workspaces[0].path, kind: .shell, start: nil).orderedPanes.first
+        )
         #expect(await eventually { next.serverSession != nil })
         #expect(next.serverSession?.client === client)
         let onServer = HostProjectPreferences(client: client, delay: .zero)
