@@ -18,7 +18,7 @@ enum ServerBacklogSyncScenario {
         covers: ScenarioPaths(
             "Sources/DrakkarState/Machines/ReplicaRunner.swift",
             "Sources/DrakkarState/Machines/AppStore+Replicas.swift",
-            "Sources/DrakkarState/Machines/AppStore+PlacePreferences.swift",
+            "Sources/DrakkarState/App/Preferences+Places.swift",
             "Sources/DrakkarState/Backlog/ProjectStore+Backlog.swift",
             "Sources/DrakkarMachineLink/PlaceMarks.swift",
             "Sources/DrakkarProtocol/Storage/ReplicaSync.swift",
