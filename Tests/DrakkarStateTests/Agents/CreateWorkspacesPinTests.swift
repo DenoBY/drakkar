@@ -217,8 +217,8 @@ struct CreateWorkspacesPinTests {
         try await disk.git("branch", "fix/token-refresh", in: disk.repo())
         let blocks = try await disk.newWorkspace(in: project, type: "feature", name: "blocks")
         let review = disk.center.store(for: project)
-        await review.beginDelete(blocks)
-        await review.runDelete(choice: try review.deleteDialog().defaultChoice)
+        await review.finish.beginDelete(blocks)
+        await review.finish.runDelete(choice: try review.deleteDialog().defaultChoice)
         // A creation holds its branch from before its first await until git has made it; once its worktree is
         // listed, the workspace holds the name.
         #expect(project.creations.reserve(branch: "feature/cart"))
@@ -376,8 +376,8 @@ struct CreateWorkspacesPinTests {
         try Self.release(release)
         await fixture.created()
         let review = fixture.disk.center.store(for: fixture.project)
-        await review.beginDelete(try fixture.workspace("cart"))
-        await review.runDelete(choice: try review.deleteDialog().defaultChoice)
+        await review.finish.beginDelete(try fixture.workspace("cart"))
+        await review.finish.runDelete(choice: try review.deleteDialog().defaultChoice)
         await fixture.project.refreshGit()
         pin(await fixture.create(tasks), entries("created", "removed") + "\n" + Self.reports)
     }

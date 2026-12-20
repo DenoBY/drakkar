@@ -22,7 +22,7 @@ enum ServerReviewSendScenario {
     static let scenario = Scenario(
         block: .machines,
         covers: ScenarioPaths(
-            "Sources/DrakkarState/Review/ReviewStore+Offline.swift",
+            "Sources/DrakkarState/Review/Notes/ReviewNotebook+Offline.swift",
             "Sources/DrakkarState/Project/Places/TabPlaces+MachineCache.swift",
             "Sources/DrakkarServices/Persistence/MachineCacheStore.swift",
             "Sources/DrakkarUI/Tabs/ExitStrip.swift",
@@ -129,8 +129,12 @@ enum ServerReviewSendScenario {
         try await s.step("Click Cancel in the pane's strip") {
             try s.user.press(try cancelLink(in: window, s: s))
         } expect: {
-            try s.check(review.waitingNoteCount(of: pane) == 0, "no note waiting", got: "still waiting")
-            try s.check(review.notes.map(\.note.text) == [text], "the note back in Review", got: "\(review.notes)")
+            try s.check(review.notebook.waitingNoteCount(of: pane) == 0, "no note waiting", got: "still waiting")
+            try s.check(
+                review.notebook.notes.map(\.note.text) == [text],
+                "the note back in Review",
+                got: "\(review.notebook.notes)"
+            )
             let shown = try ServerLinkScenario.paneTexts(in: window, s: s)
             try s.check(!shown.contains { $0.contains("wait") }, "the strip without it", got: "\(shown)")
         }
@@ -146,8 +150,8 @@ enum ServerReviewSendScenario {
         } expect: {
             let screen = try s.ui.screen(of: pane)
             try s.check(screen.contains("said: # Review comments"), "the note at the agent", got: s.tail(screen))
-            try s.check(review.waitingNoteCount(of: pane) == 0, "nothing left waiting", got: "still waiting")
-            try s.check(review.notes.isEmpty, "no notes in Review", got: "\(review.notes.count)")
+            try s.check(review.notebook.waitingNoteCount(of: pane) == 0, "nothing left waiting", got: "still waiting")
+            try s.check(review.notebook.notes.isEmpty, "no notes in Review", got: "\(review.notebook.notes.count)")
         }
         await s.shot("notes-delivered", of: window)
     }
@@ -202,7 +206,7 @@ enum ServerReviewSendScenario {
         } expect: {
             let place = try s.found(review.project, "the place")
             try s.check(place.activeTab === place.tab(of: pane), "the agent's tab shown", got: "another")
-            try s.check(review.notes.isEmpty, "no notes left in Review", got: "\(review.notes.count)")
+            try s.check(review.notebook.notes.isEmpty, "no notes left in Review", got: "\(review.notebook.notes.count)")
             let shown = try ServerLinkScenario.paneTexts(in: window, s: s)
             try s.check(shown.contains("1 note waits for \(server) · "), "the strip saying it waits", got: "\(shown)")
             _ = try cancelLink(in: window, s: s)

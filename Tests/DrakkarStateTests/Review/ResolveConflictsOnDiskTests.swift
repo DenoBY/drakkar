@@ -29,16 +29,16 @@ struct ResolveConflictsOnDiskTests {
         await project.refreshGit()
         let review = disk.center.store(for: project)
 
-        await review.beginMerge(workspace)
+        await review.finish.beginMerge(workspace)
         review.mergeMessage = "Merge fix: the login form"
-        await review.runMerge(.mergeCommit, deleteAfter: true)
+        await review.finish.runMerge(.mergeCommit, deleteAfter: true)
         guard case .conflict(let conflict) = review.dialog else {
             Issue.record("expected Can't merge cleanly, got \(String(describing: review.dialog))")
             return
         }
         #expect(conflict.files.map(\.path) == ["shared.txt"])
 
-        await review.resolveMyself()
+        await review.conflicts.resolveMyself()
         guard case .conflicts(let facts) = review.dialog else {
             let shown = String(describing: review.dialog)
             Issue.record("expected Conflicts, got \(shown), notice \(String(describing: review.notice))")
@@ -48,7 +48,7 @@ struct ResolveConflictsOnDiskTests {
         #expect(workspace.stoppedOperation?.isMerge == true)
         #expect(read("shared.txt", in: repo) == "main\n")
 
-        await review.acceptConflicts(.branch, paths: ["shared.txt"])
+        await review.conflicts.acceptConflicts(.branch, paths: ["shared.txt"])
         guard case .conflicts(let resolved) = review.dialog else {
             Issue.record("expected Conflicts, got \(String(describing: review.dialog))")
             return
@@ -56,7 +56,7 @@ struct ResolveConflictsOnDiskTests {
         #expect(resolved.mainAction == .commitAndMerge)
         #expect(read("shared.txt", in: workspace.path) == "workspace\n")
 
-        await review.finishConflicts()
+        await review.conflicts.finishConflicts()
         #expect(review.dialog == nil, "\(String(describing: review.notice))")
         let parents = try await disk.git("rev-list", "--parents", "-1", "HEAD", in: repo)
         #expect(parents.split(separator: " ").count == 3)
@@ -64,7 +64,7 @@ struct ResolveConflictsOnDiskTests {
         let subject = try await disk.git("log", "-1", "--format=%s", "HEAD^2", in: repo)
         #expect(subject.hasPrefix("Merge branch 'main'"))
         #expect(try await disk.git("log", "-1", "--format=%s", "HEAD", in: repo) == "Merge fix: the login form")
-        #expect(review.conflictsSession(of: workspace) == nil)
+        #expect(review.conflicts.conflictsSession(of: workspace) == nil)
         #expect(!disk.exists(workspace.path))
         #expect(!project.workspaces.contains { $0 === workspace })
     }
@@ -97,7 +97,7 @@ struct ResolveConflictsOnDiskTests {
         let review = disk.center.store(for: project)
         let target = review.mergeTarget(of: child)
         #expect(target == MergeTarget(branch: "feature/parent", folder: parent.path, isParent: true))
-        await review.beginMerge(child)
+        await review.finish.beginMerge(child)
         guard case .merge(let facts) = review.dialog else {
             Issue.record("expected the Merge dialog, got \(String(describing: review.dialog))")
             return

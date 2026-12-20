@@ -52,7 +52,7 @@ struct ReviewMergeOnDiskTests {
     func merge() async throws {
         let fixture = try await fixture(commits: ["first", "second"])
         let (review, workspace) = (fixture.review, fixture.workspace)
-        await review.beginMerge(workspace)
+        await review.finish.beginMerge(workspace)
         guard case .merge(let facts) = review.dialog else {
             Issue.record("expected the merge dialog, got \(String(describing: review.notice))")
             return
@@ -61,7 +61,7 @@ struct ReviewMergeOnDiskTests {
         #expect(facts.target == "main")
         #expect(facts.commits.map(\.subject) == ["second", "first"])
         #expect(facts.fileCount == 2)
-        await review.runMerge(.rebase, deleteAfter: false)
+        await review.finish.runMerge(.rebase, deleteAfter: false)
         #expect(review.dialogGeneration > 0 && { if case .none = review.dialog { true } else { false } }())
         #expect(workspace.isMerged)
         // A rebase replays the commits on main in the workspace's folder: main's history is straight.
@@ -87,25 +87,25 @@ struct ReviewMergeOnDiskTests {
     func mergeTakesShownTip() async throws {
         let fixture = try await fixture()
         let (review, workspace, disk) = (fixture.review, fixture.workspace, fixture.disk)
-        await review.beginMerge(workspace)
-        await review.runMerge(.squash, deleteAfter: false)
+        await review.finish.beginMerge(workspace)
+        await review.finish.runMerge(.squash, deleteAfter: false)
         #expect(read("first.txt", in: fixture.repo) == "first\n")
         let merged = try await disk.git("rev-parse", "main", in: fixture.repo)
 
         try disk.write("second.txt", "second\n", in: workspace.path)
         try await disk.commitAll("second", in: workspace.path)
         await fixture.project.refreshGit()
-        await review.beginMerge(workspace)
+        await review.finish.beginMerge(workspace)
         try disk.write("agent.txt", "agent\n", in: workspace.path)
         try await disk.commitAll("agent's", in: workspace.path)
-        await review.runMerge(.mergeCommit, deleteAfter: false)
+        await review.finish.runMerge(.mergeCommit, deleteAfter: false)
         #expect(try await disk.git("rev-parse", "main", in: fixture.repo) == merged)
         #expect(review.dialog == nil)
         #expect(Self.title(review.notice) == "Nothing merged")
 
-        await review.beginMerge(workspace)
+        await review.finish.beginMerge(workspace)
         _ = try await disk.git("checkout", "-q", "-b", "release", in: fixture.repo)
-        await review.runMerge(.mergeCommit, deleteAfter: false)
+        await review.finish.runMerge(.mergeCommit, deleteAfter: false)
         #expect(try await disk.git("rev-parse", "main", in: fixture.repo) == merged)
         #expect(read("second.txt", in: fixture.repo) == nil)
         #expect(Self.title(review.notice) == "Nothing merged")
@@ -121,8 +121,8 @@ struct ReviewMergeOnDiskTests {
         try await disk.commitAll("main edit", in: fixture.repo)
         await fixture.project.refreshGit()
         let head = try await disk.git("rev-parse", "main", in: fixture.repo)
-        await review.beginMerge(workspace)
-        await review.runMerge(.mergeCommit, deleteAfter: false)
+        await review.finish.beginMerge(workspace)
+        await review.finish.runMerge(.mergeCommit, deleteAfter: false)
         guard case .conflict(let facts) = review.dialog else {
             Issue.record("expected the conflict dialog, got \(String(describing: review.notice))")
             return
@@ -139,8 +139,8 @@ struct ReviewMergeOnDiskTests {
         let fixture = try await fixture(transport: { held.wrap($0) })
         let (review, workspace, disk) = (fixture.review, fixture.workspace, fixture.disk)
         let head = try await disk.git("rev-parse", "main", in: fixture.repo)
-        await review.beginMerge(workspace)
-        let merging = Task { await review.runMerge(.mergeCommit, deleteAfter: true) }
+        await review.finish.beginMerge(workspace)
+        let merging = Task { await review.finish.runMerge(.mergeCommit, deleteAfter: true) }
         // The host has not taken the merge yet: the stop reaches it first.
         #expect(await eventually { held.heldMerges == 1 })
         review.closeDialog()
@@ -150,15 +150,15 @@ struct ReviewMergeOnDiskTests {
         #expect(!workspace.isMerged)
         #expect(FileManager.default.fileExists(atPath: workspace.path.path(percentEncoded: false)))
         #expect(review.notice == nil)
-        #expect(review.askedInHost.isEmpty)
+        #expect(review.finish.askedInHost.isEmpty)
     }
 
     @Test("The merged state goes away once the branch moves on")
     func mergedUntilMoved() async throws {
         let fixture = try await fixture()
         let (review, workspace, disk) = (fixture.review, fixture.workspace, fixture.disk)
-        await review.beginMerge(workspace)
-        await review.runMerge(.mergeCommit, deleteAfter: false)
+        await review.finish.beginMerge(workspace)
+        await review.finish.runMerge(.mergeCommit, deleteAfter: false)
         #expect(workspace.isMerged)
         try disk.write("later.txt", "later\n", in: workspace.path)
         try await disk.commitAll("later", in: workspace.path)
@@ -196,21 +196,21 @@ struct ReviewMergeOnDiskTests {
         try disk.write("shared.txt", "main\n", in: fixture.repo)
         try await disk.commitAll("main edit", in: fixture.repo)
         await fixture.project.refreshGit()
-        await review.beginMerge(workspace)
-        await review.runMerge(.rebase, deleteAfter: false)
+        await review.finish.beginMerge(workspace)
+        await review.finish.runMerge(.rebase, deleteAfter: false)
         guard case .conflict(let conflict) = review.dialog else {
             Issue.record("expected Can't merge cleanly, got \(String(describing: review.notice))")
             return
         }
         #expect(conflict.way == .rebase)
-        await review.resolveMyself()
+        await review.conflicts.resolveMyself()
         guard case .conflicts = review.dialog else {
             Issue.record("expected Conflicts, got \(String(describing: review.notice))")
             return
         }
         #expect(workspace.stoppedOperation?.isMerge == false)
-        await review.acceptConflicts(.branch, paths: ["shared.txt"])
-        await review.finishConflicts()
+        await review.conflicts.acceptConflicts(.branch, paths: ["shared.txt"])
+        await review.conflicts.finishConflicts()
         #expect(review.dialog == nil, "\(String(describing: review.notice))")
         #expect(workspace.isMerged)
         #expect(read("shared.txt", in: fixture.repo) == "workspace\n")

@@ -134,8 +134,8 @@ struct ChildWorkspaceTests {
         let first = try #require(try created(made).first)
         project.tabState.rename(first.workspace, to: "blocks-constructor")
         let review = disk.center.store(for: project)
-        await review.beginDelete(first.workspace)
-        await review.runDelete(choice: try review.deleteDialog().defaultChoice)
+        await review.finish.beginDelete(first.workspace)
+        await review.finish.runDelete(choice: try review.deleteDialog().defaultChoice)
 
         let refused = await project.creations.newChildWorkspaces(parent: parent, requests: [request])
         guard case .failure(.nameTaken(_, .trashedBranch(let branch, let name, let holder))) = refused.first else {

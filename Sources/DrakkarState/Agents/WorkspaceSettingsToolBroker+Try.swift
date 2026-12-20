@@ -133,13 +133,13 @@ extension WorkspaceSettingsToolBroker {
             return await report.send(made(.kept(reason)), app: app)
         }
         let answered = TrialAnswer()
-        let ask: ReviewStore.HostChangeAsk = { facts throws(HostError) in
+        let ask: ReviewFinish.HostChangeAsk = { facts throws(HostError) in
             try answered.take(await report.send(made(.asked(facts)), app: app))
         }
         if place.groups.workspaceGroup(of: workspace) != nil {
-            _ = await review.deleteGroupForAgent(workspace, caller: report.agentID, ask: ask)
+            _ = await review.groupFinish.deleteGroupForAgent(workspace, caller: report.agentID, ask: ask)
         } else {
-            _ = await review.deleteForAgent(workspace, caller: report.agentID, ask: ask)
+            _ = await review.finish.deleteForAgent(workspace, caller: report.agentID, ask: ask)
         }
         if let result = answered.result { return result }
         // The window could not ask: the workspace went.

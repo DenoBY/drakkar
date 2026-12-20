@@ -12,7 +12,7 @@ import Foundation
 /// children through
 /// ``WorkspaceCreation/newChildWorkspaces(parent:requests:checksAgentSetting:notifies:asker:requester:observer:)``, or
 /// holds the workspace for a Merge or Delete and shows it as Review's own
-/// (``ReviewStore/mergeForAgent(_:deleteAfter:caller:ask:)``, ``ReviewStore/deleteForAgent(_:caller:ask:)``). No tool
+/// (``ReviewFinish/mergeForAgent(_:deleteAfter:caller:ask:)``, ``ReviewFinish/deleteForAgent(_:caller:ask:)``). No tool
 /// pushes, and none merges or deletes but those two, which the user asks for (SEC-5).
 @MainActor
 final class AgentWorkspaceBroker {

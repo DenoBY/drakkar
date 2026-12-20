@@ -3,24 +3,6 @@ import DrakkarCore
 import DrakkarModel
 import DrakkarState
 
-/// What Add connection or Change key holds when its action runs; values go nowhere but Keychain.
-struct ConnectionFormInput {
-    var mode: ConnectionAddMode
-    var servers: [Connection]
-    /// The values typed for the servers' `${NAME}`.
-    var secretValues: [String: String]
-    var name: String
-    var host: String
-    var port: Int
-    var user: String
-    var key: ConnectionKeyChoice?
-    var keyText: String
-    var passphrase: String
-    var value: String
-    /// The environment of the new connection's server, `nil` for none.
-    var environment: ServerEnvironment?
-}
-
 /// The form of Add connection, its segments on top, and of Change key, without them.
 final class ConnectionAddBody: FlippedView, DialogBody, NSTextFieldDelegate {
     /// Runs when what can be done changed: the button's words and whether it can be pressed.

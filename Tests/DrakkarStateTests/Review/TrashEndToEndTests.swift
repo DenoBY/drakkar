@@ -49,10 +49,10 @@ struct TrashEndToEndTests {
         adjust: (inout RemovalChoice) -> Void = { _ in }
     ) async throws -> DeleteUndo? {
         let review = disk.center.store(for: project)
-        await review.beginDelete(workspace)
+        await review.finish.beginDelete(workspace)
         var choice = try review.deleteDialog().defaultChoice
         adjust(&choice)
-        await review.runDelete(choice: choice)
+        await review.finish.runDelete(choice: choice)
         guard case .deleted(_, _, _, _, let undo) = review.notice else {
             Issue.record("expected a deleted notice, got \(String(describing: review.notice))")
             return nil
@@ -97,7 +97,7 @@ struct TrashEndToEndTests {
         #expect(try await listing(of: path, in: repo, disk: disk)?.contains("prunable") == true)
         #expect(try await tip("feature/undo", in: repo, disk: disk) == head)
 
-        await disk.center.store(for: project).undoDelete(try #require(undo))
+        await disk.center.store(for: project).finish.undoDelete(try #require(undo))
         #expect(disk.exists(path.appending(path: "work.txt")))
         #expect(disk.exists(path.appending(path: ".env")))
         #expect(records(disk).isEmpty)
@@ -123,7 +123,7 @@ struct TrashEndToEndTests {
         #expect(disk.exists(path.appending(path: "work.txt")))
         #expect(try await tip("feature/undo", in: repo, disk: disk) == head)
         let review = disk.center.store(for: project)
-        await review.undoDelete(try #require(undo))
+        await review.finish.undoDelete(try #require(undo))
         #expect(isFailure(review.notice))
         #expect(disk.exists(path.appending(path: "work.txt")))
     }
@@ -136,7 +136,7 @@ struct TrashEndToEndTests {
         let review = disk.center.store(for: project)
 
         disk.occupancy.unreached.withLock { $0 = true }
-        await review.beginDelete(workspace)
+        await review.finish.beginDelete(workspace)
         guard case .failure(let title, let detail) = review.notice else {
             Issue.record("expected a refusal, got \(String(describing: review.notice))")
             return
@@ -158,7 +158,7 @@ struct TrashEndToEndTests {
         let review = disk.center.store(for: project)
 
         disk.removals.nextRestoreUnreached.withLock { $0 = true }
-        await review.undoDelete(undo)
+        await review.finish.undoDelete(undo)
         guard case .deleted(let title, _, _, _, let offered) = review.notice else {
             Issue.record("expected Undo offered again, got \(String(describing: review.notice))")
             return
@@ -169,7 +169,7 @@ struct TrashEndToEndTests {
         #expect(!disk.exists(path))
         #expect(records(disk).count == 1)
 
-        await review.undoDelete(undo)
+        await review.finish.undoDelete(undo)
         #expect(disk.exists(path))
         #expect(!disk.app.trash.keeps(undo.batch))
         #expect(records(disk).isEmpty)
@@ -183,7 +183,7 @@ struct TrashEndToEndTests {
         let workspace = try await disk.newWorkspace(in: project, type: "feature", name: "again")
         let path = workspace.path
         let undo = try #require(try await delete(workspace, in: project, disk: disk))
-        await disk.center.store(for: project).undoDelete(undo)
+        await disk.center.store(for: project).finish.undoDelete(undo)
         let model = try #require(project.workspaces.first { PathKey.normalized($0.path) == PathKey.normalized(path) })
 
         let second = try await delete(model, in: project, disk: disk)
@@ -209,7 +209,7 @@ struct TrashEndToEndTests {
         try await delete(second, in: project, disk: disk)
         #expect(records(disk).count == 2)
 
-        await disk.center.store(for: project).undoDelete(undo)
+        await disk.center.store(for: project).finish.undoDelete(undo)
         #expect(disk.exists(firstPath))
         #expect(!disk.exists(secondPath))
         #expect(records(disk).map(\.name) == [secondPath.lastPathComponent])
@@ -277,7 +277,7 @@ struct TrashEndToEndTests {
             try await disk.commitAll("copy of \(name)", in: copy)
             await project.refreshGit()
 
-            await review.beginDelete(workspace)
+            await review.finish.beginDelete(workspace)
             // The tick counts the copy's commit with the workspace's own.
             #expect(try review.deleteDialog().lostWithBranch == 2)
             review.closeDialog()
@@ -327,8 +327,8 @@ struct TrashEndToEndTests {
             try await disk.commitAll(name, in: workspace.path)
             try disk.write("\(name).txt", "s2\n", in: workspace.path)
             let head = try await disk.commitAll("\(name) 2", in: workspace.path)
-            await review.beginMerge(workspace)
-            await review.runMerge(.squash, deleteAfter: true)
+            await review.finish.beginMerge(workspace)
+            await review.finish.runMerge(.squash, deleteAfter: true)
             #expect(!disk.exists(workspace.path))
             #expect(records(disk).first?.deleteBranch == .force)
             if dropSquash {
@@ -351,8 +351,8 @@ struct TrashEndToEndTests {
         try disk.write("merged.txt", "m\n", in: path)
         let head = try await disk.commitAll("merged", in: path)
         let review = disk.center.store(for: project)
-        await review.beginMerge(workspace)
-        await review.runMerge(.mergeCommit, deleteAfter: true)
+        await review.finish.beginMerge(workspace)
+        await review.finish.runMerge(.mergeCommit, deleteAfter: true)
         #expect(!disk.exists(path))
         guard case .merged(let name, _, _, _, let deleted, _, let undo, _, _, _) = review.notice else {
             Issue.record("expected the merged notice, got \(String(describing: review.notice))")
@@ -362,7 +362,7 @@ struct TrashEndToEndTests {
         #expect(deleted)
         let merge = try await disk.git("rev-parse", "HEAD", in: repo)
 
-        await review.undoDelete(try #require(undo))
+        await review.finish.undoDelete(try #require(undo))
         #expect(!isFailure(review.notice))
         #expect(disk.exists(path.appending(path: "merged.txt")))
         #expect(records(disk).isEmpty)
@@ -399,7 +399,7 @@ struct TrashEndToEndTests {
         #expect(try await tip("feature/later", in: repo, disk: disk) != nil)
         #expect(project.workspaces.map(\.path) == [other.path])
         let review = disk.center.store(for: project)
-        await review.undoDelete(undo)
+        await review.finish.undoDelete(undo)
         #expect(isFailure(review.notice))
         #expect(!disk.exists(path))
 
@@ -454,7 +454,7 @@ struct TrashEndToEndTests {
         #expect(project.topLevelWorkspaces.map(\.path) == [child.path])
         #expect(project.parentWorkspace(of: child) == nil)
 
-        await disk.center.store(for: project).undoDelete(undo)
+        await disk.center.store(for: project).finish.undoDelete(undo)
         let restored = try #require(
             project.workspaces.first { PathKey.normalized($0.path) == PathKey.normalized(parentPath) }
         )
@@ -493,8 +493,8 @@ struct TrashEndToEndTests {
         await project.refreshGit()
 
         let review = disk.center.store(for: project)
-        await review.beginMerge(child)
-        await review.runMerge(.mergeCommit, deleteAfter: true)
+        await review.finish.beginMerge(child)
+        await review.finish.runMerge(.mergeCommit, deleteAfter: true)
         #expect(!disk.exists(child.path))
         let record = try #require(records(disk).first)
         #expect(record.deleteBranch == .force)
@@ -516,8 +516,8 @@ struct TrashEndToEndTests {
         let workspace = try await disk.newWorkspace(in: project, type: "feature", name: "far")
         let path = workspace.path
         let review = disk.center.store(for: project)
-        await review.beginDelete(workspace)
-        await review.runDelete(choice: try review.deleteDialog().defaultChoice)
+        await review.finish.beginDelete(workspace)
+        await review.finish.runDelete(choice: try review.deleteDialog().defaultChoice)
         #expect(!disk.exists(path))
         #expect(records(disk).isEmpty)
         #expect(disk.gitdirEntries(in: repo).isEmpty)
@@ -541,7 +541,7 @@ struct TrashEndToEndTests {
         try FileManager.default.removeItem(at: record.trashedFolder)
 
         let review = disk.center.store(for: project)
-        await review.undoDelete(undo)
+        await review.finish.undoDelete(undo)
         guard case .failure(_, let detail) = review.notice else {
             Issue.record("expected a failure notice, got \(String(describing: review.notice))")
             return
@@ -575,7 +575,7 @@ struct TrashEndToEndTests {
         try disk.write("other.txt", "someone else\n", in: path)
 
         let review = disk.center.store(for: project)
-        await review.undoDelete(undo)
+        await review.finish.undoDelete(undo)
         #expect(isFailure(review.notice))
         #expect(disk.exists(record.trashedFolder))
         #expect(disk.exists(path.appending(path: "other.txt")))
@@ -589,11 +589,11 @@ struct TrashEndToEndTests {
         let project = await disk.open(repo)
         let workspace = try await disk.newWorkspace(in: project, type: "feature", name: "vanished")
         let review = disk.center.store(for: project)
-        await review.beginDelete(workspace)
+        await review.finish.beginDelete(workspace)
         let choice = try review.deleteDialog().defaultChoice
         try FileManager.default.removeItem(at: workspace.path)
 
-        await review.runDelete(choice: choice)
+        await review.finish.runDelete(choice: choice)
         #expect(isFailure(review.notice))
         #expect(records(disk).isEmpty)
         #expect(try await tip("feature/vanished", in: repo, disk: disk) != nil)

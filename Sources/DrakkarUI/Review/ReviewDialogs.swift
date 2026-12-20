@@ -295,7 +295,7 @@ private final class MergeDialog {
         let way = way
         let deleteAfter = deleteAfter
         Task { [weak self] in
-            await store.runMerge(way, deleteAfter: deleteAfter)
+            await store.finish.runMerge(way, deleteAfter: deleteAfter)
             self?.followRefusal()
         }
     }

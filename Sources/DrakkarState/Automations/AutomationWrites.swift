@@ -31,6 +31,15 @@ package final class AutomationWrites {
         }
     }
 
+    /// Runs `work` once the writes before it are done, the problem shown staying: a read that must see what they
+    /// wrote.
+    ///
+    /// - Returns: The read, done once `work` is.
+    @discardableResult
+    package func afterWrites(_ work: @escaping @MainActor () async -> Void) -> Task<Void, Never> {
+        saves.run(work)
+    }
+
     /// `+ Add` in turn: a new automation on `machine`, this Mac for `nil`; the page reads the folders again, then
     /// selects it.
     ///

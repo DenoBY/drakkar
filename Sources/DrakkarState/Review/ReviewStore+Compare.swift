@@ -60,20 +60,20 @@ extension ReviewStore {
         let places = project.projects(of: main)
         // A folder of several reads each project's base by the project's branch, also while it holds one project.
         if let place = places.first(where: { PathKey.normalized($0.root) == root }) {
-            if places.count > 1 { pickedProjects[key] = place.prefix }
+            if places.count > 1 { memory.pickedProjects[key] = place.prefix }
             let found = shown ? slice(of: place.prefix)?.foundBase?.name : nil
-            pickedBases[Self.branchKey(of: place, branch: repository.main.branch)] = base == found ? nil : base
+            memory.pickedBases[Self.branchKey(of: place, branch: repository.main.branch)] = base == found ? nil : base
         } else {
-            let found = shown ? foundBase?.name : foundBases[key]?.name
-            pickedBases[Self.branchKey(main)] = base == found ? nil : base
+            let found = shown ? foundBase?.name : memory.foundBases[key]?.name
+            memory.pickedBases[Self.branchKey(main)] = base == found ? nil : base
         }
-        comparisons[key] = .sinceBase
+        memory.comparisons[key] = .sinceBase
         if shown {
             leaveCommit()
             comparison = .sinceBase
             readAgain()
         } else {
-            openCommits[key] = nil
+            memory.openCommits[key] = nil
             pick(main)
         }
         project.viewState.show(.review)
@@ -130,6 +130,27 @@ extension ReviewStore {
         }
         guard let ref else { return nil }
         return ReviewBaseLookup.Parent(name: name(of: parent), ref: ref)
+    }
+
+    /// Reads the base list of the copy, or of its project with the prefix `prefix` from that project's row.
+    ///
+    /// - Returns: `nil` when the review moved on meanwhile: to another copy, or out of "vs" for the copy's list; a
+    ///   project's row picks its base from either side.
+    package func baseList(inProject prefix: String? = nil) async -> ReviewBaseList? {
+        let target = self.target
+        let branches: [BaseBranch]
+        if let prefix {
+            branches = await baseChoices(inProject: prefix)
+        } else {
+            branches = await baseChoices()
+        }
+        let slice = prefix.flatMap(slice(of:))
+        // Re-check after await: the review may have moved to another copy or out of "vs"; a project's row picks
+        // its base from either side.
+        guard self.target === target, prefix != nil || comparison == .sinceBase,
+            let current = prefix == nil ? compareBase : slice?.compareBase
+        else { return nil }
+        return ReviewBaseList(current: current, found: prefix == nil ? foundBase : slice?.foundBase, branches: branches)
     }
 
     /// The branches the base list offers below the found base: local ones, then origin's, without

@@ -5,7 +5,7 @@ import Foundation
 import Synchronization
 import Testing
 
-/// `backlog.*`, `review.notes.*` and `preferences.*`: what every host keeps the same, changed by several clients at
+/// `backlog.*`, `review.notebook.notes.*` and `preferences.*`: what every host keeps the same, changed by several clients at
 /// once.
 extension HostSuites.HostConformanceTests {
     /// A client of `host` named `id`, connected.
@@ -292,7 +292,7 @@ extension HostSuites.HostConformanceTests {
             #expect(await notes.load(project: Self.project)?[copy]?.notes == [note])
             let other = HostReviewNotesStore(client: try await client("second", of: host), delay: .zero)
             #expect(await other.load(project: Self.project)?[copy]?.notes == [note])
-            #expect(failures.methods.allSatisfy { $0 != "review.notes.change" })
+            #expect(failures.methods.allSatisfy { $0 != "review.notebook.notes.change" })
         }
     }
 
@@ -314,7 +314,7 @@ extension HostSuites.HostConformanceTests {
 
             try await connection.connect(over: try await host.connect())
             #expect(await notes.load(project: Self.project) == [:])
-            #expect(failures.methods.contains("review.notes.change"))
+            #expect(failures.methods.contains("review.notebook.notes.change"))
             var key: String??
             repeat { key = await heard.next() } while key == .some(nil)
             #expect(key == .some(Self.project))

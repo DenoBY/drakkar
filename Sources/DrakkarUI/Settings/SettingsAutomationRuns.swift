@@ -7,6 +7,7 @@ import SwiftUI
 /// result in the Inbox or, with none to show there, its own page.
 struct AutomationRunsTab: View {
     var model: SettingsModel
+    var ui: AutomationsPageUI
     var entry: AutomationEntry
     var id: UUID
     @Environment(\.settingsFonts) private var fonts
@@ -84,12 +85,12 @@ struct AutomationRunsTab: View {
         GeometryReader { geometry in
             FlowRowMenuArea(label: "Menu for run \(AutomationsPage.runDate(run.startedAt, now: Date()))") { point in
                 let origin = geometry.frame(in: .named(SettingsAutomationsPage.space)).origin
-                state.contextMenu = AutomationContextMenu(
+                ui.contextMenu = AutomationContextMenu(
                     slug: entry.slug,
                     target: .run(run.id),
                     point: CGPoint(x: origin.x + point.x, y: origin.y + point.y)
                 )
-                model.openMenu = AutomationsPageState.contextMenuID
+                model.openMenu = AutomationsPageUI.contextMenuID
             }
         }
     }

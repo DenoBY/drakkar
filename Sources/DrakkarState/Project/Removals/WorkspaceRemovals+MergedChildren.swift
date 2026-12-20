@@ -123,7 +123,7 @@ extension WorkspaceRemovals {
 
     /// The ask of the check of an agent's child of one repository, with what only the window knows of it.
     private func mergeCheck(of child: WorkspaceModel, review: ReviewStore) async throws -> MergedChildrenRequest {
-        let delete = try await review.deleteRequest(of: child, caller: "")
+        let delete = try await review.finish.deleteRequest(of: child, caller: "")
         let key = PathKey.normalized(child.path)
         let hold = removalHold(of: child, folders: [child.path], checking: [.finishing, .running, .onlyIdleAgents])
         let told = MergedChildTold(
@@ -144,7 +144,7 @@ extension WorkspaceRemovals {
         review: ReviewStore
     ) async throws -> MergedChildrenRequest {
         guard let app, let delegate else { throw CancellationError() }
-        let delete = try await review.groupDeleteRequest(of: row, group: group, caller: "")
+        let delete = try await review.groupFinish.groupDeleteRequest(of: row, group: group, caller: "")
         let hold = removalHold(
             of: row,
             folders: [row.path] + members.map(\.worktree.path),
@@ -328,7 +328,7 @@ extension AppStore {
         guard let review = project.review ?? reviews?.store(for: project) else { return }
         let told = await review.holdingNotices {
             let shown = review.notice
-            await review.show(removal, of: row, group: record, retired: asked.folders)
+            await review.groupFinish.show(removal, of: row, group: record, retired: asked.folders)
             let told = review.notice
             review.notice = shown
             return told

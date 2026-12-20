@@ -331,10 +331,10 @@ struct SyncedFilesSettingsTests {
             withDestinationPath: "/tmp"
         )
         _ = try await disk.commitAll("link", in: root)
-        let refusal = try await review.agentLinkRefusal(merging: "linked", into: "main", in: root)
+        let refusal = try await review.finish.agentLinkRefusal(merging: "linked", into: "main", in: root)
         #expect(refusal == .addsAgentFileLink(path: "docs/private", target: "main"))
         project.updatePreferences { $0.syncPaths = [] }
-        #expect(try await review.agentLinkRefusal(merging: "linked", into: "main", in: root) == nil)
+        #expect(try await review.finish.agentLinkRefusal(merging: "linked", into: "main", in: root) == nil)
     }
 
     /// The lines of the repository's `info/exclude` that name env files; Drakkar writes others of its own.

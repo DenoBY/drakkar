@@ -53,9 +53,9 @@ struct MergeSafetyTests {
     func rebaseRefusedWhileAgentWorks() async throws {
         let fixture = try await fixture()
         let head = try await fixture.disk.git("rev-parse", "HEAD", in: fixture.workspace.path)
-        await fixture.review.beginMerge(fixture.workspace)
+        await fixture.review.finish.beginMerge(fixture.workspace)
         fixture.disk.app.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: "ws", agentID: fixture.agent))
-        await fixture.review.runMerge(.rebase, deleteAfter: false)
+        await fixture.review.finish.runMerge(.rebase, deleteAfter: false)
         #expect(
             fixture.review.notice
                 == .failure(
@@ -72,8 +72,8 @@ struct MergeSafetyTests {
     func rebaseRefusedWithUncommitted() async throws {
         let fixture = try await fixture()
         try fixture.disk.write("work.txt", "agent's draft\n", in: fixture.workspace.path)
-        await fixture.review.beginMerge(fixture.workspace)
-        await fixture.review.runMerge(.rebase, deleteAfter: false)
+        await fixture.review.finish.beginMerge(fixture.workspace)
+        await fixture.review.finish.runMerge(.rebase, deleteAfter: false)
         #expect(
             fixture.review.notice
                 == .failure(
@@ -90,8 +90,8 @@ struct MergeSafetyTests {
     @Test("Rebase of a clean workspace whose agent is idle still merges")
     func rebaseOfIdleWorkspace() async throws {
         let fixture = try await fixture()
-        await fixture.review.beginMerge(fixture.workspace)
-        await fixture.review.runMerge(.rebase, deleteAfter: false)
+        await fixture.review.finish.beginMerge(fixture.workspace)
+        await fixture.review.finish.runMerge(.rebase, deleteAfter: false)
         #expect(read("work.txt", in: fixture.repo) == "work\n", "\(String(describing: fixture.review.dialog))")
     }
 
@@ -126,8 +126,8 @@ struct MergeSafetyTests {
         let (fixture, _) = try await mainAgentWorking()
         try fixture.disk.write("shared.txt", "top\nline\n", in: fixture.repo)
         let before = try await head(of: fixture)
-        await fixture.review.beginMerge(fixture.workspace)
-        await fixture.review.runMerge(.mergeCommit, deleteAfter: false)
+        await fixture.review.finish.beginMerge(fixture.workspace)
+        await fixture.review.finish.runMerge(.mergeCommit, deleteAfter: false)
         let refusal = MergeRefusal.targetAgentWorking(name: "main", stash: .changes(paths: ["shared.txt"]))
         #expect(refusal.reason.hasPrefix("main's agent is working on shared.txt, which this merge changes"))
         #expect(fixture.review.notice == .failure(title: "Nothing merged", detail: refusal.reason))
@@ -157,8 +157,8 @@ struct MergeSafetyTests {
     func mergesBesideMainAgentsFiles() async throws {
         let (fixture, _) = try await mainAgentWorking()
         try fixture.disk.write("notes.txt", "agent's draft\n", in: fixture.repo)
-        await fixture.review.beginMerge(fixture.workspace)
-        await fixture.review.runMerge(.mergeCommit, deleteAfter: false)
+        await fixture.review.finish.beginMerge(fixture.workspace)
+        await fixture.review.finish.runMerge(.mergeCommit, deleteAfter: false)
         let notice = String(describing: fixture.review.notice)
         #expect(read("shared.txt", in: fixture.repo) == "line\nfeature\n", "\(notice)")
         #expect(read("notes.txt", in: fixture.repo) == "agent's draft\n")

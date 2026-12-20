@@ -111,7 +111,7 @@ final class BranchNameField: FlippedView, DialogBody, NSTextFieldDelegate {
 
     /// Reads the refusal again, observed: an agent that stops takes the red line away.
     private func followRefusal() {
-        let now = store?.renameRefusal(of: workspace)
+        let now = store?.finish.renameRefusal(of: workspace)
         guard now != refusal else { return }
         refusal = now
         update()
@@ -132,7 +132,7 @@ final class BranchNameField: FlippedView, DialogBody, NSTextFieldDelegate {
         checking = Task { [weak self] in
             try? await Task.sleep(for: Self.checkDelay)
             guard !Task.isCancelled, let self, let store = self.store else { return }
-            let result = await store.checkBranchName(name, for: self.workspace)
+            let result = await store.finish.checkBranchName(name, for: self.workspace)
             // Re-check after await: the user may have typed on meanwhile.
             guard !Task.isCancelled, self.branch == name else { return }
             self.check = result

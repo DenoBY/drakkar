@@ -324,7 +324,7 @@ struct AutomationToolsTab: View {
     /// Turns all of `names` off when all are on, otherwise on.
     private func toggle(_ names: [String]) {
         let turningOff = names.allSatisfy(automation.tools.contains)
-        ui.change(entry.slug) { automation in
+        ui.actions.change(entry.slug) { automation in
             if turningOff {
                 automation.tools.removeAll(where: names.contains)
             } else {
@@ -335,7 +335,7 @@ struct AutomationToolsTab: View {
 
     /// Changes the tools as they are when the change runs.
     private func change(_ tools: @escaping ([String]) -> [String]) {
-        ui.change(entry.slug) { $0.tools = tools($0.tools) }
+        ui.actions.change(entry.slug) { $0.tools = tools($0.tools) }
     }
 
     private func groupRow(

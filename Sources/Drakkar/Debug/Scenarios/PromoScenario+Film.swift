@@ -394,7 +394,7 @@ extension PromoScenario {
         try await s.step("Press Return: the note saved", within: .seconds(10)) {
             s.user.pressInFocus("\r", [], in: window)
         } expect: {
-            let saved = review.notes.map(\.note.text)
+            let saved = review.notebook.notes.map(\.note.text)
             try ScenarioCheckFailure.requireEqual(saved, [note], "the review's notes")
             let shown = s.ui.views(in: window).contains { $0 is SavedNoteView && !$0.isHiddenOrHasHiddenAncestor }
             try s.check(shown, "the saved note under its line", got: "none")

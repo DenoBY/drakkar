@@ -11,6 +11,8 @@ final class ConnectionsDialogs {
         var dialog: ConnectionsDialog
         var view: DialogView
         var focus: NSView
+        /// The delegate of the dialog's lone field, which the field holds weakly.
+        var fieldDelegate: ConnectionFieldDelegate?
     }
 
     /// The card of a form.
@@ -32,9 +34,8 @@ final class ConnectionsDialogs {
         var requiresCommand = true
     }
 
-    private static let log = DrakkarLog(.automations)
-
     private let model: SettingsModel
+    private let actions: ConnectionDialogActions
     private weak var window: NSWindow?
     private var shown: Shown?
     private var loop: ObservationLoop?
@@ -43,6 +44,11 @@ final class ConnectionsDialogs {
     init(model: SettingsModel, window: NSWindow) {
         self.model = model
         self.window = window
+        actions = ConnectionDialogActions(
+            store: model.app.connections,
+            state: model.connectionsPage,
+            machineKeys: { [weak model] in model?.machineKeys }
+        )
         loop = ObservationLoop { [weak self] in self?.update() }
     }
 
@@ -95,14 +101,7 @@ final class ConnectionsDialogs {
             ConnectionNaming(snapshot: store.snapshot, folder: folder)
         }
         body.onTest = { [store] draft in await store.test(draft) }
-        body.onTrust = { [store] key, server in
-            do throws(AutomationActionError) {
-                try store.trust(key, of: server)
-                return nil
-            } catch {
-                return ErrorText.of(error)
-            }
-        }
+        body.onTrust = { [actions] key, server in actions.trust(key, of: server) }
         presentForm(
             dialog,
             FormLook(title: "Add connection", width: ConnectionDialogMetrics.addWidth, actionWord: "add"),
@@ -129,7 +128,14 @@ final class ConnectionsDialogs {
             FormLook(title: "Change key", width: ConnectionDialogMetrics.formWidth, actionWord: "save"),
             body: body
         ) { [weak self] (input: ConnectionFormInput) async throws(AutomationActionError) in
-            try await self?.changeKey(of: connection, server: server, shown: entry.current, input, from: dialog)
+            let isWanted = { [weak self] in self?.isShown(dialog) == true }
+            try await self?.actions.changeKey(
+                of: connection,
+                server: server,
+                shown: entry.current,
+                input,
+                while: isWanted
+            )
         }
         Task { [weak body, store] in body?.use(keys: await store.keyFiles()) }
     }
@@ -182,28 +188,25 @@ final class ConnectionsDialogs {
             buttons: [cancel, action]
         )
         let dismiss: () -> Void = { [weak self] in self?.finish(dialog) }
-        var isRunning = false
+        let submit = DialogSubmit()
         let confirm: () -> Void = { [weak self, weak box, weak problem, weak view] in
-            guard let self, let box, !isRunning else { return }
+            guard let self, let box, !submit.isRunning else { return }
             let path = box.field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-            isRunning = true
             Task { [weak self] in
                 guard let self else { return }
-                if !path.isEmpty, let refused = await self.model.machineKeys?.checkKey(at: path, on: machine) {
-                    isRunning = false
-                    problem?.stringValue = refused
-                    view?.needsLayout = true
-                    return
+                let step = await submit.run {
+                    await self.actions.saveMachineKey(path, of: connection, on: machine, host: host) { [weak self] in
+                        self?.isShown(dialog) == true
+                    }
                 }
-                // Re-check after await: Cancel may have closed the dialog meanwhile, and then nothing is kept.
-                guard self.shown?.dialog == dialog else { return }
-                do throws(AutomationActionError) {
-                    try await self.store.setMachineKey(path.isEmpty ? nil : path, on: host, of: connection)
+                switch step {
+                case .done:
                     self.finish(dialog)
-                } catch {
-                    isRunning = false
-                    problem?.stringValue = ErrorText.of(error)
+                case .failed(let reason):
+                    problem?.stringValue = reason
                     view?.needsLayout = true
+                case .dropped, nil:
+                    break
                 }
             }
         }
@@ -221,15 +224,13 @@ final class ConnectionsDialogs {
             }
         }
         box.field.delegate = delegate
-        // The field's delegate is weak; the box keeps it for as long as the dialog is up.
-        objc_setAssociatedObject(box, &ConnectionFieldDelegate.key, delegate, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
         box.showsFocus = true
         cancel.onPress = dismiss
         action.onPress = confirm
         view.onCancel = dismiss
         view.onDefault = confirm
         let focus = box.field
-        shown = Shown(dialog: dialog, view: view, focus: focus)
+        shown = Shown(dialog: dialog, view: view, focus: focus, fieldDelegate: delegate)
         view.show(in: window, focus: focus)
     }
 
@@ -251,18 +252,18 @@ final class ConnectionsDialogs {
             buttons: [cancel, action]
         )
         let dismiss: () -> Void = { [weak self] in self?.finish(dialog) }
-        var isRunning = false
+        let submit = DialogSubmit()
         let confirm: () -> Void = { [weak self, weak body] in
-            guard let self, let body, body.canConfirm, !isRunning else { return }
-            isRunning = true
+            guard let self, let body, body.canConfirm, !submit.isRunning else { return }
             let input = body.input
             Task { [weak self, weak body] in
-                do throws(AutomationActionError) {
-                    try await run(input)
+                switch await submit.run(failing: { () async throws(AutomationActionError) in try await run(input) }) {
+                case .done:
                     self?.finish(dialog)
-                } catch {
-                    isRunning = false
-                    body?.show(saveProblem: ErrorText.of(error))
+                case .failed(let reason):
+                    body?.show(saveProblem: reason)
+                case .dropped, nil:
+                    break
                 }
             }
         }
@@ -295,110 +296,22 @@ final class ConnectionsDialogs {
         shown?.dialog == dialog
     }
 
-    /// Adds what the form holds, in `folder` when one is given; the folder opens to show it.
+    /// Adds what the form holds, in `folder` when one is given, and tells it.
     private func add(
         _ input: ConnectionFormInput,
         in folder: String?,
         from dialog: ConnectionsDialog
     ) async throws(AutomationActionError) {
-        // `connection` under its full name in the folder, of the environment chosen.
-        func filed(_ connection: Connection) -> Connection {
-            var connection = connection
-            connection.name = ConnectionName.full(connection.name, in: folder)
-            connection.environment = input.environment
-            return connection
-        }
-        let isWanted = { [weak self] in self?.isShown(dialog) == true }
-        if let folder { state.collapsedFolders.remove(folder) }
-        switch input.mode {
-        case .mcp:
-            let added = input.servers.map(filed).map { server in
-                ConnectionsStore.Addition(
-                    server,
-                    values: Dictionary(
-                        server.secretNames.map { ($0, input.secretValues[$0] ?? "") },
-                        uniquingKeysWith: { first, _ in first }
-                    )
-                )
-            }
-            guard let first = added.first?.connection, try await store.add(added, while: isWanted) else { return }
-            state.select(first.name)
-            let title = added.count > 1 ? "Added \(added.count)" : "\(first.name) added"
-            tell(title, detail: ConnectionsPage.noticeOfTools)
-        case .secret:
-            let made = try Self.checked { () throws(ConnectionConfigError) in try Connection.secret(name: input.name) }
-            let secret = filed(made)
-            // The value goes by the name the scripts see it under, the folder left out.
-            let addition = ConnectionsStore.Addition(secret, values: [made.name: input.value])
-            guard try await store.add([addition], while: isWanted) else { return }
-            state.select(secret.name)
-            tell("\(secret.name) added", detail: "Pick it for a script in an automation.")
-        case .ssh:
-            let key = input.key ?? .pasted
-            let server = filed(
-                try Self.checked { () throws(ConnectionConfigError) in
-                    try Connection.ssh(
-                        name: input.name,
-                        host: input.host,
-                        port: input.port,
-                        user: input.user,
-                        key: Self.serverKey(key)
-                    )
-                }
-            )
-            let addition = ConnectionsStore.Addition.ssh(
-                server,
-                key: key == .pasted ? input.keyText : nil,
-                passphrase: input.passphrase
-            )
-            guard try await store.add([addition], while: isWanted) else { return }
-            state.select(server.name)
-            tell("\(server.name) added", detail: ConnectionsPage.noticeOfTools)
-            // A host nobody trusted yet asks for its key now, while the user is here, not on an automation's first call.
-            store.test(server.name)
-        }
+        let note = try await actions.add(input, in: folder) { [weak self] in self?.isShown(dialog) == true }
+        if let note { tell(note) }
     }
 
-    private func changeKey(
-        of connection: String,
-        server: SSHServer,
-        shown: Connection?,
-        _ input: ConnectionFormInput,
-        from dialog: ConnectionsDialog
-    ) async throws(AutomationActionError) {
-        let key = input.key ?? .pasted
-        var changed = server
-        changed.key = Self.serverKey(key)
-        let saved = Connection(name: connection, kind: .ssh(changed), environment: shown?.environment)
-        _ = try await store.changeKey(
-            key == .pasted ? input.keyText : nil,
-            passphrase: input.passphrase,
-            of: saved,
-            replacing: shown,
-            while: { [weak self] in self?.isShown(dialog) == true }
-        )
-    }
-
-    private static func serverKey(_ choice: ConnectionKeyChoice) -> SSHServer.Key {
-        switch choice {
-        case .file(let path): .file(path)
-        case .pasted: .stored
-        }
-    }
-
-    private static func checked(
-        _ make: () throws(ConnectionConfigError) -> Connection
-    ) throws(AutomationActionError) -> Connection {
-        do throws(ConnectionConfigError) {
-            return try make()
-        } catch {
-            throw .refused(reason: ErrorText.of(error))
-        }
-    }
-
-    private func tell(_ title: String, detail: String) {
+    private func tell(_ note: ConnectionDialogActions.Note) {
         guard let window else { return }
-        NoticeStack.of(window)?.post(.message(NoticeMessage(.done, title: title, detail: detail)), category: nil)
+        NoticeStack.of(window)?.post(
+            .message(NoticeMessage(.done, title: note.title, detail: note.detail)),
+            category: nil
+        )
     }
 
     // MARK: - Set secret, Change secret
@@ -430,7 +343,7 @@ final class ConnectionsDialogs {
             let value = row.box.field.stringValue
             guard !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
             self.finish(dialog)
-            self.setValue(value, of: name, in: connection)
+            Task { [actions] in await actions.setValue(value, of: name, in: connection) }
         }
         let delegate = ConnectionFieldDelegate(
             onChange: { [weak row, weak action] in
@@ -440,28 +353,14 @@ final class ConnectionsDialogs {
             onCancel: dismiss
         )
         row.box.field.delegate = delegate
-        // The field's delegate is weak; the row keeps it for as long as the dialog is up.
-        objc_setAssociatedObject(row, &ConnectionFieldDelegate.key, delegate, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
         row.box.showsFocus = true
         cancel.onPress = dismiss
         action.onPress = confirm
         view.onCancel = dismiss
         view.onDefault = confirm
         let focus = row.box.field
-        shown = Shown(dialog: dialog, view: view, focus: focus)
+        shown = Shown(dialog: dialog, view: view, focus: focus, fieldDelegate: delegate)
         view.show(in: window, focus: focus)
-    }
-
-    private func setValue(_ value: String, of secret: String, in connection: String) {
-        Task { [state, store] in
-            do throws(AutomationActionError) {
-                try await store.setValue(value, for: secret, in: connection)
-                state.noteValue(secret, of: connection)
-                state.changeProblems[connection] = nil
-            } catch {
-                state.changeProblems[connection] = ErrorText.of(error)
-            }
-        }
     }
 
     // MARK: - The host's key
@@ -493,14 +392,7 @@ final class ConnectionsDialogs {
                 parts: parts,
                 actionWord: "trust",
                 action: ChromeButton("Trust", style: .primary),
-                run: { [weak self] in
-                    guard let self else { return }
-                    do throws(AutomationActionError) {
-                        try self.store.trustHost(of: connection)
-                    } catch {
-                        self.state.changeProblems[connection] = ErrorText.of(error)
-                    }
-                },
+                run: { [actions] in actions.trustHost(of: connection) },
                 onCancel: { [store] in store.declineHost(of: connection) }
             ),
             as: dialog
@@ -580,12 +472,6 @@ final class ConnectionsDialogs {
         )
     }
 
-    private static func note(_ text: RichText) -> TextLabel {
-        let label = note("")
-        label.attributedStringValue = text.value
-        return label
-    }
-
     private func present(_ question: Question, as dialog: ConnectionsDialog) {
         guard let window else { return }
         let cancel = ChromeButton("Cancel", style: .plain)
@@ -659,19 +545,9 @@ final class ConnectionsDialogs {
     }
 
     private func importConnections(_ picked: [ImportedConnection]) {
-        Task { [weak self, store, state] in
-            var added: [String] = []
-            for connection in picked {
-                do throws(AutomationActionError) {
-                    try await store.add(connection)
-                    added.append(connection.connection.name)
-                } catch {
-                    Self.log.error("Import failed", detail: error.description)
-                    state.changeProblems[connection.connection.name] = ErrorText.of(error)
-                }
-            }
-            if let first = added.first { state.select(first) }
-            self?.tell("Imported \(added.count)", detail: ConnectionsPage.noticeOfTools)
+        Task { [weak self, actions] in
+            let note = await actions.importConnections(picked)
+            self?.tell(note)
         }
     }
 
@@ -694,8 +570,6 @@ final class ConnectionsDialogs {
 
 /// The delegate of a lone field in a dialog: what it does as it changes, on Return and on Esc.
 private final class ConnectionFieldDelegate: NSObject, NSTextFieldDelegate {
-    // Safe: only its address is used, as an associated object's key; its value is never read or written.
-    nonisolated(unsafe) static var key: UInt8 = 0
     private let onChange: () -> Void
     private let onReturn: () -> Void
     private let onCancel: () -> Void

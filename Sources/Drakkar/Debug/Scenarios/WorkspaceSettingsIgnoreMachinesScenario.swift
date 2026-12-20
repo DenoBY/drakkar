@@ -18,10 +18,11 @@ enum WorkspaceSettingsIgnoreMachinesScenario {
     static let scenario = Scenario(
         block: .machines,
         covers: ScenarioPaths(
-            "Sources/DrakkarUI/WorkspaceSettings/WorkspaceSettingsMachines+Ignore.swift",
+            "Sources/DrakkarState/Project/WorkspaceSettings/WorkspaceSettingsMachines+Ignore.swift",
             "Sources/DrakkarUI/WorkspaceSettings/WorkspaceSettingsView.swift",
-            "Sources/DrakkarUI/WorkspaceSettings/WorkspaceCopyRows.swift",
-            "Sources/DrakkarUI/WorkspaceSettings/WorkspaceSettingsForm.swift",
+            "Sources/DrakkarUI/WorkspaceSettings/WorkspaceFilesPart.swift",
+            "Sources/DrakkarState/Project/WorkspaceSettings/WorkspaceCopyRows.swift",
+            "Sources/DrakkarState/Project/WorkspaceSettings/WorkspaceSettingsForm.swift",
             "Sources/DrakkarState/Project/WorkspaceSettings/WorkspaceSettingsState+File.swift",
             "Sources/DrakkarHost/Workspaces/InfoExclude.swift",
         ),

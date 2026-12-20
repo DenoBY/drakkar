@@ -203,7 +203,7 @@ final class GroupMergeDialog {
         let deleteAfter = checkbox.isOn
         let way = way
         Task { [weak self] in
-            await store.runGroupMerge(way, deleteAfter: deleteAfter)
+            await store.groupFinish.runGroupMerge(way, deleteAfter: deleteAfter)
             self?.run.isEnabled = true
         }
     }

@@ -50,8 +50,8 @@ struct PlaceDeletesTests {
         let (place, review) = try await Self.place(server, in: harness)
         let workspace = try #require(place.workspaces.first)
         let id = UUID()
-        review.askedInHost.insert(id)
-        review.unknownInHost[id] = DeletingInHost(workspace: workspace)
+        review.finish.askedInHost.insert(id)
+        review.finish.unknownInHost[id] = DeletingInHost(workspace: workspace)
         let ended = { (delete: UUID) in
             DeleteEnded(
                 project: place.project.root,
@@ -66,18 +66,18 @@ struct PlaceDeletesTests {
 
         // This Mac's own news finds no Review of its own that asked: the place's end is not its.
         await harness.store.take(ended(id))
-        #expect(review.unknownInHost[id] != nil)
+        #expect(review.finish.unknownInHost[id] != nil)
         // Another Delete of the server, such as another client's, is not the place's own.
         await harness.store.takePlace(ended(UUID()), of: place)
-        #expect(review.unknownInHost[id] != nil)
+        #expect(review.finish.unknownInHost[id] != nil)
 
         await harness.store.takePlace(ended(id), of: place)
-        #expect(review.unknownInHost.isEmpty)
-        #expect(!review.askedInHost.contains(id))
+        #expect(review.finish.unknownInHost.isEmpty)
+        #expect(!review.finish.askedInHost.contains(id))
         #expect(
             review.notice
                 == .failure(
-                    title: ReviewStore.keptTitle(workspace.name, merged: false),
+                    title: ReviewFinish.keptTitle(workspace.name, merged: false),
                     detail: WorkspaceHold.setupRunning.notice
                 )
         )

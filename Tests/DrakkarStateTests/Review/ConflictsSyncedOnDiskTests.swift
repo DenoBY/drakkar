@@ -43,14 +43,14 @@ struct ConflictsSyncedOnDiskTests {
         await project.agentCopies.agentFileCheckTask?.value
         let fixture = Fixture(disk: disk, project: project, workspace: workspace)
         let review = fixture.review
-        await review.beginMerge(workspace)
-        await review.runMerge(way, deleteAfter: false)
+        await review.finish.beginMerge(workspace)
+        await review.finish.runMerge(way, deleteAfter: false)
         guard case .conflict(let conflict) = review.dialog else {
             Issue.record("expected Can't merge cleanly, got \(String(describing: review.notice))")
             throw CancellationError()
         }
         #expect(conflict.files == [ConflictFile(path: Self.skill, conflicts: 1, isAgentFile: true)])
-        await review.resolveMyself()
+        await review.conflicts.resolveMyself()
         guard case .conflicts(let facts) = review.dialog else {
             Issue.record("expected Conflicts, got \(String(describing: review.notice))")
             throw CancellationError()
@@ -69,8 +69,8 @@ struct ConflictsSyncedOnDiskTests {
         let fixture = try await stopped()
         let (review, workspace) = (fixture.review, fixture.workspace)
         #expect(workspace.stoppedOperation == nil)
-        await review.acceptConflicts(.branch, paths: [Self.skill])
-        await review.finishConflicts()
+        await review.conflicts.acceptConflicts(.branch, paths: [Self.skill])
+        await review.conflicts.finishConflicts()
         #expect(review.dialog == nil, "\(String(describing: review.notice))")
         #expect(workspace.isMerged)
         #expect(read("work.txt", in: fixture.repo) == "work\n")
@@ -82,9 +82,9 @@ struct ConflictsSyncedOnDiskTests {
     func syncedChangedMeanwhile() async throws {
         let fixture = try await stopped()
         let review = fixture.review
-        await review.acceptConflicts(.incoming, paths: [Self.skill])
+        await review.conflicts.acceptConflicts(.incoming, paths: [Self.skill])
         try fixture.disk.write(Self.skill, "one\nworkspace's, edited again\nthree\nfour\n", in: fixture.workspace.path)
-        await review.finishConflicts()
+        await review.conflicts.finishConflicts()
         #expect(
             review.notice
                 == .failure(title: "Nothing merged", detail: "\(Self.skill) changed since you chose. Resolve it again.")
@@ -102,10 +102,10 @@ struct ConflictsSyncedOnDiskTests {
     func syncedNotWrittenWhenMergeRefuses() async throws {
         let fixture = try await stopped(.rebase)
         let (review, workspace) = (fixture.review, fixture.workspace)
-        await review.acceptConflicts(.incoming, paths: [Self.skill])
+        await review.conflicts.acceptConflicts(.incoming, paths: [Self.skill])
         let agent = try #require(fixture.project.tabs(for: workspace).first?.orderedPanes.first)
         fixture.disk.app.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: "ws", agentID: agent.agentID))
-        await review.finishConflicts()
+        await review.conflicts.finishConflicts()
         #expect(
             review.notice
                 == .failure(
@@ -115,29 +115,29 @@ struct ConflictsSyncedOnDiskTests {
         )
         #expect(read(Self.skill, in: workspace.path) == Self.workspaces)
         #expect(read("work.txt", in: fixture.repo) == nil)
-        #expect(review.conflictsSession(of: workspace)?.syncedChoices[Self.skill] != nil)
+        #expect(review.conflicts.conflictsSession(of: workspace)?.syncedChoices[Self.skill] != nil)
     }
 
     @Test("A merge that fails after the synced choices were written: trying again merges, not calling them changed")
     func syncedWrittenThenMergeFails() async throws {
         let fixture = try await stopped()
         let (review, workspace) = (fixture.review, fixture.workspace)
-        await review.acceptConflicts(.incoming, paths: [Self.skill])
+        await review.conflicts.acceptConflicts(.incoming, paths: [Self.skill])
         // Another git holds main's ref: the merge itself fails once every check passed.
         let lock = fixture.repo.appending(path: ".git/refs/heads/main.lock")
         try Data().write(to: lock)
-        await review.finishConflicts()
+        await review.conflicts.finishConflicts()
         guard case .failure(let title, _)? = review.notice else {
             Issue.record("expected the failure, got \(String(describing: review.notice))")
             return
         }
         #expect(title == "Merge failed")
         #expect(read(Self.skill, in: workspace.path) == Self.mains)
-        #expect(review.conflictsSession(of: workspace)?.syncedChoices.isEmpty == true)
+        #expect(review.conflicts.conflictsSession(of: workspace)?.syncedChoices.isEmpty == true)
 
         try FileManager.default.removeItem(at: lock)
-        await review.openConflicts(of: workspace)
-        await review.finishConflicts()
+        await review.conflicts.openConflicts(of: workspace)
+        await review.conflicts.finishConflicts()
         #expect(review.dialog == nil, "\(String(describing: review.notice))")
         #expect(workspace.isMerged)
         #expect(read("work.txt", in: fixture.repo) == "work\n")

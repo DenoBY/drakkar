@@ -30,6 +30,7 @@ enum ServerAutomationsScenario {
             "Sources/DrakkarUI/Machines/AutomationMachineStrip.swift",
             "Sources/DrakkarState/MachineScreens/MoveAutomationModel.swift",
             "Sources/DrakkarUI/Settings/SettingsAutomationGeneral.swift",
+            "Sources/DrakkarState/Automations/AutomationsPageActions.swift",
             "Sources/DrakkarUI/Settings/SettingsAutomationsActions.swift",
             "Sources/DrakkarModel/Automations/AutomationTimeZone.swift",
         ),

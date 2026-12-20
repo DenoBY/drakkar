@@ -136,12 +136,6 @@ final class OperationBar: Surface {
     }
 }
 
-/// The two ways out of a stop that ask first: both lose the changes since it.
-enum OperationExit {
-    case abort
-    case skip
-}
-
 /// The question Skip asks before the commit a rebase stopped on is left out, naming it and what is lost.
 @MainActor
 enum OperationSkipQuestion {
@@ -233,5 +227,31 @@ enum OperationAbortQuestion {
         abort.onPress = confirm
         dialog.onDefault = confirm
         dialog.show(in: window)
+    }
+}
+
+extension StopQuestion {
+    /// Shows the question over `window`; `onConfirm` runs when the user confirms it.
+    func ask(in window: NSWindow, onConfirm: @escaping () -> Void) {
+        switch self {
+        case .abort(let operation, let changes):
+            OperationAbortQuestion.ask(operation, changes: changes, in: window, onAbort: onConfirm)
+        case .skip(let operation, let changes):
+            OperationSkipQuestion.ask(operation, changes: changes, in: window, onSkip: onConfirm)
+        case .choice(let question):
+            ConflictChoiceQuestion.ask(question, in: window, onConfirm: onConfirm)
+        }
+    }
+}
+
+/// Shows the questions of an ``AskFirst`` over its own window; none while it has no window.
+protocol WindowAskFirstDelegate: AskFirstDelegate {
+    var window: NSWindow? { get }
+}
+
+extension WindowAskFirstDelegate {
+    func askFirst(_ askFirst: AskFirst, ask question: StopQuestion, confirm: @escaping @MainActor () -> Void) {
+        guard let window else { return }
+        question.ask(in: window, onConfirm: confirm)
     }
 }

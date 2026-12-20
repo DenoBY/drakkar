@@ -87,7 +87,9 @@ final class ConflictDialog {
             ? ChromeButton("Commit…", style: .primary)
             : ChromeButton("Ask \(agent.mark) \(agent.name) to resolve", style: .primary)
         // Resolving yourself starts in the workspace; the target's own changes would still be in the way.
-        let resolve = ChromeButton("Resolve myself", style: .secondary) { Task { await store.resolveMyself() } }
+        let resolve = ChromeButton("Resolve myself", style: .secondary) {
+            Task { await store.conflicts.resolveMyself() }
+        }
         resolve.textColor = Theme.Color.textPrimary
         let buttons = [DialogParts.cancel { store.closeDialog() }] + (facts.withUncommittedChanges ? [] : [resolve])
         let dialog = DialogView(
@@ -173,7 +175,7 @@ final class ConflictDialog {
             hint = [.confirm("resolve"), .cancel]
             action = ChromeButton("Resolve myself", style: .primary) { [weak self] in self?.resolveAnyway() }
         }
-        let cancel = DialogParts.cancel { [weak self] in self?.store?.cancelResolveFirst() }
+        let cancel = DialogParts.cancel { [weak self] in self?.store?.conflicts.cancelResolveFirst() }
         let dialog = DialogView(
             title: title,
             width: ReviewMetrics.conflictsQuestionWidth,
@@ -182,7 +184,7 @@ final class ConflictDialog {
             buttons: [cancel, action]
         )
         dialog.requiresCommandForDefault = true
-        dialog.onCancel = { [weak self] in self?.store?.cancelResolveFirst() }
+        dialog.onCancel = { [weak self] in self?.store?.conflicts.cancelResolveFirst() }
         dialog.onDefault = { action.onPress?() }
         dialog.show(in: window)
         return dialog
@@ -201,17 +203,17 @@ final class ConflictDialog {
     /// Commit… for the workspace's own changes; once they are committed, Resolve myself goes on by itself.
     private func commitFirst(_ facts: ConflictFacts) {
         guard let store else { return }
-        store.cancelResolveFirst()
+        store.conflicts.cancelResolveFirst()
         links.commit(facts.workspace.path) { [weak store] committed in
             guard committed, let store else { return }
-            Task { await store.resolveMyself() }
+            Task { await store.conflicts.resolveMyself() }
         }
     }
 
     private func resolveAnyway() {
         guard let store else { return }
-        store.cancelResolveFirst()
-        Task { await store.resolveMyself(anyway: true) }
+        store.conflicts.cancelResolveFirst()
+        Task { await store.conflicts.resolveMyself(anyway: true) }
     }
 }
 

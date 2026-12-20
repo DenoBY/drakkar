@@ -113,6 +113,7 @@ struct SettingsConnectionsPage: View {
 
     private var store: ConnectionsStore { model.app.connections }
     private var state: ConnectionsPageState { model.connectionsPage }
+    private var pointer: ConnectionsPagePointer { model.connectionsPointer }
     private var entries: [ConnectionEntry] { store.snapshot.entries }
     private var folders: [ConnectionFolder] { store.snapshot.folders }
     private var rows: [ConnectionListRow] {
@@ -153,7 +154,7 @@ struct SettingsConnectionsPage: View {
         .background(MenuAnchor(box: pageAnchor))
         .background(Theme.Color.surfaceChrome.color)
         // A drag the page leaves mid-way, as ⌘W with the button down, gets no release: it ends here.
-        .onDisappear { state.endDrag() }
+        .onDisappear { pointer.endDrag() }
         // The store doesn't see Keychain or the servers change while Settings is closed.
         .task { await model.signIns.refresh() }
     }
@@ -225,7 +226,7 @@ struct SettingsConnectionsPage: View {
                                 .onGeometryChange(for: CGRect.self) {
                                     $0.frame(in: .named(Self.space))
                                 } action: { frame in
-                                    state.rowFrames[row.id] = frame
+                                    pointer.rowFrames[row.id] = frame
                                 }
                         }
                     }
@@ -241,7 +242,7 @@ struct SettingsConnectionsPage: View {
             .onGeometryChange(for: CGRect.self) {
                 $0.frame(in: .named(Self.space))
             } action: { frame in
-                state.listFrame = frame
+                pointer.listFrame = frame
             }
             if !entries.isEmpty || !folders.isEmpty {
                 FlowFooter {
@@ -340,7 +341,7 @@ struct SettingsConnectionsPage: View {
     /// The rows as a drag sees them, where they lie now.
     private var dragRows: [ConnectionDragRow] {
         rows.compactMap { row in
-            guard let frame = state.rowFrames[row.id] else { return nil }
+            guard let frame = pointer.rowFrames[row.id] else { return nil }
             switch row {
             case .connection(let entry, let folder):
                 return ConnectionDragRow(kind: .connection(entry.name, folder: folder), frame: frame)
@@ -352,27 +353,27 @@ struct SettingsConnectionsPage: View {
         }
     }
 
-    private var rowLeft: CGFloat { state.listFrame.minX + ConnectionsMetrics.listInsets.leading }
+    private var rowLeft: CGFloat { pointer.listFrame.minX + ConnectionsMetrics.listInsets.leading }
 
     private func dropTarget(of item: ConnectionListItem, at point: CGPoint) -> ConnectionDropTarget? {
         ConnectionsDrop.target(
             at: point,
             dragging: item,
             rows: dragRows,
-            list: state.listFrame,
+            list: pointer.listFrame,
             nameX: rowLeft + ConnectionsMetrics.headerNameX
         )
     }
 
     private func moveDrag(_ item: ConnectionListItem, to point: CGPoint) {
-        guard !state.isDragCancelled else { return }
-        if state.drag == nil {
+        guard !pointer.isDragCancelled else { return }
+        if pointer.drag == nil {
             model.openMenu = nil
-            state.dragEscape.start { [weak state] in state?.cancelDrag() }
+            pointer.dragEscape.start { [weak pointer] in pointer?.cancelDrag() }
         }
         let target = dropTarget(of: item, at: point)
         let refusal = refusal(of: item, at: target)
-        state.drag = ConnectionDrag(item: item, point: point, target: refusal == nil ? target : nil, refusal: refusal)
+        pointer.drag = ConnectionDrag(item: item, point: point, target: refusal == nil ? target : nil, refusal: refusal)
     }
 
     /// Why a drop at `target` can't move `item`: a connection that changes folder can't take a name taken there.
@@ -383,8 +384,8 @@ struct SettingsConnectionsPage: View {
     }
 
     private func endDrag(_ item: ConnectionListItem, at point: CGPoint) {
-        let wasDragging = state.drag != nil
-        state.endDrag()
+        let wasDragging = pointer.drag != nil
+        pointer.endDrag()
         guard wasDragging, let target = dropTarget(of: item, at: point), refusal(of: item, at: target) == nil else {
             return
         }
@@ -392,7 +393,7 @@ struct SettingsConnectionsPage: View {
     }
 
     @ViewBuilder private var dragOverlay: some View {
-        if let drag = state.drag {
+        if let drag = pointer.drag {
             // Both from the page's top left: a bare overlay would centre the thinner of the two in the other.
             ZStack(alignment: .topLeading) {
                 dragMarker(drag)
@@ -410,7 +411,7 @@ struct SettingsConnectionsPage: View {
     @ViewBuilder private func dragMarker(_ drag: ConnectionDrag) -> some View {
         if case .gap(let gap) = drag.target {
             let left = rowLeft + (gap.level == 0 ? 0 : SidebarGridMetrics.levelStep)
-            let right = state.listFrame.maxX - ConnectionsMetrics.listInsets.trailing
+            let right = pointer.listFrame.maxX - ConnectionsMetrics.listInsets.trailing
             ConnectionDropMarker(
                 frame: CGRect(
                     x: left,
@@ -456,7 +457,8 @@ struct SettingsConnectionsPage: View {
     // MARK: - Menu at the pointer
 
     @ViewBuilder private var contextMenu: some View {
-        if let menu = state.contextMenu, model.openMenu == ConnectionMenu.row, let items = menuItems(of: menu.target) {
+        if let menu = pointer.contextMenu, model.openMenu == ConnectionMenu.row, let items = menuItems(of: menu.target)
+        {
             SettingsContextMenuPlacement(point: menu.point) {
                 SettingsMenu(items: items, width: ConnectionsMetrics.rowMenuWidth, leadingSlot: true) { id in
                     pick(id, on: menu.target, at: menu.point)
@@ -550,7 +552,7 @@ struct SettingsConnectionsPage: View {
 
     private func pick(_ id: String, on target: ConnectionContextMenu.Target, at point: CGPoint) {
         model.openMenu = nil
-        state.contextMenu = nil
+        pointer.contextMenu = nil
         switch target {
         case .connection(let name):
             guard let entry = store.entry(named: name) else { return }
@@ -571,7 +573,7 @@ struct SettingsConnectionsPage: View {
     private func openBoundTo(of folder: String, at point: CGPoint) {
         guard let page = pageAnchor.view, let window = page.window else { return }
         let header =
-            state.rowFrames[ConnectionListRow.folder(name: folder, count: 0, isExpanded: true).id]
+            pointer.rowFrames[ConnectionListRow.folder(name: folder, count: 0, isExpanded: true).id]
             ?? CGRect(origin: point, size: .zero)
         // The page's coordinates run down from its top, the anchor view's may run up.
         let y = page.isFlipped ? header.minY : page.bounds.height - header.maxY
@@ -621,7 +623,7 @@ private struct ConnectionRow: View {
 
     /// Whether it is dragged, alone or with its folder.
     private var isLifted: Bool {
-        guard let item = model.connectionsPage.drag?.item else { return false }
+        guard let item = model.connectionsPointer.drag?.item else { return false }
         return item == .connection(entry.name) || folder.map { item == .folder($0) } == true
     }
 
@@ -696,7 +698,7 @@ private struct ConnectionRow: View {
 
     private func openMenu(at point: CGPoint) {
         model.connectionsPage.select(entry.name)
-        model.connectionsPage.contextMenu = ConnectionContextMenu(target: .connection(entry.name), point: point)
+        model.connectionsPointer.contextMenu = ConnectionContextMenu(target: .connection(entry.name), point: point)
         model.openMenu = ConnectionMenu.row
     }
 }
@@ -774,7 +776,7 @@ extension SettingsModel {
     /// Opens the menu of a row as a right click near its start does.
     package func openConnectionMenu(of name: String) {
         connectionsPage.select(name)
-        connectionsPage.contextMenu = ConnectionContextMenu(
+        connectionsPointer.contextMenu = ConnectionContextMenu(
             target: .connection(name),
             point: CGPoint(x: ConnectionsMetrics.listWidth / 2, y: ConnectionsMetrics.rowHeight * 4)
         )
@@ -783,7 +785,7 @@ extension SettingsModel {
 
     /// Opens the menu of a folder as a right click on its header does.
     package func openConnectionFolderMenu(of folder: String) {
-        connectionsPage.contextMenu = ConnectionContextMenu(
+        connectionsPointer.contextMenu = ConnectionContextMenu(
             target: .folder(folder),
             point: CGPoint(x: ConnectionsMetrics.listWidth / 2, y: ConnectionsMetrics.rowHeight * 2)
         )

@@ -59,15 +59,17 @@ final class ConflictsTable: FlippedView, DialogBody {
     ///   - selected: The selected paths.
     ///   - names: The workspace's and the target's names, over the side columns and in the buttons.
     ///   - actions: The buttons for the selection and the line under them.
+    ///   - isBusy: True while a resolution asks first: its buttons wait.
     func show(
         _ entries: [ConflictEntry],
         selected: [String],
         names: OperationText.SideNames,
-        actions: ConflictsActions
+        actions: ConflictsActions,
+        isBusy: Bool = false
     ) {
         self.selected = selected
         header.show(left: names.branch, right: names.incoming)
-        showResolves(actions.resolves, names: names)
+        showResolves(actions.resolves, names: names, isBusy: isBusy)
         showsMerge = actions.merge != nil
         merge.isHidden = !showsMerge
         merge.isEnabled = !selected.isEmpty && actions.merge == true
@@ -86,7 +88,7 @@ final class ConflictsTable: FlippedView, DialogBody {
     }
 
     /// Keeps the buttons that are already there when the selection asks for the same ones.
-    private func showResolves(_ wanted: [ConflictsResolve], names: OperationText.SideNames) {
+    private func showResolves(_ wanted: [ConflictsResolve], names: OperationText.SideNames, isBusy: Bool) {
         if resolves.map(\.resolve) != wanted {
             resolves.forEach { $0.button.removeFromSuperview() }
             resolves = wanted.map { resolve in
@@ -99,7 +101,7 @@ final class ConflictsTable: FlippedView, DialogBody {
         }
         for (resolve, button) in resolves {
             button.title = resolve.title(names: names)
-            button.isEnabled = !selected.isEmpty
+            button.isEnabled = !selected.isEmpty && !isBusy
         }
     }
 

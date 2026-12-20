@@ -66,7 +66,7 @@ struct ReviewDeleteDialogTests {
         let opened = try await open(copy: true)
         let copy = try #require(opened.copy)
         try opened.disk.write("wip.py", "wip\n", in: copy)
-        await opened.review.beginDelete(opened.workspace)
+        await opened.review.finish.beginDelete(opened.workspace)
         let facts = try opened.review.deleteDialog()
         #expect(facts.children.map(\.name) == ["agent-1"])
         #expect(facts.children.first?.uncommitted == ["wip.py"])
@@ -75,12 +75,12 @@ struct ReviewDeleteDialogTests {
             return
         }
         #expect(summary.losesWork)
-        await opened.review.runDelete(choice: facts.defaultChoice)
+        await opened.review.finish.runDelete(choice: facts.defaultChoice)
         #expect(plans(opened).isEmpty)
         #expect(opened.project.workspaces.count == 1)
         var confirmed = facts.defaultChoice
         confirmed.confirmedLosingWork = true
-        await opened.review.runDelete(choice: confirmed)
+        await opened.review.finish.runDelete(choice: confirmed)
         #expect(removedFolders(opened) == ["agent-1", opened.workspace.path.lastPathComponent])
         let steps = plans(opened).first ?? []
         #expect(steps.contains(.remove(facts.children[0].path, force: .dirty, confirmed: ["wip.py"])))
@@ -93,7 +93,7 @@ struct ReviewDeleteDialogTests {
     func legacyDialogKeepsChildWork() async throws {
         let opened = try await open(copy: true)
         try opened.disk.write("wip.py", "wip\n", in: try #require(opened.copy))
-        await opened.review.beginDelete(opened.workspace)
+        await opened.review.finish.beginDelete(opened.workspace)
         await opened.review.runDeleteWithOwnWork()
         #expect(plans(opened).isEmpty)
     }
@@ -103,7 +103,7 @@ struct ReviewDeleteDialogTests {
         let opened = try await open(copy: true)
         let node = try await opened.disk.startProcess(in: try #require(opened.copy), named: "node")
         defer { opened.disk.stopProcess(node) }
-        await opened.review.beginDelete(opened.workspace)
+        await opened.review.finish.beginDelete(opened.workspace)
         let facts = try opened.review.deleteDialog()
         #expect(facts.children.first?.isBusy == true)
         guard case .needsConfirmation(let summary) = facts.outcome else {
@@ -114,7 +114,7 @@ struct ReviewDeleteDialogTests {
         #expect(!summary.losesWork)
         var confirmed = facts.defaultChoice
         confirmed.confirmedBusy = true
-        await opened.review.runDelete(choice: confirmed)
+        await opened.review.finish.runDelete(choice: confirmed)
         #expect(removedFolders(opened) == ["agent-1", opened.workspace.path.lastPathComponent])
     }
 
@@ -124,11 +124,11 @@ struct ReviewDeleteDialogTests {
         let opened = try await open(copy: true, mover: { _, _ in throw POSIXError(.EXDEV) })
         let teardown = "echo No such container >&2; exit 1"
         opened.project.updatePreferences { $0.teardownCommand = teardown }
-        await opened.review.beginDelete(opened.workspace)
+        await opened.review.finish.beginDelete(opened.workspace)
         let facts = try opened.review.deleteDialog()
         #expect(facts.teardown == teardown)
         #expect(facts.outcome == .ready)
-        await opened.review.runDelete(choice: facts.defaultChoice)
+        await opened.review.finish.runDelete(choice: facts.defaultChoice)
         let steps = plans(opened).first ?? []
         #expect(steps.firstIndex(of: .teardown(facts.removed.path)) == 1)
         #expect(removedFolders(opened) == ["agent-1", opened.workspace.path.lastPathComponent])
@@ -147,7 +147,7 @@ struct ReviewDeleteDialogTests {
     @Test("An unmerged branch stays unless the user agrees to lose its commits")
     func unmergedBranchKept() async throws {
         let opened = try await open(commits: 2)
-        await opened.review.beginDelete(opened.workspace)
+        await opened.review.finish.beginDelete(opened.workspace)
         let facts = try opened.review.deleteDialog()
         #expect(facts.defaultChoice.deleteBranch == .ifMerged)
         #expect(facts.lostWithBranch == 2)
@@ -159,7 +159,7 @@ struct ReviewDeleteDialogTests {
             return
         }
         #expect(summary.entries.last?.lostCommits == 2)
-        await opened.review.runDelete(choice: facts.defaultChoice)
+        await opened.review.finish.runDelete(choice: facts.defaultChoice)
         let steps = plans(opened).first ?? []
         #expect(steps.contains(.keepBranch(opened.branch, uniqueCommits: 2)))
         #expect(!steps.contains { if case .deleteBranch = $0 { true } else { false } })
@@ -174,13 +174,13 @@ struct ReviewDeleteDialogTests {
     @Test("Work that appears after the dialog opened is not lost with a confirmation given before it")
     func recheckAfterAwait() async throws {
         let opened = try await open(copy: true)
-        await opened.review.beginDelete(opened.workspace)
+        await opened.review.finish.beginDelete(opened.workspace)
         let facts = try opened.review.deleteDialog()
         #expect(facts.outcome == .ready)
         try opened.disk.write("late.py", "late\n", in: try #require(opened.copy))
         var confirmed = facts.defaultChoice
         confirmed.confirmedLosingWork = true
-        await opened.review.runDelete(choice: confirmed)
+        await opened.review.finish.runDelete(choice: confirmed)
         #expect(plans(opened).isEmpty)
         let fresh = try opened.review.deleteDialog()
         #expect(fresh.children.first?.uncommitted == ["late.py"])
@@ -206,8 +206,8 @@ struct ReviewDeleteDialogTests {
         let pane = try #require(project.tabs(for: workspace).first?.orderedPanes.first)
         disk.app.handle(ClaudeHookEvent(name: .sessionStart, sessionID: "ws", agentID: pane.agentID))
         review.review(workspace)
-        review.addNote(path: "a.py", line: 1, onRemovedLine: false, code: "", text: "Note")
-        await review.beginDelete(workspace)
+        review.notebook.addNote(path: "a.py", line: 1, onRemovedLine: false, code: "", text: "Note")
+        await review.finish.beginDelete(workspace)
         let facts = try review.deleteDialog()
         #expect(facts.folder == ".worktrees/\(workspace.path.lastPathComponent)")
         #expect(facts.branch == workspace.branch)
@@ -227,7 +227,7 @@ struct ReviewDeleteDialogTests {
     @Test("Delete does nothing when the workspace changed after the dialog listed what is lost")
     func deleteChangedWorkspace() async throws {
         let opened = try await open()
-        await opened.review.beginDelete(opened.workspace)
+        await opened.review.finish.beginDelete(opened.workspace)
         try opened.disk.write("later.py", "later\n", in: opened.workspace.path)
         await opened.review.runDeleteWithOwnWork()
         #expect(plans(opened).isEmpty)
@@ -240,11 +240,11 @@ struct ReviewDeleteDialogTests {
     func dialogThroughTheHost() async throws {
         let opened = try await open()
         let path = opened.workspace.path
-        await opened.review.beginDelete(opened.workspace)
+        await opened.review.finish.beginDelete(opened.workspace)
         let facts = try opened.review.deleteDialog()
         #expect(facts.hostKey != nil)
         #expect(facts.target == "main")
-        await opened.review.runDelete(choice: facts.defaultChoice)
+        await opened.review.finish.runDelete(choice: facts.defaultChoice)
         #expect(!opened.disk.exists(path))
         #expect(opened.review.dialog == nil)
         guard case .deleted(let title, _, false, _, let undo?)? = opened.review.notice else {
@@ -254,7 +254,7 @@ struct ReviewDeleteDialogTests {
         #expect(title == "\(opened.workspace.name) deleted")
         // The host keeps the trash: Undo brings the folder back through it.
         #expect(opened.disk.app.trash.holds(undo.batch))
-        await opened.review.undoDelete(undo)
+        await opened.review.finish.undoDelete(undo)
         #expect(opened.disk.exists(path))
     }
 
@@ -263,10 +263,10 @@ struct ReviewDeleteDialogTests {
         let opened = try await open()
         let pane = try #require(opened.project.tabs(for: opened.workspace).first?.orderedPanes.first)
         opened.disk.app.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: "ws", agentID: pane.agentID))
-        await opened.review.beginDelete(opened.workspace)
+        await opened.review.finish.beginDelete(opened.workspace)
         let facts = try opened.review.deleteDialog()
         #expect(facts.agentBusy)
-        await opened.review.runDelete(choice: facts.defaultChoice)
+        await opened.review.finish.runDelete(choice: facts.defaultChoice)
         #expect(!opened.disk.exists(opened.workspace.path))
         #expect(!opened.project.tabs.contains { $0.workspacePath == opened.workspace.path })
     }
@@ -285,8 +285,8 @@ struct ReviewDeleteDialogTests {
         opened.disk.leftBehind.afterStop.withLock { hook in
             hook = { @MainActor in review.closeDialog() }
         }
-        await review.beginDelete(opened.workspace)
-        await review.runDelete(choice: try review.deleteDialog().defaultChoice)
+        await review.finish.beginDelete(opened.workspace)
+        await review.finish.runDelete(choice: try review.deleteDialog().defaultChoice)
         #expect(opened.disk.exists(opened.workspace.path))
         #expect(review.notice == nil)
         #expect(!opened.project.tabs(for: opened.workspace).isEmpty)

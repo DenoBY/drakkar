@@ -24,7 +24,7 @@ struct AutomationFileEditor: View {
     var body: some View {
         editor
             // The key holds the version: a change from outside reads the file again.
-            .task(id: "\(key)#\(entry.hash ?? "")") { await ui.loadText(fullPath, in: slug) }
+            .task(id: "\(key)#\(entry.hash ?? "")") { await ui.actions.loadText(fullPath, in: slug) }
     }
 
     /// The file as its editor saves it.
@@ -60,11 +60,11 @@ struct AutomationFileEditor: View {
         let key = key
         return FlowCodeDisk(
             conflict: state.conflicts[key],
-            save: { [ui] text, base in ui.saveText(text, base: base, of: file) },
+            save: { [ui] text, base in ui.actions.saveText(text, base: base, of: file) },
             edited: { [state] edited in state.note(edited: edited, at: key) },
-            takeDisk: { [ui] in ui.takeDiskVersion(of: file) },
-            keepMine: { [ui] text in ui.keepMine(text, of: file) },
-            close: { [ui] in ui.closeConflicted(file) }
+            takeDisk: { [ui] in ui.actions.takeDiskVersion(of: file) },
+            keepMine: { [ui] text in ui.actions.keepMine(text, of: file) },
+            close: { [ui] in ui.actions.closeConflicted(file) }
         )
     }
 

@@ -596,7 +596,7 @@ final class DeleteDialog {
         guard let store, !store.isRunning else { return }
         run.isEnabled = false
         Task { [weak self] in
-            await store.saveUnsavedFiles()
+            await store.finish.saveUnsavedFiles()
             self?.enableButtons()
         }
     }
@@ -606,7 +606,7 @@ final class DeleteDialog {
         run.isEnabled = false
         let choice = choice
         Task { [weak self] in
-            await store.runDelete(choice: choice)
+            await store.finish.runDelete(choice: choice)
             // A refusal that leaves this dialog up, such as a Merge of it still running, gives Delete back;
             // a dialog with the new state replaces this one.
             self?.enableButtons()

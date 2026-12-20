@@ -56,4 +56,13 @@ struct GitLogMergeFilesTests {
         #expect(log.selectedFiles.map(\.path) == ["a.txt"])
         #expect(log.selectedMergeLine == "Merge of topic · 1 file resolved by hand")
     }
+
+    @Test("A file of the first parent's group compares against the first parent; of another, against its own")
+    func parentToCompare() async throws {
+        let (_, log) = try await selectedMerge(clash: false)
+        let state = GitLogPanelState(store: log)
+        #expect(state.parentToCompare(group: 0) == nil)
+        #expect(state.parentToCompare(group: 1) == log.selectedParents[1].hash)
+        #expect(state.parentToCompare(group: 2) == nil)
+    }
 }

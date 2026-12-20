@@ -55,9 +55,9 @@ struct ReviewFinishIntoBaseTests {
 
         let target = setup.review.mergeTarget(of: setup.workspace)
         #expect(target == MergeTarget(branch: "develop", folder: setup.project.project.root, isParent: false))
-        await setup.review.beginMerge(setup.workspace)
+        await setup.review.finish.beginMerge(setup.workspace)
         #expect(try mergeDialog(setup.review).target == "develop")
-        await setup.review.runMerge(.mergeCommit, deleteAfter: false)
+        await setup.review.finish.runMerge(.mergeCommit, deleteAfter: false)
 
         #expect(try await disk.git("log", "-1", "--format=%s", in: setup.repo).hasPrefix("Merge"))
         #expect(disk.exists(setup.repo.appending(path: "login.txt")))
@@ -77,13 +77,13 @@ struct ReviewFinishIntoBaseTests {
         #expect(target.checkout == .nowhere)
         #expect(setup.review.baseBranch(of: setup.workspace) == "develop")
         #expect(setup.workspace.commitsAhead == 1)
-        await setup.review.beginMerge(setup.workspace)
+        await setup.review.finish.beginMerge(setup.workspace)
         let facts = try mergeDialog(setup.review)
         #expect(facts.target == "develop")
         #expect(facts.refusal == nil)
         #expect(facts.uncommittedInTarget == 0)
         #expect(facts.into.rebaseRefusal != nil)
-        await setup.review.runMerge(.mergeCommit, deleteAfter: false)
+        await setup.review.finish.runMerge(.mergeCommit, deleteAfter: false)
 
         let parents = try await disk.git("log", "-1", "--format=%P", "develop", in: setup.repo)
         #expect(parents == "\(previous) \(branchTip)")
@@ -115,9 +115,9 @@ struct ReviewFinishIntoBaseTests {
         let disk = setup.disk
         let previous = try await disk.git("rev-parse", "develop", in: setup.repo)
 
-        await setup.review.beginMerge(setup.workspace)
+        await setup.review.finish.beginMerge(setup.workspace)
         setup.review.squashMessage = "Login in one"
-        await setup.review.runMerge(.squash, deleteAfter: false)
+        await setup.review.finish.runMerge(.squash, deleteAfter: false)
 
         #expect(try await disk.git("log", "-1", "--format=%P", "develop", in: setup.repo) == previous)
         #expect(try await disk.git("log", "-1", "--format=%s", "develop", in: setup.repo) == "Login in one")
@@ -132,8 +132,8 @@ struct ReviewFinishIntoBaseTests {
         let previous = try await disk.git("rev-parse", "develop", in: setup.repo)
         let tip = try await disk.git("rev-parse", "feature/login", in: setup.repo)
 
-        await setup.review.beginMerge(setup.workspace)
-        await setup.review.runMerge(.rebase, deleteAfter: false)
+        await setup.review.finish.beginMerge(setup.workspace)
+        await setup.review.finish.runMerge(.rebase, deleteAfter: false)
 
         let reason = MergeTarget.rebaseRefusal(into: "develop")
         #expect(setup.review.notice == .failure(title: "Nothing merged", detail: reason))
@@ -168,7 +168,7 @@ struct ReviewFinishIntoBaseTests {
 
         let target = review.mergeTarget(of: workspace)
         #expect(target.checkout == .elsewhere(holder.name))
-        await review.beginMerge(workspace)
+        await review.finish.beginMerge(workspace)
         let refusal = MergeRefusal.checkedOutElsewhere(branch: "feature/holder", place: holder.name)
         #expect(try mergeDialog(review).refusal == refusal)
         #expect(refusal.reason == "feature/holder is checked out in \(holder.name)")
@@ -184,16 +184,16 @@ struct ReviewFinishIntoBaseTests {
     func deleteMergedIntoBase() async throws {
         let setup = try await setup()
         let disk = setup.disk
-        await setup.review.beginMerge(setup.workspace)
-        await setup.review.runMerge(.mergeCommit, deleteAfter: false)
+        await setup.review.finish.beginMerge(setup.workspace)
+        await setup.review.finish.runMerge(.mergeCommit, deleteAfter: false)
         #expect(setup.workspace.isMerged)
 
-        await setup.review.beginDelete(setup.workspace)
+        await setup.review.finish.beginDelete(setup.workspace)
         let facts = try setup.review.deleteDialog()
         #expect(facts.target == "develop")
         #expect(facts.unmergedCommits == 0)
         #expect(facts.removed.mergedIntoBase)
-        await setup.review.runDelete(choice: facts.defaultChoice)
+        await setup.review.finish.runDelete(choice: facts.defaultChoice)
 
         guard case .deleted(let title, let detail, _, _, _) = setup.review.notice else {
             Issue.record("expected a deleted notice, got \(String(describing: setup.review.notice))")
@@ -218,14 +218,14 @@ struct ReviewFinishIntoBaseTests {
         try await disk.git("merge", "--quiet", "feature/login", in: setup.repo)
         await setup.project.refreshGit()
 
-        await setup.review.beginDelete(setup.workspace)
+        await setup.review.finish.beginDelete(setup.workspace)
         var choice = try setup.review.deleteDialog().defaultChoice
         #expect(try setup.review.deleteDialog().target == "develop")
         #expect(try setup.review.deleteDialog().unmergedCommits == 1)
         #expect(try !setup.review.deleteDialog().removed.mergedIntoBase)
         choice.deleteBranch = .ifMerged
         choice.confirmedLosingWork = true
-        await setup.review.runDelete(choice: choice)
+        await setup.review.finish.runDelete(choice: choice)
 
         guard case .deleted(let title, let detail, _, _, _) = setup.review.notice else {
             Issue.record("expected a deleted notice, got \(String(describing: setup.review.notice))")

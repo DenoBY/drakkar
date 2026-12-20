@@ -337,6 +337,6 @@ final class GroupDeleteDialog {
         let facts = facts
         let choice = choice
         close()
-        Task { await store.runGroupDelete(facts, choice: choice) }
+        Task { await store.groupFinish.runGroupDelete(facts, choice: choice) }
     }
 }

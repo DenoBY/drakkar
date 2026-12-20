@@ -65,6 +65,8 @@ package final class CommitStore {
     /// What the last commit across projects did, a line per project with checked files.
     package private(set) var projectCommits: [ProjectCommit] = []
 
+    /// Asks before Abort and Skip of the bar above the files; the window shows the questions as its delegate.
+    @ObservationIgnored package let askFirst = AskFirst()
     @ObservationIgnored private let services: GitScreenServices
     @ObservationIgnored private let git: any GitClient
     @ObservationIgnored private var lastCommitMessage = ""
@@ -462,6 +464,37 @@ package final class CommitStore {
     /// Counts the files changed since the stop that Abort loses besides the resolutions; `nil` when git could not.
     package func changesSinceStop(_ operation: GitOperation) async -> Int? {
         await project?.gitState.changesSinceStop(operation, in: copy)
+    }
+
+    /// What Abort or Skip of `operation` asks first: the files changed since the stop, counted afresh.
+    ///
+    /// - Returns: The question; `.drop` when the stop changed, or ended, while counted.
+    package func stopQuestion(
+        _ exit: OperationExit,
+        of operation: GitOperation
+    ) async -> AskFirstReading<GitOperation> {
+        let changes = await changesSinceStop(operation)
+        // Re-check after await: the stop may have moved on, or ended, while counted.
+        guard self.operation?.isSameStop(as: operation) == true else { return .drop }
+        return .ask(StopQuestion(exit: exit, operation: operation, changes: changes), operation)
+    }
+
+    /// Abort or Skip of the stop the bar shows: counts what it loses with the bar's buttons waiting, asks through
+    /// ``askFirst``, then ends the stop the question named.
+    ///
+    /// - Returns: The count and, once confirmed, the end; `nil` when there is no stop, or another count runs.
+    @discardableResult
+    package func endStop(_ exit: OperationExit) -> Task<Void, Never>? {
+        guard let operation else { return nil }
+        return askFirst.perform(
+            read: { await self.stopQuestion(exit, of: operation) },
+            run: { stop in
+                switch exit {
+                case .abort: await self.abortOperation(stop)
+                case .skip: await self.skipOperation(stop)
+                }
+            }
+        )
     }
 
     /// Undoes the stopped merge or rebase after the user confirmed it, then reads the copy again;

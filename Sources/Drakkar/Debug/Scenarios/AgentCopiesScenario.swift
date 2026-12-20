@@ -54,6 +54,7 @@ enum AgentCopiesScenario {
             "Sources/DrakkarState/Project/Worktrees/",
             "Sources/DrakkarState/Review/ProjectStore+ReviewTargets.swift",
             "Sources/DrakkarUI/Review/ReviewView.swift",
+            "Sources/DrakkarUI/Review/ReviewHeader.swift",
             "Sources/DrakkarUI/Review/ReviewTargetMenu.swift",
             "Sources/DrakkarHost/Workspaces/AgentCopyFiller.swift",
             "Sources/DrakkarHost/Workspaces/AgentFileLinks+Run.swift",

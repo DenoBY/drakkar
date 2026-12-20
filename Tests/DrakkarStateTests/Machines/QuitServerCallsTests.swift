@@ -66,10 +66,13 @@ struct QuitServerCallsTests {
         )
         harness.store.reviews = center
         let review = center.store(for: place)
-        await review.notesReady()
+        await review.notebook.notesReady()
         let copy = place.workspaces[0]
         review.review(copy)
-        #expect(review.addNote(path: "a.py", line: 1, onRemovedLine: false, code: "one", text: "Before quit") != nil)
+        #expect(
+            review.notebook.addNote(path: "a.py", line: 1, onRemovedLine: false, code: "one", text: "Before quit")
+                != nil
+        )
         return Noted(
             harness: harness,
             center: center,

@@ -58,7 +58,7 @@ package final class ReviewCenter {
             guard let project = store.project else { return false }
             return root == nil || PathKey.normalized(project.project.root) == root
         }
-        for review in reviews { await review.reloadNotes() }
+        for review in reviews { await review.notebook.reloadNotes() }
     }
 
     /// Writes the notes and drafts waiting to be kept for the next launch, before the app quits.

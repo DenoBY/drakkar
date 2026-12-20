@@ -59,7 +59,7 @@ extension ProjectStore: ProjectTabsDelegate {
     }
 
     func forgetDeferredDelete(of agentID: String) {
-        review?.forgetDeferredDelete(of: agentID)
+        review?.finish.forgetDeferredDelete(of: agentID)
     }
 
     func endAgent(in pane: PaneModel) {

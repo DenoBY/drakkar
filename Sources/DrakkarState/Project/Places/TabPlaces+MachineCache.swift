@@ -20,7 +20,7 @@ extension TabPlaces {
                     deletions: copy.deletions
                 )
             },
-            heldNotes: delegate?.review?.heldNotes ?? cachedHeldNotes,
+            heldNotes: delegate?.review?.notebook.heldNotes ?? cachedHeldNotes,
             sessions: listedSessions
         )
     }
@@ -34,14 +34,14 @@ extension TabPlaces {
     /// How many Review notes Send gave the agent of `pane` wait in it for the place's server; also those the last
     /// run left, before Review takes them.
     package func waitingNoteCount(in pane: PaneModel) -> Int {
-        if let review = delegate?.review { return review.waitingNoteCount(of: pane) }
+        if let review = delegate?.review { return review.notebook.waitingNoteCount(of: pane) }
         let waiting = cachedHeldNotes?.waiting.filter { $0.pane == pane.id } ?? []
         return waiting.reduce(0) { $0 + $1.notes.count }
     }
 
     /// Cancel of the Review notes waiting in `pane`: they go back to Review, unsent.
     package func cancelWaitingNotes(in pane: PaneModel) {
-        delegate?.openReview()?.cancelWaitingNotes(of: pane)
+        delegate?.openReview()?.notebook.cancelWaitingNotes(of: pane)
     }
 
     /// Lists what `snapshot` kept of the place, before its server answers.

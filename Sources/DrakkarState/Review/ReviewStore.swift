@@ -1,5 +1,6 @@
 import DrakkarCore
 import DrakkarModel
+import DrakkarProtocol
 import DrakkarServices
 import Foundation
 import Observation
@@ -55,11 +56,6 @@ package final class ReviewStore {
     package internal(set) var isRunning = false
     /// "Delete local copies of added files" in the Rollback dialog, kept for the next time it opens.
     package internal(set) var deletesAddedCopies = false
-    /// The open UNVERSIONED groups of CHANGED FILES per copy key (``ReviewTreeRow/unversionedGroup``), kept
-    /// while Drakkar runs; a group never opened starts closed.
-    private var unversionedFolds: [String: Set<String>] = [:]
-    /// SYNCED FILES, open or closed per copy.
-    private var agentFilesFolds = CopyFolds()
     /// What the changes shown, or being read, are compared with.
     package internal(set) var comparison: ReviewComparison = .uncommitted
     /// The base found for the target's branch; `nil` until it is read, or when the branch has none.
@@ -70,58 +66,22 @@ package final class ReviewStore {
     ///
     /// Its parent workspace holds uncommitted changes; the footer and its menu say so before the dialog opens.
     package internal(set) var targetMergeRefusal: MergeRefusal?
-    /// What the last Merge of each workspace of several repositories put in, by ``key(_:)``: `api → main, web →
-    /// main`; the footer says it while no project has commits again.
-    var mergedGroups: [String: String] = [:]
-    /// The conflict that stopped the last Merge of each workspace of several repositories, by ``key(_:)``.
-    var groupConflicts: [String: ConflictFacts] = [:]
-    /// Bases picked in the base list, by branch; they last until the project closes.
-    var pickedBases: [String: String] = [:]
-    /// The project picked in the header of each copy of several repositories, by ``key(_:)``: its prefix.
-    ///
-    /// A copy not in it shows all its projects; a pick lasts until the project closes.
-    var pickedProjects: [String: String] = [:]
-    /// The comparison chosen per copy, by ``key(_:)``; a copy not in it starts from
-    /// ``ReviewComparison/initial(isMain:)``.
-    @ObservationIgnored var comparisons: [String: ReviewComparison] = [:]
-    /// Bases found per copy, so the switch shows at once when the review comes back to it.
-    @ObservationIgnored var foundBases: [String: ReviewBase] = [:]
-    /// The commit each copy shows instead of its changes, by ``key(_:)``, with the file last shown in it; it stays
-    /// until the × of its chip or the project closes.
-    @ObservationIgnored var openCommits: [String: OpenCommit] = [:]
     /// The commit whose changes ``files`` hold: a reload while it is shown has nothing new to read.
     @ObservationIgnored var commitRead: String?
-    /// Notes on commits, by ``commitKey(_:_:)``: apart from the copy's own, whose line numbers are another
-    /// file's; never kept between launches.
-    var commitNotes: [String: [LineNote]] = [:]
-    /// Drafts on the files of commits, by ``commitKey(_:_:)`` and file, as ``draftPlaces`` and ``draftTexts`` are.
-    var commitDraftPlaces: [String: [String: NoteDraft.Place]] = [:]
-    @ObservationIgnored var commitDraftTexts: [String: [String: String]] = [:]
-
     @ObservationIgnored package private(set) weak var project: ProjectStore?
     @ObservationIgnored weak var center: ReviewCenter?
     /// The app the project is open in, as its center tells.
     @ObservationIgnored weak let app: AppStore?
-    var notesByCopy: [String: [LineNote]] = [:]
-    /// Where the drafts of each copy are, by file; their text is apart, so typing does not redraw Review.
-    var draftPlaces: [String: [String: NoteDraft.Place]] = [:]
-    @ObservationIgnored var draftTexts: [String: [String: String]] = [:]
-    /// The read of the notes and drafts kept from the last launch.
-    @ObservationIgnored var notesRestore: Task<Void, Never>?
-    /// True once the kept notes are in, or when nothing keeps them.
-    @ObservationIgnored var notesRestored = false
-    /// Copies forgotten while the kept notes were read: their kept notes are not taken.
-    @ObservationIgnored var forgottenBeforeRestore: Set<String> = []
-    /// Notes or drafts changed while the kept ones were read, to be kept once they are in.
-    @ObservationIgnored var notesChangedBeforeRestore = false
-    /// The notes and drafts as the host keeps them, as far as this store knows: the next change goes from them.
-    @ObservationIgnored var keptNotes: [String: CopyReviewNotes] = [:]
-    /// What the server of the place last kept while the notes wait on this Mac for it to answer; `nil` while they go
-    /// to it as they change.
-    @ObservationIgnored var heldBase: [String: CopyReviewNotes]?
-    /// The notes Send gave agents while the place's server did not answer: they wait in the agent's pane and go
-    /// to it once the server answers again.
-    var waitingNotes: [WaitingReviewNotes] = []
+    /// What Review keeps of each copy while Drakkar runs.
+    let memory = ReviewCopyMemory()
+    /// Notes on the lines of the copies and commits, and their drafts.
+    package let notebook: ReviewNotebook
+    /// The Conflicts dialog and Resolve myself.
+    package let conflicts: ReviewConflicts
+    /// Merge, Push and Delete of workspaces of one repository.
+    package let finish: ReviewFinish
+    /// Merge, Push and Delete of workspaces of several repositories.
+    package let groupFinish: ReviewGroupFinish
     @ObservationIgnored private var diffs: [String: FileDiff] = [:]
     /// Lines of files read for the diff, by path: new files, the selected file and files with notes.
     @ObservationIgnored var fileLines: [String: [String]] = [:]
@@ -129,31 +89,8 @@ package final class ReviewStore {
     @ObservationIgnored private var selectTask: Task<Void, Never>?
     /// The file picked last while its lines are still being read: ``selection`` shows the one before.
     @ObservationIgnored private var pickedFile: String?
-    /// The file last selected in each copy the review left, by ``key(_:)``.
-    @ObservationIgnored private var lastFiles: [String: String] = [:]
     /// A file asked for while the target stays the same; the next load selects it.
     @ObservationIgnored private var requestedFile: String?
-    /// Workspaces their own agent deleted with `delete_workspace`, or merged with `delete`, which this Mac's host
-    /// deletes once that agent's turn ends, by the id of the agent's pane: what the window knew at the ask.
-    @ObservationIgnored var deferredInHost: [String: DeferredInHost] = [:]
-    /// The Deletes an agent asked for that this Mac's host runs now, by the id the host's ask before their folders go
-    /// carries.
-    @ObservationIgnored var deletingInHost: [UUID: DeletingInHost] = [:]
-    /// The ids of every Delete this review asked this Mac's host to run now, over or not: an ask or an end with another
-    /// id is another client's Delete.
-    @ObservationIgnored var askedInHost: Set<UUID> = []
-    /// The merge this Mac's host runs for the Merge dialog shown as `dialog`, by the id its stop names: closing that
-    /// dialog stops it up to right before git.
-    @ObservationIgnored var mergingInHost: (dialog: Int, id: UUID)?
-    /// The Deletes asked of this Mac's host whose answer was lost, by their id: the end the host tells shows how they
-    /// went.
-    @ObservationIgnored var unknownInHost: [UUID: DeletingInHost] = [:]
-    /// The folders whose tabs the window retired for another client's Delete, under its trash batch: they get their
-    /// agents back if the workspace stays.
-    @ObservationIgnored var retiredForOthers: [OthersDelete: (batch: UUID, folders: [URL])] = [:]
-    /// The Conflicts dialog of each workspace as it was last shown, by ``key(_:)``: Close keeps what was
-    /// resolved, and Resolve… opens it again; the synced files' choices live only here.
-    @ObservationIgnored var conflictSessions: [String: ConflictsFacts] = [:]
 
     static let log = DrakkarLog(.git)
     /// The remote whose default branch and branch copies are the found bases.
@@ -164,8 +101,16 @@ package final class ReviewStore {
         self.center = center
         app = center.app
         noticeRelay = NoticeRelay { [weak project] notice in project?.post(.review(notice), category: .gitReview) }
+        notebook = ReviewNotebook(project: project, center: center)
+        conflicts = ReviewConflicts(project: project)
+        finish = ReviewFinish(project: project, center: center)
+        groupFinish = ReviewGroupFinish(project: project, center: center, finish: finish)
         project.review = self
-        restoreNotes()
+        notebook.delegate = self
+        conflicts.delegate = self
+        finish.delegate = self
+        groupFinish.delegate = self
+        notebook.restoreNotes()
     }
 
     /// Drops what the review keeps for the copy at `path`: its notes and drafts, also those kept for the next
@@ -175,26 +120,9 @@ package final class ReviewStore {
     /// path is used again, and the new workspace must not inherit any of it.
     func forget(copyAt path: URL) {
         let key = PathKey.normalized(path)
-        if notesByCopy[key] != nil { notesByCopy[key] = nil }
-        if draftPlaces[key] != nil { draftPlaces[key] = nil }
-        draftTexts[key] = nil
-        forgetKeptNotes(ofCopy: key)
-        // A detached copy's picked base is kept by its path.
-        if pickedBases[key] != nil { pickedBases[key] = nil }
-        if pickedProjects[key] != nil { pickedProjects[key] = nil }
-        if unversionedFolds[key] != nil { unversionedFolds[key] = nil }
-        var agentFolds = agentFilesFolds
-        agentFolds.forget(key)
-        if agentFolds != agentFilesFolds { agentFilesFolds = agentFolds }
-        comparisons[key] = nil
-        foundBases[key] = nil
-        lastFiles[key] = nil
-        conflictSessions[key] = nil
-        openCommits[key] = nil
-        let commits = Self.commitKeyPrefix(of: key)
-        commitNotes = commitNotes.filter { !$0.key.hasPrefix(commits) }
-        commitDraftPlaces = commitDraftPlaces.filter { !$0.key.hasPrefix(commits) }
-        commitDraftTexts = commitDraftTexts.filter { !$0.key.hasPrefix(commits) }
+        notebook.forget(copy: key)
+        memory.forget(key)
+        conflicts.conflictSessions[key] = nil
     }
 
     /// Forgets what the review keeps for each folder `result` removed, as ``forget(copyAt:)`` does: a folder a
@@ -216,6 +144,12 @@ package final class ReviewStore {
 
     // MARK: - Derived
 
+    /// True while the place Review shows is on a server that does not answer.
+    var isPlaceOffline: Bool {
+        guard let project else { return false }
+        return project.isServerPlace && !project.places.isLive
+    }
+
     /// The branch workspaces merge into: the main checkout's.
     package var mainBranch: String {
         project?.main.branch ?? "HEAD"
@@ -224,23 +158,6 @@ package final class ReviewStore {
     /// The name Review shows for a copy: the branch of the main checkout, a workspace's own name.
     package func name(of workspace: WorkspaceModel) -> String {
         workspace.isMain ? (project?.mainName ?? workspace.name) : workspace.name
-    }
-
-    /// Notes on what Review shows, in the order they were written: the target's changes, or the commit it shows.
-    package var notes: [LineNote] {
-        guard let target else { return [] }
-        guard let commit = comparison.commit else { return notes(of: target) }
-        return commitNotes[Self.commitKey(target, commit.hash)] ?? []
-    }
-
-    /// Notes on a working copy.
-    package func notes(of workspace: WorkspaceModel) -> [LineNote] {
-        notesByCopy[Self.key(workspace)] ?? []
-    }
-
-    /// Notes on a file of the target.
-    package func notes(inFile path: String) -> [LineNote] {
-        notes.filter { $0.note.path == path }
     }
 
     /// The changed files Review shows: the target's, or in a copy of several repositories those of the project
@@ -263,19 +180,14 @@ package final class ReviewStore {
 
     /// The target's UNVERSIONED groups that show their files (``ReviewTreeRow/unversionedGroup``).
     package var openUnversioned: Set<String> {
-        target.flatMap { unversionedFolds[Self.key($0)] } ?? []
+        target.flatMap { memory.unversionedFolds[Self.key($0)] } ?? []
     }
 
     /// Opens or closes the target's UNVERSIONED group `group`: the prefix of the project picked among several,
     /// else empty; the copy keeps it while Drakkar runs.
     package func setUnversionedOpen(_ isOpen: Bool, group: String = "") {
         guard let target, openUnversioned.contains(group) != isOpen else { return }
-        let key = Self.key(target)
-        if isOpen {
-            unversionedFolds[key, default: []].insert(group)
-        } else {
-            unversionedFolds[key]?.remove(group)
-        }
+        memory.setUnversionedOpen(isOpen, group: group, in: Self.key(target))
     }
 
     /// The UNVERSIONED group the untracked `file` is in, as ``openUnversioned`` names it: of the project picked
@@ -289,13 +201,13 @@ package final class ReviewStore {
     package var isAgentFilesOpen: Bool {
         guard let target else { return false }
         // The fold first: read on every render, so a fold made while it is forced open still redraws.
-        return agentFilesFolds.isOpen(in: Self.key(target)) || changedFiles.isEmpty
+        return memory.agentFilesFolds.isOpen(in: Self.key(target)) || changedFiles.isEmpty
     }
 
     /// Opens or closes the target's SYNCED FILES; the copy keeps it while Drakkar runs.
     package func setAgentFilesOpen(_ isOpen: Bool) {
         guard let target else { return }
-        agentFilesFolds.set(isOpen, in: Self.key(target))
+        memory.setAgentFilesOpen(isOpen, in: Self.key(target))
     }
 
     /// The files CHANGED FILES shows, in its order: the untracked ones only while their group is open.
@@ -312,12 +224,14 @@ package final class ReviewStore {
         return shown[index + offset].path
     }
 
-    /// The notes shown as one markdown message, `nil` without notes; those on a commit say which commit their line
-    /// numbers are of.
-    package var notesMarkdown: String? {
-        guard let commit = comparison.commit else { return ReviewMarkdown.render(notes) }
-        let title = ReviewMarkdown.commitTitle(hash: GitText.short(commit.hash), subject: commit.subject)
-        return ReviewMarkdown.render(notes, title: title)
+    /// True when Review can show the file at `path` of `copy` among its changes, as for a definition: the copy is
+    /// the target, its changes are shown rather than a commit, and the file is changed and still there.
+    package func showsChangedFile(_ path: String, of copy: URL) -> Bool {
+        guard let target, shownCommit == nil, copy.standardizedFileURL == target.path.standardizedFileURL else {
+            return false
+        }
+        // A file of another project than the one picked shows too: selecting it picks its project.
+        return targetFiles.contains { $0.path == path && $0.kind != .deleted }
     }
 
     /// True when the target is a workspace merged into the main branch with nothing new since; never while a
@@ -363,7 +277,7 @@ package final class ReviewStore {
             review(workspace)
             return
         }
-        lastFiles[Self.key(workspace)] = file
+        memory.lastFiles[Self.key(workspace)] = file
         pick(workspace)
         // Set after `pick`, which drops a file asked for in the copy it leaves.
         requestedFile = file
@@ -390,10 +304,11 @@ package final class ReviewStore {
             if agentFiles != ReviewAgentFiles() { agentFiles = ReviewAgentFiles() }
             agentDiffs = [:]
             let key = Self.key(workspace)
-            foundBase = foundBases[key]
+            foundBase = memory.foundBases[key]
             // A commit opened in the copy is what it shows until its chip's ×.
             comparison =
-                openCommits[key].map { .commit($0.commit) } ?? comparisons[key] ?? .initial(kind: workspace.kind)
+                memory.openCommits[key].map { .commit($0.commit) } ?? memory.comparisons[key]
+                ?? .initial(kind: workspace.kind)
             commitRead = nil
             commitsAhead = 0
         }
@@ -406,14 +321,14 @@ package final class ReviewStore {
     func keepShownFile() {
         guard let target, let path = pickedFile ?? selection?.file.path else { return }
         let key = Self.key(target)
-        if comparison.commit != nil { openCommits[key]?.file = path } else { lastFiles[key] = path }
+        if comparison.commit != nil { memory.openCommits[key]?.file = path } else { memory.lastFiles[key] = path }
     }
 
     /// The file the view of `workspace` shown now comes back to: the one last shown in its changes, or in the
     /// commit it shows.
     func lastFile(of workspace: WorkspaceModel) -> String? {
         let key = Self.key(workspace)
-        return comparison.commit != nil ? openCommits[key]?.file : lastFiles[key]
+        return comparison.commit != nil ? memory.openCommits[key]?.file : memory.lastFiles[key]
     }
 
     /// Asks the view of the target that is read next to show `file` first.
@@ -443,7 +358,7 @@ package final class ReviewStore {
             pick(project.main)
             return
         }
-        if let file = saved.file { lastFiles[Self.key(workspace)] = file }
+        if let file = saved.file { memory.lastFiles[Self.key(workspace)] = file }
         pick(workspace)
     }
 
@@ -486,7 +401,7 @@ package final class ReviewStore {
     package var compareBase: String? {
         guard let target else { return nil }
         guard targetProjects.isEmpty else { return shownSlice?.compareBase }
-        return pickedBases[Self.branchKey(target)] ?? foundBase?.name
+        return memory.pickedBases[Self.branchKey(target)] ?? foundBase?.name
     }
 
     /// True when ``compareBase`` is the target branch's own copy on origin: "vs" shows what is not pushed.
@@ -502,7 +417,7 @@ package final class ReviewStore {
             comparison == .uncommitted || canCompareWithBase
         else { return }
         leaveCommit()
-        comparisons[Self.key(target)] = comparison
+        memory.comparisons[Self.key(target)] = comparison
         self.comparison = comparison
         readAgain()
     }
@@ -513,9 +428,9 @@ package final class ReviewStore {
         guard let target else { return }
         if let shown = shownSlice { return pickBase(base, inProject: shown.project.prefix) }
         let branch = Self.branchKey(target)
-        pickedBases[branch] = base == foundBase?.name ? nil : base
+        memory.pickedBases[branch] = base == foundBase?.name ? nil : base
         leaveCommit()
-        comparisons[Self.key(target)] = .sinceBase
+        memory.comparisons[Self.key(target)] = .sinceBase
         comparison = .sinceBase
         readAgain()
     }
@@ -531,7 +446,7 @@ package final class ReviewStore {
     /// Closes the commit the target shows, its file kept nowhere, before another comparison takes its place.
     func leaveCommit() {
         guard let target, comparison.commit != nil else { return }
-        openCommits[Self.key(target)] = nil
+        memory.openCommits[Self.key(target)] = nil
         clearShown()
     }
 
@@ -558,16 +473,16 @@ package final class ReviewStore {
         let git = project.services.git
         let key = Self.key(workspace)
         // The notes kept from the last launch are checked against the files this load reads.
-        await notesReady()
+        await notebook.notesReady()
         do {
             var facts = try await copyFacts(of: workspace, base: mainBranch)
             // Worktrees nested in the copy show up as untracked folders; they are not its work.
             let nested = project.watch.nested(in: workspace.path)
             facts.status = facts.status.excluding(nested: nested)
             let base = await findBase(of: workspace, branch: facts.branch)
-            let compared = pickedBases[Self.branchKey(workspace)] ?? base?.name
+            let compared = memory.pickedBases[Self.branchKey(workspace)] ?? base?.name
             let comparison =
-                compared == nil ? .uncommitted : (comparisons[key] ?? .initial(kind: workspace.kind))
+                compared == nil ? .uncommitted : (memory.comparisons[key] ?? .initial(kind: workspace.kind))
             let diffBase = comparison == .sinceBase ? compared : nil
             let target: DiffTarget = diffBase.map { .sinceMergeBase(base: $0) } ?? .workingTree
             var found = try await git.diff(target, paths: [], contextLines: Self.contextLines, in: workspace.path)
@@ -590,21 +505,32 @@ package final class ReviewStore {
             if workspace.syncsAgentFiles, project.workspaces.contains(where: { $0 === workspace }) {
                 agent = await readAgentFiles(of: workspace)
             }
-            let noted = await readNotedFiles(in: workspace, found: found, read: lines, agent: agent)
+            let noted = await notebook.readNotedFiles(in: workspace, found: found, read: lines, agent: agent)
             lines.merge(noted.lines) { read, _ in read }
-            let keptForNotes = keptForNotes(of: workspace, found: found, agent: agent, unreadable: noted.unreadable)
+            let keptForNotes = notebook.keptForNotes(
+                of: workspace,
+                found: found,
+                agent: agent,
+                unreadable: noted.unreadable
+            )
             found += keptForNotes
-            let anchored = await anchoredNotes(of: workspace, found: found, lines: lines, agent: agent)
+            let anchored = await notebook.anchoredNotes(
+                of: workspace,
+                found: found,
+                lines: lines,
+                agent: agent,
+                previous: fileLines
+            )
             // Re-check after await: the target picker or View › Review may have pointed the review elsewhere.
             guard !Task.isCancelled, self.target === workspace else { return }
-            foundBases[key] = base
+            memory.foundBases[key] = base
             foundBase = base
             self.comparison = comparison
             commitsAhead = ahead
             targetMergeRefusal = refusal(into: into, uncommitted: parentUncommitted)
             if agent != nil || agentFiles != ReviewAgentFiles() { take(agent) }
             // Before the files show: the diff puts each note under the line it moved to.
-            take(anchored, of: workspace)
+            notebook.take(anchored, of: workspace)
             apply(found, lines: lines, facts: facts, keptForNotes: Set(keptForNotes.map(\.change.path)))
         } catch {
             guard !Task.isCancelled, self.target === workspace else { return }
@@ -741,7 +667,7 @@ package final class ReviewStore {
         selectTask?.cancel()
         rememberPosition(file: path)
         let commit = comparison.commit
-        if commit != nil { openCommits[Self.key(target)]?.file = path }
+        if commit != nil { memory.openCommits[Self.key(target)]?.file = path }
         let showsPictures = Self.showsPictures(file)
         if !showsPictures, let cached = fileLines[path] ?? (file.kind == .deleted ? [] : nil) {
             pickedFile = nil
@@ -812,203 +738,6 @@ package final class ReviewStore {
         DiffDocument.lines(of: text)
     }
 
-    // MARK: - Notes
-
-    /// Adds a note on a line of the target.
-    ///
-    /// - Parameters:
-    ///   - path: File of the line.
-    ///   - line: Line number: in the new file, or in the old one for a removed line.
-    ///   - onRemovedLine: True for a removed line.
-    ///   - code: Text of the line, quoted in the markdown.
-    ///   - text: The note.
-    /// - Returns: The note, `nil` when the text is empty or nothing is reviewed.
-    @discardableResult
-    package func addNote(path: String, line: Int, onRemovedLine: Bool, code: String, text: String) -> LineNote? {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard target != nil, !trimmed.isEmpty else { return nil }
-        let note = LineNote(
-            note: ReviewNote(path: path, line: line, code: code, text: trimmed, isOnRemovedLine: onRemovedLine),
-            onRemovedLine: onRemovedLine
-        )
-        changeNotes { $0.append(note) }
-        return note
-    }
-
-    /// Adds a note on a range of lines of the target, sent with its rows quoted.
-    ///
-    /// - Parameters:
-    ///   - excerpt: The picked rows; the note covers their new-file lines.
-    ///   - block: The rows as they go out, from ``DiffExcerpt/block(asDiff:newFileLines:)``.
-    ///   - rowLine: The last picked row, where the note shows: its old number when it is removed.
-    ///   - onRemovedLine: True when that row is removed.
-    ///   - text: The note.
-    /// - Returns: The note, `nil` when the text is empty, no rows are picked or nothing is reviewed.
-    @discardableResult
-    package func addRangeNote(
-        _ excerpt: DiffExcerpt,
-        block: String,
-        rowLine: Int,
-        onRemovedLine: Bool,
-        text: String
-    ) -> LineNote? {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard target != nil, let lines = excerpt.lines, !trimmed.isEmpty else { return nil }
-        let note = LineNote(
-            note: ReviewNote(
-                path: excerpt.path,
-                line: lines.lowerBound,
-                code: "",
-                text: trimmed,
-                endLine: lines.upperBound,
-                block: block
-            ),
-            onRemovedLine: onRemovedLine,
-            rowLine: rowLine,
-            rows: excerpt.rows
-        )
-        changeNotes { $0.append(note) }
-        return note
-    }
-
-    /// Adds back a note that was sent or cleared while it was being edited, with the new text.
-    ///
-    /// It keeps its rows, quoted code and block, and gets a new id: the note sent was another one.
-    ///
-    /// - Parameters:
-    ///   - note: The note as it was when the edit began, on the row it shows under now.
-    ///   - text: The edited text.
-    /// - Returns: The note, `nil` when the text is empty or nothing is reviewed.
-    @discardableResult
-    package func restoreNote(_ note: LineNote, text: String) -> LineNote? {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard target != nil, !trimmed.isEmpty else { return nil }
-        var restored = note
-        restored.note.id = UUID()
-        restored.note.text = trimmed
-        changeNotes { $0.append(restored) }
-        return restored
-    }
-
-    /// Changes the text of a note; empty text removes it.
-    package func updateNote(_ id: UUID, text: String) {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else {
-            removeNote(id)
-            return
-        }
-        guard let index = notes.firstIndex(where: { $0.id == id }) else { return }
-        changeNotes { $0[index].note.text = trimmed }
-    }
-
-    /// Removes a note.
-    package func removeNote(_ id: UUID) {
-        changeNotes { $0.removeAll { $0.id == id } }
-    }
-
-    /// Removes every note shown: the target's, or those on the commit it shows.
-    package func clearNotes() {
-        changeNotes { $0 = [] }
-    }
-
-    /// Changes the notes shown: the target's own, kept between launches, or those on the commit it shows.
-    private func changeNotes(_ change: (inout [LineNote]) -> Void) {
-        guard let target else { return }
-        if let commit = comparison.commit {
-            let key = Self.commitKey(target, commit.hash)
-            var notes = commitNotes[key] ?? []
-            change(&notes)
-            commitNotes[key] = notes.isEmpty ? nil : notes
-            return
-        }
-        let key = Self.key(target)
-        var notes = notesByCopy[key] ?? []
-        change(&notes)
-        notesByCopy[key] = notes.isEmpty ? nil : notes
-        notesChanged()
-    }
-
-    /// Types all notes shown as one message into the prompt of `agent`, or of ``targetAgent`` for `nil`, and
-    /// switches to its pane, which so becomes the agent Send picks next.
-    ///
-    /// The notes are cleared once sent; while the place's server does not answer they wait in the agent's pane for
-    /// it. Without a running agent a notice says why nothing was sent.
-    package func sendNotes(to agent: PaneModel? = nil) {
-        guard let target else { return }
-        // Notes on a commit live only in this window: they go now or stay.
-        if comparison.commit != nil {
-            guard let markdown = notesMarkdown, deliver(markdown, to: target, agent: agent, activating: true) else {
-                return
-            }
-            clearNotes()
-        } else if isPlaceOffline {
-            wait(notesOf: target, for: agent)
-        } else {
-            send(notesOf: target, activating: true, agent: agent)
-        }
-    }
-
-    /// Types the notes of `copy` as one message into the prompt of its running agent and clears them.
-    ///
-    /// - Parameters:
-    ///   - copy: The copy whose notes go.
-    ///   - activating: Switches to the agent's pane, as Send does.
-    ///   - agent: The agent they go to; `nil` for the copy's ``runningAgent(of:)``.
-    func send(notesOf copy: WorkspaceModel, activating: Bool, agent: PaneModel? = nil) {
-        guard let markdown = ReviewMarkdown.render(notes(of: copy)),
-            deliver(markdown, to: copy, agent: agent, activating: activating)
-        else { return }
-        notesByCopy[Self.key(copy)] = nil
-        notesChanged()
-    }
-
-    /// Types `markdown` into the prompt of a running agent of `copy`; a notice says why when it cannot.
-    ///
-    /// - Parameters:
-    ///   - markdown: The message.
-    ///   - copy: The copy the notes were written on.
-    ///   - agent: The agent it goes to; `nil` for the copy's ``runningAgent(of:)``.
-    ///   - activating: Switches to the agent's pane, as Send does.
-    /// - Returns: True when the text went to the agent.
-    func deliver(_ markdown: String, to copy: WorkspaceModel, agent: PaneModel?, activating: Bool) -> Bool {
-        guard let project else { return false }
-        guard let pane = sendingAgent(agent, of: copy), let tab = project.tab(of: pane) else {
-            refuseNotRunning(in: copy)
-            return false
-        }
-        if activating {
-            // Focus makes it the agent Send picks next.
-            project.tabState.paneFocused(pane)
-            project.tabState.activate(tab)
-        }
-        guard center?.delegate?.sendToAgent(markdown, in: pane, of: project) == true else {
-            refuseNotReady(in: copy)
-            return false
-        }
-        return true
-    }
-
-    /// Says the notes were not sent to `copy`, as its agent's terminal cannot take them yet.
-    func refuseNotReady(in copy: WorkspaceModel) {
-        notice = .failure(title: "Notes not sent", detail: "The terminal of \(name(of: copy)) is not ready yet.")
-    }
-
-    /// The agent the notes of `copy` go to: `agent` while it runs there, or the copy's ``runningAgent(of:)`` for
-    /// `nil`; `nil` when that one does not run.
-    func sendingAgent(_ agent: PaneModel?, of copy: WorkspaceModel) -> PaneModel? {
-        guard let agent else { return runningAgent(of: copy) }
-        return runningAgents(of: copy).first { $0 === agent }
-    }
-
-    /// Says nothing was sent to `copy`, as no agent runs there to take the notes.
-    func refuseNotRunning(in copy: WorkspaceModel) {
-        let agent = AgentKind.defaultAgent.name
-        notice = .failure(
-            title: "\(agent) is not running",
-            detail: "Nothing was sent; the notes stay. Start \(agent) in \(name(of: copy)), then send again."
-        )
-    }
-
     // MARK: - Notices and dialogs
 
     /// The agent of a copy when it runs: started, not exited, its program found.
@@ -1043,23 +772,46 @@ package final class ReviewStore {
 
     /// Closes the open dialog without doing anything.
     package func closeDialog() {
-        stopMergeOfDialog()
+        finish.stopMerge(ofDialog: dialogGeneration)
         dialog = nil
         dialogGeneration += 1
     }
 
     func show(_ dialog: ReviewDialog) {
-        stopMergeOfDialog()
+        finish.stopMerge(ofDialog: dialogGeneration)
         self.dialog = dialog
         dialogGeneration += 1
     }
 
-    /// Stops the merge the dialog shown now asked this Mac's host for, which goes on only up to right before git: the
-    /// dialog no longer waits for it.
-    private func stopMergeOfDialog() {
-        guard let merging = mergingInHost, merging.dialog == dialogGeneration, let app else { return }
-        mergingInHost = nil
-        let deletes = app.hostDeletes(of: project)
-        Task { await deletes.stopMerge(merging.id) }
+    /// True for the failure of a call to a server that does not answer.
+    static func isOffline(_ error: any Error) -> Bool {
+        if case HostError.offline = error { return true }
+        return false
+    }
+
+    /// Merge of a workspace on `machine`, which does not answer: says why nothing runs, once per click.
+    package func refuseMergeOffline(on machine: String) {
+        notice = .mergeOffline(machine: machine)
+    }
+}
+
+extension ReviewStore: ReviewNotebookDelegate {}
+
+extension ReviewStore: ReviewConflictsDelegate {}
+
+extension ReviewStore: ReviewFinishDelegate {}
+
+extension ReviewStore: ReviewGroupFinishDelegate {}
+
+/// What Review says of a place whose server does not answer.
+package enum ReviewWording {
+    /// `Can't merge: dev-1 is offline`.
+    package static func mergeOffline(_ machine: String) -> String {
+        "Can't merge: \(machine) is offline"
+    }
+
+    /// Why Merge waits.
+    package static func mergeOfflineDetail(_ machine: String) -> String {
+        "Merge and Push run on \(machine), so they wait for the connection. They are not queued."
     }
 }
