@@ -580,12 +580,6 @@ final class ConnectionsDialogs {
         )
     }
 
-    private static func note(_ text: RichText) -> TextLabel {
-        let label = note("")
-        label.attributedStringValue = text.value
-        return label
-    }
-
     private func present(_ question: Question, as dialog: ConnectionsDialog) {
         guard let window else { return }
         let cancel = ChromeButton("Cancel", style: .plain)
