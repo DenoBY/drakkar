@@ -14,7 +14,7 @@ protocol AgentCopiesApp: AnyObject {
     /// What is kept about each project.
     var preferencesApp: any SavedPreferencesApp { get }
     /// Deleted workspaces waiting in this Mac's trash.
-    var workspaceTrash: WorkspaceTrash { get }
+    var trash: TrashKeeper { get }
 }
 
 extension AppStore: AgentCopiesApp {}

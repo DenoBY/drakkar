@@ -69,6 +69,8 @@ protocol ProjectGroupsApp: AnyObject {
 
 extension AppStore {
     var groupsApp: any ProjectGroupsApp { workspaceGroups }
+    /// The worktrees the project's parts move to the trash and bring back.
+    var trash: TrashKeeper { workspaceTrash.trash }
 }
 
 /// Starting the agents of a project's panes and following what they do.

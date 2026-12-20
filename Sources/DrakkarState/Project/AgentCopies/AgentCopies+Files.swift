@@ -89,7 +89,7 @@ extension AgentCopies: WorkspaceHoldsDelegate {
             PathKey.normalized(workspace.path) == key
                 && (copy.markerParentID == nil || workspace.markerID == copy.markerParentID)
         }
-        guard !listed, app?.workspaceTrash.trash.offersUndo(of: parent) != true else { return nil }
+        guard !listed, app?.trash.offersUndo(of: parent) != true else { return nil }
         return parent
     }
 

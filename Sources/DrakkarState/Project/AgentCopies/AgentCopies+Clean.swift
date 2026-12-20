@@ -480,7 +480,7 @@ extension AgentCopies {
             ),
             projects: nil
         )
-        app.workspaceTrash.trash.keep(result.trashed, batch: batch)
+        app.trash.keep(result.trashed, batch: batch)
         guard result.stopped else { return .removed }
         return .failed(result.stopReason ?? "git stopped the removal")
     }

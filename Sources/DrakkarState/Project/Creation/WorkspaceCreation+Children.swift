@@ -309,7 +309,7 @@ extension WorkspaceCreation {
 
     /// The deleted workspace whose worktree of the project at `root`, waiting in the trash, holds `branch`.
     private func trashedHolder(of branch: String, in root: URL) -> TrashedBranchHolder? {
-        guard let app, let held = app.workspaceTrash.trash.holding(branch: branch, in: root) else { return nil }
+        guard let app, let held = app.trash.holding(branch: branch, in: root) else { return nil }
         let folder = held.group?.folder ?? held.record.original
         let names = app.preferencesApp.preferences(for: held.group?.root ?? root).workspaceNames
         let name = WorkspaceTitle.shown(
