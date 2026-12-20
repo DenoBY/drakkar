@@ -51,15 +51,21 @@ extension WorkspaceSettingsScenario {
             _ = try s.ui.accessibleButton("Cancel", in: window)
             let asks = s.ui.accessibleElements(in: window).filter(isAskClaude)
             try s.check(asks.isEmpty, "no Ask claude", got: asks.map(\.name).joined(separator: " | "))
-            let text = try setupEditor(in: window, s: s).string
-            try s.check(text.contains(typed), "the edit still in view", got: text)
+            // The fields can't change now: the edit stays in view as text.
+            let shown = s.ui.accessibleElements(in: window).map(\.name).filter { $0.contains(typed) }
+            try s.check(!shown.isEmpty, "the edit still in view", got: "gone")
         }
         await s.shot("file-took-over", of: window)
 
         try await s.step("Click Reload") {
             try s.user.press(try s.ui.accessibleButton("Reload", in: window))
         } expect: {
-            try requireSheet("In \(WorkspaceConfig.relativePath) — commit it to share.", in: window, s: s)
+            // Its line says what git sees of the folder, which the scripts kept out of git decide.
+            try s.check(
+                s.ui.showsText(startingWith: "In \(WorkspaceConfig.relativePath)", in: window),
+                "the settings in the file",
+                got: s.ui.buttonSummary(in: window)
+            )
             try s.check(!s.ui.showsText(warning, in: window), "the warning gone", got: "still there")
             try s.check(s.ui.showsText(fileSetup, in: window), "the file's setup shown", got: "none")
             let edits = s.ui.accessibleElements(in: window).map(\.name).filter { $0.contains(typed) }
