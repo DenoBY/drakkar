@@ -14,7 +14,7 @@ enum ProjectTrashScenario {
     static let scenario = Scenario(
         block: .workspaces,
         covers: ScenarioPaths(
-            "Sources/DrakkarState/App/AppStore+ProjectTrash.swift",
+            "Sources/DrakkarState/App/ProjectTrash.swift",
             "Sources/DrakkarState/App/KnownProjects+Removal.swift",
             "Sources/DrakkarServices/Persistence/TrashedProjectRecord.swift",
             "Sources/DrakkarUI/Welcome/ProjectRowMenu.swift",

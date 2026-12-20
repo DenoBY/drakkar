@@ -51,7 +51,7 @@ enum ServerPlaceScenario {
             "Sources/DrakkarState/MachineScreens/MachinePlaceChoices.swift",
             "Sources/DrakkarState/MachineScreens/NewWorkspaceMachines.swift",
             "Sources/DrakkarMachineLink/PlaceSheets+Remove.swift",
-            "Sources/DrakkarState/Machines/AppStore+PlaceRemoval.swift",
+            "Sources/DrakkarState/Machines/PlaceRemovals.swift",
             "Sources/DrakkarUI/Machines/MachinePlaceMenu.swift",
             "Sources/DrakkarState/MachineScreens/RemoveFromMachineModel.swift",
             "Sources/DrakkarUI/Machines/RemoveFromMachineView.swift",

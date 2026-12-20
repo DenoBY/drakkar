@@ -26,7 +26,7 @@ enum TeardownAtPurgeScenario {
     static let scenario = Scenario(
         block: .workspaces,
         covers: ScenarioPaths(
-            "Sources/DrakkarState/App/AppStore+FailedTeardowns.swift",
+            "Sources/DrakkarState/App/WorkspaceTrash.swift",
             "Sources/DrakkarUI/Window/ProjectWindowController.swift",
             "Sources/DrakkarUI/Window/FailedTeardownOutput.swift",
             "Sources/DrakkarUI/Components/StatusDot.swift",

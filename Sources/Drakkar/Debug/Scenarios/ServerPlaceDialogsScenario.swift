@@ -31,7 +31,7 @@ enum ServerPlaceDialogsScenario {
             "Sources/DrakkarUI/WorkspaceSettings/WorkspaceSettingsMachines+Copies.swift",
             "Sources/DrakkarState/Files/FileSender.swift",
             "Sources/DrakkarState/Machines/SharedFilesRunner.swift",
-            "Sources/DrakkarState/App/AppStore+ProjectTrash.swift",
+            "Sources/DrakkarState/App/ProjectTrash.swift",
             "Sources/DrakkarUI/Welcome/ProjectRowMenu.swift",
         ),
         summary:
