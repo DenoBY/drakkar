@@ -218,6 +218,10 @@ final class ScenarioContext {
     /// the window the user looked at is still the one they look at, as when no picture is taken.
     func shot(_ name: String, of window: NSWindow?) async {
         guard takesShots else { return }
+        guard app.updateRequired == nil else {
+            await takePicture(name, of: window)
+            return
+        }
         // A slow picture would outlast the notices, and the next step would miss what the user saw.
         let stack = NoticeStack.of(window)
         let store = app.store

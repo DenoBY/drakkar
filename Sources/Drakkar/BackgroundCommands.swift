@@ -4,6 +4,7 @@ import DrakkarHostDarwin
 import DrakkarModel
 import DrakkarRemote
 import DrakkarServices
+import DrakkarState
 import DrakkarUI
 import Foundation
 
@@ -83,6 +84,11 @@ enum BackgroundCommands {
         _ processes: SystemProcessRunner,
         _ environment: [String: String]
     ) async -> Int32 {
+        // The app of a newer Drakkar's data stops at launch, and so does its background program.
+        if !AppUpdates.isLocalBuild(version), LastDrakkar(folder: folder).isNewer(than: version) {
+            DrakkarLog(.automations).notice("A newer Drakkar's data: the background program stops")
+            return 0
+        }
         let settings: @Sendable () async -> Settings = { await FileSettingsStore(folder: folder).load() }
         let platform = DarwinPlatform(processes: processes, sleepHold: PowerAssertionHold())
         let engine = HostEngine.scheduler(

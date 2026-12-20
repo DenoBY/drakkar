@@ -11,13 +11,45 @@ import Foundation
 /// The app a scenario drives: the delegate AppKit talks to and what its launch built.
 struct ScenarioApp {
     let delegate: AppDelegate
-    let launched: LaunchedApp
+    private let built: LaunchedApp?
+    /// The only window of a launch that stopped at a newer Drakkar's data, which built nothing else.
+    let updateRequired: NSWindow?
     /// The updater the scenario plays an update with (``Scenario/playsUpdates``).
     var playedUpdater: PlayedUpdater?
     /// The browser that takes the pages the app opens (``Scenario/usesStandInBrowser``).
     var browser: ScenarioBrowser?
     /// The Keychain the app keeps connections' values and sign-ins in, in memory for the run.
     var keychain: (any KeychainStore)?
+
+    /// The app as `launched` built it.
+    init(
+        delegate: AppDelegate,
+        launched: LaunchedApp,
+        playedUpdater: PlayedUpdater?,
+        browser: ScenarioBrowser?,
+        keychain: (any KeychainStore)?
+    ) {
+        self.delegate = delegate
+        built = launched
+        updateRequired = nil
+        self.playedUpdater = playedUpdater
+        self.browser = browser
+        self.keychain = keychain
+    }
+
+    /// The app of a launch that stopped at a newer Drakkar's data and shows `updateRequired` alone.
+    init(delegate: AppDelegate, updateRequired: NSWindow, playedUpdater: PlayedUpdater?) {
+        self.delegate = delegate
+        built = nil
+        self.updateRequired = updateRequired
+        self.playedUpdater = playedUpdater
+    }
+
+    /// What the launch built; a launch that stopped at a newer Drakkar's data built nothing.
+    var launched: LaunchedApp {
+        guard let built else { preconditionFailure("The launch stopped at a newer Drakkar's data") }
+        return built
+    }
 
     var store: AppStore { launched.store }
     var pool: TerminalPool { launched.pool }
@@ -132,6 +164,10 @@ final class ScenarioRun {
 
     /// Runs the scenario on the launched app, then ends the process.
     func perform(on app: ScenarioApp) async {
+        if let window = app.updateRequired {
+            await performStopped(on: app, window: window)
+            return
+        }
         // The stand-in claude sends no hooks: what the scenario plays reaches the host's turns too.
         app.store.playHooks(into: app.launched.thisMac.engine)
         watchTheClock()
@@ -179,6 +215,27 @@ final class ScenarioRun {
                     message: "the launch ended without quitting for the next one"
                 )
             }
+        } catch let failed as ScenarioStepFailed {
+            Self.log.notice("Scenario failed at \(failed.step)")
+        } catch {
+            recorder.failRun(step: recorder.runningStep ?? "scenario", message: ScenarioOutput.describe(error))
+        }
+        end()
+    }
+
+    /// Runs the scenario on a launch that stopped at a newer Drakkar's data, its one window `window`, then ends the
+    /// process.
+    private func performStopped(on app: ScenarioApp, window: NSWindow) async {
+        watchTheClock()
+        let context = ScenarioContext(app: app, root: root, launch: launch, takesShots: takesShots, recorder: recorder)
+        do {
+            try await context.step("Drakkar starts and stops at the data") {
+            } expect: {
+                try context.check(window.isVisible, "the window that asks for the update", got: "none")
+                let others = NSApp.windows.filter { $0.isVisible && $0 !== window }
+                try context.check(others.isEmpty, "no other window", got: "\(others.count)")
+            }
+            try await scenario.body(context)
         } catch let failed as ScenarioStepFailed {
             Self.log.notice("Scenario failed at \(failed.step)")
         } catch {

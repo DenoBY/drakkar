@@ -24,6 +24,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var updates: AppUpdates?
     /// Sparkle, for a build with a version outside a harness: a build from source is never updated.
     private var sparkle: SparkleUpdater?
+    /// The only window of a launch that stopped at the data of a newer Drakkar.
+    private var updateRequired: UpdateRequiredWindow?
     private var review: ReviewCoordinator?
     /// This Drakkar's hold on its data folder, kept until it quits.
     private var instance: InstanceLock?
@@ -113,6 +115,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 return
             }
         #endif
+        let environment = LaunchEnvironment.user(folder: folder)
+        if stopsForNewerData(environment) { return }
         let settingsStore = FileSettingsStore(folder: folder)
         Task {
             // Before any service, terminal or language server starts: children inherit this environment.
@@ -125,7 +129,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 terminalApp: terminalApp,
                 settingsStore: settingsStore,
                 keepAwake: settings.keepAwakeWhileWorking,
-                environment: .user(folder: folder)
+                environment: environment
             )
         }
     }
@@ -180,6 +184,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             hold(lock, folder: run.environment.folder)
             // Before the shell environment is read: the resolving shell and every pane inherit it.
             for (name, value) in run.environment.processVariables { setenv(name, value, 1) }
+            if stopsForNewerData(run.environment), let window = updateRequired?.window {
+                let played = run.environment.playedUpdates?.updater as? PlayedUpdater
+                Task { await run.perform(on: ScenarioApp(delegate: self, updateRequired: window, playedUpdater: played)) }
+                return
+            }
             Task {
                 await ShellEnvironment.load()
                 guard let terminalApp = startTerminal(resources: resources, drawsCoveredWindows: true) else { return }
@@ -468,6 +477,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             files: filesProvider,
             thisMac: thisMacHooks
         )
+    }
+
+    /// Stops the launch at data a newer Drakkar wrote, before anything reads or writes it, and shows the window that
+    /// updates Drakkar instead; otherwise records this version as the last launched. A build from source does neither.
+    ///
+    /// - Returns: True when the launch stopped.
+    private func stopsForNewerData(_ environment: LaunchEnvironment) -> Bool {
+        let (updater, version) = environment.updater(sparkle: sparkle, version: Self.version)
+        guard !AppUpdates.isLocalBuild(version) else { return false }
+        let last = LastDrakkar(folder: environment.folder)
+        guard last.isNewer(than: version) else {
+            last.record(version)
+            return false
+        }
+        log.notice("A newer Drakkar's data: the launch stops", detail: version)
+        Self.scaleInterface(fontSize: nil)
+        let window = UpdateRequiredWindow(
+            model: UpdateRequired(updater: updater, currentVersion: version),
+            dataPath: Self.displayPath(environment.folder.url)
+        )
+        window.show(activating: environment.activatesApp)
+        updateRequired = window
+        return true
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
