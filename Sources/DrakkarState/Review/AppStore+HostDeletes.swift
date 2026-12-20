@@ -229,7 +229,7 @@ extension AppStore {
             // A subagent's copy: its row is current while it stands for the copy; the record stays, so an Add goes on.
             kept =
                 project.agentCopies.isGroupCopy(own.workspace)
-                ? project.removalHold(of: own.workspace, folders: retiring.folders, checking: .running)
+                ? project.removals.removalHold(of: own.workspace, folders: retiring.folders, checking: .running)
                     .map { DeleteRefusal($0, of: name) }
                 : DeleteRefusal(reason: RemovalSnapshot.changedMeanwhile)
         } else if !review.isCurrent(own.workspace) {
@@ -239,7 +239,7 @@ extension AppStore {
             // edits in the editor: they keep it. Nor did one agree to stop an agent: read right before the tabs retire.
             let checks: RemovalChecks = own.byUser ? [.running, .unsaved] : [.running, .unsaved, .workingAgent]
             kept =
-                project.removalHold(
+                project.removals.removalHold(
                     of: own.workspace,
                     folders: retiring.folders,
                     group: retiring.group,
@@ -311,7 +311,7 @@ extension AppStore {
         // checks would start a turn there.
         let checks: RemovalChecks =
             own.dialog == nil && !own.byUser ? [.running, .unsaved, .workingAgent] : [.running, .unsaved]
-        return project.removalHold(
+        return project.removals.removalHold(
             of: own.workspace,
             folders: retiring.folders,
             checking: checks,
@@ -337,7 +337,7 @@ extension AppStore {
             let workspace = project.workspace(at: retiring.workspace)
         else { return nil }
         let checks: RemovalChecks = [.reviewBusy, .finishing, .running, .unsaved]
-        if let hold = project.removalHold(of: workspace, folders: retiring.folders, checking: checks) {
+        if let hold = project.removals.removalHold(of: workspace, folders: retiring.folders, checking: checks) {
             return DeleteRefusal(hold, of: workspace.name)
         }
         // Another client's Delete now is none of the window's deferred ones, whatever pane asked.
@@ -361,7 +361,7 @@ extension AppStore {
             let workspace = project.workspace(at: retiring.workspace)
         else { return nil }
         // The Add would keep the record of a workspace gone.
-        let hold = project.removalHold(
+        let hold = project.removals.removalHold(
             of: workspace,
             folders: retiring.folders,
             group: retiring.group,
@@ -479,7 +479,7 @@ extension AppStore {
             review.showKept(ended.name, refusal, merged: asked?.merged ?? false)
         case .removed(let result, let batch):
             trash.keepElsewhere(result.trashed, batch: batch)
-            project.noteRemoval(result)
+            project.removals.noteRemoval(result)
             review.forgetRemoved(result)
             // The branch the host measured the work against at the end, as the branch that stays was kept for it.
             let target = ended.target ?? asked?.target ?? project.main.branch ?? "HEAD"

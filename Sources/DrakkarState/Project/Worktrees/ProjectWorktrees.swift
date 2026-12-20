@@ -29,8 +29,6 @@ protocol ProjectWorktreesDelegate: AnyObject {
     var members: [ProjectStore] { get }
     func workspace(at path: URL) -> WorkspaceModel?
     func mergeTarget(of workspace: WorkspaceModel) -> MergeTarget
-    func forgetMergeIfMoved(_ workspace: WorkspaceModel) async
-    func scheduleMergeChecks(after refreshed: [WorkspaceModel])
     func noteMergedInBacklog(_ workspace: WorkspaceModel, commit: String?, wholeGroup: Bool)
     func noteMergeUndoneInBacklog(_ workspace: WorkspaceModel)
     func noteWorkspaceDeleted(at path: String, batch: UUID?, wasMerged: Bool)
@@ -55,7 +53,7 @@ extension ProjectStore: ProjectWorktreesDelegate {
 
     func forgetReviewNotes(at path: URL) {
         // Review may not be open yet: its notes kept from the last launch still name the path.
-        (review ?? app?.reviews?.store(for: self))?.forget(copyAt: path)
+        openReview()?.forget(copyAt: path)
     }
 }
 

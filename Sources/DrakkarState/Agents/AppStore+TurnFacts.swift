@@ -67,7 +67,7 @@ extension AppStore {
             pane.lastActivity = Date()
             noteUnseen(of: pane, in: place.tab, of: project, from: before)
             // An agent's child that stopped waiting may be merged into its parent already.
-            project.scheduleMergeChecks(after: [project.workspace(of: place.tab)])
+            project.removals.scheduleMergeChecks(after: [project.workspace(of: place.tab)])
         case .none, .held, .released(nil):
             break
         }
@@ -80,6 +80,6 @@ extension AppStore {
         let outcome = endTurn(of: pane)
         statusChanged(of: agent, from: before)
         guard pane.status == .done || outcome != .goesOn, let place = agent.place else { return }
-        place.project.scheduleMergeChecks(after: [place.project.workspace(of: place.tab)])
+        place.project.removals.scheduleMergeChecks(after: [place.project.workspace(of: place.tab)])
     }
 }

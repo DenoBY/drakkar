@@ -26,11 +26,17 @@ protocol WorkspaceGroupsDelegate: AnyObject {
     func recordWorkspaceEvent(_ event: BacklogEvent)
     /// Puts a row per workspace in a root without git, which no worktree list names.
     func listGroups(_ groups: [WorkspaceGroup], present: [String: Bool])
+    /// True while a Merge or removal of `workspace` runs, which refuses an Add.
+    func isBeingFinished(_ workspace: WorkspaceModel) -> Bool
 }
 
 extension ProjectStore: WorkspaceGroupsDelegate {
     func listGroups(_ groups: [WorkspaceGroup], present: [String: Bool]) {
         worktrees.listGroups(groups, present: present)
+    }
+
+    func isBeingFinished(_ workspace: WorkspaceModel) -> Bool {
+        removals.finishingByUser.contains(PathKey.normalized(workspace.path))
     }
 }
 
@@ -77,8 +83,6 @@ package final class WorkspaceGroups {
     let model: ProjectModel
     /// The watch on the project's folder: the worktree list the records are made from.
     let watch: ProjectWatch
-    /// The merges and removals of the project's workspaces under way, which refuse an Add.
-    let removals: WorkspaceRemovals
     /// The workspaces of the folder of several this project is a hidden member of; `nil` for a project with a window.
     @ObservationIgnored weak let owner: WorkspaceGroups?
     @ObservationIgnored weak let app: (any WorkspaceGroupsApp)?
@@ -86,13 +90,11 @@ package final class WorkspaceGroups {
     init(
         model: ProjectModel,
         watch: ProjectWatch,
-        removals: WorkspaceRemovals,
         owner: WorkspaceGroups?,
         app: (any WorkspaceGroupsApp)?
     ) {
         self.model = model
         self.watch = watch
-        self.removals = removals
         self.owner = owner
         self.app = app
     }

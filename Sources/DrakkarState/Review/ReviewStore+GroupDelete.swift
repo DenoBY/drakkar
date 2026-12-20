@@ -187,7 +187,7 @@ extension ReviewStore {
             project.removals.finishingByUser.remove(key)
         }
         // The Add would keep the record of a workspace gone; while Delete holds it, no Add starts.
-        if let hold = project.removalHold(
+        if let hold = project.removals.removalHold(
             of: workspace,
             folders: facts.removedFolders,
             group: facts.group.id,
@@ -357,7 +357,7 @@ extension ReviewStore {
                 group: group,
                 on: app.serverDeletes(of: project)
             )
-            groupStore(at: part.projectRoot)?.noteRemoval(part.result)
+            groupStore(at: part.projectRoot)?.removals.noteRemoval(part.result)
             notice = nil
             guard !part.isRoot else {
                 _ = report(part.result, name: workspace.name, target: part.base, undo: nil)

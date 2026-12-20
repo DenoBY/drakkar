@@ -1179,7 +1179,7 @@ extension InboxStoreTests {
         #expect(agent.taken != nil)
         // As a check's end does.
         agent.project.removals.mergeCheckTask = nil
-        agent.project.scheduleMergeChecks(after: [workspace])
+        agent.project.removals.scheduleMergeChecks(after: [workspace])
         #expect(await agent.isFreed())
     }
 

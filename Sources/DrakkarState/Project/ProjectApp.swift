@@ -9,6 +9,7 @@ typealias ProjectApp = ProjectPreferencesApp & ProjectGroupsApp & ProjectAgentsA
     & ProjectNoticesApp & ProjectStoresApp & ProjectMachinesApp & ProjectDeletesApp
     & ProjectWindowApp & ProjectViewApp & WorkspaceCreationApp & WorkspaceSetupsApp & AgentCopiesApp
     & WorkspaceSettingsApp & WorkspaceGroupsApp & ProjectTabsApp & PaneProgramsApp & ProjectWorktreesApp
+    & WorkspaceRemovalsApp
 
 /// The settings and saved preferences a project reads and changes.
 @MainActor
@@ -96,7 +97,6 @@ extension AppStore: ProjectNoticesApp {
 @MainActor
 protocol ProjectStoresApp: AnyObject {
     var projects: [ProjectStore] { get }
-    var allStores: [ProjectStore] { get }
     func project(at root: URL) -> ProjectStore?
     func machineStores(of project: ProjectStore) -> (all: [ProjectStore], tabbed: [ProjectStore])
     func isOpen(_ store: ProjectStore) -> Bool
@@ -129,12 +129,10 @@ extension AppStore: ProjectMachinesApp {
     }
 }
 
-/// The Undo of a project's removals, the deletes on a server and the unsaved edits a removal would lose.
+/// The host a project's Merges and Deletes are asked of.
 @MainActor
 protocol ProjectDeletesApp: AnyObject {
-    func undoDelete(_ batch: UUID) async -> [RestoreFailure]?
     func hostDeletes(of store: ProjectStore?) -> HostWorkspaceDeletes
-    func unsavedCount(at keys: Set<String>, agreed: Set<UUID>) -> Int
 }
 
 extension AppStore: ProjectDeletesApp {}

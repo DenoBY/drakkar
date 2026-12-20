@@ -1,12 +1,11 @@
 import Foundation
 
-extension ProjectStore {
+extension WorkspaceRemovals {
     /// Drops the "merged" state of a workspace whose branch got new commits since the merge, or whose
     /// target branch no longer holds the merge (it was reset or rewritten there).
     func forgetMergeIfMoved(_ workspace: WorkspaceModel) async {
-        guard let tip = workspace.mergedTip else { return }
+        guard let tip = workspace.mergedTip, let target = delegate?.mergeTarget(of: workspace).branch else { return }
         let commit = workspace.mergeCommit
-        let target = mergeTarget(of: workspace).branch
         do {
             let git = services.git
             let head = try await git.status(in: workspace.path).head
@@ -22,7 +21,7 @@ extension ProjectStore {
             // Read after await: a merge that finished meanwhile set a new tip.
             guard workspace.mergedTip == tip, workspace.mergeCommit == commit, head != tip || lost else { return }
             workspace.markMerged(tip: nil)
-            noteMergeUndoneInBacklog(workspace)
+            delegate?.noteMergeUndoneInBacklog(workspace)
         } catch {
             Self.log.error("Checking a merged workspace failed", error: error)
         }

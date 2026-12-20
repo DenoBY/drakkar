@@ -91,7 +91,7 @@ extension ReviewStore {
             isRunning = false
             app.removingGroupCopies.remove(key)
         }
-        if let hold = project.removalHold(of: row, folders: facts.removedFolders, checking: .running) {
+        if let hold = project.removals.removalHold(of: row, folders: facts.removedFolders, checking: .running) {
             notice = .failure(title: "\(name) not deleted", detail: hold.notice)
             return
         }

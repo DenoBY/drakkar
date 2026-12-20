@@ -74,7 +74,7 @@ struct GroupCopiesTests {
             return
         }
         #expect(!fixture.disk.exists(copy))
-        await root.undoMergedRemoval(undo)
+        await root.removals.undoMergedRemoval(undo)
         #expect(fixture.disk.exists(copy.appending(path: "api/shared.txt")))
         #expect(fixture.disk.exists(copy.appending(path: "web/shared.txt")))
     }

@@ -3,7 +3,7 @@ import DrakkarProtocol
 import DrakkarServices
 import Foundation
 
-extension ProjectStore: WorkspaceRemovalsDelegate {
+extension WorkspaceRemovals {
     // MARK: - Merged children
 
     /// Checks soon whether the agents' child workspaces that `refreshed` touches are merged into their
@@ -19,30 +19,34 @@ extension ProjectStore: WorkspaceRemovalsDelegate {
     func scheduleMergeChecks(after refreshed: [WorkspaceModel]) {
         // A project's worktrees and branches decide the workspaces of its folder, which the folder's store checks.
         owner?.scheduleGroupMergeChecks(after: refreshed)
-        queueMergeChecks(refreshed.flatMap(mergeCandidates(after:)))
+        queueMergeChecks(of: refreshed.flatMap(mergeCandidates(after:)))
     }
 
     /// Checks soon the agents' workspaces of this folder of several repositories whose merge a member's
     /// `refreshed` worktrees or main checkout may decide.
     private func scheduleGroupMergeChecks(after refreshed: [WorkspaceModel]) {
         let rows = refreshed.flatMap { copy -> [WorkspaceModel] in
-            if copy.isMain { return workspaces.filter { isMergeCandidate($0) && mergeParent(of: $0) == nil } }
+            if copy.isMain {
+                return model.workspaces.filter { isMergeCandidate($0) && delegate?.mergeParent(of: $0) == nil }
+            }
             guard let row = groups.groupWorkspace(withMemberAt: copy.path) else { return [] }
-            return ([row] + children(of: row)).filter(isMergeCandidate)
+            return ([row] + model.children(of: row)).filter(isMergeCandidate)
         }
-        queueMergeChecks(rows)
+        queueMergeChecks(of: rows)
     }
 
-    private func queueMergeChecks(_ candidates: [WorkspaceModel]) {
-        removals.queueMergeChecks(candidates.map { PathKey.normalized($0.path) })
+    private func queueMergeChecks(of candidates: [WorkspaceModel]) {
+        queueMergeChecks(candidates.map { PathKey.normalized($0.path) })
     }
 
+    /// Checks the agent's child whose normalized path is `key`, if it is still listed.
     func checkMerged(childAt key: String) async {
         // Re-check after await: an earlier check may have removed it.
-        guard let child = workspaces.first(where: { PathKey.normalized($0.path) == key }) else { return }
+        guard let child = model.workspaces.first(where: { PathKey.normalized($0.path) == key }) else { return }
         await checkMerged(child)
     }
 
+    /// Notes that the merge checks in line ran: what they found may free the Inbox's points.
     func mergeChecksEnded() {
         app?.inbox.noteAgentStatusChanged()
     }
@@ -50,10 +54,10 @@ extension ProjectStore: WorkspaceRemovalsDelegate {
     /// The agents' children whose merge `copy` changing may decide.
     private func mergeCandidates(after copy: WorkspaceModel) -> [WorkspaceModel] {
         if copy.isMain {
-            return workspaces.filter { isMergeCandidate($0) && !mergeTarget(of: $0).isParent }
+            return model.workspaces.filter { isMergeCandidate($0) && delegate?.mergeTarget(of: $0).isParent == false }
         }
         let own = isMergeCandidate(copy) ? [copy] : []
-        return own + children(of: copy).filter(isMergeCandidate)
+        return own + model.children(of: copy).filter(isMergeCandidate)
     }
 
     /// True for an agent's workspace whose merge this store checks.
@@ -70,7 +74,7 @@ extension ProjectStore: WorkspaceRemovalsDelegate {
     ///
     /// A shell may run the user's command, which nothing here can see, so one keeps the child.
     func onlyIdleAgents(in workspace: WorkspaceModel) -> Bool {
-        tabs(for: workspace).allSatisfy { tab in
+        model.tabs(for: workspace).allSatisfy { tab in
             tab.orderedPanes.allSatisfy { pane in
                 // An agent whose terminal was refused is not busy, yet its task still waits for Retry.
                 pane.exit != nil || (pane.kind.isAgent && pane.isRunning && !pane.displayStatus.isBusy)
@@ -82,8 +86,8 @@ extension ProjectStore: WorkspaceRemovalsDelegate {
     /// marks what it found; the host removes the child when it may go and tells how that ended.
     private func checkMerged(_ child: WorkspaceModel) async {
         let key = PathKey.normalized(child.path)
-        guard let app, let review = review ?? app.reviews?.store(for: self), child.createdBy == .agent,
-            child.availability == .present, !removals.finishingByUser.contains(key)
+        guard let delegate, let review = delegate.openReview(), child.createdBy == .agent,
+            child.availability == .present, !finishingByUser.contains(key)
         else { return }
         let group = groups.workspaceGroup(of: child)
         // A project's worktree of a workspace of several repositories goes only with the whole workspace.
@@ -92,7 +96,7 @@ extension ProjectStore: WorkspaceRemovalsDelegate {
         do {
             if let group {
                 // A project its store does not list yet is unknown: nothing is decided without it.
-                let members = groupMembers(of: child)
+                let members = delegate.groupMembers(of: child)
                 guard !members.isEmpty, members.count == group.members.count,
                     !members.contains(where: {
                         $0.store.removals.finishingByUser.contains(PathKey.normalized($0.worktree.path))
@@ -108,7 +112,8 @@ extension ProjectStore: WorkspaceRemovalsDelegate {
         }
         let answer: MergedChildrenAnswer
         do {
-            answer = try await app.hostDeletes(of: self).mergedChildren(request)
+            guard let hostDeletes = delegate.hostDeletes else { return }
+            answer = try await hostDeletes.mergedChildren(request)
         } catch {
             Self.log.error("Checking a merged child failed", error: error)
             return
@@ -127,7 +132,7 @@ extension ProjectStore: WorkspaceRemovalsDelegate {
             idle: hold == nil,
             seenAhead: child.wasAhead ? [key] : []
         )
-        return MergedChildrenRequest(project: project.root, layout: delete.layout, children: [told])
+        return MergedChildrenRequest(project: model.project.root, layout: delete.layout, children: [told])
     }
 
     /// The ask of the check of an agent's workspace of this folder of several repositories, with what only the window
@@ -138,7 +143,7 @@ extension ProjectStore: WorkspaceRemovalsDelegate {
         members: [GroupMember],
         review: ReviewStore
     ) async throws -> MergedChildrenRequest {
-        guard let app else { throw CancellationError() }
+        guard let app, let delegate else { throw CancellationError() }
         let delete = try await review.groupDeleteRequest(of: row, group: group, caller: "")
         let hold = removalHold(
             of: row,
@@ -150,39 +155,39 @@ extension ProjectStore: WorkspaceRemovalsDelegate {
             workspace: row.path,
             told: DeleteTold(
                 name: row.name,
-                toolName: toolName(of: row),
+                toolName: delegate.toolName(of: row),
                 mergedTip: nil,
                 agentFilesBaseName: nil,
-                preferences: app.preferences(for: project.root),
+                preferences: app.preferences(for: model.project.root),
                 branchChoice: app.settings.defaultBranchChoice
             ),
             group: delete,
             idle: hold == nil,
             seenAhead: members.filter(\.worktree.wasAhead).map { PathKey.normalized($0.worktree.path) }
         )
-        return MergedChildrenRequest(project: project.root, layout: watch.worktreeLayout, children: [told])
+        return MergedChildrenRequest(project: model.project.root, layout: watch.worktreeLayout, children: [told])
     }
 
     /// Marks what the host found merged, and that it saw ahead: the row says "merged", and Backlog moves the task on.
     private func take(_ answer: MergedChildrenAnswer, of child: WorkspaceModel, group: WorkspaceGroup?) {
-        let stores = app?.allStores ?? [self]
-        let model = { (key: String) -> WorkspaceModel? in
-            stores.lazy.compactMap { store in store.copies.first { PathKey.normalized($0.path) == key } }.first
+        let models = app?.allStores.map(\.model) ?? [model]
+        let copy = { (key: String) -> WorkspaceModel? in
+            models.lazy.compactMap { model in model.copies.first { PathKey.normalized($0.path) == key } }.first
         }
         for (key, ahead) in answer.ahead where ahead > 0 {
-            model(key)?.noteCommitsAhead()
+            copy(key)?.noteCommitsAhead()
         }
         for merged in answer.merged {
-            guard let worktree = model(PathKey.normalized(merged.worktree)), worktree.mergedTip != merged.tip else {
+            guard let worktree = copy(PathKey.normalized(merged.worktree)), worktree.mergedTip != merged.tip else {
                 continue
             }
             worktree.markMerged(tip: merged.tip, commit: merged.commit)
-            if group == nil { noteMergedInBacklog(worktree, commit: merged.commit) }
+            if group == nil { delegate?.noteMergedInBacklog(worktree, commit: merged.commit, wholeGroup: false) }
         }
-        guard group != nil, let first = answer.merged.first, workspaces.contains(where: { $0 === child }) else {
+        guard group != nil, let first = answer.merged.first, model.workspaces.contains(where: { $0 === child }) else {
             return
         }
-        noteMergedInBacklog(child, commit: first.commit, wholeGroup: true)
+        delegate?.noteMergedInBacklog(child, commit: first.commit, wholeGroup: true)
     }
 
     /// Why the window keeps an agent's merged child when the host asks before its folders go; `nil` when it may go:
@@ -190,7 +195,7 @@ extension ProjectStore: WorkspaceRemovalsDelegate {
     func keepsMergedChild(_ workspace: WorkspaceModel, _ retiring: DeleteRetiring, into: MergeTarget)
         -> DeleteRefusal?
     {
-        if retiring.group == nil, mergeTarget(of: workspace).branch != into.branch {
+        if retiring.group == nil, delegate?.mergeTarget(of: workspace).branch != into.branch {
             return DeleteRefusal(.targetChanged, of: workspace.name)
         }
         return removalHold(
@@ -206,14 +211,14 @@ extension ProjectStore: WorkspaceRemovalsDelegate {
     package func undoMergedRemoval(_ undo: DeleteUndo) async {
         guard let app else { return }
         guard let failures = await app.undoDelete(undo.batch) else {
-            notice = .failure(
+            delegate?.notice = .failure(
                 title: "\(undo.name) not restored",
                 detail: "Undo lasts 2 minutes; the folder is erased for good."
             )
             return
         }
         guard !failures.isEmpty else { return }
-        notice = Self.notRestored(undo.name, failures)
+        delegate?.notice = Self.notRestored(undo.name, failures)
     }
 
     static func notRestored(_ name: String, _ failures: [RestoreFailure]) -> ProjectNotice {
@@ -236,7 +241,7 @@ extension AppStore {
         }
         var kept: DeleteRefusal? = DeleteRefusal(.gone, of: retiring.name)
         if let workspace = project.workspace(at: retiring.workspace) {
-            kept = project.keepsMergedChild(workspace, retiring, into: into)
+            kept = project.removals.keepsMergedChild(workspace, retiring, into: into)
             if kept == nil {
                 let key = PathKey.normalized(workspace.path)
                 let target = project.mergeTarget(of: workspace)
@@ -300,7 +305,7 @@ extension AppStore {
         }
         // The host brought back what went before the stop.
         if let failures = ended.notRestored, !failures.isEmpty {
-            project.notice = ProjectStore.notRestored(asked.name, failures)
+            project.notice = WorkspaceRemovals.notRestored(asked.name, failures)
         } else {
             project.notice = .failure(
                 title: "\(asked.name) merged into \(asked.into) · not removed",

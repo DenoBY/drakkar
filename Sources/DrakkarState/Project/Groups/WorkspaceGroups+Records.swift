@@ -143,7 +143,7 @@ extension WorkspaceGroups {
         }
         // Before the first await: a second Add of the same project, or one into a workspace being merged or
         // deleted, is refused here; Delete in turn waits for the Add.
-        if removals.finishingByUser.contains(PathKey.normalized(workspace.path)) {
+        if delegate?.isBeingFinished(workspace) == true {
             return .failure(.unavailable("\(workspace.name) is being merged or deleted. Try again when that is done."))
         }
         guard startAdding(project.path, to: group.id) else {

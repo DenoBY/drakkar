@@ -40,7 +40,7 @@ extension ProjectWorktrees {
         var readWork = false
         if model.workspaces.contains(where: { $0 === copy }) {
             guard await updateCounts(of: copy, base: defaultBase(of: copy)) else { return false }
-            await delegate?.forgetMergeIfMoved(copy)
+            await removals.forgetMergeIfMoved(copy)
         } else if let parentPath = model.agentWorktrees.first(where: { $0.value.contains { $0 === copy } })?.key {
             await updateCounts(of: copy, base: countBase(of: parentPath))
             let shared: CopyRefs
@@ -51,7 +51,7 @@ extension ProjectWorktrees {
         } else if model.externalWorktrees.contains(where: { $0 === copy }) {
             await updateCounts(of: copy, base: model.main.branch ?? "HEAD")
         }
-        delegate?.scheduleMergeChecks(after: [copy])
+        removals.scheduleMergeChecks(after: [copy])
         agentCopies.scheduleAgentFileChecks(after: [copy])
         return readWork
     }

@@ -360,7 +360,9 @@ struct AgentWorkspaceToolsTests {
         let project = await disk.open(root)
         try disk.write("wip.txt", "wip\n", in: disk.repo("ivroshe/web"))
         await project.members[1].refreshGit()
-        let pane = try #require(project.tabState.addTab(in: project.main.path, kind: .shell, start: nil).orderedPanes.first)
+        let pane = try #require(
+            project.tabState.addTab(in: project.main.path, kind: .shell, start: nil).orderedPanes.first
+        )
         let broker = AgentWorkspaceBroker(app: disk.app)
         func call(_ tool: String, _ arguments: [String: JSONValue] = [:]) async -> MCPToolResult {
             await broker.call(tool: tool, arguments: arguments, agentID: pane.agentID)
@@ -558,13 +560,17 @@ struct AgentWorkspaceToolsTests {
         let childAgent = try #require(project.tabs(for: child).first?.agentPane).agentID
         let other = try await disk.newWorkspace(in: project)
         let otherName = project.toolName(of: other)
-        let otherAgent = try #require(project.tabState.addTab(in: other.path, kind: .shell, start: nil).orderedPanes.first)
+        let otherAgent = try #require(
+            project.tabState.addTab(in: other.path, kind: .shell, start: nil).orderedPanes.first
+        )
         let branch = try #require(fixture.parent.branch)
         let copy = try await disk.addClaudeCopy("agent-a1", base: branch, in: fixture.parent.path)
         try disk.write("draft.txt", "draft\n", in: copy)
         await project.refreshGit()
         let copyModel = try #require(project.copies.first { PathKey.normalized($0.path) == PathKey.normalized(copy) })
-        let copyAgent = try #require(project.tabState.addTab(in: copyModel.path, kind: .shell, start: nil).orderedPanes.first)
+        let copyAgent = try #require(
+            project.tabState.addTab(in: copyModel.path, kind: .shell, start: nil).orderedPanes.first
+        )
 
         for (tool, verbs, verb) in [
             (DrakkarMCPTools.mergeWorkspace, "merges", "merge"), (DrakkarMCPTools.deleteWorkspace, "deletes", "delete"),
@@ -617,7 +623,7 @@ struct AgentWorkspaceToolsTests {
         // The branch goes only at the purge.
         #expect(try await fixture.disk.git("branch", "--list", "feature/form", in: fixture.disk.repo()) != "")
 
-        await project.undoMergedRemoval(undo)
+        await project.removals.undoMergedRemoval(undo)
         #expect(fixture.disk.exists(path))
         let restored = try #require(
             project.workspaces.first { PathKey.normalized($0.path) == PathKey.normalized(path) }
@@ -627,7 +633,7 @@ struct AgentWorkspaceToolsTests {
 
         // Merged, clean and idle as before, but the user brought it back: it stays, here and after a relaunch.
         project.notice = nil
-        project.scheduleMergeChecks(after: [restored])
+        project.removals.scheduleMergeChecks(after: [restored])
         await project.refreshGit()
         try await Task.sleep(for: .seconds(1))
         #expect(project.notice == nil)
@@ -662,7 +668,7 @@ struct AgentWorkspaceToolsTests {
             return
         }
 
-        await project.undoMergedRemoval(undo)
+        await project.removals.undoMergedRemoval(undo)
         let restored = try #require(
             project.workspaces.first { PathKey.normalized($0.path) == PathKey.normalized(path) }
         )

@@ -19,7 +19,7 @@ struct RemovalChecks: OptionSet {
     static let unsaved = Self(rawValue: 1 << 5)
 }
 
-extension ProjectStore {
+extension WorkspaceRemovals {
     /// Why `workspace` may not be removed right now by `checks`; `nil` when none of them keeps it.
     ///
     /// Setups and tabs are read in the stores of this project's machine: a server's paths may be this Mac's too.
@@ -39,12 +39,12 @@ extension ProjectStore {
         checking checks: RemovalChecks,
         agreedUnsaved: Set<UUID> = []
     ) -> WorkspaceHold? {
-        if checks.contains(.reviewBusy), review?.isRunning == true { return .reviewBusy }
-        if checks.contains(.finishing), removals.finishingByUser.contains(PathKey.normalized(workspace.path)) {
+        if checks.contains(.reviewBusy), delegate?.review?.isRunning == true { return .reviewBusy }
+        if checks.contains(.finishing), finishingByUser.contains(PathKey.normalized(workspace.path)) {
             return .beingFinished
         }
         if let group, groups.isAddingProject(to: group) { return .addingProject }
-        let stores = app?.machineStores(of: self) ?? (all: [self], tabbed: [self])
+        let stores = delegate?.machineStores ?? (all: [], tabbed: [])
         if checks.contains(.running), let running = Self.running(in: folders, stores: stores.all) { return running }
         let keys = Set(folders.map(PathKey.normalized))
         if checks.contains(.workingAgent),
@@ -65,16 +65,15 @@ extension ProjectStore {
         for folder in folders {
             let key = PathKey.normalized(folder)
             if stores.contains(where: { $0.removals.removingWorktrees.contains(key) }) { return .beingDeleted }
-            if stores.contains(where: { store in store.workspace(at: folder).map(store.isBeingCreated) == true }) {
-                return .beingCreated
-            }
+            let creating = { (store: ProjectStore) in store.workspace(at: folder).map(store.creations.isBeingCreated) }
+            if stores.contains(where: { creating($0) == true }) { return .beingCreated }
             if stores.contains(where: { $0.setups.runsCommand(at: folder) }) { return .setupRunning }
         }
         return nil
     }
 }
 
-extension ProjectStore {
+extension WorkspaceRemovals {
     /// Keeps what the teardowns of a removal ran in the run log, and notes that worktrees went.
     func noteRemoval(_ result: RemovalResult) {
         let removed = Set(
@@ -88,10 +87,10 @@ extension ProjectStore {
             let key = PathKey.normalized(worktree)
             // A workspace's runs go with it; the teardown of one deleted stays with the project.
             if removed.contains(key) {
-                let name = workspace(at: worktree).map(toolName(of:))
+                let name = delegate.flatMap { project in project.workspace(at: worktree).map(project.toolName(of:)) }
                 services.workspaceRuns.recordRemoved(
                     RemovedWorkspaceRun(workspace: name ?? worktree.lastPathComponent, run: run),
-                    in: PathKey.normalized(project.root)
+                    in: PathKey.normalized(model.project.root)
                 )
             } else {
                 services.workspaceRuns.record(run, as: .teardown, in: key)

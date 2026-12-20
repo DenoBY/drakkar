@@ -45,7 +45,7 @@ struct PaneStartTests {
         #expect(await harness.hostAwake()?.agents == 0)
         #expect(!harness.sleepHold.isHeld)
         #expect(harness.store.busyPlaces(in: project).isEmpty)
-        #expect(!project.onlyIdleAgents(in: project.workspace(of: tab)))
+        #expect(!project.removals.onlyIdleAgents(in: project.workspace(of: tab)))
         project.panePrograms.paneStarted(pane)
         #expect(harness.store.busyPlaces(in: project).count == 1)
     }

@@ -384,7 +384,7 @@ struct LiveClaudeTests {
         }
         LiveClaude.report("9: notice \"\(title)\", folder gone \(!fixture.disk.exists(merged.path))")
         #expect(!fixture.disk.exists(merged.path))
-        await project.undoMergedRemoval(undo)
+        await project.removals.undoMergedRemoval(undo)
         #expect(fixture.disk.exists(merged.path))
         LiveClaude.report("9: Undo brought the folder back \(fixture.disk.exists(merged.path))")
 

@@ -342,7 +342,7 @@ struct ProjectStoreTests {
         let workspace = try #require(project.workspaces.first)
         workspace.createdBy = .agent
         harness.store.closeProject(project)
-        project.scheduleMergeChecks(after: [workspace])
+        project.removals.scheduleMergeChecks(after: [workspace])
         project.agentCopies.scheduleAgentFileChecks(after: [workspace])
         #expect(project.removals.mergeCheckTask == nil)
         #expect(project.agentCopies.agentFileCheckTask == nil)

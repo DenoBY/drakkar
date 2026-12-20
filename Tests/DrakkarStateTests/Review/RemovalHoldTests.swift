@@ -31,9 +31,12 @@ struct RemovalHoldTests {
         let fixture = try await fixture()
         let (project, workspace) = (fixture.project, fixture.workspace)
         let quiet = Self.every.subtracting(.onlyIdleAgents)
-        #expect(project.removalHold(of: workspace, folders: [workspace.path], checking: quiet) == nil)
+        #expect(project.removals.removalHold(of: workspace, folders: [workspace.path], checking: quiet) == nil)
         project.removals.finishingByUser.insert(PathKey.normalized(workspace.path))
-        #expect(project.removalHold(of: workspace, folders: [workspace.path], checking: [.running, .unsaved]) == nil)
+        #expect(
+            project.removals.removalHold(of: workspace, folders: [workspace.path], checking: [.running, .unsaved])
+                == nil
+        )
     }
 
     @Test("Review busy, then a Merge or removal of it, keep it, each as asked for")
@@ -41,10 +44,10 @@ struct RemovalHoldTests {
         let fixture = try await fixture()
         let (project, workspace, review) = (fixture.project, fixture.workspace, fixture.review)
         project.removals.finishingByUser.insert(PathKey.normalized(workspace.path))
-        #expect(project.removalHold(of: workspace, folders: [], checking: Self.every) == .beingFinished)
+        #expect(project.removals.removalHold(of: workspace, folders: [], checking: Self.every) == .beingFinished)
         review.isRunning = true
-        #expect(project.removalHold(of: workspace, folders: [], checking: Self.every) == .reviewBusy)
-        #expect(project.removalHold(of: workspace, folders: [], checking: .finishing) == .beingFinished)
+        #expect(project.removals.removalHold(of: workspace, folders: [], checking: Self.every) == .reviewBusy)
+        #expect(project.removals.removalHold(of: workspace, folders: [], checking: .finishing) == .beingFinished)
         review.isRunning = false
     }
 
@@ -53,14 +56,14 @@ struct RemovalHoldTests {
         let fixture = try await fixture()
         let (project, workspace) = (fixture.project, fixture.workspace)
         let key = PathKey.normalized(workspace.path)
-        let hold = { project.removalHold(of: workspace, folders: [workspace.path], checking: .running) }
+        let hold = { project.removals.removalHold(of: workspace, folders: [workspace.path], checking: .running) }
         project.setups.runningFull[key] = "make full"
         #expect(hold() == .setupRunning)
         project.creations.pending.append(PendingWorkspace(name: workspace.folderName, agent: .claude))
         #expect(hold() == .beingCreated)
         project.removals.removingWorktrees.insert(key)
         #expect(hold() == .beingDeleted)
-        #expect(project.removalHold(of: workspace, folders: [], checking: .running) == nil)
+        #expect(project.removals.removalHold(of: workspace, folders: [], checking: .running) == nil)
         project.removals.removingWorktrees.remove(key)
         project.creations.pending.removeAll()
         project.setups.runningFull[key] = nil
@@ -73,10 +76,10 @@ struct RemovalHoldTests {
         let (project, workspace) = (fixture.project, fixture.workspace)
         let group = UUID()
         _ = project.groups.startAdding(URL(filePath: "/tmp/added"), to: group)
-        #expect(project.removalHold(of: workspace, folders: [], group: group, checking: []) == .addingProject)
-        #expect(project.removalHold(of: workspace, folders: [], group: UUID(), checking: []) == nil)
+        #expect(project.removals.removalHold(of: workspace, folders: [], group: group, checking: []) == .addingProject)
+        #expect(project.removals.removalHold(of: workspace, folders: [], group: UUID(), checking: []) == nil)
         let quiet = Self.every.subtracting(.onlyIdleAgents)
-        #expect(project.removalHold(of: workspace, folders: [], checking: quiet) == nil)
+        #expect(project.removals.removalHold(of: workspace, folders: [], checking: quiet) == nil)
     }
 
     @Test("A shell in its tab keeps it only where nothing but idle agents may be closed; a working agent it is not")
@@ -85,8 +88,11 @@ struct RemovalHoldTests {
         let (project, workspace) = (fixture.project, fixture.workspace)
         #expect(!project.tabs(for: workspace).isEmpty)
         let folders = [workspace.path]
-        #expect(project.removalHold(of: workspace, folders: folders, checking: .onlyIdleAgents) == .notOnlyIdleAgents)
-        #expect(project.removalHold(of: workspace, folders: folders, checking: .workingAgent) == nil)
+        #expect(
+            project.removals.removalHold(of: workspace, folders: folders, checking: .onlyIdleAgents)
+                == .notOnlyIdleAgents
+        )
+        #expect(project.removals.removalHold(of: workspace, folders: folders, checking: .workingAgent) == nil)
     }
 
     @Test("Each hold reads as one sentence: naming the workspace to the agent, not under a notice that names it")

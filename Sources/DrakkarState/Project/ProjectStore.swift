@@ -90,7 +90,7 @@ package final class ProjectStore: Identifiable {
     /// The checks, watches and caches that follow the agents' copies.
     @ObservationIgnored package let agentCopies: AgentCopies
     /// The merges and removals of the project's workspaces under way, and the checks of agents' merged children.
-    @ObservationIgnored let removals = WorkspaceRemovals()
+    @ObservationIgnored package let removals: WorkspaceRemovals
     /// The files of the project's workspace settings as its machine last told them, and what they make.
     @ObservationIgnored package let settings: WorkspaceSettingsState
     /// The git state of the main checkout, its refs and the branches the user starred.
@@ -142,7 +142,8 @@ package final class ProjectStore: Identifiable {
         self.app = app
         self.owner = owner
         watch = ProjectWatch(root: project.root)
-        groups = WorkspaceGroups(model: model, watch: watch, removals: removals, owner: owner?.groups, app: app)
+        groups = WorkspaceGroups(model: model, watch: watch, owner: owner?.groups, app: app)
+        removals = WorkspaceRemovals(model: model, watch: watch, groups: groups, owner: owner?.removals, app: app)
         settings = WorkspaceSettingsState(model: model, app: app)
         setups = WorkspaceSetups(model: model, settings: settings, multiRepo: groups, app: app)
         agentCopies = AgentCopies(model: model, watch: watch, removals: removals, groups: groups, app: app)

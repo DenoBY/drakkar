@@ -120,7 +120,7 @@ struct CleanCopiesTests {
         // The branches wait for the purge.
         #expect(!(try await disk.git("branch", "--list", "worktree-wf_aaa-1", in: repo)).isEmpty)
 
-        await project.undoMergedRemoval(try #require(undo(of: project)))
+        await project.removals.undoMergedRemoval(try #require(undo(of: project)))
         #expect(disk.exists(first) && disk.exists(second))
         await project.refreshGit()
         let back = Set(project.agentWorktrees(of: project.main).map(\.folderName))

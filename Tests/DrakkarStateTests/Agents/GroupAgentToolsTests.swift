@@ -182,7 +182,9 @@ struct GroupAgentToolsTests {
         let (model, group) = try await group(fixture, "form", projects: ["api", "web"])
         #expect(try runs(of: "api", in: group, fixture) == ["ran"])
         let tools = DrakkarTools(app: fixture.disk.app)
-        let own = try #require(fixture.root.tabState.addTab(in: model.path, kind: .shell, start: nil).orderedPanes.first)
+        let own = try #require(
+            fixture.root.tabState.addTab(in: model.path, kind: .shell, start: nil).orderedPanes.first
+        )
 
         let all = await tools.call(
             tool: WorkspaceSettingsMCPTools.runWorkspaceSetup,
@@ -454,7 +456,9 @@ struct GroupAgentToolsTests {
         try await fixture.disk.commitAll("a", in: api.worktree)
         try fixture.disk.write("wip.txt", "wip\n", in: web.worktree)
         for member in fixture.root.members { await member.refreshGit() }
-        let pane = try #require(fixture.root.tabState.addTab(in: model.path, kind: .shell, start: nil).orderedPanes.first)
+        let pane = try #require(
+            fixture.root.tabState.addTab(in: model.path, kind: .shell, start: nil).orderedPanes.first
+        )
 
         let apiPath = WorkspaceEnvironment.path(of: api.worktree)
         let webPath = WorkspaceEnvironment.path(of: web.worktree)
@@ -496,7 +500,9 @@ struct GroupAgentToolsTests {
     func childOfGroup() async throws {
         let fixture = try await rootOnDisk()
         let (parent, _) = try await group(fixture, "form", projects: ["api"])
-        let pane = try #require(fixture.root.tabState.addTab(in: parent.path, kind: .shell, start: nil).orderedPanes.first)
+        let pane = try #require(
+            fixture.root.tabState.addTab(in: parent.path, kind: .shell, start: nil).orderedPanes.first
+        )
         let (child, group) = try await group(fixture, "form-fields", projects: ["api", "web"], agent: pane.agentID)
         #expect(group.members.map(\.base) == ["feature/form", "feature/form"])
         #expect(PathKey.normalized(try #require(group.parent)) == PathKey.normalized(parent.path))
@@ -628,7 +634,7 @@ struct GroupAgentToolsTests {
         }
         #expect(title == "form merged into main · removed")
 
-        await fixture.root.undoMergedRemoval(undo)
+        await fixture.root.removals.undoMergedRemoval(undo)
         #expect(fixture.disk.exists(group.folder))
         for member in group.members { #expect(fixture.disk.exists(member.worktree)) }
         #expect(fixture.disk.app.workspaceGroups.map(\.id) == [group.id])
