@@ -65,7 +65,7 @@ extension AgentRuns {
             dropFalseDone(of: pane, in: place.tab, of: project, wakes: wakes)
         case .released(_?):
             pane.lastActivity = Date()
-            delegate?.noteUnseen(of: pane, in: place.tab, of: project, from: before)
+            noteUnseen(of: pane, in: place.tab, of: project, from: before)
             // An agent's child that stopped waiting may be merged into its parent already.
             project.removals.scheduleMergeChecks(after: [project.workspace(of: place.tab)])
         case .none, .held, .released(nil):

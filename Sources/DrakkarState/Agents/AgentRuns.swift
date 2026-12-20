@@ -5,8 +5,8 @@ import DrakkarServices
 import Foundation
 import Observation
 
-/// What this Mac's agents need from the app: its projects and where their panes are, whether the user sees a tab,
-/// the rings of what they did not see, the clock and a save once the panes changed.
+/// What this Mac's agents need from the app: its projects and where their panes are, whether the user sees a tab, the
+/// clock and a save once the panes changed.
 @MainActor
 protocol AgentRunsDelegate: AnyObject {
     var projects: [ProjectStore] { get }
@@ -16,7 +16,6 @@ protocol AgentRunsDelegate: AnyObject {
     func place(ofAgent agentID: String) -> AppStore.AgentPlace?
     func owner(of pane: PaneModel) -> (ProjectStore, TabModel)?
     func isVisible(_ tab: TabModel, in project: ProjectStore) -> Bool
-    func noteUnseen(of pane: PaneModel, in tab: TabModel, of project: ProjectStore, from before: AgentStatus)
     func scheduleSave()
 }
 
@@ -289,8 +288,29 @@ extension AgentRuns {
     func statusChanged(of pane: PaneModel, in tab: TabModel, of project: ProjectStore, from before: AgentStatus) {
         inbox.noteAgentStatusChanged()
         reportStatus(of: pane, from: before) {
-            delegate?.noteUnseen(of: pane, in: tab, of: project, from: before)
+            noteUnseen(of: pane, in: tab, of: project, from: before)
         }
+    }
+
+    /// Rings the dots of `tab` when its agent finished, needs the user or failed while the user did not
+    /// see the tab: the condition of the agent notices (``AppStore/isVisible(_:in:)``).
+    ///
+    /// The ring goes again once that agent works again: what it did before is old news then. A needs you goes as soon
+    /// as the agent no longer needs the user, the user's answer or not. A finish counts after work, as its notice does;
+    /// what a restored session reports before its first work, and what a host told before the window followed it, is
+    /// old news.
+    func noteUnseen(of pane: PaneModel, in tab: TabModel, of project: ProjectStore, from before: AgentStatus) {
+        guard !takesEarlierNotice else { return }
+        let after = pane.displayStatus
+        if UnseenEvents.isWork(after) {
+            project.forgetUnseen(of: tab, from: pane)
+            return
+        }
+        if after != .needsYou { project.forgetUnseen(of: tab, from: pane, only: .needsYou) }
+        guard UnseenEvents.event(for: after, from: before) != nil, !pane.isQuietAfterRestore,
+            delegate?.isVisible(tab, in: project) == false
+        else { return }
+        project.noteUnseen(after, of: tab, from: pane)
     }
 
     /// Rings the rail's dot of the Scratch agent, as for an agent of a tab.
