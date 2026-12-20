@@ -288,7 +288,7 @@ struct AutomationTools: ToolService {
                 $0.noteSave(ofAutomation: id, hash: hash, by: author, known: known)
             }
         } catch {
-            parts.log.error("Who saved a change was not noted", detail: error.description)
+            parts.log.error("Who saved a change was not noted", error: error)
         }
     }
 

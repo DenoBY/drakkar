@@ -142,7 +142,7 @@ struct AutomationRunEnd: Sendable {
                 }
                 written.append(item)
             } catch {
-                parts.log.error("An Inbox item was not written", detail: error.description)
+                parts.log.error("An Inbox item was not written", error: error)
             }
         }
         return written
@@ -165,7 +165,7 @@ struct AutomationRunEnd: Sendable {
                     if stored.archivedAt == nil { stored.archivedAt = now }
                 }
             } catch {
-                parts.log.error("A stale failure was not archived", detail: error.description)
+                parts.log.error("A stale failure was not archived", error: error)
                 isWritten = false
             }
         }
@@ -283,7 +283,7 @@ struct AutomationRunEnd: Sendable {
         do throws(AutomationStoreError) {
             try runs.write(run)
         } catch {
-            parts.log.error("A run's record was not written", detail: error.description)
+            parts.log.error("A run's record was not written", error: error)
         }
     }
 }
