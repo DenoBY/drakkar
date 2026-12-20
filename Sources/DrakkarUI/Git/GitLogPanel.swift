@@ -401,48 +401,13 @@ final class GitLogPanel: FlippedView {
         files.selectsOnMove = false
         files.onSelect = open
         files.keymap = { [weak self] in self?.store.project?.windowApp?.settings.keymap ?? [:] }
-        files.menuEntries = { [weak self] scope in self?.fileMenu(scope) ?? [] }
-        files.onTreeCommand = { [weak self] command, scope in self?.perform(command, scope) }
-    }
-
-    /// Copy path and Copy @path for agent, as in the other trees; the file may be gone since the commit,
-    /// so there is no Reveal in Finder.
-    private func fileMenu(_ scope: ReviewScope) -> [MenuEntry] {
-        guard let (path, isFolder) = Self.row(of: scope), let root = store.project?.main.path else { return [] }
-        let keymap = store.project?.windowApp?.settings.keymap ?? [:]
-        func item(_ command: TreeCommand, _ icon: Icon, hint: String) -> MenuEntry {
-            let key = Keymap.keys(of: command, in: keymap)
-            return .item(
-                MenuItem(command.command.name, icon: icon, key: key, hint: hint) { [weak self] in
-                    self?.perform(command, scope)
-                }
-            )
+        files.menuEntries = { [weak self] scope in
+            guard let self else { return [] }
+            return CommitFileMenu.entries(scope, of: store, in: window)
         }
-        let reference = TreeActions.reference(path, isFolder: isFolder)
-        return [
-            item(.copyPath, .copy, hint: root.appending(path: path).path(percentEncoded: false)),
-            item(.copyReference, .at, hint: "Copies \(reference) for an agent prompt"),
-        ]
-    }
-
-    private func perform(_ command: TreeCommand, _ scope: ReviewScope) {
-        guard let (path, isFolder) = Self.row(of: scope), let root = store.project?.main.path else { return }
-        switch command {
-        case .copyPath:
-            let absolute = root.appending(path: path).path(percentEncoded: false)
-            CopyNotice.copy(absolute, as: isFolder ? .folderPath : .path, in: window)
-        case .copyReference:
-            CopyNotice.copy(TreeActions.reference(path, isFolder: isFolder), as: .reference, in: window)
-        case .reveal, .rename, .delete:
-            break
-        }
-    }
-
-    private static func row(of scope: ReviewScope) -> (path: String, isFolder: Bool)? {
-        switch scope {
-        case .file(let path): (path, false)
-        case .folder(let path), .unversionedFolder(let path): (path, true)
-        case .unversioned, .projectUnversioned, .project, .all: nil
+        files.onTreeCommand = { [weak self] command, scope in
+            guard let self else { return }
+            CommitFileMenu.perform(command, scope, of: store, in: window)
         }
     }
 
