@@ -157,7 +157,9 @@ package final class SharedFilesRunner {
 
     /// A machine answers or stops answering: every open project looks at its lines.
     package func reachChanged() {
-        for tab in app?.projects ?? [] where tab.places.home == nil && tab.owner == nil { schedule(tab, lines: nil) }
+        for tab in app?.appWindows.projects ?? [] where tab.places.home == nil && tab.owner == nil {
+            schedule(tab, lines: nil)
+        }
         for root in standIns.keys {
             if let tab = standIns[root]?.first?.store { schedule(tab, lines: nil) }
         }
@@ -436,7 +438,7 @@ package final class SharedFilesRunner {
             conflicts[conflict.id] = nil
         } else if conflicts[conflict.id] == nil {
             conflicts[conflict.id] = conflict
-            app?.tellSharedFilesConflict(conflict, of: tab)
+            app?.appNotices.tellSharedFilesConflict(conflict, of: tab)
         } else if conflicts[conflict.id] != conflict {
             conflicts[conflict.id] = conflict
         }
@@ -445,7 +447,7 @@ package final class SharedFilesRunner {
     /// Forgets the baselines, statuses and choices of lines no longer shared.
     private func forgetLines(of tab: ProjectStore, keeping kept: Set<String>) {
         let key = Self.key(of: tab)
-        let held = app?.preferences(for: tab.project.root).sharedFilesBaselines?.keys.map(\.self) ?? []
+        let held = app?.preferences.preferences(for: tab.project.root).sharedFilesBaselines?.keys.map(\.self) ?? []
         let gone = Set(held).subtracting(kept)
         if !gone.isEmpty {
             tab.updatePreferences { entry in
@@ -464,7 +466,7 @@ package final class SharedFilesRunner {
     }
 
     private func baselines(of line: String, in tab: ProjectStore) -> [String: SharedFilesBaseline] {
-        app?.preferences(for: tab.project.root).sharedFilesBaselines?[line] ?? [:]
+        app?.preferences.preferences(for: tab.project.root).sharedFilesBaselines?[line] ?? [:]
     }
 
     // MARK: - Files

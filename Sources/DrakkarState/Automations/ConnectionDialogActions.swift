@@ -234,7 +234,7 @@ package final class ConnectionDialogActions {
                 try await store.add(connection)
                 added.append(connection.connection.name)
             } catch {
-                Self.log.error("Import failed", detail: error.description)
+                Self.log.error("Import failed", error: error)
                 state.changeProblems[connection.connection.name] = ErrorText.of(error)
             }
         }

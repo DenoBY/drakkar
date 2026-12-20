@@ -1176,7 +1176,7 @@ enum InboxScenario {
         let (s, window) = (run.s, run.window)
         let other = try await s.prepare("Another project in the window") {
             let repo = try await s.disk.makeRepository("ledger")
-            let opened = await s.app.store.open(repo, in: s.app.store.window(of: run.project), focus: false)
+            let opened = await s.app.store.open(repo, in: s.app.store.appWindows.window(of: run.project), focus: false)
             return try s.found(opened, "the project ledger")
         }
         try await s.step("Click the tab of ledger: the Inbox stays, with the terminal") {
@@ -1194,7 +1194,7 @@ enum InboxScenario {
             try s.check(run.project.viewState.isInboxOpen, "the Inbox over billing", got: "closed")
             try s.requireTyping(into: try run.session(of: item), in: window)
         }
-        try await s.prepare("Close ledger") { s.app.store.closeProject(other) }
+        try await s.prepare("Close ledger") { s.app.store.appWindows.closeProject(other) }
         try await s.step("ledger's tab goes, and with it the view whose rail would be pressed next") {
         } expect: {
             try s.check(s.ui.labels("ledger", in: window).isEmpty, "no tab of ledger", got: "still there")
@@ -1495,12 +1495,12 @@ enum InboxScenario {
         let s = run.s
         let item = try s.found(run.inbox.items.first { $0.title == InboxSample.Title.report }, "the report")
         try await s.prepare("Close every project window") {
-            s.app.store.windows.forEach(s.app.store.closeWindow)
+            s.app.store.appWindows.windows.forEach(s.app.store.appWindows.closeWindow)
         }
         try await s.step("Click a banner: the project opened last opens, on the Inbox and the record") {
             run.inbox.show(item.id)
         } expect: {
-            let window = try s.found(s.app.store.windows.first, "a project window")
+            let window = try s.found(s.app.store.appWindows.windows.first, "a project window")
             let project = try s.found(window.selectedProject, "the project in it")
             let last = await s.app.store.projectToOpenForInbox()
             try ScenarioCheckFailure.requireEqual(project.project.root, last, "the last project opened")
@@ -1531,11 +1531,11 @@ struct InboxRun {
         let window = try await s.openProject(repo)
         let project = try s.ui.project(at: repo)
         try await s.prepare("Drakkar is in front, and the background program finds the stand-in") {
-            s.app.store.isActive = true
-            s.app.store.keyWindowID = s.app.store.window(of: project)?.id
+            s.app.store.appWindows.isActive = true
+            s.app.store.appWindows.keyWindowID = s.app.store.appWindows.window(of: project)?.id
             var settings = s.app.store.settings
             settings.agentPaths[.claude] = ProcessInfo.processInfo.environment["DRAKKAR_FAKE_CLAUDE"]
-            await s.app.store.saveSettings(settings)
+            await s.app.store.appSettings.save(settings)
         }
         return InboxRun(s: s, window: window, project: project, repo: repo, morningID: UUID(), chatsID: UUID())
     }

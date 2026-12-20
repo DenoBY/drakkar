@@ -249,7 +249,7 @@ struct InboxStoreTests {
         try FileManager.default.createDirectory(at: api, withIntermediateDirectories: true)
         let plain = fixture.base.appending(path: "billing", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: plain, withIntermediateDirectories: true)
-        fixture.app.knownProjects = [
+        fixture.app.knownProjects.all = [
             Project(root: plain, name: "billing"),
             Project(root: shop, name: "shop"),
         ]
@@ -281,10 +281,10 @@ struct InboxStoreTests {
         let gone = fixture.base.appending(path: "gone", directoryHint: .isDirectory)
         fixture.harness.files.add(old, .folder)
         fixture.harness.files.add(new, .folder)
-        fixture.app.knownProjects = []
+        fixture.app.knownProjects.all = []
         #expect(await fixture.app.projectToOpenForInbox() == nil)
         let now = Date()
-        fixture.app.knownProjects = [
+        fixture.app.knownProjects.all = [
             Project(root: old, lastOpened: now.addingTimeInterval(-100)),
             Project(root: gone, lastOpened: now),
             Project(root: new, lastOpened: now.addingTimeInterval(-10)),
@@ -607,7 +607,7 @@ struct InboxStoreTests {
         await fixture.inbox.reload()
 
         try await fixture.inbox.addToBacklog(report.id, point: 0)
-        let backlog = fixture.app.backlog(atRoot: root)
+        let backlog = fixture.app.backlogs.backlog(atRoot: root)
         #expect(backlog.backlog.tasks.map(\.title) == ["Fix the 500"])
         #expect(backlog.backlog.tasks.first?.body == "On export")
         guard case .report(let taken, _)? = fixture.inbox.item(report.id)?.kind else {
@@ -642,7 +642,7 @@ struct InboxStoreTests {
         await opened(fixture)
         var settings = fixture.app.settings
         settings.agentsCanCreateWorkspaces = false
-        await fixture.app.saveSettings(settings)
+        await fixture.app.appSettings.save(settings)
         let root = fixture.harness.root
         let plan = [InboxPlanPoint(title: "Fix the 500", detail: "On export")]
         let report = try fixture.item(
@@ -652,7 +652,7 @@ struct InboxStoreTests {
         await fixture.inbox.reload()
 
         try await fixture.inbox.startAgent(report.id, point: 0, in: .newWorkspace)
-        let project = try #require(fixture.app.project(at: root))
+        let project = try #require(fixture.app.appWindows.project(at: root))
         #expect(project.workspaces.count == 1)
         guard case .report(let taken, _)? = fixture.inbox.item(report.id)?.kind else {
             Issue.record("The report is gone")
@@ -813,12 +813,12 @@ struct InboxStoreTests {
         await fixture.inbox.reload()
 
         try await fixture.inbox.addToBacklog(report.id, point: 0)
-        let task = try #require(fixture.app.backlog(atRoot: root).backlog.tasks.first)
+        let task = try #require(fixture.app.backlogs.backlog(atRoot: root).backlog.tasks.first)
         #expect(task.title == "MySQL is open")
         #expect(task.body == "The full analysis")
 
         try await fixture.inbox.startAgent(report.id, point: 1, in: .newWorkspace)
-        let project = try #require(fixture.app.project(at: root))
+        let project = try #require(fixture.app.appWindows.project(at: root))
         let tab = try #require(project.workspaces.first.flatMap(project.tabState.tab(for:)))
         #expect(await eventually { tab.agentPane?.command?.command?.contains("The full analysis") == true })
         let command = tab.agentPane?.command?.command ?? ""
@@ -843,13 +843,13 @@ struct InboxStoreTests {
         async let first: Void = fixture.inbox.startAgent(report.id, point: 0, in: .newWorkspace)
         async let second: Void = fixture.inbox.startAgent(report.id, point: 0, in: .newWorkspace)
         _ = try await (first, second)
-        let project = try #require(fixture.app.project(at: root))
+        let project = try #require(fixture.app.appWindows.project(at: root))
         #expect(project.workspaces.count == 1)
 
         async let task: Void = fixture.inbox.addToBacklog(report.id, point: 1)
         async let again: Void = fixture.inbox.addToBacklog(report.id, point: 1)
         _ = try await (task, again)
-        #expect(fixture.app.backlog(atRoot: root).backlog.tasks.map(\.title) == ["Retry"])
+        #expect(fixture.app.backlogs.backlog(atRoot: root).backlog.tasks.map(\.title) == ["Retry"])
     }
 
     // MARK: - Lists and marks

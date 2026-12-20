@@ -71,7 +71,7 @@ extension ReviewFinish {
         let answer: AgentToolAnswer
         do throws(HostError) {
             // The host reads the Review dialogs open now, not those the window told before the user closed one.
-            await app.agentPlacements.sent()
+            await app.agentRuns.agentPlacements.sent()
             // Cancelled while it waited: the call never goes out.
             guard !Task.isCancelled else { throw .cancelled }
             answer = try await ask(facts)
@@ -100,7 +100,7 @@ extension ReviewFinish {
             facts.hold = .held(.gone)
             return facts
         }
-        let undo = HostWorkspaceDeletes.seconds(of: app.trash.undo)
+        let undo = HostWorkspaceDeletes.seconds(of: app.workspaceTrash.trash.undo)
         facts.delete = .workspace(WorkspaceDeleteParams(request: request, id: id, undoSeconds: undo))
         askedInHost.insert(id)
         deletingInHost[id] = DeletingInHost(workspace: workspace)
@@ -138,7 +138,7 @@ extension ReviewFinish {
         }
         switch done.outcome {
         case .kept(let refusal):
-            if let retired { await app.restoreRetiredTabs(batch: retired.batch, in: retired.folders) }
+            if let retired { await app.deletes.restoreRetiredTabs(batch: retired.batch, in: retired.folders) }
             // Gone from the list meanwhile: no notice of its own, as nothing of it is shown any more.
             if isCurrent(workspace) { showKept(workspace.name, refusal) }
         case .removed(let result, let batch):
@@ -230,7 +230,7 @@ extension ReviewFinish {
             return .unknown
         default:
             askedInHost.remove(id)
-            if let retired { await app?.restoreRetiredTabs(batch: retired.batch, in: retired.folders) }
+            if let retired { await app?.deletes.restoreRetiredTabs(batch: retired.batch, in: retired.folders) }
             return .notReached(ErrorText.of(error))
         }
     }
@@ -255,7 +255,9 @@ extension ReviewFinish {
         switch ended.outcome {
         case .kept(let refusal):
             // Nothing went: the agents that retired for it are stopped agents there again.
-            if let retired = late.retired { await app.restoreRetiredTabs(batch: retired.batch, in: retired.folders) }
+            if let retired = late.retired {
+                await app.deletes.restoreRetiredTabs(batch: retired.batch, in: retired.folders)
+            }
             if isCurrent(workspace) { showKept(workspace.name, refusal) }
             return refusal.reason
         case .removed(let result, let batch):
@@ -309,8 +311,13 @@ extension ReviewFinish {
         let batch = removed.batch
         let result = removed.result
         // The host asked no one before the folders went: a window that follows no news retires the tabs now.
-        if !retired { app.retire(Set(removed.folders.map(PathKey.normalized)), batch: batch, in: project) }
-        app.trash.keepElsewhere(result.trashed, batch: batch, undo: app.trash.undo, on: app.serverDeletes(of: project))
+        if !retired { app.deletes.retire(Set(removed.folders.map(PathKey.normalized)), batch: batch, in: project) }
+        app.workspaceTrash.trash.keepElsewhere(
+            result.trashed,
+            batch: batch,
+            undo: app.workspaceTrash.trash.undo,
+            on: app.deletes.serverDeletes(of: project)
+        )
         project.removals.noteRemoval(result)
         delegate?.forgetRemoved(result)
         await project.refreshGit()
@@ -321,12 +328,12 @@ extension ReviewFinish {
             undo: result.trashed.isEmpty ? nil : DeleteUndo(batch: batch, name: workspace.name)
         )
         if gone {
-            let undo = app.trash.holds(batch) ? batch : nil
+            let undo = app.workspaceTrash.trash.holds(batch) ? batch : nil
             let path = PathKey.normalized(workspace.path)
             project.noteWorkspaceDeleted(at: path, batch: undo, wasMerged: workspace.isMerged)
         }
         // A folder that stayed keeps its agents, stopped.
-        await app.restoreRetiredTabs(batch: batch, in: removed.folders)
+        await app.deletes.restoreRetiredTabs(batch: batch, in: removed.folders)
         guard !gone else { return nil }
         // The removal stopped and its notice says why.
         if case .failure(_, let detail)? = notice { return detail }
@@ -346,7 +353,7 @@ extension ReviewFinish {
         // The dialog counts unsent notes, the ones kept from the last launch too.
         await delegate?.notebook.notesReady()
         // The host names a deleted workspace to its creator by the names it keeps: a rename a moment ago goes first.
-        await app.flushPreferences(of: project)
+        await app.preferences.flushPreferences(of: project)
         let into = mergeTarget(of: workspace)
         let context = RemovalContext(project: project, base: into.branch)
         let told = DeleteTold(

@@ -223,6 +223,7 @@ enum Scenarios {
         "Sources/DrakkarUI/Tabs/TabStripView.swift",
         "Sources/DrakkarUI/Tabs/TerminalPool.swift",
         "Sources/DrakkarState/AppStore.swift",
+        "Sources/DrakkarState/App/AppWindows.swift",
         "Sources/DrakkarState/StoreServices.swift",
         "Sources/DrakkarState/Project/RepositoryState.swift",
         "Sources/DrakkarState/Project/View/WorkMode.swift",
@@ -235,9 +236,14 @@ enum Scenarios {
         "Sources/DrakkarState/Project/ProjectDialog.swift",
         "Sources/DrakkarState/Project/WorkspaceSettings/WorkspaceSetupQuestion.swift",
         "Sources/DrakkarServices/Claude/SandboxHomes.swift",
-        "Sources/DrakkarState/App/AppStore+HookServer.swift",
+        "Sources/DrakkarState/App/HookListening.swift",
+        "Sources/DrakkarState/Agents/AgentRuns.swift",
+        "Sources/DrakkarState/App/AppStateKeeper.swift",
         "Sources/DrakkarState/App/ThisMacAwake.swift",
         "Sources/DrakkarState/App/SettingsEchoes.swift",
+        "Sources/DrakkarState/App/AppSettings.swift",
+        "Sources/DrakkarState/App/Preferences.swift",
+        "Sources/DrakkarState/App/KnownProjects.swift",
         "Sources/DrakkarState/Project/ProjectStore.swift",
         "Sources/DrakkarState/Project/ProjectModel.swift",
         "Sources/DrakkarState/Project/ProjectApp.swift",
@@ -296,6 +302,7 @@ enum Scenarios {
         "Sources/DrakkarState/Review/Finish/ReviewFinish+Delete.swift",
         "Sources/DrakkarState/Review/ReviewTypes.swift",
         "Sources/DrakkarState/Project/Tabs/ProjectTabs+Retired.swift",
+        "Sources/DrakkarState/Review/HostDeletes+RetiredTabs.swift",
         "Sources/DrakkarState/App/TrashKeeper.swift",
         "Sources/DrakkarProtocol/Workspaces/HostWorkspaceMaker+Removal.swift",
         "Sources/DrakkarModel/Worktrees/WorkspaceRemoval.swift",
@@ -359,7 +366,7 @@ enum Scenarios {
     /// The notices and rings of agents that finished or wait.
     static let agentNotices =
         notices + [
-            "Sources/DrakkarState/App/AppStore+Unseen.swift",
+            "Sources/DrakkarState/App/AppWindows.swift",
             "Sources/DrakkarState/Project/ProjectStore+Unseen.swift",
         ]
 

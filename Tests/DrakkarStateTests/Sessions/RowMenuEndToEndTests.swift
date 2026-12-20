@@ -170,7 +170,7 @@ struct RowMenuEndToEndTests {
         #expect(project.tabs.isEmpty)
 
         await disk.relaunch()
-        project = try #require(disk.app.project(at: repo))
+        project = try #require(disk.app.appWindows.project(at: repo))
         #expect(project.tabs.isEmpty)
         #expect(project.activeTab == nil)
         let restored = try #require(
@@ -178,14 +178,14 @@ struct RowMenuEndToEndTests {
         )
         #expect(project.tabState.tab(for: restored) == nil)
 
-        disk.app.closeProject(project)
+        disk.app.appWindows.closeProject(project)
         project = await disk.open(repo)
         #expect(project.tabs.isEmpty)
 
         // A saved tab comes back alone: other rows stay without tabs.
         project.tabState.newTab(.shell)
         await disk.relaunch()
-        project = try #require(disk.app.project(at: repo))
+        project = try #require(disk.app.appWindows.project(at: repo))
         #expect(project.tabs.map { $0.orderedPanes.map(\.kind) } == [[.shell]])
         #expect(project.tabs.first?.workspacePath == project.main.path)
         let again = try #require(

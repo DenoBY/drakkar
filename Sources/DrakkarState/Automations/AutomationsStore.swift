@@ -547,7 +547,7 @@ package final class AutomationsStore {
                 )
             ),
             category: nil,
-            in: app?.isSettingsInFront == true ? .settings : app?.appNoticeWindow
+            in: app?.appWindows.isSettingsInFront == true ? .settings : app?.appNoticeWindow
         )
     }
 
@@ -845,7 +845,7 @@ package final class AutomationsStore {
             app?.noticeCenter.post(
                 .automation(.changed(automation: id, name: entry.displayName)),
                 category: .needsYou,
-                in: app?.isSettingsInFront == true ? .settings : app?.appNoticeWindow
+                in: app?.appWindows.isSettingsInFront == true ? .settings : app?.appNoticeWindow
             )
         }
     }

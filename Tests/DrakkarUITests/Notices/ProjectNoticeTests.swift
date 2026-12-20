@@ -28,7 +28,7 @@ private struct Fixture {
         )
         window = WindowModel()
         window.projects = benches.map(\.store)
-        app.windows = [window]
+        app.appWindows.windows = [window]
         presenter = NoticePresenter(
             store: app,
             hooks: WindowHooks(),
@@ -148,10 +148,10 @@ struct ProjectNoticeTests {
         )
         notice.mouseDown(with: event)
         #expect(fixture.window.selectedProject === fixture.drakkar)
-        fixture.app.windowToFocus = nil
+        fixture.app.appWindows.windowToFocus = nil
         notice.mouseDown(with: event)
         #expect(fixture.window.selectedProject === fixture.drakkar)
-        #expect(fixture.app.windowToFocus == nil)
+        #expect(fixture.app.appWindows.windowToFocus == nil)
     }
 }
 
@@ -386,7 +386,7 @@ struct NoticePresenterTests {
         defer { fixture.remove() }
         let updater = FakeUpdates()
         let updates = AppUpdates(updater: updater, currentVersion: "0.1.0", app: fixture.app)
-        fixture.app.updates = updates
+        fixture.app.appNotices.updates = updates
         updates.start()
         let found = try #require(fixture.post(.update(UpdateNotice(.available, offer: Self.offer))))
         #expect(fixture.presenter.face(of: found).title == "Drakkar 0.2.0 is available")

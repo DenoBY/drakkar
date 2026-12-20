@@ -41,7 +41,7 @@ package final class ScratchWindowController: NSWindowController, NSWindowDelegat
         super.init(window: window)
         window.delegate = self
         window.contentView = content
-        OverlayHost.of(window)?.dialogSizes = store
+        OverlayHost.of(window)?.dialogSizes = store.panels
         content.header.onNew = { [weak self] in self?.askForNew() }
         content.header.onHistory = { [weak self] in self?.showHistory() }
         content.header.onMachine = { [weak self] in self?.showMachines() }
@@ -189,7 +189,7 @@ package final class ScratchWindowController: NSWindowController, NSWindowDelegat
         defer { isPlacing = false }
         let screens = NSScreen.screens.map(\.visibleFrame)
         let preferred = (NSApp.keyWindow?.screen ?? NSScreen.main)?.visibleFrame
-        let saved = store.scratchWindowFrame.map(NSRect.init)
+        let saved = store.panels.scratchWindowFrame.map(NSRect.init)
         let frame = ScratchWindowFrame.opening(saved: saved, screens: screens, preferred: preferred)
         window.setFrame(frame, display: false)
     }
@@ -379,7 +379,7 @@ package final class ScratchWindowController: NSWindowController, NSWindowDelegat
 
     private func rememberFrame() {
         guard !isPlacing, let window, window.isVisible else { return }
-        store.moveScratchWindow(to: window.frame.savedFrame)
+        store.panels.moveScratchWindow(to: window.frame.savedFrame)
     }
 
     // MARK: - Sessions

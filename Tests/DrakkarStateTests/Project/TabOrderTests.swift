@@ -149,7 +149,7 @@ struct TabOrderTests {
         let project = await harness.open()
         for title in ["a", "b", "c"] { project.tabState.rename(project.tabState.newTab(.shell), to: title) }
         project.tabState.moveTab(project.openTabs[0], to: 2)
-        let state = harness.store.snapshot()
+        let state = harness.store.stateKeeper.snapshot()
 
         let again = Harness()
         again.appState.saved.withLock { value in
@@ -159,7 +159,7 @@ struct TabOrderTests {
             value = moved
         }
         await again.store.start(launchDirectory: nil)
-        let restored = try #require(again.store.projects.first)
+        let restored = try #require(again.store.appWindows.projects.first)
         #expect(restored.openTabs.map(\.customTitle) == ["b", "c", "a"])
     }
 }

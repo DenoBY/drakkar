@@ -44,13 +44,13 @@ package final class PlaceMarks {
         guard let app else { return [:] }
         var places: [URL: [ServerPlaceName]] = [:]
         let thisMac = app.machines.thisMac.id
-        for project in app.knownProjects {
+        for project in app.knownProjects.all {
             let onServers = project.allPlaces(thisMac: thisMac).filter { $0.hostId != thisMac }
             let named = onServers.compactMap { place -> ServerPlaceName? in
                 guard let name = app.machines.serverName(of: place.hostId) else { return nil }
                 return ServerPlaceName(
                     server: name,
-                    path: app.shownPath(place.path, on: place.hostId)
+                    path: app.machines.shownPath(place.path, on: place.hostId)
                 )
             }
             if !named.isEmpty { places[project.root.standardizedFileURL] = named }
@@ -66,13 +66,13 @@ package final class PlaceMarks {
         var projects: [String: [MachineProject]] = [:]
         // This Mac's: the projects Welcome lists with a folder here, which its panel counts.
         if let mac = machines?.model.thisMac.name {
-            projects[mac] = app.knownProjects.filter { !$0.livesOnServers }.map { known in
+            projects[mac] = app.knownProjects.all.filter { !$0.livesOnServers }.map { known in
                 MachineProject(name: known.name, path: known.root.path(percentEncoded: false), workspaces: nil)
             }
         }
         let thisMac = app.machines.thisMac.id
-        for known in app.knownProjects {
-            let open = app.project(at: known.root)
+        for known in app.knownProjects.all {
+            let open = app.appWindows.project(at: known.root)
             for place in known.allPlaces(thisMac: thisMac) where place.hostId != thisMac {
                 guard let name = app.machines.serverName(of: place.hostId) else { continue }
                 // The window reads the workspaces of an open project's place once its server answered.
@@ -80,7 +80,7 @@ package final class PlaceMarks {
                 projects[name, default: []].append(
                     MachineProject(
                         name: known.name,
-                        path: app.shownPath(place.path, on: place.hostId),
+                        path: app.machines.shownPath(place.path, on: place.hostId),
                         workspaces: open.map { _ in store?.workspaces.count { !$0.isMain } ?? 0 },
                         // The root of a project that lives only on servers is not removed from its server.
                         root: known.rootHost == place.hostId ? nil : known.root
@@ -111,7 +111,7 @@ package final class PlaceMarks {
     private func collectServerOnly() -> [URL: ServerOnlyProject] {
         guard let app else { return [:] }
         var found: [URL: ServerOnlyProject] = [:]
-        for project in app.knownProjects {
+        for project in app.knownProjects.all {
             guard let host = project.rootHost, let name = app.machines.serverName(of: host) else { continue }
             found[project.root.standardizedFileURL] = ServerOnlyProject(name: project.name, machine: name)
         }
@@ -130,7 +130,7 @@ package final class PlaceMarks {
             if let name = app.machines.serverName(of: host) { things[.inboxItem(id.uuidString)] = name }
         }
         // A task goes by the machine of its workspace or agent, which its link names on that machine.
-        for project in app.projects {
+        for project in app.appWindows.projects {
             guard let backlog = project.rootBacklog else { continue }
             for task in backlog.tasks where task.link != nil {
                 guard let place = project.backlogPlace(of: task),

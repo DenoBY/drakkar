@@ -325,7 +325,7 @@ extension SubagentCopiesTests {
     @Test("A merged copy kept by a process there goes once that process exits")
     func mergedCopyGoesWhenItsProcessExits() async throws {
         let fixture = try await fixture()
-        fixture.disk.app.busyProcessCheckInterval = .milliseconds(50)
+        fixture.disk.app.agentRuns.busyProcessCheckInterval = .milliseconds(50)
         let path = try await stoppedCopyWithCommit(fixture, id: "k2")
         // Started after the copy's last busy check: only the removal check finds it.
         let stray = try await startStray(in: path)

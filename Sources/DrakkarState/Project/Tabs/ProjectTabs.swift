@@ -12,13 +12,14 @@ protocol ProjectTabsApp: AnyObject {
     var inbox: InboxStore { get }
     func scheduleSave()
     func visibilityChanged()
-    func stopAskingBeforeClosingPane()
-    func stopAskingBeforeClosingTab()
-    func agentsStopped(_ panes: [PaneModel])
-    func forgetNotifications(of tab: TabModel)
-    func tellTurn(_ fact: AgentTurnFact, of pane: PaneModel)
-    func preferences(for root: URL) -> ProjectPreferences
-    func remember(_ entry: ProjectPreferences)
+    /// The saves of the settings.
+    var settingsApp: any ProjectSettingsApp { get }
+    /// The notifications of the tabs.
+    var noticesApp: any ProjectNoticesApp { get }
+    /// The agents of this Mac's panes.
+    var agentRunsApp: any ProjectAgentRunsApp { get }
+    /// What is kept about each project.
+    var preferencesApp: any SavedPreferencesApp { get }
 }
 
 extension AppStore: ProjectTabsApp {}

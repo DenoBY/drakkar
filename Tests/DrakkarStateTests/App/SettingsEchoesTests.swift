@@ -78,7 +78,7 @@ struct StoreSettingsEchoesTests {
         )
         let before = harness.store.settings
         files.rememberUpdatesReferences(!before.updateReferencesOnRename)
-        harness.store.stopAskingBeforeClosingTab()
+        harness.store.appSettings.stopAskingBeforeClosingTab()
         #expect(harness.store.settings.updateReferencesOnRename != before.updateReferencesOnRename)
         #expect(!harness.store.settings.askBeforeClosingWorkingAgent)
         let both = harness.store.settings
@@ -93,9 +93,9 @@ struct StoreSettingsEchoesTests {
         for flow in 0..<200 {
             var updated = harness.store.settings
             updated.defaultFlow = "flow-\(flow)"
-            harness.store.saveSettingsSoon(updated)
+            harness.store.appSettings.saveSoon(updated)
         }
-        await harness.store.saveSettings(harness.store.settings)
+        await harness.store.appSettings.save(harness.store.settings)
         #expect(harness.settings.current.withLock { $0.defaultFlow } == "flow-199")
     }
 }

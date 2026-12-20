@@ -135,7 +135,7 @@ extension HostEngine {
             eraseValues(of: name)
             tellDeleteEnded(of: name, undone: false)
             if let failure = await endConnectionDeletion(of: name) {
-                platform.log.error("A deleted connection's values stayed", detail: failure.sentence)
+                platform.log.error("A deleted connection's values stayed", error: failure)
             }
             throw error
         }
@@ -195,7 +195,7 @@ extension HostEngine {
     private func undoWindowEnded(of name: String, id: UUID) async {
         guard connectionNews.deletes.pending[name]?.id == id else { return }
         if let failure = await endConnectionDeletion(of: name) {
-            platform.log.error("A deleted connection's values stayed", detail: failure.sentence)
+            platform.log.error("A deleted connection's values stayed", error: failure)
         }
     }
 

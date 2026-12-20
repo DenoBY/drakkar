@@ -56,7 +56,7 @@ struct DeleteWorkspaceToolTests {
         }
         await disk.app.start(launchDirectory: nil)
         // The launcher holds the token agents carry.
-        _ = await disk.app.launcher?.value
+        _ = await disk.app.hookListening.launcher?.value
         let project = await disk.open(repo)
         let workspace = try await disk.newWorkspace(in: project)
         if commit {
@@ -107,7 +107,7 @@ struct DeleteWorkspaceToolTests {
 
     /// Opens `shared.txt` of the workspace in the editor and types in it, autosave off: its edits are not on disk.
     private func unsavedFile(in fixture: Fixture) async throws -> (files: FilesStore, document: EditorDocument) {
-        fixture.disk.app.settings.autosave = false
+        fixture.disk.app.appSettings.settings.autosave = false
         let files = FilesStore(
             project: fixture.project,
             services: FilesServices(
@@ -220,7 +220,7 @@ struct DeleteWorkspaceToolTests {
     func hostCarryAnnounced() async throws {
         let fixture = try await fixture(agentFiles: true)
         let change = AgentFileChange(path: Self.skill, kind: .modified)
-        await fixture.disk.app.take(
+        await fixture.disk.app.deletes.take(
             DeleteEnded(
                 project: fixture.repo,
                 workspace: fixture.workspace.path,
@@ -518,7 +518,7 @@ struct DeleteWorkspaceToolTests {
             return
         }
         #expect(title == "\(fixture.workspace.name) deleted")
-        #expect(fixture.disk.app.trash.holds(undo.batch))
+        #expect(fixture.disk.app.workspaceTrash.trash.holds(undo.batch))
     }
 
     @Test("A window cut off before it answers the host's ask keeps the workspace: an answer that did not come is no")
@@ -560,7 +560,7 @@ struct DeleteWorkspaceToolTests {
         let fixture = try await fixture(cut: cut)
         // The connection is down before the Delete is asked for: its call waits for the next one.
         cut.arm(after: "workspace.dialogs")
-        let told = Task { try? await fixture.disk.app.hostDeletes.tell(dialogs: [:]) }
+        let told = Task { try? await fixture.disk.app.deletes.hostDeletes.tell(dialogs: [:]) }
         #expect(await eventually { cut.didCut })
         // The next connection stalls in its handshake: the app is connecting, and the Delete's call waits for it.
         cut.stall()
@@ -585,7 +585,7 @@ struct DeleteWorkspaceToolTests {
         fixture.disk.app.handle(ClaudeHookEvent(name: .sessionStart, sessionID: "ws", agentID: fixture.ownAgent))
         let tab = try #require(fixture.project.tabs(for: fixture.workspace).first)
         // A pane the window never placed: another client's agent left its Delete to the end of its turn.
-        await fixture.disk.app.answer(
+        await fixture.disk.app.deletes.answer(
             DeleteRetiring(
                 id: UUID(),
                 project: fixture.repo,
@@ -597,7 +597,7 @@ struct DeleteWorkspaceToolTests {
             )
         )
         #expect(!fixture.project.tabs.contains { $0 === tab })
-        await fixture.disk.app.take(
+        await fixture.disk.app.deletes.take(
             DeleteEnded(
                 project: fixture.repo,
                 workspace: path,
@@ -625,7 +625,7 @@ struct DeleteWorkspaceToolTests {
         fixture.disk.app.handle(ClaudeHookEvent(name: .sessionStart, sessionID: "ws", agentID: fixture.ownAgent))
         // An id the window never gave: another client asked the host for it.
         let request = try await fixture.review.finish.deleteRequest(of: fixture.workspace, caller: "elsewhere")
-        let done = try await fixture.disk.app.hostDeletes.deleteNow(request, id: UUID(), undo: .seconds(60))
+        let done = try await fixture.disk.app.deletes.hostDeletes.deleteNow(request, id: UUID(), undo: .seconds(60))
         guard case .removed = done.outcome else {
             Issue.record("expected the removal, got \(done.outcome)")
             return
@@ -647,7 +647,7 @@ struct DeleteWorkspaceToolTests {
         fixture.project.tabState.retireTabs(at: [PathKey.normalized(path)], batch: batch)
         fixture.review.finish.retiredForOthers[.now(id)] = (batch, [path])
         #expect(!fixture.project.tabs.contains { $0 === tab })
-        await fixture.disk.app.take(
+        await fixture.disk.app.deletes.take(
             DeleteEnded(
                 project: fixture.repo,
                 workspace: path,
@@ -689,9 +689,9 @@ struct DeleteWorkspaceToolTests {
         let key = reviewWork(on: fixture)
         let id = UUID()
         let batch = UUID()
-        fixture.disk.app.retire([key], batch: batch, in: fixture.project)
+        fixture.disk.app.deletes.retire([key], batch: batch, in: fixture.project)
         fixture.review.finish.retiredForOthers[.now(id)] = (batch, [path])
-        await fixture.disk.app.take(
+        await fixture.disk.app.deletes.take(
             DeleteEnded(
                 project: fixture.repo,
                 workspace: path,
@@ -715,7 +715,7 @@ struct DeleteWorkspaceToolTests {
         // A note would keep it from another client's Delete.
         let key = reviewWork(on: fixture, note: false)
         let request = try await fixture.review.finish.deleteRequest(of: fixture.workspace, caller: "elsewhere")
-        let done = try await fixture.disk.app.hostDeletes.deleteNow(request, id: UUID(), undo: .seconds(60))
+        let done = try await fixture.disk.app.deletes.hostDeletes.deleteNow(request, id: UUID(), undo: .seconds(60))
         guard case .removed = done.outcome else {
             Issue.record("expected the removal, got \(done.outcome)")
             return

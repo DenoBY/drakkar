@@ -104,7 +104,7 @@ extension FileLanguageServers {
         } catch is CancellationError {
             return
         } catch {
-            Self.log.debug("Uses from \(server.name) failed", detail: String(describing: error))
+            Self.log.debug("Uses from \(server.name) failed", error: error)
         }
     }
 

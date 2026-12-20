@@ -439,7 +439,7 @@ struct AppScreensTests {
 
         var spaces = model.settings
         spaces.scratch.folder = "  "
-        await model.app.saveSettings(spaces)
+        await model.app.appSettings.save(spaces)
         #expect(model.usesDefaultScratchFolder)
     }
 

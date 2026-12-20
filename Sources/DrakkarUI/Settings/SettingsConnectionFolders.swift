@@ -240,7 +240,7 @@ extension SettingsModel {
     func bindingProjects(holding binding: ConnectionBinding) -> [ConnectionFolderProject] {
         Self.bindingProjects(
             open: openBindingProjects(),
-            known: app.knownProjects.compactMap(Self.folderProject),
+            known: app.knownProjects.all.compactMap(Self.folderProject),
             bound: Array(binding.projects),
             name: app.connections.projectName(at:)
         )
@@ -249,7 +249,7 @@ extension SettingsModel {
     /// The projects open in tabs, in their order.
     private func openBindingProjects() -> [ConnectionFolderProject] {
         var projects: [ConnectionFolderProject] = []
-        for store in app.projects {
+        for store in app.appWindows.projects {
             guard let project = Self.folderProject(store.project),
                 !projects.contains(where: { $0.path == project.path })
             else { continue }

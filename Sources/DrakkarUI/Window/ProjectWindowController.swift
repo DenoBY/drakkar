@@ -81,7 +81,7 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         root.titleBar = titleBar
         root.addSubview(titleBar)
         window.contentView = root
-        OverlayHost.of(window)?.dialogSizes = store
+        OverlayHost.of(window)?.dialogSizes = store.panels
         if let frame = model.frame {
             window.setFrame(NSRect(x: frame.x, y: frame.y, width: frame.width, height: frame.height), display: false)
         } else {
@@ -154,7 +154,7 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
     package func bringToFront(_ project: ProjectStore) {
         let shown = project.owner ?? project
         let tab = shown.tabStore
-        store.select(tab)
+        store.appWindows.select(tab)
         tab.showPlace(shown)
     }
 
@@ -201,15 +201,15 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         }
         updateDialog(selected)
         updateSetupApproval(selected)
-        if store.historyToOpen == model.id {
+        if store.appWindows.historyToOpen == model.id {
             // A click on a macOS banner of a notice asked for the window's history.
-            store.historyRequestHandled()
+            store.appWindows.historyRequestHandled()
             bringForward()
             titleBar.showNotifications()
         }
-        if store.windowToFocus == model.id {
+        if store.appWindows.windowToFocus == model.id {
             bringForward()
-            store.focusHandled()
+            store.appWindows.focusHandled()
         }
     }
 
@@ -404,8 +404,8 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
     // MARK: - Window delegate
 
     package func windowDidBecomeKey(_ notification: Notification) {
-        store.keyWindowID = model.id
-        store.fetchOnActivation(of: model)
+        store.appWindows.keyWindowID = model.id
+        store.appSettings.fetchOnActivation(of: model)
     }
 
     // Settings in front or the window in the Dock: the user no longer looks at its tabs.
@@ -418,7 +418,7 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
     }
 
     private func forgetKey() {
-        if store.keyWindowID == model.id { store.keyWindowID = nil }
+        if store.appWindows.keyWindowID == model.id { store.appWindows.keyWindowID = nil }
     }
 
     package func windowDidResize(_ notification: Notification) {
@@ -467,12 +467,12 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
     }
 
     package func windowWillClose(_ notification: Notification) {
-        store.closeWindow(model)
+        store.appWindows.closeWindow(model)
     }
 
     private func rememberFrame() {
         guard let frame = window?.frame else { return }
-        store.windowMoved(
+        store.appWindows.windowMoved(
             model,
             to: WindowGeometry(x: frame.minX, y: frame.minY, width: frame.width, height: frame.height)
         )

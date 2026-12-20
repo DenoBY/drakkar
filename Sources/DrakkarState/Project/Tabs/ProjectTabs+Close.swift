@@ -62,7 +62,7 @@ extension ProjectTabs {
         guard case .closePane(let request) = delegate?.dialog else { return }
         delegate?.dialog = nil
         guard close else { return }
-        if dontAskAgain { app?.stopAskingBeforeClosingPane() }
+        if dontAskAgain { app?.settingsApp.stopAskingBeforeClosingPane() }
         guard let tab = model.tab(id: request.tabID), let pane = tab.panes[request.paneID] else { return }
         if tab.orderedPanes.count == 1 {
             self.close(tab, answer: .stop)
@@ -167,7 +167,7 @@ extension ProjectTabs {
             delegate?.dialog = request.then.map { .close($0) }
             return
         }
-        if dontAskAgain { app?.stopAskingBeforeClosingPane() }
+        if dontAskAgain { app?.settingsApp.stopAskingBeforeClosingPane() }
         // Close other tabs asks about the tabs of every place of the strip.
         let tabs = request.tabs.compactMap { delegate?.stripTab(id: $0.tabID) }
         let askAgent = askBeforeClosingWorkingAgent
@@ -194,7 +194,7 @@ extension ProjectTabs {
         guard case .close(let request) = delegate?.dialog else { return }
         delegate?.dialog = nil
         guard answer != .cancel else { return }
-        if dontAskAgain { app?.stopAskingBeforeClosingTab() }
+        if dontAskAgain { app?.settingsApp.stopAskingBeforeClosingTab() }
         if let path = request.forgetting {
             if let copy = delegate?.workspace(at: path) { Task { await delegate?.forgetMissing(copy) } }
             return
@@ -244,14 +244,14 @@ extension ProjectTabs {
         let forgetting = dropFromCloseQuestions(tab)
         // Close other tabs of another place of the strip may ask about it there.
         for other in delegate?.otherPlaceTabs ?? [] { _ = other.dropFromCloseQuestions(tab) }
-        app?.agentsStopped(tab.orderedPanes)
+        app?.agentRunsApp.agentsStopped(tab.orderedPanes)
         for pane in tab.orderedPanes { delegate?.forgetDeferredDelete(of: pane.agentID) }
         if model.activeTabID == tab.id { activateNeighbor(of: tab) }
         model.tabs.removeAll { $0 === tab }
         forget(tab)
         if viewState.renaming == .tab(tab.id) || viewState.renaming == .tabRow(tab.id) { viewState.renaming = nil }
         delegate?.markSeen(tab)
-        app?.forgetNotifications(of: tab)
+        app?.noticesApp.forgetNotifications(of: tab)
         app?.scheduleSave()
         // Its last tab may have been all that kept a subagent's copy.
         let key = PathKey.normalized(tab.workspacePath)
@@ -303,7 +303,7 @@ extension ProjectTabs {
     func removePane(_ pane: PaneModel, from tab: TabModel) {
         // Its shell exited, or its agent, while a question about it was open: nothing is left to ask about.
         dropQuestions(aboutPane: pane.id)
-        app?.agentsStopped([pane])
+        app?.agentRunsApp.agentsStopped([pane])
         delegate?.forgetDeferredDelete(of: pane.agentID)
         if !tab.remove(pane.id) {
             if !workspace(of: tab).isMain, pane.kind.isAgent {

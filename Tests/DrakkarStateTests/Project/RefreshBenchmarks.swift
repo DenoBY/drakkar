@@ -58,7 +58,7 @@ struct RefreshBenchmarks {
         runner.reset()
         let open = await LoadSample.measure {
             await disk.relaunch(quitting: false)
-            if disk.app.projects.isEmpty { _ = await disk.app.open(repo) }
+            if disk.app.appWindows.projects.isEmpty { _ = await disk.app.open(repo) }
         }
         print("BENCH Open project, 50 workspaces and 50 agents' copies: \(open.line); \(runner.summary)")
         runner.reset()

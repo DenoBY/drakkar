@@ -13,7 +13,7 @@ struct MoveStayedTests {
         let harness = Harness()
         _ = await harness.open()
         // In the background, a notice goes to the history at once.
-        harness.store.isActive = false
+        harness.store.appWindows.isActive = false
         let move = StayedMove(
             id: UUID(),
             workspace: "fix-reattach",
@@ -21,7 +21,7 @@ struct MoveStayedTests {
             reason: "src/conn.swift changed during the move."
         )
 
-        harness.store.noteStayed(move)
+        harness.store.serverPlaces.noteStayed(move)
 
         #expect(
             harness.store.noticeCenter.history.map(\.content) == [
@@ -44,15 +44,15 @@ struct MoveStayedTests {
         parts.cache = cache
         let harness = Harness(servers: parts)
         _ = await harness.open()
-        harness.store.isActive = false
+        harness.store.appWindows.isActive = false
         let move = StayedMove(id: UUID(), workspace: "fix-reattach", machine: "dev-1", reason: "It changed.")
         let thisMac = harness.store.services.thisMacId
 
-        harness.store.noteStayed(move)
-        harness.store.noteStayed(move)
+        harness.store.serverPlaces.noteStayed(move)
+        harness.store.serverPlaces.noteStayed(move)
         #expect(await eventually { harness.store.noticeCenter.history.count == 1 })
         #expect(harness.store.machines.caches[thisMac]?.toldStayedMoves == [move.id])
-        await harness.store.keepPlaceCaches()
+        await harness.store.serverPlaces.keepPlaceCaches()
         let kept = try #require(await cache.load(thisMac))
         #expect(kept.toldStayedMoves == [move.id])
 
@@ -62,13 +62,13 @@ struct MoveStayedTests {
         let relaunch = Harness(servers: relaunchParts)
         let sameMac = relaunch.store.services.thisMacId
         await cache.save(kept, for: sameMac)
-        relaunch.store.isActive = false
-        relaunch.store.noteStayed(move)
+        relaunch.store.appWindows.isActive = false
+        relaunch.store.serverPlaces.noteStayed(move)
         #expect(await eventually { relaunch.store.machines.caches[sameMac]?.toldStayedMoves == [move.id] })
         #expect(relaunch.store.noticeCenter.history.isEmpty)
 
         // Gone from every machine's journal, the move is forgotten.
-        relaunch.store.forgetEndedStayed(keeping: [])
+        relaunch.store.serverPlaces.forgetEndedStayed(keeping: [])
         #expect(relaunch.store.machines.caches[sameMac]?.toldStayedMoves == nil)
     }
 }

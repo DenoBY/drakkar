@@ -226,7 +226,7 @@ extension InboxStoreTests {
 
         #expect(await eventually { fixture.task("Two")?.path != nil })
         #expect(fixture.inbox.endingTasks.isEmpty)
-        let project = try #require(fixture.app.project(at: fixture.harness.root))
+        let project = try #require(fixture.app.appWindows.project(at: fixture.harness.root))
         let path = try #require(fixture.task("Two")?.path)
         #expect(project.workspaces.map { $0.path.path(percentEncoded: false) } == [path])
     }
@@ -244,12 +244,12 @@ extension InboxStoreTests {
         #expect(fixture.inbox.delete(starting.id, confirmed: true) == .deleted)
         fixture.heldCheck.release()
         #expect(await eventually { fixture.inbox.endingTasks.isEmpty })
-        #expect(fixture.app.project(at: fixture.harness.root) == nil)
+        #expect(fixture.app.appWindows.project(at: fixture.harness.root) == nil)
 
         // Its place is free: the next task starts.
         try await fixture.askInTurn(["Two"], run: run.id)
         #expect(await eventually { fixture.task("Two")?.path != nil })
-        let project = try #require(fixture.app.project(at: fixture.harness.root))
+        let project = try #require(fixture.app.appWindows.project(at: fixture.harness.root))
         let path = try #require(fixture.task("Two")?.path)
         #expect(project.workspaces.map { $0.path.path(percentEncoded: false) } == [path])
     }

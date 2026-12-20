@@ -32,28 +32,36 @@ struct ServerOnlyProjectTests {
         let result = try await connect(server, to: harness)
         let id = ProjectID()
 
-        let store = try harness.store.openOnServer(server.root, on: result.hostId, project: id).get()
+        let store = try harness.store.serverPlaces.openOnServer(server.root, on: result.hostId, project: id).get()
         #expect(store.isServerPlace)
         #expect(store.places.home == nil)
         #expect(store.place == ProjectPlace(hostId: result.hostId, path: server.root))
-        #expect(harness.store.windows.first?.selectedProject === store)
+        #expect(harness.store.appWindows.windows.first?.selectedProject === store)
         // The tab is the server's place: no store of this Mac, no second store of its own place.
         #expect(store.placeGroup.map(\.place.hostId) == [result.hostId])
         #expect(harness.store.placeStores.contains { $0 === store })
         #expect(await eventually { store.workspaces.map(\.folderName) == ["ring-buffer"] })
 
         // Welcome keeps it with its server, and its only place is its root there.
-        let known = try #require(harness.store.knownProject(at: server.root))
+        let known = try #require(harness.store.knownProjects.knownProject(at: server.root))
         #expect(known.rootHost == result.hostId)
         #expect(known.projectId == id)
         #expect(known.livesOnServers)
         #expect(known.allPlaces(thisMac: harness.store.services.thisMacId).map(\.hostId) == [result.hostId])
-        #expect(harness.store.serverOnlyHost(ofProjectAt: server.root) == result.hostId)
+        #expect(harness.store.knownProjects.serverOnlyHost(ofProjectAt: server.root) == result.hostId)
 
         // Opening it again shows the same tab; another server's folder of the same path is another project's.
-        #expect(try harness.store.openOnServer(server.root, on: result.hostId, project: ProjectID()).get() === store)
+        #expect(
+            try harness.store.serverPlaces.openOnServer(server.root, on: result.hostId, project: ProjectID()).get()
+                === store
+        )
         let other = HostID(rawValue: UUID().uuidString.lowercased())
-        guard case .failure(let refusal) = harness.store.openOnServer(server.root, on: other, project: ProjectID())
+        guard
+            case .failure(let refusal) = harness.store.serverPlaces.openOnServer(
+                server.root,
+                on: other,
+                project: ProjectID()
+            )
         else {
             Issue.record("another server's folder of the same path opened")
             return
@@ -67,13 +75,14 @@ struct ServerOnlyProjectTests {
         let harness = Harness(servers: server.parts)
         await harness.store.start(launchDirectory: nil)
         let result = try await connect(server, to: harness)
-        let store = try harness.store.openOnServer(server.root, on: result.hostId, project: ProjectID()).get()
+        let store = try harness.store.serverPlaces.openOnServer(server.root, on: result.hostId, project: ProjectID())
+            .get()
         #expect(await eventually { !store.workspaces.isEmpty })
         let layout = store.layout()
         harness.store.machines.noteUnreached(server.name)
         #expect(await eventually { await server.cache.saved[result.hostId] != nil })
         let kept = try #require(await server.cache.saved[result.hostId])
-        let known = try #require(harness.store.knownProject(at: server.root))
+        let known = try #require(harness.store.knownProjects.knownProject(at: server.root))
 
         // The next launch: the server does not answer; the tab comes back in its window from the cache.
         let relaunch = Harness(servers: server.parts)
@@ -82,17 +91,17 @@ struct ServerOnlyProjectTests {
         saved.hostId = result.hostId.rawValue
         relaunch.store.machines.add(saved, link: PlaceStoresTests.Link(client: server.client))
         relaunch.store.machines.caches[result.hostId] = kept
-        relaunch.store.knownProjects = [known]
-        relaunch.store.serverTabsToRestore = [
+        relaunch.store.knownProjects.all = [known]
+        relaunch.store.serverPlaces.serverTabsToRestore = [
             ServerTabToRestore(window: nil, windowIndex: 0, frame: nil, index: 0, layout: layout, wasSelected: true)
         ]
-        relaunch.store.serverCachesRead = true
-        relaunch.store.restoreServerTabs()
-        let reopened = try #require(relaunch.store.project(at: server.root))
+        relaunch.store.serverPlaces.serverCachesRead = true
+        relaunch.store.serverPlaces.restoreServerTabs()
+        let reopened = try #require(relaunch.store.appWindows.project(at: server.root))
         #expect(reopened.isServerPlace)
         #expect(!reopened.places.isLive)
         #expect(reopened.workspaces.map(\.folderName) == ["ring-buffer"])
-        #expect(relaunch.store.windows.first?.selectedProject === reopened)
+        #expect(relaunch.store.appWindows.windows.first?.selectedProject === reopened)
 
         // It answers: the tab reads the folder there.
         server.answers(relaunch, result)

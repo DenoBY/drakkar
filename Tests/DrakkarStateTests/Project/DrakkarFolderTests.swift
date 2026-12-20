@@ -256,7 +256,7 @@ struct DrakkarFolderTests {
                 == "Saved on this Mac. The copy list applies now; the commands wait for the user's Allow. "
                 + ".drakkar/workspace/ is kept out of git and copied into workspaces and agent copies by Drakkar."
         )
-        #expect(fixture.app.preferences(for: fixture.root).copyPaths == [".env*"])
+        #expect(fixture.app.preferences.preferences(for: fixture.root).copyPaths == [".env*"])
         #expect(fixture.exclude == Self.opened + "/.drakkar/workspace/\n")
     }
 
@@ -321,7 +321,7 @@ struct DrakkarFolderTests {
     @Test("Delete of a workspace of several repositories takes its .drakkar/workspace/ and folder; Undo brings them")
     func groupDelete() async throws {
         let (disk, root) = try await groupRoot()
-        let group = try #require(disk.app.workspaceGroups.first)
+        let group = try #require(disk.app.workspaceGroups.all.first)
         let holder = group.folder.appending(path: ".drakkar").path(percentEncoded: false)
         #expect((try? FileManager.default.destinationOfSymbolicLink(atPath: holder)) == nil)
         #expect(disk.exists(group.folder.appending(path: ".drakkar/workspace/setup.sh")))
@@ -347,7 +347,7 @@ struct DrakkarFolderTests {
     @Test("A file of someone's in the .drakkar of a workspace of several repositories stays with its folder")
     func groupDeleteLeavesOtherFiles() async throws {
         let (disk, root) = try await groupRoot()
-        let group = try #require(disk.app.workspaceGroups.first)
+        let group = try #require(disk.app.workspaceGroups.all.first)
         try disk.write(".drakkar/notes.md", "notes\n", in: group.folder)
 
         let review = disk.center.store(for: root)

@@ -33,7 +33,7 @@ struct BacklogScratchPinTests {
         let project = await disk.open(disk.repo())
         let folder = await disk.open(disk.repo("ivroshe"))
         let closed = Project(root: URL(filePath: "/projects/closed", directoryHint: .isDirectory), name: "closed")
-        disk.app.knownProjects.append(closed)
+        disk.app.knownProjects.all.append(closed)
         disk.app.scratch.show()
         _ = await eventually { disk.app.scratch.pane != nil }
         let pane = try #require(disk.app.scratch.pane)
@@ -130,7 +130,8 @@ struct BacklogScratchPinTests {
             error: true
         )
         let app = fixture.disk.app
-        let told = app.windows.flatMap { app.noticeCenter.stack(in: .project($0.id)) } + app.noticeCenter.history
+        let told =
+            app.appWindows.windows.flatMap { app.noticeCenter.stack(in: .project($0.id)) } + app.noticeCenter.history
         #expect(told.contains { $0.source.isScratch })
         await fixture.disk.app.shutdown()
     }

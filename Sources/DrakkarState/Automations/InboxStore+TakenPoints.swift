@@ -77,8 +77,9 @@ extension InboxStore {
     /// True while a Delete of the workspace at `folder` runs or can be undone.
     private func isBeingDeleted(_ folder: URL, root: URL?, app: AppStore) -> Bool {
         let key = PathKey.normalized(folder)
-        if app.trash.keepsWorkspace(at: key) { return true }
-        return root.map { app.stores(at: $0).contains { $0.removals.finishingByUser.contains(key) } } ?? false
+        if app.workspaceTrash.trash.keepsWorkspace(at: key) { return true }
+        return root.map { app.appWindows.stores(at: $0).contains { $0.removals.finishingByUser.contains(key) } }
+            ?? false
     }
 
     /// The pane that has the agent of `taken` now, `nil` when none does or its project is not open.
@@ -109,7 +110,7 @@ extension InboxStore {
     /// The open store of the project at `root`: its tab's, or that of its place on a server, where a point's workspace
     /// goes when it moves there.
     private func takenStore(at root: URL, app: AppStore) -> ProjectStore? {
-        if let project = app.project(at: root) { return project }
+        if let project = app.appWindows.project(at: root) { return project }
         let key = PathKey.normalized(root)
         return app.placeStores.first { PathKey.normalized($0.project.root) == key }
     }

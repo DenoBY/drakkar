@@ -183,7 +183,7 @@ struct FilesPage: View {
     // MARK: - In one project
 
     @ViewBuilder private var oneProject: some View {
-        let projects = model.app.excludedFolderProjects
+        let projects = model.app.preferences.excludedFolderProjects
         if projects.isEmpty {
             Text("None yet. Right-click a folder in a project’s Files tree › Mark as excluded.")
                 .font(fonts.small)
@@ -195,7 +195,7 @@ struct FilesPage: View {
                         projectHeader(project)
                         ForEach(project.marks.excluded, id: \.self) { line in
                             row(.mark(root: project.id, line: line), line: line, indent: 1, remove: "Remove") {
-                                model.app.removeExcludedFolderMark(line, of: project.root)
+                                model.app.preferences.removeExcludedFolderMark(line, of: project.root)
                             }
                         }
                         ForEach(project.marks.included, id: \.self) { line in
@@ -205,7 +205,7 @@ struct FilesPage: View {
                                 note: "not excluded",
                                 indent: 1,
                                 remove: "Exclude again"
-                            ) { model.app.removeExcludedFolderMark(line, of: project.root) }
+                            ) { model.app.preferences.removeExcludedFolderMark(line, of: project.root) }
                         }
                     }
                 }
@@ -298,8 +298,10 @@ struct FilesPage: View {
         case .added(let line): remove(added: line)
         case .builtIn(let line): remove(builtIn: line)
         case .mark(let root, let line):
-            guard let project = model.app.excludedFolderProjects.first(where: { $0.id == root }) else { return false }
-            model.app.removeExcludedFolderMark(line, of: project.root)
+            guard let project = model.app.preferences.excludedFolderProjects.first(where: { $0.id == root }) else {
+                return false
+            }
+            model.app.preferences.removeExcludedFolderMark(line, of: project.root)
             self.selection = nil
         }
         return true

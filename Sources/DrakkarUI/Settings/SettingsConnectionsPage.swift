@@ -831,7 +831,7 @@ extension SettingsModel {
                 // Re-check after await: the user may have picked another connection.
                 if state.selected == name { state.select(nil) }
             } catch {
-                Self.connectionsLog.error("Delete failed", detail: error.description)
+                Self.connectionsLog.error("Delete failed", error: error)
                 state.changeProblems[name] = ErrorText.of(error)
             }
         }

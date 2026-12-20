@@ -16,7 +16,7 @@ enum ServerConnectionsSyncScenario {
         block: .machines,
         covers: ScenarioPaths(
             "Sources/DrakkarState/Machines/ConnectionsSyncRunner.swift",
-            "Sources/DrakkarState/Machines/AppStore+Places.swift",
+            "Sources/DrakkarState/Machines/KnownProjects+Places.swift",
             "Sources/DrakkarServices/Connections/ConnectionsSource.swift",
             "Sources/DrakkarMachineLink/SettingsConnectionsSync.swift",
             "Sources/DrakkarState/MachineScreens/ConnectionsSyncFacts.swift",

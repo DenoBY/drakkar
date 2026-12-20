@@ -21,7 +21,7 @@ enum ServerInboxScenario {
         covers: ScenarioPaths(
             "Sources/DrakkarState/Automations/InboxStore+Machines.swift",
             "Sources/DrakkarState/Automations/InboxStore+Delete.swift",
-            "Sources/DrakkarState/Agents/AppStore+InboxServerAgents.swift",
+            "Sources/DrakkarState/Agents/ServerAgents+Inbox.swift",
             "Sources/DrakkarState/Notices/NoticeLedger.swift",
             "Sources/DrakkarUI/Inbox/InboxCard.swift",
             "Sources/DrakkarUI/Inbox/InboxCardHead.swift",

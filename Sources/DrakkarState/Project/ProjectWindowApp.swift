@@ -3,7 +3,21 @@ import DrakkarModel
 import Foundation
 
 /// What the window of a project, its views and its Review, Files and Git read from the app through the project.
-package typealias ProjectWindowApp = ProjectScreensApp & ProjectActivitiesApp & ProjectPanelsApp & ProjectTeardownsApp
+@MainActor
+package protocol ProjectWindowApp: ProjectScreensApp {
+    /// The corner of the status bar.
+    var activitiesApp: any ProjectActivitiesApp { get }
+    /// The sizes of the panels, the same in every project window.
+    var panelsApp: any ProjectPanelsApp { get }
+    /// The deleted workspaces whose teardown failed.
+    var teardownsApp: any ProjectTeardownsApp { get }
+}
+
+extension AppStore: ProjectWindowApp {
+    package var activitiesApp: any ProjectActivitiesApp { setupActivities }
+    package var panelsApp: any ProjectPanelsApp { panels }
+    package var teardownsApp: any ProjectTeardownsApp { workspaceTrash }
+}
 
 /// The settings the project's window follows, the app's screens it opens and the shared lines it shows.
 @MainActor
@@ -12,12 +26,27 @@ package protocol ProjectScreensApp: AnyObject {
     var scratch: ScratchStore { get }
     var inbox: InboxStore { get }
     var sharedFiles: SharedFilesRunner { get }
-    func window(of project: ProjectStore) -> WindowModel?
-    func select(_ project: ProjectStore, keepsInbox: Bool)
+    /// The windows of the projects.
+    var windowsApp: any ProjectWindowsApp { get }
     func useAgent(_ kind: AgentKind, at path: String) async
 }
 
-extension AppStore: ProjectScreensApp {}
+extension AppStore: ProjectScreensApp {
+    package var windowsApp: any ProjectWindowsApp { appWindows }
+}
+
+/// The open projects and the windows that show them.
+@MainActor
+package protocol ProjectWindowsApp: AnyObject {
+    var projects: [ProjectStore] { get }
+    func project(at root: URL) -> ProjectStore?
+    func isOpen(_ store: ProjectStore) -> Bool
+    func window(of project: ProjectStore) -> WindowModel?
+    func window(of view: ProjectViewState) -> WindowModel?
+    func select(_ project: ProjectStore, keepsInbox: Bool)
+}
+
+extension AppWindows: ProjectWindowsApp {}
 
 /// The corner of the status bar, where the background work of a project and of its Review, Files and Git shows.
 @MainActor
@@ -25,8 +54,6 @@ package protocol ProjectActivitiesApp: AnyObject {
     var activities: ActivityCenter { get }
     func activityMachine(of store: ProjectStore) -> ActivityMachine
 }
-
-extension AppStore: ProjectActivitiesApp {}
 
 /// The sizes of the panels of the project windows, the same in every project.
 @MainActor
@@ -53,8 +80,6 @@ package protocol ProjectPanelsApp: AnyObject {
     func resizeSessionPrompts(to width: Double?)
 }
 
-extension AppStore: ProjectPanelsApp {}
-
 /// The deleted workspaces whose teardown failed at the purge, which the project's workspace settings list.
 @MainActor
 package protocol ProjectTeardownsApp: AnyObject {
@@ -68,5 +93,3 @@ package protocol ProjectTeardownsApp: AnyObject {
     @discardableResult
     func eraseWithoutTeardown(_ entry: TrashedWorktree) async -> PurgeResult?
 }
-
-extension AppStore: ProjectTeardownsApp {}

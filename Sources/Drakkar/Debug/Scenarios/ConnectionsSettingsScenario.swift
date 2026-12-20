@@ -632,7 +632,7 @@ enum ConnectionsSettingsScenario {
     ) async throws {
         let place = ConnectionFailure.SSHPlace(user: "j.novak", host: "127.0.0.1", port: 1, key: "the pasted key")
         try await s.prepare("An agent's call of prod-logs timed out, as its gateway notes it") {
-            s.app.store.isSettingsInFront = true
+            s.app.store.appWindows.isSettingsInFront = true
             let support = AppSupportFolder(url: s.root.url.appending(path: "support", directoryHint: .isDirectory))
             await ConnectionCallJournal(folder: support).note(
                 "prod-logs",
@@ -803,7 +803,7 @@ enum ConnectionsSettingsScenario {
             let automation = Automation(id: UUID(), name: automationName, tools: ["tracker.create"])
             try await s.app.store.automations.create(automation)
             // Behind other apps Settings never gets the keyboard, and a click in it means the user is there.
-            s.app.store.isSettingsInFront = true
+            s.app.store.appWindows.isSettingsInFront = true
         }
         try await s.step("Open the menu of tracker") {
             try s.user.showMenu(of: try rowMenu("tracker", s, in: settings))
@@ -1097,7 +1097,7 @@ enum ConnectionsSettingsScenario {
         try await s.prepare("The user comes back to Settings, over the project's window") {
             // Under the project's window AppKit would lay out none of what changes in it.
             settings.orderFront(nil)
-            s.app.store.isSettingsInFront = true
+            s.app.store.appWindows.isSettingsInFront = true
         }
         let project = try s.ui.project(at: repo)
         let path = try s.found(ConnectionReach.key(project.project.root.path(percentEncoded: false)), "its path")

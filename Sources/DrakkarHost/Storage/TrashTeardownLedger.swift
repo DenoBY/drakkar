@@ -115,7 +115,7 @@ package final class TrashTeardownLedger: Sendable {
         case .newer(let version), .older(let version):
             log.error("Trash teardowns are of version \(version), not 1; left as they are")
         case .broken(let error):
-            log.error("Trash teardowns are broken; set aside", detail: String(describing: error))
+            log.error("Trash teardowns are broken; set aside", error: error)
             kept.keepsFile = file.setAside() == nil
         }
         if found.keepsFile { kept.keepsFile = true }

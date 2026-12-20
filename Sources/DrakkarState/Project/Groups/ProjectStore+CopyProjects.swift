@@ -108,7 +108,7 @@ extension ProjectStore {
         let order = projects.map { PathKey.normalized($0.path) }
         let folder = PathKey.normalized(copy.folder)
         let parts = copy.parts.map { part in
-            let root = part.store.project.root
+            let root = part.store.model.project.root
             let key = PathKey.normalized(root)
             let isRoot = PathKey.normalized(part.copy.path) == folder
             return (

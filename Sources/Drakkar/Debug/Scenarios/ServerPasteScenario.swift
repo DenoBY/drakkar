@@ -102,7 +102,7 @@ enum ServerPasteScenario {
 
         let large = s.disk.repos.appending(path: "drops/big.bin")
         try await s.prepare("Drakkar is in front, so its notices show in the window") {
-            s.app.store.isActive = true
+            s.app.store.appWindows.isActive = true
         }
         try await s.prepare("A file over the limit on this Mac") {
             FileManager.default.createFile(atPath: large.path(percentEncoded: false), contents: nil)
@@ -155,9 +155,9 @@ enum ServerPasteScenario {
         try await s.prepare("sundial has a place on \(server.name), as Add to leaves it") {
             let id = try s.found(hostId, "the host id of \(server.name)")
             let client = try s.found(store.machines.link(of: server.name)?.client, "the client of \(server.name)")
-            _ = try await HostPlaces(client: client).open(store.projectId(ofProjectAt: repo), at: folder)
+            _ = try await HostPlaces(client: client).open(store.knownProjects.projectId(ofProjectAt: repo), at: folder)
             let place = ProjectPlace(hostId: id, path: URL(filePath: folder, directoryHint: .isDirectory))
-            store.addPlace(place, toProjectAt: repo)
+            store.knownProjects.addPlace(place, toProjectAt: repo)
         }
         let project = try s.ui.project(at: repo)
         try await s.step("Look at the sidebar", within: .seconds(30)) {

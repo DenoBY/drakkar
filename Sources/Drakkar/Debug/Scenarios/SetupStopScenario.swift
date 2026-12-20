@@ -30,7 +30,7 @@ enum SetupStopScenario {
             "Sources/DrakkarProtocol/Workspaces/HostWorkspaceMaker+Scripts.swift",
             "Sources/DrakkarUI/WorkspaceSettings/SetupAssistant.swift",
             "Sources/DrakkarState/Project/Setup/WorkspaceSetups+Fix.swift",
-            "Sources/DrakkarState/App/AppStore+Activities.swift",
+            "Sources/DrakkarState/App/SetupActivities.swift",
             "Sources/DrakkarUI/Components/ActivityPopover.swift",
             "Sources/DrakkarUI/Components/ActivityCorner.swift",
         ).adding(Scenarios.tabs, Scenarios.newWorkspace, Scenarios.deleteWorkspace),

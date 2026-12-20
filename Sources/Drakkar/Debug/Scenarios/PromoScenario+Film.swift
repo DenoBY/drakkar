@@ -512,7 +512,7 @@ extension PromoScenario {
         try await s.prepare("Settings › Notifications: agents that need you show in the window") {
             var settings = s.app.store.settings
             settings.notifications[.needsYou].inWindow = true
-            await s.app.store.saveSettings(settings)
+            await s.app.store.appSettings.save(settings)
         }
         try await s.step("api's claude comes to its edit and asks", within: .seconds(30)) {
             try Data().write(to: site.cues.appending(path: "api-ask"))
@@ -574,7 +574,7 @@ extension PromoScenario {
         try await s.prepare("Settings › Notifications: changes to a project show in the window") {
             var settings = s.app.store.settings
             settings.notifications[.projectChanged].inWindow = true
-            await s.app.store.saveSettings(settings)
+            await s.app.store.appSettings.save(settings)
         }
         timeline.beat("scratch", caption: "Ask an agent anything", keys: keys("scratch", s: s))
         try await pause(0.6)
@@ -626,7 +626,8 @@ extension PromoScenario {
             red.performClick(nil)
         } expect: {
             try s.check(!scratch.isShown && !site.scratch.isVisible, "Scratch hidden", got: "shown")
-            let seen = "unseen \(scratch.unseenEvent.map { "\($0)" } ?? "none"), active \(s.app.store.isActive)"
+            let seen =
+                "unseen \(scratch.unseenEvent.map { "\($0)" } ?? "none"), active \(s.app.store.appWindows.isActive)"
             try s.check(scratch.unseenEvent == nil, "no ring on the Scratch icon", got: seen)
             _ = try s.found(backlogNotice(in: window, s: s), "the notice of the task added")
         }
@@ -674,7 +675,7 @@ extension PromoScenario {
         try await s.prepare("Settings › Notifications: finished work shows in the window") {
             var settings = s.app.store.settings
             settings.notifications[.finished].inWindow = true
-            await s.app.store.saveSettings(settings)
+            await s.app.store.appSettings.save(settings)
         }
         timeline.beat("automation", caption: "Automations report to your Inbox", keys: keys("inbox", s: s))
         try await pause(0.2)

@@ -59,7 +59,7 @@ extension DiskWorkspaceMaker {
             )
         } catch {
             // Without the gitdirs nothing can be put back: Delete erases the folder.
-            platform.log.error("Trash unavailable, erasing", detail: String(describing: error))
+            platform.log.error("Trash unavailable, erasing", error: error)
             return nil
         }
     }
@@ -98,7 +98,7 @@ extension DiskWorkspaceMaker {
         do {
             try trash.put(record, log: platform.log)
         } catch {
-            platform.log.error("Erasing instead of trashing", detail: String(describing: error))
+            platform.log.error("Erasing instead of trashing", error: error)
             return false
         }
         if record.teardown != nil {
@@ -173,7 +173,7 @@ extension DiskWorkspaceMaker {
         do {
             try await changeMarker(of: path, .cameBackFromTrash)
         } catch {
-            platform.log.error("Marking a restored worktree failed", detail: String(describing: error))
+            platform.log.error("Marking a restored worktree failed", error: error)
         }
     }
 

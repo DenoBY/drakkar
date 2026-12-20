@@ -151,7 +151,7 @@ struct PaneMoveTests {
         let (harness, project, workspace, tab) = (setup.harness, setup.project, setup.workspace, setup.tab)
         let pane = try #require(tab.orderedPanes.last)
         project.tabState.move(pane, to: .newTabAfter(tab.id))
-        let state = harness.store.snapshot()
+        let state = harness.store.stateKeeper.snapshot()
         let saved = try #require(state.windows.first?.projects.first?.workspaces.first { $0.path == workspace.path })
         #expect(saved.tabs.map(\.content.panes.count) == [2, 1])
         #expect(saved.selectedTab == 1)
@@ -178,7 +178,7 @@ struct PaneMoveTests {
             value = copy
         }
         await again.store.start(launchDirectory: nil)
-        let restored = try #require(again.store.projects.first)
+        let restored = try #require(again.store.appWindows.projects.first)
         let copy = try #require(restored.workspaces.first)
         #expect(restored.tabs(for: copy).map(\.orderedPanes.count) == [2, 1])
         #expect(restored.activeTab === restored.tabs(for: copy).last)
@@ -189,7 +189,7 @@ struct PaneMoveTests {
         let setup = try await splitWorkspace()
         let (harness, project, tab) = (setup.harness, setup.project, setup.tab)
         let agent = try #require(tab.agentPane)
-        harness.store.isActive = false
+        harness.store.appWindows.isActive = false
         #expect(await eventually { agent.command != nil })
         harness.store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: agent.hookSession, agentID: agent.agentID))
         harness.store.handle(

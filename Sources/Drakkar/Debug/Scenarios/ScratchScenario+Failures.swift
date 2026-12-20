@@ -177,7 +177,7 @@ extension ScratchScenario {
         try await s.prepare("Settings › Agents names a program that is not there") {
             var settings = s.app.store.settings
             settings.agentPaths[.claude] = s.root.url.appending(path: "no-such-claude").path(percentEncoded: false)
-            await s.app.store.saveSettings(settings)
+            await s.app.store.appSettings.save(settings)
         }
         try await run.finishTurn()
         try await s.step("Click New") {
@@ -220,7 +220,7 @@ extension ScratchScenario {
         try await s.prepare("The program is installed") {
             var settings = s.app.store.settings
             settings.agentPaths[.claude] = nil
-            await s.app.store.saveSettings(settings)
+            await s.app.store.appSettings.save(settings)
         }
         try await s.step("Press ⌘W") {
             try s.user.press("w", .command, in: window)
@@ -244,7 +244,7 @@ extension ScratchScenario {
         try await s.prepare("Settings › Scratch names a folder that is not there") {
             var settings = s.app.store.settings
             settings.scratch.folder = folder.path(percentEncoded: false)
-            await s.app.store.saveSettings(settings)
+            await s.app.store.appSettings.save(settings)
         }
         try await run.finishTurn()
         try await s.step("Click New") {

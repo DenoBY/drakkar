@@ -22,6 +22,7 @@ enum DialogResizeScenario {
         covers: ScenarioPaths(
             "Sources/DrakkarUI/Components/Dialog.swift",
             "Sources/DrakkarUI/Components/DialogResizing.swift",
+            "Sources/DrakkarState/App/AppPanels.swift",
             "Sources/DrakkarUI/Git/CommitDialog.swift",
             "Sources/DrakkarServices/Persistence/AppState.swift",
             "Sources/Drakkar/Debug/Scenarios/DialogResizeScenario.swift",

@@ -434,7 +434,7 @@ struct FlowsStoreTests {
         flows.setFlow("work", forProject: root)
         #expect(flows.assignedFlow(forProject: root) == "work")
         #expect(flows.flow(forProject: root)?.slug == "work")
-        #expect(harness.store.preferences(for: root).flow == "work")
+        #expect(harness.store.preferences.preferences(for: root).flow == "work")
 
         flows.setFlow("gone", forProject: root)
         #expect(flows.flow(forProject: root)?.slug == "default")

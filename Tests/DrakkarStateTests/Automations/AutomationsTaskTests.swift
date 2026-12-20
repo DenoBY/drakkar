@@ -223,17 +223,17 @@ struct AutomationsTaskTests {
         let other = fixture.base.appending(path: "other", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
         let shown = await fixture.app.opened(other)
-        let window = try #require(fixture.app.window(of: shown))
-        fixture.app.focusHandled()
+        let window = try #require(fixture.app.appWindows.window(of: shown))
+        fixture.app.appWindows.focusHandled()
 
         let (_, run) = try await fixture.taskAutomation()
         try fixture.askForTask("One", run: run.id)
         await fixture.inbox.takeRequests()
-        #expect(await eventually { fixture.app.project(at: fixture.harness.root) != nil })
+        #expect(await eventually { fixture.app.appWindows.project(at: fixture.harness.root) != nil })
         #expect(await eventually { startedTasks(fixture).first?.path != nil || fixture.inbox.items.first != nil })
         #expect(window.selectedProject === shown)
-        #expect(fixture.app.windowToFocus == nil)
-        #expect(fixture.app.windows.count == 1)
+        #expect(fixture.app.appWindows.windowToFocus == nil)
+        #expect(fixture.app.appWindows.windows.count == 1)
     }
 
     @Test("Agents can't create workspaces: the request is refused with the reason and no workspace is made")
@@ -242,7 +242,7 @@ struct AutomationsTaskTests {
         let project = await fixture.harness.open()
         var settings = fixture.app.settings
         settings.agentsCanCreateWorkspaces = false
-        await fixture.app.saveSettings(settings)
+        await fixture.app.appSettings.save(settings)
         let (_, run) = try await fixture.taskAutomation()
         try fixture.askForTask("One", run: run.id)
         await fixture.inbox.takeRequests()
@@ -269,7 +269,7 @@ struct AutomationsTaskTests {
 
         var settings = fixture.app.settings
         settings.agentsCanCreateWorkspaces = false
-        await fixture.app.saveSettings(settings)
+        await fixture.app.appSettings.save(settings)
         let pane = try #require(project.workspaces.first.flatMap { project.tabState.tab(for: $0)?.agentPane })
         pane.isStarting = false
         pane.status = .done
@@ -306,9 +306,9 @@ struct AutomationsTaskTests {
         #expect(project.workspaces.isEmpty)
 
         let commands = try #require(project.settings.snapshot().approvable)
-        var preferences = fixture.app.preferences(for: project.project.root)
+        var preferences = fixture.app.preferences.preferences(for: project.project.root)
         preferences.approvedCommands.append(commands)
-        fixture.app.remember(preferences)
+        fixture.app.preferences.remember(preferences)
         #expect(await fixture.inbox.runAgain(item.id) == .sent)
         #expect(await eventually { !project.workspaces.isEmpty })
         #expect(await eventually { startedTasks(fixture).first?.path != nil })
@@ -423,9 +423,9 @@ struct AutomationsTaskTests {
         let fixture = try AutomationsFixture(root: try folderWithSetup())
         let project = await fixture.harness.open()
         let commands = try #require(project.settings.snapshot().approvable)
-        var preferences = fixture.app.preferences(for: project.project.root)
+        var preferences = fixture.app.preferences.preferences(for: project.project.root)
         preferences.approvedCommands.append(commands)
-        fixture.app.remember(preferences)
+        fixture.app.preferences.remember(preferences)
         var changed = commands
         changed.setup = "make up && make seed"
         fixture.harness.worktrees.createSetup.withLock {
@@ -459,9 +459,9 @@ struct AutomationsTaskTests {
         let fixture = try AutomationsFixture(root: try folderWithSetup())
         let project = await fixture.harness.open()
         let commands = try #require(project.settings.snapshot().approvable)
-        var preferences = fixture.app.preferences(for: project.project.root)
+        var preferences = fixture.app.preferences.preferences(for: project.project.root)
         preferences.approvedCommands.append(commands)
-        fixture.app.remember(preferences)
+        fixture.app.preferences.remember(preferences)
         fixture.harness.worktrees.createSetup.withLock { $0 = .couldNotStart(reason: "make: not found") }
         let (_, run) = try await fixture.taskAutomation(limit: 1)
         try await fixture.askInTurn(["One"], run: run.id)

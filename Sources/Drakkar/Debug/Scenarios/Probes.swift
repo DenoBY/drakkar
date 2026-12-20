@@ -20,8 +20,8 @@ struct UIProbe {
 
     /// The open project rooted at `root`.
     func project(at root: URL) throws(ScenarioCheckFailure) -> ProjectStore {
-        guard let project = app.store.project(at: root) else {
-            let open = app.store.projects.map(\.project.name)
+        guard let project = app.store.appWindows.project(at: root) else {
+            let open = app.store.appWindows.projects.map(\.project.name)
             throw ScenarioCheckFailure(
                 expected: "\(root.lastPathComponent) open as a project",
                 actual: open.isEmpty ? "no project open" : "open: \(open.joined(separator: ", "))"

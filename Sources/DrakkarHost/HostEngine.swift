@@ -666,7 +666,7 @@ package actor HostEngine {
             }
             return true
         } catch {
-            log.error("Nothing given to an agent's copy", detail: String(describing: error))
+            log.error("Nothing given to an agent's copy", error: error)
             return false
         }
     }

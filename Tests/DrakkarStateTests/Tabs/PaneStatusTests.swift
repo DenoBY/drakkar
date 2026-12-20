@@ -74,7 +74,7 @@ struct PaneStatusTests {
     func registryNotifiesAndClears() async throws {
         let harness = Harness()
         let project = await harness.open()
-        harness.store.isActive = false
+        harness.store.appWindows.isActive = false
         let pane = try #require(await agent(harness, in: project, after: .preToolUse, tool: "Bash"))
         #expect(await harness.list([registry(.waiting, changedIn: 1, of: pane)]))
         #expect(await eventually { pane.displayStatus == .needsYou })
@@ -196,7 +196,7 @@ struct PaneStatusTests {
         #expect(await harness.list([dying]))
         #expect(await eventually { pane.processID == 4242 })
         harness.sessions.live.withLock { $0 = [dying] }
-        harness.store.stoppedAgentWait = Self.patientWait
+        harness.store.agentRuns.stoppedAgentWait = Self.patientWait
         project.tabState.close(tab, answer: .stop)
         project.tabState.reopenClosedTab()
         let reopened = try #require(project.activeTab?.agentPane)
@@ -214,7 +214,7 @@ struct PaneStatusTests {
         #expect(await harness.list([dying]))
         #expect(await eventually { pane.processID == 4242 })
         harness.sessions.live.withLock { $0 = [dying] }
-        harness.store.stoppedAgentWait = Self.patientWait
+        harness.store.agentRuns.stoppedAgentWait = Self.patientWait
         let batch = UUID()
         let folder = PathKey.normalized(tab.workspacePath)
         project.tabState.retireTabs(at: [folder], batch: batch)
@@ -252,7 +252,7 @@ struct PaneStatusTests {
         #expect(pane.isStarting)
         #expect(await harness.list([AgentPresence(pid: 77, sessionID: session)]))
         project.tabState.close(tab, answer: .stop)
-        #expect(harness.store.stoppedAgents.isEmpty)
+        #expect(harness.store.agentRuns.stoppedAgents.isEmpty)
     }
 
     @Test("Closing a project remembers its agents' processes, so reopening it resumes")
@@ -263,7 +263,7 @@ struct PaneStatusTests {
         #expect(await harness.list([AgentPresence(pid: 4242, sessionID: try #require(pane.sessionID))]))
         #expect(await eventually { pane.processID == 4242 })
         project.close()
-        #expect(harness.store.stoppedAgents == [4242: try #require(pane.sessionID)])
+        #expect(harness.store.agentRuns.stoppedAgents == [4242: try #require(pane.sessionID)])
     }
 
     @Test("Two resumes of one session started together: one resumes, the other forks")
@@ -325,7 +325,7 @@ struct TabCloseStatusTests {
         project.tabState.requestCloseFocusedPane(.prompt)
         #expect(project.dialog == .close(CloseRequest(tabIDs: [tab.id], paneID: agent.id)))
         project.tabState.answerClose(.cancel)
-        harness.store.stopAskingBeforeClosingTab()
+        harness.store.appSettings.stopAskingBeforeClosingTab()
         #expect(await eventually { !harness.store.settings.askBeforeClosingWorkingAgent })
         project.tabState.requestCloseFocusedPane(.prompt)
         #expect(project.dialog == nil)

@@ -3,26 +3,20 @@ import DrakkarModel
 import DrakkarServices
 import Foundation
 
-/// The latest macOS banner of a run of an agent's backlog changes, which a change soon after joins.
-struct BacklogBanner {
-    /// The changes the banner tells, joined.
-    var notice: BacklogNotice
-    /// Until when a later change joins it.
-    var until: ContinuousClock.Instant
-}
-
 extension AppStore: NoticeDomain {
     package var noticeProblems: [NoticeProblem] {
         var problems: [NoticeProblem] = []
-        if isHookServerDown { problems.append(.hookServerLost(agent: hookServerLostAgent)) }
-        problems += failedTeardownEntries.map { .teardownFailed($0) }
+        if hookListening.isHookServerDown {
+            problems.append(.hookServerLost(agent: hookListening.hookServerLostAgent))
+        }
+        problems += workspaceTrash.failedTeardownEntries.map { .teardownFailed($0) }
         problems += sharedFiles.conflicts.values.sorted { $0.id < $1.id }.map { .sharedFilesConflict($0) }
         problems += connections.signIns.expired.map { .connectionSignInExpired($0) }
         return problems
     }
 
     package func answered(_ notice: UUID) {
-        hostNotices.answered(notice)
+        appNotices.hostNotices.answered(notice)
     }
 
     private func canAct(onAutomation notice: AutomationNotice) -> Bool {
@@ -42,13 +36,18 @@ extension AppStore: NoticeDomain {
             notices.allSatisfy { $0.change == nil && !$0.awaitsAllow }
                 || notices.contains { $0.awaitsAllow || $0.change.map(flows.canRevert) == true }
         case .workspace(let notice):
-            if case .agentSaved(let change) = notice.kind { canRevertWorkspaceSettings(change) } else { true }
+            if case .agentSaved(let change) = notice.kind {
+                appNotices.canRevertWorkspaceSettings(change)
+            } else {
+                true
+            }
         case .teardown(let notice):
-            notice.kind != .failed || failedTeardownEntries.contains { $0.recordFile == notice.entry.recordFile }
+            notice.kind != .failed
+                || workspaceTrash.failedTeardownEntries.contains { $0.recordFile == notice.entry.recordFile }
         case .project(.removedMerged(_, _, let undo)), .project(.removedCopies(_, _, let undo)):
-            trash.holds(undo.batch)
+            workspaceTrash.trash.holds(undo.batch)
         case .review(let notice):
-            Self.trashUndo(of: notice).map(trash.holds) ?? true
+            Self.trashUndo(of: notice).map(workspaceTrash.trash.holds) ?? true
         case .flowDeleted, .placeRemoved, .projectRemoved, .setupFailed, .sharedFiles:
             isStillThere(content)
         case .branchRenamed(let result):
@@ -68,9 +67,9 @@ extension AppStore: NoticeDomain {
         switch content {
         case .sharedFiles(let conflict): sharedFiles.conflicts[conflict.id] != nil
         case .flowDeleted(let deletion): flows.deletions.holds(deletion.id)
-        case .placeRemoved(let removed): placePurges[removed.id] != nil
-        case .projectRemoved(let removed): canUndo(removed)
-        case .setupFailed(let notice): canRetry(notice)
+        case .placeRemoved(let removed): placeRemovals.placePurges[removed.id] != nil
+        case .projectRemoved(let removed): projectTrash.canUndo(removed)
+        case .setupFailed(let notice): appNotices.canRetry(notice)
         default: true
         }
     }
@@ -92,7 +91,7 @@ extension AppStore {
     func connectNoticeCenter() {
         noticeCenter.domain = self
         noticeCenter.settings = settings.notifications
-        noticeCenter.isAppActive = isActive
+        noticeCenter.isAppActive = appWindows.isActive
     }
 
     // MARK: - Windows
@@ -103,20 +102,24 @@ extension AppStore {
     /// macOS does not show the banners of the app in front, so an agent of another window is told in the
     /// window the user looks at.
     func noticeWindow(for project: ProjectStore) -> NoticeWindow? {
-        if let keyWindowID, windows.contains(where: { $0.id == keyWindowID }) { return .project(keyWindowID) }
+        if let keyWindowID = appWindows.keyWindowID, appWindows.windows.contains(where: { $0.id == keyWindowID }) {
+            return .project(keyWindowID)
+        }
         return projectNoticeWindow(of: project)
     }
 
     /// The window that shows an outcome of `project`, such as a merge or a git error: the project's own, at
     /// once, whichever of its projects is in front.
     func projectNoticeWindow(of project: ProjectStore) -> NoticeWindow? {
-        window(of: project.owner ?? project).map { .project($0.id) }
+        appWindows.window(of: project.owner ?? project).map { .project($0.id) }
     }
 
     /// The window that shows a notice of Drakkar itself, such as the hook server's: the key one, else the first.
     package var appNoticeWindow: NoticeWindow? {
-        if let keyWindowID, windows.contains(where: { $0.id == keyWindowID }) { return .project(keyWindowID) }
-        return windows.first.map { .project($0.id) }
+        if let keyWindowID = appWindows.keyWindowID, appWindows.windows.contains(where: { $0.id == keyWindowID }) {
+            return .project(keyWindowID)
+        }
+        return appWindows.windows.first.map { .project($0.id) }
     }
 
     // MARK: - Sounds and banners
@@ -135,13 +138,7 @@ extension AppStore {
         var (title, body) = notice.bannerLines
         var replacing: String?
         if case .backlog(let backlog) = notice.content, let tab = notice.source.tab {
-            let key = "backlog.\(backlog.change).\(tab.uuidString)"
-            let now = noticeCenter.now
-            backlogBanners = backlogBanners.filter { now < $0.value.until }
-            var joined = backlog
-            if let earlier = backlogBanners[key] { joined.items = earlier.notice.items + backlog.items }
-            let until = now + BacklogNotice.joinWindow(of: backlog.change)
-            backlogBanners[key] = BacklogBanner(notice: joined, until: until)
+            let (joined, key) = backlogs.joinBanner(of: backlog, from: tab)
             body = joined.notificationBody
             replacing = key
         }
@@ -213,20 +210,15 @@ extension AppStore {
     /// Brings forward the window of the notice's project, else the key or first window, and asks the UI to
     /// open its history.
     package func showHistory(of notice: Notice? = nil) {
-        let project = notice?.source.project.flatMap(project(at:))
-        if let project, let window = window(of: project) {
-            select(project)
-            historyToOpen = window.id
+        let project = notice?.source.project.flatMap(appWindows.project(at:))
+        if let project, let window = appWindows.window(of: project) {
+            appWindows.select(project)
+            appWindows.historyToOpen = window.id
             return
         }
         guard case .project(let id)? = appNoticeWindow else { return }
-        windowToFocus = id
-        historyToOpen = id
-    }
-
-    /// The UI opened the history ``historyToOpen`` asked for.
-    package func historyRequestHandled() {
-        historyToOpen = nil
+        appWindows.windowToFocus = id
+        appWindows.historyToOpen = id
     }
 
     /// Go to tab on a notice of an agent's tab: opens the tab and takes the notice off the stack.
@@ -238,28 +230,11 @@ extension AppStore {
 
     private func goToTab(_ tabID: UUID) {
         // A server's agent with no pane here: its project opens, and its place there shows the tab.
-        if hostNotices.goToUnplaced(tabID) { return }
+        if appNotices.hostNotices.goToUnplaced(tabID) { return }
         // Go to tab is looking at it, even while its window is still on its way to the front.
-        for project in projects.flatMap(\.placeGroup) {
+        for project in appWindows.projects.flatMap(\.placeGroup) {
             if let tab = project.tab(id: tabID) { project.markSeen(tab) }
         }
         showTab(id: tabID.uuidString)
-    }
-}
-
-extension AppStore {
-    /// Tells that a shared line changed on several machines: Choose… leads to the project's Workspace settings.
-    func tellSharedFilesConflict(_ conflict: SharedFilesConflict, of tab: ProjectStore) {
-        let project =
-            projects.first { $0 === tab }
-            ?? projects.first {
-                PathKey.normalized($0.project.root) == PathKey.normalized(conflict.project)
-            }
-        noticeCenter.post(
-            .sharedFiles(conflict),
-            category: .app,
-            from: project?.noticeSource ?? NoticeSource(projectName: conflict.projectName),
-            in: project.flatMap(projectNoticeWindow) ?? appNoticeWindow
-        )
     }
 }

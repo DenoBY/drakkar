@@ -16,7 +16,7 @@ extension ReviewGroupFinish {
         guard let project, let app, let copy = project.agentCopies.groupCopy(of: row) else { return nil }
         var request = try await groupDeleteRequest(of: row, group: copy.group, caller: "")
         request.copy = copy.folder
-        let answer = try await app.hostDeletes(of: project).groupFacts(request)
+        let answer = try await app.deletes.hostDeletes(of: project).groupFacts(request)
         // Re-check after await: the copy may have gone meanwhile.
         guard project.agentCopies.groupCopy(of: row) != nil else { return nil }
         switch answer {
@@ -82,14 +82,14 @@ extension ReviewGroupFinish {
         let name = row.name
         let key = PathKey.normalized(folder)
         // Clean up and the removal on a subagent's stop take the copy as a whole too: one of them at a time.
-        guard app.removingGroupCopies.insert(key).inserted else {
+        guard app.workspaceGroups.removingGroupCopies.insert(key).inserted else {
             notice = ReviewFinish.busyNotice(row, "not deleted")
             return
         }
         isRunning = true
         defer {
             isRunning = false
-            app.removingGroupCopies.remove(key)
+            app.workspaceGroups.removingGroupCopies.remove(key)
         }
         if let hold = project.removals.removalHold(of: row, folders: facts.removedFolders, checking: .running) {
             notice = .failure(title: "\(name) not deleted", detail: hold.notice)
@@ -111,10 +111,10 @@ extension ReviewGroupFinish {
         let confirmed = GroupDeleteConfirmation(key: hostKey, read: facts.read, choice: choice)
         let done: GroupDeleteDone
         do {
-            done = try await app.hostDeletes(of: project).groupDelete(
+            done = try await app.deletes.hostDeletes(of: project).groupDelete(
                 request,
                 id: id,
-                undo: app.trash.undo,
+                undo: app.workspaceTrash.trash.undo,
                 confirmed: confirmed
             )
         } catch {
@@ -126,7 +126,7 @@ extension ReviewGroupFinish {
         let retired = finish.answered(id)
         switch done.outcome {
         case .kept(let refusal):
-            if let retired { await app.restoreRetiredTabs(batch: retired.batch, in: retired.folders) }
+            if let retired { await app.deletes.restoreRetiredTabs(batch: retired.batch, in: retired.folders) }
             let detail = done.approval.map { "It changed. \($0.change)" } ?? refusal.notice
             notice = .failure(title: "\(name) not deleted", detail: detail)
         case .removed(let removal):
@@ -151,15 +151,15 @@ extension ReviewGroupFinish {
         let batch = removal.batch
         let worktrees = retired ?? removal.combined.folders + [folder]
         // The host asked no one before the folders went: a window that follows no news retires the tabs now.
-        if retired == nil { app.retireGroup(Set(worktrees.map(PathKey.normalized)), batch: batch) }
+        if retired == nil { app.deletes.retireGroup(Set(worktrees.map(PathKey.normalized)), batch: batch) }
         var touched: [ProjectStore] = []
         var gone = true
         for part in removal.parts {
-            app.trash.keepElsewhere(
+            app.workspaceTrash.trash.keepElsewhere(
                 part.result.trashed,
                 batch: batch,
-                undo: app.trash.undo,
-                on: app.serverDeletes(of: project)
+                undo: app.workspaceTrash.trash.undo,
+                on: app.deletes.serverDeletes(of: project)
             )
             if let store = groupStore(at: part.projectRoot) {
                 if !touched.contains(where: { $0 === store }) { touched.append(store) }
@@ -184,10 +184,10 @@ extension ReviewGroupFinish {
                 detail: detail,
                 teardownFailed: false,
                 output: nil,
-                undo: app.trash.holds(batch) ? DeleteUndo(batch: batch, name: row.name) : nil
+                undo: app.workspaceTrash.trash.holds(batch) ? DeleteUndo(batch: batch, name: row.name) : nil
             )
         }
         // A folder that stayed keeps its agents, stopped.
-        await app.restoreRetiredTabs(batch: batch, in: worktrees)
+        await app.deletes.restoreRetiredTabs(batch: batch, in: worktrees)
     }
 }

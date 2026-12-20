@@ -290,7 +290,7 @@ enum AgentFileCopies {
             }
         } catch {
             // The agent in the workspace then runs without the ignored instructions.
-            platform.log.error("Copying the agent files failed", detail: String(describing: error))
+            platform.log.error("Copying the agent files failed", error: error)
         }
     }
 }

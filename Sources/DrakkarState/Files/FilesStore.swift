@@ -128,7 +128,7 @@ package final class FilesStore {
     /// The server the project's place is on, which every file tab names as its edits go there; `nil` for this Mac's.
     package var serverName: String? {
         guard let project, project.isServerPlace else { return nil }
-        return project.app?.machines.serverName(of: project.place.hostId)
+        return project.app?.machinesApp.machines.serverName(of: project.place.hostId)
     }
 
     /// The agent that works in a copy, `nil` when none runs there.

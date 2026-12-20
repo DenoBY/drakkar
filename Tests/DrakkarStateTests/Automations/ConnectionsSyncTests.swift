@@ -78,7 +78,7 @@ struct ConnectionsSyncTests {
         #expect(await eventually { try await server.kept().map(\.name) == ["box"] })
         #expect(try await server.secrets().isEmpty)
         let place = URL(filePath: "/home/dev/projects/pay", directoryHint: .isDirectory)
-        app.addPlace(ProjectPlace(hostId: server.hostId, path: place), toProjectAt: project.project.root)
+        app.knownProjects.addPlace(ProjectPlace(hostId: server.hostId, path: place), toProjectAt: project.project.root)
         #expect(
             await eventually {
                 try await server.kept().first { $0.name == "pay.STRIPE_KEY" }?.binding.keyed

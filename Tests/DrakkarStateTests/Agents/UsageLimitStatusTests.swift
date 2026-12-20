@@ -117,7 +117,7 @@ struct UsageLimitStatusTests {
         let tab = project.tabState.newTab(.claude)
         let pane = try await working(harness, in: project, tab: tab)
         project.tabState.newTab(.shell)
-        harness.store.isActive = false
+        harness.store.appWindows.isActive = false
         let reset = clock.date.addingTimeInterval(3600)
         harness.store.playUsage(usage(fiveHour: 100, resetsAt: reset), ofAgent: pane.agentID)
         limit(harness, pane)
@@ -216,7 +216,7 @@ struct UsageLimitStatusTests {
         let project = await harness.open()
         let pane = try await working(harness, in: project, tab: project.tabState.newTab(.claude))
         project.tabState.newTab(.shell)
-        harness.store.isActive = false
+        harness.store.appWindows.isActive = false
         let reset = Date().addingTimeInterval(7200)
         harness.store.playUsage(usage(fiveHour: 100, resetsAt: reset), ofAgent: pane.agentID)
         limit(harness, pane)
@@ -233,15 +233,15 @@ struct UsageLimitStatusTests {
         let project = await harness.open()
         let pane = try await working(harness, in: project, tab: project.tabState.newTab(.claude))
         project.tabState.newTab(.shell)
-        harness.store.isActive = false
+        harness.store.appWindows.isActive = false
         limit(harness, pane)
         #expect(await eventually { harness.notifier.posted.withLock { $0.map(\.body) } == ["Usage limit"] })
     }
 
     @Test("The notice's words: Usage limit and when it resets, at a time today, on a day within a week")
     func noticeWords() throws {
-        #expect(AppStore.notificationBody(.limit, detail: "resets at 20:20") == "Usage limit · resets at 20:20")
-        #expect(AppStore.notificationBody(.limit, detail: nil) == "Usage limit")
+        #expect(AppNotices.notificationBody(.limit, detail: "resets at 20:20") == "Usage limit · resets at 20:20")
+        #expect(AppNotices.notificationBody(.limit, detail: nil) == "Usage limit")
         let now = try date(18)
         #expect(UsageText.resetPhrase(try date(20, 20), now: now) == "resets at 20:20")
         #expect(UsageText.resetPhrase(try date(day: 9, 9), now: now) == "resets Mon 09:00")

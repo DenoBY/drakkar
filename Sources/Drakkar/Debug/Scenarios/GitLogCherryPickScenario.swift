@@ -44,8 +44,8 @@ enum GitLogCherryPickScenario {
         let window = try await s.openProject(repo)
         let project = try s.ui.project(at: repo)
         try await s.prepare("The user looks at the window: a scenario's app never becomes active by itself") {
-            s.app.store.isActive = true
-            s.app.store.keyWindowID = s.app.store.window(of: project)?.id
+            s.app.store.appWindows.isActive = true
+            s.app.store.appWindows.keyWindowID = s.app.store.appWindows.window(of: project)?.id
         }
         try await s.step("Press ⌘9 (Git Log)") {
             try s.user.press("9", .command, in: window)

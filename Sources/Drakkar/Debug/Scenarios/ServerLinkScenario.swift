@@ -49,7 +49,10 @@ enum ServerLinkScenario {
     private static func dropTheLink(on server: ScenarioServer, s: ScenarioContext) async throws {
         let store = s.app.store
         try await s.prepare("Claude Code on \(server.name) as on this Mac, signed in, answering what is typed") {
-            let version = try s.found(try await store.thisMacMoveAgent(.claude)?.version(), "this Mac's claude version")
+            let version = try s.found(
+                try await store.serverPlaces.thisMacMoveAgent(.claude)?.version(),
+                "this Mac's claude version"
+            )
             _ = try await server.run(ServerScratchScenario.plantedClaude(version.description))
         }
         let folder = try await s.prepare("A checkout of sundial on \(server.name)") {
@@ -69,9 +72,9 @@ enum ServerLinkScenario {
         try await s.prepare("sundial has a place on \(server.name), as Add to leaves it") {
             let id = try s.found(hostId, "the host id of \(server.name)")
             let client = try s.found(store.machines.link(of: server.name)?.client, "the client of \(server.name)")
-            _ = try await HostPlaces(client: client).open(store.projectId(ofProjectAt: repo), at: folder)
+            _ = try await HostPlaces(client: client).open(store.knownProjects.projectId(ofProjectAt: repo), at: folder)
             let place = ProjectPlace(hostId: id, path: URL(filePath: folder, directoryHint: .isDirectory))
-            store.addPlace(place, toProjectAt: repo)
+            store.knownProjects.addPlace(place, toProjectAt: repo)
         }
         let project = try s.ui.project(at: repo)
         try await s.step("Look at the sidebar", within: .seconds(30)) {
@@ -141,7 +144,7 @@ enum ServerLinkScenario {
         var shown: ProjectStore?
         try await s.step("Look at the window", within: .seconds(30)) {
         } expect: {
-            let project = try s.found(store.projects.first, "sundial open again")
+            let project = try s.found(store.appWindows.projects.first, "sundial open again")
             let place = try s.found(project.places.stores.first, "the place on \(server.name)")
             try s.check(project.shownStore === place, "the place on \(server.name) shown", got: "this Mac's")
             shown = project
@@ -241,7 +244,7 @@ enum ServerLinkScenario {
             )
         }
         let settings = try s.found(shown, "the Settings window")
-        try await s.prepare("Settings has the keyboard") { store.isSettingsInFront = true }
+        try await s.prepare("Settings has the keyboard") { store.appWindows.isSettingsInFront = true }
         try await s.step("Click Machines", within: .seconds(45)) {
             try s.user.press(try s.ui.accessibleButton("Machines", in: settings))
         } expect: {
@@ -265,7 +268,7 @@ enum ServerLinkScenario {
         } expect: {
             let saved = try SavedMachines.read(in: s.root).servers
             try s.check(saved.isEmpty, "\(server.name) gone from the machine list", got: "\(saved.map(\.name))")
-            let project = try s.found(store.projects.first, "sundial")
+            let project = try s.found(store.appWindows.projects.first, "sundial")
             try s.check(project.places.stores.first === place, "the place's store kept", got: "another")
             try s.check(place.tabs.first?.orderedPanes.first === pane, "the agent's tab kept", got: "gone")
         }

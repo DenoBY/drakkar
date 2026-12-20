@@ -134,7 +134,7 @@ package final class HostNoticeRelay {
         var cache = app.machines.caches[host] ?? MachineCache()
         cache.notices = NoticePlace(journal: position.journal, seq: position.seq)
         app.machines.caches[host] = cache
-        app.keepCacheSoon(of: host)
+        app.serverPlaces.keepCacheSoon(of: host)
     }
 
     // MARK: - From the hosts
@@ -155,7 +155,7 @@ package final class HostNoticeRelay {
     /// with no pane here is shown by what the notice says.
     private func present(_ notice: HostNotice, of host: HostID) {
         guard let kind = Self.kind(of: notice.kind), let agentID = notice.agentID else { return }
-        guard let pane = app?.runningAgent(agentID)?.pane else {
+        guard let pane = app?.agentRuns.runningAgent(agentID)?.pane else {
             if host != app?.services.thisMacId { presentUnplaced(notice, kind, of: host) }
             return
         }
@@ -183,13 +183,13 @@ package final class HostNoticeRelay {
     private func showHeld(_ agentID: String) {
         guard let waiting = held.removeValue(forKey: agentID) else { return }
         waiting.until.cancel()
-        guard let pane = app?.runningAgent(agentID)?.pane else { return }
+        guard let pane = app?.agentRuns.runningAgent(agentID)?.pane else { return }
         show(waiting.kind, of: pane, key: waiting.key)
     }
 
     private func show(_ kind: AgentStateNotice.Kind, of pane: PaneModel, key: Key) {
         guard let app else { return }
-        guard let local = app.notifyAgent(kind, of: pane) else {
+        guard let local = app.appNotices.notifyAgent(kind, of: pane) else {
             // Not shown: the user looks at the agent, or it is a restored session's old news. Over on every client.
             feeds[key.host]?.dismiss([key.id])
             return
@@ -212,8 +212,8 @@ package final class HostNoticeRelay {
         guard let app, let agentID = notice.agentID else { return }
         let key = Key(host: host, id: notice.id)
         guard shown[key] == nil else { return }
-        let project = notice.folder.flatMap { app.projectRoot(containing: $0, on: host) }
-        let projectName = project.flatMap { app.knownProject(at: $0)?.name }
+        let project = notice.folder.flatMap { app.knownProjects.projectRoot(containing: $0, on: host) }
+        let projectName = project.flatMap { app.knownProjects.knownProject(at: $0)?.name }
         let folder = notice.folder.map { ($0 as NSString).lastPathComponent }
         let tab = UUID()
         unplaced[tab] = Unplaced(host: host, agentID: agentID, project: project)
@@ -225,7 +225,7 @@ package final class HostNoticeRelay {
                 AgentStateNotice(
                     kind: kind,
                     place: place.isEmpty ? (notice.agent ?? .defaultAgent).name : place,
-                    body: AppStore.notificationBody(kind, detail: notice.body)
+                    body: AppNotices.notificationBody(kind, detail: notice.body)
                 )
             ),
             category: kind.category,
@@ -236,7 +236,7 @@ package final class HostNoticeRelay {
                 tabTitle: notice.title ?? folder,
                 agent: notice.agent
             ),
-            in: project.flatMap(app.project(at:)).flatMap(app.noticeWindow(for:)) ?? app.appNoticeWindow
+            in: project.flatMap(app.appWindows.project(at:)).flatMap(app.noticeWindow(for:)) ?? app.appNoticeWindow
         )
         remember(local, for: key)
     }
@@ -254,7 +254,7 @@ package final class HostNoticeRelay {
             let clock = ContinuousClock()
             let deadline = clock.now + Self.placeWait
             while clock.now < deadline {
-                if let place = app.runningAgent(agent.agentID)?.place {
+                if let place = app.agentRuns.runningAgent(agent.agentID)?.place {
                     app.showTab(id: place.tab.id.uuidString)
                     return
                 }

@@ -188,7 +188,7 @@ struct WorkspaceWorkToldTests {
         let project = await harness.open()
         let pane = try #require(project.tabState.newTab(.claude).agentPane)
         #expect(await eventually { pane.command != nil })
-        let state = harness.store.snapshot()
+        let state = harness.store.stateKeeper.snapshot()
 
         let log = HostCallLog()
         let again = Harness(flowStore: FakeFlowStore(FlowsStoreTests.flows), transport: log.wrap)
@@ -199,7 +199,7 @@ struct WorkspaceWorkToldTests {
             value = moved
         }
         await again.store.start(launchDirectory: nil)
-        let restored = try #require(again.store.projects.first?.tabs.first?.agentPane)
+        let restored = try #require(again.store.appWindows.projects.first?.tabs.first?.agentPane)
         #expect(await eventually { restored.command != nil })
         let start = try #require(log.sent.firstIndex { $0.method == RPCMethod.agentStart.name })
         // Its session's start reads them: told after it, the session would start without them.

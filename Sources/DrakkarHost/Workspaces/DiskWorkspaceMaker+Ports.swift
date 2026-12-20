@@ -16,7 +16,7 @@ extension DiskWorkspaceMaker {
                 do {
                     file = try await git.gitPath(DrakkarWorktreeMarker.fileName, in: worktree)
                 } catch {
-                    platform.log.error("Locating a marker for ports failed", detail: String(describing: error))
+                    platform.log.error("Locating a marker for ports failed", error: error)
                     continue
                 }
                 // A workspace without a marker has nowhere to keep a block; one with a block keeps it.
@@ -29,7 +29,7 @@ extension DiskWorkspaceMaker {
                     let written = try await markers.update(at: file) { $0.ports = block }
                     if written?.ports == block { given[worktree] = block }
                 } catch {
-                    platform.log.error("Writing the ports into a marker failed", detail: String(describing: error))
+                    platform.log.error("Writing the ports into a marker failed", error: error)
                 }
             }
             return given
@@ -52,7 +52,7 @@ extension DiskWorkspaceMaker {
             do {
                 commonDirs.insert(try await git.commonDir(in: project).standardizedFileURL)
             } catch {
-                platform.log.error("Finding the common dir for ports failed", detail: String(describing: error))
+                platform.log.error("Finding the common dir for ports failed", error: error)
             }
         }
         if let root = layout.root {

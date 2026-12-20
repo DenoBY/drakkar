@@ -68,7 +68,7 @@ struct CommitFileTabTests {
     func showsWorkspaces() async throws {
         let harness = Harness()
         let project = await harness.open()
-        harness.store.select(project)
+        harness.store.appWindows.select(project)
         project.viewState.toggleGitLog()
         project.viewState.show(.sessions)
         project.viewState.openInbox()
@@ -125,7 +125,7 @@ struct CommitFileTabTests {
         let merge = CommitFileTab(commit: Self.shown, path: "daemon/session.py", parent: "p2")
         project.tabState.openCommitFile(CommitFileTab(commit: Self.shown, path: "daemon/ring_buffer.py"))
         project.tabState.openCommitFile(merge)
-        let state = harness.store.snapshot()
+        let state = harness.store.stateKeeper.snapshot()
         let saved = try #require(state.windows.first?.projects.first)
         #expect(saved.commitDiffs?.map(\.path) == ["daemon/ring_buffer.py", "daemon/session.py"])
         #expect(saved.selectedCommitDiff == 1)

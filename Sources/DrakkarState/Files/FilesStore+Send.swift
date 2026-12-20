@@ -188,7 +188,7 @@ extension FilesStore {
 
     /// The machine of a place as Send to lists it.
     private static func sendTarget(of place: ProjectStore) -> FileSendTarget? {
-        guard let machines = place.app?.machines else { return nil }
+        guard let machines = place.app?.machinesApp.machines else { return nil }
         let hostId = place.place.hostId
         guard place.isServerPlace else {
             return FileSendTarget(

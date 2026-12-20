@@ -136,7 +136,7 @@ extension WorkspaceSettingsState {
             delegate?.notice = .failure(title: "Not ignored", detail: Self.fileMessage(of: error))
             return false
         }
-        if app?.preferences(for: root).pendingLines.contains(path) == true {
+        if app?.preferencesApp.preferences(for: root).pendingLines.contains(path) == true {
             updatePreferences { $0.pendingLines.removeAll { $0 == path } }
         }
         revision += 1
@@ -166,7 +166,7 @@ extension WorkspaceSettingsState {
                 return false
             }
         }
-        if app?.preferences(for: root).pendingLines.contains(line) == true {
+        if app?.preferencesApp.preferences(for: root).pendingLines.contains(line) == true {
             updatePreferences { $0.pendingLines.removeAll { $0 == line } }
         }
         revision += 1

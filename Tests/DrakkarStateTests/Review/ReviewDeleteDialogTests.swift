@@ -198,7 +198,7 @@ struct ReviewDeleteDialogTests {
         // Inside the repository the dialog shows the folder from the project's root.
         var settings = Settings()
         settings.worktreesFolder = ".worktrees"
-        await disk.app.saveSettings(settings)
+        await disk.app.appSettings.save(settings)
         let project = await disk.open(disk.repo())
         let workspace = try await disk.newWorkspace(in: project)
         let review = disk.center.store(for: project)
@@ -253,7 +253,7 @@ struct ReviewDeleteDialogTests {
         }
         #expect(title == "\(opened.workspace.name) deleted")
         // The host keeps the trash: Undo brings the folder back through it.
-        #expect(opened.disk.app.trash.holds(undo.batch))
+        #expect(opened.disk.app.workspaceTrash.trash.holds(undo.batch))
         await opened.review.finish.undoDelete(undo)
         #expect(opened.disk.exists(path))
     }
@@ -276,8 +276,8 @@ struct ReviewDeleteDialogTests {
         let opened = try await open()
         await opened.disk.app.start(launchDirectory: nil)
         // The launcher holds the token agents carry.
-        _ = await opened.disk.app.launcher?.value
-        let token = try #require(opened.disk.app.agentTokens.first)
+        _ = await opened.disk.app.hookListening.launcher?.value
+        let token = try #require(opened.disk.app.hookListening.agentTokens.first)
         // What an agent left running there stops right before the host asks the window: the user closes the dialog
         // then.
         _ = try await opened.disk.startLeftBehind(in: opened.workspace.path, ["ugrep"], token: token)

@@ -211,7 +211,7 @@ struct ProjectStoreTests {
         let pane = try #require(tab.agentPane)
         // A real agent's hooks come once its program started: the host tells of them only then.
         #expect(await eventually { pane.command != nil })
-        harness.store.isActive = false
+        harness.store.appWindows.isActive = false
         harness.store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: pane.hookSession, agentID: pane.agentID))
         #expect(pane.statusWord == "idle")
         harness.store.handle(
@@ -232,17 +232,17 @@ struct ProjectStoreTests {
     func notificationPermission() async {
         let harness = Harness()
         _ = await harness.open()
-        #expect(await eventually { harness.store.notificationPermission == .allowed })
+        #expect(await eventually { harness.store.appNotices.notificationPermission == .allowed })
         harness.notifier.permissionNow.withLock { $0 = .denied }
-        harness.store.refreshNotifications()
-        #expect(await eventually { harness.store.notificationPermission == .denied })
+        harness.store.appNotices.refreshNotifications()
+        #expect(await eventually { harness.store.appNotices.notificationPermission == .denied })
     }
 
     @Test("Notification bodies are plain text")
     func bodyText() {
-        #expect(AppStore.notificationBody(.finished, detail: nil) == "Finished")
-        #expect(AppStore.notificationBody(.needsYou, detail: "Asks to run · make") == "Asks to run · make")
-        #expect(AppStore.notificationBody(.needsYou, detail: nil) == "Waiting for your confirmation")
+        #expect(AppNotices.notificationBody(.finished, detail: nil) == "Finished")
+        #expect(AppNotices.notificationBody(.needsYou, detail: "Asks to run · make") == "Asks to run · make")
+        #expect(AppNotices.notificationBody(.needsYou, detail: nil) == "Waiting for your confirmation")
     }
 
     @Test("A finished agent is notified; a click focuses its pane")
@@ -253,7 +253,7 @@ struct ProjectStoreTests {
         let pane = try #require(tab.agentPane)
         // A real agent's hooks come once its program started: the host tells of them only then.
         #expect(await eventually { pane.command != nil })
-        harness.store.isActive = false
+        harness.store.appWindows.isActive = false
         harness.store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: pane.hookSession, agentID: pane.agentID))
         harness.store.handle(
             ClaudeHookEvent(name: .userPromptSubmit, sessionID: pane.hookSession, agentID: pane.agentID)
@@ -267,7 +267,7 @@ struct ProjectStoreTests {
         #expect(project.viewState.mode == .workspaces)
         #expect(project.activeTabID == tab.id)
         #expect(tab.focusedPaneID == pane.id)
-        #expect(harness.store.windowToFocus != nil)
+        #expect(harness.store.appWindows.windowToFocus != nil)
     }
 
     @Test("Without claude the pane says not found; choosing one starts it")
@@ -341,7 +341,7 @@ struct ProjectStoreTests {
         let project = await harness.open()
         let workspace = try #require(project.workspaces.first)
         workspace.createdBy = .agent
-        harness.store.closeProject(project)
+        harness.store.appWindows.closeProject(project)
         project.removals.scheduleMergeChecks(after: [workspace])
         project.agentCopies.scheduleAgentFileChecks(after: [workspace])
         #expect(project.removals.mergeCheckTask == nil)
@@ -483,7 +483,7 @@ struct ProjectStoreTests {
         #expect(await eventually { pane.command != nil })
         let session = try #require(pane.sessionID)
         harness.store.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: session, agentID: pane.agentID))
-        let state = harness.store.snapshot()
+        let state = harness.store.stateKeeper.snapshot()
         #expect(state.windows.first?.projects.first?.workspaces.first?.tabs.count == 2)
 
         let again = Harness()
@@ -494,7 +494,7 @@ struct ProjectStoreTests {
             value = moved
         }
         await again.store.start(launchDirectory: nil)
-        let restored = try #require(again.store.projects.first)
+        let restored = try #require(again.store.appWindows.projects.first)
         #expect(restored.tabs.count == 2)
         let agent = restored.tabs.first { $0.agentPane != nil }
         #expect(agent?.orderedPanes.count == 2)
@@ -506,7 +506,7 @@ struct ProjectStoreTests {
     func settingsBeforeRestore() async throws {
         let harness = Harness()
         _ = await harness.open()
-        let state = harness.store.snapshot()
+        let state = harness.store.stateKeeper.snapshot()
 
         let again = Harness()
         again.settings.current.withLock { $0.terminalFontSize = 17 }
@@ -517,11 +517,11 @@ struct ProjectStoreTests {
         }
         var seen: (fontSize: Double, windows: Int)?
         await again.store.start(launchDirectory: nil) {
-            seen = (again.store.settings.terminalFontSize, again.store.windows.count)
+            seen = (again.store.settings.terminalFontSize, again.store.appWindows.windows.count)
         }
         #expect(seen?.fontSize == 17)
         #expect(seen?.windows == 0)
-        #expect(again.store.windows.count == 1)
+        #expect(again.store.appWindows.windows.count == 1)
     }
 
     @Test("A project without saved tabs opens none, on open and at launch: the empty state offers shell or claude")
@@ -529,7 +529,7 @@ struct ProjectStoreTests {
         let harness = Harness()
         let project = await harness.open()
         #expect(project.tabs.isEmpty)
-        let state = harness.store.snapshot()
+        let state = harness.store.stateKeeper.snapshot()
         #expect(state.windows.first?.projects.first?.workspaces.flatMap(\.tabs).isEmpty != false)
 
         let again = Harness()
@@ -539,7 +539,7 @@ struct ProjectStoreTests {
             value = moved
         }
         await again.store.start(launchDirectory: nil)
-        let restored = try #require(again.store.projects.first)
+        let restored = try #require(again.store.appWindows.projects.first)
         #expect(restored.tabs.isEmpty)
         #expect(restored.activeTabID == nil)
         #expect(restored.viewState.mode == .workspaces)
@@ -549,72 +549,72 @@ struct ProjectStoreTests {
     func panelSizes() async throws {
         let harness = Harness()
         await harness.store.start(launchDirectory: nil)
-        harness.store.resizeSidebar(to: 360)
-        harness.store.resizeGitLog(to: 200)
-        let state = harness.store.snapshot()
+        harness.store.panels.resizeSidebar(to: 360)
+        harness.store.panels.resizeGitLog(to: 200)
+        let state = harness.store.stateKeeper.snapshot()
         #expect(state.panels == PanelSizes(sidebarWidth: 360, gitLogHeight: 200))
 
         let again = Harness()
         again.appState.saved.withLock { $0 = state }
         await again.store.start(launchDirectory: nil)
-        #expect(again.store.sidebarWidth == 360)
-        #expect(again.store.gitLogHeight == 200)
+        #expect(again.store.panels.sidebarWidth == 360)
+        #expect(again.store.panels.gitLogHeight == 200)
 
-        again.store.resizeSidebar(to: nil)
-        #expect(again.store.snapshot().panels == PanelSizes(gitLogHeight: 200))
+        again.store.panels.resizeSidebar(to: nil)
+        #expect(again.store.stateKeeper.snapshot().panels == PanelSizes(gitLogHeight: 200))
     }
 
     @Test("Hidden branches of the Git log are saved and restored; shown again, they keep their dragged width")
     func gitTreeHidden() async throws {
         let harness = Harness()
         await harness.store.start(launchDirectory: nil)
-        #expect(!harness.store.gitTreeHidden)
-        harness.store.resizeGitTree(to: 240)
-        harness.store.hideGitTree(true)
-        let state = harness.store.snapshot()
+        #expect(!harness.store.panels.gitTreeHidden)
+        harness.store.panels.resizeGitTree(to: 240)
+        harness.store.panels.hideGitTree(true)
+        let state = harness.store.stateKeeper.snapshot()
         #expect(state.panels == PanelSizes(gitTreeWidth: 240, gitTreeHidden: true))
 
         let again = Harness()
         again.appState.saved.withLock { $0 = state }
         await again.store.start(launchDirectory: nil)
-        #expect(again.store.gitTreeHidden)
+        #expect(again.store.panels.gitTreeHidden)
 
-        again.store.hideGitTree(false)
-        #expect(again.store.snapshot().panels == PanelSizes(gitTreeWidth: 240))
+        again.store.panels.hideGitTree(false)
+        #expect(again.store.stateKeeper.snapshot().panels == PanelSizes(gitTreeWidth: 240))
     }
 
     @Test("The dragged width of the Session screen's PROMPTS column is saved, restored, and reset to the default")
     func sessionPromptsWidth() async throws {
         let harness = Harness()
         await harness.store.start(launchDirectory: nil)
-        harness.store.resizeSessionPrompts(to: 420)
-        let state = harness.store.snapshot()
+        harness.store.panels.resizeSessionPrompts(to: 420)
+        let state = harness.store.stateKeeper.snapshot()
         #expect(state.panels == PanelSizes(sessionPromptsWidth: 420))
 
         let again = Harness()
         again.appState.saved.withLock { $0 = state }
         await again.store.start(launchDirectory: nil)
-        #expect(again.store.sessionPromptsWidth == 420)
+        #expect(again.store.panels.sessionPromptsWidth == 420)
 
-        again.store.resizeSessionPrompts(to: nil)
-        #expect(again.store.snapshot().panels == PanelSizes())
+        again.store.panels.resizeSessionPrompts(to: nil)
+        #expect(again.store.stateKeeper.snapshot().panels == PanelSizes())
     }
 
     @Test("The share of a commit's files in the Git log details is saved, restored, and reset to the default")
     func commitFilesShare() async throws {
         let harness = Harness()
         await harness.store.start(launchDirectory: nil)
-        harness.store.resizeGitCommitFiles(to: 0.6)
-        let state = harness.store.snapshot()
+        harness.store.panels.resizeGitCommitFiles(to: 0.6)
+        let state = harness.store.stateKeeper.snapshot()
         #expect(state.panels == PanelSizes(gitCommitFilesShare: 0.6))
 
         let again = Harness()
         again.appState.saved.withLock { $0 = state }
         await again.store.start(launchDirectory: nil)
-        #expect(again.store.gitCommitFilesShare == 0.6)
+        #expect(again.store.panels.gitCommitFilesShare == 0.6)
 
-        again.store.resizeGitCommitFiles(to: nil)
-        #expect(again.store.snapshot().panels == PanelSizes())
+        again.store.panels.resizeGitCommitFiles(to: nil)
+        #expect(again.store.stateKeeper.snapshot().panels == PanelSizes())
     }
 
     @Test("Dragged dialog sizes are saved by dialog, restored, and forgotten on reset")
@@ -622,18 +622,18 @@ struct ProjectStoreTests {
         let harness = Harness()
         await harness.store.start(launchDirectory: nil)
         let commit = DialogSize(width: 1240, height: 760)
-        harness.store.resizeDialog("commit", to: commit)
-        harness.store.resizeDialog("push", to: DialogSize(width: 900, height: 500))
-        let state = harness.store.snapshot()
+        harness.store.panels.resizeDialog("commit", to: commit)
+        harness.store.panels.resizeDialog("push", to: DialogSize(width: 900, height: 500))
+        let state = harness.store.stateKeeper.snapshot()
         #expect(state.panels.dialogs.count == 2)
 
         let again = Harness()
         again.appState.saved.withLock { $0 = state }
         await again.store.start(launchDirectory: nil)
-        #expect(again.store.dialogSizes["commit"] == commit)
+        #expect(again.store.panels.dialogSizes["commit"] == commit)
 
-        again.store.resizeDialog("push", to: nil)
-        #expect(again.store.snapshot().panels.dialogs == ["commit": commit])
+        again.store.panels.resizeDialog("push", to: nil)
+        #expect(again.store.stateKeeper.snapshot().panels.dialogs == ["commit": commit])
     }
 }
 

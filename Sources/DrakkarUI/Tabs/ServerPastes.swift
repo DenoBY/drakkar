@@ -35,7 +35,7 @@ final class ServerPastes {
         let place = place(of: pane)
         let activity = store.activities.begin(
             ServerPaste.uploadingTitle(subject),
-            on: place.map(store.activityMachine(of:)) ?? .thisMac,
+            on: place.map(store.setupActivities.activityMachine(of:)) ?? .thisMac,
             place: place?.project.name,
             by: .user,
             afterQuit: .startsOver
@@ -61,7 +61,7 @@ final class ServerPastes {
 
     /// The server's place whose tab holds `pane`.
     private func place(of pane: PaneModel) -> ProjectStore? {
-        (store.placeStores + store.projects).first { place in
+        (store.placeStores + store.appWindows.projects).first { place in
             place.tabs.contains { tab in tab.orderedPanes.contains { $0 === pane } }
         }
     }

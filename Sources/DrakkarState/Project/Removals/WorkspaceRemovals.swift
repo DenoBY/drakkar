@@ -11,15 +11,17 @@ import Observation
 protocol WorkspaceRemovalsApp: AnyObject {
     var settings: Settings { get }
     var inbox: InboxStore { get }
-    /// The copies of every project store (``AppStore/allStores``).
+    /// The copies of every project store (``AppWindows/allStores``).
     var allModels: [ProjectModel] { get }
-    func preferences(for root: URL) -> ProjectPreferences
+    /// What is kept about each project.
+    var preferencesApp: any SavedPreferencesApp { get }
     func undoDelete(_ batch: UUID) async -> [RestoreFailure]?
-    func unsavedCount(at keys: Set<String>, agreed: Set<UUID>) -> Int
+    /// The edits a removal would lose.
+    var deletesApp: any ProjectDeletesApp { get }
 }
 
 extension AppStore: WorkspaceRemovalsApp {
-    var allModels: [ProjectModel] { allStores.map(\.model) }
+    var allModels: [ProjectModel] { appWindows.allStores.map(\.model) }
 }
 
 /// A store of a project's machine as a removal asks what keeps a folder there: the removals, creations and setups
@@ -71,11 +73,11 @@ extension ProjectStore: WorkspaceRemovalsDelegate {
     }
 
     var hostDeletes: HostWorkspaceDeletes? {
-        app?.hostDeletes(of: self)
+        app?.deletesApp.hostDeletes(of: self)
     }
 
     var machineHolders: (all: [any RemovalHolder], tabbed: [any RemovalHolder]) {
-        let stores = app?.machineStores(of: self) ?? (all: [self], tabbed: [self])
+        let stores = app?.deletesApp.machineStores(of: self) ?? (all: [self], tabbed: [self])
         return (stores.all, stores.tabbed)
     }
 }

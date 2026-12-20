@@ -180,7 +180,7 @@ package final class ProjectStore: Identifiable {
             viewState: viewState,
             app: app
         )
-        let preferences = app?.preferences(for: project.root)
+        let preferences = app?.preferencesApp.preferences(for: project.root)
         languageServersAllowed = preferences?.languageServersAllowed ?? false
         gitState = ProjectGitState(
             model: model,
@@ -214,7 +214,7 @@ package final class ProjectStore: Identifiable {
     /// Takes what was saved about the project again, as its start does: a server's place once its server's word is
     /// read, any store after another client or machine changed it.
     func takeSavedPreferences() {
-        guard let preferences = app?.preferences(for: project.root) else { return }
+        guard let preferences = app?.preferencesApp.preferences(for: project.root) else { return }
         languageServersAllowed = preferences.languageServersAllowed
         let favourites = BranchFavourites(
             starred: Set(preferences.favouriteBranches),
@@ -229,9 +229,9 @@ package final class ProjectStore: Identifiable {
     /// the entry is never rebuilt from it.
     func updatePreferences(_ change: (inout ProjectPreferences) -> Void) {
         guard let app else { return }
-        var entry = app.preferences(for: project.root)
+        var entry = app.preferencesApp.preferences(for: project.root)
         change(&entry)
-        app.remember(entry)
+        app.preferencesApp.remember(entry)
     }
 
     // `@MainActor` on the class is spelled out, not left to the module default: Swift 6.3 with
@@ -500,7 +500,7 @@ package final class ProjectStore: Identifiable {
         // After the tabs: activating one switches to Workspaces.
         viewState.show(layout.mode.flatMap(WorkMode.init(rawValue:)) ?? .workspaces)
         // In that mode: the place takes the mode of the one on show.
-        app?.showWaitingPlace(of: self)
+        app?.machinesApp.showWaitingPlace(of: self)
     }
 
     // MARK: - Lifecycle
@@ -511,17 +511,17 @@ package final class ProjectStore: Identifiable {
         await refreshRepository()
         await watch.start()
         // What changed on any machine while Drakkar was away goes now.
-        app?.sharedFiles.filesChanged(in: self)
+        app?.machinesApp.sharedFiles.filesChanged(in: self)
         await tellMergeStashes()
         // Subagents of an earlier run are gone: their clean copies have nothing left to give.
         let copies = agentCopies.subagentCopies().map(\.copy)
         if let app {
-            let launch = app.subagentActivity.launchedAt
+            let launch = app.subagentsApp.subagentActivity.launchedAt
             let earlier = copies.filter { copy in
                 // Without a date it may be this run's: kept rather than taken for over.
                 watch.madeAt(of: copy.path).map { $0 < launch } ?? false
             }
-            app.subagentActivity.noteEarlierCopies(earlier.map(\.path))
+            app.subagentsApp.subagentActivity.noteEarlierCopies(earlier.map(\.path))
         }
         agentCopies.scheduleSubagentCopyChecks(of: copies)
     }
@@ -564,16 +564,16 @@ package final class ProjectStore: Identifiable {
         askStore?.close()
         // Notes written while a place's server did not answer would go with its store: the tab's own too, for a
         // project that lives only on a server.
-        app?.keepHeldNotes(of: (isServerPlace && places.home == nil ? [self] : []) + places.stores)
+        app?.machinesApp.keepHeldNotes(of: (isServerPlace && places.home == nil ? [self] : []) + places.stores)
         places.closeStores()
-        app?.agentsStopped(tabs.flatMap(\.orderedPanes))
+        app?.agentRunsApp.agentsStopped(tabs.flatMap(\.orderedPanes))
         stopWatching()
         // Closed while it loaded: the layout went back to Welcome and must not open here.
         tabState.dropSavedTabs()
         // Their notifications and notices would open nothing: the tabs come back with new ids.
-        for tab in tabs { app?.forgetNotifications(of: tab) }
+        for tab in tabs { app?.noticesApp.forgetNotifications(of: tab) }
         tabs.removeAll()
-        app?.inbox.noteAgentStatusChanged()
+        app?.noticesApp.inbox.noteAgentStatusChanged()
     }
 
     /// Goes on over `services`, made over the client that took the place of the one this store's server was reached

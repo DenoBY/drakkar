@@ -26,7 +26,7 @@ enum TeardownAtPurgeScenario {
     static let scenario = Scenario(
         block: .workspaces,
         covers: ScenarioPaths(
-            "Sources/DrakkarState/App/AppStore+FailedTeardowns.swift",
+            "Sources/DrakkarState/App/WorkspaceTrash.swift",
             "Sources/DrakkarUI/Window/ProjectWindowController.swift",
             "Sources/DrakkarUI/Window/FailedTeardownOutput.swift",
             "Sources/DrakkarUI/Components/StatusDot.swift",
@@ -139,7 +139,11 @@ enum TeardownAtPurgeScenario {
             try s.user.press(try s.ui.button("Close", in: window, inside: dialog))
         } expect: {
             try s.check(s.ui.dialog("Teardown output", in: window) == nil, "the output closed", got: "open")
-            try s.check(s.app.store.failedTeardowns(of: repo).count == 1, "the entry listed", got: "none")
+            try s.check(
+                s.app.store.workspaceTrash.failedTeardowns(of: repo).count == 1,
+                "the entry listed",
+                got: "none"
+            )
         }
 
         try await s.step("Open Workspace settings") {
@@ -210,8 +214,8 @@ enum TeardownAtPurgeScenario {
         } expect: {
             // The notice of the first failure stays while the teardown runs again, and Erase anyway does nothing
             // until the run is over: the run has to end first.
-            let listed = s.app.store.failedTeardowns(of: repo)
-            let running = listed.contains { s.app.store.isRunningTeardown($0) }
+            let listed = s.app.store.workspaceTrash.failedTeardowns(of: repo)
+            let running = listed.contains { s.app.store.workspaceTrash.isRunningTeardown($0) }
             try s.check(!running, "the teardown over", got: "still running")
             try requireFailedNotice(name, in: window, s: s)
             try s.check(listed.count == 1, "the entry still listed", got: "\(listed.count)")
@@ -227,7 +231,11 @@ enum TeardownAtPurgeScenario {
                 in: window
             )
             try s.check(!s.disk.exists(folder), "the trashed folder erased", got: "still there")
-            try s.check(s.app.store.failedTeardowns(of: repo).isEmpty, "nothing listed", got: "still listed")
+            try s.check(
+                s.app.store.workspaceTrash.failedTeardowns(of: repo).isEmpty,
+                "nothing listed",
+                got: "still listed"
+            )
         }
         await s.shot("erased", of: window)
     }

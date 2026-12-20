@@ -55,7 +55,10 @@ enum ServerConnectionCallScenario {
     private static func call(on server: ScenarioServer, s: ScenarioContext) async throws {
         let store = s.app.store
         try await s.prepare("Claude Code on \(server.name) as on this Mac, that reads its env and calls Drakkar") {
-            let version = try s.found(try await store.thisMacMoveAgent(.claude)?.version(), "this Mac's claude version")
+            let version = try s.found(
+                try await store.serverPlaces.thisMacMoveAgent(.claude)?.version(),
+                "this Mac's claude version"
+            )
             _ = try await server.run(plantedClaude(version.description))
             let encoded = Data(trackerScript.utf8).base64EncodedString()
             _ = try await server.run("echo '\(encoded)' | base64 -d > \(script) && chmod 755 \(script)")
@@ -78,9 +81,12 @@ enum ServerConnectionCallScenario {
         try await s.prepare("backend has a place on \(server.name), as Add to leaves it") {
             let id = try s.found(hostId, "the host id of \(server.name)")
             let client = try s.found(store.machines.link(of: server.name)?.client, "the client of \(server.name)")
-            _ = try await HostPlaces(client: client).open(store.projectId(ofProjectAt: repo), at: checkout)
+            _ = try await HostPlaces(client: client).open(
+                store.knownProjects.projectId(ofProjectAt: repo),
+                at: checkout
+            )
             let place = ProjectPlace(hostId: id, path: URL(filePath: checkout, directoryHint: .isDirectory))
-            store.addPlace(place, toProjectAt: repo)
+            store.knownProjects.addPlace(place, toProjectAt: repo)
         }
         try await s.prepare(
             "tracker, a stdio server on \(server.name) that answers with its KEY, and ZABBIX_TOKEN, both bound to "
@@ -211,7 +217,7 @@ enum ServerConnectionCallScenario {
             try s.check(connections.failedCalls["tracker"] == nil, "the failure ended", got: "still shown")
             try s.check(!s.ui.showsText(startingWith: "Last call failed", in: settings), "the box gone", got: "shown")
             let center = s.app.store.noticeCenter
-            let stacks = s.app.store.windows.flatMap { center.stack(in: .project($0.id)) }
+            let stacks = s.app.store.appWindows.windows.flatMap { center.stack(in: .project($0.id)) }
             let told = (center.history + center.stack(in: .settings) + stacks).filter { notice in
                 if case .automation(.callFailed(connection: "tracker", _)) = notice.content { true } else { false }
             }

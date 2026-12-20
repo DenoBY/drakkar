@@ -147,7 +147,7 @@ struct ChildWorkspaceTests {
         let left = try #require(holder.undoLeft)
         #expect(left > .zero && left <= TrashKeeper.undoWindow)
 
-        await disk.app.trash.purgeWaiting()
+        await disk.app.workspaceTrash.trash.purgeWaiting()
         #expect(try created(await project.creations.newChildWorkspaces(parent: parent, requests: [request])).count == 1)
     }
 
@@ -171,7 +171,7 @@ struct ChildWorkspaceTests {
         let (disk, project, parent) = (fixture.disk, fixture.project, fixture.parent)
         var settings = disk.app.settings
         settings.agentsCanCreateWorkspaces = false
-        await disk.app.saveSettings(settings)
+        await disk.app.appSettings.save(settings)
         let results = await project.creations.newChildWorkspaces(
             parent: parent,
             requests: [ChildWorkspaceRequest(task: "x", name: "x"), ChildWorkspaceRequest(task: "y", name: "y")]
@@ -196,7 +196,7 @@ struct ChildWorkspaceTests {
             )
         )
         await disk.relaunch()
-        let reopened = try #require(disk.app.project(at: disk.repo()))
+        let reopened = try #require(disk.app.appWindows.project(at: disk.repo()))
         await reopened.refreshGit()
         let newParent = try #require(reopened.workspaces.first { $0.branch == "feature/login-redirect" })
         let child = try #require(reopened.children(of: newParent).first)

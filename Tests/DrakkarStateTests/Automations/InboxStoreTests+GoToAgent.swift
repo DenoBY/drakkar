@@ -91,7 +91,7 @@ extension PointAgent {
     func expectOnPane(_ pane: PaneModel, in project: ProjectStore, sourceLocation: SourceLocation = #_sourceLocation) {
         #expect(project.viewState.mode == .workspaces, sourceLocation: sourceLocation)
         #expect(!project.viewState.isInboxOpen, sourceLocation: sourceLocation)
-        #expect(app.window(of: project)?.selectedProject === project, sourceLocation: sourceLocation)
+        #expect(app.appWindows.window(of: project)?.selectedProject === project, sourceLocation: sourceLocation)
         #expect(project.activeTab === project.tab(of: pane), sourceLocation: sourceLocation)
         #expect(project.activeTab?.focusedPaneID == pane.id, sourceLocation: sourceLocation)
         #expect(project.viewState.sessionToShow == nil, sourceLocation: sourceLocation)
@@ -218,12 +218,12 @@ extension InboxStoreTests {
         let agent = try await agent(in: .mainCheckout, fixture)
         #expect(await agent.finishes())
         let session = try #require(agent.taken?.sessionID)
-        fixture.app.closeProject(agent.project)
-        #expect(fixture.app.project(at: fixture.harness.root) == nil)
+        fixture.app.appWindows.closeProject(agent.project)
+        #expect(fixture.app.appWindows.project(at: fixture.harness.root) == nil)
 
         try await agent.goes()
 
-        let project = try #require(fixture.app.project(at: fixture.harness.root))
+        let project = try #require(fixture.app.appWindows.project(at: fixture.harness.root))
         let pane = try #require(project.mainTabs.first?.agentPane)
         #expect(pane !== agent.pane)
         #expect(pane.sessionID == session)
@@ -239,12 +239,12 @@ extension InboxStoreTests {
         let session = try #require(agent.pane.sessionID)
         #expect(await agent.arrives(at: .working))
         fixture.harness.files.add(try #require(agent.taken?.workspacePath.map { URL(filePath: $0) }), .folder)
-        fixture.app.closeProject(agent.project)
+        fixture.app.appWindows.closeProject(agent.project)
         #expect(await agent.arrives(at: .needsYou))
 
         try await agent.goes()
 
-        let project = try #require(fixture.app.project(at: fixture.harness.root))
+        let project = try #require(fixture.app.appWindows.project(at: fixture.harness.root))
         let workspace = try #require(project.workspaces.first)
         let pane = try #require(project.tabs(for: workspace).first?.agentPane)
         #expect(pane.sessionID == session)
@@ -258,11 +258,11 @@ extension InboxStoreTests {
         #expect(await agent.finishes())
         let session = try agent.listsSession()
         agent.project.tabState.close(try #require(agent.tab), answer: .stop)
-        fixture.app.closeProject(agent.project)
+        fixture.app.appWindows.closeProject(agent.project)
 
         try await agent.goes()
 
-        let project = try #require(fixture.app.project(at: fixture.harness.root))
+        let project = try #require(fixture.app.appWindows.project(at: fixture.harness.root))
         #expect(project !== agent.project)
         let sessions = SessionsStore(project: project)
         sessions.resume()
@@ -397,14 +397,14 @@ extension InboxStoreTests {
         let agent = try await agent(in: .mainCheckout, fixture)
         #expect(await agent.finishes())
         let was = agent.taken
-        fixture.app.closeProject(agent.project)
+        fixture.app.appWindows.closeProject(agent.project)
         fixture.harness.files.add(fixture.harness.root, .file)
 
         let refusal = await #expect(throws: InboxActionError.self) { try await agent.goes() }
 
         #expect(refusal?.description.contains(fixture.harness.root.path(percentEncoded: false)) == true)
         #expect(refusal?.description.contains("isn't there") == true)
-        #expect(fixture.app.project(at: fixture.harness.root) == nil)
+        #expect(fixture.app.appWindows.project(at: fixture.harness.root) == nil)
         #expect(agent.taken == was)
     }
 

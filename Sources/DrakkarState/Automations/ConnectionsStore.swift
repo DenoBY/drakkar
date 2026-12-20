@@ -124,7 +124,7 @@ package final class ConnectionsStore {
                     environment[variable] = value
                 }
             } catch {
-                Self.log.error("A secret stays out of a session", detail: error.description)
+                Self.log.error("A secret stays out of a session", error: error)
             }
         }
         return environment
@@ -195,7 +195,7 @@ package final class ConnectionsStore {
     /// The name of the project at `path`, as its tab shows it.
     package func projectName(at path: String) -> String {
         let root = URL(filePath: path, directoryHint: .isDirectory)
-        return app?.knownProject(at: root)?.name ?? root.lastPathComponent
+        return app?.knownProjects.knownProject(at: root)?.name ?? root.lastPathComponent
     }
 
     /// Whether an agent or an automation of `reach` reaches the connection `name`.
@@ -231,7 +231,9 @@ package final class ConnectionsStore {
     /// The names of the projects `binding` holds, as the page lists them: in the order of the tabs, a project not open
     /// by its folder's name.
     package func bindingNames(of binding: ConnectionBinding) -> [String] {
-        let open = (app?.projects ?? []).compactMap { ConnectionReach.key(Self.projectPath(of: $0.project.root)) }
+        let open = (app?.appWindows.projects ?? []).compactMap {
+            ConnectionReach.key(Self.projectPath(of: $0.project.root))
+        }
         let rank = Dictionary(open.enumerated().map { ($1, $0) }) { first, _ in first }
         let projects = binding.projects.compactMap(ConnectionReach.key).sorted { one, other in
             (rank[one] ?? Int.max, projectName(at: one)) < (rank[other] ?? Int.max, projectName(at: other))
@@ -837,7 +839,7 @@ package final class ConnectionsStore {
         app?.noticeCenter.post(
             .automation(.callFailed(connection: name, reason: failure.short)),
             category: .app,
-            in: app?.isSettingsInFront == true ? .settings : app?.appNoticeWindow
+            in: app?.appWindows.isSettingsInFront == true ? .settings : app?.appNoticeWindow
         )
     }
 
@@ -958,7 +960,7 @@ package final class ConnectionsStore {
         app.noticeCenter.post(
             .automation(.connectionDeleted(name: name, stopped: stopped)),
             category: nil,
-            in: app.isSettingsInFront ? .settings : app.appNoticeWindow,
+            in: app.appWindows.isSettingsInFront ? .settings : app.appNoticeWindow,
             actionsLastUntil: app.noticeCenter.now + .seconds(max(0, until.timeIntervalSinceNow))
         )
     }

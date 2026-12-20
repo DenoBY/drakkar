@@ -63,7 +63,8 @@ package final class NoticePresenter {
         case .teardownFailed(let entry):
             let notice = TeardownNotice(entry: entry, kind: .failed)
             var face = NoticeFace(mark: .dot(.error), title: notice.title, text: notice.detail)
-            face.project = store.project(at: notice.project)?.project.name ?? notice.project.lastPathComponent
+            face.project =
+                store.appWindows.project(at: notice.project)?.project.name ?? notice.project.lastPathComponent
             face.links = teardownLinks(entry, of: nil).map { .link($0) }
             return face
         case .sharedFilesConflict(let conflict):
@@ -100,7 +101,7 @@ package final class NoticePresenter {
     private func chooseLink(_ conflict: SharedFilesConflict, of notice: Notice?) -> NoticeAction {
         NoticeAction("Choose…", role: .open) { [weak self, center] in
             if let notice { center.acted(on: notice.id, closes: false) }
-            guard let self, let project = store.project(at: conflict.project) else { return }
+            guard let self, let project = store.appWindows.project(at: conflict.project) else { return }
             chooseSharedVersion?(project, conflict.line)
         }
     }
@@ -134,7 +135,7 @@ package final class NoticePresenter {
         let undo = action("Undo", .undo, of: notice, undone: true) { [store] in
             guard let root else { return }
             for item in items.reversed() {
-                if let index = item.index { store.restoreTask(item.task, at: index, inBacklogOf: root) }
+                if let index = item.index { store.backlogs.restoreTask(item.task, at: index, inBacklogOf: root) }
             }
         }
         face.links = links([undo], of: notice, inHistory)
@@ -234,7 +235,9 @@ package final class NoticePresenter {
     /// A project's excluded folders changed by the user, with Undo.
     private func excludedFoldersFace(_ change: ExcludedFolderUndo, of notice: Notice, inHistory: Bool) -> NoticeFace {
         var face = NoticeFace(mark: .dot(.done), title: change.title, text: nil)
-        let undo = action("Undo", .undo, of: notice, undone: true) { [store] in store.undoExcludedFolders(change) }
+        let undo = action("Undo", .undo, of: notice, undone: true) { [store] in
+            store.preferences.undoExcludedFolders(change)
+        }
         face.links = links([undo], of: notice, inHistory)
         return face
     }
@@ -282,7 +285,7 @@ package final class NoticePresenter {
         case .placeRemoved(let removed):
             var face = NoticeFace(mark: .dot(.done), title: removed.title)
             let undo = action("Undo", .undo, of: notice, undone: true) { [store] in
-                Task { await store.undoPlaceRemovalTellingFailure(removed) }
+                Task { await store.placeRemovals.undoPlaceRemovalTellingFailure(removed) }
             }
             face.links = links([undo], of: notice, inHistory)
             return face
@@ -292,7 +295,9 @@ package final class NoticePresenter {
                 title: removed.title,
                 text: removed.detail.isEmpty ? nil : removed.detail
             )
-            let undo = action("Undo", .undo, of: notice, undone: true) { [store] in store.undoProjectRemoval(removed) }
+            let undo = action("Undo", .undo, of: notice, undone: true) { [store] in
+                store.projectTrash.undoProjectRemoval(removed)
+            }
             face.links = links([undo], of: notice, inHistory)
             return face
         case .purgeLeftover(let leftover):
@@ -325,7 +330,7 @@ package final class NoticePresenter {
     /// The server of the workspace whose tab the notice comes from; `nil` on this Mac.
     private func machine(of notice: Notice) -> MachineSummary? {
         guard let marks = hooks?.machines, let root = notice.source.project, let id = notice.source.tab,
-            let project = store.project(at: root), let tab = project.tabs.first(where: { $0.id == id })
+            let project = store.appWindows.project(at: root), let tab = project.tabs.first(where: { $0.id == id })
         else { return nil }
         return marks.machine(of: .workspace(project.workspace(of: tab).path.path))
     }
@@ -435,7 +440,7 @@ package final class NoticePresenter {
         if notice.source.isScratch {
             return [NoticeAction("Open Scratch", role: .open) { [store] in store.goToTab(of: notice) }]
         }
-        if inHistory, !store.projects.contains(where: { $0.tab(id: tab) != nil }) { return [] }
+        if inHistory, !store.appWindows.projects.contains(where: { $0.tab(id: tab) != nil }) { return [] }
         return [NoticeAction(title, role: .open) { [store] in store.goToTab(of: notice) }]
     }
 
@@ -446,9 +451,11 @@ package final class NoticePresenter {
             title: Self.backlogWords(changes.change, plural: changes.items.count > 1),
             text: changes.items.map(\.task.title).joined(separator: ", ")
         )
-        let show = open("Show", of: notice) { [store] in store.showBacklog(of: changes) }
+        let show = open("Show", of: notice) { [store] in store.backlogs.showBacklog(of: changes) }
         if changes.change == .deleted {
-            let undo = action("Undo", .undo, of: notice, undone: true) { [store] in store.undoBacklog(changes) }
+            let undo = action("Undo", .undo, of: notice, undone: true) { [store] in
+                store.backlogs.undoBacklog(changes)
+            }
             face.links = links([undo], of: notice, inHistory)
         } else {
             face.links = links([show], of: notice, inHistory)
@@ -502,7 +509,7 @@ package final class NoticePresenter {
     /// `✻ Workspaces set up · backend` with Show and Undo; `Workspaces of drakkar aren’t set up` with Ask the
     /// agent, Set up… and Nothing to set up.
     private func workspaceFace(_ shown: WorkspaceNotice, of notice: Notice, inHistory: Bool) -> NoticeFace {
-        let project = store.projectOrMember(at: shown.project)
+        let project = store.appWindows.projectOrMember(at: shown.project)
         let name = project?.project.name ?? shown.project.lastPathComponent
         let agentMark: NoticeMark = shown.agent.map { .agent($0) } ?? .dot(.waiting)
         var actions: [NoticeAction] = []
@@ -517,7 +524,7 @@ package final class NoticePresenter {
             if let settings { actions.append(settings) }
             actions.append(
                 action("Undo", .undo, of: notice, undone: true) { [store] in
-                    Task { await store.undoWorkspaceSettings(shown) }
+                    Task { await store.appNotices.undoWorkspaceSettings(shown) }
                 }
             )
         case .notSetUp(let notCopied):
@@ -566,7 +573,7 @@ package final class NoticePresenter {
         return [
             NoticeAction("Run teardown again", role: .change) { [store] in
                 acted()
-                Task { await store.runTeardownAgain(entry) }
+                Task { await store.workspaceTrash.runTeardownAgain(entry) }
             },
             NoticeAction("Show full output", role: .open) { [weak self] in
                 acted()
@@ -575,7 +582,7 @@ package final class NoticePresenter {
             },
             NoticeAction("Erase anyway", role: .change, toolTip: FailedTeardownOutput.eraseHint) { [store] in
                 acted()
-                Task { await store.eraseWithoutTeardown(entry) }
+                Task { await store.workspaceTrash.eraseWithoutTeardown(entry) }
             },
         ]
     }
@@ -614,7 +621,7 @@ package final class NoticePresenter {
     private func restartListening(of notice: Notice? = nil, closes: Bool = true) -> NoticeAction {
         NoticeAction("Restart listening", role: .change) { [store] in
             if let notice { store.noticeCenter.acted(on: notice.id, closes: closes) }
-            Task { await store.restartListening() }
+            Task { await store.hookListening.restartListening() }
         }
     }
 

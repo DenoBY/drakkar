@@ -206,7 +206,7 @@ struct CreateWorkspacesPinTests {
 
         var settings = fixture.disk.app.settings
         settings.agentsCanCreateWorkspaces = false
-        await fixture.disk.app.saveSettings(settings)
+        await fixture.disk.app.appSettings.save(settings)
         refusal(await fixture.create([Self.task("sidebar")]), "Creating workspaces is turned off in Drakkar Settings.")
     }
 

@@ -634,7 +634,7 @@ package actor PlaceKeeper {
         case .newer(let version), .older(let version):
             platform.log.error("places.json is of version \(version), not \(file.version); left as it is")
         case .broken(let error):
-            platform.log.error("places.json does not read", detail: String(describing: error))
+            platform.log.error("places.json does not read", error: error)
             if file.setAside() == nil { keepsFile = true }
             return nil
         }

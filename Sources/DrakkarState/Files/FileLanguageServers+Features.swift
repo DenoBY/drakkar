@@ -49,7 +49,7 @@ extension FileLanguageServers {
             try await server.session.synchronize(path: path, text: document.buffer)
             return try await server.session.completion(path: path, at: position, trigger: trigger, character: character)
         } catch {
-            Self.log.debug("Completion failed", detail: String(describing: error))
+            Self.log.debug("Completion failed", error: error)
             return nil
         }
     }

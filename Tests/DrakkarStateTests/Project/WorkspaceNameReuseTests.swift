@@ -29,7 +29,7 @@ struct WorkspaceNameReuseTests {
     }
 
     private func savedName(of path: URL, in disk: DiskWorkspaces, root: URL) -> String? {
-        disk.app.preferences(for: root).workspaceNames[PathKey.normalized(path)]
+        disk.app.preferences.preferences(for: root).workspaceNames[PathKey.normalized(path)]
     }
 
     @discardableResult
@@ -82,7 +82,7 @@ struct WorkspaceNameReuseTests {
         let folder = old.path
         root.tabState.rename(old, to: "blocks-constructor")
         try await deleteGroup(old, in: root, disk: disk)
-        await disk.app.trash.purgeWaiting()
+        await disk.app.workspaceTrash.trash.purgeWaiting()
         await root.groups.syncGroupModels()
         #expect(savedName(of: folder, in: disk, root: root.project.root) == nil)
 
@@ -102,7 +102,7 @@ struct WorkspaceNameReuseTests {
         let old = try groupModel(in: root)
         let folder = old.path
         try await deleteGroup(old, in: root, disk: disk)
-        await disk.app.trash.purgeWaiting()
+        await disk.app.workspaceTrash.trash.purgeWaiting()
         root.updatePreferences { $0.workspaceNames[PathKey.normalized(folder)] = "blocks-constructor" }
 
         await root.creations.newWorkspace(groupRequest(disk, name: "preview"))
@@ -126,7 +126,7 @@ struct WorkspaceNameReuseTests {
         #expect(savedName(of: folder, in: disk, root: root.project.root) == "blocks-constructor")
 
         // A workspace whose folder takes the typed name again may come before the next listing.
-        await disk.app.trash.purgeWaiting()
+        await disk.app.workspaceTrash.trash.purgeWaiting()
         #expect(savedName(of: folder, in: disk, root: root.project.root) == nil)
     }
 
@@ -152,7 +152,7 @@ struct WorkspaceNameReuseTests {
         let path = old.path
         project.tabState.rename(old, to: "blocks-constructor")
         try await delete(old, in: project, disk: disk)
-        await disk.app.trash.purgeWaiting()
+        await disk.app.workspaceTrash.trash.purgeWaiting()
         project.updatePreferences { $0.workspaceNames[PathKey.normalized(path)] = "blocks-constructor" }
 
         let new = try await disk.newWorkspace(in: project, type: "feature", name: "blocks")

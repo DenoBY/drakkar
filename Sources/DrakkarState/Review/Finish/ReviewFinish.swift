@@ -74,7 +74,7 @@ package final class ReviewFinish {
     func stopMerge(ofDialog generation: Int) {
         guard let merging = mergingInHost, merging.dialog == generation, let app else { return }
         mergingInHost = nil
-        let deletes = app.hostDeletes(of: project)
+        let deletes = app.deletes.hostDeletes(of: project)
         Task { await deletes.stopMerge(merging.id) }
     }
 }

@@ -25,7 +25,7 @@ enum MultiRepoWorkspaceScenario {
         block: .workspaces,
         covers: ScenarioPaths(
             "Sources/DrakkarUI/Dialogs/BaseBranchMenu.swift",
-            "Sources/DrakkarState/Notices/AppStore+SetupNotices.swift",
+            "Sources/DrakkarState/Notices/AppNotices+Setup.swift",
             "Sources/DrakkarUI/Notices/NoticePresenter+Commands.swift",
             "Sources/DrakkarUI/Dialogs/NewGroupWorkspaceDialog.swift",
             "Sources/DrakkarUI/Workspaces/WorkspaceErrorCard.swift",
@@ -33,7 +33,9 @@ enum MultiRepoWorkspaceScenario {
             "Sources/DrakkarHost/HostEngine+Work.swift",
             "Sources/DrakkarState/Review/Groups/ReviewGroupFinish+Delete.swift",
             "Sources/DrakkarState/Project/AgentCopies/AgentCopies+Groups.swift",
+            "Sources/DrakkarState/Project/Groups/AppWorkspaceGroups.swift",
             "Sources/DrakkarState/Project/AgentCopies/AgentCopies+Subagents.swift",
+            "Sources/DrakkarState/Agents/AgentRuns+Subagents.swift",
             "Sources/DrakkarState/App/TrashKeeper.swift",
             "Sources/DrakkarState/Project/Groups/WorkspaceGroups+Records.swift",
             "Sources/DrakkarState/Project/Creation/WorkspaceCreation+Groups.swift",

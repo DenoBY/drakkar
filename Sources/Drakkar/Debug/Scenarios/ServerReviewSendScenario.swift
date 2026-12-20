@@ -45,7 +45,10 @@ enum ServerReviewSendScenario {
     private static func sendWhileAway(_ server: ScenarioServer, s: ScenarioContext) async throws {
         let store = s.app.store
         try await s.prepare("Claude Code on \(server.name) as on this Mac, signed in, answering what is typed") {
-            let version = try s.found(try await store.thisMacMoveAgent(.claude)?.version(), "this Mac's claude version")
+            let version = try s.found(
+                try await store.serverPlaces.thisMacMoveAgent(.claude)?.version(),
+                "this Mac's claude version"
+            )
             _ = try await server.run(ServerScratchScenario.plantedClaude(version.description))
         }
         let folder = try await s.prepare("A checkout of sundial on \(server.name), \(file) changed in it") {
@@ -66,9 +69,9 @@ enum ServerReviewSendScenario {
         try await s.prepare("sundial has a place on \(server.name), as Add to leaves it") {
             let id = try s.found(hostId, "the host id of \(server.name)")
             let client = try s.found(store.machines.link(of: server.name)?.client, "the client of \(server.name)")
-            _ = try await HostPlaces(client: client).open(store.projectId(ofProjectAt: repo), at: folder)
+            _ = try await HostPlaces(client: client).open(store.knownProjects.projectId(ofProjectAt: repo), at: folder)
             let place = ProjectPlace(hostId: id, path: URL(filePath: folder, directoryHint: .isDirectory))
-            store.addPlace(place, toProjectAt: repo)
+            store.knownProjects.addPlace(place, toProjectAt: repo)
         }
         let project = try s.ui.project(at: repo)
         try await s.step("Look at the sidebar", within: .seconds(30)) {

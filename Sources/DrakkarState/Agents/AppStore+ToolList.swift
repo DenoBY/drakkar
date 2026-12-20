@@ -29,7 +29,7 @@ extension AppStore {
         switch toolCaller(ofAgent: agentID) {
         case .project(let place):
             await services.preferences?.flush()
-            await groupRecords.flush()
+            await workspaceGroups.records.flush()
             for store in [place.project] + place.project.members { await store.services.workspaceRuns.saved() }
             let listed = AgentWorkspaceBroker.lists(place.tab, in: place.project)
             let caller = AgentToolListCaller.pane(branchTypes: settings.branchTypes, listed: listed)
@@ -39,7 +39,7 @@ extension AppStore {
         case nil:
             return .none
         }
-        placeAgents()
-        return try await agentPlacements.toolList(params)
+        agentRuns.placeAgents()
+        return try await agentRuns.agentPlacements.toolList(params)
     }
 }

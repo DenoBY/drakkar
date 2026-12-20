@@ -243,7 +243,7 @@ struct WorkspaceMover: Sendable {
                 try await git.deleteBranch(fingerprint.branch, at: fingerprint.head, in: project)
             } catch {
                 // The branch is the other machine's now; one left here holds nothing that is not there.
-                platform.log.error("Removing a moved workspace's branch failed", detail: String(describing: error))
+                platform.log.error("Removing a moved workspace's branch failed", error: error)
             }
             journal.step = .released
             try folders.write(journal)

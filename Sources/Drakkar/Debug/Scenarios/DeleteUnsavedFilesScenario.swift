@@ -19,7 +19,7 @@ enum DeleteUnsavedFilesScenario {
         block: .workspaces,
         covers: ScenarioPaths(
             "Sources/DrakkarUI/Review/ReviewDialogs.swift",
-            "Sources/DrakkarState/Review/AppStore+HostDeletes.swift",
+            "Sources/DrakkarState/Review/HostDeletes.swift",
             "Sources/DrakkarState/Review/Finish/ReviewFinish+HostDelete.swift",
             "Sources/DrakkarState/Review/Finish/ReviewFinish+Merge.swift",
             "Sources/DrakkarState/Files/FilesStore+Documents.swift",
@@ -32,7 +32,7 @@ enum DeleteUnsavedFilesScenario {
         try await s.prepare("Autosave is off") {
             var settings = s.app.store.settings
             settings.autosave = false
-            await s.app.store.saveSettings(settings)
+            await s.app.store.appSettings.save(settings)
         }
         let repo = try await s.prepare("Make shop") {
             try await s.disk.makeGitRepository("shop")

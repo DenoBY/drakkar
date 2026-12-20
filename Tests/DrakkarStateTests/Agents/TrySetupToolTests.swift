@@ -203,7 +203,7 @@ struct TrySetupToolTests {
         #expect(answer["projects"]?.arrayValue?.map { $0["project"] } == ["api", "web"])
         #expect(answer["projects"]?.arrayValue?.map { $0["setup"]?["result"] } == ["succeeded", "succeeded"])
         #expect(answer["deleted"]?.stringValue?.hasPrefix("Deleted setup-trial-1") == true, "\(all.text)")
-        #expect(fixture.disk.app.workspaceGroups.isEmpty)
+        #expect(fixture.disk.app.workspaceGroups.all.isEmpty)
 
         let one = await fixture.trial(["project": "web"])
         #expect(!one.isError, "\(one.text)")

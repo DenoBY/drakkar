@@ -132,7 +132,7 @@ func agent(
 ) async throws -> PointAgent {
     let id = try await report(fixture)
     try await fixture.inbox.startAgent(id, point: 0, in: place)
-    let project = try #require(fixture.app.project(at: fixture.harness.root))
+    let project = try #require(fixture.app.appWindows.project(at: fixture.harness.root))
     let paneID = try #require(fixture.inbox.item(id)?.planPoints.first?.taken?.paneID)
     let pane = try #require(project.pane(id: paneID, session: nil))
     if waitsForCommand { #expect(await eventually { pane.command != nil }) }
@@ -193,7 +193,7 @@ extension InboxStoreTests {
     func startInMainCheckout() async throws {
         let fixture = try AutomationsFixture()
         let id = try await report(fixture)
-        let project = try #require(fixture.app.project(at: fixture.harness.root))
+        let project = try #require(fixture.app.appWindows.project(at: fixture.harness.root))
         let shown = project.tabState.newTab(.shell)
         let held = Latch()
         fixture.harness.locator.pause.withLock { $0 = { await held.wait() } }
@@ -255,7 +255,7 @@ extension InboxStoreTests {
         let plan = try #require(fixture.inbox.item(id)?.planPoints)
         #expect(plan[0].taken?.paneID != plan[1].taken?.paneID)
         #expect(plan[0].taken?.sessionID != plan[1].taken?.sessionID)
-        let project = try #require(fixture.app.project(at: fixture.harness.root))
+        let project = try #require(fixture.app.appWindows.project(at: fixture.harness.root))
         #expect(project.mainTabs.count == 2)
     }
 
@@ -516,8 +516,8 @@ extension InboxStoreTests {
         agent.starts()
         let session = try #require(agent.taken?.sessionID)
         #expect(await agent.settles())
-        fixture.app.closeProject(agent.project)
-        #expect(fixture.app.project(at: fixture.harness.root) == nil)
+        fixture.app.appWindows.closeProject(agent.project)
+        #expect(fixture.app.appWindows.project(at: fixture.harness.root) == nil)
         #expect(await agent.arrives(at: .needsYou))
         #expect(agent.taken?.sessionID == session)
         #expect(await agent.followedStatus() == .needsYou)
@@ -529,7 +529,7 @@ extension InboxStoreTests {
         let agent = try await agent(in: .mainCheckout, fixture)
         #expect(await agent.finishes())
         let was = agent.taken
-        fixture.app.closeProject(agent.project)
+        fixture.app.appWindows.closeProject(agent.project)
         #expect(await agent.followedStatus() == .finished)
         #expect(agent.taken == was)
     }
@@ -540,7 +540,7 @@ extension InboxStoreTests {
         let agent = try await agent(in: .mainCheckout, fixture)
         agent.starts()
         agent.project.close()
-        #expect(fixture.app.project(at: fixture.harness.root) === agent.project)
+        #expect(fixture.app.appWindows.project(at: fixture.harness.root) === agent.project)
         #expect(await agent.followedStatus() == .needsYou)
     }
 
@@ -566,7 +566,7 @@ extension InboxStoreTests {
         let agent = try await agent(in: .mainCheckout, fixture)
         agent.starts()
         let session = try #require(agent.taken?.sessionID)
-        fixture.app.closeProject(agent.project)
+        fixture.app.appWindows.closeProject(agent.project)
         #expect(await agent.arrives(at: .needsYou))
 
         let project = await fixture.app.opened(fixture.harness.root, focus: false)
@@ -606,7 +606,7 @@ extension InboxStoreTests {
         let agent = try await agent(in: .mainCheckout, fixture)
         #expect(await agent.finishes())
         let session = try #require(agent.taken?.sessionID)
-        fixture.app.closeProject(agent.project)
+        fixture.app.appWindows.closeProject(agent.project)
         await Task.yield()
         #expect(await agent.followedStatus() == .finished)
 
@@ -630,7 +630,7 @@ extension InboxStoreTests {
         let fixture = try AutomationsFixture()
         let agent = try await agent(in: .mainCheckout, fixture)
         agent.starts()
-        fixture.app.closeProject(agent.project)
+        fixture.app.appWindows.closeProject(agent.project)
         #expect(await agent.arrives(at: .needsYou))
 
         let sighting = Sighting()
@@ -640,7 +640,7 @@ extension InboxStoreTests {
         let report = agent.report
         fixture.harness.worktrees.beforeList.withLock { hook in
             hook = {
-                sighting.tabCount = app.project(at: root)?.tabs.count
+                sighting.tabCount = app.appWindows.project(at: root)?.tabs.count
                 await inbox.followTakenPoints()
                 sighting.taken = inbox.item(report)?.planPoints.first?.taken
                 sighting.hasLooked = true
@@ -742,7 +742,7 @@ extension InboxStoreTests {
     func setupWaitsForAllow() async throws {
         let fixture = try AutomationsFixture(root: try folderWithSetup())
         let id = try await report(fixture)
-        let project = try #require(fixture.app.project(at: fixture.harness.root))
+        let project = try #require(fixture.app.appWindows.project(at: fixture.harness.root))
         let commands = try #require(project.settings.snapshot().repositoryCommands)
         fixture.harness.worktrees.createSetup.withLock { $0 = .needsApproval(command: "make up", commands: commands) }
         try await fixture.inbox.startAgent(id, point: 0, in: .newWorkspace)
@@ -766,7 +766,7 @@ extension InboxStoreTests {
     func allowedSetupWithoutTab() async throws {
         let fixture = try AutomationsFixture(root: try folderWithSetup())
         let id = try await report(fixture)
-        let project = try #require(fixture.app.project(at: fixture.harness.root))
+        let project = try #require(fixture.app.appWindows.project(at: fixture.harness.root))
         let commands = try #require(project.settings.snapshot().repositoryCommands)
         fixture.harness.worktrees.createSetup.withLock { $0 = .needsApproval(command: "make up", commands: commands) }
         try await fixture.inbox.startAgent(id, point: 0, in: .newWorkspace)
@@ -801,7 +801,7 @@ extension InboxStoreTests {
         let fixture = try AutomationsFixture()
         let id = try await report(fixture)
         try await fixture.inbox.startAgent(id, point: 0, in: .newWorkspace)
-        let project = try #require(fixture.app.project(at: fixture.harness.root))
+        let project = try #require(fixture.app.appWindows.project(at: fixture.harness.root))
         let workspace = try #require(project.workspaces.first)
         let tab = try #require(project.tabState.tab(for: workspace))
         var taken = try #require(fixture.inbox.item(id)?.planPoints.first?.taken)
@@ -830,7 +830,7 @@ extension InboxStoreTests {
             $0 = .finished(ProcessResult(status: 1, stderr: Data("no".utf8)))
         }
         try await fixture.inbox.startAgent(id, point: 0, in: .newWorkspace)
-        let project = try #require(fixture.app.project(at: fixture.harness.root))
+        let project = try #require(fixture.app.appWindows.project(at: fixture.harness.root))
         let workspace = try #require(project.workspaces.first)
         #expect(project.creations.agentStage(of: workspace) == .setupFailed)
         #expect(fixture.inbox.item(id)?.planPoints.first?.taken?.status == .needsYou)
@@ -863,7 +863,7 @@ extension InboxStoreTests {
         agent.project.tabState.close(tab, answer: .stop)
         await agent.inbox.followTakenPoints()
         #expect(agent.taken == was)
-        fixture.app.closeProject(agent.project)
+        fixture.app.appWindows.closeProject(agent.project)
         await agent.inbox.followTakenPoints()
         #expect(agent.taken == was)
     }
@@ -1034,7 +1034,7 @@ extension InboxStoreTests {
         await agent.inbox.followTakenPoints()
         #expect(agent.taken == was)
 
-        await disk.app.trash.purgeWaiting()
+        await disk.app.workspaceTrash.trash.purgeWaiting()
         await agent.inbox.tick()
         #expect(agent.taken == nil)
     }
@@ -1090,7 +1090,7 @@ extension InboxStoreTests {
     func oldPointFollows() async throws {
         let fixture = try AutomationsFixture()
         let id = try await report(fixture, points: ["Closed", "Open"])
-        let project = try #require(fixture.app.project(at: fixture.harness.root))
+        let project = try #require(fixture.app.appWindows.project(at: fixture.harness.root))
         try await fixture.inbox.startAgent(id, point: 0, in: .newWorkspace)
         try await fixture.inbox.startAgent(id, point: 1, in: .newWorkspace)
         func taken(_ index: Int) -> Taken? { fixture.inbox.item(id)?.planPoints[index].taken }
@@ -1109,7 +1109,7 @@ extension InboxStoreTests {
         fixture.app.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: kept, agentID: started.agentID))
 
         // Drakkar comes back with the project's saved tabs, and points that name no pane or status.
-        fixture.app.closeProject(project)
+        fixture.app.appWindows.closeProject(project)
         let reopened = await fixture.app.opened(fixture.harness.root, focus: false)
         let pane = try #require(reopened.tabs.first { $0.workspacePath == openFolder }?.agentPane)
         #expect(pane.isQuietAfterRestore)
@@ -1188,12 +1188,12 @@ extension InboxStoreTests {
         let fixture = try AutomationsFixture()
         let id = try await report(fixture)
         let root = fixture.harness.root
-        fixture.app.closeProject(try #require(fixture.app.project(at: root)))
+        fixture.app.appWindows.closeProject(try #require(fixture.app.appWindows.project(at: root)))
 
         let starting = Task { try await fixture.inbox.startAgent(id, point: 0, in: .mainCheckout) }
         // Yields, not a wait: the load must still be running when the project closes.
-        while fixture.app.project(at: root) == nil { await Task.yield() }
-        let store = try #require(fixture.app.project(at: root))
+        while fixture.app.appWindows.project(at: root) == nil { await Task.yield() }
+        let store = try #require(fixture.app.appWindows.project(at: root))
         #expect(store.tabState.layoutToRestore == nil && store.tabs.isEmpty)
         store.close()
         try await starting.value
@@ -1239,8 +1239,8 @@ extension InboxStoreTests {
         let was = try #require(fixture.inbox.item(id)?.planPoints.first?.taken)
         #expect(was.place == .backlog)
         await fixture.inbox.followTakenPoints()
-        let project = try #require(fixture.app.project(at: fixture.harness.root))
-        fixture.app.closeProject(project)
+        let project = try #require(fixture.app.appWindows.project(at: fixture.harness.root))
+        fixture.app.appWindows.closeProject(project)
         await fixture.inbox.followTakenPoints()
         #expect(fixture.inbox.item(id)?.planPoints.first?.taken == was)
     }

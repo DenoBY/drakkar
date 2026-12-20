@@ -254,41 +254,6 @@ final class AgentPlacements {
     }
 }
 
-extension AppStore {
-    /// Tells this Mac's host of the panes it does not know where yet, and of the panes that closed.
-    func placeAgents() {
-        let inProjects = projects.flatMap { project in
-            project.tabs.flatMap { tab in
-                let workspace = project.agentWorkspace(of: tab)
-                return tab.orderedPanes.map { AgentPlacement(agentID: $0.agentID, workspace: workspace) }
-            }
-        }
-        let outside = panesOutsideTabs.map { AgentPlacement(agentID: $0.agentID, workspace: nil) }
-        agentPlacements.update(inProjects + outside)
-        placeServerAgents()
-    }
-
-    /// Tells this Mac's host a fact about the turn of the agent in `pane` that only the window knows, such as that its
-    /// tab closed with its folder; the pane's own turn has it already, or needs it no more.
-    func tellTurn(_ fact: AgentTurnFact, of pane: PaneModel) {
-        placements(of: pane).tell(fact, of: pane.agentID)
-    }
-
-    /// The process of the agent in `pane` ended with `code`: its turn takes the exit, and the host is told.
-    func agentExited(_ pane: PaneModel, code: Int32) {
-        pane.noteExit(code: code)
-        tellTurn(.exited(code: code), of: pane)
-    }
-
-    /// Where the agent of `pane` works: its tab's workspace, none outside a project.
-    func agentPlacement(of pane: PaneModel) -> AgentPlacement {
-        AgentPlacement(
-            agentID: pane.agentID,
-            workspace: owner(of: pane).map { project, tab in project.agentWorkspace(of: tab) }
-        )
-    }
-}
-
 extension ProjectStore {
     /// The workspace the agents of `tab` work in, as this Mac's host keeps it: the tab's own folder, which the host
     /// works out the agents' edit scope from, a gone workspace's too, and the folders its agents read beside it, whose

@@ -216,7 +216,7 @@ extension InboxStore {
             guard let path = ending.path else { continue }
             let project = ending.projectPath.flatMap { root in
                 guard let server = ending.server else {
-                    return app.projectOrMember(at: URL(filePath: root, directoryHint: .isDirectory))
+                    return app.appWindows.projectOrMember(at: URL(filePath: root, directoryHint: .isDirectory))
                 }
                 return app.placeStore(at: root, on: server)
             }

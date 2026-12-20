@@ -249,11 +249,13 @@ package final class TerminalPool: PaneTerminals {
 
     private func prune() {
         // The tabs of the servers' places too: their stores are not among the projects.
-        var alive = Set(store.projects.flatMap(\.placeGroup).flatMap(\.tabs).flatMap(\.orderedPanes).map(\.id))
+        var alive = Set(
+            store.appWindows.projects.flatMap(\.placeGroup).flatMap(\.tabs).flatMap(\.orderedPanes).map(\.id)
+        )
         if let scratch = store.scratch.pane { alive.insert(scratch.id) }
         alive.formUnion(store.inboxPanes.allPanes.map(\.id))
-        alive.formUnion(store.hostLogs.allPanes.map(\.id))
-        alive.formUnion(store.hostShells.allPanes.map(\.id))
+        alive.formUnion(store.serverPlaces.hostLogs.allPanes.map(\.id))
+        alive.formUnion(store.serverPlaces.hostShells.allPanes.map(\.id))
         serverForegrounds = serverForegrounds.filter { alive.contains($0.key) }
         for (id, entry) in terminals where !alive.contains(id) {
             entry.view.removeFromSuperview()
@@ -277,7 +279,7 @@ package final class TerminalPool: PaneTerminals {
         case .focusChanged(true):
             project.tabState.paneFocused(pane)
         case .desktopNotification(let title, let body):
-            store.terminalNotified(pane: pane, in: project, title: title, body: body)
+            store.appNotices.terminalNotified(pane: pane, in: project, title: title, body: body)
         default:
             handleScreenEvent(event, pane: pane)
         }
@@ -329,7 +331,7 @@ package final class TerminalPool: PaneTerminals {
                 NSWorkspace.shared.open(url)
             }
         case .bell:
-            store.terminalRang(in: pane)
+            store.appNotices.terminalRang(in: pane)
         default:
             // Payloads such as paths are user data; only the kind is public.
             let kind = String(describing: event).prefix { $0 != "(" }

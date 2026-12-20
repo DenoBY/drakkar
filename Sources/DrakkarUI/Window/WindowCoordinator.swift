@@ -68,7 +68,7 @@ package final class WindowCoordinator: WindowPerformer {
             open.comeForward()
             return true
         }
-        guard let pane = store.hostLogs.open(on: server) else { return false }
+        guard let pane = store.serverPlaces.hostLogs.open(on: server) else { return false }
         let controller = HostLogWindowController(server: server, pane: pane, store: store, pool: pool)
         controller.onClose = { [weak self, weak controller] in self?.hostLogWindows.removeAll { $0 === controller } }
         hostLogWindows.append(controller)
@@ -86,13 +86,13 @@ package final class WindowCoordinator: WindowPerformer {
             open.comeForward()
             return true
         }
-        guard let pane = store.hostShells.open(on: server) else { return false }
+        guard let pane = store.serverPlaces.hostShells.open(on: server) else { return false }
         let controller = HostLogWindowController(
             server: server,
             pane: pane,
             store: store,
             pool: pool,
-            panes: store.hostShells
+            panes: store.serverPlaces.hostShells
         )
         controller.onClose = { [weak self, weak controller] in self?.hostShellWindows.removeAll { $0 === controller } }
         hostShellWindows.append(controller)
@@ -107,7 +107,7 @@ package final class WindowCoordinator: WindowPerformer {
     /// The questions a quit asks first, a window at a time: "Discard changes?" of each Workspace settings card with
     /// edits.
     package var quitQuestions: [() async -> Bool] {
-        store.windows.compactMap { controllers[$0.id]?.quitQuestion }
+        store.appWindows.windows.compactMap { controllers[$0.id]?.quitQuestion }
     }
 
     /// Starts following the store's windows.
@@ -123,7 +123,7 @@ package final class WindowCoordinator: WindowPerformer {
         // Opened first: a change made inside this pass does not start another, and what the screen
         // selects counts as read only once it is told it opened.
         openWhatInboxWants()
-        let isShown = store.windows.contains { $0.selectedProject?.viewState.isInboxOpen == true }
+        let isShown = store.appWindows.windows.contains { $0.selectedProject?.viewState.isInboxOpen == true }
         if isShown != inbox.isScreenOpen {
             if isShown { inbox.screenOpened() } else { inbox.screenClosed() }
         }
@@ -134,13 +134,13 @@ package final class WindowCoordinator: WindowPerformer {
         guard inbox.itemToShow != nil else { return }
         // A controller outlives its window for a moment: the project it shows may be closed already.
         let front = frontmostController?.project.flatMap { project in
-            store.windows.contains { $0.selectedProject === project } ? project : nil
+            store.appWindows.windows.contains { $0.selectedProject === project } ? project : nil
         }
-        if let project = front ?? store.windows.first?.selectedProject {
-            store.select(project)
+        if let project = front ?? store.appWindows.windows.first?.selectedProject {
+            store.appWindows.select(project)
             project.viewState.openInbox()
             inbox.showHandled()
-        } else if store.isReady, !isOpeningForInbox {
+        } else if store.stateKeeper.isReady, !isOpeningForInbox {
             isOpeningForInbox = true
             Task { [weak self] in
                 // With no project known, Welcome stays and the request waits for a project.
@@ -149,7 +149,9 @@ package final class WindowCoordinator: WindowPerformer {
                     return
                 }
                 // Re-check after await: a project may have opened for it, or the request been handled.
-                if let self, self.store.inbox.itemToShow != nil, self.store.windows.first?.selectedProject == nil {
+                if let self, self.store.inbox.itemToShow != nil,
+                    self.store.appWindows.windows.first?.selectedProject == nil
+                {
                     await self.store.open(root)
                 }
                 self?.isOpeningForInbox = false
@@ -264,7 +266,7 @@ package final class WindowCoordinator: WindowPerformer {
     }
 
     private func sync() {
-        let windows = store.windows
+        let windows = store.appWindows.windows
         let alive = Set(windows.map(\.id))
         for (id, controller) in controllers where !alive.contains(id) {
             controllers[id] = nil
@@ -282,7 +284,7 @@ package final class WindowCoordinator: WindowPerformer {
             controllers[model.id] = controller
             controller.showWindow(nil)
         }
-        if store.isReady, windows.isEmpty {
+        if store.stateKeeper.isReady, windows.isEmpty {
             if !showsWelcome { showWelcome() }
         } else if showsWelcome {
             showsWelcome = false

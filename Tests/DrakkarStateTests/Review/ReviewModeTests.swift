@@ -71,7 +71,7 @@ struct ReviewModeTests {
         #expect(await loaded(review))
         review.select("b.py")
         #expect(await eventually { review.selection?.file.path == "b.py" })
-        let state = harness.store.snapshot()
+        let state = harness.store.stateKeeper.snapshot()
         let saved = try #require(state.windows.first?.projects.first)
         #expect(saved.mode == "review")
         #expect(saved.review == ReviewPosition(target: fix.path, file: "b.py"))

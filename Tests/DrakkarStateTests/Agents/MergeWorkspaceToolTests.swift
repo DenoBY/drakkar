@@ -37,17 +37,20 @@ struct MergeWorkspaceToolTests {
     /// A repository opened with one workspace that has a commit of its own.
     ///
     /// `agentFiles` keeps `.claude/` out of git with a skill on disk first. A `runner` runs the git of this Mac's
-    /// host, which then tells the app of no change on disk: only the test refreshes it.
+    /// host, which then tells the app of no change on disk: only the test refreshes it. `gitThroughHost` makes the
+    /// workspaces through this Mac's host, as the app does: the host knows a child an agent asked for from its
+    /// creation, not only once its watch of the folders tells of the new worktree.
     private func fixture(
         agentFiles: Bool = false,
         commit: Bool = true,
         turns: AgentTurnTimings = AgentTurnTimings(),
-        runner: SteppingInRunner? = nil
+        runner: SteppingInRunner? = nil,
+        gitThroughHost: Bool = false
     ) async throws -> Fixture {
         // This Mac's host keeps the preferences, as the app's does: it knows the names the window gives.
         let disk = try await DiskWorkspaces(
             serviceRunner: runner,
-            gitThroughHost: runner != nil,
+            gitThroughHost: gitThroughHost || runner != nil,
             turns: turns,
             hostWatchesFolders: runner == nil,
             hostPreferences: true
@@ -262,7 +265,7 @@ struct MergeWorkspaceToolTests {
 
     /// Opens `shared.txt` of the workspace in the editor and types in it, autosave off: its edits are not on disk.
     private func unsavedFile(in fixture: Fixture) async throws -> (files: FilesStore, document: EditorDocument) {
-        fixture.disk.app.settings.autosave = false
+        fixture.disk.app.appSettings.settings.autosave = false
         let files = FilesStore(
             project: fixture.project,
             services: FilesServices(
@@ -349,6 +352,9 @@ struct MergeWorkspaceToolTests {
 
     /// Has the workspace's agent, working, make child `form` with `create_workspaces`; returns the child's
     /// agent pane once it works and holds the workspace's agent.
+    ///
+    /// The fixture makes its workspaces through this Mac's host (`gitThroughHost`): else the host counts the child
+    /// only once its watch of the folders tells of it, which lags behind under load.
     private func workingChild(_ fixture: Fixture) async throws -> PaneModel {
         let app = fixture.disk.app
         app.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: workspaceSession, agentID: fixture.ownAgent))
@@ -371,7 +377,7 @@ struct MergeWorkspaceToolTests {
 
     @Test("A workspace whose agent waits for the workspaces it created is not merged, and the answer says so")
     func refusedWhileItsAgentWaitsForWorkspaces() async throws {
-        let fixture = try await fixture()
+        let fixture = try await fixture(gitThroughHost: true)
         _ = try await workingChild(fixture)
         fixture.disk.app.handle(ClaudeHookEvent(name: .stop, sessionID: workspaceSession, agentID: fixture.ownAgent))
         let result = await merge(fixture, ["workspace": .string(fixture.name), "delete": true])
@@ -452,7 +458,7 @@ struct MergeWorkspaceToolTests {
 
     @Test("Deleting its own workspace waits for the workspaces its agent created too, then runs")
     func ownDeleteAfterChildWorkspaces() async throws {
-        let fixture = try await fixture()
+        let fixture = try await fixture(gitThroughHost: true)
         let child = try await workingChild(fixture)
         let result = await merge(fixture, ["delete": true], by: fixture.ownAgent)
         #expect(result.text.contains("Deleted when this turn ends."), "\(result.text)")
@@ -468,7 +474,7 @@ struct MergeWorkspaceToolTests {
 
     @Test("Deleting its own workspace is dropped when a workspace its agent created ends in error; a notice says so")
     func ownDeleteDroppedAfterChildError() async throws {
-        let fixture = try await fixture()
+        let fixture = try await fixture(gitThroughHost: true)
         let child = try await workingChild(fixture)
         let result = await merge(fixture, ["delete": true], by: fixture.ownAgent)
         #expect(result.text.contains("Deleted when this turn ends."), "\(result.text)")
@@ -501,7 +507,7 @@ struct MergeWorkspaceToolTests {
 
     @Test("Deleting its own workspace runs when a workspace its agent created hits the usage limit")
     func ownDeleteAfterChildLimit() async throws {
-        let fixture = try await fixture()
+        let fixture = try await fixture(gitThroughHost: true)
         let app = fixture.disk.app
         let child = try await workingChild(fixture)
         let result = await merge(fixture, ["delete": true], by: fixture.ownAgent)
@@ -527,7 +533,7 @@ struct MergeWorkspaceToolTests {
         // Nothing wakes the agent for a subagent's task: its end ends the turn at once.
         var turns = AgentTurnTimings(wakeGrace: .seconds(60))
         turns.checkInterval = .milliseconds(20)
-        let fixture = try await fixture(turns: turns)
+        let fixture = try await fixture(turns: turns, gitThroughHost: true)
         let app = fixture.disk.app
         let clock = fixture.disk.clock.stop()
         let child = try await workingChild(fixture)
@@ -567,7 +573,7 @@ struct MergeWorkspaceToolTests {
 
     @Test("Deleting its own workspace is dropped when a child failed while its agent waited for its subagent")
     func ownDeleteDroppedAfterChildErrorAndSubagent() async throws {
-        let fixture = try await fixture(turns: AgentTurnTimings(wakeGrace: .milliseconds(50)))
+        let fixture = try await fixture(turns: AgentTurnTimings(wakeGrace: .milliseconds(50)), gitThroughHost: true)
         let app = fixture.disk.app
         let child = try await workingChild(fixture)
         app.handle(

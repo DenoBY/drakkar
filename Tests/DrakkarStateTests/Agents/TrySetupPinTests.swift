@@ -141,7 +141,7 @@ struct TrySetupPinTests {
         #expect(detail.isEmpty && !teardownFailed, sourceLocation: sourceLocation)
         let batch = try #require(undo, sourceLocation: sourceLocation)
         #expect(batch.name == name, sourceLocation: sourceLocation)
-        #expect(fixture.disk.app.trash.holds(batch.batch), sourceLocation: sourceLocation)
+        #expect(fixture.disk.app.workspaceTrash.trash.holds(batch.batch), sourceLocation: sourceLocation)
         #expect(project.workspaces.isEmpty && project.creations.pending.isEmpty, sourceLocation: sourceLocation)
     }
 
@@ -282,7 +282,7 @@ struct TrySetupPinTests {
                 + #""command":"echo web","duration_seconds":"…","exit_status":0,"output":"web","result":"succeeded","#
                 + #""started":"…"}}],"workspace":"setup-trial-1"}"#
         )
-        #expect(fixture.disk.app.workspaceGroups.isEmpty)
+        #expect(fixture.disk.app.workspaceGroups.all.isEmpty)
         #expect(fixture.project.workspaces.isEmpty && fixture.project.creations.pending.isEmpty)
         let notice = try #require(fixture.project.review).notice
         guard case .deleted(let title, _, _, _, let undo)? = notice else {
@@ -290,7 +290,7 @@ struct TrySetupPinTests {
             return
         }
         #expect(title == "setup-trial-1 deleted")
-        #expect(undo.map { fixture.disk.app.trash.holds($0.batch) } == true)
+        #expect(undo.map { fixture.disk.app.workspaceTrash.trash.holds($0.batch) } == true)
 
         pin(
             await fixture.trial(["project": "WEB"]),

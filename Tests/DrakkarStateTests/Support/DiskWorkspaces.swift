@@ -374,7 +374,7 @@ final class DiskWorkspaces {
         // Its own save at quit lands after any write still under way, as in the app.
         if quitting { await app.shutdown() }
         // A store the test never started saves nothing; the next one reads its state all the same.
-        appState.saved.withLock { $0 = app.snapshot() }
+        appState.saved.withLock { $0 = app.stateKeeper.snapshot() }
         // A new run's ledger remembers nothing: only the markers say which blocks are held.
         removals = Self.removalSpy(
             trash: mover,
@@ -436,10 +436,16 @@ final class DiskWorkspaces {
         await app.start(launchDirectory: nil)
     }
 
-    /// Has `app` play what it is played into `played` too, and go by `clock` and the wake grace of `turns`.
+    /// Has `app` play what it is played into `played` too, go by `clock` and the wake grace of `turns`, and keep
+    /// its notices until a test dismisses or expires them.
     private static func follow(_ app: AppStore, _ played: EngineHookRelay, clock: TaskClock, turns: AgentTurnTimings) {
         app.playHooks(into: played)
         app.now = { clock.date }
+        // Under load a test outlasts the seconds a notice stands on its own, and finds it gone to the history.
+        app.noticeCenter.clock = NoticeClock(
+            now: { ContinuousClock.now },
+            sleep: { _ in try await Task.sleep(for: .seconds(3600)) }
+        )
     }
 
     // MARK: - Folders

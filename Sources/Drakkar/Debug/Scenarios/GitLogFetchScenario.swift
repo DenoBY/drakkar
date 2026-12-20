@@ -38,7 +38,7 @@ enum GitLogFetchScenario {
         ) {
             var settings = s.app.store.settings
             settings.fetchIntervalMinutes = 0
-            await s.app.store.saveSettings(settings)
+            await s.app.store.appSettings.save(settings)
             let repo = try await s.disk.makeGitRepository("shop")
             let remote = s.root.url.appending(path: "repos/shop.git", directoryHint: .isDirectory)
             let remotePath = remote.path(percentEncoded: false)

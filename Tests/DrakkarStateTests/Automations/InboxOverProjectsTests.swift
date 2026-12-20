@@ -15,33 +15,33 @@ struct InboxOverProjectsTests {
         let harness = Harness(repository: FakeRepository(isGit: false))
         let store = harness.store
         let first = await store.opened(folder("/p/first"))
-        let window = try #require(store.window(of: first))
+        let window = try #require(store.appWindows.window(of: first))
         let second = await store.opened(folder("/p/second"), in: window)
-        store.select(first)
+        store.appWindows.select(first)
         first.viewState.openInbox()
         #expect(first.viewState.isInboxOpen)
 
-        store.select(second, keepsInbox: true)
+        store.appWindows.select(second, keepsInbox: true)
         #expect(second.viewState.isInboxOpen)
         #expect(!first.viewState.isInboxOpen)
 
         second.viewState.closeInbox()
         #expect(!second.viewState.isInboxOpen)
-        store.select(first, keepsInbox: true)
+        store.appWindows.select(first, keepsInbox: true)
         #expect(!first.viewState.isInboxOpen)
 
         first.viewState.openInbox()
-        store.select(first)
+        store.appWindows.select(first)
         #expect(first.viewState.isInboxOpen)
-        store.select(second)
+        store.appWindows.select(second)
         #expect(!second.viewState.isInboxOpen)
-        store.select(first)
+        store.appWindows.select(first)
         #expect(!first.viewState.isInboxOpen)
 
         first.viewState.openInbox()
         let third = await store.opened(folder("/p/third"), in: window)
         #expect(!third.viewState.isInboxOpen)
-        store.select(first, keepsInbox: true)
+        store.appWindows.select(first, keepsInbox: true)
         #expect(!first.viewState.isInboxOpen)
     }
 
@@ -50,7 +50,7 @@ struct InboxOverProjectsTests {
         let harness = Harness(repository: FakeRepository(isGit: false))
         let store = harness.store
         let first = await store.opened(folder("/p/first"))
-        let window = try #require(store.window(of: first))
+        let window = try #require(store.appWindows.window(of: first))
         first.viewState.openInbox()
         _ = await store.opened(folder("/p/second"), in: window, focus: false)
         #expect(first.viewState.isInboxOpen)
@@ -62,7 +62,7 @@ struct InboxOverProjectsTests {
         let store = harness.store
         let first = await store.opened(folder("/p/first"))
         let elsewhere = await store.opened(folder("/p/elsewhere"), focus: false)
-        _ = try #require(store.detach(elsewhere, frame: nil))
+        _ = try #require(store.appWindows.detach(elsewhere, frame: nil))
         first.viewState.openInbox()
         #expect(first.viewState.isInboxOpen)
         #expect(!elsewhere.viewState.isInboxOpen)

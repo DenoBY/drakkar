@@ -100,10 +100,10 @@ struct HookServerNoticeTests {
     func restartWithoutAgents() async throws {
         let harness = harness()
         let project = await lost(harness)
-        let window = try #require(harness.store.window(of: project))
+        let window = try #require(harness.store.appWindows.window(of: project))
         #expect(harness.store.hookNotice(in: window)?.kind == .lost(agent: .claude))
 
-        await harness.store.restartListening()
+        await harness.store.hookListening.restartListening()
         let endpoints = server.endpoints.withLock { $0 }
         #expect(endpoints.map(\.url.port) == [5000, 5001])
         #expect(endpoints[0].token != endpoints[1].token)
@@ -121,7 +121,7 @@ struct HookServerNoticeTests {
         server.losePort()
         #expect(await eventually { harness.store.hookNotice?.kind == .lost(agent: .claude) })
 
-        await harness.store.restartListening()
+        await harness.store.hookListening.restartListening()
         let notice = try #require(harness.store.hookNotice)
         #expect(notice.kind == .listeningAgain)
         harness.store.dismissHookNotice(id: notice.id)
@@ -147,7 +147,7 @@ struct HookServerNoticeTests {
         let pane = try #require(project.tabState.newTab(.claude).agentPane)
         var waiting = entered.makeAsyncIterator()
         await waiting.next()
-        await harness.store.restartListening()
+        await harness.store.hookListening.restartListening()
         harness.locator.pause.withLock { $0 = nil }
         releaseSink.yield()
         #expect(await eventually { pane.command != nil })
@@ -159,7 +159,7 @@ struct HookServerNoticeTests {
         let harness = harness()
         let project = await lost(harness)
         server.canListen.withLock { $0 = false }
-        await harness.store.restartListening()
+        await harness.store.hookListening.restartListening()
         #expect(harness.store.hookNotice?.kind == .lost(agent: .claude))
         let pane = try #require(project.tabState.newTab(.claude).agentPane)
         #expect(await eventually { pane.command != nil })
@@ -176,7 +176,7 @@ struct HookServerNoticeTests {
         _ = project.tabState.newTab(.claude)
         #expect(await eventually { harness.store.hookNotice?.kind == .lost(agent: .claude) })
 
-        await harness.store.restartListening()
+        await harness.store.hookListening.restartListening()
         if let again = harness.store.hookNotice { harness.store.dismissHookNotice(id: again.id) }
         let pane = try #require(project.tabState.newTab(.claude).agentPane)
         #expect(await eventually { pane.command != nil })
@@ -191,11 +191,11 @@ struct HookServerNoticeTests {
         #expect(await eventually { harness.store.hookNotice != nil })
         let notice = try #require(harness.store.hookNotice)
         #expect(notice.kind == .toolsUnreachable(agent: .claude, version: nil))
-        let window = try #require(harness.store.window(of: project))
+        let window = try #require(harness.store.appWindows.window(of: project))
         #expect(harness.store.hookNotice(in: window)?.id == notice.id)
 
         harness.store.dismissHookNotice(id: notice.id)
-        await harness.store.toolsUnreachable(agent: .claude)
+        await harness.store.hookListening.toolsUnreachable(agent: .claude)
         #expect(harness.store.hookNotice == nil)
     }
 
@@ -203,7 +203,7 @@ struct HookServerNoticeTests {
     func toolsUnreachableAndLost() async throws {
         let harness = harness()
         _ = await lost(harness)
-        await harness.store.toolsUnreachable(agent: .claude)
+        await harness.store.hookListening.toolsUnreachable(agent: .claude)
         #expect(harness.store.hookNotice?.kind == .lost(agent: .claude))
 
         let other = LosingHookServer()
@@ -232,23 +232,23 @@ struct HookServerNoticeTests {
     func filesWrittenAgainWhileLost() async throws {
         let harness = harness()
         _ = await lost(harness)
-        harness.store.writeAgentFilesAgain()
-        _ = await harness.store.launcher?.value
+        harness.store.hookListening.writeAgentFilesAgain()
+        _ = await harness.store.hookListening.launcher?.value
         #expect(server.endpoints.withLock { $0.count } == 1)
         #expect(written.urls.withLock { $0.map(\.port) } == [5000, 5000])
-        #expect(harness.store.isHookServerDown)
+        #expect(harness.store.hookListening.isHookServerDown)
 
         // A restart that cannot listen, the files written again while it waits, still brings the lost notice back.
         server.canListen.withLock { $0 = false }
         let gate = Latch()
-        let before = harness.store.launcher
-        harness.store.launcher = Task {
+        let before = harness.store.hookListening.launcher
+        harness.store.hookListening.launcher = Task {
             await gate.wait()
             return await before?.value
         }
-        let restart = Task { await harness.store.restartListening() }
+        let restart = Task { await harness.store.hookListening.restartListening() }
         #expect(await eventually { harness.store.hookNotice == nil })
-        harness.store.writeAgentFilesAgain()
+        harness.store.hookListening.writeAgentFilesAgain()
         gate.open()
         await restart.value
         #expect(harness.store.hookNotice?.kind == .lost(agent: .claude))

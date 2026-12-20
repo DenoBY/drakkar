@@ -85,7 +85,10 @@ enum WorkspaceMoveScenario {
             )
         }
         let version = try await s.prepare("Claude Code on \(server.name) as on this Mac, signed in") {
-            let version = try s.found(try await store.thisMacMoveAgent(.claude)?.version(), "this Mac's claude version")
+            let version = try s.found(
+                try await store.serverPlaces.thisMacMoveAgent(.claude)?.version(),
+                "this Mac's claude version"
+            )
             _ = try await server.run(plantedClaude(version.description))
             return version
         }
@@ -97,7 +100,7 @@ enum WorkspaceMoveScenario {
         }
         try await s.prepare("sundial has a place on \(server.name), as Add to leaves it") {
             let id = try s.found(hostId, "the host id of \(server.name)")
-            store.addPlace(
+            store.knownProjects.addPlace(
                 ProjectPlace(hostId: id, path: URL(filePath: folder, directoryHint: .isDirectory)),
                 toProjectAt: repo
             )
@@ -261,7 +264,7 @@ enum WorkspaceMoveScenario {
         var found: (place: ProjectStore, workspace: WorkspaceModel)?
         try await s.step("Wait for \(name) on \(server.name) to come back", within: .seconds(60)) {
         } expect: {
-            let project = try s.found(store.projects.first, "sundial open again")
+            let project = try s.found(store.appWindows.projects.first, "sundial open again")
             let place = try s.found(project.places.stores.first, "the store of the place on \(server.name)")
             let workspace = try s.found(place.workspaces.first { $0.branch == name }, "\(name) on \(server.name)")
             try requireSplitTab(of: workspace.path, in: place, s: s)
@@ -328,7 +331,7 @@ enum WorkspaceMoveScenario {
         } expect: {
             let listed = try await HostWorkspaceMove(client: store.machines.thisMac.client).list()
             try s.check(listed.isEmpty, "the move taken back", got: "\(listed.count) in this Mac's journals")
-            let project = try s.found(store.projects.first, "sundial open again")
+            let project = try s.found(store.appWindows.projects.first, "sundial open again")
             let workspace = try s.found(project.workspaces.first { $0.branch == name }, "\(name) on this Mac")
             try await requireSame(kept.fingerprint, at: workspace.path, s: s)
         }
@@ -340,9 +343,9 @@ enum WorkspaceMoveScenario {
     private static func sameClaude(on server: ScenarioServer, s: ScenarioContext) async throws {
         let store = s.app.store
         let version = try await s.prepare("This Mac's agents' claude, the one planted on \(server.name)") {
-            try s.found(try await store.thisMacMoveAgent(.claude)?.version(), "this Mac's claude version")
+            try s.found(try await store.serverPlaces.thisMacMoveAgent(.claude)?.version(), "this Mac's claude version")
         }
-        let window = try s.ui.projectWindow(of: try s.found(store.projects.first, "sundial").id)
+        let window = try s.ui.projectWindow(of: try s.found(store.appWindows.projects.first, "sundial").id)
         var shown: NSWindow?
         try await s.step("Press ⌘, (Settings…)") {
             try s.user.press(",", .command, in: window)

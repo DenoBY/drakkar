@@ -341,7 +341,7 @@ actor FlowChecks {
                     trees[PathKey.normalized(folder)] = try await tree(folder)
                 } catch {
                     if Task.isCancelled { return nil }
-                    log.error("Snapshot of a working copy failed", detail: String(describing: error))
+                    log.error("Snapshot of a working copy failed", error: error)
                 }
             }
             return Task.isCancelled ? nil : trees

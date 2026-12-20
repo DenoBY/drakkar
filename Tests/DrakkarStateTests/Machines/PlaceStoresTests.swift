@@ -125,7 +125,10 @@ struct PlaceStoresTests {
             var saved = SavedServer(name: name, address: "dev@dev-1")
             saved.hostId = result.hostId.rawValue
             harness.store.machines.add(saved, link: Link(client: client))
-            harness.store.addPlace(ProjectPlace(hostId: result.hostId, path: root), toProjectAt: project.project.root)
+            harness.store.knownProjects.addPlace(
+                ProjectPlace(hostId: result.hostId, path: root),
+                toProjectAt: project.project.root
+            )
             return result
         }
 
@@ -162,17 +165,17 @@ struct PlaceStoresTests {
         #expect(project.placeGroup.map(\.place.hostId) == [harness.store.services.thisMacId, result.hostId])
         #expect(await eventually { place.workspaces.map(\.folderName) == ["ring-buffer"] })
         #expect(place.main.branch == "main")
-        #expect(harness.store.window(of: place) === harness.store.window(of: project))
+        #expect(harness.store.appWindows.window(of: place) === harness.store.appWindows.window(of: project))
 
         // A row of the server's place shows it in the tab; one of this Mac's shows this Mac's again.
         project.showPlace(place)
         #expect(project.shownStore === place)
-        #expect(harness.store.windows.first?.selectedProject === project)
+        #expect(harness.store.appWindows.windows.first?.selectedProject === project)
         place.showPlace(project)
         #expect(project.places.shown == nil)
 
         project.showPlace(place)
-        harness.store.removePlace(on: result.hostId, fromProjectAt: project.project.root)
+        harness.store.knownProjects.removePlace(on: result.hostId, fromProjectAt: project.project.root)
         #expect(project.places.stores.isEmpty)
         #expect(project.shownStore === project)
         await server.client.disconnect()
@@ -188,10 +191,12 @@ struct PlaceStoresTests {
         let place = try #require(project.places.stores.first)
         let inMacHome = URL.homeDirectory.appending(path: "projects/sundial", directoryHint: .isDirectory)
 
-        #expect(harness.store.shownPath(server.root, on: result.hostId) == "~/projects/sundial")
-        #expect(harness.store.shownPath(inMacHome, on: result.hostId) == PathKey.plain(inMacHome))
-        #expect(harness.store.shownPath(inMacHome, on: nil) == "~/projects/sundial")
-        #expect(harness.store.shownPath(server.root, on: HostID(rawValue: "gone")) == "/home/dev/projects/sundial")
+        #expect(harness.store.machines.shownPath(server.root, on: result.hostId) == "~/projects/sundial")
+        #expect(harness.store.machines.shownPath(inMacHome, on: result.hostId) == PathKey.plain(inMacHome))
+        #expect(harness.store.machines.shownPath(inMacHome, on: nil) == "~/projects/sundial")
+        #expect(
+            harness.store.machines.shownPath(server.root, on: HostID(rawValue: "gone")) == "/home/dev/projects/sundial"
+        )
         #expect(place.shownPath(server.root) == "~/projects/sundial")
         #expect(project.shownPath(inMacHome) == "~/projects/sundial")
         await server.client.disconnect()
@@ -252,7 +257,7 @@ struct PlaceStoresTests {
         let reopened = await relaunch.open()
         _ = try await server.add(to: relaunch, project: reopened)
         relaunch.store.machines.caches[result.hostId] = kept
-        relaunch.store.syncPlaces(of: reopened)
+        relaunch.store.serverPlaces.syncPlaces(of: reopened)
         let cached = try #require(reopened.places.stores.first)
         #expect(cached.workspaces.map(\.folderName) == ["ring-buffer", "api-auth"])
         #expect(!cached.places.isLive)
@@ -309,10 +314,10 @@ struct PlaceStoresTests {
         let pane = try #require(tab.orderedPanes.first)
         #expect(await eventually { pane.serverSession != nil })
         #expect(await eventually { place.places.listFollowing?.client === server.client })
-        await harness.store.readPlacePreferences(of: place)
-        var entry = harness.store.preferences(for: server.root)
+        await harness.store.preferences.readPlacePreferences(of: place)
+        var entry = harness.store.preferences.preferences(for: server.root)
         entry.favouriteBranches = ["release"]
-        harness.store.remember(entry)
+        harness.store.preferences.remember(entry)
 
         // The server is removed, its link stopped for good, and added again with a link of its own.
         await harness.store.machines.remove(server.name)
@@ -332,7 +337,7 @@ struct PlaceStoresTests {
         server.answers(harness, result)
 
         // The server learns through the new client where the agents of the place's panes work, as the place moves.
-        #expect(harness.store.serverPlacements[result.hostId]?.client === client)
+        #expect(harness.store.serverAgents.serverPlacements[result.hostId]?.client === client)
         #expect(
             await eventually {
                 log.sent.contains { call in
@@ -442,7 +447,7 @@ struct PlaceStoresTests {
         #expect(states.last?.agentID == agent.agentID)
 
         // Quitting ends the shell there; the agent goes on.
-        await harness.store.endServerShells()
+        await harness.store.serverAgents.endServerShells()
         #expect(server.terminals.closed.withLock { $0 } == [TerminalSessionID(rawValue: "s-1")])
 
         // The next launch opens the place's tabs once the server answers: the agent's pane shows its session again,
@@ -504,7 +509,7 @@ struct PlaceStoresTests {
         let harness = Harness(servers: server.parts)
         let project = await harness.open()
         let result = try await server.add(to: harness, project: project)
-        let logs = harness.store.hostLogs
+        let logs = harness.store.serverPlaces.hostLogs
         // Not answering: no log to follow.
         #expect(logs.open(on: server.name) == nil)
         server.answers(harness, result)
@@ -533,7 +538,7 @@ struct PlaceStoresTests {
         let harness = Harness(servers: server.parts)
         let project = await harness.open()
         let result = try await server.add(to: harness, project: project)
-        let shells = harness.store.hostShells
+        let shells = harness.store.serverPlaces.hostShells
         #expect(shells.open(on: server.name) == nil)
         server.answers(harness, result)
 
@@ -544,7 +549,7 @@ struct PlaceStoresTests {
         #expect(shells.title(on: server.name) == "shell · dev-1")
         #expect(shells.shownFolder == "~")
         // The log's panes are apart: Logs of the same server opens its own.
-        #expect(harness.store.hostLogs.pane(of: server.name) == nil)
+        #expect(harness.store.serverPlaces.hostLogs.pane(of: server.name) == nil)
 
         shells.close(server.name)
         #expect(await eventually { server.terminals.closed.withLock { $0 } == [TerminalSessionID(rawValue: "s-1")] })
@@ -602,7 +607,7 @@ struct PlaceStoresTests {
         reopened.places.pendingLayouts = [saved]
         _ = try await server.add(to: relaunch, project: reopened)
         relaunch.store.machines.caches[result.hostId] = kept
-        relaunch.store.syncPlaces(of: reopened)
+        relaunch.store.serverPlaces.syncPlaces(of: reopened)
         let cached = try #require(reopened.places.stores.first)
         #expect(!cached.places.isLive)
         let waiting = try #require(cached.tabs.first?.orderedPanes.first)

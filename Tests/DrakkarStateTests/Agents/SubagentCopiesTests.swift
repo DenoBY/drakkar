@@ -382,7 +382,7 @@ struct SubagentCopiesTests {
         let fixture = try await fixture()
         let project = fixture.project
         let app = fixture.disk.app
-        app.keyWindowID = app.window(of: project)?.id
+        app.appWindows.keyWindowID = app.appWindows.window(of: project)?.id
         send(fixture, .subagentStart, subagent: "a5")
         let path = try await makeCopy(fixture, name: "agent-a5")
         try fixture.disk.write("notes.txt", "wip\n", in: URL(filePath: path))
@@ -1122,7 +1122,7 @@ struct SubagentCopiesTests {
     @Test("A clean copy a process left by its stopped subagent keeps goes once that process exits")
     func strayProcessKeepsCopyUntilItExits() async throws {
         let fixture = try await fixture()
-        fixture.disk.app.busyProcessCheckInterval = .milliseconds(50)
+        fixture.disk.app.agentRuns.busyProcessCheckInterval = .milliseconds(50)
         send(fixture, .subagentStart, subagent: "a67")
         let path = try await makeCopy(fixture, name: "agent-a67")
         let stray = try await startStray(in: path)
@@ -1294,14 +1294,14 @@ struct SubagentCopiesTests {
         let path = try await makeCopy(fixture, name: "agent-a30")
         try fixture.disk.write("notes.txt", "wip\n", in: URL(filePath: path))
         await fixture.disk.relaunch()
-        let reopened = try #require(fixture.disk.app.projects.first)
+        let reopened = try #require(fixture.disk.app.appWindows.projects.first)
         #expect(
             await eventually { reopened.watch.refreshTask == nil && !reopened.agentCopies.subagentCopies().isEmpty }
         )
         // The restored tab resumes the session that asked for the copy.
         let pane = try #require(reopened.tabs.first?.orderedPanes.first)
         fixture.disk.app.handle(ClaudeHookEvent(name: .sessionStart, sessionID: Self.session, agentID: pane.agentID))
-        #expect(fixture.disk.app.liveAgentSessions.contains(Self.session))
+        #expect(fixture.disk.app.agentRuns.liveAgentSessions.contains(Self.session))
         let model = try #require(reopened.agentCopies.subagentCopies().first?.copy)
         #expect(reopened.agentCopies.copyState(of: model) != .working)
     }
@@ -1341,9 +1341,9 @@ struct SubagentCopiesTests {
         #expect(fixture.disk.exists(URL(filePath: entered)))
         // Its caller has not closed the pane or marked it exited yet, and does not here.
         let pane = try #require(fixture.tab.orderedPanes.first)
-        fixture.disk.app.endSubagentSessions(of: [pane])
+        fixture.disk.app.agentRuns.endSubagentSessions(of: [pane])
         #expect(pane.kind == .claude && pane.exit == nil && pane.sessionID == Self.session)
-        #expect(!fixture.disk.app.liveAgentSessions.contains(Self.session))
+        #expect(!fixture.disk.app.agentRuns.liveAgentSessions.contains(Self.session))
         #expect(
             await eventually {
                 !fixture.disk.exists(URL(filePath: unheard)) && !fixture.disk.exists(URL(filePath: entered))
@@ -1477,7 +1477,7 @@ struct SubagentCopiesTests {
         fixture.project.panePrograms.paneExited(pane, code: 1)
         #expect(await settled(fixture))
         #expect(copies.allSatisfy(fixture.disk.exists))
-        #expect(fixture.disk.app.subagentActivity.running.contains("a63"))
+        #expect(fixture.disk.app.agentRuns.subagentActivity.running.contains("a63"))
         // The shell's claude still runs the session: Restart forks it.
         fixture.project.panePrograms.restart(pane)
         #expect(await eventually { pane.sessionID != Self.session })
@@ -1557,7 +1557,7 @@ struct SubagentCopiesTests {
         #expect(plan?.going.isEmpty ?? true)
 
         await fixture.disk.relaunch()
-        let reopened = try #require(fixture.disk.app.projects.first)
+        let reopened = try #require(fixture.disk.app.appWindows.projects.first)
         #expect(await eventually { reopened.watch.refreshTask == nil && reopened.agentCopies.removalCheckTask == nil })
         #expect(fixture.disk.exists(URL(filePath: path)))
     }
@@ -1642,7 +1642,7 @@ struct SubagentCopiesTests {
         send(fixture, .subagentStart, subagent: "a5")
         let path = try await makeCopy(fixture, name: "agent-a5")
         await fixture.disk.relaunch()
-        let reopened = try #require(fixture.disk.app.projects.first)
+        let reopened = try #require(fixture.disk.app.appWindows.projects.first)
         #expect(await eventually { !fixture.disk.exists(URL(filePath: path)) })
         #expect(
             await eventually {

@@ -7,7 +7,7 @@ extension ProjectStore {
     package var rootBacklog: BacklogStore? {
         let store = owner ?? self
         let root = store.places.home ?? store
-        return root.app?.backlog(for: root)
+        return root.app?.backlogsApp.backlog(for: root)
     }
 
     /// The projects of this folder of several repositories a task can name, in the folder's order; empty for
@@ -19,7 +19,7 @@ extension ProjectStore {
     /// Hands an event of a workspace or a Delete to the backlog of this project's root and to the Inbox.
     func recordWorkspaceEvent(_ event: BacklogEvent) {
         rootBacklog?.record(event)
-        (owner ?? self).app?.inbox.record(event)
+        (owner ?? self).app?.noticesApp.inbox.record(event)
     }
 
     /// Tells the backlog and the Inbox the workspace at the normalized `path` was deleted.
@@ -30,7 +30,7 @@ extension ProjectStore {
     ///   - wasMerged: The workspace was merged before: a point it works on is done, whenever that merge was told.
     func noteWorkspaceDeleted(at path: String, batch: UUID?, wasMerged: Bool) {
         if wasMerged {
-            (owner ?? self).app?.inbox.record(.merged(workspace: path, commit: nil, at: Date()))
+            (owner ?? self).app?.noticesApp.inbox.record(.merged(workspace: path, commit: nil, at: Date()))
         }
         recordWorkspaceEvent(.deleted(workspace: path, batch: batch))
     }
@@ -41,7 +41,7 @@ extension ProjectStore {
     package func noteWorkspaceMoved(from old: URL, to new: URL, branch: String?, placeRoot root: URL) {
         let moved = BacklogWorkspace(path: PathKey.normalized(new), branch: branch)
         rootBacklog?.record(.moved(workspace: PathKey.normalized(old), to: moved))
-        (owner ?? self).app?.inbox.workspaceMoved(from: old, to: new, projectRoot: root)
+        (owner ?? self).app?.noticesApp.inbox.workspaceMoved(from: old, to: new, projectRoot: root)
     }
 
     /// Puts the backlog task a new workspace was made for in progress there.
@@ -163,17 +163,5 @@ extension ProjectStore {
         let rows = root.groupMembers(of: row).map(\.worktree)
         guard !rows.isEmpty, rows.count == group.members.count, rows.contains(where: \.isMerged) else { return false }
         return rows.allSatisfy { $0.isMerged || $0.commitsAhead == 0 }
-    }
-}
-
-extension AppStore {
-    /// Brings the tasks of the Delete of `batch` back in progress, once its Undo restored the workspaces.
-    func noteDeletionUndoneInBacklogs(_ batch: UUID) {
-        for backlog in backlogs.values { backlog.record(.deletionUndone(batch: batch)) }
-    }
-
-    /// Forgets the Delete of `batch` in the tasks it sent back to Todo, once it can no longer be undone.
-    func noteBatchPurgedInBacklogs(_ batch: UUID) {
-        for backlog in backlogs.values { backlog.record(.batchPurged(batch)) }
     }
 }

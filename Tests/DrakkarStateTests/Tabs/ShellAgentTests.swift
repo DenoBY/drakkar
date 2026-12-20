@@ -37,7 +37,7 @@ struct ShellAgentTests {
     func shellToClaudeToShell() async throws {
         let setup = try await shellPane()
         let (store, pane) = (setup.harness.store, setup.pane)
-        store.isActive = false
+        store.appWindows.isActive = false
         store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: "s1", agentID: pane.agentID, source: "startup"))
         #expect(pane.kind == .claude)
         #expect(pane.isInShell)

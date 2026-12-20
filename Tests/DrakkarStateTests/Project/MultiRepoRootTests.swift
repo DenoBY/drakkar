@@ -25,14 +25,14 @@ struct MultiRepoRootTests {
         #expect(project.members.allSatisfy { $0.repository == .git(hasCommits: true) && $0.owner === project })
         #expect(project.members.map(\.main.branch) == ["main", "main", "main"])
         #expect(project.branchSummary == "main")
-        #expect(disk.app.projects.count == 1)
-        #expect(disk.app.allStores.count == 4)
-        #expect(disk.app.project(at: disk.repo("ivroshe/api")) == nil)
-        #expect(disk.app.stores(at: disk.repo("ivroshe/api")).first === project.members.first)
+        #expect(disk.app.appWindows.projects.count == 1)
+        #expect(disk.app.appWindows.allStores.count == 4)
+        #expect(disk.app.appWindows.project(at: disk.repo("ivroshe/api")) == nil)
+        #expect(disk.app.appWindows.stores(at: disk.repo("ivroshe/api")).first === project.members.first)
         try await disk.git("switch", "--quiet", "-c", "feature", in: disk.repo("ivroshe/web"))
         await project.members[2].refreshGit()
         #expect(project.branchSummary == "main +1")
-        disk.app.closeProject(project)
+        disk.app.appWindows.closeProject(project)
         #expect(project.members.isEmpty)
     }
 
@@ -82,7 +82,7 @@ struct MultiRepoRootTests {
         #expect(project.repository == .plainFolder)
         #expect(!project.repository.hasRepositories)
         #expect(project.members.isEmpty)
-        #expect(disk.app.allStores.count == 1)
+        #expect(disk.app.appWindows.allStores.count == 1)
     }
 
     @Test(
@@ -189,8 +189,8 @@ struct MultiRepoRootTests {
         try disk.write("README.md", "x\n", in: root)
         let project = await disk.open(root)
         let api = try #require(project.members.first)
-        #expect(disk.app.project(at: disk.repo("ivroshe/api")) == nil)
-        #expect(disk.app.projectOrMember(at: disk.repo("ivroshe/api")) === api)
-        #expect(disk.app.projectOrMember(at: root) === project)
+        #expect(disk.app.appWindows.project(at: disk.repo("ivroshe/api")) == nil)
+        #expect(disk.app.appWindows.projectOrMember(at: disk.repo("ivroshe/api")) === api)
+        #expect(disk.app.appWindows.projectOrMember(at: root) === project)
     }
 }

@@ -415,7 +415,7 @@ extension WorkspaceSetups {
         guard await !stop(at: path) else { return }
         // A setup its server runs itself: the server stops it.
         if serverSetup(at: path) != nil, let host = model.services.server?.id {
-            await app?.stopServerSetup(at: path, on: host)
+            await app?.serverAgentsApp.stopServerSetup(at: path, on: host)
         }
     }
 
@@ -423,7 +423,7 @@ extension WorkspaceSetups {
     /// for this Mac's places.
     func serverSetup(at path: URL) -> HostRunningSetup? {
         guard let host = model.services.server?.id else { return nil }
-        return app?.serverSetup(at: path, on: host)
+        return app?.serverAgentsApp.serverSetup(at: path, on: host)
     }
 
     /// Closes the setup strip of a workspace.

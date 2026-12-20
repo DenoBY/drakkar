@@ -58,11 +58,11 @@ extension InboxStore {
     private func taskProjects(on server: HostID?) -> [AutomationTaskProject] {
         guard let app else { return [] }
         guard let server else {
-            return app.knownProjects.map {
+            return app.knownProjects.all.map {
                 AutomationTaskProject(name: $0.name, path: $0.root.path(percentEncoded: false))
             }
         }
-        return app.knownProjects.flatMap { project in
+        return app.knownProjects.all.flatMap { project in
             project.places.filter { $0.hostId == server }.map {
                 AutomationTaskProject(name: project.name, path: $0.path.path(percentEncoded: false))
             }
@@ -314,7 +314,7 @@ extension InboxStore {
     /// work; `nil` when the place does not come up in time, as its server does not answer, or the project does not
     /// open, as it is being moved to the Trash.
     private func openPlace(at root: String, on server: HostID, in app: AppStore) async -> ProjectStore? {
-        guard let projectRoot = app.projectRoot(ofPlaceAt: root, on: server),
+        guard let projectRoot = app.knownProjects.projectRoot(ofPlaceAt: root, on: server),
             let project = await app.open(projectRoot, focus: false)
         else { return nil }
         return await livePlace(of: project, on: server)
@@ -324,8 +324,11 @@ extension InboxStore {
     /// its server did not come up.
     private func whyNotOpened(_ root: String, on server: HostID?, in app: AppStore) -> String {
         let local =
-            server.map { app.projectRoot(ofPlaceAt: root, on: $0) } ?? URL(filePath: root, directoryHint: .isDirectory)
-        guard let local, let refusal = app.purgeRefusal(at: local, on: nil) else { return Self.offlineBlock.reason }
+            server.map { app.knownProjects.projectRoot(ofPlaceAt: root, on: $0) }
+            ?? URL(filePath: root, directoryHint: .isDirectory)
+        guard let local, let refusal = app.projectTrash.purgeRefusal(at: local, on: nil) else {
+            return Self.offlineBlock.reason
+        }
         return WelcomeStore.words(of: refusal, local) + "."
     }
 
@@ -336,7 +339,7 @@ extension InboxStore {
     func taskProject(of item: InboxItem, root: String) -> ProjectStore? {
         guard let app else { return nil }
         guard let server = machine(of: item.id) else {
-            return app.projectOrMember(at: URL(filePath: root, directoryHint: .isDirectory))
+            return app.appWindows.projectOrMember(at: URL(filePath: root, directoryHint: .isDirectory))
         }
         return app.placeStore(at: root, on: server)
     }

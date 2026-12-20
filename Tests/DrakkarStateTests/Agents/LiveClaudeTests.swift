@@ -475,7 +475,7 @@ struct LiveClaudeTests {
         // 2: the switch off in Settings gives the agent an error and makes nothing.
         var settings = fixture.disk.app.settings
         settings.agentsCanCreateWorkspaces = false
-        await fixture.disk.app.saveSettings(settings)
+        await fixture.disk.app.appSettings.save(settings)
         let create = LiveClaude.toolCall(
             DrakkarMCPTools.createWorkspaces,
             ["tasks": [["task": "More", "name": "more", "type": "feature"]]]
@@ -1110,7 +1110,7 @@ struct LiveClaudeTests {
         // Its Stop hook now waits for the report: cart's claude still works.
         var waiting = false
         for _ in 0..<600 where !waiting {
-            waiting = app.waitsForReports(creator)
+            waiting = app.agentRuns.waitsForReports(creator)
             if !waiting { try await Task.sleep(for: .milliseconds(100)) }
         }
         let events = fixture.hooks.received.events.withLock { $0.map { "\($0.name.rawName)@\($0.paneID ?? "-")" } }
@@ -1285,7 +1285,7 @@ struct LiveClaudeTests {
                 projects: ["api", "web"].map { GroupProject(projectRoot: disk.repo("ivroshe/\($0)")) }
             )
         )
-        let group = try #require(disk.app.workspaceGroups.first)
+        let group = try #require(disk.app.workspaceGroups.all.first)
         let model = try #require(root.workspaces.first { $0.groupID == group.id })
         let tab = try #require(root.tabs(for: model).first)
         let pane = try #require(tab.orderedPanes.first)
@@ -1322,7 +1322,7 @@ struct LiveClaudeTests {
         let runner = RecordingRunner(inner: SystemProcessRunner(environment: DiskWorkspaces.environment))
         let (fixture, tab) = try await groupFixture(runner: runner)
         let disk = fixture.disk
-        let group = try #require(disk.app.workspaceGroups.first)
+        let group = try #require(disk.app.workspaceGroups.all.first)
         let environment = fixture.project.worktrees.workspaceEnvironment(of: tab)
         let folder = try #require(environment[WorkspaceEnvironment.agentWorktrees])
         #expect(environment[WorkspaceEnvironment.group] == WorkspaceEnvironment.path(of: group.folder))

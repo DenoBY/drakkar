@@ -173,7 +173,7 @@ struct MultiRepoFilesTests {
                 projects: ["api", "web"].map { GroupProject(projectRoot: disk.repo("ivroshe/\($0)")) }
             )
         )
-        let folder = try #require(disk.app.workspaceGroups.first?.folder)
+        let folder = try #require(disk.app.workspaceGroups.all.first?.folder)
         try disk.write("shared.txt", "needle in web\n", in: folder.appending(path: "web"))
         let services = FilesServices(
             files: DiskFiles(runner: disk.runner),
@@ -212,7 +212,7 @@ struct MultiRepoFilesTests {
                 projects: ["api", "web"].map { GroupProject(projectRoot: disk.repo("ivroshe/\($0)")) }
             )
         )
-        let folder = try #require(disk.app.workspaceGroups.first?.folder)
+        let folder = try #require(disk.app.workspaceGroups.all.first?.folder)
         // A file of the workspace's own, by the name of none of the root's.
         try disk.write("own.md", "needle of the workspace\n", in: folder)
         let services = FilesServices(

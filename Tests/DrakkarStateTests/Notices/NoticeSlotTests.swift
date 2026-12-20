@@ -32,7 +32,7 @@ struct NoticeSlotTests {
     func slotKeepsOutcome() async throws {
         let disk = try await DiskWorkspaces()
         let project = await disk.open(disk.repo())
-        let window = try #require(disk.app.window(of: project))
+        let window = try #require(disk.app.appWindows.window(of: project))
         let review = disk.center.store(for: project)
         let failure = ReviewNotice.failure(title: "Merge failed", detail: "conflict")
         review.notice = failure
@@ -93,7 +93,7 @@ struct NoticeSlotTests {
         let disk = try await DiskWorkspaces()
         let repo = disk.repo()
         await disk.app.start(launchDirectory: nil)
-        _ = await disk.app.launcher?.value
+        _ = await disk.app.hookListening.launcher?.value
         let project = await disk.open(repo)
         let workspace = try await disk.newWorkspace(in: project)
         let main = try #require(project.tabState.addTab(in: repo, kind: .shell, start: nil).orderedPanes.first)
@@ -133,11 +133,11 @@ struct NoticeSlotTests {
         let review = disk.center.store(for: project)
         await review.finish.beginDelete(workspace)
         await review.finish.runDelete(choice: try review.deleteDialog().defaultChoice)
-        await disk.app.trash.purgeWaiting()
-        let failed = try #require(disk.app.failedTeardowns(of: repo).first)
+        await disk.app.workspaceTrash.trash.purgeWaiting()
+        let failed = try #require(disk.app.workspaceTrash.failedTeardowns(of: repo).first)
 
         await disk.relaunch()
-        project = try #require(disk.app.project(at: repo))
+        project = try #require(disk.app.appWindows.project(at: repo))
         #expect(
             await eventually {
                 disk.app.noticeCenter.problems.contains { problem in
@@ -146,6 +146,8 @@ struct NoticeSlotTests {
                 }
             }
         )
-        #expect(disk.app.failedTeardowns(of: project.project.root).map(\.recordFile) == [failed.recordFile])
+        #expect(
+            disk.app.workspaceTrash.failedTeardowns(of: project.project.root).map(\.recordFile) == [failed.recordFile]
+        )
     }
 }

@@ -40,8 +40,8 @@ final class ProjectRowMenu {
 
     /// The menu's entries for the project listed at `root`.
     func entries(for root: URL) -> [MenuEntry] {
-        let open = app.project(at: root)
-        let host = app.serverOnlyHost(ofProjectAt: root)
+        let open = app.appWindows.project(at: root)
+        let host = app.knownProjects.serverOnlyHost(ofProjectAt: root)
         let server = host.flatMap(app.machines.serverName(of:))
         var first: [MenuEntry] = []
         if let open {
@@ -50,7 +50,7 @@ final class ProjectRowMenu {
             first.append(.item(MenuItem("Open") { [weak self] in self?.onOpen?(root) }))
         }
         let path = root.path(percentEncoded: false)
-        let shown = app.shownPath(root, on: host)
+        let shown = app.machines.shownPath(root, on: host)
         // A project that lives only on a server has no folder in the Finder.
         if server == nil {
             first.append(
@@ -125,12 +125,13 @@ final class ProjectRowMenu {
         if let server, machines?.machine(named: server)?.health.isReachable != true {
             return "\(server) is offline"
         }
-        if let open = app.project(at: root), !open.setups.running.isEmpty || !open.setups.runningFull.isEmpty {
+        if let open = app.appWindows.project(at: root), !open.setups.running.isEmpty || !open.setups.runningFull.isEmpty
+        {
             return "Its setup is running; try again once it ends"
         }
         // The user's own work on it that can still be stopped, such as Add to or a Move of its workspace: the purge
         // would pull the folder from under it.
-        let name = app.knownProject(at: root)?.name
+        let name = app.knownProjects.knownProject(at: root)?.name
         if let name,
             let running = app.activities.activities.first(where: {
                 $0.place == name && $0.starter == .user && $0.cancel != nil
@@ -138,7 +139,7 @@ final class ProjectRowMenu {
         {
             return "\(running.title) runs; try again once it ends"
         }
-        if app.workspaceGroups.contains(where: { PathKey.normalized($0.root) == PathKey.normalized(root) }) {
+        if app.workspaceGroups.all.contains(where: { PathKey.normalized($0.root) == PathKey.normalized(root) }) {
             return "Delete its workspaces of several repositories first"
         }
         return nil
@@ -150,7 +151,7 @@ final class ProjectRowMenu {
         if let controller = ProjectWindowController.holding(project) {
             controller.close(project) { [weak self] in self?.onListChanged?() }
         } else {
-            app.closeProject(project)
+            app.appWindows.closeProject(project)
             onListChanged?()
         }
     }
@@ -159,10 +160,10 @@ final class ProjectRowMenu {
     private func removeFromList(_ root: URL) {
         let remove: () -> Void = { [weak self] in
             guard let self else { return }
-            app.removeKnownProject(root, noticeIn: noticeWindow)
+            app.knownProjects.removeKnownProject(root, noticeIn: noticeWindow)
             onListChanged?()
         }
-        guard let open = app.project(at: root), let controller = ProjectWindowController.holding(open) else {
+        guard let open = app.appWindows.project(at: root), let controller = ProjectWindowController.holding(open) else {
             remove()
             return
         }
@@ -174,11 +175,11 @@ final class ProjectRowMenu {
     private func moveToTrash(_ root: URL) {
         onDialog?()
         Task { [weak self] in
-            guard let self, let facts = await app.projectTrashFacts(of: root) else { return }
+            guard let self, let facts = await app.projectTrash.projectTrashFacts(of: root) else { return }
             // Re-check after await: the window may have closed meanwhile.
             guard let window else { return }
             var programs: [String] = []
-            if let open = app.project(at: root), let controller = ProjectWindowController.holding(open) {
+            if let open = app.appWindows.project(at: root), let controller = ProjectWindowController.holding(open) {
                 programs = controller.runningPrograms(of: open)
             }
             let trash = ProjectTrashDialog(
@@ -198,11 +199,13 @@ final class ProjectRowMenu {
                 dialog?.close()
                 let trash: () -> Void = { [weak self] in
                     guard let self else { return }
-                    app.moveProjectToTrash(shown, noticeIn: noticeWindow)
+                    app.projectTrash.moveProjectToTrash(shown, noticeIn: noticeWindow)
                     onListChanged?()
                 }
                 // The dialog warned of its agents: it closes without asking again, its editors settled first.
-                guard let open = app.project(at: root), let controller = ProjectWindowController.holding(open) else {
+                guard let open = app.appWindows.project(at: root),
+                    let controller = ProjectWindowController.holding(open)
+                else {
                     return trash()
                 }
                 controller.close(open, asking: false, then: trash)
@@ -212,7 +215,7 @@ final class ProjectRowMenu {
             trash.confirm.onPress = confirm
             dialog.onDefault = confirm
             dialog.show(in: window)
-            let counted = await app.countSizes(of: facts)
+            let counted = await app.projectTrash.countSizes(of: facts)
             shown = counted
             trash.update(counted)
         }
@@ -231,10 +234,10 @@ final class ProjectRowMenu {
     }
 
     private func moveMenu(_ root: URL) -> PopupMenu {
-        let current = app.knownProject(at: root)?.group
-        var entries: [MenuEntry] = app.groupNames.map { name in
+        let current = app.knownProjects.knownProject(at: root)?.group
+        var entries: [MenuEntry] = app.knownProjects.groupNames.map { name in
             var entry = MenuItem(name) { [weak self] in
-                self?.app.moveKnownProject(root, toGroup: name)
+                self?.app.knownProjects.moveKnownProject(root, toGroup: name)
                 self?.onListChanged?()
             }
             entry.tick = current == name
@@ -245,7 +248,7 @@ final class ProjectRowMenu {
             entries.append(
                 .item(
                     MenuItem("No group", icon: .minus) { [weak self] in
-                        self?.app.moveKnownProject(root, toGroup: nil)
+                        self?.app.knownProjects.moveKnownProject(root, toGroup: nil)
                         self?.onListChanged?()
                     }
                 )

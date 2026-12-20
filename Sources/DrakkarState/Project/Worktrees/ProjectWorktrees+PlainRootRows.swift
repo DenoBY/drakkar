@@ -19,7 +19,7 @@ extension ProjectWorktrees {
     /// Puts a row per workspace in a root without git as ``listGroups(_:present:)`` does.
     private func listRows(of groups: [WorkspaceGroup], present: [String: Bool]) {
         let known = Dictionary(model.workspaces.map { (PathKey.normalized($0.path), $0) }) { first, _ in first }
-        let savedNames = app?.preferences(for: model.project.root).workspaceNames ?? [:]
+        let savedNames = app?.preferencesApp.preferences(for: model.project.root).workspaceNames ?? [:]
         var next: [WorkspaceModel] = []
         for group in groups {
             let key = PathKey.normalized(group.folder)

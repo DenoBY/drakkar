@@ -89,7 +89,7 @@ extension InboxScenario {
             try ScenarioCheckFailure.requireEqual(run.inbox.selectedID, point.report, "the selection")
             try s.check(project.activeTab === active, "the tab in front as it was", got: "another")
             try s.check(
-                s.app.store.window(of: project)?.selectedProject === project,
+                s.app.store.appWindows.window(of: project)?.selectedProject === project,
                 "the project in front as it was",
                 got: "another"
             )
@@ -414,7 +414,7 @@ extension InboxScenario {
             _ = try s.ui.button("Go to session", in: window)
             try s.check(project.viewState.isInboxOpen, "the Inbox still open", got: "closed")
             try s.check(
-                s.app.store.window(of: project)?.selectedProject === project,
+                s.app.store.appWindows.window(of: project)?.selectedProject === project,
                 "billing in front",
                 got: "another project"
             )

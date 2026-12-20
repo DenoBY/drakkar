@@ -28,7 +28,7 @@ extension TabPlaces {
     /// Hands the Review notes held for the place's server to its cache.
     func heldNotesChanged() {
         guard let (id, _) = model.services.server else { return }
-        app?.keepCacheSoon(of: id)
+        app?.machinesApp.keepCacheSoon(of: id)
     }
 
     /// How many Review notes Send gave the agent of `pane` wait in it for the place's server; also those the last

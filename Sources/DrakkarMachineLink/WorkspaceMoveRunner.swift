@@ -453,18 +453,18 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
         if let store = tab.placeStore(on: route.target) { return store }
         model?.started(.clone)
         let project = route.project
-        guard let app = places?.app, let origin = await app.origin(ofProjectAt: project.root) else {
+        guard let app = places?.app, let origin = await app.knownProjects.origin(ofProjectAt: project.root) else {
             fail(.clone, reason: "\(project.name) has no origin to clone from.")
             return nil
         }
         let path = "~/projects/\(project.root.lastPathComponent)"
         do throws(HostError) {
             let place = try await HostPlaces(client: route.targetClient).clone(
-                app.projectId(ofProjectAt: project.root),
+                app.knownProjects.projectId(ofProjectAt: project.root),
                 origin: origin,
                 at: path
             ) { _, _ in }
-            app.addPlace(ProjectPlace(hostId: route.target, path: place.path), toProjectAt: project.root)
+            app.knownProjects.addPlace(ProjectPlace(hostId: route.target, path: place.path), toProjectAt: project.root)
         } catch {
             fail(.clone, reason: "\(route.to) couldn't clone \(project.name).", output: ErrorText.of(error))
             return nil
@@ -514,7 +514,7 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
 
     /// The agent of the machine the workspace leaves: a server's host's, or this Mac's agents'.
     private var sourceAgent: (any MoveAgent)? {
-        guard route.sourceIsServer else { return places?.app?.thisMacMoveAgent(movedAgent) }
+        guard route.sourceIsServer else { return places?.app?.serverPlaces.thisMacMoveAgent(movedAgent) }
         return HostAgentSetupClient(client: route.sourceClient, kind: movedAgent)
     }
 
@@ -522,7 +522,7 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
     private var targetAgent: (any MoveAgent)? {
         route.targetIsServer
             ? HostAgentSetupClient(client: route.targetClient, kind: movedAgent)
-            : places?.app?.thisMacMoveAgent(movedAgent)
+            : places?.app?.serverPlaces.thisMacMoveAgent(movedAgent)
     }
 
     private func report(_ progress: MoveProgress) {
@@ -601,7 +601,7 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
             return spelled
         }
         let tab = target.tabs.first { spelled($0.workspacePath) == spelled(path) }
-        app.post(.moved(moved), showing: tab, of: target)
+        app.appNotices.post(.moved(moved), showing: tab, of: target)
     }
 
     /// Shows over the moved workspace's steps how its setup ended.
@@ -646,7 +646,7 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
     private static func setupState(at path: URL, in target: ProjectStore?, of app: AppStore?) -> MovedSetup?? {
         guard let target, let app,
             app.placeStores.contains(where: { $0 === target })
-                || app.projects.contains(where: { $0 === target })
+                || app.appWindows.projects.contains(where: { $0 === target })
         else { return nil }
         return .some(target.answeredSetup(at: path))
     }

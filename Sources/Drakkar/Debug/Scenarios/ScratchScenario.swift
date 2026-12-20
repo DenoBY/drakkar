@@ -38,7 +38,7 @@ enum ScratchScenario {
             "Sources/DrakkarUI/Settings/SettingsScratch.swift",
             "Sources/DrakkarUI/Dialogs/BusyAgentsDialog.swift",
             "Sources/DrakkarUI/Notices/NoticePresenter.swift",
-            "Sources/DrakkarState/Agents/AppStore+AgentStart.swift",
+            "Sources/DrakkarState/Agents/AgentRuns+Start.swift",
             "Sources/DrakkarServices/Claude/ClaudeLauncher.swift",
             "Sources/DrakkarHost/Claude/AgentFiles/HookSettings.swift",
             "Sources/Drakkar/Debug/Scenarios/ScratchScenario+Sessions.swift",

@@ -34,11 +34,11 @@ extension AppStore {
     /// - Parameter reference: The project's name, in any case, or its folder.
     /// - Returns: The project, or the refusal to give the agent.
     func listedProject(_ reference: String) -> Result<Project, ToolProjectRefusal> {
-        ListedProjects.find(reference, among: toolProjects).map { knownProjects[$0] }
+        ListedProjects.find(reference, among: toolProjects).map { knownProjects.all[$0] }
     }
 
     /// The projects on Drakkar's list as the tools name them, in its order.
     var toolProjects: [ListedProject] {
-        knownProjects.map { ListedProject(name: $0.name, root: $0.root.path(percentEncoded: false)) }
+        knownProjects.all.map { ListedProject(name: $0.name, root: $0.root.path(percentEncoded: false)) }
     }
 }

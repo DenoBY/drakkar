@@ -347,7 +347,7 @@ package final class ConnectionSignInsStore {
         app.noticeCenter.post(
             .automation(.signInExpired(key, users: users(of: key))),
             category: .app,
-            in: app.isSettingsInFront ? .settings : app.appNoticeWindow
+            in: app.appWindows.isSettingsInFront ? .settings : app.appNoticeWindow
         )
     }
 

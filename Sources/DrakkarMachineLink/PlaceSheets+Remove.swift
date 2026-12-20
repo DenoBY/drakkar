@@ -14,7 +14,8 @@ extension PlaceSheets {
     ///   - window: Where the notice with Undo shows: the project's window when `nil`.
     package func removeFrom(projectAt root: URL, on server: String, noticeIn window: NoticeWindow? = nil) {
         // The root of a project that lives only on servers stays: the project is that folder.
-        if let host = app?.serverOnlyHost(ofProjectAt: root), app?.machines.serverName(of: host) == server {
+        if let host = app?.knownProjects.serverOnlyHost(ofProjectAt: root), app?.machines.serverName(of: host) == server
+        {
             Self.log.notice("Remove from: the root of a project that lives only on a server stays")
             return
         }
@@ -32,7 +33,7 @@ extension PlaceSheets {
         on server: String,
         noticeIn window: NoticeWindow? = nil
     ) async -> RemoveFromMachineModel? {
-        guard let app, let found = await app.placeRemovalFacts(ofProjectAt: root, on: server) else {
+        guard let app, let found = await app.placeRemovals.placeRemovalFacts(ofProjectAt: root, on: server) else {
             Self.log.error("Remove from: the server did not tell what its place holds", detail: server)
             return nil
         }
@@ -41,12 +42,12 @@ extension PlaceSheets {
         let shown = ShownFolder(facts: found.facts)
         return RemoveFromMachineModel(
             facts: removalFacts(of: found, root: root, on: server),
-            tabsOpen: app.hasTabsOpen(on: place)
+            tabsOpen: app.placeRemovals.hasTabsOpen(on: place)
         ) { [weak app, weak self] model in
             Task {
                 guard let app else { return }
                 do {
-                    _ = try await app.removePlace(
+                    _ = try await app.placeRemovals.removePlace(
                         place,
                         on: client,
                         fromProjectAt: root,
@@ -56,7 +57,8 @@ extension PlaceSheets {
                     model.removed()
                 } catch HostError.conflict {
                     // The folder changed since the card read it: the card shows what it holds now.
-                    guard let again = await app.placeRemovalFacts(ofProjectAt: root, on: server), let self else {
+                    guard let again = await app.placeRemovals.placeRemovalFacts(ofProjectAt: root, on: server), let self
+                    else {
                         model.failed()
                         return
                     }
@@ -75,9 +77,9 @@ extension PlaceSheets {
     /// What the card says goes with the place `found` names.
     private func removalFacts(of found: PlaceToRemove, root: URL, on server: String) -> PlaceRemovalFacts {
         var facts = PlaceRemovalFacts(
-            project: app?.knownProject(at: root)?.name ?? root.lastPathComponent,
+            project: app?.knownProjects.knownProject(at: root)?.name ?? root.lastPathComponent,
             machine: server,
-            path: app?.shownPath(found.place.path, on: found.place.hostId) ?? PathKey.plain(found.place.path)
+            path: app?.machines.shownPath(found.place.path, on: found.place.hostId) ?? PathKey.plain(found.place.path)
         )
         facts.workspaces = found.facts.repository?.worktrees ?? 0
         facts.uncommitted = found.facts.repository?.uncommitted ?? 0

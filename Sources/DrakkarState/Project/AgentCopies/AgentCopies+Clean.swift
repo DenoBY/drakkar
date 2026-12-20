@@ -44,7 +44,7 @@ package struct CopyCleanupPlan {
 /// One project's copy of a subagent's copy of a workspace of several repositories as Clean up read it.
 struct GroupCopyPart {
     /// The store that lists it.
-    let store: ProjectStore
+    let store: any GroupCopyLister
     let going: CopyCleanupPlan.Going
     /// The project's worktree it was made from, which its store lists it under.
     let parentPath: URL
@@ -107,7 +107,9 @@ extension AgentCopies {
     /// every project does and no tab runs in its folder, which the projects' stores do not see.
     private func looksClean(_ copy: WorkspaceModel) -> Bool {
         guard let group = groupCopy(of: copy) else { return looksOwnClean(copy) }
-        guard let app, !group.parts.isEmpty, !app.holdsTabs(inside: group.folder, of: group.group) else { return false }
+        guard let app, !group.parts.isEmpty, !app.groupsApp.holdsTabs(inside: group.folder, of: group.group) else {
+            return false
+        }
         return group.parts.allSatisfy { $0.store.agentCopies.looksOwnClean($0.copy) }
     }
 
@@ -195,20 +197,21 @@ extension AgentCopies {
     private func cleanupVerdict(on row: WorkspaceModel, _ group: GroupCopy) async -> GroupCleanupVerdict {
         guard let app else { return .staying(.inUse) }
         let onDisk = await model.services.worktrees.groupCopyProjects(in: group.folder).count
-        var stores: [ProjectStore] = []
+        var stores: [any GroupCopyLister] = []
         for part in group.parts where !stores.contains(where: { $0 === part.store }) { stores.append(part.store) }
         for store in stores where store.agentCopies !== self { await store.worktrees.refreshBusy() }
         // Re-read after await: a project's copy may have gone, or a tab opened in the folder.
-        let parts = app.groupCopyParts(in: group.folder, of: group.group)
+        let parts = app.groupsApp.groupCopyParts(in: group.folder, of: group.group)
         // A project's copy no store lists yet is being made: the copy is its subagent's.
-        guard !parts.isEmpty, parts.count == onDisk, !app.holdsTabs(inside: group.folder, of: group.group) else {
+        guard !parts.isEmpty, parts.count == onDisk, !app.groupsApp.holdsTabs(inside: group.folder, of: group.group)
+        else {
             return .staying(.inUse)
         }
         var going: [GroupCopyPart] = []
         for part in parts {
             let store = part.store
-            guard let parentPath = store.agentWorktrees.first(where: { $0.value.contains { $0 === part.copy } })?.key
-            else { return .staying(.inUse) }
+            let parent = store.model.agentWorktrees.first { $0.value.contains { $0 === part.copy } }
+            guard let parentPath = parent?.key else { return .staying(.inUse) }
             let parentBranch = store.worktrees.countBase(of: parentPath)
             let verdict = await store.agentCopies.verdict(on: part.copy, parentBranch: parentBranch)
             guard case .clean(let head) = verdict else {
@@ -321,7 +324,7 @@ extension AgentCopies {
         var removed = 0
         var changed: [String] = []
         var failed: [String] = []
-        var others: [ProjectStore] = []
+        var others: [any GroupCopyLister] = []
         for going in plan.going {
             for part in going.parts
             where part.store.agentCopies !== self && !others.contains(where: { $0 === part.store }) {
@@ -381,8 +384,8 @@ extension AgentCopies {
         guard let group = groupCopy(of: going.copy) else { return .changed }
         let key = PathKey.normalized(group.folder)
         // The removal on the hooks' events takes the copy as a whole too: one of them at a time.
-        guard app.removingGroupCopies.insert(key).inserted else { return .changed }
-        defer { app.removingGroupCopies.remove(key) }
+        guard app.groupsApp.removingGroupCopies.insert(key).inserted else { return .changed }
+        defer { app.groupsApp.removingGroupCopies.remove(key) }
         for part in going.parts {
             let verdict = await part.store.agentCopies.verdict(on: part.going.copy, parentBranch: part.parentBranch)
             guard case .clean(let head) = verdict, head == part.going.head else { return .changed }
@@ -390,7 +393,7 @@ extension AgentCopies {
         let depth = { (part: GroupCopyPart) in part.going.copy.path.pathComponents.count }
         for part in going.parts.sorted(by: { depth($0) > depth($1) }) {
             // Re-check right before each: a tab may have opened in the folder meanwhile.
-            guard !app.holdsTabs(inside: group.folder, of: group.group) else { return .changed }
+            guard !app.groupsApp.holdsTabs(inside: group.folder, of: group.group) else { return .changed }
             let outcome = await part.store.agentCopies.trashIfStillClean(
                 part.going,
                 parentPath: part.parentPath,
@@ -466,7 +469,7 @@ extension AgentCopies {
         let result = await model.services.worktrees.remove(
             plan: steps,
             in: root,
-            preferences: app.preferences(for: root),
+            preferences: app.preferencesApp.preferences(for: root),
             trash: TrashRequest(
                 root: watch.worktreeLayout?.root,
                 batch: batch,

@@ -45,8 +45,8 @@ struct AgentNoticeTests {
         let project = agent.project
         let tab = agent.tab
         let pane = agent.pane
-        let window = try #require(harness.store.window(of: project))
-        harness.store.keyWindowID = window.id
+        let window = try #require(harness.store.appWindows.window(of: project))
+        harness.store.appWindows.keyWindowID = window.id
         askPermission(harness, pane)
         await harness.noticesTold()
         let notice = try #require(harness.store.notices.first)
@@ -66,7 +66,7 @@ struct AgentNoticeTests {
         let harness = Harness()
         let agent = try #require(await hiddenAgent(harness))
         let pane = agent.pane
-        harness.store.isActive = false
+        harness.store.appWindows.isActive = false
         askPermission(harness, pane)
         #expect(harness.store.notices.isEmpty)
         #expect(await eventually { harness.notifier.posted.withLock { $0.count } == 1 })
@@ -76,11 +76,11 @@ struct AgentNoticeTests {
     func closedProjectClears() async throws {
         let harness = Harness()
         let agent = try #require(await hiddenAgent(harness))
-        harness.store.keyWindowID = harness.store.window(of: agent.project)?.id
+        harness.store.appWindows.keyWindowID = harness.store.appWindows.window(of: agent.project)?.id
         askPermission(harness, agent.pane)
         await harness.noticesTold()
         #expect(harness.store.notices.count == 1)
-        harness.store.closeProject(agent.project)
+        harness.store.appWindows.closeProject(agent.project)
         #expect(harness.store.notices.isEmpty)
         let id = agent.tab.id.uuidString
         #expect(await eventually { harness.notifier.cleared.withLock { $0.contains(id) } })
@@ -90,7 +90,7 @@ struct AgentNoticeTests {
     func oneStatePerTab() async throws {
         let harness = Harness()
         let agent = try #require(await hiddenAgent(harness))
-        harness.store.keyWindowID = harness.store.window(of: agent.project)?.id
+        harness.store.appWindows.keyWindowID = harness.store.appWindows.window(of: agent.project)?.id
         askPermission(harness, agent.pane)
         await harness.noticesTold()
         harness.store.handle(
@@ -130,7 +130,7 @@ struct AgentNoticeTests {
         let tab = agent.tab
         let pane = agent.pane
         let shell = try #require(project.activeTab)
-        harness.store.keyWindowID = harness.store.window(of: project)?.id
+        harness.store.appWindows.keyWindowID = harness.store.appWindows.window(of: project)?.id
         askPermission(harness, pane)
         await harness.noticesTold()
         #expect(harness.store.notices.count == 1)
@@ -166,9 +166,9 @@ struct AgentNoticeTests {
         let agent = try #require(await hiddenAgent(harness))
         let project = agent.project
         let pane = agent.pane
-        let own = try #require(harness.store.window(of: project))
+        let own = try #require(harness.store.appWindows.window(of: project))
         let other = UUID()
-        harness.store.keyWindowID = other
+        harness.store.appWindows.keyWindowID = other
         askPermission(harness, pane)
         await harness.noticesTold()
         // The key window is not a project window: the project's own window shows it.
@@ -185,7 +185,7 @@ struct AgentNoticeTests {
         #expect(await eventually { pane.command != nil })
         let kept = try #require(pane.sessionID)
         harness.store.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: kept, agentID: pane.agentID))
-        let state = harness.store.snapshot()
+        let state = harness.store.stateKeeper.snapshot()
 
         let again = Harness()
         again.appState.saved.withLock { value in
@@ -195,11 +195,11 @@ struct AgentNoticeTests {
             value = moved
         }
         await again.store.start(launchDirectory: nil)
-        let restored = try #require(again.store.projects.first)
+        let restored = try #require(again.store.appWindows.projects.first)
         let agentTab = try #require(restored.tabs.first { $0.agentPane != nil })
         let agent = try #require(agentTab.agentPane)
         restored.tabState.activate(try #require(restored.tabs.first { $0.agentPane == nil }))
-        again.store.isActive = false
+        again.store.appWindows.isActive = false
 
         again.store.handle(
             ClaudeHookEvent(name: .sessionStart, sessionID: kept, agentID: agent.agentID, source: "resume")

@@ -61,7 +61,7 @@ struct HostAgentEventsTests {
         )
         await harness.hooks.receiveStatusLine(line, of: .claude, agentID: pane.agentID)
         #expect(await eventually { pane.usage?.model == "Opus" })
-        #expect(harness.store.lastLimits?.hasLimits == true)
+        #expect(harness.store.agentRuns.lastLimits?.hasLimits == true)
     }
 
     @Test("The last the host knew of an agent, after its journal lost the notices, sets the pane's status and usage")
@@ -71,7 +71,7 @@ struct HostAgentEventsTests {
         let pane = try #require(project.tabState.newTab(.claude).agentPane)
         let session = try await startedSession(of: pane, harness: harness)
         let at = Date()
-        harness.store.adoptAgentRecords([
+        harness.store.agentRuns.adoptAgentRecords([
             AgentRecord(
                 agentID: pane.agentID,
                 sessionID: session,
@@ -84,7 +84,7 @@ struct HostAgentEventsTests {
         ])
         #expect(pane.status == .needsYou)
         #expect(pane.usage?.model == "Opus")
-        harness.store.adoptAgentRecords([
+        harness.store.agentRuns.adoptAgentRecords([
             AgentRecord(
                 agentID: pane.agentID,
                 sessionID: "an-old-session",
@@ -110,18 +110,18 @@ struct HostAgentEventsTests {
         pane.changeTurn { $0.hold = held }
         #expect(pane.displayStatus == .waiting(agents: 0, workspaces: 2))
         let at = Date()
-        harness.store.adoptAgentRecords([
+        harness.store.agentRuns.adoptAgentRecords([
             AgentRecord(agentID: pane.agentID, sessionID: session, status: .done, hold: AgentHold(), usage: nil, at: at)
         ])
         #expect(pane.displayStatus == .done)
         #expect(pane.holdingWorkspaces == 0)
 
         // Held again by the host's record; the release told after it lets the agent go.
-        harness.store.adoptAgentRecords([
+        harness.store.agentRuns.adoptAgentRecords([
             AgentRecord(agentID: pane.agentID, sessionID: session, status: .done, hold: held, usage: nil, at: at)
         ])
         #expect(pane.displayStatus == .waiting(agents: 0, workspaces: 2))
-        harness.store.take(.children(.none), ofAgent: pane.agentID)
+        harness.store.agentRuns.take(.children(.none), ofAgent: pane.agentID)
         #expect(pane.displayStatus == .done)
     }
 
@@ -132,7 +132,7 @@ struct HostAgentEventsTests {
         let pane = try #require(project.tabState.newTab(.claude).agentPane)
         let session = try await doneSession(of: pane, harness: harness)
         let hold = pane.turn.hold
-        harness.store.adoptAgentRecords([
+        harness.store.agentRuns.adoptAgentRecords([
             AgentRecord(
                 agentID: pane.agentID,
                 sessionID: session,

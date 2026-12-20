@@ -14,8 +14,8 @@ enum ProjectTrashScenario {
     static let scenario = Scenario(
         block: .workspaces,
         covers: ScenarioPaths(
-            "Sources/DrakkarState/App/AppStore+ProjectTrash.swift",
-            "Sources/DrakkarState/App/AppStore+ProjectRemoval.swift",
+            "Sources/DrakkarState/App/ProjectTrash.swift",
+            "Sources/DrakkarState/App/KnownProjects+Removal.swift",
             "Sources/DrakkarServices/Persistence/TrashedProjectRecord.swift",
             "Sources/DrakkarUI/Welcome/ProjectRowMenu.swift",
             "Sources/DrakkarUI/Welcome/ProjectTrashDialog.swift",
@@ -101,7 +101,7 @@ enum ProjectTrashScenario {
             _ = try s.ui.label(refused, in: window, inside: dialog)
             let button = try s.ui.button("Move to Trash", in: window, inside: dialog)
             try s.check(!button.isEnabled, "Move to Trash grey", got: "enabled")
-            try s.check(s.app.store.knownProject(at: doomed) != nil, "doomed still listed", got: "gone")
+            try s.check(s.app.store.knownProjects.knownProject(at: doomed) != nil, "doomed still listed", got: "gone")
         }
         await s.shot("trash-refused", of: window)
         try await s.prepare("Add to dev-1 ends") { adding.end() }
@@ -115,8 +115,12 @@ enum ProjectTrashScenario {
         try await confirm(in: window, s: s)
         try await s.step("Look at the list and the notice") {
         } expect: {
-            try s.check(s.app.store.knownProject(at: doomed) == nil, "doomed off the list", got: "still listed")
-            try s.check(s.app.store.project(at: doomed) == nil, "doomed closed", got: "still open")
+            try s.check(
+                s.app.store.knownProjects.knownProject(at: doomed) == nil,
+                "doomed off the list",
+                got: "still listed"
+            )
+            try s.check(s.app.store.appWindows.project(at: doomed) == nil, "doomed closed", got: "still open")
             _ = try s.notice(
                 "doomed moved to the Trash",
                 saying: "1 workspace with it; its teardown runs in 2 minutes.",
@@ -129,8 +133,12 @@ enum ProjectTrashScenario {
             let notice = try s.notice("doomed moved to the Trash", in: window)
             try s.user.press(try s.ui.button("Undo", in: window, inside: notice))
         } expect: {
-            try s.check(s.app.store.knownProject(at: doomed) != nil, "doomed back on the list", got: "not listed")
-            try s.check(s.app.store.trashedProjects.isEmpty, "no purge waiting", got: "one waits")
+            try s.check(
+                s.app.store.knownProjects.knownProject(at: doomed) != nil,
+                "doomed back on the list",
+                got: "not listed"
+            )
+            try s.check(s.app.store.projectTrash.trashedProjects.isEmpty, "no purge waiting", got: "one waits")
             try s.check(s.disk.exists(workspace), "the workspace still there", got: "gone")
         }
 
@@ -192,15 +200,15 @@ enum ProjectTrashScenario {
         await s.shot("purge-in-corner", of: window)
         try await s.step("Wait for the purge", within: .seconds(60)) {
         } expect: {
-            try s.check(s.app.store.trashedProjects.isEmpty, "the purge over", got: "it waits or runs")
+            try s.check(s.app.store.projectTrash.trashedProjects.isEmpty, "the purge over", got: "it waits or runs")
             try s.check(!s.disk.exists(doomed), "the folder gone from its place", got: "still there")
             try s.check(!s.disk.exists(workspace), "the workspace erased", got: "still there")
             try s.check(s.disk.exists(marker), "the teardown ran", got: "no mark")
             let bin = s.root.url.appending(path: "Trash", directoryHint: .isDirectory)
             let binned = (try? FileManager.default.contentsOfDirectory(atPath: bin.path(percentEncoded: false))) ?? []
             try s.check(binned.contains { $0.hasSuffix("-doomed") }, "the folder in the Trash", got: "\(binned)")
-            try s.check(s.app.store.savedLayout(for: doomed) == nil, "its saved tabs erased", got: "kept")
-            try s.check(s.app.store.knownProject(at: doomed) == nil, "doomed off the list", got: "listed")
+            try s.check(s.app.store.knownProjects.savedLayout(for: doomed) == nil, "its saved tabs erased", got: "kept")
+            try s.check(s.app.store.knownProjects.knownProject(at: doomed) == nil, "doomed off the list", got: "listed")
             try s.check(s.ui.hasNoActivityCorner(in: window), "the corner empty again", got: "the corner")
         }
     }

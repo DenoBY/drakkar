@@ -221,10 +221,10 @@ struct WorkspaceSettingsSelectionTests {
         )
 
         await selection.allowNow(waiting)
-        let backend = app.preferences(for: fixture.backend.project.root)
+        let backend = app.preferences.preferences(for: fixture.backend.project.root)
         #expect(backend.setupCommand == "make up --build" && backend.teardownCommand == "make down")
         #expect(backend.pendingCommands == nil && fixture.backend.settings.snapshot().isApproved)
-        let admin = app.preferences(for: fixture.admin.project.root)
+        let admin = app.preferences.preferences(for: fixture.admin.project.root)
         #expect(admin.setupCommand == "npm ci" && admin.pendingCommands == nil)
         #expect(fixture.admin.settings.snapshot().isApproved)
         #expect(selection.waitingProjects.isEmpty)
@@ -233,7 +233,7 @@ struct WorkspaceSettingsSelectionTests {
         let revision = fixture.backend.settings.revision
         #expect(selection.save())
         #expect(fixture.backend.settings.revision == revision)
-        #expect(app.preferences(for: fixture.backend.project.root).setupCommand == "make up --build")
+        #expect(app.preferences.preferences(for: fixture.backend.project.root).setupCommand == "make up --build")
     }
 
     @Test("A project whose allowed commands' script changed since waits, its box naming the script; Allow clears it")
@@ -310,6 +310,6 @@ struct WorkspaceSettingsSelectionTests {
         let lines = exclude.split(separator: "\n").filter { $0.hasPrefix("/.env") }
         #expect(lines == ["/.env.local", "/.env.testing"])
         #expect(selection.waitingProjects.isEmpty)
-        #expect(app.preferences(for: fixture.backend.project.root).pendingLines.isEmpty)
+        #expect(app.preferences.preferences(for: fixture.backend.project.root).pendingLines.isEmpty)
     }
 }

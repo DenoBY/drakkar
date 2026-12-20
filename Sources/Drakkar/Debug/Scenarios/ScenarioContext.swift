@@ -222,12 +222,12 @@ final class ScenarioContext {
         let stack = NoticeStack.of(window)
         let store = app.store
         if let stack { store.noticeCenter.hold(stack.place) }
-        let looked = (isActive: store.isActive, keyWindowID: store.keyWindowID)
+        let looked = (isActive: store.appWindows.isActive, keyWindowID: store.appWindows.keyWindowID)
         await takePicture(name, of: window)
         // The window comes in front for the picture: the app may resign active on the way, and the next
         // notice would go to macOS instead of the window.
-        if store.isActive != looked.isActive { store.isActive = looked.isActive }
-        if store.keyWindowID != looked.keyWindowID { store.keyWindowID = looked.keyWindowID }
+        if store.appWindows.isActive != looked.isActive { store.appWindows.isActive = looked.isActive }
+        if store.appWindows.keyWindowID != looked.keyWindowID { store.appWindows.keyWindowID = looked.keyWindowID }
         if let stack { store.noticeCenter.release(stack.place) }
     }
 

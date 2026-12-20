@@ -211,7 +211,7 @@ extension AutomationsStore {
             app?.noticeCenter.post(
                 .automation(.changed(automation: id, name: entry.displayName)),
                 category: .needsYou,
-                in: app?.isSettingsInFront == true ? .settings : app?.appNoticeWindow
+                in: app?.appWindows.isSettingsInFront == true ? .settings : app?.appNoticeWindow
             )
         }
     }
@@ -247,7 +247,7 @@ extension AutomationsStore {
         guard cache.automations != read else { return }
         cache.automations = read
         app.machines.caches[host] = cache
-        app.keepCacheSoon(of: host)
+        app.serverPlaces.keepCacheSoon(of: host)
     }
 
     /// Brings this Mac's rows and the servers' into one list: this Mac's first, then each server's by its name.

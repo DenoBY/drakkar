@@ -49,7 +49,7 @@ extension AppStore {
         let feed = feed()
         if let host = feed.host {
             let notice = DrakkarProtocol.AgentNotice.event(event)
-            let pane = event.paneID.flatMap { runningAgent($0)?.pane }
+            let pane = event.paneID.flatMap { agentRuns.runningAgent($0)?.pane }
             if let pane, let held = feed.held[pane.agentID] {
                 feed.held[pane.agentID] = held + [notice]
             } else if let pane, pane.isStarting, pane.command == nil {
@@ -61,7 +61,7 @@ extension AppStore {
                 host.play(notice)
             }
         }
-        handle(event)
+        agentRuns.handle(event)
     }
 
     /// Hands the host what was held for `pane` once its start reached the host: the answer to its start, which gives
@@ -70,7 +70,7 @@ extension AppStore {
         let agentID = pane.agentID
         Task { [weak self] in
             _ = await eventually {
-                pane.command != nil || pane.unlaunchedStart != nil || self?.runningAgent(agentID) == nil
+                pane.command != nil || pane.unlaunchedStart != nil || self?.agentRuns.runningAgent(agentID) == nil
             }
             for notice in feed.held.removeValue(forKey: agentID) ?? [] { host.play(notice) }
         }
@@ -84,7 +84,7 @@ extension AppStore {
     /// Plays what an agent's status line reported, as the host tells it.
     func playUsage(_ usage: AgentUsage, ofAgent agentID: String?) {
         feed().host?.play(DrakkarProtocol.AgentNotice.usage(agentID: agentID, usage))
-        noteUsage(usage, ofAgent: agentID)
+        agentRuns.noteUsage(usage, ofAgent: agentID)
     }
 
     private func feed() -> HookFeed {

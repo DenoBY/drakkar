@@ -24,7 +24,7 @@ enum ConnectionCallScenario {
             "Sources/DrakkarModel/MCP/ConnectionToolRules.swift",
             "Sources/DrakkarState/Automations/AutomationToolBroker.swift",
             "Sources/DrakkarHost/Tools/AutomationTools.swift",
-            "Sources/DrakkarState/Agents/AppStore+AgentStart.swift",
+            "Sources/DrakkarState/Agents/AgentRuns+Start.swift",
             "Sources/DrakkarHost/Claude/AgentFiles/ClaudeShim.swift",
             "Sources/DrakkarServices/HookServer/HookServer.swift",
             "Sources/DrakkarModel/Automations/ConnectionEnv.swift",

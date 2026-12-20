@@ -52,7 +52,7 @@ struct WaitingSubagentTests {
         try #require(await eventually { pane.command != nil })
         harness.store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: session, agentID: pane.agentID))
         project.tabState.newTab(.shell)
-        harness.store.isActive = false
+        harness.store.appWindows.isActive = false
         return Agent(harness: harness, project: project, tab: tab, pane: pane)
     }
 

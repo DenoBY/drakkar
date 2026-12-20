@@ -319,17 +319,17 @@ struct BacklogToolBrokerTests {
     func watchedTab() async throws {
         let fixture = try await fixture()
         let app = fixture.disk.app
-        let window = try #require(app.window(of: fixture.project))
+        let window = try #require(app.appWindows.window(of: fixture.project))
         let tab = try #require(fixture.project.tabs.first { $0.panes[fixture.mainPane.id] != nil })
         fixture.project.tabState.activate(tab)
-        app.keyWindowID = window.id
-        #expect(app.isVisible(tab, in: fixture.project))
+        app.appWindows.keyWindowID = window.id
+        #expect(app.appWindows.isVisible(tab, in: fixture.project))
         await add(fixture)
         #expect(app.notices.map(\.title) == ["Task added"])
         _ = await fixture.call(BacklogMCPTools.backlogDelete, ["number": 1])
         #expect(app.notices.map(\.title) == ["Task deleted", "Task added"])
-        app.keyWindowID = nil
-        app.keyWindowID = window.id
+        app.appWindows.keyWindowID = nil
+        app.appWindows.keyWindowID = window.id
         #expect(app.notices.map(\.title).contains("Task deleted"))
     }
 
@@ -346,7 +346,7 @@ struct BacklogToolBrokerTests {
         #expect(fixture.project.viewState.backlogTaskToShow == 1)
         #expect(app.notices.isEmpty)
 
-        app.isActive = false
+        app.appWindows.isActive = false
         await add(fixture, "Git log keeps the old branch")
         await add(fixture, "Export as CSV")
         _ = await fixture.call(BacklogMCPTools.backlogDelete, ["number": 2])
@@ -370,10 +370,10 @@ struct BacklogToolBrokerTests {
 
         // A click on the Delete's banner: its window with the history, where its Undo waits.
         fixture.project.viewState.show(.workspaces)
-        app.isActive = true
-        let window = try #require(app.window(of: fixture.project))
+        app.appWindows.isActive = true
+        let window = try #require(app.appWindows.window(of: fixture.project))
         app.open(BannerNotification.Activation(tabID: deleted.tabID, notice: deleted.notice))
-        #expect(app.historyToOpen == window.id)
+        #expect(app.appWindows.historyToOpen == window.id)
         #expect(app.notices.isEmpty)
         let deletedID = try #require(deleted.notice)
         let row = try #require(app.noticeCenter.notice(deletedID))
@@ -382,7 +382,7 @@ struct BacklogToolBrokerTests {
             return
         }
         #expect(app.noticeCenter.actionsLive(row))
-        app.undoBacklog(undo)
+        app.backlogs.undoBacklog(undo)
         #expect(try fixture.backlog.tasks.map(\.number) == [3, 2, 1])
     }
 
@@ -393,12 +393,12 @@ struct BacklogToolBrokerTests {
         await add(fixture)
         await add(fixture, "Export as CSV")
         app.closeAllNotices()
-        app.isActive = false
+        app.appWindows.isActive = false
         _ = await fixture.call(BacklogMCPTools.backlogDelete, ["number": 1])
         _ = await fixture.call(BacklogMCPTools.backlogUpdate, ["number": 2, "status": "done"])
         #expect(app.notices.isEmpty)
 
-        app.isActive = true
+        app.appWindows.isActive = true
         // Nothing comes back to the window: the bell counts what was missed.
         #expect(app.notices.isEmpty)
         #expect(app.noticeCenter.missedCount == 2)
@@ -409,7 +409,7 @@ struct BacklogToolBrokerTests {
         )
         guard case .backlog(let undo) = row.content else { return }
         #expect(app.noticeCenter.actionsLive(row))
-        app.undoBacklog(undo)
+        app.backlogs.undoBacklog(undo)
         app.noticeCenter.acted(on: row.id, undone: true)
         #expect(try fixture.backlog.tasks.map(\.number) == [2, 1])
         #expect(app.noticeCenter.missedCount == 1)

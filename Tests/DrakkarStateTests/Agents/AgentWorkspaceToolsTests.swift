@@ -328,7 +328,7 @@ struct AgentWorkspaceToolsTests {
 
         var settings = fixture.disk.app.settings
         settings.agentsCanCreateWorkspaces = false
-        await fixture.disk.app.saveSettings(settings)
+        await fixture.disk.app.appSettings.save(settings)
         let off = await call(fixture, DrakkarMCPTools.createWorkspaces, ["tasks": [Self.task("form")]])
         #expect(off.isError)
         #expect(off.text == "Creating workspaces is turned off in Drakkar Settings.")
@@ -709,7 +709,7 @@ struct AgentWorkspaceToolsTests {
             Issue.record("expected the removal notice, got \(String(describing: project.notice))")
             return
         }
-        await fixture.disk.app.trash.purgeWaiting()
+        await fixture.disk.app.workspaceTrash.trash.purgeWaiting()
         #expect(try await fixture.disk.git("branch", "--list", "feature/form", in: fixture.disk.repo()) == "")
         #expect(try await fixture.disk.git("branch", "--list", "feature/login-redirect", in: fixture.disk.repo()) != "")
     }
@@ -833,7 +833,7 @@ struct AgentWorkspaceToolsTests {
         #expect(await eventually { project.removals.mergeCheckTask == nil })
         #expect(project.workspaces.contains { $0 === child })
         #expect(project.notice == nil)
-        await disk.app.trash.purgeWaiting()
+        await disk.app.workspaceTrash.trash.purgeWaiting()
         #expect(try await disk.git("branch", "--list", "develop", in: disk.repo()) != "")
     }
 
@@ -935,7 +935,7 @@ struct AgentWorkspaceToolsTests {
             return
         }
         try await disk.git("reset", "--quiet", "--hard", "HEAD~1", in: fixture.parent.path)
-        await disk.app.trash.purgeWaiting()
+        await disk.app.workspaceTrash.trash.purgeWaiting()
         #expect(try await disk.git("branch", "--list", "feature/form", in: disk.repo()) != "")
     }
 
@@ -955,7 +955,7 @@ struct AgentWorkspaceToolsTests {
             return
         }
         #expect(!project.workspaces.contains { $0 === child })
-        await disk.app.trash.purgeWaiting()
+        await disk.app.workspaceTrash.trash.purgeWaiting()
         #expect(try await disk.git("branch", "--list", "feature/form", in: disk.repo()) == "")
     }
 }

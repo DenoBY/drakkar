@@ -287,7 +287,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             connections: connections
         )
         let serverTerminals = AttachedTerminals(helper: AttachedTerminals.bundledHelper, directory: environment.home)
-        services.serverParts = { server in ServerPlaces.parts(of: server, locator: locator) }
+        services.serverParts = { server in ServerPlaceParts.parts(of: server, locator: locator) }
         services.serverTerminals = serverTerminals
         services.machineCache = FileMachineCache(folder: folder)
         self.serverTerminals = serverTerminals
@@ -326,7 +326,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // the user works there, as its notices do, else over the front window, where the user finds it on coming
             // back, rather than nowhere.
             let settings =
-                store.isSettingsInFront
+                store.appWindows.isSettingsInFront
                 ? NSApp.windows.first { $0.isVisible && $0.windowController is SettingsWindowController } : nil
             let front = NSApp.orderedWindows.first { $0.isVisible && !($0 is NSPanel) }
             guard let window = NSApp.keyWindow ?? settings ?? front ?? NSApp.mainWindow else { return card }
@@ -361,8 +361,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let thisMacServers = HostLanguageServers(client: thisMac.client)
         installFiles(locator: locator, files: thisMacFiles, machine: thisMacServers)
         machines?.windows = self
-        store.machineRestarts = self
-        store.paneTerminals = pool
+        store.appNotices.machineRestarts = self
+        store.agentRuns.paneTerminals = pool
         let reviews = ReviewCenter(services: Self.makeReviewServices(thisMac: thisMac.client), app: store)
         store.reviews = reviews
         let review = ReviewCoordinator(center: reviews, pool: pool)
@@ -370,7 +370,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.review = review
         let (updater, version) = environment.updater(sparkle: sparkle, version: Self.version)
         let updates = AppUpdates(updater: updater, currentVersion: version, app: store)
-        store.updates = updates
+        store.appNotices.updates = updates
         let screens = AppScreens(
             store: store,
             updates: updates,
@@ -415,7 +415,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 settings: screens.settingsModel
             ) { [weak store] root in
                 let url = URL(filePath: root, directoryHint: .isDirectory)
-                return store?.knownProject(at: url)?.name ?? url.lastPathComponent
+                return store?.knownProjects.knownProject(at: url)?.name ?? url.lastPathComponent
             }
             connectionsSync.start()
             self.connectionsSync = connectionsSync
@@ -493,12 +493,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             hooks.activatesApp = activatesAppOnceActive
             self.activatesAppOnceActive = nil
         }
-        store?.isActive = true
-        store?.refreshNotifications()
+        store?.appWindows.isActive = true
+        store?.appNotices.refreshNotifications()
     }
 
     func applicationDidResignActive(_ notification: Notification) {
-        store?.isActive = false
+        store?.appWindows.isActive = false
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -588,7 +588,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         // macOS counts the Scratch window as a visible one, though no project can be opened from it.
         let hasNoOtherWindow = !flag || store?.scratch.isShown == true
-        if hasNoOtherWindow, openingRequests == 0, store?.windows.isEmpty == true { coordinator?.showWelcome() }
+        if hasNoOtherWindow, openingRequests == 0, store?.appWindows.windows.isEmpty == true {
+            coordinator?.showWelcome()
+        }
         return true
     }
 
@@ -745,7 +747,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         openingRequests += 1
         await store.openRequested(folders)
         openingRequests -= 1
-        if openingRequests == 0, store.windows.isEmpty { coordinator?.showWelcome() }
+        if openingRequests == 0, store.appWindows.windows.isEmpty { coordinator?.showWelcome() }
     }
 
     // MARK: - Composition
@@ -1069,7 +1071,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func followDockBadge(_ store: AppStore) {
         badge = ObservationLoop {
-            let count = store.pendingNotifications
+            let count = store.appNotices.pendingNotifications
             NSApp.dockTile.badgeLabel = store.settings.dockBadge && count > 0 ? "\(count)" : nil
         }
     }

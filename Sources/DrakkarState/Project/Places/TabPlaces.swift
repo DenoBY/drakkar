@@ -8,10 +8,12 @@ import Observation
 /// What the places of a project take from the app: what follows a server's place, and the cache of its server.
 @MainActor
 protocol TabPlacesApp: AnyObject {
-    func followServerDeletes(of host: HostID, client: HostClient)
-    func followAgentSettings(of host: HostID, client: HostClient)
-    func followServerStarts(of host: HostID, client: HostClient)
-    func keepCacheSoon(of id: HostID)
+    /// Answers the server's Deletes.
+    var deletesApp: any ProjectDeletesApp { get }
+    /// Tells the server's host the Mac's settings and takes the agents it starts.
+    var serverAgentsApp: any ProjectServerAgentsApp { get }
+    /// Keeps what the place's server lists.
+    var machinesApp: any ProjectMachinesApp { get }
 }
 
 extension AppStore: TabPlacesApp {}
@@ -33,7 +35,7 @@ extension ProjectStore: TabPlacesDelegate {}
 @Observable
 package final class TabPlaces {
     /// Stores of the project's places on servers whose host answered this run, in the order of its places; only
-    /// the store of a project's tab has them (``AppStore/syncPlaces(of:)``).
+    /// the store of a project's tab has them (``ServerPlaces/syncPlaces(of:)``).
     package internal(set) var stores: [ProjectStore] = []
     /// The store of the project's tab, which shows this store of a server's place; `nil` for that store itself.
     @ObservationIgnored package private(set) weak var home: ProjectStore?
@@ -79,12 +81,12 @@ package final class TabPlaces {
     var root: URL { model.project.root }
 
     /// Reads the place's workspaces again whenever its server tells that their list changed, and has the app answer
-    /// the server's Deletes (``AppStore/followServerDeletes(of:client:)``).
+    /// the server's Deletes (``HostDeletes/followServerDeletes(of:client:)``).
     func followList() {
         guard let (host, client) = model.services.server else { return }
-        app?.followServerDeletes(of: host, client: client)
-        app?.followAgentSettings(of: host, client: client)
-        app?.followServerStarts(of: host, client: client)
+        app?.deletesApp.followServerDeletes(of: host, client: client)
+        app?.serverAgentsApp.followAgentSettings(of: host, client: client)
+        app?.serverAgentsApp.followServerStarts(of: host, client: client)
         let changes = HostWorkspaceLists(client: client).changes()
         let key = PathKey.normalized(root)
         listFollowing?.task.cancel()

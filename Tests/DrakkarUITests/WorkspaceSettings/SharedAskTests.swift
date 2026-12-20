@@ -23,7 +23,7 @@ struct SharedAskTests {
         var mac: ProjectStore { benches[0].store }
         var box: ProjectStore { benches[1].store }
         var runner: SharedFilesRunner { app.sharedFiles }
-        var preferences: ProjectPreferences { app.preferences(for: mac.project.root) }
+        var preferences: ProjectPreferences { app.preferences.preferences(for: mac.project.root) }
 
         var machines: [WorkspaceSettingsMachine] {
             [
@@ -91,7 +91,7 @@ struct SharedAskTests {
         let app = try #require(benches[0].app)
         let window = WindowModel()
         window.projects = [benches[0].store]
-        app.windows = [window]
+        app.appWindows.windows = [window]
         app.sharedFiles.debounce = .milliseconds(10)
         if machines > 1 {
             app.sharedFiles.standIns[SharedFilesRunner.key(of: benches[0].store)] = [
@@ -240,7 +240,7 @@ struct SharedAskTests {
         defer { fixture.remove() }
         _ = await fixture.save(["shared": [Self.skills]])
         let notice = try #require(fixture.notices.first)
-        await fixture.app.undoWorkspaceSettings(notice)
+        await fixture.app.appNotices.undoWorkspaceSettings(notice)
         #expect(fixture.preferences.pendingSharedList == nil)
         #expect(fixture.mac.settings.snapshot().shared.isEmpty)
     }
@@ -263,7 +263,7 @@ struct SharedAskTests {
         _ = await fixture.save(["shared": [Self.skills, "notes.md"]])
         fixture.mac.settings.allowSharedLine(CopyRow(path: ".claude/skills", mode: .sync))
         let notice = try #require(fixture.notices.first)
-        await fixture.app.undoWorkspaceSettings(notice)
+        await fixture.app.appNotices.undoWorkspaceSettings(notice)
         #expect(fixture.preferences.pendingSharedList == nil)
         #expect(fixture.mac.settings.snapshot().shared.sync == [".claude/skills"])
     }

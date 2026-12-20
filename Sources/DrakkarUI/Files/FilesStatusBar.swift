@@ -44,7 +44,7 @@ package final class FilesStatusBar: Surface {
         self.store = store
         self.project = project
         self.offline = offline
-        tasks = project.windowApp.map { ActivityCorner(center: $0.activities) }
+        tasks = project.windowApp.map { ActivityCorner(center: $0.activitiesApp.activities) }
         super.init(background: Theme.Color.surfaceTitlebar)
         dividers = [.top]
         server.onPress = { [weak self] in self?.explainServer() }

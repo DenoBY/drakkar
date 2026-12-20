@@ -30,9 +30,9 @@ struct TerminalNoticeTests {
         let hidden = project.tabState.newTab(.shell)
         let shown = project.tabState.newTab(.shell)
         project.tabState.activate(shown)
-        let window = try #require(harness.store.window(of: project))
-        harness.store.keyWindowID = window.id
-        harness.store.settings.notifications[.terminal].sound = .system("Glass")
+        let window = try #require(harness.store.appWindows.window(of: project))
+        harness.store.appWindows.keyWindowID = window.id
+        harness.store.appSettings.settings.notifications[.terminal].sound = .system("Glass")
         harness.store.noticeCenter.clock = hand.clock
         effects.follow(harness.store)
         return Shells(project: project, window: .project(window.id), hidden: hidden, shown: shown)
@@ -42,7 +42,7 @@ struct TerminalNoticeTests {
         throws
     {
         let pane = try #require(tab.orderedPanes.first)
-        harness.store.terminalNotified(pane: pane, in: project, title: title, body: body)
+        harness.store.appNotices.terminalNotified(pane: pane, in: project, title: title, body: body)
     }
 
     private var center: NoticeCenter {
@@ -82,7 +82,12 @@ struct TerminalNoticeTests {
         let agent = shells.project.tabState.newTab(AgentKind.claude)
         shells.project.tabState.activate(shells.shown)
         let pane = try #require(agent.agentPane)
-        harness.store.terminalNotified(pane: pane, in: shells.project, title: "Claude Code", body: "Needs you")
+        harness.store.appNotices.terminalNotified(
+            pane: pane,
+            in: shells.project,
+            title: "Claude Code",
+            body: "Needs you"
+        )
         #expect(center.stacks.values.joined().isEmpty)
         #expect(center.history.isEmpty)
         #expect(effects.all.isEmpty)
@@ -101,7 +106,7 @@ struct TerminalNoticeTests {
     @Test("In the background a program in a loop gets one banner, its repeats join the history row")
     func backgroundRepeatsJoinOneBanner() async throws {
         let shells = try await shells()
-        harness.store.isActive = false
+        harness.store.appWindows.isActive = false
         for _ in 0..<3 {
             try notify(shells.hidden, in: shells.project)
             hand.advance(by: .seconds(5))
@@ -127,7 +132,7 @@ struct TerminalNoticeTests {
             Issue.record("No terminal notice")
             return
         }
-        #expect(title.count == AppStore.terminalNoticeLimit)
+        #expect(title.count == AppNotices.terminalNoticeLimit)
         #expect(title.hasSuffix("…"))
         #expect(body == title)
     }

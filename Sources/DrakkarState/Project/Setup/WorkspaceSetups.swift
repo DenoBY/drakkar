@@ -8,10 +8,10 @@ import Observation
 /// setups a server runs itself.
 @MainActor
 protocol WorkspaceSetupsApp: AnyObject {
-    func preferences(for root: URL) -> ProjectPreferences
-    func remember(_ entry: ProjectPreferences)
-    func serverSetup(at folder: URL, on host: HostID) -> HostRunningSetup?
-    func stopServerSetup(at folder: URL, on host: HostID) async
+    /// What is kept about each project.
+    var preferencesApp: any SavedPreferencesApp { get }
+    /// The setups a server runs itself.
+    var serverAgentsApp: any ProjectServerAgentsApp { get }
 }
 
 extension AppStore: WorkspaceSetupsApp {}
@@ -58,7 +58,7 @@ extension ProjectStore: WorkspaceSetupsDelegate {
     }
 
     func tellSetupFailed(_ failure: SetupFailure, at path: URL) {
-        app?.tellSetupFailed(failure, at: path, in: self)
+        app?.noticesApp.tellSetupFailed(failure, at: path, in: self)
     }
 }
 
@@ -118,15 +118,15 @@ package final class WorkspaceSetups {
 
     /// The project's saved preferences: the user's answers to "Run this setup?"; the defaults without an app.
     var preferences: ProjectPreferences {
-        app?.preferences(for: model.project.root) ?? ProjectPreferences(root: model.project.root)
+        app?.preferencesApp.preferences(for: model.project.root) ?? ProjectPreferences(root: model.project.root)
     }
 
     /// Changes what is kept about the project, starting from the saved entry.
     func updatePreferences(_ change: (inout ProjectPreferences) -> Void) {
         guard let app else { return }
-        var entry = app.preferences(for: model.project.root)
+        var entry = app.preferencesApp.preferences(for: model.project.root)
         change(&entry)
-        app.remember(entry)
+        app.preferencesApp.remember(entry)
     }
 
     /// The question the dialog shows: the first in line.

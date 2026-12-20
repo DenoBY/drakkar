@@ -260,7 +260,7 @@ struct OfflinePlaceTests {
         #expect(await eventually { await opened.server.cache.saved[opened.result.hostId] != nil })
         review.notebook.addNote(path: "a.py", line: 1, onRemovedLine: false, code: "one", text: "Closed at once")
         let project = try #require(place.places.home)
-        opened.harness.store.closeProject(project)
+        opened.harness.store.appWindows.closeProject(project)
         let kept = await eventually {
             await opened.server.cache.saved[opened.result.hostId]?.places.first?.heldNotes?.notes.values
                 .flatMap(\.notes).map(\.note.text) == ["Closed at once"]
@@ -283,7 +283,7 @@ struct OfflinePlaceTests {
         let reopened = await relaunch.open()
         _ = try await opened.server.add(to: relaunch, project: reopened)
         relaunch.store.machines.caches[opened.result.hostId] = MachineCache(places: [snapshot])
-        relaunch.store.syncPlaces(of: reopened)
+        relaunch.store.serverPlaces.syncPlaces(of: reopened)
         let cached = try #require(reopened.places.stores.first)
         #expect(!cached.places.isLive)
         let review = Self.review(of: cached, in: relaunch.store)

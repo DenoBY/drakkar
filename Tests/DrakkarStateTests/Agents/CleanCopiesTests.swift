@@ -335,7 +335,7 @@ struct CleanCopiesTests {
         #expect(!disk.exists(copy))
         #expect(!(try await disk.git("branch", "--list", "worktree-editor-fixes-test", in: repo)).isEmpty)
 
-        await disk.app.trash.purgeWaiting()
+        await disk.app.workspaceTrash.trash.purgeWaiting()
         #expect(try await disk.git("branch", "--list", "worktree-editor-fixes-test", in: repo).isEmpty)
     }
 
@@ -386,7 +386,7 @@ struct CleanCopiesTests {
         #expect(names(plan.going) == ["wf_ws-1", "x"])
         await project.agentCopies.runCleanup(plan)
         #expect(!disk.exists(service) && !disk.exists(users))
-        await disk.app.trash.purgeWaiting()
+        await disk.app.workspaceTrash.trash.purgeWaiting()
         // Merged into the workspace only: `-d` asks the workspace for the hook's branch, main for any other.
         #expect(try await disk.git("branch", "--list", "drakkar/wf_ws-1", in: repo).isEmpty)
         #expect(!(try await disk.git("branch", "--list", "feature/x", in: repo)).isEmpty)
@@ -523,7 +523,7 @@ struct CleanCopiesTests {
         try await disk.git("worktree", "prune", in: repo)
         let held = other.path(percentEncoded: false)
         try await disk.git("worktree", "add", "--quiet", held, "worktree-wf_held-1", in: repo)
-        await disk.app.trash.purgeWaiting()
+        await disk.app.workspaceTrash.trash.purgeWaiting()
         #expect(!(try await disk.git("branch", "--list", "worktree-wf_held-1", in: repo)).isEmpty)
     }
 
@@ -538,7 +538,7 @@ struct CleanCopiesTests {
         #expect(!disk.exists(copy))
 
         try await disk.git("revert", "--no-edit", "--quiet", "HEAD", in: repo)
-        await disk.app.trash.purgeWaiting()
+        await disk.app.workspaceTrash.trash.purgeWaiting()
         #expect(!(try await disk.git("branch", "--list", "worktree-editor-fixes-test", in: repo)).isEmpty)
     }
 }

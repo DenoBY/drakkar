@@ -90,7 +90,7 @@ extension WorkspaceDeleter {
                 isOwnBranch: status.branch == branch && markerBranch == branch
             )
         } catch {
-            log.error("Checking a merged child failed", detail: String(describing: error))
+            log.error("Checking a merged child failed", error: error)
         }
         return found
     }
@@ -117,7 +117,7 @@ extension WorkspaceDeleter {
                 tabs: tabs
             )
         } catch {
-            log.error("Reading a merged child failed", detail: String(describing: error))
+            log.error("Reading a merged child failed", error: error)
             return nil
         }
         guard snapshot.members.count == 1, let member = snapshot.targetMember, member.uncommitted.isEmpty,

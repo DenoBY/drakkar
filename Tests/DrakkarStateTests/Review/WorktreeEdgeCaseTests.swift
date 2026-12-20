@@ -79,7 +79,7 @@ struct WorktreeEdgeCaseTests {
         let disk = try await DiskWorkspaces()
         var settings = Settings()
         settings.deleteBranchWhenMerged = false
-        await disk.app.saveSettings(settings)
+        await disk.app.appSettings.save(settings)
         let repo = disk.repo()
         let project = await disk.open(repo)
         let copy = repo.appending(path: ".claude/worktrees/agent-d1", directoryHint: .isDirectory)
@@ -94,7 +94,7 @@ struct WorktreeEdgeCaseTests {
         #expect(facts.defaultChoice.deleteBranch == .ifMerged)
         await review.finish.runDelete(choice: facts.defaultChoice)
         #expect(!disk.exists(copy))
-        await disk.app.trash.purgeWaiting()
+        await disk.app.workspaceTrash.trash.purgeWaiting()
         #expect(try await disk.git("branch", "--list", "drakkar/agent-d1", in: repo).isEmpty)
     }
 
@@ -112,7 +112,7 @@ struct WorktreeEdgeCaseTests {
         await review.finish.beginMerge(workspace)
         await review.finish.runMerge(.squash, deleteAfter: true)
         #expect(!disk.exists(workspace.path))
-        await disk.app.trash.purgeWaiting()
+        await disk.app.workspaceTrash.trash.purgeWaiting()
         #expect(try await disk.git("branch", "--list", "feature/squash", in: repo).isEmpty)
         #expect(try await disk.git("log", "--format=%s", "-1", in: repo) != "initial")
     }
@@ -140,15 +140,15 @@ struct WorktreeEdgeCaseTests {
         #expect(!disk.exists(runs))
         #expect(disk.app.teardownNotices.isEmpty)
 
-        await disk.app.trash.purgeWaiting()
+        await disk.app.workspaceTrash.trash.purgeWaiting()
         // The purge's failure shows in the project's window, and Workspace settings lists it.
-        let window = try #require(disk.app.windows.first)
+        let window = try #require(disk.app.appWindows.windows.first)
         let notice = try #require(disk.app.teardownNotices(in: window).first)
         #expect(notice.kind == .failed)
         #expect(notice.title == "\(workspace.name) · teardown failed")
         #expect(notice.detail == "Exited with code 3; the folder stays in the trash until teardown succeeds. broken")
-        #expect(disk.app.failedTeardowns(of: repo).map(\.recordFile) == [notice.entry.recordFile])
-        let failed = try #require(await disk.app.failedTeardowns().first)
+        #expect(disk.app.workspaceTrash.failedTeardowns(of: repo).map(\.recordFile) == [notice.entry.recordFile])
+        let failed = try #require(await disk.app.workspaceTrash.failedTeardowns().first)
         #expect(failed.failedTeardown?.result == .failed(status: 3))
         #expect(failed.failedTeardown?.output == "broken")
         #expect(disk.exists(failed.trashedFolder))
@@ -158,7 +158,7 @@ struct WorktreeEdgeCaseTests {
 
         // The sweep neither erases it nor runs its teardown again, however old it is.
         try age(failed, by: 3600)
-        await disk.app.trash.sweep(root: project.watch.worktreeLayout?.root, projects: [repo])
+        await disk.app.workspaceTrash.trash.sweep(root: project.watch.worktreeLayout?.root, projects: [repo])
         #expect(disk.exists(failed.trashedFolder))
         #expect(try String(contentsOf: runs, encoding: .utf8) == "ran\n")
 
@@ -168,22 +168,22 @@ struct WorktreeEdgeCaseTests {
         disk.removals.beforePurge.withLock { hook in
             hook = { saw.yield(await MainActor.run { app.activities.activities.map(\.title) }) }
         }
-        let erased = try #require(await disk.app.eraseWithoutTeardown(failed))
+        let erased = try #require(await disk.app.workspaceTrash.eraseWithoutTeardown(failed))
         var titles = seen.makeAsyncIterator()
         #expect(await titles.next() == ["Erasing \(workspace.name)"])
         #expect(disk.app.activities.activities.isEmpty)
-        #expect(!disk.app.isRunningTeardown(failed))
+        #expect(!disk.app.workspaceTrash.isRunningTeardown(failed))
         #expect(erased.failures.isEmpty && erased.erased.map(\.recordFile) == [failed.recordFile])
         #expect(!disk.exists(failed.trashedFolder))
-        #expect(disk.app.failedTeardowns(of: repo).isEmpty)
-        #expect(await disk.app.failedTeardowns().isEmpty)
+        #expect(disk.app.workspaceTrash.failedTeardowns(of: repo).isEmpty)
+        #expect(await disk.app.workspaceTrash.failedTeardowns().isEmpty)
         let gone = try #require(disk.app.teardownNotices.first)
         #expect(disk.app.teardownNotices.count == 1 && gone.kind == .erased(tornDown: false))
         #expect(gone.title == "\(workspace.name) erased")
         #expect(gone.detail == "Teardown did not finish; what it cleans up is still there.")
 
         // The same entry again: the purge finds it gone and erases nothing, so nothing new says erased.
-        let none = try #require(await disk.app.eraseWithoutTeardown(failed))
+        let none = try #require(await disk.app.workspaceTrash.eraseWithoutTeardown(failed))
         #expect(none.erased.isEmpty && none.failures.isEmpty)
         #expect(disk.app.teardownNotices.map(\.id) == [gone.id])
         #expect(try String(contentsOf: runs, encoding: .utf8) == "ran\n")
@@ -202,26 +202,26 @@ struct WorktreeEdgeCaseTests {
         let review = disk.center.store(for: project)
         await review.finish.beginDelete(workspace)
         await review.finish.runDelete(choice: try review.deleteDialog().defaultChoice)
-        await disk.app.trash.purgeWaiting()
-        let failed = try #require(await disk.app.failedTeardowns().first)
+        await disk.app.workspaceTrash.trash.purgeWaiting()
+        let failed = try #require(await disk.app.workspaceTrash.failedTeardowns().first)
 
         // Still broken: the same notice with the new run, the entry stays.
         let first = try #require(disk.app.teardownNotices.first)
-        let still = try #require(await disk.app.runTeardownAgain(failed))
-        #expect(still.failures.count == 1 && !disk.app.isRunningTeardown(failed))
+        let still = try #require(await disk.app.workspaceTrash.runTeardownAgain(failed))
+        #expect(still.failures.count == 1 && !disk.app.workspaceTrash.isRunningTeardown(failed))
         let again = try #require(disk.app.teardownNotices.first)
         #expect(disk.app.teardownNotices.count == 1 && again.kind == .failed && again.id != first.id)
         #expect(again.entry.failedTeardown?.started ?? .distantPast > first.entry.failedTeardown?.started ?? .now)
-        #expect(disk.app.failedTeardowns(of: repo).count == 1)
+        #expect(disk.app.workspaceTrash.failedTeardowns(of: repo).count == 1)
 
         try disk.write("fixed", "", in: disk.base)
-        let passed = try #require(await disk.app.runTeardownAgain(failed))
+        let passed = try #require(await disk.app.workspaceTrash.runTeardownAgain(failed))
         #expect(passed.failures.isEmpty && passed.teardowns.map(\.run.result) == [.succeeded])
         #expect(!disk.exists(failed.trashedFolder))
-        #expect(disk.app.failedTeardowns(of: repo).isEmpty)
+        #expect(disk.app.workspaceTrash.failedTeardowns(of: repo).isEmpty)
         #expect(disk.app.teardownNotices.map(\.kind) == [.erased(tornDown: true)])
         #expect(disk.app.teardownNotices.first?.detail == "Teardown finished.")
-        #expect(await disk.app.failedTeardowns().isEmpty)
+        #expect(await disk.app.workspaceTrash.failedTeardowns().isEmpty)
         #expect(project.services.workspaceRuns.lastRemoved(in: PathKey.normalized(repo))?.run.succeeded == true)
     }
 
@@ -254,20 +254,20 @@ struct WorktreeEdgeCaseTests {
         let disk = try await DiskWorkspaces(repositories: ["repo", "other"])
         let repo = disk.repo()
         let project = await disk.open(repo)
-        let first = try #require(disk.app.window(of: project))
+        let first = try #require(disk.app.appWindows.window(of: project))
         let second = WindowModel(frame: nil)
-        disk.app.windows.append(second)
+        disk.app.appWindows.windows.append(second)
         await disk.app.open(disk.repo("other"), in: second)
         #expect(project.settings.saveWorkspaceSettings(setup: nil, teardown: "exit 1", copy: []))
         let workspace = try await disk.newWorkspace(in: project)
         let review = disk.center.store(for: project)
         await review.finish.beginDelete(workspace)
         await review.finish.runDelete(choice: try review.deleteDialog().defaultChoice)
-        await disk.app.trash.purgeWaiting()
+        await disk.app.workspaceTrash.trash.purgeWaiting()
         #expect(disk.app.teardownNotices(in: first).map(\.kind) == [.failed])
         #expect(disk.app.teardownNotices(in: second).isEmpty)
 
-        disk.app.closeProject(project)
+        disk.app.appWindows.closeProject(project)
         #expect(disk.app.teardownNotices(in: second).isEmpty)
         let problems = disk.app.noticeCenter.problems.compactMap { problem in
             if case .teardownFailed(let entry) = problem { entry.workspaceName } else { nil }
@@ -285,8 +285,8 @@ struct WorktreeEdgeCaseTests {
         let review = disk.center.store(for: project)
         await review.finish.beginDelete(workspace)
         await review.finish.runDelete(choice: try review.deleteDialog().defaultChoice)
-        await disk.app.trash.purgeWaiting()
-        let failed = try #require(disk.app.failedTeardowns(of: repo).first)
+        await disk.app.workspaceTrash.trash.purgeWaiting()
+        let failed = try #require(disk.app.workspaceTrash.failedTeardowns(of: repo).first)
 
         let (reached, reach) = AsyncStream<Void>.makeStream()
         let (released, release) = AsyncStream<Void>.makeStream()
@@ -296,14 +296,14 @@ struct WorktreeEdgeCaseTests {
                 for await _ in released { break }
             }
         }
-        let read = Task { await disk.app.failedTeardowns() }
+        let read = Task { await disk.app.workspaceTrash.failedTeardowns() }
         for await _ in reached { break }
-        #expect(await disk.app.eraseWithoutTeardown(failed) != nil)
-        #expect(disk.app.failedTeardowns(of: repo).isEmpty)
+        #expect(await disk.app.workspaceTrash.eraseWithoutTeardown(failed) != nil)
+        #expect(disk.app.workspaceTrash.failedTeardowns(of: repo).isEmpty)
         release.yield()
         // The read saw the entry before the erase; the list keeps what the erase left.
         #expect(await read.value.map(\.recordFile) == [failed.recordFile])
-        #expect(disk.app.failedTeardowns(of: repo).isEmpty)
+        #expect(disk.app.workspaceTrash.failedTeardowns(of: repo).isEmpty)
     }
 
     @Test("Undo before the purge: the teardown never runs")
@@ -323,7 +323,7 @@ struct WorktreeEdgeCaseTests {
             return
         }
         await review.finish.undoDelete(try #require(undo))
-        await disk.app.trash.purgeWaiting()
+        await disk.app.workspaceTrash.trash.purgeWaiting()
         #expect(disk.exists(workspace.path))
         #expect(!disk.exists(mark))
         #expect(project.services.workspaceRuns.lastRemoved(in: PathKey.normalized(repo)) == nil)
@@ -353,7 +353,7 @@ struct WorktreeEdgeCaseTests {
         choice.confirmedBusy = true
         await review.finish.runDelete(choice: choice)
         #expect(!disk.exists(workspace.path))
-        await disk.app.trash.purgeWaiting()
+        await disk.app.workspaceTrash.trash.purgeWaiting()
         #expect(try await disk.listedWorktrees(in: repo).count == 1)
     }
 
@@ -441,7 +441,7 @@ struct WorktreeEdgeCaseTests {
         #expect(facts.outcome == .ready)
         await review.finish.runDelete(choice: facts.defaultChoice)
         #expect(!disk.exists(workspace.path))
-        await disk.app.trash.purgeWaiting()
+        await disk.app.workspaceTrash.trash.purgeWaiting()
         #expect(try await disk.listedWorktrees(in: repo).count == 1)
         #expect(disk.gitdirEntries(in: repo).isEmpty)
     }
@@ -509,7 +509,7 @@ struct WorktreeEdgeCaseTests {
         #expect(facts.outcome == .ready)
         await review.finish.runDelete(choice: facts.defaultChoice)
         #expect(!disk.exists(workspace.path))
-        await disk.app.trash.purgeWaiting()
+        await disk.app.workspaceTrash.trash.purgeWaiting()
         #expect(try await disk.listedWorktrees(in: repo).count == 1)
         #expect(disk.gitdirEntries(in: repo).isEmpty)
     }
@@ -557,7 +557,7 @@ struct WorktreeEdgeCaseTests {
         let repo = disk.repo("My Repo é")
         var settings = Settings()
         settings.worktreesFolder = disk.base.appending(path: "Wörk trees/Тест").path(percentEncoded: false)
-        await disk.app.saveSettings(settings)
+        await disk.app.appSettings.save(settings)
         let project = await disk.open(repo)
         let workspace = try await disk.newWorkspace(in: project, type: "feature", name: "Ünïcode")
         #expect(workspace.branch == "feature/unicode")
@@ -577,7 +577,7 @@ struct WorktreeEdgeCaseTests {
         choice.confirmedLosingWork = true
         await review.finish.runDelete(choice: choice)
         #expect(!disk.exists(workspace.path) && !disk.exists(copy))
-        await disk.app.trash.purgeWaiting()
+        await disk.app.workspaceTrash.trash.purgeWaiting()
         #expect(disk.gitdirEntries(in: repo).isEmpty)
     }
 
@@ -609,7 +609,7 @@ struct WorktreeEdgeCaseTests {
         await project.refreshGit()
         #expect(second.availability == .missing)
         await project.worktrees.forgetMissing(second)
-        await disk.app.trash.purgeWaiting()
+        await disk.app.workspaceTrash.trash.purgeWaiting()
         #expect(disk.gitdirEntries(in: disk.repo()) == ["agent-s"])
     }
 
@@ -634,7 +634,7 @@ struct WorktreeEdgeCaseTests {
         let repo = disk.repo()
         var settings = Settings()
         settings.worktreesFolder = ".worktrees"
-        await disk.app.saveSettings(settings)
+        await disk.app.appSettings.save(settings)
         let project = await disk.open(repo)
         let workspace = try await disk.newWorkspace(in: project)
         #expect(PathKey.normalized(workspace.path) == PathKey.normalized(repo.appending(path: ".worktrees/ws-1")))

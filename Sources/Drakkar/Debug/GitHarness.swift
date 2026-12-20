@@ -267,12 +267,12 @@ final class GitHarness {
     /// `log-scrolled`: a short Git log, its lists scrolled to their ends.
     private func resizePanels(_ project: ProjectStore, state: String) async {
         guard state != "log-scrolled" else {
-            store.resizeGitLog(to: 200)
+            store.panels.resizeGitLog(to: 200)
             await scrollLists()
             return
         }
-        store.resizeSidebar(to: 360)
-        store.resizeGitLog(to: 480)
+        store.panels.resizeSidebar(to: 360)
+        store.panels.resizeGitLog(to: 480)
         guard state == "log-toggled" else { return }
         await settle()
         project.viewState.toggleSidebar()

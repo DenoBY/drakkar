@@ -219,7 +219,7 @@ struct MergedChildAgentFilesTests {
         #expect(!disk.exists(fixture.parent.path))
         #expect(project.mergeParent(of: child) == nil)
         // Gone for good only once its Undo is over.
-        await disk.app.trash.purgeWaiting()
+        await disk.app.workspaceTrash.trash.purgeWaiting()
 
         await review.finish.beginMerge(child)
         await review.finish.runMerge(.mergeCommit, deleteAfter: false)
@@ -245,7 +245,7 @@ struct MergedChildAgentFilesTests {
         var choice = try review.deleteDialog().defaultChoice
         choice.confirmedLosingWork = true
         await review.finish.runDelete(choice: choice)
-        await disk.app.trash.purgeWaiting()
+        await disk.app.workspaceTrash.trash.purgeWaiting()
 
         await review.finish.beginMerge(child)
         await review.finish.runMerge(.mergeCommit, deleteAfter: false)
@@ -294,10 +294,10 @@ struct MergedChildAgentFilesTests {
             Issue.record("expected a deleted notice with Undo, got \(String(describing: review.notice))")
             return
         }
-        #expect(disk.app.trash.takeForUndo(undo.batch) != nil)
+        #expect(disk.app.workspaceTrash.trash.takeForUndo(undo.batch) != nil)
         // The folder is on its way back: the child's files do not move to the parent's target.
         #expect(project.agentCopies.agentFilesBase(of: child)?.replacing == nil)
-        disk.app.trash.finishUndo(undo.batch)
+        disk.app.workspaceTrash.trash.finishUndo(undo.batch)
     }
 
     /// Removes the record and snapshot of the child's agent files, as a copy that failed or a parent without a record

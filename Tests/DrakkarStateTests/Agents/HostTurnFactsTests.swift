@@ -68,7 +68,7 @@ struct HostTurnFactsTests {
         #expect(await eventually { pane.processID == 4242 })
         #expect(pane.status == .working)
         project.close()
-        #expect(harness.store.stoppedAgents == [4242: pane.hookSession])
+        #expect(harness.store.agentRuns.stoppedAgents == [4242: pane.hookSession])
     }
 
     @Test("A wake that lapses ends the turn as the host tells it: done, one Finished, a ring out of sight")
@@ -78,7 +78,7 @@ struct HostTurnFactsTests {
         let pane = try await working(harness, in: project)
         let tab = try #require(project.tab(of: pane))
         project.tabState.newTab(.shell)
-        harness.store.isActive = false
+        harness.store.appWindows.isActive = false
         harness.store.handle(
             ClaudeHookEvent(name: .subagentStart, sessionID: pane.hookSession, agentID: pane.agentID, subagentID: "a1")
         )

@@ -40,7 +40,7 @@ package final class ReviewStore {
         didSet {
             let before = oldValue.flatMap { Self.subject(of: $0) }
             if openDialog?.workspace !== before?.workspace || openDialog?.name != before?.name {
-                app?.tellDialogs()
+                app?.deletes.tellDialogs()
             }
         }
     }

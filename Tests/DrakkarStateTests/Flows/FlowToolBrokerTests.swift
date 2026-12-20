@@ -183,7 +183,7 @@ struct FlowToolBrokerTests {
         #expect(notice.agent == .claude && notice.detail.hasPrefix("claude in "))
         let reason = fixture.flows.waitReason(of: "say-hi", in: "mine")
         #expect(reason == .added(.claude))
-        let window = try #require(fixture.harness.store.window(of: fixture.project))
+        let window = try #require(fixture.harness.store.appWindows.window(of: fixture.project))
         #expect(fixture.flows.notices(in: window) == [notice])
 
         await fixture.flows.allow(notice)

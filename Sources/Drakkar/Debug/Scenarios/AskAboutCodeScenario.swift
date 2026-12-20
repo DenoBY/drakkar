@@ -75,7 +75,7 @@ enum AskAboutCodeScenario {
             )
             var settings = s.app.store.settings
             settings.agentPaths[.claude] = program
-            await s.app.store.saveSettings(settings)
+            await s.app.store.appSettings.save(settings)
         }
         let window = try await s.openProject(repo)
         let project = try s.ui.project(at: repo)
@@ -358,7 +358,7 @@ enum AskAboutCodeScenario {
         try await s.prepare("No claude set in Settings") {
             var settings = s.app.store.settings
             settings.agentPaths[.claude] = nil
-            await s.app.store.saveSettings(settings)
+            await s.app.store.appSettings.save(settings)
         }
         let open = try s.found(project.ask.openConversation(of: project.main.path), "the open conversation")
         try await finish(in: window, project: project, id: open.sessionID, s: s)

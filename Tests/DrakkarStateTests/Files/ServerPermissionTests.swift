@@ -107,7 +107,7 @@ struct ServerPermissionTests {
     }
 
     private func allowed(_ project: ProjectStore) -> Bool {
-        harness.store.preferences(for: project.project.root).languageServersAllowed
+        harness.store.preferences.preferences(for: project.project.root).languageServersAllowed
     }
 
     @Test("A project not asked yet starts no server: the tab says off and Files asks")

@@ -203,7 +203,7 @@ enum SessionsScenario {
                 promptsDefault + promptsDrag,
                 "the width of the PROMPTS column"
             )
-            let kept = s.app.store.sessionPromptsWidth
+            let kept = s.app.store.panels.sessionPromptsWidth
             try ScenarioCheckFailure.requireEqual(kept, Double(width), "the width of the PROMPTS column kept")
         }
         await s.shot("prompts-dragged", of: window)
@@ -245,7 +245,11 @@ enum SessionsScenario {
         } expect: {
             let width = try promptsWidth(in: window, s: s)
             try ScenarioCheckFailure.requireEqual(width, promptsDefault, "the width of the PROMPTS column")
-            try s.check(s.app.store.sessionPromptsWidth == nil, "no width of the PROMPTS column kept", got: "one kept")
+            try s.check(
+                s.app.store.panels.sessionPromptsWidth == nil,
+                "no width of the PROMPTS column kept",
+                got: "one kept"
+            )
         }
 
         try await s.step("Press ⌘F in the transcript and type “\(replyWords)”") {

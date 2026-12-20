@@ -100,7 +100,7 @@ struct ServerWiring {
             mac: { [weak store] in
                 // git config outside a repository is the user's own, as the commits of a new clone take it.
                 let home = environment.home
-                let known = await store?.projectsWithOrigins() ?? []
+                let known = await store?.serverPlaces.projectsWithOrigins() ?? []
                 return MacSide(
                     claudeVersion: await facts.claudeVersion(),
                     instructions: { try await claude.instructionFiles() },
@@ -113,20 +113,20 @@ struct ServerWiring {
                 )
             },
             show: show,
-            notify: { [weak store] summary in store?.tellAway(summary) },
-            tell: { [weak store] notice in store?.post(notice) },
+            notify: { [weak store] summary in store?.appNotices.tellAway(summary) },
+            tell: { [weak store] notice in store?.appNotices.post(notice) },
             tellBellRow: { [weak store] row in store.flatMap { MachineNews.tell(row, in: $0) } },
-            withdrawBellRow: { [weak store] id in store?.withdrawMachineNotice(id) },
+            withdrawBellRow: { [weak store] id in store?.appNotices.withdrawMachineNotice(id) },
             activities: store.activities,
             macClaudeVersion: { await facts.claudeVersion() },
-            placedOrigins: { [weak store] host in await store?.placedOrigins(on: host) ?? [] }
+            placedOrigins: { [weak store] host in await store?.serverPlaces.placedOrigins(on: host) ?? [] }
         )
         kit.publicKeyPath = MacSetupFacts.publicKeyPath
         let machines = ServerMachines(
             store: store.machines,
             thisMac: MachineSummary(name: "This Mac", address: ThisMacFacts.listLine(model: nil), kind: .thisMac),
             kit: kit,
-            notices: store.hostNotices,
+            notices: store.appNotices.hostNotices,
             agentProxy: store.agentProxy,
             connectionsSync: store.connectionsSync
         )

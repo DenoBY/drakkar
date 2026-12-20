@@ -36,7 +36,7 @@ enum AgentStatusScenario {
             "Sources/DrakkarModel/Agents/",
             "Sources/DrakkarModel/Hooks/",
             "Sources/DrakkarModel/Project/AbsolutePath.swift",
-            "Sources/DrakkarState/Agents/AppStore+TurnFacts.swift",
+            "Sources/DrakkarState/Agents/AgentRuns+TurnFacts.swift",
             "Sources/DrakkarState/Tabs/PaneModel+Turn.swift",
             "Sources/DrakkarHost/Agents/AgentTurns.swift",
             "Sources/DrakkarHost/HostEngine+Turns.swift",
@@ -47,7 +47,7 @@ enum AgentStatusScenario {
             "Sources/DrakkarModel/Process/DurationSeconds.swift",
             "Sources/DrakkarModel/Process/ServerProbe.swift",
             "Sources/Drakkar/Debug/Scenarios/QuitBusyScenario.swift",
-            "Sources/DrakkarState/Agents/AppStore+UsageLimit.swift",
+            "Sources/DrakkarState/Agents/AgentRuns+UsageLimit.swift",
         ).adding(Scenarios.tabs, Scenarios.agentNotices),
         summary:
             "A claude tab out of sight stops with two background agents: 2 agents ● waiting, a blue ring, "
@@ -769,8 +769,8 @@ enum AgentStatusScenario {
     /// Makes the window of `project` the one the user looks at, with Drakkar in front.
     @MainActor
     static func look(at project: ProjectStore, s: ScenarioContext) {
-        s.app.store.isActive = true
-        s.app.store.keyWindowID = s.app.store.window(of: project)?.id
+        s.app.store.appWindows.isActive = true
+        s.app.store.appWindows.keyWindowID = s.app.store.appWindows.window(of: project)?.id
     }
 
     /// Fails unless `count` status dots on screen in `window` wear the unseen ring.

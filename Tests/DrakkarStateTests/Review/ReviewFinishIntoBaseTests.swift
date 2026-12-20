@@ -206,7 +206,7 @@ struct ReviewFinishIntoBaseTests {
         // `branch -d` in the main checkout, on main, would refuse it: it goes at the tip develop holds.
         #expect(record.deleteBranch == .force)
         #expect(record.mergedInto == "develop")
-        await disk.app.trash.purgeWaiting()
+        await disk.app.workspaceTrash.trash.purgeWaiting()
         #expect(try await disk.git("branch", "--list", "feature/login", in: setup.repo).isEmpty)
     }
 
@@ -233,7 +233,7 @@ struct ReviewFinishIntoBaseTests {
         }
         #expect(title == "Deleted \(setup.workspace.name); a branch stays")
         #expect(detail.contains("feature/login is not merged into develop"))
-        await disk.app.trash.purgeWaiting()
+        await disk.app.workspaceTrash.trash.purgeWaiting()
         #expect(try await !disk.git("branch", "--list", "feature/login", in: setup.repo).isEmpty)
     }
 

@@ -112,7 +112,7 @@ package final class WelcomeStore {
 
     /// True when the list is empty: the first run shows instead.
     package var isFirstRun: Bool {
-        app.knownProjects.isEmpty
+        app.knownProjects.all.isEmpty
     }
 
     /// Where the agent keeps its sessions, as the first run names it (``AgentProgram/sessionsFolder``); empty
@@ -155,7 +155,8 @@ package final class WelcomeStore {
         return scanned.filter { candidate in
             let key = PathKey.normalized(candidate.folder)
             // Home, the root and Scratch's own folder are where an agent runs for quick questions, not projects.
-            return key != home && key != "/" && key != scratchFolder && app.knownProject(at: candidate.folder) == nil
+            return key != home && key != "/" && key != scratchFolder
+                && app.knownProjects.knownProject(at: candidate.folder) == nil
         }
     }
 
@@ -169,15 +170,17 @@ package final class WelcomeStore {
     /// Opens a project or found folder in a window.
     package func open(_ folder: URL) async {
         // A project that lives only on a server opens there, as its server last told it while it does not answer.
-        if app.serverOnlyHost(ofProjectAt: folder) != nil {
-            if case .failure(let refusal) = app.openListedOnServer(folder) { tell(Self.words(of: refusal, folder)) }
+        if app.knownProjects.serverOnlyHost(ofProjectAt: folder) != nil {
+            if case .failure(let refusal) = app.serverPlaces.openListedOnServer(folder) {
+                tell(Self.words(of: refusal, folder))
+            }
             return
         }
         guard await app.folderExists(folder) else {
             tell(Self.goneNotice(folder))
             return
         }
-        if let refusal = app.purgeRefusal(at: folder, on: nil) {
+        if let refusal = app.projectTrash.purgeRefusal(at: folder, on: nil) {
             tell(Self.words(of: refusal, folder))
             return
         }
@@ -189,9 +192,9 @@ package final class WelcomeStore {
     /// - Returns: `nil` when the folder is gone, or its project is being moved to the Trash; the notice says so, as
     ///   for Open.
     package func projectForSettings(_ folder: URL) async -> ProjectStore? {
-        if let open = app.project(at: folder) { return open }
-        if app.serverOnlyHost(ofProjectAt: folder) != nil {
-            switch app.openListedOnServer(folder) {
+        if let open = app.appWindows.project(at: folder) { return open }
+        if app.knownProjects.serverOnlyHost(ofProjectAt: folder) != nil {
+            switch app.serverPlaces.openListedOnServer(folder) {
             case .success(let store): return store
             case .failure(let refusal):
                 tell(Self.words(of: refusal, folder))
@@ -202,7 +205,7 @@ package final class WelcomeStore {
             tell(Self.goneNotice(folder))
             return nil
         }
-        if let refusal = app.purgeRefusal(at: folder, on: nil) {
+        if let refusal = app.projectTrash.purgeRefusal(at: folder, on: nil) {
             tell(Self.words(of: refusal, folder))
             return nil
         }
@@ -232,7 +235,7 @@ package final class WelcomeStore {
 
     /// The projects filed in group `name`, the ones a search hides included.
     package func projectCount(inGroup name: String) -> Int {
-        app.knownProjects.count { $0.group == name }
+        app.knownProjects.all.count { $0.group == name }
     }
 
     /// The list top to bottom: groups with their projects, then the ungrouped projects, the last opened
@@ -240,7 +243,7 @@ package final class WelcomeStore {
     ///
     /// A search keeps the projects whose name or path matches and unfolds their groups.
     package var rows: [WelcomeRow] {
-        let projects = app.knownProjects.lastOpenedFirst.map(projectRow)
+        let projects = app.knownProjects.all.lastOpenedFirst.map(projectRow)
         let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let searching = !needle.isEmpty
         let visible =
@@ -260,10 +263,10 @@ package final class WelcomeStore {
             rows += inside.map(WelcomeRow.project)
         }
         let moving = newGroupProject
-        for name in app.groupNames {
+        for name in app.knownProjects.groupNames {
             let inside = visible.filter { $0.group == name && PathKey.normalized($0.root) != moving }
             if searching, inside.isEmpty { continue }
-            let collapsed = !searching && app.isGroupCollapsed(name)
+            let collapsed = !searching && app.knownProjects.isGroupCollapsed(name)
             rows.append(
                 .group(
                     WelcomeGroupRow(
@@ -287,9 +290,11 @@ package final class WelcomeStore {
 
     func projectRow(_ project: Project) -> WelcomeProjectRow {
         let key = PathKey.normalized(project.root)
-        let open = app.project(at: project.root)
+        let open = app.appWindows.project(at: project.root)
         let tabs =
-            open.map(Self.liveTabs) ?? app.savedLayout(for: project.root).map { Self.savedTabs($0, root: key) } ?? []
+            open.map(Self.liveTabs) ?? app.knownProjects.savedLayout(for: project.root).map {
+                Self.savedTabs($0, root: key)
+            } ?? []
         return WelcomeProjectRow(
             root: project.root,
             name: project.name,
@@ -311,7 +316,7 @@ package final class WelcomeStore {
     /// project that lives only there.
     func shownPath(of project: Project) -> String {
         guard let host = project.rootHost else { return displayPath(PathKey.normalized(project.root)) }
-        return app.shownPath(project.root, on: host)
+        return app.machines.shownPath(project.root, on: host)
     }
 
     /// `~/Projects/drakkar` for a folder in the home folder.
@@ -384,7 +389,7 @@ package final class WelcomeStore {
 
     /// Unfolds or folds a group.
     package func toggleGroup(_ name: String) {
-        app.setGroup(name, collapsed: !app.isGroupCollapsed(name))
+        app.knownProjects.setGroup(name, collapsed: !app.knownProjects.isGroupCollapsed(name))
     }
 
     /// Shows the name field of a new group, with `target` in it.
@@ -398,9 +403,9 @@ package final class WelcomeStore {
         guard let target = newGroup else { return }
         newGroup = nil
         if case .project(let root) = target {
-            app.addGroup(name, moving: root)
+            app.knownProjects.addGroup(name, moving: root)
         } else {
-            app.addGroup(name)
+            app.knownProjects.addGroup(name)
         }
     }
 
@@ -414,7 +419,7 @@ package final class WelcomeStore {
     package func commitRename(_ name: String) {
         guard let root = renamingProject else { return }
         renamingProject = nil
-        app.renameKnownProject(root, to: name)
+        app.knownProjects.renameKnownProject(root, to: name)
     }
 
     /// Turns a group name into a field.
@@ -429,7 +434,7 @@ package final class WelcomeStore {
     @discardableResult
     package func commitRenameGroup(_ name: String) -> Bool {
         guard let group = renamingGroup else { return true }
-        guard app.renameGroup(group, to: name) else { return false }
+        guard app.knownProjects.renameGroup(group, to: name) else { return false }
         renamingGroup = nil
         return true
     }

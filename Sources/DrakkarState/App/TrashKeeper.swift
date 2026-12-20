@@ -348,8 +348,8 @@ final class TrashKeeper {
 extension AppStore {
     /// How long a Delete can be undone before the purge; a scenario shortens it to reach the purge.
     package var trashUndoWindow: Duration {
-        get { trash.undo }
-        set { trash.undo = newValue }
+        get { workspaceTrash.trash.undo }
+        set { workspaceTrash.trash.undo = newValue }
     }
 
     /// Brings back everything one Delete put in the trash, and the record of a workspace of several
@@ -361,27 +361,27 @@ extension AppStore {
     /// - Returns: The worktrees that stayed in the trash, with why; `nil` when the batch is purged or
     ///   being restored already. An Undo that did not reach the machine keeps the batch, Undo offered again.
     func undoDelete(_ batch: UUID) async -> [RestoreFailure]? {
-        guard let kept = trash.takeForUndo(batch) else { return nil }
-        let failures = await trash.restore(kept)
+        guard let kept = workspaceTrash.trash.takeForUndo(batch) else { return nil }
+        let failures = await workspaceTrash.trash.restore(kept)
         if !failures.isEmpty, failures.allSatisfy(\.notReached) {
-            trash.giveBack(batch)
+            workspaceTrash.trash.giveBack(batch)
             return failures
         }
-        defer { trash.finishUndo(batch) }
-        if let group = kept.group { await restoreGroup(group) }
+        defer { workspaceTrash.trash.finishUndo(batch) }
+        if let group = kept.group { await workspaceGroups.restoreGroup(group) }
         // A workspace that stayed in the trash, such as when another took its folder, takes no task back.
         if failures.isEmpty {
-            noteDeletionUndoneInBacklogs(batch)
+            backlogs.noteDeletionUndone(batch)
             inbox.record(.deletionUndone(batch: batch))
         }
         // A project of a folder of several repositories is read by a member store, which no window shows;
         // the members go first, as the folder's own store reads its workspaces from them.
         let readers = Set(kept.records.map(\.projectRoot)).flatMap { root in
-            stores(at: URL(filePath: root, directoryHint: .isDirectory))
+            appWindows.stores(at: URL(filePath: root, directoryHint: .isDirectory))
         }
         for store in readers.sorted(by: { $0.owner != nil && $1.owner == nil }) { await store.refreshGit() }
-        if let group = kept.group { await project(at: group.root)?.groups.syncGroupModels() }
-        await restoreRetiredTabs(
+        if let group = kept.group { await appWindows.project(at: group.root)?.groups.syncGroupModels() }
+        await deletes.restoreRetiredTabs(
             batch: batch,
             in: kept.records.map { URL(filePath: $0.originalPath, directoryHint: .isDirectory) }
                 + (kept.group.map { [$0.folder] } ?? [])

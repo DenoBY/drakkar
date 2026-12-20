@@ -125,7 +125,8 @@ extension WorkspaceCreation {
                     project: project.path,
                     layout: try await services.worktrees.layout(for: project.path, settings: settings),
                     base: choice.base ?? groups.mainBranch(of: project.path),
-                    preferences: app?.preferences(for: project.path) ?? ProjectPreferences(root: project.path),
+                    preferences: app?.preferencesApp.preferences(for: project.path)
+                        ?? ProjectPreferences(root: project.path),
                     parent: choice.parent,
                     parentBranch: choice.parentBranch
                 )
@@ -140,7 +141,7 @@ extension WorkspaceCreation {
                 isRepository: model.repository.isGit,
                 settings: settings
             ),
-            rootPreferences: app?.preferences(for: root) ?? ProjectPreferences(root: root),
+            rootPreferences: app?.preferencesApp.preferences(for: root) ?? ProjectPreferences(root: root),
             projects: projects,
             allProjects: model.repository.projects.map(\.path),
             task: request.task,
@@ -201,7 +202,7 @@ extension WorkspaceCreation {
             task: request.task,
             createdBy: request.createdBy
         )
-        app?.keepGroup(group)
+        app?.groupsApp.keepGroup(group)
         groups.noteSaved(options.id)
         watch.noteWorkspacesChanged()
         // Nothing kept for an earlier workspace at this path belongs to this one.

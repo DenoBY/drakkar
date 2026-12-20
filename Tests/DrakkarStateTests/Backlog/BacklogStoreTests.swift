@@ -234,8 +234,8 @@ struct BacklogStoreTests {
     func onePerRoot() async throws {
         let harness = Harness(repository: FakeRepository(workspaces: ["fix"]))
         let project = await harness.open()
-        let backlog = try #require(harness.store.backlog(for: project))
-        #expect(harness.store.backlog(for: project) === backlog)
+        let backlog = try #require(harness.store.backlogs.backlog(for: project))
+        #expect(harness.store.backlogs.backlog(for: project) === backlog)
         await backlog.load()
         let path = try #require(project.workspaces.first).path
         try backlog.add(title: "Task")

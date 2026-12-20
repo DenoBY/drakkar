@@ -49,7 +49,7 @@ extension AgentFileLinks {
             }
             return result.stdoutText.split(separator: "\0").map(String.init).filter(roots.contains)
         } catch {
-            log.error("Linking synced files failed", detail: String(describing: error))
+            log.error("Linking synced files failed", error: error)
             return nil
         }
     }

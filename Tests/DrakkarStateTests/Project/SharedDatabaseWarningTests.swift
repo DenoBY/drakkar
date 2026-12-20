@@ -50,7 +50,7 @@ struct SharedDatabaseWarningStateTests {
         let project = await harness.open()
         project.setups.dismissSharedDatabaseWarning()
         #expect(!project.settings.sharedDatabaseWarning)
-        let saved = harness.store.preferences(for: project.project.root)
+        let saved = harness.store.preferences.preferences(for: project.project.root)
         #expect(saved.hideSharedDatabaseWarning)
         let decoded = try JSONDecoder().decode(ProjectPreferences.self, from: try JSONEncoder().encode(saved))
         #expect(decoded.hideSharedDatabaseWarning)

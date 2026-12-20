@@ -38,7 +38,7 @@ extension ReviewFinish {
         await project.gitState.readLocalBranches()
         let request = try await mergeRequest(of: workspace, caller: "")
         let read: MergeDialogFacts
-        switch try await app.hostDeletes(of: project).mergeFacts(request) {
+        switch try await app.deletes.hostDeletes(of: project).mergeFacts(request) {
         case .facts(let facts): read = facts
         case .noBranch: return nil
         case .failed(let failure): throw failure.git ?? HostReadFailure(description: failure.reason)
@@ -224,7 +224,7 @@ extension ReviewFinish {
         let done: MergeDone
         do {
             defer { if mergingInHost?.id == id { mergingInHost = nil } }
-            done = try await app.hostDeletes(of: project).merge(params, undo: app.trash.undo)
+            done = try await app.deletes.hostDeletes(of: project).merge(params, undo: app.workspaceTrash.trash.undo)
         } catch {
             dismiss(generation)
             let detail = ErrorText.of(error)
@@ -550,7 +550,7 @@ extension ReviewFinish {
         }
         switch done.outcome {
         case .kept(let refusal):
-            if let retired { await app.restoreRetiredTabs(batch: retired.batch, in: retired.folders) }
+            if let retired { await app.deletes.restoreRetiredTabs(batch: retired.batch, in: retired.folders) }
             // Gone from the list meanwhile: nothing of it is shown any more.
             guard isCurrent(workspace) else { return .kept(nil) }
             showKept(workspace.name, refusal, merged: true)

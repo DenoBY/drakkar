@@ -8,11 +8,10 @@ import Observation
 @MainActor
 protocol WorkspaceGroupsApp: AnyObject {
     var settings: Settings { get }
-    func preferences(for root: URL) -> ProjectPreferences
-    var workspaceGroups: [WorkspaceGroup] { get }
-    func workspaceGroups(of root: URL) -> [WorkspaceGroup]
-    func keepGroup(_ group: WorkspaceGroup)
-    func clearGroupID(of worktree: URL) async
+    /// What is kept about each project.
+    var preferencesApp: any SavedPreferencesApp { get }
+    /// The app's workspaces of several repositories.
+    var groupsApp: any ProjectGroupsApp { get }
 }
 
 extension AppStore: WorkspaceGroupsApp {}
@@ -110,7 +109,7 @@ package final class WorkspaceGroups {
     /// project and for a member.
     package var workspaceGroups: [WorkspaceGroup] {
         guard owner == nil, case .multiRepo = model.repository else { return [] }
-        return app?.workspaceGroups(of: model.project.root) ?? []
+        return app?.groupsApp.workspaceGroups(of: model.project.root) ?? []
     }
 
     /// Returns the workspace of several repositories `workspace` is, `nil` for any other copy.

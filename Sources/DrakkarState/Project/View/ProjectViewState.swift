@@ -13,18 +13,13 @@ protocol ProjectViewDelegate: AnyObject {
 /// What the view of a project needs from the app: the window it is in, and telling what is on screen and saved.
 @MainActor
 protocol ProjectViewApp: AnyObject {
-    func window(of view: ProjectViewState) -> WindowModel?
+    /// The windows of the projects.
+    var windowsApp: any ProjectWindowsApp { get }
     func visibilityChanged()
     func scheduleSave()
 }
 
-extension AppStore: ProjectViewApp {
-    /// The window whose project tab shows `view`, that of the tab's store or of one of its places.
-    func window(of view: ProjectViewState) -> WindowModel? {
-        let tab = view.tabView
-        return windows.first { $0.projects.contains { $0.viewState === tab } }
-    }
-}
+extension AppStore: ProjectViewApp {}
 
 extension ProjectStore: ProjectViewDelegate {
     var hasRepositories: Bool {
@@ -74,7 +69,7 @@ package final class ProjectViewState {
 
     /// True while the Inbox covers the side panel and the work area of this project; no mode, so the mode stays.
     package var isInboxOpen: Bool {
-        guard let window = app?.window(of: self) else { return false }
+        guard let window = app?.windowsApp.window(of: self) else { return false }
         return window.isInboxOpen && window.selectedProject?.shownStore.viewState === self
     }
 
@@ -238,14 +233,14 @@ package final class ProjectViewState {
 
     /// Opens the Inbox over whatever the project shows.
     package func openInbox() {
-        guard !isInboxOpen, let window = app?.window(of: self) else { return }
+        guard !isInboxOpen, let window = app?.windowsApp.window(of: self) else { return }
         window.isInboxOpen = true
         app?.visibilityChanged()
     }
 
     /// Closes the Inbox: the project shows what it showed; a session in it goes on.
     package func closeInbox() {
-        guard isInboxOpen, let window = app?.window(of: self) else { return }
+        guard isInboxOpen, let window = app?.windowsApp.window(of: self) else { return }
         window.isInboxOpen = false
         app?.visibilityChanged()
     }

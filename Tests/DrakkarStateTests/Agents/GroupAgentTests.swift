@@ -35,7 +35,7 @@ struct GroupAgentTests {
         let root = await disk.open(disk.repo("ivroshe"))
         await root.creations.newWorkspace(request(disk, ["api", "web"], branch: "login"))
         #expect(root.creations.error == nil)
-        let group = try #require(disk.app.workspaceGroups.first)
+        let group = try #require(disk.app.workspaceGroups.all.first)
         let model = try #require(root.workspaces.first { $0.groupID == group.id })
         let tab = try #require(root.tabs(for: model).first)
         let agent = try #require(tab.orderedPanes.first?.agentID)

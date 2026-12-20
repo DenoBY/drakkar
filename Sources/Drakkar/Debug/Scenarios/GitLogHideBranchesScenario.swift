@@ -20,6 +20,7 @@ enum GitLogHideBranchesScenario {
             "Sources/DrakkarUI/Git/GitLogMetrics.swift",
             "Sources/DrakkarUI/Git/BranchTree.swift",
             "Sources/DrakkarState/AppStore.swift",
+            "Sources/DrakkarState/App/AppPanels.swift",
             "Sources/DrakkarServices/Persistence/AppState.swift",
         ),
         summary:
@@ -69,7 +70,7 @@ enum GitLogHideBranchesScenario {
             let button = try toggle(in: window, s: s)
             try ScenarioCheckFailure.requireEqual(button.toolTip, "Show branches", "the tooltip")
             try s.check(!button.isOn, "the button off", got: "lit")
-            try s.check(s.app.store.gitTreeHidden, "the choice kept for the app", got: "shown")
+            try s.check(s.app.store.panels.gitTreeHidden, "the choice kept for the app", got: "shown")
         }
         await s.shot("branches-hidden", of: window)
 
@@ -99,7 +100,7 @@ enum GitLogHideBranchesScenario {
             let button = try toggle(in: window, s: s)
             try ScenarioCheckFailure.requireEqual(button.toolTip, "Hide branches", "the tooltip")
             try s.check(button.isOn, "the button lit", got: "off")
-            try s.check(!s.app.store.gitTreeHidden, "the choice kept for the app", got: "hidden")
+            try s.check(!s.app.store.panels.gitTreeHidden, "the choice kept for the app", got: "hidden")
             try requireTitled(in: window, s: s)
         }
         await s.shot("branches-back", of: window)
@@ -107,7 +108,7 @@ enum GitLogHideBranchesScenario {
         try await s.step("Click Hide branches again") {
             try s.user.press(try toggle(in: window, s: s))
         } expect: {
-            try s.check(s.app.store.gitTreeHidden, "the branches hidden", got: "shown")
+            try s.check(s.app.store.panels.gitTreeHidden, "the branches hidden", got: "shown")
             let column = s.ui.views(in: window).lazy.compactMap { $0 as? BranchTree }.first?.enclosingScrollView
             try s.check(column == nil, "the branches column closed", got: "\(column?.frame ?? .zero)")
         }

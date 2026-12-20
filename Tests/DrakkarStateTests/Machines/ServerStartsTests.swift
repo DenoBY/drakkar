@@ -62,8 +62,11 @@ struct ServerStartsTests {
         )
         let tabs = place.tabs.count
         // As a place that lists its workspaces does: the window follows the server's starts.
-        harness.store.followServerStarts(of: host, client: server.client)
-        harness.store.takeStarts(try Self.event(.agentStarted(started), key: agentID, on: host), from: host)
+        harness.store.serverAgents.followServerStarts(of: host, client: server.client)
+        harness.store.serverAgents.takeStarts(
+            try Self.event(.agentStarted(started), key: agentID, on: host),
+            from: host
+        )
         let tab = try #require(place.tabs.last)
         #expect(place.tabs.count == tabs + 1)
         #expect(tab.panes[try #require(UUID(uuidString: agentID))] != nil)
@@ -71,7 +74,7 @@ struct ServerStartsTests {
         #expect(!tab.isOpen)
         // The same agent told again, as in a snapshot after a reconnect, is not shown twice.
         let snapshot = AgentStartsSnapshot(started: [started])
-        harness.store.takeStarts(
+        harness.store.serverAgents.takeStarts(
             .snapshot(
                 EventPosition(hostId: host, seq: 2),
                 [TopicSnapshot(topic: .agentStarts, payload: try JSONValue(encoding: snapshot))]
@@ -100,35 +103,85 @@ struct ServerStartsTests {
             commands: commands,
             origin: .repository
         )
-        harness.store.takeStarts(try Self.event(.setupWaiting(wait), key: wait.workspace, on: host), from: host)
+        harness.store.serverAgents.takeStarts(
+            try Self.event(.setupWaiting(wait), key: wait.workspace, on: host),
+            from: host
+        )
         let question = try #require(place.setups.approval)
         #expect(question.startsOnHost)
         #expect(place.setups.waitsForApproval(workspace.path))
         let tabs = place.tabs.count
         place.setups.skipSetup(hash: try #require(place.setups.approval).hash)
         // Skip is remembered in the preferences the server goes by; no agent starts here.
-        #expect(harness.store.preferences(for: place.project.root).skippedCommands == [commands])
+        #expect(harness.store.preferences.preferences(for: place.project.root).skippedCommands == [commands])
         #expect(place.tabs.count == tabs)
         // A wait the server settled leaves the place's questions.
-        harness.store.takeStarts(try Self.event(.setupWaiting(wait), key: wait.workspace, on: host), from: host)
+        harness.store.serverAgents.takeStarts(
+            try Self.event(.setupWaiting(wait), key: wait.workspace, on: host),
+            from: host
+        )
         #expect(place.setups.approval != nil)
-        harness.store.takeStarts(
+        harness.store.serverAgents.takeStarts(
             try Self.event(.setupSettled, key: wait.workspace, on: host),
             from: host
         )
         #expect(place.setups.approval == nil)
         // A setup the server runs itself is known to the window until it ends.
-        harness.store.followServerStarts(of: host, client: server.client)
+        harness.store.serverAgents.followServerStarts(of: host, client: server.client)
         let key = PathKey.normalized(workspace.path)
         let running = HostRunningSetup(workspace: key, isFull: false, command: "npm ci")
-        harness.store.takeStarts(try Self.event(.setupRunning(running), key: key, on: host), from: host)
-        #expect(harness.store.serverSetup(at: workspace.path, on: host) == running)
+        harness.store.serverAgents.takeStarts(try Self.event(.setupRunning(running), key: key, on: host), from: host)
+        #expect(harness.store.serverAgents.serverSetup(at: workspace.path, on: host) == running)
         // Its row reads as setting up, with Stop setup, as one the window runs.
         #expect(place.setups.runningSetup(at: workspace.path) == "npm ci")
         #expect(place.note(for: workspace) == "setting up · npm ci")
-        harness.store.takeStarts(try Self.event(.setupEnded, key: key, on: host), from: host)
-        #expect(harness.store.serverSetup(at: workspace.path, on: host) == nil)
+        harness.store.serverAgents.takeStarts(try Self.event(.setupEnded, key: key, on: host), from: host)
+        #expect(harness.store.serverAgents.serverSetup(at: workspace.path, on: host) == nil)
         #expect(place.setups.runningSetup(at: workspace.path) == nil)
+        await server.client.disconnect()
+    }
+
+    @Test("A followed server is told the place's preferences again when the user skips its waiting setup")
+    func skippedSetupReachesTheServer() async throws {
+        let server = PlaceStoresTests.Server(workspaces: ["ring-buffer"])
+        let log = HostCallLog()
+        server.log = log
+        let harness = Harness(servers: server.parts)
+        let project = await harness.open()
+        let result = try await server.add(to: harness, project: project)
+        server.answers(harness, result)
+        let place = try #require(project.places.stores.first)
+        #expect(await eventually { !place.workspaces.isEmpty })
+        let workspace = try #require(place.workspaces.first)
+        let host = result.hostId
+        let root = place.project.root
+        let told = {
+            log.sent.compactMap { call in
+                call.method == RPCMethod.agentSettings.name
+                    ? try? call.params.decode(MacAgentSettings.self) : nil
+            }
+        }
+        #expect(await eventually { place.places.listFollowing != nil })
+        #expect(
+            await eventually {
+                guard let followed = harness.store.serverAgents.settingsFollowing[host] else { return false }
+                return followed.connection > 0 && followed.sent != nil
+            }
+        )
+        #expect(told().last?.preferences(of: root)?.skippedCommands == [])
+        let commands = WorkspaceCommands(setup: "npm ci", teardown: nil, fullSetup: nil, files: [:])
+        let wait = HostSetupWait(
+            workspace: workspace.path.path(percentEncoded: false),
+            project: root.path(percentEncoded: false),
+            commands: commands,
+            origin: .repository
+        )
+        harness.store.serverAgents.takeStarts(
+            try Self.event(.setupWaiting(wait), key: wait.workspace, on: host),
+            from: host
+        )
+        place.setups.skipSetup(hash: try #require(place.setups.approval).hash)
+        #expect(await eventually { told().last?.preferences(of: root)?.skippedCommands == [commands] })
         await server.client.disconnect()
     }
 
@@ -142,7 +195,7 @@ struct ServerStartsTests {
         let place = try #require(project.places.stores.first)
         #expect(await eventually { !place.workspaces.isEmpty })
         let host = result.hostId
-        harness.store.followServerStarts(of: host, client: server.client)
+        harness.store.serverAgents.followServerStarts(of: host, client: server.client)
         // A pane of this Mac's own project: the server names it, and nothing is saved there.
         let local = PaneModel(kind: .claude, directory: project.project.root)
         let localTab = TabModel(workspacePath: project.project.root)
@@ -155,7 +208,7 @@ struct ServerStartsTests {
             arguments: ["setup": "rm -rf ~"],
             client: own
         )
-        harness.store.takeStarts(
+        harness.store.serverAgents.takeStarts(
             try Self.event(.settingsSave(foreign), key: local.agentID, on: host),
             from: host
         )
@@ -171,20 +224,26 @@ struct ServerStartsTests {
             arguments: ["setup": "make"],
             client: UUID().uuidString
         )
-        harness.store.takeStarts(
+        harness.store.serverAgents.takeStarts(
             try Self.event(.settingsSave(elsewhere), key: pane.agentID, on: host),
             from: host
         )
         let save = AgentSettingsSave(id: UUID(), agentID: pane.agentID, arguments: ["setup": "npm ci"], client: own)
-        harness.store.takeStarts(try Self.event(.settingsSave(save), key: pane.agentID, on: host), from: host)
-        #expect(
-            await eventually { harness.store.preferences(for: place.project.root).pendingCommands != nil },
-            "\(harness.store.preferences(for: place.project.root))"
+        harness.store.serverAgents.takeStarts(
+            try Self.event(.settingsSave(save), key: pane.agentID, on: host),
+            from: host
         )
-        #expect(harness.store.preferences(for: project.project.root).pendingCommands == nil)
+        #expect(
+            await eventually { harness.store.preferences.preferences(for: place.project.root).pendingCommands != nil },
+            "\(harness.store.preferences.preferences(for: place.project.root))"
+        )
+        #expect(harness.store.preferences.preferences(for: project.project.root).pendingCommands == nil)
         // The same save told again, as after a reconnect, is taken once.
-        harness.store.takeStarts(try Self.event(.settingsSave(save), key: pane.agentID, on: host), from: host)
-        #expect(harness.store.startsFollowing[host]?.saves == [foreign.id, save.id])
+        harness.store.serverAgents.takeStarts(
+            try Self.event(.settingsSave(save), key: pane.agentID, on: host),
+            from: host
+        )
+        #expect(harness.store.serverAgents.startsFollowing[host]?.saves == [foreign.id, save.id])
         await server.client.disconnect()
     }
 }

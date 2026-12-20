@@ -27,7 +27,7 @@ struct GitWindowsLifetimeTests {
             let checkout = CheckoutStore(project: project, details: FakeDetails())
             await checkout.load()
             kept = [commit, push, update, branch, checkout]
-            harness.store.closeProject(project)
+            harness.store.appWindows.closeProject(project)
         }
         #expect(await eventually { closed == nil })
         withExtendedLifetime((harness, kept)) {}

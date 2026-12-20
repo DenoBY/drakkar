@@ -32,7 +32,7 @@ extension WorkspaceSettingsDisk {
                 ? [] : Set(WorkspaceFileCopier.wholeEntries(try await git.untrackedPaths(matching: copy, in: project)))
             missing = found.filter { ignored.contains($0) && !covered.contains($0) && !covered.contains($0 + "/") }
         } catch {
-            log.error("Cannot tell what new workspaces miss", detail: String(describing: error))
+            log.error("Cannot tell what new workspaces miss", error: error)
             return []
         }
         return Self.measure(missing, in: project, budget: sizeBudget)
@@ -50,7 +50,7 @@ extension WorkspaceSettingsDisk {
             let tracked = try await git.trackedFiles(under: candidates, in: project)
             return Set(candidates.filter { path in !tracked.contains { PathKey.isWithin($0, path) } })
         } catch {
-            log.error("Cannot tell what git sees", detail: String(describing: error))
+            log.error("Cannot tell what git sees", error: error)
             return []
         }
     }

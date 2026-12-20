@@ -333,7 +333,7 @@ enum SiteShotsScenario {
         Shot(id: "git-log", seconds: 11) { site, s in
             try await showTab(of: .health, site, s: s)
             try await s.prepare("The Git log shows its branches, as it does at first") {
-                s.app.store.hideGitTree(false)
+                s.app.store.panels.hideGitTree(false)
             }
             // As Review's shot leaves it: the question would come in the film once a file shows.
             try await s.prepare("The user answered Not now to the language servers' question") {
@@ -623,7 +623,7 @@ enum SiteShotsScenario {
             settings.statusBarParts.limits = false
             // Notices go to the history: a stack in the corner would cover the pictures.
             for category in NoticeCategory.allCases { settings.notifications[category].inWindow = false }
-            await s.app.store.saveSettings(settings)
+            await s.app.store.appSettings.save(settings)
         }
         let main = try await startMainAgent(project: project, window: window, s: s)
         try await addBacklog(project: project, pane: main, s: s)
@@ -632,7 +632,7 @@ enum SiteShotsScenario {
             let replay = try ReplayClaude.program(turns: "site", variables: ["CLAUDE_CONFIG_DIR": config], s: s)
             var settings = s.app.store.settings
             settings.agentPaths[.claude] = replay
-            await s.app.store.saveSettings(settings)
+            await s.app.store.appSettings.save(settings)
         }
         try await startAutomations(s: s)
         let workspaces = try await handOut(project: project, pane: main, s: s)
@@ -728,8 +728,8 @@ enum SiteShotsScenario {
         try await s.prepare("bookmarks has a place on \(server.name), as Add to leaves it") {
             let id = try s.found(hostId, "the host id of \(server.name)")
             let client = try s.found(store.machines.link(of: server.name)?.client, "the client of \(server.name)")
-            _ = try await HostPlaces(client: client).open(store.projectId(ofProjectAt: repo), at: folder)
-            store.addPlace(
+            _ = try await HostPlaces(client: client).open(store.knownProjects.projectId(ofProjectAt: repo), at: folder)
+            store.knownProjects.addPlace(
                 ProjectPlace(hostId: id, path: URL(filePath: folder, directoryHint: .isDirectory)),
                 toProjectAt: repo
             )

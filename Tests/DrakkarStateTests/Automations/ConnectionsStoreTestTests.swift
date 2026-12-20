@@ -327,7 +327,7 @@ struct ConnectionsStoreTestTests {
         let center = fixture.app.noticeCenter
         let all =
             center.history + center.stack(in: .settings)
-            + fixture.app.windows.flatMap {
+            + fixture.app.appWindows.windows.flatMap {
                 center.stack(in: .project($0.id))
             }
         return all.compactMap { notice in

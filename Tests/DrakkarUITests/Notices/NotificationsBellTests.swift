@@ -28,7 +28,7 @@ private struct BellFixture {
         app = try #require(bench.app)
         model = WindowModel()
         model.projects = [bench.store]
-        app.windows = [model]
+        app.appWindows.windows = [model]
         hooks = WindowHooks()
         titleBar = TitleBarView(window: model, store: app, hooks: hooks)
         let size = NSSize(width: Self.width, height: 600)
@@ -147,7 +147,7 @@ struct NotificationsBellTests {
         let fixture = try await BellFixture()
         defer { fixture.remove() }
         fixture.postMissed("Build finished")
-        fixture.app.isHookServerDown = true
+        fixture.app.hookListening.isHookServerDown = true
         await fixture.settle()
         let bell = try #require(fixture.bell)
         #expect(bell.title.isEmpty)
@@ -163,7 +163,7 @@ struct NotificationsBellTests {
         #expect(bell.toolTip?.hasPrefix("Notifications · ") == true)
         #expect(bell.toolTip?.contains("missed") == false)
 
-        fixture.app.isHookServerDown = false
+        fixture.app.hookListening.isHookServerDown = false
         await fixture.settle()
         #expect(bell.textColor == nil)
         #expect(bell.toolTip == "Notifications")
@@ -175,7 +175,7 @@ struct NotificationsBellTests {
         defer { fixture.remove() }
         fixture.postMissed("Build finished")
         fixture.center.post(.welcome("Welcome back"), category: .app, in: nil)
-        fixture.app.isHookServerDown = true
+        fixture.app.hookListening.isHookServerDown = true
         await fixture.settle()
         let bell = try #require(fixture.bell)
         fixture.titleBar.showNotifications()
@@ -229,9 +229,9 @@ struct NotificationsBellTests {
     func awayToast() async throws {
         let fixture = try await BellFixture()
         defer { fixture.remove() }
-        fixture.app.keyWindowID = fixture.model.id
+        fixture.app.appWindows.keyWindowID = fixture.model.id
         let summary = AwaySummary(since: "12:03", events: 1, waiting: 1, machines: ["HardBox"])
-        let id = fixture.app.tellAway(summary)
+        let id = fixture.app.appNotices.tellAway(summary)
         let notice = try #require(fixture.center.stack(in: .project(fixture.model.id)).first { $0.id == id })
         let presenter = NoticePresenter(store: fixture.app, hooks: fixture.hooks, window: fixture.window)
         let face = presenter.face(of: notice)
@@ -241,10 +241,10 @@ struct NotificationsBellTests {
         #expect(face.actions.map(\.title) == ["Show"])
         let click = try #require(face.onClick)
         click()
-        #expect(fixture.app.historyToOpen == fixture.model.id)
+        #expect(fixture.app.appWindows.historyToOpen == fixture.model.id)
         #expect(fixture.center.stack(in: .project(fixture.model.id)).isEmpty)
         let quiet = AwaySummary(since: "12:03", events: 1, waiting: 0, machines: ["HardBox"])
-        let done = try #require(fixture.center.notice(fixture.app.tellAway(quiet)))
+        let done = try #require(fixture.center.notice(fixture.app.appNotices.tellAway(quiet)))
         #expect(presenter.face(of: done).mark == .dot(.done))
     }
 
@@ -258,11 +258,11 @@ struct NotificationsBellTests {
             onRowGone: { _ in }
         )
         fixture.hooks.machineBell = bell
-        fixture.app.keyWindowID = fixture.model.id
-        fixture.app.settings.notifications[.needsYou].inWindow = false
+        fixture.app.appWindows.keyWindowID = fixture.model.id
+        fixture.app.appSettings.settings.notifications[.needsYou].inWindow = false
         let summary = AwaySummary(since: "12:03", events: 1, waiting: 1, machines: ["HardBox"])
         bell.cameBack(summary)
-        fixture.app.tellAway(summary)
+        fixture.app.appNotices.tellAway(summary)
         #expect(fixture.center.stack(in: .project(fixture.model.id)).isEmpty)
         await fixture.settle()
         fixture.titleBar.showNotifications()
@@ -427,7 +427,7 @@ struct NoticeHistoryRowsTests {
         let fixture = try await BellFixture()
         defer { fixture.remove() }
         let batch = UUID()
-        fixture.app.trash.keep([fixture.trashed(batch: batch)], batch: batch)
+        fixture.app.workspaceTrash.trash.keep([fixture.trashed(batch: batch)], batch: batch)
         fixture.postMerge("login", into: "main")
         fixture.postRemoval("login", into: "main", batch: batch)
         await fixture.settle()

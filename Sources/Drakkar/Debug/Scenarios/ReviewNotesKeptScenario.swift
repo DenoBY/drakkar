@@ -81,7 +81,7 @@ enum ReviewNotesKeptScenario {
                 .first { $0.toolTip == "Close project" && !$0.isHiddenOrHasHiddenAncestor }
             try s.user.press(try s.found(close, "the × of shop's tab"))
         } expect: {
-            try s.check(s.app.store.project(at: repo) == nil, "shop closed", got: "still open")
+            try s.check(s.app.store.appWindows.project(at: repo) == nil, "shop closed", got: "still open")
             let kept = try keptNotes(s: s)
             try s.check(kept.contains(text), "the note in Drakkar's data folder", got: kept.isEmpty ? "no file" : kept)
         }

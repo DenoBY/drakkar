@@ -1278,10 +1278,10 @@ struct FileRenameTests {
         let fixture = try await imported()
         let (store, project, session) = (fixture.store, fixture.project, fixture.session)
         let app = harness.store
-        let window = try #require(app.window(of: project))
+        let window = try #require(app.appWindows.window(of: project))
         var settings = app.settings
         for category in NoticeCategory.allCases { settings.notifications.setShown(false, for: category) }
-        await app.saveSettings(settings)
+        await app.appSettings.save(settings)
         session.willRenameAnswer.withLock { $0 = WorkspaceEdit(changes: [importEdit(project, "a.py")]) }
         try await renamed(store, "b.py", to: "c.py")
         await project.noticeRelay.sending?.value

@@ -75,7 +75,7 @@ enum AutomationCommandSandboxScenario {
             )
             var settings = s.app.store.settings
             settings.agentPaths[.claude] = program
-            await s.app.store.saveSettings(settings)
+            await s.app.store.appSettings.save(settings)
         }
         try await s.prepare("The user's Claude Code settings name a proxy in env") {
             let file = s.root.url.appending(path: "home/.claude/settings.json")

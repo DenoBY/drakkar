@@ -63,7 +63,7 @@ package final class InboxPanes: InboxSessions {
 
     /// The home folder of the machine the pane's session runs on; `nil` when not known.
     func machineHome(of pane: PaneModel) -> URL? {
-        app?.home(of: servers[pane.id]?.host)
+        app?.machines.home(of: servers[pane.id]?.host)
     }
 
     /// True when the item shows its terminal in place of the card.
@@ -180,7 +180,7 @@ package final class InboxPanes: InboxSessions {
         )
         panes[id] = pane
         showingTerminal.insert(id)
-        app.launchAgent(in: pane, start: .resume(sessionID: session.sessionID))
+        app.agentRuns.launchAgent(in: pane, start: .resume(sessionID: session.sessionID))
         return nil
     }
 
@@ -202,7 +202,13 @@ package final class InboxPanes: InboxSessions {
         servers[pane.id] = InboxServerPane(pane: pane, host: server, client: client)
         panes[id] = pane
         showingTerminal.insert(id)
-        app.launchInboxServerAgent(in: pane, item: id, session: session.sessionID, on: server, client: client)
+        app.serverAgents.launchInboxServerAgent(
+            in: pane,
+            item: id,
+            session: session.sessionID,
+            on: server,
+            client: client
+        )
     }
 
     private func writeFiles(
@@ -244,7 +250,7 @@ package final class InboxPanes: InboxSessions {
 
     package func end(ofItem id: UUID) {
         guard let pane = panes[id] else { return }
-        app?.agentsStopped([pane])
+        app?.agentRuns.agentsStopped([pane])
         remove(pane, ofItem: id)
     }
 
@@ -259,7 +265,7 @@ package final class InboxPanes: InboxSessions {
         places[pane.id] = nil
         folder?.remove(ofItem: id)
         // Its server forgets it, and with it the files of its session there.
-        if servers.removeValue(forKey: pane.id) != nil { app?.placeServerAgents() }
+        if servers.removeValue(forKey: pane.id) != nil { app?.serverAgents.placeServerAgents() }
     }
 
     /// Starts the session of an item over, after the program its agent needs was found or the terminal refused.
@@ -299,8 +305,8 @@ package final class InboxPanes: InboxSessions {
     package func paneExited(_ pane: PaneModel, code: Int32) {
         guard let id = item(of: pane), pane.command != nil, pane.exit == nil, let app else { return }
         let didNotStart = pane.isStarting
-        app.endSubagentSessions(of: [pane])
-        app.agentExited(pane, code: code)
+        app.agentRuns.endSubagentSessions(of: [pane])
+        app.agentRuns.agentExited(pane, code: code)
         let title = app.inbox.item(id)?.title
         remove(pane, ofItem: id)
         let message =
@@ -316,7 +322,7 @@ package final class InboxPanes: InboxSessions {
             return nil
         }
         let inSight =
-            app.isActive && app.inbox.isScreenOpen && app.inbox.selectedID == id
+            app.appWindows.isActive && app.inbox.isScreenOpen && app.inbox.selectedID == id
             && !app.inbox.selection.isSeveral && showsTerminal(ofItem: id)
         guard !inSight else { return nil }
         let tone: NoticeMessage.Tone =

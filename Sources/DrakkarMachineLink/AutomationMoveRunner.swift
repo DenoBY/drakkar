@@ -193,20 +193,20 @@ final class AutomationMoveRunner: AutomationMoving {
     private func makePlan(_ app: AppStore) -> AutomationMovePlan {
         var plan = AutomationMovePlan(slug: route.slug)
         guard let project = route.project else { return plan }
-        if let path = app.placePath(ofProjectAt: project, on: route.target) {
+        if let path = app.knownProjects.placePath(ofProjectAt: project, on: route.target) {
             plan.projectPath = path
             return plan
         }
         let client = route.targetClient
         let target = route.target
-        let projectId = app.projectId(ofProjectAt: project)
+        let projectId = app.knownProjects.projectId(ofProjectAt: project)
         let addPlace: @MainActor @Sendable (String) -> Void = { [weak app] path in
             guard let target else { return }
             let place = ProjectPlace(hostId: target, path: URL(filePath: path, directoryHint: .isDirectory))
-            app?.addPlace(place, toProjectAt: project)
+            app?.knownProjects.addPlace(place, toProjectAt: project)
         }
         let origin: @MainActor @Sendable () async -> String? = { [weak app] in
-            await app?.origin(ofProjectAt: project)
+            await app?.knownProjects.origin(ofProjectAt: project)
         }
         plan.clone = { () async throws(HostError) -> String in
             guard let origin = await origin() else { throw .refused(.invalidRemote) }

@@ -27,7 +27,7 @@ struct NotificationsPage: View {
             dockBadge
         }
         // The user may have turned notifications on or off in System Settings meanwhile.
-        .onAppear { model.app.refreshNotificationPermission() }
+        .onAppear { model.app.appNotices.refreshNotificationPermission() }
     }
 
     private var notifications: NotificationSettings { model.settings.notifications }

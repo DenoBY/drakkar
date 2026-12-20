@@ -196,7 +196,7 @@ extension SiteShotsScenario {
         await s.shot("welcome-list", of: list)
         try await s.prepare("The user removes the five projects from the list: the second launch knows none") {
             for project in welcomeProjects {
-                s.app.store.removeKnownProject(welcomeFolder(project, s: s))
+                s.app.store.knownProjects.removeKnownProject(welcomeFolder(project, s: s))
             }
         }
         try await waitForQuiet(list, s: s)
@@ -259,7 +259,7 @@ extension SiteShotsScenario {
             s.user.type("\(welcomeGroup)\n", in: welcome)
         } expect: {
             let known = try s.found(
-                s.app.store.knownProject(at: welcomeFolder(project, s: s)),
+                s.app.store.knownProjects.knownProject(at: welcomeFolder(project, s: s)),
                 "\(project) in the list"
             )
             try ScenarioCheckFailure.requireEqual(known.group, welcomeGroup, "the group of \(project)")
@@ -273,7 +273,7 @@ extension SiteShotsScenario {
             try s.user.press(try s.ui.menuItem(welcomeGroup, in: welcome))
         } expect: {
             let known = try s.found(
-                s.app.store.knownProject(at: welcomeFolder(project, s: s)),
+                s.app.store.knownProjects.knownProject(at: welcomeFolder(project, s: s)),
                 "\(project) in the list"
             )
             try ScenarioCheckFailure.requireEqual(known.group, welcomeGroup, "the group of \(project)")

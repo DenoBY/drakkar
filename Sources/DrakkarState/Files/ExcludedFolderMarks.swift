@@ -38,12 +38,12 @@ package struct ExcludedFolderUndo: Sendable, Hashable {
     package var after: ExcludedFolderMarks
 }
 
-extension AppStore {
+extension Preferences {
     /// The folders the project at `root` leaves out: every project's, as Settings keeps them, with the project's marks.
     package func excludedFolders(of root: URL) -> ExcludedFolders {
         let marks = excludedFolderMarks(of: root)
         return ExcludedFolders(
-            settings: settings.excludedFolders,
+            settings: appSettings.settings.excludedFolders,
             marked: marks.excluded,
             cancelled: marks.included
         )
@@ -52,16 +52,16 @@ extension AppStore {
     /// The project's own marks.
     package func excludedFolderMarks(of root: URL) -> ExcludedFolderMarks {
         // Read so that what shows the marks follows them: the preferences themselves are not observed.
-        _ = preferencesRevision
+        _ = revision
         let entry = preferences(for: root)
         return ExcludedFolderMarks(excluded: entry.excludedFolders, included: entry.includedFolders)
     }
 
     /// The projects with marks of their own, this Mac's first, in the order kept.
     package var excludedFolderProjects: [ExcludedFolderProject] {
-        _ = preferencesRevision
+        _ = revision
         let entries =
-            preferences.map { (entry: $0, host: nil as HostID?) }
+            self.entries.map { (entry: $0, host: nil as HostID?) }
             + placePreferences.flatMap { host, entries in entries.map { (entry: $0, host: host) } }
         var seen = Set<String>()
         return entries.compactMap { entry, host in
@@ -69,7 +69,7 @@ extension AppStore {
             guard !marks.isEmpty, seen.insert(PathKey.normalized(entry.root)).inserted else { return nil }
             return ExcludedFolderProject(
                 root: entry.root,
-                shownRoot: shownPath(entry.root, on: host),
+                shownRoot: machines.shownPath(entry.root, on: host),
                 name: projectName(at: entry.root),
                 marks: marks
             )
@@ -114,14 +114,14 @@ extension AppStore {
     /// The name a project goes by in lists: its known name, else its folder's.
     private func projectName(at root: URL) -> String {
         let key = PathKey.normalized(root)
-        return knownProjects.first { PathKey.normalized($0.root) == key }?.name ?? root.lastPathComponent
+        return knownProjects.all.first { PathKey.normalized($0.root) == key }?.name ?? root.lastPathComponent
     }
 }
 
 extension ProjectStore {
     /// The folders the project leaves out of its copies: every project's with its own marks.
     package var excludedFolders: ExcludedFolders {
-        app?.excludedFolders(of: project.root) ?? .standard
+        app?.preferencesApp.excludedFolders(of: project.root) ?? .standard
     }
 
     /// Leaves the folder out of this project, as Mark as excluded in the Files tree does.
@@ -132,8 +132,8 @@ extension ProjectStore {
     ///   - folder: The folder's path from the copy's root, ending with `/`.
     ///   - showsExcluded: The tree's eye: off, the folder leaves the tree and a notice with Undo says where it went.
     package func markExcluded(_ folder: String, showsExcluded: Bool) {
-        guard let app else { return }
-        let before = app.excludedFolderMarks(of: project.root)
+        guard let preferences = app?.preferencesApp else { return }
+        let before = preferences.excludedFolderMarks(of: project.root)
         var after = before
         let cancelled = ExcludedFolders(patterns: before.included).patterns(leavingOutItself: folder)
         if cancelled.isEmpty {
@@ -146,7 +146,7 @@ extension ProjectStore {
             after.included.removeAll { keys.contains(ExcludedFolders.key($0)) }
         }
         guard after != before else { return }
-        app.setExcludedFolderMarks(after, of: project.root)
+        preferences.setExcludedFolderMarks(after, of: project.root)
         guard !showsExcluded else { return }
         let title = "Excluded \(folder) in \(project.name)"
         let undo = ExcludedFolderUndo(root: project.root, title: title, before: before, after: after)
@@ -160,8 +160,8 @@ extension ProjectStore {
     ///   - folder: The folder's path from the copy's root, ending with `/`.
     ///   - roots: Where the copy's nested repositories start.
     package func cancelExclusion(_ folder: String, roots: [String]) {
-        guard let app else { return }
-        let before = app.excludedFolderMarks(of: project.root)
+        guard let preferences = app?.preferencesApp else { return }
+        let before = preferences.excludedFolderMarks(of: project.root)
         var after = before
         let marked = Set(before.excluded.map(ExcludedFolders.key))
         for line in excludedFolders.patterns(leavingOutItself: folder, roots: roots) {
@@ -173,6 +173,6 @@ extension ProjectStore {
             }
         }
         guard after != before else { return }
-        app.setExcludedFolderMarks(after, of: project.root)
+        preferences.setExcludedFolderMarks(after, of: project.root)
     }
 }

@@ -19,7 +19,6 @@ excluded:
   - Sources/DrakkarModel/MCP/AutomationMCPTools.swift
   - Sources/DrakkarModel/MCP/WorkspaceSettingsMCPTools.swift
   - Sources/DrakkarState/Agents/WorkspaceSettingsToolBroker.swift
-  - Sources/DrakkarState/AppStore.swift
   - Sources/DrakkarState/Automations/ConnectionsStore.swift
   - Sources/DrakkarUI/Components/PopupMenu.swift
   - Sources/DrakkarUI/Files/CodeTextView.swift

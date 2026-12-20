@@ -123,9 +123,9 @@ package final class ProjectView: FlippedView {
         // Other windows and the saved state follow once, when the drag ends.
         sidebarEdge.onEnd = { [weak self] in
             guard let self else { return }
-            project.windowApp?.resizeSidebar(to: wantedSidebarWidth)
+            project.windowApp?.panelsApp.resizeSidebar(to: wantedSidebarWidth)
         }
-        sidebarEdge.onReset = { [weak project] in project?.windowApp?.resizeSidebar(to: nil) }
+        sidebarEdge.onReset = { [weak project] in project?.windowApp?.panelsApp.resizeSidebar(to: nil) }
         wireRightEdge()
         logEdge.isHidden = true
         logEdge.onBegin = { [weak self] in
@@ -140,9 +140,9 @@ package final class ProjectView: FlippedView {
         }
         logEdge.onEnd = { [weak self] in
             guard let self else { return }
-            project.windowApp?.resizeGitLog(to: wantedLogHeight)
+            project.windowApp?.panelsApp.resizeGitLog(to: wantedLogHeight)
         }
-        logEdge.onReset = { [weak project] in project?.windowApp?.resizeGitLog(to: nil) }
+        logEdge.onReset = { [weak project] in project?.windowApp?.panelsApp.resizeGitLog(to: nil) }
         loop = ObservationLoop { [weak self] in self?.render() }
         // Apart from `render`, which also moves focus: the repository state is read again after every
         // git change, and focus must stay in the log's filter or the editor meanwhile.
@@ -152,10 +152,10 @@ package final class ProjectView: FlippedView {
         // Apart from `render` too: the sizes change alone, when a drag in any window ends.
         sizeLoop = ObservationLoop { [weak self] in
             guard let self else { return }
-            wantedSidebarWidth = project.windowApp?.sidebarWidth
-            wantedFilesWidth = project.windowApp?.filesPanelWidth
-            wantedAskWidth = project.windowApp?.askPanelWidth
-            wantedLogHeight = project.windowApp?.gitLogHeight
+            wantedSidebarWidth = project.windowApp?.panelsApp.sidebarWidth
+            wantedFilesWidth = project.windowApp?.panelsApp.filesPanelWidth
+            wantedAskWidth = project.windowApp?.panelsApp.askPanelWidth
+            wantedLogHeight = project.windowApp?.panelsApp.gitLogHeight
             needsLayout = true
         }
     }
@@ -188,17 +188,17 @@ package final class ProjectView: FlippedView {
         rightEdge.onEnd = { [weak self] in
             guard let self else { return }
             if isAskPanelShown {
-                project.windowApp?.resizeAskPanel(to: wantedAskWidth)
+                project.windowApp?.panelsApp.resizeAskPanel(to: wantedAskWidth)
             } else {
-                project.windowApp?.resizeFilesPanel(to: wantedFilesWidth)
+                project.windowApp?.panelsApp.resizeFilesPanel(to: wantedFilesWidth)
             }
         }
         rightEdge.onReset = { [weak self] in
             guard let self else { return }
             if isAskPanelShown {
-                project.windowApp?.resizeAskPanel(to: nil)
+                project.windowApp?.panelsApp.resizeAskPanel(to: nil)
             } else {
-                project.windowApp?.resizeFilesPanel(to: nil)
+                project.windowApp?.panelsApp.resizeFilesPanel(to: nil)
             }
         }
     }
@@ -338,7 +338,7 @@ package final class ProjectView: FlippedView {
             hideCovered()
             // The window would be left with no first responder, and the mode's keys with nowhere to go. A project
             // left for another under the Inbox gives up the screen only; the keyboard is the next one's.
-            if project.windowApp?.window(of: project)?.selectedProject === project {
+            if project.windowApp?.windowsApp.window(of: project)?.selectedProject === project {
                 if project.viewState.mode == .workspaces {
                     workspaces.focusActiveTab()
                 } else {

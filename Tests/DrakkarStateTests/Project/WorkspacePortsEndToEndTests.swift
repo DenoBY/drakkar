@@ -138,7 +138,7 @@ struct WorkspacePortsEndToEndTests {
         let disk = try await disk()
         var settings = Settings()
         settings.worktreesFolder = ".worktrees"
-        await disk.app.saveSettings(settings)
+        await disk.app.appSettings.save(settings)
         let alpha = await disk.open(disk.repo("alpha"))
         _ = await disk.open(disk.repo("beta"))
         let first = try await disk.newWorkspace(in: alpha)
@@ -244,7 +244,7 @@ struct WorkspacePortsEndToEndTests {
         let review = disk.center.store(for: alpha)
         await review.finish.beginDelete(workspace)
         await review.finish.runDelete(choice: try review.deleteDialog().defaultChoice)
-        await disk.app.trash.purgeWaiting()
+        await disk.app.workspaceTrash.trash.purgeWaiting()
         #expect(try String(contentsOf: teardownFile, encoding: .utf8) == "ws-2 41010 41010 10")
     }
 
@@ -277,7 +277,7 @@ struct WorkspacePortsEndToEndTests {
         let review = disk.center.store(for: alpha)
         await review.finish.beginDelete(first)
         await review.finish.runDelete(choice: try review.deleteDialog().defaultChoice)
-        await disk.app.trash.purgeWaiting()
+        await disk.app.workspaceTrash.trash.purgeWaiting()
         await alpha.refreshGit()
         #expect(!alpha.workspaces.contains { $0.path == first.path })
         let reused = try await disk.newWorkspace(in: alpha)

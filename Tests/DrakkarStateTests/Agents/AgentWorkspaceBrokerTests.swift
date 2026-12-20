@@ -63,7 +63,7 @@ struct AgentWorkspaceBrokerTests {
         let setup = await open()
         let (agent, store) = (setup.agent, setup.harness.store)
         defer { withExtendedLifetime(setup.harness) {} }
-        let project = try #require(store.projects.first)
+        let project = try #require(store.appWindows.projects.first)
         let folder = project.workspaces[0].path
         let own = WorkspaceEnvironment.path(of: folder)
 
@@ -82,7 +82,7 @@ struct AgentWorkspaceBrokerTests {
     func fullSetupLine() async throws {
         let setup = await open(hostKeeps: true)
         let (broker, agent, store) = (setup.broker, setup.agent, setup.harness.store)
-        let project = try #require(store.projects.first)
+        let project = try #require(store.appWindows.projects.first)
         let line =
             "This workspace is set up light; the project's full setup (make db, make seed) brings it to the "
             + "full stand — run it with run_workspace_setup full: true only when the user asks."

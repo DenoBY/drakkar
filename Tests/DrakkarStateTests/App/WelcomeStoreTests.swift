@@ -23,18 +23,18 @@ struct WelcomeStoreTests {
         let harness = Harness()
         await harness.store.start(launchDirectory: nil)
         let store = harness.store
-        store.knownProjects = [
+        store.knownProjects.all = [
             Project(root: project("/p/a")), Project(root: project("/p/b"), group: "Clients"),
             Project(root: project("/p/c"), group: "Work"),
         ]
-        store.groups = [ProjectGroup(name: "Work"), ProjectGroup(name: "Clients")]
+        store.knownProjects.groups = [ProjectGroup(name: "Work"), ProjectGroup(name: "Clients")]
         let welcome = WelcomeStore(app: store, finder: FakeFinder(), home: project("/Users/me"))
         #expect(names(welcome.rows) == ["[Work]", "c", "[Clients]", "b", "a"])
         welcome.toggleGroup("Work")
         #expect(names(welcome.rows) == ["[Work]", "[Clients]", "b", "a"])
         welcome.query = "c"
         #expect(names(welcome.rows) == ["[Work]", "c"])
-        store.knownProjects.append(Project(root: project("/p/d"), group: "Work"))
+        store.knownProjects.all.append(Project(root: project("/p/d"), group: "Work"))
         #expect(welcome.projectCount(inGroup: "Work") == 2)
     }
 
@@ -45,7 +45,7 @@ struct WelcomeStoreTests {
         let store = harness.store
         let earlier = Date(timeIntervalSince1970: 1_000)
         let later = Date(timeIntervalSince1970: 2_000)
-        store.knownProjects = [
+        store.knownProjects.all = [
             Project(root: project("/p/old-1"), group: "Work"),
             Project(root: project("/p/earlier"), group: "Work", lastOpened: earlier),
             Project(root: project("/p/old-2"), group: "Work"),
@@ -53,7 +53,7 @@ struct WelcomeStoreTests {
             Project(root: project("/p/free-earlier"), lastOpened: earlier),
             Project(root: project("/p/free-later"), lastOpened: later),
         ]
-        store.groups = [ProjectGroup(name: "Work")]
+        store.knownProjects.groups = [ProjectGroup(name: "Work")]
         let welcome = WelcomeStore(app: store, finder: FakeFinder(), home: project("/Users/me"))
         #expect(
             names(welcome.rows) == [
@@ -69,19 +69,19 @@ struct WelcomeStoreTests {
         let harness = Harness()
         let store = harness.store
         await store.start(launchDirectory: nil)
-        store.knownProjects = [Project(root: harness.root, name: "renamed", group: "Work")]
+        store.knownProjects.all = [Project(root: harness.root, name: "renamed", group: "Work")]
         let first = Date(timeIntervalSince1970: 1_000)
         store.now = { first }
         await store.open(harness.root)
-        #expect(store.knownProject(at: harness.root)?.lastOpened == first)
+        #expect(store.knownProjects.knownProject(at: harness.root)?.lastOpened == first)
         let second = Date(timeIntervalSince1970: 2_000)
         store.now = { second }
         await store.open(harness.root)
-        let known = store.knownProject(at: harness.root)
+        let known = store.knownProjects.knownProject(at: harness.root)
         #expect(known?.lastOpened == second)
         #expect(known?.name == "renamed")
         #expect(known?.group == "Work")
-        #expect(store.snapshot().projects.first?.lastOpened == second)
+        #expect(store.stateKeeper.snapshot().projects.first?.lastOpened == second)
     }
 
     @Test("Deleting a group moves its projects to the top level; renaming refuses a taken name")
@@ -89,16 +89,16 @@ struct WelcomeStoreTests {
         let harness = Harness()
         await harness.store.start(launchDirectory: nil)
         let store = harness.store
-        store.knownProjects = [Project(root: project("/p/a")), Project(root: project("/p/b"))]
-        let name = store.addGroup("  ", moving: project("/p/a"))
+        store.knownProjects.all = [Project(root: project("/p/a")), Project(root: project("/p/b"))]
+        let name = store.knownProjects.addGroup("  ", moving: project("/p/a"))
         #expect(name == "New group")
-        #expect(store.addGroup("New group") == "New group 2")
-        #expect(!store.renameGroup("New group", to: "New group 2"))
-        #expect(store.renameGroup("New group", to: "Clients"))
-        #expect(store.knownProject(at: project("/p/a"))?.group == "Clients")
-        store.deleteGroup("Clients")
-        #expect(store.knownProject(at: project("/p/a"))?.group == nil)
-        #expect(store.groupNames == ["New group 2"])
+        #expect(store.knownProjects.addGroup("New group") == "New group 2")
+        #expect(!store.knownProjects.renameGroup("New group", to: "New group 2"))
+        #expect(store.knownProjects.renameGroup("New group", to: "Clients"))
+        #expect(store.knownProjects.knownProject(at: project("/p/a"))?.group == "Clients")
+        store.knownProjects.deleteGroup("Clients")
+        #expect(store.knownProjects.knownProject(at: project("/p/a"))?.group == nil)
+        #expect(store.knownProjects.groupNames == ["New group 2"])
     }
 
     @Test("New group… from a project shows the name field with the project inside, then files it there")
@@ -106,7 +106,7 @@ struct WelcomeStoreTests {
         let harness = Harness()
         await harness.store.start(launchDirectory: nil)
         let store = harness.store
-        store.knownProjects = [Project(root: project("/p/a")), Project(root: project("/p/b"))]
+        store.knownProjects.all = [Project(root: project("/p/a")), Project(root: project("/p/b"))]
         let welcome = WelcomeStore(app: store, finder: FakeFinder(), home: project("/Users/me"))
         welcome.beginNewGroup(.project(project("/p/b")))
         #expect(names(welcome.rows) == ["+1", "b", "a"])
@@ -119,11 +119,11 @@ struct WelcomeStoreTests {
         let harness = Harness()
         await harness.store.start(launchDirectory: nil)
         let store = harness.store
-        store.knownProjects = [Project(root: harness.root, name: "renamed", group: "Work")]
+        store.knownProjects.all = [Project(root: harness.root, name: "renamed", group: "Work")]
         await store.open(harness.root)
-        #expect(store.knownProjects.count == 1)
-        #expect(store.knownProjects.first?.name == "renamed")
-        #expect(store.knownProjects.first?.group == "Work")
+        #expect(store.knownProjects.all.count == 1)
+        #expect(store.knownProjects.all.first?.name == "renamed")
+        #expect(store.knownProjects.all.first?.group == "Work")
     }
 
     @Test("Closing a window keeps its tabs for Welcome; opening the project brings them back")
@@ -131,8 +131,8 @@ struct WelcomeStoreTests {
         let harness = Harness()
         let project = await harness.open()
         project.tabState.newTab(.shell)
-        let window = try #require(harness.store.windows.first)
-        harness.store.closeWindow(window)
+        let window = try #require(harness.store.appWindows.windows.first)
+        harness.store.appWindows.closeWindow(window)
         let welcome = WelcomeStore(app: harness.store, finder: FakeFinder(), home: project.project.root)
         guard case .project(let row) = welcome.rows.first else {
             Issue.record("expected a project row")
@@ -142,7 +142,7 @@ struct WelcomeStoreTests {
         #expect(row.restoreNote == "Opens with the tabs it had when you closed it")
         let reopened = await harness.store.opened(harness.root)
         #expect(reopened.tabs.count == 1)
-        #expect(harness.store.savedLayout(for: harness.root) == nil)
+        #expect(harness.store.knownProjects.savedLayout(for: harness.root) == nil)
     }
 
     @Test("Workspace settings from Welcome open a project only when its folder is on disk; a gone one says so")
@@ -154,7 +154,7 @@ struct WelcomeStoreTests {
         #expect(await welcome.projectForSettings(project("/p/gone")) == nil)
         let told = harness.store.noticeCenter.stack(in: .welcome).map(\.content)
         #expect(told == [.welcome("gone is not on disk any more")])
-        #expect(harness.store.projects.isEmpty)
+        #expect(harness.store.appWindows.projects.isEmpty)
 
         let opened = try #require(await welcome.projectForSettings(harness.root))
         #expect(await welcome.projectForSettings(harness.root) === opened)
@@ -173,8 +173,8 @@ struct WelcomeStoreTests {
         pane.firstTitle = (started.generation, started.date.addingTimeInterval(-10))
         pane.terminalTitle = "swift build"
         let worked = try #require(pane.lastActivity)
-        let window = try #require(harness.store.windows.first)
-        harness.store.closeWindow(window)
+        let window = try #require(harness.store.appWindows.windows.first)
+        harness.store.appWindows.closeWindow(window)
         let welcome = WelcomeStore(app: harness.store, finder: FakeFinder(), home: project.project.root)
         guard case .project(let row) = welcome.rows.first else {
             Issue.record("expected a project row")
@@ -203,23 +203,23 @@ struct WelcomeStoreTests {
         let project = await harness.open()
         project.tabState.requestClose(project.tabState.newTab(.shell))
         #expect(project.tabs.isEmpty)
-        harness.store.closeWindow(try #require(harness.store.windows.first))
+        harness.store.appWindows.closeWindow(try #require(harness.store.appWindows.windows.first))
         let welcome = WelcomeStore(app: harness.store, finder: FakeFinder(), home: project.project.root)
 
         await welcome.open(harness.root)
-        let opened = try #require(harness.store.project(at: harness.root))
+        let opened = try #require(harness.store.appWindows.project(at: harness.root))
         #expect(opened.tabs.isEmpty)
         #expect(opened.activeTabID == nil)
         #expect(opened.viewState.mode == .workspaces)
-        harness.store.select(opened)
+        harness.store.appWindows.select(opened)
         opened.viewState.show(.workspaces)
         #expect(opened.tabs.isEmpty)
 
-        let window = try #require(harness.store.window(of: opened))
+        let window = try #require(harness.store.appWindows.window(of: opened))
         let other = await harness.store.opened(self.project("/p/other"), in: window)
-        harness.store.closeProject(opened)
-        #expect(await welcome.openRecent(harness.root, in: try #require(harness.store.window(of: other))))
-        let reopened = try #require(harness.store.project(at: harness.root))
+        harness.store.appWindows.closeProject(opened)
+        #expect(await welcome.openRecent(harness.root, in: try #require(harness.store.appWindows.window(of: other))))
+        let reopened = try #require(harness.store.appWindows.project(at: harness.root))
         #expect(reopened.tabs.isEmpty)
         #expect(reopened.activeTabID == nil)
     }
@@ -229,26 +229,26 @@ struct WelcomeStoreTests {
         let harness = Harness(repository: FakeRepository(isGit: false))
         let first = await harness.open()
         first.tabState.newTab(.shell)
-        let window = try #require(harness.store.window(of: first))
+        let window = try #require(harness.store.appWindows.window(of: first))
         let second = await harness.store.opened(project("/p/second"), in: window)
         second.tabState.newTab(.shell)
         let third = await harness.store.opened(project("/p/third"), in: window)
-        harness.store.select(second)
-        harness.store.closeProject(second)
+        harness.store.appWindows.select(second)
+        harness.store.appWindows.closeProject(second)
         #expect(window.projects.map(\.id) == [first.id, third.id])
         #expect(window.selectedProject === third)
         #expect(second.tabs.isEmpty)
-        #expect(harness.store.savedLayout(for: second.project.root) != nil)
-        harness.store.closeProject(third)
+        #expect(harness.store.knownProjects.savedLayout(for: second.project.root) != nil)
+        harness.store.appWindows.closeProject(third)
         #expect(window.selectedProject === first)
-        #expect(harness.store.windows.count == 1)
+        #expect(harness.store.appWindows.windows.count == 1)
     }
 
     @Test("Closing a project tab asks while one of its agents is busy and closes at once when they are idle")
     func closeProjectWithBusyAgent() async throws {
         let harness = Harness(repository: FakeRepository(isGit: false))
         let project = await harness.open()
-        let window = try #require(harness.store.window(of: project))
+        let window = try #require(harness.store.appWindows.window(of: project))
         let other = await harness.store.opened(self.project("/p/other"), in: window)
         let tab = project.tabState.newTab(.claude)
         #expect(await eventually { tab.agentPane?.command != nil })
@@ -294,8 +294,8 @@ struct WelcomeStoreTests {
         let harness = Harness(repository: FakeRepository(isGit: false))
         let project = await harness.open()
         project.tabState.newTab(.shell)
-        harness.store.closeProject(project)
-        #expect(harness.store.windows.isEmpty)
+        harness.store.appWindows.closeProject(project)
+        #expect(harness.store.appWindows.windows.isEmpty)
         #expect(project.tabs.isEmpty)
         let reopened = await harness.store.opened(harness.root)
         #expect(reopened.tabs.count == 1)
@@ -306,8 +306,8 @@ struct WelcomeStoreTests {
         let harness = Harness()
         let project = await harness.open()
         project.tabState.newTab(.shell)
-        let window = try #require(harness.store.windows.first)
-        harness.store.closeWindow(window)
+        let window = try #require(harness.store.appWindows.windows.first)
+        harness.store.appWindows.closeWindow(window)
         // Quits as the app does: a save of this run still under way would land after the state the relaunch reads.
         await harness.store.shutdown()
         let saved = try #require(harness.appState.saved.withLock { $0 })
@@ -319,8 +319,8 @@ struct WelcomeStoreTests {
             commandShortcut: { _, _ in nil }
         )
         await relaunched.start(launchDirectory: nil)
-        #expect(relaunched.windows.isEmpty)
-        let layout = try #require(relaunched.savedLayout(for: harness.root))
+        #expect(relaunched.appWindows.windows.isEmpty)
+        let layout = try #require(relaunched.knownProjects.savedLayout(for: harness.root))
         #expect(layout.workspaces.flatMap(\.tabs).count == 1)
         let reopened = await relaunched.opened(harness.root)
         #expect(reopened.tabs.count == 1)
@@ -333,7 +333,7 @@ struct WelcomeStoreTests {
         await harness.store.start(launchDirectory: nil)
         var settings = harness.store.settings
         settings.scratch.folder = "/Users/me/notes"
-        await harness.store.saveSettings(settings)
+        await harness.store.appSettings.save(settings)
         let found = [harness.store.scratch.defaultFolder, project("/Users/me/notes")].map {
             AgentProject(folder: $0, sessions: 1, lastActivity: Date())
         }
@@ -347,7 +347,7 @@ struct WelcomeStoreTests {
         let harness = Harness()
         await harness.store.start(launchDirectory: nil)
         let home = project("/Users/me")
-        harness.store.knownProjects = [Project(root: project("/Users/me/known"))]
+        harness.store.knownProjects.all = [Project(root: project("/Users/me/known"))]
         let found = ["/Users/me", "/Users/me/known", "/Users/me/new"].map {
             AgentProject(folder: project($0), sessions: 1, lastActivity: Date())
         }
@@ -385,7 +385,7 @@ struct WelcomeStoreTests {
         )
         #expect(harness.store.busyPlaces.map(\.status) == [.working])
         #expect(harness.store.shouldConfirmQuit)
-        await harness.store.stopAskingBeforeQuit()
+        await harness.store.appSettings.stopAskingBeforeQuit()
         #expect(!harness.store.shouldConfirmQuit)
     }
 
