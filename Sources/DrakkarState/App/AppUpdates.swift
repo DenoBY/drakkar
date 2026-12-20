@@ -454,6 +454,7 @@ package final class AppUpdates {
 
     // MARK: - What the updater tells
 
+    // swiftlint:disable:next cyclomatic_complexity
     private func take(_ event: AppUpdaterEvent) {
         switch event {
         case .checking:
