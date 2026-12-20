@@ -4,7 +4,7 @@ import Foundation
 
 /// The actions of the Conflicts dialog and its Merge… editor: each takes the workspace as Merge does, so
 /// neither an agent's `merge_workspace` nor another Merge or Delete runs under it.
-extension ReviewStore {
+extension ReviewConflicts {
     /// Reads what `resolve` does to the selected files at `paths`: each conflict no edit of a file resolves as
     /// it is now, with the choice it takes, and the question to ask first when work no side keeps is lost.
     ///
@@ -257,7 +257,7 @@ extension ReviewStore {
                 return
             }
             facts.workspace.update(operation: nil)
-            conflictSessions[Self.key(facts.workspace)] = nil
+            conflictSessions[ReviewStore.key(facts.workspace)] = nil
             closeDialog(ifStill: generation)
         }
     }
@@ -269,7 +269,7 @@ extension ReviewStore {
     /// in Commit does.
     package func stoppedAbortQuestion(of workspace: WorkspaceModel) async -> ConflictsQuestion? {
         guard let operation = workspace.stoppedOperation, let project else { return nil }
-        if let facts = conflictSessions[Self.key(workspace)],
+        if let facts = conflictSessions[ReviewStore.key(workspace)],
             facts.stage.operation?.isSameStop(as: operation) == true
         {
             guard operation.isRebase || !facts.resolvedFiles.isEmpty else { return nil }
@@ -289,9 +289,9 @@ extension ReviewStore {
     ///     once another took its place, as when the agent continued the rebase meanwhile.
     package func abortStopped(_ workspace: WorkspaceModel, operation: GitOperation) async {
         guard let project, !isRunning, isCurrent(workspace) else { return }
-        let key = Self.key(workspace)
+        let key = ReviewStore.key(workspace)
         guard project.removals.finishingByUser.insert(key).inserted else {
-            notice = Self.busyNotice(workspace, "not aborted")
+            notice = ReviewStore.busyNotice(workspace, "not aborted")
             return
         }
         isRunning = true
@@ -440,16 +440,16 @@ extension ReviewStore {
     private func mergeResolved(_ facts: ConflictsFacts, generation: Int) async {
         let workspace = facts.workspace
         // A project of a workspace of several repositories goes in with the others: its Merge opens.
-        if let holding = groupHolding(workspace) {
-            conflictSessions[Self.key(workspace)] = nil
+        if let holding = delegate?.groupHolding(workspace) {
+            conflictSessions[ReviewStore.key(workspace)] = nil
             closeDialog(ifStill: generation)
-            holding.review.groupConflicts[Self.key(holding.group)] = nil
+            holding.review.groupConflicts[ReviewStore.key(holding.group)] = nil
             await holding.review.beginGroupMerge(holding.group)
             return
         }
         var merge: MergeFacts
         do {
-            guard let read = try await mergeFacts(of: workspace) else {
+            guard let read = try await delegate?.mergeFacts(of: workspace) else {
                 notice = .failure(title: "Nothing merged", detail: "\(workspace.name) has no branch checked out.")
                 return
             }
@@ -467,15 +467,17 @@ extension ReviewStore {
             return
         }
         let synced = facts.syncedChoices.isEmpty ? nil : syncedChoices(of: facts, generation: generation)
-        let end = await self.merge(
-            merge,
-            way: facts.way,
-            deleteAfter: facts.deleteAfter,
-            generation: generation,
-            synced: synced
-        )
+        guard
+            let end = await delegate?.merge(
+                merge,
+                way: facts.way,
+                deleteAfter: facts.deleteAfter,
+                generation: generation,
+                synced: synced
+            )
+        else { return }
         switch end {
-        case .merged, .conflicted: conflictSessions[Self.key(workspace)] = nil
+        case .merged, .conflicted: conflictSessions[ReviewStore.key(workspace)] = nil
         case .stopped: break
         }
     }
@@ -491,7 +493,7 @@ extension ReviewStore {
         let generation = dialogGeneration
         let key = PathKey.normalized(facts.workspace.path)
         guard project.removals.finishingByUser.insert(key).inserted else {
-            notice = Self.busyNotice(facts.workspace, "not merged")
+            notice = ReviewStore.busyNotice(facts.workspace, "not merged")
             return
         }
         isRunning = true
@@ -504,7 +506,7 @@ extension ReviewStore {
 
     /// Keeps `facts` for Resolve… and shows them while the dialog shown as `generation` is still open.
     func present(_ facts: ConflictsFacts, generation: Int) {
-        conflictSessions[Self.key(facts.workspace)] = facts
+        conflictSessions[ReviewStore.key(facts.workspace)] = facts
         guard dialogGeneration == generation else { return }
         dialog = .conflicts(facts)
     }
@@ -533,7 +535,7 @@ extension ReviewStore {
             workspace.update(operation: stopped)
             let left = facts.stage.operation == nil ? facts.stage : whenNone
             guard let stage = stopped.map(Self.stage(of:)) ?? left else {
-                conflictSessions[Self.key(workspace)] = nil
+                conflictSessions[ReviewStore.key(workspace)] = nil
                 closeDialog(ifStill: generation)
                 notice = .failure(
                     title: "Nothing to resolve",

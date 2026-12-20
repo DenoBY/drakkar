@@ -88,7 +88,7 @@ final class FakeAgentFiles: AgentFilesSyncing {
     }
 }
 
-extension ReviewStore {
+extension ReviewConflicts {
     /// Accept of `side` on the selected `paths`, as its button runs it when it asks nothing.
     func acceptConflicts(_ side: ConflictSide, paths: [String]) async {
         guard let choice = await conflictsChoice(.accept(side), paths: paths) else { return }
@@ -212,7 +212,7 @@ struct ResolveConflictsTests {
         let opened = try await open { $0.operationAfterStart = Self.mergeStop(["a.py", "b.py"]) }
         let status = opened.project.status(of: opened.workspace)
         _ = try await mergeIntoConflict(opened)
-        await opened.review.resolveMyself()
+        await opened.review.conflicts.resolveMyself()
         #expect(opened.calls == ["merge main in fix"])
         let facts = try conflicts(opened.review)
         #expect(facts.stage == .merge(Self.mergeStop(["a.py", "b.py"])))
@@ -234,7 +234,7 @@ struct ResolveConflictsTests {
             $0.operationAfterStart = Self.mergeStop(["a.py"])
         }
         _ = try await mergeIntoConflict(opened)
-        await opened.review.resolveMyself()
+        await opened.review.conflicts.resolveMyself()
         #expect(opened.calls.isEmpty)
         guard case .conflict = opened.review.dialog else {
             Issue.record("expected Can't merge cleanly to stay")
@@ -247,7 +247,7 @@ struct ResolveConflictsTests {
         let opened = try await open()
         _ = try await mergeIntoConflict(opened)
         opened.change { $0.operations["fix"] = Self.mergeStop(["a.py"]) }
-        await opened.review.resolveMyself()
+        await opened.review.conflicts.resolveMyself()
         #expect(opened.calls.isEmpty)
         #expect(try conflicts(opened.review).open.map(\.path) == ["a.py"])
     }
@@ -259,14 +259,14 @@ struct ResolveConflictsTests {
             $0.untrackedByCopy = ["fix": ["notes.txt"]]
         }
         _ = try await mergeIntoConflict(opened)
-        await opened.review.resolveMyself()
+        await opened.review.conflicts.resolveMyself()
         #expect(opened.calls.isEmpty)
         guard case .conflict(let facts) = opened.review.dialog else {
             Issue.record("expected Can't merge cleanly")
             return
         }
         #expect(facts.resolveFirst == .uncommitted(["notes.txt"]))
-        opened.review.cancelResolveFirst()
+        opened.review.conflicts.cancelResolveFirst()
         guard case .conflict(let back) = opened.review.dialog else {
             Issue.record("expected Can't merge cleanly")
             return
@@ -279,14 +279,14 @@ struct ResolveConflictsTests {
         let opened = try await open { $0.operationAfterStart = Self.mergeStop(["a.py"]) }
         _ = opened.project.addTab(in: opened.workspace.path, kind: .claude, start: .new(sessionID: UUID()))
         _ = try await mergeIntoConflict(opened)
-        await opened.review.resolveMyself()
+        await opened.review.conflicts.resolveMyself()
         guard case .conflict(let facts) = opened.review.dialog else {
             Issue.record("expected Can't merge cleanly")
             return
         }
         #expect(facts.resolveFirst == .agentBusy)
         #expect(opened.calls.isEmpty)
-        await opened.review.resolveMyself(anyway: true)
+        await opened.review.conflicts.resolveMyself(anyway: true)
         #expect(opened.calls == ["merge main in fix"])
         #expect(try conflicts(opened.review).open.count == 1)
     }
@@ -302,7 +302,7 @@ struct ResolveConflictsTests {
             )
         }
         _ = try await mergeIntoConflict(opened)
-        await opened.review.resolveMyself()
+        await opened.review.conflicts.resolveMyself()
         #expect(
             opened.review.notice
                 == .failure(
@@ -321,7 +321,7 @@ struct ResolveConflictsTests {
     func stopGoneMeanwhile() async throws {
         let opened = try await open { $0.startError = .mergeInProgress }
         _ = try await mergeIntoConflict(opened)
-        await opened.review.resolveMyself()
+        await opened.review.conflicts.resolveMyself()
         #expect(
             opened.review.notice
                 == .failure(
@@ -341,8 +341,8 @@ struct ResolveConflictsTests {
     func acceptSelected() async throws {
         let opened = try await open { $0.operationAfterStart = Self.mergeStop(["a.py", "b.py"]) }
         _ = try await mergeIntoConflict(opened)
-        await opened.review.resolveMyself()
-        await opened.review.acceptConflicts(.incoming, paths: ["a.py", "b.py"])
+        await opened.review.conflicts.resolveMyself()
+        await opened.review.conflicts.acceptConflicts(.incoming, paths: ["a.py", "b.py"])
         #expect(opened.calls.last == "accept incoming a.py,b.py")
         let facts = try conflicts(opened.review)
         #expect(facts.open.isEmpty)
@@ -363,7 +363,7 @@ struct ResolveConflictsTests {
             ]
         }
         _ = try await mergeIntoConflict(opened)
-        await opened.review.resolveMyself()
+        await opened.review.conflicts.resolveMyself()
         let facts = try conflicts(opened.review)
         let accept: [ConflictsResolve] = [.accept(.branch), .accept(.incoming)]
         #expect(facts.actions(for: ["a.py"]) == ConflictsActions(resolves: accept, merge: true, line: nil))
@@ -383,7 +383,7 @@ struct ResolveConflictsTests {
             facts.actions(for: ["a.py", "b.py"])
                 == ConflictsActions(resolves: accept, merge: false, line: "Merge… takes one file at a time.")
         )
-        await opened.review.openMergeEditor("logo.png")
+        await opened.review.conflicts.openMergeEditor("logo.png")
         #expect(try conflicts(opened.review).editor == nil)
     }
 
@@ -398,15 +398,15 @@ struct ResolveConflictsTests {
             ]
         }
         _ = try await mergeIntoConflict(opened)
-        await opened.review.resolveMyself()
-        await opened.review.openMergeEditor("a.py")
+        await opened.review.conflicts.resolveMyself()
+        await opened.review.conflicts.openMergeEditor("a.py")
         let editor = try #require(try conflicts(opened.review).editor)
         #expect(editor.base == ["one", "two"])
         #expect(editor.left == ["one", "mine"])
         #expect(editor.right == ["one", "theirs"])
         #expect(editor.format.lineEnding == .crlf)
         #expect(editor.endsWithNewline)
-        await opened.review.applyMerge("one\nmine\ntheirs")
+        await opened.review.conflicts.applyMerge("one\nmine\ntheirs")
         #expect(opened.calls.last == "resolve a.py")
         let written = opened.harness.git.state.withLock { $0.resolvedContents["a.py"] }
         #expect(written == Data("one\r\nmine\r\ntheirs\r\n".utf8))
@@ -429,11 +429,11 @@ struct ResolveConflictsTests {
             $0.workTree = ["a.py": marked]
         }
         _ = try await mergeIntoConflict(opened)
-        await opened.review.resolveMyself()
-        await opened.review.openMergeEditor("a.py")
+        await opened.review.conflicts.resolveMyself()
+        await opened.review.conflicts.openMergeEditor("a.py")
         #expect(try conflicts(opened.review).editor?.onDisk == marked)
         opened.change { $0.workTree["a.py"] = Data("the agent's edit\n".utf8) }
-        await opened.review.applyMerge("mine\ntheirs")
+        await opened.review.conflicts.applyMerge("mine\ntheirs")
         #expect(
             opened.review.notice
                 == .failure(
@@ -452,11 +452,11 @@ struct ResolveConflictsTests {
     func closeAndReopen() async throws {
         let opened = try await open { $0.operationAfterStart = Self.mergeStop(["a.py", "b.py"]) }
         _ = try await mergeIntoConflict(opened, deleteAfter: true)
-        await opened.review.resolveMyself()
-        await opened.review.acceptConflicts(.branch, paths: ["a.py"])
+        await opened.review.conflicts.resolveMyself()
+        await opened.review.conflicts.acceptConflicts(.branch, paths: ["a.py"])
         opened.review.closeDialog()
-        #expect(opened.review.conflictsSession(of: opened.workspace)?.open.map(\.path) == ["b.py"])
-        await opened.review.openConflicts(of: opened.workspace)
+        #expect(opened.review.conflicts.conflictsSession(of: opened.workspace)?.open.map(\.path) == ["b.py"])
+        await opened.review.conflicts.openConflicts(of: opened.workspace)
         let facts = try conflicts(opened.review)
         #expect(facts.open.map(\.path) == ["b.py"])
         #expect(facts.resolved["a.py"] == .accepted(.branch))
@@ -467,11 +467,11 @@ struct ResolveConflictsTests {
     func stopChanged() async throws {
         let opened = try await open { $0.operationAfterStart = Self.mergeStop(["a.py", "b.py"]) }
         _ = try await mergeIntoConflict(opened)
-        await opened.review.resolveMyself()
+        await opened.review.conflicts.resolveMyself()
         var other = Self.mergeStop(["c.py"])
         other.incomingCommit = "m2"
         opened.change { $0.operations["fix"] = other }
-        await opened.review.acceptConflicts(.branch, paths: ["a.py"])
+        await opened.review.conflicts.acceptConflicts(.branch, paths: ["a.py"])
         #expect(
             opened.review.notice
                 == .failure(title: "Not resolved", detail: "The merge changed since you looked; open it again.")
@@ -490,19 +490,19 @@ struct ResolveConflictsTests {
             $0.changesSinceStop = ["notes.txt"]
         }
         _ = try await mergeIntoConflict(opened)
-        await opened.review.resolveMyself()
-        #expect(await opened.review.conflictsAbortQuestion() == nil)
-        await opened.review.acceptConflicts(.branch, paths: ["a.py"])
-        let question = try #require(await opened.review.conflictsAbortQuestion())
+        await opened.review.conflicts.resolveMyself()
+        #expect(await opened.review.conflicts.conflictsAbortQuestion() == nil)
+        await opened.review.conflicts.acceptConflicts(.branch, paths: ["a.py"])
+        let question = try #require(await opened.review.conflicts.conflictsAbortQuestion())
         #expect(question.operation.unmergedPaths == ["a.py"])
         #expect(question.changes == 1)
         #expect(OperationText.confirmTitle(question.operation) == "Abort the merge?")
         #expect(OperationText.confirmLoss(question.operation) == "Resolutions in 1 file are lost.")
-        await opened.review.abortConflicts()
+        await opened.review.conflicts.abortConflicts()
         #expect(opened.calls.last == "abort")
         #expect(opened.review.dialog == nil)
         #expect(opened.workspace.stoppedOperation == nil)
-        #expect(opened.review.conflictsSession(of: opened.workspace) == nil)
+        #expect(opened.review.conflicts.conflictsSession(of: opened.workspace) == nil)
     }
 
     @Test("Abort on the bar over Review, Conflicts closed: asks as Conflicts would, and puts the branch back")
@@ -512,20 +512,20 @@ struct ResolveConflictsTests {
             $0.changesSinceStop = ["notes.txt"]
         }
         _ = try await mergeIntoConflict(opened)
-        await opened.review.resolveMyself()
+        await opened.review.conflicts.resolveMyself()
         opened.review.closeDialog()
         #expect(opened.workspace.stoppedOperation != nil)
-        #expect(await opened.review.stoppedAbortQuestion(of: opened.workspace) == nil)
-        await opened.review.openConflicts(of: opened.workspace)
-        await opened.review.acceptConflicts(.branch, paths: ["a.py"])
+        #expect(await opened.review.conflicts.stoppedAbortQuestion(of: opened.workspace) == nil)
+        await opened.review.conflicts.openConflicts(of: opened.workspace)
+        await opened.review.conflicts.acceptConflicts(.branch, paths: ["a.py"])
         opened.review.closeDialog()
-        let question = try #require(await opened.review.stoppedAbortQuestion(of: opened.workspace))
+        let question = try #require(await opened.review.conflicts.stoppedAbortQuestion(of: opened.workspace))
         #expect(question.operation.unmergedPaths == ["a.py"])
         #expect(question.changes == 1)
-        await opened.review.abortStopped(opened.workspace, operation: question.operation)
+        await opened.review.conflicts.abortStopped(opened.workspace, operation: question.operation)
         #expect(opened.calls.last == "abort")
         #expect(opened.workspace.stoppedOperation == nil)
-        #expect(opened.review.conflictsSession(of: opened.workspace) == nil)
+        #expect(opened.review.conflicts.conflictsSession(of: opened.workspace) == nil)
     }
 
     @Test("Abort on the bar over a stop Conflicts never read asks as Abort in Commit does")
@@ -536,10 +536,10 @@ struct ResolveConflictsTests {
             $0.changesSinceStop = ["notes.txt"]
         }
         await opened.project.refreshGit()
-        let question = try #require(await opened.review.stoppedAbortQuestion(of: opened.workspace))
+        let question = try #require(await opened.review.conflicts.stoppedAbortQuestion(of: opened.workspace))
         #expect(question.operation == stop)
         #expect(question.changes == 1)
-        await opened.review.abortStopped(opened.workspace, operation: question.operation)
+        await opened.review.conflicts.abortStopped(opened.workspace, operation: question.operation)
         #expect(opened.calls.last == "abort")
     }
 
@@ -551,7 +551,7 @@ struct ResolveConflictsTests {
             $0.changesSinceStop = nil
         }
         await opened.project.refreshGit()
-        let question = try #require(await opened.review.stoppedAbortQuestion(of: opened.workspace))
+        let question = try #require(await opened.review.conflicts.stoppedAbortQuestion(of: opened.workspace))
         #expect(question.changes == nil)
     }
 
@@ -559,11 +559,11 @@ struct ResolveConflictsTests {
     func abortFromTheBarKeepsAnotherStop() async throws {
         let opened = try await open { $0.operations["fix"] = Self.rebaseStop(2, of: 3, ["a.py"]) }
         await opened.project.refreshGit()
-        let question = try #require(await opened.review.stoppedAbortQuestion(of: opened.workspace))
+        let question = try #require(await opened.review.conflicts.stoppedAbortQuestion(of: opened.workspace))
         // The agent continued the rebase while the question was open.
         opened.change { $0.operations["fix"] = Self.rebaseStop(3, of: 3, ["b.py"]) }
         await opened.project.refreshGit()
-        await opened.review.abortStopped(opened.workspace, operation: question.operation)
+        await opened.review.conflicts.abortStopped(opened.workspace, operation: question.operation)
         #expect(
             opened.review.notice
                 == .failure(title: "Not aborted", detail: "The rebase changed since you looked; open it again.")
@@ -582,7 +582,7 @@ struct ResolveConflictsTests {
         }
         let conflict = try await mergeIntoConflict(opened, way: .rebase)
         #expect(conflict.way == .rebase)
-        await opened.review.resolveMyself()
+        await opened.review.conflicts.resolveMyself()
         #expect(opened.calls == ["rebase main in fix"])
         let facts = try conflicts(opened.review)
         #expect(facts.mainAction == .continueRebase)
@@ -602,20 +602,20 @@ struct ResolveConflictsTests {
             ]
         }
         _ = try await mergeIntoConflict(opened, way: .rebase)
-        await opened.review.resolveMyself()
-        let abort = try #require(await opened.review.conflictsAbortQuestion())
+        await opened.review.conflicts.resolveMyself()
+        let abort = try #require(await opened.review.conflicts.conflictsAbortQuestion())
         #expect(OperationText.confirmLoss(abort.operation) == nil)
         #expect(OperationText.confirmEffect(abort.operation).contains("commit 1 replayed so far is dropped"))
-        #expect(await opened.review.conflictsSkipQuestion() == nil)
-        await opened.review.openMergeEditor("a.py")
+        #expect(await opened.review.conflicts.conflictsSkipQuestion() == nil)
+        await opened.review.conflicts.openMergeEditor("a.py")
         // At a rebase stop git's theirs is the workspace's commit: the left side.
         #expect(try conflicts(opened.review).editor?.left == ["fix's"])
         #expect(try conflicts(opened.review).editor?.right == ["main's"])
-        await opened.review.acceptConflicts(.branch, paths: ["a.py"])
-        let skip = try #require(await opened.review.conflictsSkipQuestion())
+        await opened.review.conflicts.acceptConflicts(.branch, paths: ["a.py"])
+        let skip = try #require(await opened.review.conflicts.conflictsSkipQuestion())
         #expect(OperationText.skipTitle(skip.operation) == "Skip commit 2 of 3?")
         #expect(OperationText.skipLoss(skip.operation, changes: 0).contains("the resolutions in 1 file"))
-        await opened.review.skipConflictsCommit()
+        await opened.review.conflicts.skipConflictsCommit()
         #expect(opened.calls.suffix(2) == ["accept branch a.py", "skip"])
         let facts = try conflicts(opened.review)
         #expect(facts.open.map(\.path) == ["c.py"])
@@ -631,9 +631,9 @@ struct ResolveConflictsTests {
             $0.operationAfterStart = Self.rebaseStop(1, of: 3, ["a.py"])
         }
         _ = try await mergeIntoConflict(opened, way: .rebase)
-        await opened.review.resolveMyself()
-        await opened.review.acceptConflicts(.incoming, paths: ["a.py"])
-        await opened.review.finishConflicts()
+        await opened.review.conflicts.resolveMyself()
+        await opened.review.conflicts.acceptConflicts(.incoming, paths: ["a.py"])
+        await opened.review.conflicts.finishConflicts()
         #expect(opened.calls.last == "continue")
         let facts = try conflicts(opened.review)
         #expect(facts.stage == .rebased)
@@ -653,11 +653,11 @@ struct ResolveConflictsTests {
         }
         let conflict = try await mergeIntoConflict(opened)
         #expect(conflict.files.map(\.path) == ["a.py", "CLAUDE.md"])
-        await opened.review.resolveMyself()
+        await opened.review.conflicts.resolveMyself()
         #expect(try conflicts(opened.review).entries.map(\.path) == ["a.py", "CLAUDE.md"])
-        await opened.review.acceptConflicts(.incoming, paths: ["a.py", "CLAUDE.md"])
+        await opened.review.conflicts.acceptConflicts(.incoming, paths: ["a.py", "CLAUDE.md"])
         #expect(try conflicts(opened.review).mainAction == .commitAndMerge)
-        await opened.review.abortConflicts()
+        await opened.review.conflicts.abortConflicts()
         #expect(opened.calls.last == "abort")
         #expect(opened.agentFiles.state.withLock { $0.written.isEmpty })
         #expect(opened.agentFiles.state.withLock { $0.versions["CLAUDE.md"] } == Self.clashing)
@@ -702,7 +702,7 @@ struct ResolveConflictsTests {
     func conflictsNamedAsOpenDialog() async throws {
         let opened = try await open { $0.operationAfterStart = Self.mergeStop(["a.py"]) }
         _ = try await mergeIntoConflict(opened)
-        await opened.review.resolveMyself()
+        await opened.review.conflicts.resolveMyself()
         _ = try conflicts(opened.review)
         #expect(opened.review.openDialogName(of: opened.workspace) == "Conflicts")
     }

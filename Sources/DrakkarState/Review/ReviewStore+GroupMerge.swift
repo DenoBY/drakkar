@@ -667,7 +667,7 @@ extension ReviewStore {
     /// or rebase stopped.
     package func openTargetProjectConflicts() async {
         guard let stopped = stoppedInTargetProject, let review = review(ofWorktree: stopped.worktree) else { return }
-        await review.openConflicts(of: stopped.worktree)
+        await review.conflicts.openConflicts(of: stopped.worktree)
     }
 
     /// What Abort of the bar over a workspace of several repositories asks first, `nil` when it asks nothing.
@@ -675,13 +675,13 @@ extension ReviewStore {
         guard let stopped = stoppedInTargetProject, let review = review(ofWorktree: stopped.worktree) else {
             return nil
         }
-        return await review.stoppedAbortQuestion(of: stopped.worktree)
+        return await review.conflicts.stoppedAbortQuestion(of: stopped.worktree)
     }
 
     /// Abort of the bar over a workspace of several repositories: undoes `operation` in its project.
     package func abortTargetProject(operation: GitOperation) async {
         guard let stopped = stoppedInTargetProject, let review = review(ofWorktree: stopped.worktree) else { return }
-        await review.abortStopped(stopped.worktree, operation: operation)
+        await review.conflicts.abortStopped(stopped.worktree, operation: operation)
     }
 
     /// The review of the store that lists `worktree`: this one for the folder's own, a member's otherwise.

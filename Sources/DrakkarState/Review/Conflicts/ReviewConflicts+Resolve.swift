@@ -4,7 +4,7 @@ import Foundation
 
 /// Resolve myself: the target merged or rebased into the workspace in its own folder, the target left as
 /// it is, and the Conflicts dialog over the files that stopped it.
-extension ReviewStore {
+extension ReviewConflicts {
     /// Starts resolving the conflicts "Can't merge cleanly" shows in the workspace and opens Conflicts.
     ///
     /// A merge or rebase already stopped there, by its agent or an earlier Resolve myself, opens as it is.
@@ -20,10 +20,10 @@ extension ReviewStore {
             return
         }
         // A project of a workspace of several repositories resolves in the review of its own repository.
-        if let review = memberReview(of: facts) {
+        if let review = delegate?.memberReview(of: facts) {
             closeDialog()
             review.show(.conflict(facts))
-            await review.resolveMyself(anyway: anyway)
+            await review.conflicts.resolveMyself(anyway: anyway)
             return
         }
         let workspace = facts.workspace
@@ -40,7 +40,7 @@ extension ReviewStore {
         }
         let key = PathKey.normalized(workspace.path)
         guard project.removals.finishingByUser.insert(key).inserted else {
-            notice = Self.busyNotice(workspace, "not merged")
+            notice = ReviewStore.busyNotice(workspace, "not merged")
             return
         }
         isRunning = true
@@ -143,11 +143,11 @@ extension ReviewStore {
     /// What was resolved before Close stays resolved while git waits at the same stop; a rebase that
     /// finished, or synced files alone, open as they were left.
     package func openConflicts(of workspace: WorkspaceModel) async {
-        guard canMerge(workspace), let project, !isRunning else { return }
+        guard delegate?.canMerge(workspace) == true, let project, !isRunning else { return }
         let key = PathKey.normalized(workspace.path)
         let generation = dialogGeneration
         guard project.removals.finishingByUser.insert(key).inserted else {
-            notice = Self.busyNotice(workspace, "not merged")
+            notice = ReviewStore.busyNotice(workspace, "not merged")
             return
         }
         isRunning = true
@@ -191,7 +191,7 @@ extension ReviewStore {
     /// The Conflicts dialog `workspace` was left with, shown or not: what its bar says while no git stop is
     /// left (a finished rebase, synced files alone); `nil` without one.
     package func conflictsSession(of workspace: WorkspaceModel) -> ConflictsFacts? {
-        conflictSessions[Self.key(workspace)]
+        conflictSessions[ReviewStore.key(workspace)]
     }
 
     // MARK: - Reading
@@ -207,7 +207,7 @@ extension ReviewStore {
             return
         }
         guard isCurrent(facts.workspace) else { return }
-        conflictSessions[Self.key(facts.workspace)] = facts
+        conflictSessions[ReviewStore.key(facts.workspace)] = facts
         guard dialogGeneration == generation else { return }
         show(.conflicts(facts))
     }
@@ -398,7 +398,7 @@ extension ReviewStore {
         let nested = project.watch.nested(in: workspace.path)
         let status = try await project.services.git.status(in: workspace.path).excluding(nested: nested)
         if !status.changes.isEmpty { return .uncommitted(status.changes.map(\.path).sorted()) }
-        if !anyway, hasWorkingAgent(in: workspace, besides: nil) { return .agentBusy }
+        if !anyway, delegate?.hasWorkingAgent(in: workspace, besides: nil) == true { return .agentBusy }
         return nil
     }
 

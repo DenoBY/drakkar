@@ -458,7 +458,7 @@ final class ReviewHarness {
         await reviewStore.runMerge(state == "conflicts-rebase" ? .rebase : .mergeCommit, deleteAfter: false)
         guard state != "conflict", state != "resolve" else { return }
         // Its claude waits for a permission here: going on anyway, as after the question.
-        await reviewStore.resolveMyself(anyway: true)
+        await reviewStore.conflicts.resolveMyself(anyway: true)
         switch state {
         case "conflicts-deleted":
             await settle(0.4)
@@ -484,15 +484,15 @@ final class ReviewHarness {
         }
         await resolve(.choose(.delete), "daemon/helper.py", store: reviewStore)
         await resolve(.choose(.accept(.branch)), "assets/Drakkar.icns", store: reviewStore)
-        await reviewStore.openMergeEditor("daemon/conn.py")
+        await reviewStore.conflicts.openMergeEditor("daemon/conn.py")
         guard case .conflicts(let facts) = reviewStore.dialog, let input = facts.editor else { return }
-        await reviewStore.applyMerge(input.left.joined(separator: "\n"))
+        await reviewStore.conflicts.applyMerge(input.left.joined(separator: "\n"))
     }
 
     /// Resolves the conflict at `path` of the open Conflicts with `resolve`, without the question it may ask.
     private func resolve(_ resolve: ConflictsResolve, _ path: String, store reviewStore: ReviewStore) async {
-        guard let choice = await reviewStore.conflictsChoice(resolve, paths: [path]) else { return }
-        await reviewStore.resolveConflicts(choice)
+        guard let choice = await reviewStore.conflicts.conflictsChoice(resolve, paths: [path]) else { return }
+        await reviewStore.conflicts.resolveConflicts(choice)
     }
 
     /// Clicks the row of Conflicts that lists `path`.
@@ -527,7 +527,7 @@ final class ReviewHarness {
     ) async {
         await reviewStore.beginMerge(fix)
         await reviewStore.runMerge(state == "stopped-rebase" ? .rebase : .mergeCommit, deleteAfter: false)
-        await reviewStore.resolveMyself(anyway: true)
+        await reviewStore.conflicts.resolveMyself(anyway: true)
         await resolve(.choose(.delete), "daemon/helper.py", store: reviewStore)
         reviewStore.closeDialog()
         await settle(0.4)

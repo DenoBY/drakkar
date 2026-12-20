@@ -294,7 +294,7 @@ struct GroupFinishTests {
         #expect(setup.review.shownGroupConflict(of: setup.model)?.project == "web")
 
         // Resolve myself goes on in web's own review, in its worktree.
-        await setup.review.resolveMyself()
+        await setup.review.conflicts.resolveMyself()
 
         let webStore = try #require(setup.root.members.first { $0.project.name == "web" })
         let webReview = setup.disk.center.store(for: webStore)

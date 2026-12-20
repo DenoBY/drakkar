@@ -98,6 +98,8 @@ package final class ReviewStore {
     @ObservationIgnored weak let app: AppStore?
     /// Notes on the lines of the copies and commits, and their drafts.
     package let notebook: ReviewNotebook
+    /// The Conflicts dialog and Resolve myself.
+    package let conflicts: ReviewConflicts
     @ObservationIgnored private var diffs: [String: FileDiff] = [:]
     /// Lines of files read for the diff, by path: new files, the selected file and files with notes.
     @ObservationIgnored var fileLines: [String: [String]] = [:]
@@ -127,9 +129,6 @@ package final class ReviewStore {
     /// The folders whose tabs the window retired for another client's Delete, under its trash batch: they get their
     /// agents back if the workspace stays.
     @ObservationIgnored var retiredForOthers: [OthersDelete: (batch: UUID, folders: [URL])] = [:]
-    /// The Conflicts dialog of each workspace as it was last shown, by ``key(_:)``: Close keeps what was
-    /// resolved, and Resolve… opens it again; the synced files' choices live only here.
-    @ObservationIgnored var conflictSessions: [String: ConflictsFacts] = [:]
 
     static let log = DrakkarLog(.git)
     /// The remote whose default branch and branch copies are the found bases.
@@ -141,8 +140,10 @@ package final class ReviewStore {
         app = center.app
         noticeRelay = NoticeRelay { [weak project] notice in project?.post(.review(notice), category: .gitReview) }
         notebook = ReviewNotebook(project: project, center: center)
+        conflicts = ReviewConflicts(project: project)
         project.review = self
         notebook.delegate = self
+        conflicts.delegate = self
         notebook.restoreNotes()
     }
 
@@ -164,7 +165,7 @@ package final class ReviewStore {
         comparisons[key] = nil
         foundBases[key] = nil
         lastFiles[key] = nil
-        conflictSessions[key] = nil
+        conflicts.conflictSessions[key] = nil
         openCommits[key] = nil
     }
 
@@ -842,6 +843,8 @@ package final class ReviewStore {
 }
 
 extension ReviewStore: ReviewNotebookDelegate {}
+
+extension ReviewStore: ReviewConflictsDelegate {}
 
 /// What Review says of a place whose server does not answer.
 package enum ReviewWording {

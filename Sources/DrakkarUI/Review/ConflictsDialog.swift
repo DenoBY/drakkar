@@ -83,10 +83,10 @@ final class ConflictsDialog {
             self?.render()
             self?.openEditor()
         }
-        checkbox.onChange = { [weak store] on in store?.setConflictsDeleteAfter(on) }
+        checkbox.onChange = { [weak store] on in store?.conflicts.setConflictsDeleteAfter(on) }
         abort.onPress = { [weak self] in self?.abortStop() }
         skip.onPress = { [weak self] in self?.skipCommit() }
-        main.onPress = { [weak store] in Task { await store?.finishConflicts() } }
+        main.onPress = { [weak store] in Task { await store?.conflicts.finishConflicts() } }
         close.onPress = { [weak store] in store?.closeDialog() }
         view.onCancel = { [weak store] in store?.closeDialog() }
         view.onDefault = { [weak self] in self?.runDefault() }
@@ -377,14 +377,14 @@ final class ConflictsDialog {
         guard let store, !selected.isEmpty else { return }
         let paths = selected
         Task { [weak self] in
-            guard let choice = await store.conflictsChoice(resolve, paths: paths) else { return }
+            guard let choice = await store.conflicts.conflictsChoice(resolve, paths: paths) else { return }
             guard let question = choice.question else {
-                await store.resolveConflicts(choice)
+                await store.conflicts.resolveConflicts(choice)
                 return
             }
             guard let window = self?.view.window else { return }
             ConflictChoiceQuestion.ask(question, in: window) {
-                Task { await store.resolveConflicts(choice) }
+                Task { await store.conflicts.resolveConflicts(choice) }
             }
         }
     }
@@ -392,20 +392,20 @@ final class ConflictsDialog {
     private func openEditor() {
         guard let store, selected.count == 1, let path = selected.first, facts.actions(for: selected).merge == true
         else { return }
-        Task { await store.openMergeEditor(path) }
+        Task { await store.conflicts.openMergeEditor(path) }
     }
 
     /// Abort merge or rebase: the question first when resolutions or replayed commits are lost.
     private func abortStop() {
         guard let store else { return }
         Task { [weak self] in
-            guard let question = await store.conflictsAbortQuestion() else {
-                await store.abortConflicts()
+            guard let question = await store.conflicts.conflictsAbortQuestion() else {
+                await store.conflicts.abortConflicts()
                 return
             }
             guard let window = self?.view.window else { return }
             OperationAbortQuestion.ask(question.operation, changes: question.changes, in: window) {
-                Task { await store.abortConflicts() }
+                Task { await store.conflicts.abortConflicts() }
             }
         }
     }
@@ -414,13 +414,13 @@ final class ConflictsDialog {
     private func skipCommit() {
         guard let store else { return }
         Task { [weak self] in
-            guard let question = await store.conflictsSkipQuestion() else {
-                await store.skipConflictsCommit()
+            guard let question = await store.conflicts.conflictsSkipQuestion() else {
+                await store.conflicts.skipConflictsCommit()
                 return
             }
             guard let window = self?.view.window else { return }
             OperationSkipQuestion.ask(question.operation, changes: question.changes, in: window) {
-                Task { await store.skipConflictsCommit() }
+                Task { await store.conflicts.skipConflictsCommit() }
             }
         }
     }
@@ -442,7 +442,7 @@ final class ConflictsDialog {
             onApply: { [weak self] text in self?.apply(text, path: input.path) },
             onCancel: { [weak self] in
                 self?.editor = nil
-                self?.store?.closeMergeEditor()
+                self?.store?.conflicts.closeMergeEditor()
             }
         )
         editor = (input.path, shown)
@@ -453,7 +453,7 @@ final class ConflictsDialog {
         editor = nil
         applying = path
         Task { [weak self] in
-            await self?.store?.applyMerge(text)
+            await self?.store?.conflicts.applyMerge(text)
             self?.applying = nil
             self?.followEditor()
         }

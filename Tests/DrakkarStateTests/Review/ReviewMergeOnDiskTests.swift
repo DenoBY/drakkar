@@ -203,14 +203,14 @@ struct ReviewMergeOnDiskTests {
             return
         }
         #expect(conflict.way == .rebase)
-        await review.resolveMyself()
+        await review.conflicts.resolveMyself()
         guard case .conflicts = review.dialog else {
             Issue.record("expected Conflicts, got \(String(describing: review.notice))")
             return
         }
         #expect(workspace.stoppedOperation?.isMerge == false)
-        await review.acceptConflicts(.branch, paths: ["shared.txt"])
-        await review.finishConflicts()
+        await review.conflicts.acceptConflicts(.branch, paths: ["shared.txt"])
+        await review.conflicts.finishConflicts()
         #expect(review.dialog == nil, "\(String(describing: review.notice))")
         #expect(workspace.isMerged)
         #expect(read("shared.txt", in: fixture.repo) == "workspace\n")

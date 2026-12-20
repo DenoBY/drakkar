@@ -197,7 +197,7 @@ final class ReviewView: FlippedView, DiffViewDelegate {
                 Task { await self.store.openTargetProjectConflicts() }
                 return
             }
-            Task { await self.store.openConflicts(of: target) }
+            Task { await self.store.conflicts.openConflicts(of: target) }
         }
         operationBar.onAbort = { [weak self] in
             guard let self else { return }
@@ -209,13 +209,13 @@ final class ReviewView: FlippedView, DiffViewDelegate {
             let store = store
             // Abort undoes only the stop the user saw: the bar's, or the one the question names.
             Task { [weak self] in
-                guard let question = await store.stoppedAbortQuestion(of: target) else {
-                    await store.abortStopped(target, operation: shown)
+                guard let question = await store.conflicts.stoppedAbortQuestion(of: target) else {
+                    await store.conflicts.abortStopped(target, operation: shown)
                     return
                 }
                 guard let window = self?.window else { return }
                 OperationAbortQuestion.ask(question.operation, changes: question.changes, in: window) {
-                    Task { await store.abortStopped(target, operation: question.operation) }
+                    Task { await store.conflicts.abortStopped(target, operation: question.operation) }
                 }
             }
         }
@@ -987,7 +987,7 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         footer.resolveMine.onPress = { [weak store] in
             guard let store, let target = store.target else { return }
             store.showGroupConflict(of: target)
-            Task { await store.resolveMyself() }
+            Task { await store.conflicts.resolveMyself() }
         }
         footer.askAgent.onPress = { [weak store] in
             guard let store, let target = store.target else { return }

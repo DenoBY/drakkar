@@ -73,7 +73,7 @@ extension ResolveConflictsTests {
             change(&$0)
         }
         _ = try await mergeIntoConflict(opened)
-        await opened.review.resolveMyself()
+        await opened.review.conflicts.resolveMyself()
         return opened
     }
 
@@ -139,7 +139,7 @@ extension ResolveConflictsTests {
                 { $0.title(names: facts.names) }
             ) == ["Accept main", "Accept fix", "Keep", "Keep folder"]
         )
-        await opened.review.openMergeEditor("START.md")
+        await opened.review.conflicts.openMergeEditor("START.md")
         #expect(try conflicts(opened.review).editor == nil)
     }
 
@@ -147,12 +147,12 @@ extension ResolveConflictsTests {
     func choiceResolves() async throws {
         let opened = try await openKinds()
         let review = opened.review
-        let delete = try #require(await review.conflictsChoice(.choose(.delete), paths: ["daemon/helper.py"]))
+        let delete = try #require(await review.conflicts.conflictsChoice(.choose(.delete), paths: ["daemon/helper.py"]))
         #expect(delete.question == nil)
-        await review.resolveConflicts(delete)
+        await review.conflicts.resolveConflicts(delete)
         #expect(opened.calls.last == "choose delete daemon/helper.py")
-        let folder = try #require(await review.conflictsChoice(.choose(.keepFolder), paths: ["config~HEAD"]))
-        await review.resolveConflicts(folder)
+        let folder = try #require(await review.conflicts.conflictsChoice(.choose(.keepFolder), paths: ["config~HEAD"]))
+        await review.conflicts.resolveConflicts(folder)
         #expect(opened.calls.last == "choose keepFolder config~HEAD")
         let facts = try conflicts(review)
         #expect(facts.resolved["daemon/helper.py"] == .deleted)
@@ -165,9 +165,9 @@ extension ResolveConflictsTests {
     @Test("Either path of a file against a link resolves the pair, and both say how, not resolved outside")
     func pairResolvesBoth() async throws {
         let opened = try await openKinds()
-        let choice = try #require(await opened.review.conflictsChoice(.choose(.keepLink), paths: ["l~main"]))
+        let choice = try #require(await opened.review.conflicts.conflictsChoice(.choose(.keepLink), paths: ["l~main"]))
         #expect(choice.picks.map(\.details.paths) == [["l", "l~main"]])
-        await opened.review.resolveConflicts(choice)
+        await opened.review.conflicts.resolveConflicts(choice)
         #expect(opened.calls.last == "choose keepLink l,l~main")
         let facts = try conflicts(opened.review)
         #expect(facts.resolved["l"] == .linkKept)
@@ -175,14 +175,16 @@ extension ResolveConflictsTests {
 
         // Accept of both rows of a pair resolves it once.
         let again = try await openKinds()
-        let both = try #require(await again.review.conflictsChoice(.accept(.incoming), paths: ["l", "l~main"]))
+        let both = try #require(
+            await again.review.conflicts.conflictsChoice(.accept(.incoming), paths: ["l", "l~main"])
+        )
         #expect(both.picks.map(\.choice) == [.keepFile])
     }
 
     @Test("Accept of several files: a text file takes the side, a conflict no edit resolves takes what the side did")
     func acceptSeveral() async throws {
         let opened = try await openKinds()
-        await opened.review.acceptConflicts(.incoming, paths: ["a.py", "daemon/helper.py", "config~HEAD"])
+        await opened.review.conflicts.acceptConflicts(.incoming, paths: ["a.py", "daemon/helper.py", "config~HEAD"])
         #expect(
             opened.calls.suffix(3) == [
                 "accept incoming a.py", "choose keepFolder config~HEAD", "choose delete daemon/helper.py",
@@ -211,10 +213,10 @@ extension ResolveConflictsTests {
             )
         }
         let review = opened.review
-        let keep = try #require(await review.conflictsChoice(.choose(.keep), paths: ["daemon/helper.py"]))
+        let keep = try #require(await review.conflicts.conflictsChoice(.choose(.keep), paths: ["daemon/helper.py"]))
         #expect(keep.question == nil)
         let replace = try #require(
-            await review.conflictsChoice(.choose(.accept(.incoming)), paths: ["assets/Drakkar.icns"])
+            await review.conflicts.conflictsChoice(.choose(.accept(.incoming)), paths: ["assets/Drakkar.icns"])
         )
         #expect(
             replace.question
@@ -225,7 +227,7 @@ extension ResolveConflictsTests {
                 )
         )
         let several = try #require(
-            await review.conflictsChoice(
+            await review.conflicts.conflictsChoice(
                 .accept(.incoming),
                 paths: ["a.py", "assets/Drakkar.icns", "daemon/helper.py"]
             )
@@ -241,7 +243,7 @@ extension ResolveConflictsTests {
         )
         // Asking changed nothing.
         #expect(opened.calls == ["merge main in fix"])
-        await review.resolveConflicts(replace)
+        await review.conflicts.resolveConflicts(replace)
         #expect(try conflicts(review).resolved["assets/Drakkar.icns"] == .accepted(.incoming))
     }
 
@@ -249,9 +251,9 @@ extension ResolveConflictsTests {
     func refusalsAndSubmodule() async throws {
         let opened = try await openKinds()
         let review = opened.review
-        let delete = try #require(await review.conflictsChoice(.choose(.delete), paths: ["daemon/helper.py"]))
+        let delete = try #require(await review.conflicts.conflictsChoice(.choose(.delete), paths: ["daemon/helper.py"]))
         opened.change { $0.choiceFailure = .changedOnDisk(path: "daemon/helper.py") }
-        await review.resolveConflicts(delete)
+        await review.conflicts.resolveConflicts(delete)
         #expect(opened.calls.last == "refused delete")
         #expect(
             review.notice
@@ -263,10 +265,10 @@ extension ResolveConflictsTests {
         #expect(try conflicts(review).open.map(\.path).contains("daemon/helper.py"))
 
         let submodule = try #require(
-            await review.conflictsChoice(.choose(.accept(.incoming)), paths: ["vendor/lib"])
+            await review.conflicts.conflictsChoice(.choose(.accept(.incoming)), paths: ["vendor/lib"])
         )
         opened.change { $0.choiceOutcome = .submoduleLeft(path: "vendor/lib", reason: .changed) }
-        await review.resolveConflicts(submodule)
+        await review.conflicts.resolveConflicts(submodule)
         #expect(
             review.notice
                 == .done(
