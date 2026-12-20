@@ -38,39 +38,51 @@ package final class WorkspaceSettingsSelection {
     @ObservationIgnored private var picks = 0
     /// Told when another entry's form comes on screen.
     @ObservationIgnored package weak var delegate: (any WorkspaceSettingsSelectionDelegate)?
+    /// Orders the edits of the copy list in every form of the sheet.
+    @ObservationIgnored private let edits: CopyListEditClock
 
     /// How long the card waits for a read before it shows anyway: a slow git does not hold it back.
     package static let readLimit: Duration = .milliseconds(400)
 
     /// Shows `project`: in the list of its folder of several repositories when there is one.
-    package convenience init(project: ProjectStore) {
+    package convenience init(project: ProjectStore, edits: CopyListEditClock = CopyListEditClock()) {
         let root = project.owner ?? project
-        self.init(project: project, root: root, choices: root.workspaceSettingsChoices)
+        self.init(project: project, root: root, choices: root.workspaceSettingsChoices, edits: edits)
     }
 
     /// Shows `project` among `choices`, the list of the window of `root`; alone when it is none of them, such
     /// as a repository the folder has not read yet.
-    package init(project: ProjectStore, root: ProjectStore, choices: [WorkspaceSettingsChoice]) {
+    package init(
+        project: ProjectStore,
+        root: ProjectStore,
+        choices: [WorkspaceSettingsChoice],
+        edits: CopyListEditClock = CopyListEditClock()
+    ) {
         self.root = root
+        self.edits = edits
         if let index = choices.firstIndex(where: { $0.store === project }) {
             self.choices = choices
             selected = index
-            form = Self.form(for: choices[index], in: root)
+            form = Self.form(for: choices[index], in: root, edits: edits)
             forms[index] = form
         } else {
             self.choices = []
-            form = WorkspaceSettingsForm(project: project)
+            form = WorkspaceSettingsForm(project: project, edits: edits)
         }
     }
 
-    private static func form(for choice: WorkspaceSettingsChoice, in root: ProjectStore) -> WorkspaceSettingsForm {
+    private static func form(
+        for choice: WorkspaceSettingsChoice,
+        in root: ProjectStore,
+        edits: CopyListEditClock
+    ) -> WorkspaceSettingsForm {
         let place: WorkspaceSettingsPlace =
             switch choice.kind {
             case .folder: .folder
             case .project where choice.store === root: .project
             case .project: .member(folder: root.project.name)
             }
-        return WorkspaceSettingsForm(project: choice.store, place: place)
+        return WorkspaceSettingsForm(project: choice.store, place: place, edits: edits)
     }
 
     /// The form of every entry shown so far, the one on screen first.
@@ -82,7 +94,9 @@ package final class WorkspaceSettingsSelection {
     package func select(_ index: Int) {
         picks += 1
         guard choices.indices.contains(index), index != selected else { return }
-        guard let next = forms[index] ?? root.map({ Self.form(for: choices[index], in: $0) }) else { return }
+        guard let next = forms[index] ?? root.map({ Self.form(for: choices[index], in: $0, edits: edits) }) else {
+            return
+        }
         forms[index] = next
         delegate?.selection(self, shows: next)
         selected = index
@@ -95,7 +109,9 @@ package final class WorkspaceSettingsSelection {
     package func selectOnceRead(_ index: Int) {
         picks += 1
         guard choices.indices.contains(index), index != selected else { return }
-        guard let next = forms[index] ?? root.map({ Self.form(for: choices[index], in: $0) }) else { return }
+        guard let next = forms[index] ?? root.map({ Self.form(for: choices[index], in: $0, edits: edits) }) else {
+            return
+        }
         forms[index] = next
         let pick = picks
         let show = { [weak self] in

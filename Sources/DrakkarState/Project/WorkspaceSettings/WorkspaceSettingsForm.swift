@@ -84,6 +84,19 @@ package enum WorkspaceSettingsPlace: Hashable {
     case folder
 }
 
+/// The order of the edits of the copy list in the forms of one Workspace settings sheet.
+package final class CopyListEditClock {
+    private var last = 0
+
+    package init() {}
+
+    /// The mark of an edit made now: later than every one before.
+    func next() -> Int {
+        last += 1
+        return last
+    }
+}
+
 /// What the Workspace settings sheet edits: the project's setup, full setup, teardown and copy list.
 ///
 /// Stored in This Mac: Drakkar's own settings, saved by Done. Stored in Project:
@@ -103,14 +116,14 @@ package final class WorkspaceSettingsForm {
     private var order: [String]?
     /// Counts reads of the facts: only the latest one is kept.
     @ObservationIgnored private var factsReads = 0
-    /// When the copy list was last edited here or taken from a form edited later, in the order of the edits of
-    /// every form, 0 for never.
+    /// When the copy list was last edited here or taken from a form edited later, in the order of ``edits``, 0 for
+    /// never.
     ///
     /// Of the forms of one project on several machines, the one edited last holds the list of all
     /// (``takeCopyList(from:)``).
     @ObservationIgnored package private(set) var copyListEdit = 0
-    /// Counts the edits of the copy list in every form.
-    private static var copyListEdits = 0
+    /// Orders the edits of the copy list in every form of the sheet.
+    @ObservationIgnored private let edits: CopyListEditClock
     /// The read the form starts with.
     @ObservationIgnored private var initialRead: Task<Void, Never>?
     /// What `.drakkar/workspace/` holds and whether git tracks it, as last read.
@@ -125,9 +138,18 @@ package final class WorkspaceSettingsForm {
     /// The agents' files: what of them each machine keeps its own.
     @ObservationIgnored private let agents: AgentRegistry
 
-    package init(project: ProjectStore, place: WorkspaceSettingsPlace = .project) {
+    /// - Parameters:
+    ///   - project: The project whose settings it edits.
+    ///   - place: Where the card shows them.
+    ///   - edits: Orders the edits of the copy list in every form of the sheet.
+    package init(
+        project: ProjectStore,
+        place: WorkspaceSettingsPlace = .project,
+        edits: CopyListEditClock = CopyListEditClock()
+    ) {
         self.project = project
         self.place = place
+        self.edits = edits
         agents = project.agents
         draft = WorkspaceSettingsDraft(project.settings.snapshot())
         disk = CopyListDisk(
@@ -458,8 +480,7 @@ package final class WorkspaceSettingsForm {
     }
 
     private func copyListEdited() {
-        Self.copyListEdits += 1
-        copyListEdit = Self.copyListEdits
+        copyListEdit = edits.next()
     }
 
     /// True when `other` shows the copy list of this form's project: the same project on another machine, whose

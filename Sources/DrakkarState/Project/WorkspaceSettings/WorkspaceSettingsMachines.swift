@@ -69,6 +69,8 @@ package final class WorkspaceSettingsMachines {
     @ObservationIgnored package var chosenVersions: [String: String] = [:]
     /// Send of a line of a machine's own list, with its question while it waits for the user.
     package let sender = FileSender(origin: "Workspace settings")
+    /// Orders the edits of the copy list in every form of the sheet: the one edited last holds the shared lines.
+    @ObservationIgnored private let edits: CopyListEditClock
 
     /// Shows `project` on its machine among `machines`; alone when none of them is its place.
     ///
@@ -82,7 +84,9 @@ package final class WorkspaceSettingsMachines {
         isReachable: @escaping (String) -> Bool = { _ in true }
     ) {
         self.isReachable = isReachable
-        let selection = WorkspaceSettingsSelection(project: project)
+        let edits = CopyListEditClock()
+        self.edits = edits
+        let selection = WorkspaceSettingsSelection(project: project, edits: edits)
         let root = project.owner ?? project
         let index = machines.firstIndex { $0.store === root }
         self.machines = index == nil ? [] : machines
@@ -164,7 +168,7 @@ package final class WorkspaceSettingsMachines {
         guard machines.indices.contains(index), index != selected, isReachable(machines[index].name) else {
             return nil
         }
-        let next = selections[index] ?? WorkspaceSettingsSelection(project: machines[index].store)
+        let next = selections[index] ?? WorkspaceSettingsSelection(project: machines[index].store, edits: edits)
         if selections[index] == nil { follow(next) }
         selections[index] = next
         if let name = selection.shownName { next.select(named: name) }
