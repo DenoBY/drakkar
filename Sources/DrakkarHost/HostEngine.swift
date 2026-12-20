@@ -244,319 +244,60 @@ package actor HostEngine {
         assert(!role.editsConnections || connections == nil || connections?.edits != nil, "The Mac's book changes")
         connectionEdits = role.editsConnections ? connections?.edits : nil
         connectionDeletes = EngineConnectionDeletes(window: connectionUndoWindow)
-        let replica = role == .server ? connectionReplica : nil
         self.role = role
         launchFiles = AgentLaunchFileKeeper(log: platform.log)
         self.adapters = adapters
         agents = HostAgents(adapters: adapters)
-        let agents = adapters.registry
         serverProbe = platform.serverProbe
-        let git = CLIGitClient(
-            runner: platform.processes,
-            trash: { try platform.trash($0) },
-            log: platform.log,
-            remoteEnvironment: { await gitAccess?.remoteEnvironment(in: $0) ?? [:] }
-        )
-        let files = DiskFiles(runner: platform.processes, trash: { try platform.trash($0) })
-        let probes = Dictionary(adapters.all.map { ($0.kind, $0.copyProbe(on: platform)) }) { _, later in later }
-        let preferences = PreferencesStore(
-            backing: storage.preferences,
-            replicas: ProjectFileStore(
-                folder: storage.folder(named: PreferencesReplicaFile.folderName),
-                log: platform.log
-            ),
-            folderName: platform.folderName(ofRealPath:)
-        )
-        self.preferences = preferences
-        flows = FlowsKeeper(folder: role.keepsFlows ? storage.folder : nil, log: platform.log)
-        self.flowFold = flowFold ?? { $0.lowercased() }
-        flowChecks = FlowChecks(
-            tree: { try await git.worktreeTree(in: $0) },
-            commands: flowCommands ?? platform.processes,
-            log: platform.log,
-            snapshotLimit: FlowLine.snapshotLimit
-        )
-        self.flowPlugins = EngineFlowPlugins(
-            builder: flowPlugins.map { FlowPluginBuilder(setup: $0, platform: platform) }
-        )
-        let places = AgentPlaces()
-        self.places = places
-        childStarts = .kept(in: role.keepsChildStarts ? storage.folder : nil, placing: places, log: platform.log)
-        agentCopies = AgentCopyFiller(git: git, platform: platform, agents: agents, preferences: preferences)
-        let inventory = DiskWorktreeInventory(
-            git: git,
-            agents: agents,
-            probes: probes,
+        let given = Given(
+            role: role,
+            identity: identity,
+            platform: platform,
+            storage: storage,
+            adapters: adapters,
             home: home,
-            creationDate: { platform.creationDate(ofPath: $0) },
-            log: platform.log
+            gitAccess: gitAccess,
+            languageServers: languageServers,
+            connections: connections,
+            replica: role == .server ? connectionReplica : nil,
+            automations: automations,
+            ask: ask,
+            flowCommands: flowCommands,
+            flowPlugins: flowPlugins,
+            listInventory: listInventory,
+            deleteParts: deleteParts,
+            liveSessions: liveSessions,
+            background: background
         )
-        let (listNews, toldNews) = AsyncStream.makeStream(of: WorkspaceLists.News.self)
-        let (forgottenPanes, forgotten) = AsyncStream.makeStream(of: String.self)
-        let lists = WorkspaceLists(
-            inventory: listInventory ?? inventory,
-            git: git,
-            watcher: platform.watcher,
-            agents: agents,
-            log: platform.log
-        ) { toldNews.yield($0) }
-        self.lists = lists
-        let groups = WorkspaceGroupStore(backing: storage.groups)
-        self.groups = groups
-        let (creationNews, toldCreation) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
-        let scopes = EditScopes(lists: lists, groups: groups, preferences: preferences) { toldCreation.yield() }
-        editScopes = scopes
+        let folders = WorkspaceParts(given)
+        let machine = SessionParts(given, folders)
+        let serving = ServiceParts(given, folders, machine)
+        preferences = folders.preferences
+        flows = folders.flows
+        self.flowFold = flowFold ?? { $0.lowercased() }
+        flowChecks = folders.flowChecks
+        self.flowPlugins = folders.flowPlugins
+        places = folders.places
+        childStarts = folders.childStarts
+        agentCopies = folders.agentCopies
+        lists = folders.lists
+        groups = folders.groups
+        editScopes = folders.scopes
         alwaysWritable = adapters.all.flatMap(\.alwaysWritable) + EditScopeCheck.temporaryFolders
-        let serverRuns = LanguageServerRuns()
-        let indexes = languageServers.map { setup in
-            LanguageServerIndexes(
-                cacheFolder: setup.cacheFolder,
-                servers: serverRuns,
-                stopGrace: setup.stopGrace,
-                log: platform.log
-            )
-        }
-        let maker = DiskWorkspaceMaker(
-            platform: platform,
-            agents: agents,
-            teardowns: TrashTeardownLedger(folder: storage.folder, log: platform.log),
-            languageServerIndexes: indexes,
-            worktreesChanged: { await lists.readAgain($0) }
-        )
-        self.maker = maker
-        let moves = MoveFolders(
-            root: storage.folder(named: MoveFolders.folderName)
-                ?? FileManager.default.temporaryDirectory.appending(
-                    path: "drakkar-moves-\(UUID().uuidString.lowercased())",
-                    directoryHint: .isDirectory
-                )
-        )
-        moveNotes = moves.notes
-        let moveGates = MoveGates()
-        let sessions = adapters.defaultAgent.sessions(
-            on: AgentSessionsMachine(
-                platform: platform,
-                index: storage.folder.map { SessionIndexFile.inside($0, build: identity.build) },
-                byWorkspaceID: role.indexesSessionsByWorkspace,
-                moves: moves,
-                gates: moveGates
-            )
-        )
-        let mover = WorkspaceMover(
-            maker: maker,
-            platform: platform,
-            folders: moves,
-            sessions: sessions.mover,
-            gates: moveGates,
-            home: PathKey.plain(home)
-        )
-        let sessionStore = sessions.store
-        sessionIndex = sessionStore
-        liveSessionUpdates = liveSessions ?? { sessionStore.liveSessionUpdates() }
-        let (toldTurns, turnTold) = AsyncStream.makeStream(of: ToldTurnFact.self)
-        let (toldWork, workTold) = AsyncStream.makeStream(of: ToldWork.self)
-        let workSource = WorkspaceWorkSource()
-        let engineLink = EngineLink()
-        let runLog = WorkspaceRunFile(folder: storage.folder, log: platform.log)
-        self.runLog = runLog
-        let backlogFiles = ProjectFileStore<BacklogFile>(
-            folder: storage.folder(named: BacklogFile.folderName),
-            log: platform.log
-        )
-        self.backlogFiles = backlogFiles
-        tools = EngineTools(
-            backlog: BacklogTools(
-                preferences: preferences,
-                lists: lists,
-                groups: groups,
-                git: git,
-                files: backlogFiles,
-                link: engineLink
-            ),
-            automations: AutomationTools(parts: automations, machine: role.machine, link: engineLink),
-            link: engineLink
-        )
-        let workspaceSettings = WorkspaceSettingsDisk(log: platform.log, git: git)
-        let agentFiles = AgentFilesSync(platform: platform, agents: agents)
-        let processes = MachineProcesses(table: platform.processTable, probes: probes)
-        let remover = deleteParts.remover ?? maker
-        // The engine's own maker runs a purge's teardowns as parts of its job, which a stop reaches.
-        let erase: EngineTrash.Purge? =
-            deleteParts.remover == nil
-            ? { @Sendable records, teardown, runs in await maker.purge(records, teardown: teardown, runs) } : nil
-        deleter = WorkspaceDeleter(
-            git: git,
-            inventory: inventory,
-            occupancy: deleteParts.occupancy ?? processes,
-            leftBehind: deleteParts.leftBehind ?? processes,
-            remover: remover,
-            agentFiles: agentFiles,
-            settings: workspaceSettings,
-            agents: agents,
-            trash: EngineTrash(remover: remover, purge: erase) { purge in
-                await (try? engineLink.engine())?.trashPurged(purge)
-            },
-            ownFolders: maker,
-            log: platform.log
-        )
-        let placeKeeper = PlaceKeeper(git: git, platform: platform, home: home, folder: storage.folder) {
-            // A Mac's git reaches origin the user's way, asking nothing of a terminal it has not got.
-            await gitAccess?.remoteEnvironment(in: nil) ?? ["GIT_TERMINAL_PROMPT": "0"]
-        }
-        background.run { await placeKeeper.sweepLeftDrafts() }
-        let projectPlaces = ProjectPlaces(
-            layout: { [lists, scopes] in await lists.layout(of: $0) ?? scopes.folderLayout(of: $0) },
-            worktrees: { [git] in (try? await git.worktrees(in: $0))?.map(\.path) ?? [] },
-            groups: { [groups] root in
-                let key = PathKey.normalized(root)
-                return await groups.load().filter { PathKey.normalized($0.root) == key }
-                    .flatMap { [$0.folder] + $0.members.map(\.worktree) }
-            }
-        )
-        var services: [any CallService] = [
-            GitService(git: git, languageServerIndexes: indexes),
-            FilesService(
-                files: files,
-                watcher: platform.watcher,
-                watches: Watches(),
-                sha256: platform.sha256,
-                places: projectPlaces
-            ),
-            SearchService(files: files, places: projectPlaces),
-            TerminalService(terminals: platform.terminals, attachments: Attachments(), places: places),
-            AgentService(
-                terminals: platform.terminals,
-                places: places,
-                forgotten: forgotten,
-                turns: turnTold,
-                work: workTold,
-                link: engineLink
-            ),
-            ReviewService(
-                rollbacker: BlockRollbacker(git: git, files: files),
-                notes: ReviewNotesService(
-                    files: ProjectFileStore(
-                        folder: storage.folder(named: ReviewNotesFile.folderName),
-                        log: platform.log
-                    )
-                )
-            ),
-            BacklogService(files: backlogFiles),
-            PreferencesService(store: preferences) { [engineLink] in
-                await (try? engineLink.engine())?.countWorkNow()
-            },
-            SessionsService(
-                sessions: sessions.store,
-                projects: sessions.projects,
-                watches: Watches(),
-                watcher: platform.watcher,
-                mover: sessions.mover
-            ),
-            WorkspaceService(
-                settings: workspaceSettings,
-                groups: groups,
-                maker: maker,
-                agentFiles: agentFiles,
-                runLog: runLog,
-                inventory: inventory,
-                lists: lists,
-                scopes: scopes,
-                processes: processes,
-                work: workSource,
-                link: engineLink,
-                background: background
-            ),
-            MoveService(mover: mover, sessions: sessions.mover),
-            HostCheckService(platform: platform, started: Date()),
-            PlaceService(keeper: placeKeeper),
-        ]
-        let setups = Dictionary(
-            uniqueKeysWithValues: adapters.all.compactMap { adapter in
-                adapter.setup.map { (adapter.kind, $0.service()) }
-            }
-        )
-        if !setups.isEmpty {
-            services += AgentSetupCall.groups.map { AgentSetupGroup(group: $0, setups: setups) }
-        }
-        if let gitAccess { services.append(GitAccessService(access: gitAccess)) }
-        services += Self.connectionServices(
-            for: role,
-            book: connections,
-            replica: replica,
-            processes: platform.processes,
-            link: engineLink
-        )
-        if let automations {
-            let trashed = TrashedFiles(places: automations.places, log: automations.log)
-            services.append(
-                AutomationService(parts: automations, trashed: trashed, follower: platform.follower, watches: Watches())
-            )
-            services.append(InboxService(parts: automations, trashed: trashed))
-        }
-        services += Self.askServices(ask, storage: storage, log: platform.log)
-        if let languageServers, let indexes {
-            services.append(
-                LanguageServerService(
-                    setup: languageServers,
-                    processes: platform.processes,
-                    runs: serverRuns,
-                    indexes: indexes,
-                    places: projectPlaces
-                )
-            )
-        }
-        self.services = Dictionary(uniqueKeysWithValues: services.map { ($0.group, $0) })
-        if let automations, let watcher = platform.watcher { followAutomationFiles(automations, watcher: watcher) }
-        followConnectionCalls(watcher: platform.watcher)
-        followConnectionsFile(watcher: platform.watcher)
-        followSignIns(of: replica, watcher: platform.watcher)
-        removeLeftConnectionValues()
-        background.follow { [weak self] in
-            for await news in listNews {
-                await self?.publish(news)
-            }
-        }
-        background.follow { [weak self] in
-            // Sessions of Inbox items an earlier daemon started and nobody forgot: their files go after a day.
-            self?.removeLeftAutomationSessionFiles()
-            for await agentID in forgottenPanes {
-                self?.queueForget(agent: agentID)
-                self?.removeAutomationSessionFiles(ofAgent: agentID)
-                await self?.forgetStartedAgent(agentID)
-            }
-        }
-        background.follow { [weak self] in
-            for await told in toldTurns {
-                guard let self else {
-                    told.queued()
-                    continue
-                }
-                queueTold(told)
-            }
-        }
-        followWork(told: toldWork, creations: creationNews)
-        workSource.follow { [weak self] project in await self?.workStatus(ofProject: project) ?? [] }
-        engineLink.follow { [weak self] in self }
+        maker = machine.maker
+        moveNotes = machine.moveNotes
+        sessionIndex = machine.sessions.store
+        liveSessionUpdates = machine.liveSessionUpdates
+        runLog = machine.runLog
+        backlogFiles = machine.backlogFiles
+        tools = serving.tools
+        deleter = serving.deleter
+        services = Self.services(given, folders, machine, serving)
+        startFollowing(given, folders, machine)
     }
 
     deinit {
         turnWaits.registry?.cancel()
-    }
-
-    /// The service of `ask.*` with `parts`, none without them.
-    private static func askServices(_ parts: AskParts?, storage: HostStorage, log: DrakkarLog) -> [any CallService] {
-        guard let parts else { return [] }
-        return [
-            AskService(
-                parts: parts,
-                folders: AskFolders(in: storage.folder),
-                conversations: ProjectFileStore(
-                    folder: storage.folder(named: AskConversationsFile.folderName),
-                    log: log
-                ),
-                runs: AskRuns(stopLimit: parts.stopGrace + parts.killWait)
-            )
-        ]
     }
 
     /// Queues a fact a client told about a pane's turn after every hook queued before it (``takeTold(_:)``), and lets
@@ -1166,18 +907,6 @@ package actor HostEngine {
     /// The workspace the client placed the agent pane `agentID` in, `nil` for a pane placed in none or not placed.
     package nonisolated func workspace(ofAgent agentID: String) -> AgentWorkspace? {
         places.workspace(of: agentID)
-    }
-
-    /// Tells the subscribers of `workspaces` that a workspace of a project came, changed or went.
-    private func publish(_ news: WorkspaceLists.News) {
-        // A workspace that came or went may be a child that holds its agent.
-        if news.kind == .removed {
-            forgetSetup(of: news.event.workspace)
-            forgetWaitingSetup(at: news.event.workspace)
-        }
-        scheduleCount()
-        let key = news.event.workspace.path(percentEncoded: false)
-        publish(.workspaceListed(news.kind, news.event), key: key)
     }
 
     /// The state of a topic for a client that missed its events: `null` for a topic without state of its own, which
