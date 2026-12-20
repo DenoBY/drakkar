@@ -25,6 +25,8 @@ enum MergeManyScenario {
             "Sources/DrakkarUI/Review/ReviewParts.swift",
             "Sources/DrakkarUI/Review/ReviewCoordinator.swift",
             "Sources/DrakkarUI/Review/ReviewView.swift",
+            "Sources/DrakkarUI/Review/ReviewFooter.swift",
+            "Sources/DrakkarUI/Review/ReviewHeader.swift",
             "Sources/DrakkarUI/Review/ReviewHeaderFit.swift",
             "Sources/DrakkarUI/Review/ReviewSidebar.swift",
             "Sources/DrakkarUI/Review/MergeMessageEditor.swift",

@@ -50,6 +50,7 @@ enum MultiRepoScenario {
             "Sources/DrakkarUI/Review/ChangedFilesTree.swift",
             "Sources/DrakkarUI/Review/ChangedFilesTreeRows.swift",
             "Sources/DrakkarUI/Review/ReviewView.swift",
+            "Sources/DrakkarUI/Review/ReviewHeader.swift",
             "Sources/DrakkarUI/Review/ReviewProjectPicker.swift",
             "Sources/DrakkarUI/Review/ReviewParts.swift",
             "Sources/DrakkarState/Review/ReviewStore+Compare.swift",

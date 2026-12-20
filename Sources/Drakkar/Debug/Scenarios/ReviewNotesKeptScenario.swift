@@ -32,6 +32,8 @@ enum ReviewNotesKeptScenario {
             "Sources/DrakkarState/Review/Notes/ReviewNotebook+Kept.swift",
             "Sources/DrakkarState/Review/Notes/ReviewNotebook+Drafts.swift",
             "Sources/DrakkarUI/Review/ReviewView.swift",
+            "Sources/DrakkarUI/Review/ReviewNotesLabel.swift",
+            "Sources/DrakkarUI/Review/ReviewFooter.swift",
             "Sources/DrakkarUI/Review/NoteDraftPlacement.swift",
             "Sources/DrakkarUI/Review/ReviewNoteViews.swift",
             "Sources/DrakkarUI/Review/ChangedCodeView.swift",

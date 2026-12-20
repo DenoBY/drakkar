@@ -47,6 +47,7 @@ enum ResolveMyselfScenario {
             "Sources/DrakkarUI/Review/ConflictsDialog.swift",
             "Sources/DrakkarUI/Review/ConflictsTable.swift",
             "Sources/DrakkarUI/Review/ReviewView.swift",
+            "Sources/DrakkarUI/Review/ReviewFooter.swift",
             "Sources/DrakkarUI/Review/ReviewDialogs.swift",
             "Sources/DrakkarUI/Review/ReviewCoordinator.swift",
             "Sources/DrakkarUI/Review/ReviewMetrics.swift",
