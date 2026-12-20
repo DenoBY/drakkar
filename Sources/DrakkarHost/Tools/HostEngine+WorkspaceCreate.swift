@@ -653,6 +653,7 @@ extension HostEngine {
         switch ran.outcome {
         case .needsApproval(_, let commands, let origin):
             // The commands or their approval changed since they were read.
+            guard flows.macSettings == told else { return await setUp(start) }
             wait(start, commands: commands, origin: origin)
         case let outcome where outcome.succeeded:
             await startAgent(start)

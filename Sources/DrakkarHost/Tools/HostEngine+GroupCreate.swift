@@ -471,7 +471,10 @@ extension HostEngine {
             )
             return
         }
-        guard ran.waits.isEmpty else { return waitGroup(start, for: ran.waits) }
+        guard ran.waits.isEmpty else {
+            guard flows.macSettings == told else { return await setUpGroup(start) }
+            return waitGroup(start, for: ran.waits)
+        }
         await startAgent(start)
     }
 
