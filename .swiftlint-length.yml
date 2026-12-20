@@ -14,7 +14,6 @@ excluded:
   - Sources/Drakkar/AppDelegate.swift
   - Sources/Drakkar/MainMenu.swift
   - Sources/DrakkarHost/Git/CLIGitClient.swift
-  - Sources/DrakkarHost/HostEngine.swift
   - Sources/DrakkarHost/Workspaces/AgentFileCopies.swift
   - Sources/DrakkarMachineLink/ServerMachines.swift
   - Sources/DrakkarModel/MCP/AutomationMCPTools.swift
