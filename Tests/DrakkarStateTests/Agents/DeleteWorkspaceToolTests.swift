@@ -56,7 +56,7 @@ struct DeleteWorkspaceToolTests {
         }
         await disk.app.start(launchDirectory: nil)
         // The launcher holds the token agents carry.
-        _ = await disk.app.launcher?.value
+        _ = await disk.app.hookListening.launcher?.value
         let project = await disk.open(repo)
         let workspace = try await disk.newWorkspace(in: project)
         if commit {

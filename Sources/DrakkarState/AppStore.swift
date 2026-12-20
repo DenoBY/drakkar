@@ -189,20 +189,8 @@ package final class AppStore {
     @ObservationIgnored package weak var paneTerminals: (any PaneTerminals)?
 
     @ObservationIgnored let services: StoreServices
-    /// The launchers of new agents; Restart listening replaces them with ones for the new port.
-    @ObservationIgnored var launcher: Task<AgentLaunchers?, Never>?
-    /// The tokens of this launch's hook endpoints, Restart listening's new ones too.
-    ///
-    /// A process carrying one in `DRAKKAR_TOKEN` was started by an agent of this Drakkar. Never logged or shown.
-    @ObservationIgnored var agentTokens: Set<String> = []
-    /// Counts the Restart listening of this launch: a restart that a newer one overtook leaves it the notices.
-    @ObservationIgnored var listeningRestarts = 0
-    /// True from an outage of the hook server until Restart listening brings it back: an unsolved problem.
-    package internal(set) var isHookServerDown = false
-    /// The agent the outage of the hook server speaks of; `nil` when agents of several kinds run.
-    @ObservationIgnored var hookServerLostAgent: AgentKind?
-    /// True once "… can’t use Drakkar’s tools" was raised in this launch, shown or not.
-    @ObservationIgnored var toolsNoticeShown = false
+    /// The hook server the agents report to, its launchers and tokens.
+    package let hookListening: HookListening
     @ObservationIgnored var tasks: [Task<Void, Never>] = []
     @ObservationIgnored private var saveTask: Task<Void, Never>?
     /// The last write of the state; the next one waits for it, so the newest state lands last.
@@ -326,6 +314,13 @@ package final class AppStore {
             flows: flows,
             agentProxy: agentProxy
         )
+        hookListening = HookListening(
+            services: services,
+            flows: flows,
+            appSettings: appSettings,
+            agentProxy: agentProxy,
+            noticeCenter: noticeCenter
+        )
         preferences = Preferences(
             storage: services.preferences,
             machines: machines,
@@ -349,7 +344,8 @@ package final class AppStore {
             appSettings: appSettings,
             preferences: preferences,
             knownProjects: knownProjects,
-            workspaceTrash: workspaceTrash
+            workspaceTrash: workspaceTrash,
+            hookListening: hookListening
         )
         placeRemovals = PlaceRemovals(machines: machines, noticeCenter: noticeCenter, knownProjects: knownProjects)
         workspaceGroups = AppWorkspaceGroups(
@@ -378,7 +374,7 @@ package final class AppStore {
         hostLogs.app = self
         hostShells.app = self
         hostNotices.app = self
-        agentProxy?.delegate = self
+        agentProxy?.delegate = hookListening
         serverCalls.app = self
         moveCleanup.delegate = self
         workspaceTrash.trash.delegate = self
@@ -393,6 +389,7 @@ package final class AppStore {
         preferences.delegate = self
         workspaceGroups.delegate = self
         knownProjects.delegate = self
+        hookListening.delegate = self
         connectNoticeCenter()
     }
 
@@ -437,13 +434,7 @@ package final class AppStore {
         await appSettings.load()
         settingsLoaded()
         followAwake()
-        // Before the launchers: the agent files carry This Mac's proxy.
-        await startAgentProxy()
-        launcher = Task { [weak self, services, flows] in
-            let made = await Self.makeLauncher(services, flows: flows) { self?.agentProxy?.macProxy }
-            if let made { self?.agentTokens.insert(made.token) }
-            return made
-        }
+        await hookListening.start()
         await flows.start()
         // The context of a starting session, the checks of the flows and the waits for the reports of workspaces are
         // this Mac's host's.
@@ -456,8 +447,8 @@ package final class AppStore {
         )
         listenForHooks()
         hostNotices.start()
-        listenForHookOutages()
-        listenForUnexpandedHeaders()
+        tasks.append(hookListening.listenForOutages())
+        tasks.append(hookListening.listenForUnexpandedHeaders())
         tasks.append(appSettings.listen())
         listenForNotifications()
         listenForStorageChanges()
@@ -516,42 +507,6 @@ package final class AppStore {
         replicas.stop()
         inbox.stop()
         inboxPanes.endAll()
-    }
-
-    /// Starts the hook server, or takes its endpoint, and writes the hook files and flow plugins for it.
-    ///
-    /// - Parameters:
-    ///   - services: The hook server and where the hook files go.
-    ///   - flows: Rebuilds the flow plugins for the endpoint.
-    ///   - listeningAgain: Restart listening: a new port and a new token.
-    ///   - proxy: The proxy Drakkar sets for this Mac's agents, read as the files are written.
-    /// - Returns: The launchers of new agents; `nil` when the server cannot listen or an agent's hook
-    ///   settings cannot be written.
-    static func makeLauncher(
-        _ services: StoreServices,
-        flows: FlowsStore,
-        listeningAgain: Bool = false,
-        proxy: () -> AgentProxy?
-    ) async -> AgentLaunchers? {
-        do {
-            let endpoint =
-                listeningAgain ? try await services.hookServer.listenAgain() : try await services.hookServer.start()
-            // Before the launchers are handed out: an agent started with them waits for this rebuild.
-            await flows.useHookEndpoint(endpoint)
-            let proxy = proxy()
-            var launchers: [AgentKind: any AgentLauncher] = [:]
-            for adapter in services.adapters.all {
-                launchers[adapter.kind] = try adapter.launcher(
-                    for: endpoint,
-                    environment: services.environment,
-                    proxy: proxy
-                )
-            }
-            return AgentLaunchers(endpoint: endpoint, byAgent: launchers)
-        } catch {
-            log.error("Hook server failed to start", error: error)
-            return nil
-        }
     }
 
     /// Opens the launch folder when it is a repository or holds repositories on its first level.
@@ -1502,6 +1457,8 @@ extension AppStore: MoveCleanupDelegate, ReplicaRunnerDelegate, AppPanelsDelegat
 extension AppStore: BacklogsDelegate, AppSettingsDelegate, PreferencesDelegate, AppWorkspaceGroupsDelegate {}
 
 extension AppStore: WorkspaceTrashDelegate, ProjectTrashDelegate, PlaceRemovalsDelegate, HostDeletesDelegate {}
+
+extension AppStore: HookListeningDelegate {}
 
 extension AppStore: SetupActivitiesDelegate {
     var storesAndPlaces: [ProjectStore] { allStores + placeStores }

@@ -276,8 +276,8 @@ struct ReviewDeleteDialogTests {
         let opened = try await open()
         await opened.disk.app.start(launchDirectory: nil)
         // The launcher holds the token agents carry.
-        _ = await opened.disk.app.launcher?.value
-        let token = try #require(opened.disk.app.agentTokens.first)
+        _ = await opened.disk.app.hookListening.launcher?.value
+        let token = try #require(opened.disk.app.hookListening.agentTokens.first)
         // What an agent left running there stops right before the host asks the window: the user closes the dialog
         // then.
         _ = try await opened.disk.startLeftBehind(in: opened.workspace.path, ["ugrep"], token: token)

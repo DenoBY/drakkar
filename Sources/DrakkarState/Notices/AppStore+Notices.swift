@@ -6,7 +6,9 @@ import Foundation
 extension AppStore: NoticeDomain {
     package var noticeProblems: [NoticeProblem] {
         var problems: [NoticeProblem] = []
-        if isHookServerDown { problems.append(.hookServerLost(agent: hookServerLostAgent)) }
+        if hookListening.isHookServerDown {
+            problems.append(.hookServerLost(agent: hookListening.hookServerLostAgent))
+        }
         problems += workspaceTrash.failedTeardownEntries.map { .teardownFailed($0) }
         problems += sharedFiles.conflicts.values.sorted { $0.id < $1.id }.map { .sharedFilesConflict($0) }
         problems += connections.signIns.expired.map { .connectionSignInExpired($0) }

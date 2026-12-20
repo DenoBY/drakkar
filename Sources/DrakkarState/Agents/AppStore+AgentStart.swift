@@ -197,8 +197,8 @@ extension AppStore {
         prepare: () async -> Bool,
         place: () -> AgentStartPlace?
     ) async {
-        remindOfLostHookServer(agent: pane.kind)
-        var source = self.launcher
+        hookListening.remindOfLostHookServer(agent: pane.kind)
+        var source = hookListening.launcher
         guard let adapter = services.adapters[pane.kind], var launchers = await source?.value else {
             cannotLaunchAgent(in: pane, start: start)
             return
@@ -207,7 +207,7 @@ extension AppStore {
         guard await prepare() else { return }
         // Re-check after await: Restart listening may have replaced the launchers meanwhile, and the
         // ones taken above would start the agent with the old port.
-        while let current = self.launcher, current != source {
+        while let current = hookListening.launcher, current != source {
             source = current
             guard let fresh = await current.value else { break }
             launchers = fresh

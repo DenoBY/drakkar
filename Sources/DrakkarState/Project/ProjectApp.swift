@@ -113,7 +113,10 @@ protocol ProjectAgentsApp: AnyObject {
     var agentTokens: Set<String> { get }
 }
 
-extension AppStore: ProjectAgentsApp {}
+extension AppStore: ProjectAgentsApp {
+    /// See ``HookListening/agentTokens``: Review reads it here.
+    var agentTokens: Set<String> { hookListening.agentTokens }
+}
 
 /// The subagents the app's agents run, which keep the copies they work in.
 @MainActor

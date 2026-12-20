@@ -1080,7 +1080,7 @@ struct ScratchStoreTests {
     func restartListening() async throws {
         let fixture = try await fixture()
         _ = try await fixture.openWindow()
-        await fixture.app.restartListening()
+        await fixture.app.hookListening.restartListening()
         let told = fixture.app.noticeCenter.stacks.values.joined().contains { notice in
             if case .hookServer(.listeningAgain) = notice.content { true } else { false }
         }

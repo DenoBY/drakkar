@@ -147,7 +147,7 @@ struct NotificationsBellTests {
         let fixture = try await BellFixture()
         defer { fixture.remove() }
         fixture.postMissed("Build finished")
-        fixture.app.isHookServerDown = true
+        fixture.app.hookListening.isHookServerDown = true
         await fixture.settle()
         let bell = try #require(fixture.bell)
         #expect(bell.title.isEmpty)
@@ -163,7 +163,7 @@ struct NotificationsBellTests {
         #expect(bell.toolTip?.hasPrefix("Notifications · ") == true)
         #expect(bell.toolTip?.contains("missed") == false)
 
-        fixture.app.isHookServerDown = false
+        fixture.app.hookListening.isHookServerDown = false
         await fixture.settle()
         #expect(bell.textColor == nil)
         #expect(bell.toolTip == "Notifications")
@@ -175,7 +175,7 @@ struct NotificationsBellTests {
         defer { fixture.remove() }
         fixture.postMissed("Build finished")
         fixture.center.post(.welcome("Welcome back"), category: .app, in: nil)
-        fixture.app.isHookServerDown = true
+        fixture.app.hookListening.isHookServerDown = true
         await fixture.settle()
         let bell = try #require(fixture.bell)
         fixture.titleBar.showNotifications()

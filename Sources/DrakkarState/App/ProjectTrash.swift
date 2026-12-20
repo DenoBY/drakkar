@@ -120,12 +120,11 @@ private enum PurgeOutcome {
 private nonisolated let projectTrashLog = DrakkarLog(.workspaces)
 
 /// What the projects' trash needs from the app: its open projects, the servers' parts and names of paths, the clock,
-/// a save once the records changed, the windows of its notices and the tokens of its agents.
+/// a save once the records changed and the windows of its notices.
 @MainActor
 protocol ProjectTrashDelegate: AnyObject {
     var now: () -> Date { get }
     var reviews: ReviewCenter? { get }
-    var agentTokens: Set<String> { get }
     var appNoticeWindow: NoticeWindow? { get }
     func scheduleSave()
     func project(at root: URL) -> ProjectStore?
@@ -161,6 +160,8 @@ package final class ProjectTrash {
     @ObservationIgnored let knownProjects: KnownProjects
     /// The trash of deleted workspaces: how long Undo lasts, and the notices of failed teardowns.
     @ObservationIgnored let workspaceTrash: WorkspaceTrash
+    /// The tokens this Drakkar's agents carry, which a Delete on a server is told.
+    @ObservationIgnored let hookListening: HookListening
     /// The app, which knows the open projects and the servers.
     @ObservationIgnored weak var delegate: (any ProjectTrashDelegate)?
 
@@ -172,7 +173,8 @@ package final class ProjectTrash {
         appSettings: AppSettings,
         preferences: Preferences,
         knownProjects: KnownProjects,
-        workspaceTrash: WorkspaceTrash
+        workspaceTrash: WorkspaceTrash,
+        hookListening: HookListening
     ) {
         self.services = services
         self.machines = machines
@@ -182,6 +184,7 @@ package final class ProjectTrash {
         self.preferences = preferences
         self.knownProjects = knownProjects
         self.workspaceTrash = workspaceTrash
+        self.hookListening = hookListening
     }
 
     private func now() -> Date {
@@ -550,7 +553,7 @@ extension ProjectTrash {
                     agentFilesBaseName: nil,
                     preferences: preferences,
                     branchChoice: .keep,
-                    agentTokens: (delegate?.agentTokens ?? []).sorted()
+                    agentTokens: hookListening.agentTokens.sorted()
                 )
             )
             if let stopped = await deleteNow(request, of: record, through: deletes) { return stopped }

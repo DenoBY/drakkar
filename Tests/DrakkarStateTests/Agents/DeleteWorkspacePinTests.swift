@@ -50,7 +50,7 @@ struct DeleteWorkspacePinTests {
             try disk.write(Self.skill, "one\ntwo\nthree\n", in: repo)
         }
         await disk.app.start(launchDirectory: nil)
-        _ = await disk.app.launcher?.value
+        _ = await disk.app.hookListening.launcher?.value
         let project = await disk.open(repo)
         let workspace = try await disk.newWorkspace(in: project)
         let main = try #require(project.tabState.addTab(in: repo, kind: .shell, start: nil).orderedPanes.first)

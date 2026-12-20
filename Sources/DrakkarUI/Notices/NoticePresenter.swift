@@ -620,7 +620,7 @@ package final class NoticePresenter {
     private func restartListening(of notice: Notice? = nil, closes: Bool = true) -> NoticeAction {
         NoticeAction("Restart listening", role: .change) { [store] in
             if let notice { store.noticeCenter.acted(on: notice.id, closes: closes) }
-            Task { await store.restartListening() }
+            Task { await store.hookListening.restartListening() }
         }
     }
 

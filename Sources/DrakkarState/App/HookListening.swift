@@ -38,30 +38,125 @@ package struct HookServerNotice: Identifiable, Sendable, Hashable {
     package let windowID: UUID?
 }
 
-extension AppStore {
-    /// Follows the hook server losing its port for good, to say so in a window.
-    func listenForHookOutages() {
-        let outages = services.hookServer.outages
-        tasks.append(
-            Task { [weak self] in
-                for await _ in outages {
-                    self?.hookServerLost()
-                }
+/// What the hook server's listening needs from the app: the panes of the agents that run, and the window of its
+/// notices.
+@MainActor
+protocol HookListeningDelegate: AnyObject {
+    var projects: [ProjectStore] { get }
+    var panesOutsideTabs: [PaneModel] { get }
+    var appNoticeWindow: NoticeWindow? { get }
+}
+
+/// The hook server the agents report to: the launchers of new agents and the tokens they carry, the server's outages,
+/// Restart listening and the notices about them.
+@Observable
+package final class HookListening {
+    /// The launchers of new agents; Restart listening replaces them with ones for the new port.
+    @ObservationIgnored var launcher: Task<AgentLaunchers?, Never>?
+    /// The tokens of this launch's hook endpoints, Restart listening's new ones too.
+    ///
+    /// A process carrying one in `DRAKKAR_TOKEN` was started by an agent of this Drakkar. Never logged or shown.
+    @ObservationIgnored var agentTokens: Set<String> = []
+    /// Counts the Restart listening of this launch: a restart that a newer one overtook leaves it the notices.
+    @ObservationIgnored private var listeningRestarts = 0
+    /// True from an outage of the hook server until Restart listening brings it back: an unsolved problem.
+    package internal(set) var isHookServerDown = false
+    /// The agent the outage of the hook server speaks of; `nil` when agents of several kinds run.
+    @ObservationIgnored private(set) var hookServerLostAgent: AgentKind?
+    /// True once "… can’t use Drakkar’s tools" was raised in this launch, shown or not.
+    @ObservationIgnored private var toolsNoticeShown = false
+    private let services: StoreServices
+    /// Rebuilds the flow plugins for the endpoint.
+    private let flows: FlowsStore
+    private let appSettings: AppSettings
+    /// The proxy of This Mac's agents, which their files carry; `nil` without its services.
+    private let agentProxy: AgentProxyStore?
+    private let noticeCenter: NoticeCenter
+    /// The app, which knows the panes and the window of the notices.
+    @ObservationIgnored weak var delegate: (any HookListeningDelegate)?
+
+    private static let log = DrakkarLog(.app)
+
+    init(
+        services: StoreServices,
+        flows: FlowsStore,
+        appSettings: AppSettings,
+        agentProxy: AgentProxyStore?,
+        noticeCenter: NoticeCenter
+    ) {
+        self.services = services
+        self.flows = flows
+        self.appSettings = appSettings
+        self.agentProxy = agentProxy
+        self.noticeCenter = noticeCenter
+    }
+
+    /// Starts the proxy of the agents with This Mac's setting, then the hook server and the launchers for it.
+    func start() async {
+        // Before the launchers: the agent files carry This Mac's proxy.
+        await agentProxy?.start(appSettings.settings.agentProxy)
+        launcher = Task { [weak self, services, flows] in
+            let made = await Self.makeLauncher(services, flows: flows) { self?.agentProxy?.macProxy }
+            if let made { self?.agentTokens.insert(made.token) }
+            return made
+        }
+    }
+
+    /// Starts the hook server, or takes its endpoint, and writes the hook files and flow plugins for it.
+    ///
+    /// - Parameters:
+    ///   - services: The hook server and where the hook files go.
+    ///   - flows: Rebuilds the flow plugins for the endpoint.
+    ///   - listeningAgain: Restart listening: a new port and a new token.
+    ///   - proxy: The proxy Drakkar sets for this Mac's agents, read as the files are written.
+    /// - Returns: The launchers of new agents; `nil` when the server cannot listen or an agent's hook
+    ///   settings cannot be written.
+    static func makeLauncher(
+        _ services: StoreServices,
+        flows: FlowsStore,
+        listeningAgain: Bool = false,
+        proxy: () -> AgentProxy?
+    ) async -> AgentLaunchers? {
+        do {
+            let endpoint =
+                listeningAgain ? try await services.hookServer.listenAgain() : try await services.hookServer.start()
+            // Before the launchers are handed out: an agent started with them waits for this rebuild.
+            await flows.useHookEndpoint(endpoint)
+            let proxy = proxy()
+            var launchers: [AgentKind: any AgentLauncher] = [:]
+            for adapter in services.adapters.all {
+                launchers[adapter.kind] = try adapter.launcher(
+                    for: endpoint,
+                    environment: services.environment,
+                    proxy: proxy
+                )
             }
-        )
+            return AgentLaunchers(endpoint: endpoint, byAgent: launchers)
+        } catch {
+            log.error("Hook server failed to start", error: error)
+            return nil
+        }
+    }
+
+    /// Follows the hook server losing its port for good, to say so in a window.
+    func listenForOutages() -> Task<Void, Never> {
+        let outages = services.hookServer.outages
+        return Task { [weak self] in
+            for await _ in outages {
+                self?.hookServerLost()
+            }
+        }
     }
 
     /// Follows MCP requests whose headers an agent did not fill in, to say in a window, once a
     /// launch, that agents cannot use Drakkar's tools.
-    func listenForUnexpandedHeaders() {
+    func listenForUnexpandedHeaders() -> Task<Void, Never> {
         let requests = services.hookServer.unexpandedMCPHeaders
-        tasks.append(
-            Task { [weak self] in
-                for await agent in requests {
-                    await self?.toolsUnreachable(agent: agent)
-                }
+        return Task { [weak self] in
+            for await agent in requests {
+                await self?.toolsUnreachable(agent: agent)
             }
-        )
+        }
     }
 
     /// Shows that `agent` cannot use Drakkar's tools, once a launch, with the version of its program
@@ -71,7 +166,7 @@ extension AppStore {
         toolsNoticeShown = true
         var version: String?
         if let locator = services.adapters[agent]?.locator,
-            case .found(let program) = await locator.locate(configuredPath: settings.agentPaths[agent])
+            case .found(let program) = await locator.locate(configuredPath: appSettings.settings.agentPaths[agent])
         {
             version = await locator.version(of: program)
         }
@@ -81,7 +176,7 @@ extension AppStore {
     }
 
     private func hookServerLost() {
-        let panes = projects.flatMap(\.tabs).flatMap(\.orderedPanes) + panesOutsideTabs
+        let panes = agentPanes
         let running = Set(panes.filter { $0.kind.isAgent && $0.exit == nil }.map(\.kind))
         let agent = running.count > 1 ? nil : running.first ?? .defaultAgent
         hookServerLostAgent = agent
@@ -115,7 +210,7 @@ extension AppStore {
         }
         // An outage during the restart sets it again; no reminder while the restart runs.
         isHookServerDown = false
-        let panes = projects.flatMap(\.tabs).flatMap(\.orderedPanes) + panesOutsideTabs
+        let panes = agentPanes
         let startedEarlier = panes.contains { $0.kind.isAgent && $0.exit == nil && $0.command != nil }
         let previous = launcher
         let attempt = Task { [weak self, services, flows] in
@@ -144,11 +239,6 @@ extension AppStore {
         }
         guard startedEarlier else { return }
         postHookNotice(.listeningAgain)
-    }
-
-    /// Starts the proxy of the agents with This Mac's setting from the settings.
-    func startAgentProxy() async {
-        await agentProxy?.start(settings.agentProxy)
     }
 
     /// Writes the agent files for the endpoint of the launchers again, as This Mac's proxy changed: agents started
@@ -181,13 +271,19 @@ extension AppStore {
     }
 
     private func postHookNotice(_ kind: HookServerNotice.Kind) {
-        noticeCenter.post(.hookServer(kind), category: .app, in: appNoticeWindow)
+        noticeCenter.post(.hookServer(kind), category: .app, in: delegate?.appNoticeWindow)
+    }
+
+    /// The panes of agents: in the open projects' tabs and outside them.
+    private var agentPanes: [PaneModel] {
+        guard let delegate else { return [] }
+        return delegate.projects.flatMap(\.tabs).flatMap(\.orderedPanes) + delegate.panesOutsideTabs
     }
 }
 
-extension AppStore: AgentProxyStoreDelegate {
+extension HookListening: AgentProxyStoreDelegate {
     package func saveMacProxy(_ setting: MacProxySetting) {
-        var updated = settings
+        var updated = appSettings.settings
         updated.agentProxy = setting
         appSettings.saveSoon(updated)
     }
