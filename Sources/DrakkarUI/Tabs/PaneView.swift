@@ -622,11 +622,11 @@ extension PaneView {
         guard let shown, let link, let machine, let strip = linkStrips[shown.strip] else { return }
         strip.show(shown.shown)
         // Review's notes Send gave the agent while its server does not answer wait here, in the quiet strip.
-        let waiting = shown.strip == .linkQuiet ? project.waitingNoteCount(in: pane) : 0
+        let waiting = shown.strip == .linkQuiet ? project.places.waitingNoteCount(in: pane) : 0
         strip.showWaiting(waiting > 0 ? Self.waitingWords(waiting, for: machine.name) : nil)
         strip.onCancelWaiting = { [weak self] in
             guard let self else { return }
-            self.project?.cancelWaitingNotes(in: self.pane)
+            self.project?.places.cancelWaitingNotes(in: self.pane)
         }
         // A quiet link's words are the strip's alone: the header keeps the agent's status.
         if let word = shown.headerWord { Self.showLink(word, in: status) }

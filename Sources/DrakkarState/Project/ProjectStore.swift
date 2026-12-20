@@ -155,7 +155,7 @@ package final class ProjectStore: Identifiable {
             groups: groups,
             app: app
         )
-        places = TabPlaces(root: project.root, home: home, watch: watch)
+        places = TabPlaces(model: model, home: home, watch: watch, app: app)
         viewState = ProjectViewState(home: home?.viewState, app: app)
         panePrograms = PanePrograms(model: model, app: app)
         tabState = ProjectTabs(
@@ -207,6 +207,7 @@ package final class ProjectStore: Identifiable {
         tabState.delegate = self
         panePrograms.delegate = self
         worktrees.delegate = self
+        places.delegate = self
     }
 
     /// Takes what was saved about the project again, as its start does: a server's place once its server's word is

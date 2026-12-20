@@ -153,7 +153,7 @@ extension AppStore {
         if reached != nil {
             follow(store, reached: true)
         } else if let cached {
-            store.showCached(cached)
+            store.places.showCached(cached)
             // Its tabs show in the strip, grey; their panes start once the server answers.
             if let saved = store.tabState.layoutToRestore { store.restore(saved, startingPanes: false) }
         }
@@ -189,7 +189,7 @@ extension AppStore {
             } else {
                 store.tabState.startWaitingPanes()
             }
-            store.followPlaceList()
+            store.places.followList()
             await store.placeAnswers()
         }
     }
@@ -205,7 +205,7 @@ extension AppStore {
         guard let cache = services.machineCache else { return }
         let listed = placeStores.filter { store in !closing.contains { $0 === store } }
         let stores = (listed + closing).filter { $0.services.server?.id == id }
-        let snapshots = stores.compactMap { store in store.services.serverHome.map { store.snapshot(home: $0) } }
+        let snapshots = stores.compactMap { store in store.services.serverHome.map { store.places.snapshot(home: $0) } }
         let open = Set(snapshots.map(\.root))
         let others = machines.caches[id]?.places.filter { !open.contains($0.root) } ?? []
         var kept = machines.caches[id] ?? MachineCache()

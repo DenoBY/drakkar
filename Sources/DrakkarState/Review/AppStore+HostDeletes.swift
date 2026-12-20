@@ -506,7 +506,7 @@ extension AppStore {
 }
 
 // The server of a place runs the Delete its Review asked for as this Mac's host runs the window's own: it asks before
-// the folders go, then tells every client how it ended, which ``ProjectStore/followPlaceList()`` hands over here.
+// the folders go, then tells every client how it ended, which ``TabPlaces/followList()`` hands over here.
 extension AppStore {
     /// Answers the server of the place `store` before the folders of a Delete its Review asked to run now go, as
     /// ``answer(_:)`` answers this Mac's host for the window's own.

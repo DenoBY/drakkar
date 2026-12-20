@@ -9,7 +9,7 @@ typealias ProjectApp = ProjectPreferencesApp & ProjectGroupsApp & ProjectAgentsA
     & ProjectNoticesApp & ProjectStoresApp & ProjectMachinesApp & ProjectDeletesApp
     & ProjectWindowApp & ProjectViewApp & WorkspaceCreationApp & WorkspaceSetupsApp & AgentCopiesApp
     & WorkspaceSettingsApp & WorkspaceGroupsApp & ProjectTabsApp & PaneProgramsApp & ProjectWorktreesApp
-    & WorkspaceRemovalsApp
+    & WorkspaceRemovalsApp & TabPlacesApp
 
 /// The settings and saved preferences a project reads and changes.
 @MainActor
@@ -107,14 +107,10 @@ protocol ProjectStoresApp: AnyObject {
 
 extension AppStore: ProjectStoresApp {}
 
-/// The machines a project's places are on, what follows them and what their files share.
+/// The machines a project's places are on and what their files share.
 @MainActor
 protocol ProjectMachinesApp: AnyObject {
     var machines: MachineStore { get }
-    func followServerDeletes(of host: HostID, client: HostClient)
-    func followAgentSettings(of host: HostID, client: HostClient)
-    func followServerStarts(of host: HostID, client: HostClient)
-    func keepCacheSoon(of id: HostID)
     func keepHeldNotes(of places: [ProjectStore])
     /// Looks at the open projects and their places again, so one that came on a machine catches up there.
     func refreshReplicas()

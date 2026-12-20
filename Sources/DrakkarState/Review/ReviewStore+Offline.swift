@@ -108,7 +108,7 @@ extension ReviewStore {
 
     /// Hands the notes held now to the cache of the place's server.
     func heldNotesChanged() {
-        project?.heldNotesChanged()
+        project?.places.heldNotesChanged()
     }
 
     /// The place's server answers again and its place was read: the notes written meanwhile go to it, then the
