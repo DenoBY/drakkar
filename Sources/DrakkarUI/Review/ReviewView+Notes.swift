@@ -122,7 +122,7 @@ extension ReviewView {
 
     private func openEditor(_ editing: Editing, text: String, focus: Bool) {
         guard let target = store.target else { return }
-        let outdated = outdatedNote(of: editing.place)
+        let outdated = store.notebook.outdatedNote(of: editing.place)
         var lines = outdated?.changeWording ?? Self.caption(of: editing.place)
         // Written while the server does not answer, the note waits here.
         if let offline { lines += " · kept on this Mac until \(offline.name) is back" }
@@ -187,11 +187,6 @@ extension ReviewView {
         store.notebook.keepDraft(NoteDraft(place: editing.place, text: editor.text), inFile: editing.path)
     }
 
-    /// Lines of a file with a saved note, but for the note being edited.
-    private func notedLines(inFile path: String, besides edited: LineNote?) -> Set<DiffLineID> {
-        Set(store.notebook.notes(inFile: path).filter { $0.id != edited?.id }.map(\.rowID))
-    }
-
     /// Opens the draft of a file shown again on its line with its text.
     ///
     /// The draft takes the keyboard, caret at the end, when the file was clicked or the diff had the
@@ -201,8 +196,7 @@ extension ReviewView {
         let takesKeyboard = draftKeyboardPath == path || diffView.hasKeyboard
         draftKeyboardPath = nil
         guard let draft = store.notebook.draft(inFile: path), let document = diffView.document else { return }
-        let noted = notedLines(inFile: path, besides: draft.place.note)
-        let editing = Editing(path: path, place: document.settle(following(draft.place), notedLines: noted))
+        let editing = Editing(path: path, place: store.notebook.settle(draft.place, inFile: path, in: document))
         openEditor(editing, text: draft.text, focus: false)
         // The file comes back with its folds closed and maybe in Final: the editor must show.
         _ = showLine(editing.line, leavingFinal: true)
@@ -216,13 +210,13 @@ extension ReviewView {
         }
     }
 
-    /// Keeps the note being written on its code after the file was read again (``DiffDocument/settle(_:notedLines:)``).
+    /// Keeps the note being written on its code after the file was read again
+    /// (``ReviewNotebook/settle(_:inFile:in:)``).
     func followEditedLine() {
         guard let editing, let document = diffView.document else { return }
-        let noted = notedLines(inFile: editing.path, besides: editing.place.note)
         let settled = Editing(
             path: editing.path,
-            place: document.settle(following(editing.place), notedLines: noted)
+            place: store.notebook.settle(editing.place, inFile: editing.path, in: document)
         )
         if settled.line != editing.line, let editor = noteViews[editing.line] as? NoteEditorView {
             let hadKeyboard = (window?.firstResponder as? NSView)?.isDescendant(of: editor) == true
@@ -237,7 +231,7 @@ extension ReviewView {
         }
         if let editor = noteViews[settled.line] as? NoteEditorView {
             // A write may have changed the code of the note being edited, or brought it back.
-            let outdated = outdatedNote(of: settled.place)
+            let outdated = store.notebook.outdatedNote(of: settled.place)
             editor.lines = outdated?.changeWording ?? Self.caption(of: settled.place)
             if (editor.changed == nil) != (outdated == nil) {
                 editor.showChanged(outdated)
@@ -252,70 +246,18 @@ extension ReviewView {
         if settled.place != editing.place { keepDraft() }
     }
 
-    /// The saved note a draft edits, as it is now, when its code changed: its editor keeps the quote.
-    private func outdatedNote(of place: NoteDraft.Place) -> LineNote? {
-        guard let edited = place.note else { return nil }
-        let saved = store.notebook.notes.first { $0.id == edited.id } ?? edited
-        return saved.isOutdated ? saved : nil
-    }
-
-    /// The place of a draft that edits a saved note, moved under the row the note shows under now: a write
-    /// in the file may have moved the note with its code.
-    private func following(_ place: NoteDraft.Place) -> NoteDraft.Place {
-        guard let edited = place.note, let saved = store.notebook.notes.first(where: { $0.id == edited.id }) else {
-            return place
-        }
-        var place = place
-        place.lineID = saved.rowID
-        return place
-    }
-
     private func saveNote(_ text: String) {
         guard let editing, let selection = shownSelection else { return }
-        let line = editing.line
-        let place = editing.place
         store.notebook.discardDraft(inFile: editing.path)
         closeEditor()
-        if let existing = place.note {
-            if store.notebook.notes.contains(where: { $0.id == existing.id }) {
-                store.notebook.updateNote(existing.id, text: text)
-            } else {
-                // Sent or cleared while it was being edited: it comes back as it was, under its row now.
-                var restored = existing
-                restored.rowLine = place.line
-                restored.onRemovedLine = place.onRemovedLine
-                if restored.note.endLine == nil {
-                    restored.note.line = place.line
-                    restored.note.isOnRemovedLine = place.onRemovedLine
-                }
-                store.notebook.restoreNote(restored, text: text)
-            }
-            return
-        }
-        if let range = place.range {
-            store.notebook.addRangeNote(
-                range.excerpt,
-                block: range.block,
-                rowLine: place.line,
-                onRemovedLine: place.onRemovedLine,
-                text: text
-            )
-            // The range is noted: the cursor stays on the note's line, the selection goes.
-            diffView.placeCursor(on: line)
-            return
-        }
-        let number = place.line
-        let code =
-            place.rowText ?? selection.newFileLines.flatMap {
-                $0.indices.contains(number - 1) ? $0[number - 1] : nil
-            } ?? ""
-        store.notebook.addNote(
-            path: selection.file.path,
-            line: number,
-            onRemovedLine: place.onRemovedLine,
-            code: code,
-            text: text
+        let notedRange = store.notebook.save(
+            text,
+            at: editing.place,
+            inFile: selection.file.path,
+            newFileLines: selection.newFileLines
         )
+        // The range is noted: the cursor stays on the note's line, the selection goes.
+        if notedRange { diffView.placeCursor(on: editing.line) }
     }
 
     /// Cancel or Esc: the note being written goes, and its draft with it.
