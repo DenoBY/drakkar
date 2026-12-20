@@ -94,4 +94,39 @@ struct GitLogPanelStateTests {
         #expect(!opens("Project/web/Local/old"))
         #expect(!opens("Project/api/Local/feature"))
     }
+
+    @Test("The log is read again once git moves after the first look, not at the first look itself")
+    func followGit() async {
+        let harness = Harness(repository: FakeRepository())
+        let project = await harness.open()
+        let log = GitLogStore(project: project, services: .fake)
+        await log.reload()
+        let state = GitLogPanelState(store: log)
+        let reads = { harness.git.repository.withLock { $0.logLimits.count } }
+        let before = reads()
+
+        state.followGit()
+        state.followGit()
+        await Task.yield()
+        #expect(reads() == before)
+        project.gitState.refsRevision += 1
+        state.followGit()
+        #expect(await eventually { reads() == before + 1 })
+    }
+
+    @Test("HEAD holds a commit only by the branches read for it: of another commit they tell nothing")
+    func holdsHead() async {
+        var repository = FakeRepository()
+        repository.commits = [commit("a1", "First"), commit("b2", "Second")]
+        let harness = Harness(repository: repository)
+        let project = await harness.open()
+        let log = GitLogStore(project: project, services: .fake)
+        await log.reload()
+        let state = GitLogPanelState(store: log)
+        #expect(await eventually { log.selectedBranches.contains("HEAD") })
+        #expect(log.selectedHash == "a1")
+
+        #expect(state.holdsHead(commit("a1", "First")))
+        #expect(!state.holdsHead(commit("b2", "Second")))
+    }
 }

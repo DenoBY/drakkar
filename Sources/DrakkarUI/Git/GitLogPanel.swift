@@ -8,7 +8,7 @@ final class GitLogPanel: FlippedView {
     private let store: GitLogStore
     private weak var feature: GitFeature?
     private let tree = BranchTree()
-    private let branches: GitLogBranchTree
+    private let state: GitLogPanelState
     private let treeScroll = ChromeScrollView()
     private let bar: GitLogFilterBar
     private let table = GitLogTable()
@@ -24,11 +24,9 @@ final class GitLogPanel: FlippedView {
     private let empty: EmptyStateView
     /// Commit… of the empty state, before the first commit.
     private let commitLink = ChromeButton("Commit…", style: .link)
-    private let filterMenu: GitLogFilterMenu
     private var popover: FilterPopover?
     private var loop: ObservationLoop?
     private var sizeLoop: ObservationLoop?
-    private var gitSignature: String?
     /// The store's ``GitLogStore/revealCount`` last scrolled to.
     private var shownReveal = 0
     /// The bar of a merge or rebase stopped in the main checkout, under the panel's header.
@@ -49,8 +47,7 @@ final class GitLogPanel: FlippedView {
         self.project = project
         self.feature = feature
         bar = GitLogFilterBar(store: store)
-        branches = GitLogBranchTree(store: store)
-        filterMenu = GitLogFilterMenu(store: store)
+        state = GitLogPanelState(store: store)
         let app = project.windowApp
         columns = GitLogColumns(
             wantedTree: app?.gitTreeWidth,
@@ -102,7 +99,7 @@ final class GitLogPanel: FlippedView {
         tree.onMenu = { [weak self] row, point in self?.showMenu(of: row, at: point) }
         tree.onToggleGroup = { [weak self] group in
             guard let self else { return }
-            branches.toggle(group: group)
+            state.branches.toggle(group: group)
             render()
         }
         table.onSelect = { [weak self] commit in self?.store.select(commit) }
@@ -264,7 +261,7 @@ final class GitLogPanel: FlippedView {
     // MARK: - Render
 
     private func render() {
-        reloadWhenGitMoved()
+        state.followGit()
         let hasCommits = store.hasCommits
         empty.isHidden = hasCommits
         commitLink.toolTip = Keymap.tip("Commit…", command: "commit", in: project?.windowApp?.settings.keymap ?? [:])
@@ -279,8 +276,8 @@ final class GitLogPanel: FlippedView {
         operationBar.isHidden = stop == nil
         let filters = store.filters
         let isMultiRepo = store.isMultiRepo
-        branches.follow()
-        tree.show(rows: branches.rows(), selection: branches.selection)
+        state.branches.follow()
+        tree.show(rows: state.branches.rows(), selection: state.branches.selection)
         let values: [GitLogChip: String?] = [
             .project: GitLogFilterMenu.projectsValue(filters.projects),
             .branch: GitLogFilterMenu.branchesValue(filters.branches),
@@ -288,7 +285,7 @@ final class GitLogPanel: FlippedView {
             .date: filters.date.map(GitLogFilterMenus.dateName),
             .paths: GitLogFilterMenu.pathsValue(filters.paths),
         ]
-        bar.show(values: values.compactMapValues(\.self), open: filterMenu.open, showsProjects: isMultiRepo)
+        bar.show(values: values.compactMapValues(\.self), open: state.filterMenu.open, showsProjects: isMultiRepo)
         table.show(
             commits: store.commits,
             graph: store.graph,
@@ -318,29 +315,18 @@ final class GitLogPanel: FlippedView {
         needsLayout = true
     }
 
-    /// Reads the log again when the branch, its counts or the changes of any repository move, as after a commit
-    /// or a fetch.
-    private func reloadWhenGitMoved() {
-        guard store.project != nil else { return }
-        let signature = store.gitSignature
-        if let gitSignature, gitSignature != signature {
-            Task { await store.reload() }
-        }
-        gitSignature = signature
-    }
-
     // MARK: - Branch tree
 
     private func click(_ row: BranchTreeRow, modifiers: NSEvent.ModifierFlags) {
         var click: BranchClick = []
         if modifiers.contains(.shift) { click.insert(.range) }
         if modifiers.contains(.command) { click.insert(.toggle) }
-        branches.click(row, click)
+        state.branches.click(row, click)
         render()
     }
 
     private func doubleClick(_ row: BranchTreeRow) {
-        branches.doubleClick(row)
+        state.branches.doubleClick(row)
         render()
     }
 
@@ -350,9 +336,9 @@ final class GitLogPanel: FlippedView {
     /// in Git log; several: Delete N branches alone. Delete goes through this panel's store either way.
     private func showMenu(of row: BranchTreeRow, at point: NSPoint) {
         guard let window, let feature else { return }
-        let picked = branches.selection
-        let target = branches.menuTarget(for: row)
-        if branches.selection != picked { render() }
+        let picked = state.branches.selection
+        let target = state.branches.menuTarget(for: row)
+        if state.branches.selection != picked { render() }
         guard let target else { return }
         let entries = feature.logBranchEntries(store, keys: target.keys, branch: target.branch, owner: target.owner)
         let menu = PopupMenu(entries, width: Metrics.rowMenuWidth)
@@ -362,19 +348,19 @@ final class GitLogPanel: FlippedView {
     // MARK: - Filters
 
     private func toggle(_ chip: GitLogChip) {
-        let reopen = filterMenu.open != chip
+        let reopen = state.filterMenu.open != chip
         popover?.close()
         guard reopen else { return }
         let width = FilterPopover.width(paths: chip == .paths)
         let view = bar.chip(chip)
-        let menus = GitLogFilterMenus(menu: filterMenu)
+        let menus = GitLogFilterMenus(menu: state.filterMenu)
         let made = FilterPopover(width: width, label: view.name) { query in menus.content(for: chip, query: query) }
         popover = made
-        filterMenu.show(chip)
+        state.filterMenu.show(chip)
         made.show(under: view) { [weak self, weak made] in
             guard let self, self.popover === made else { return }
             self.popover = nil
-            filterMenu.closed()
+            state.filterMenu.closed()
             self.render()
         }
         render()
@@ -388,10 +374,7 @@ final class GitLogPanel: FlippedView {
         setUp(details.tree) { [weak self] path in self?.openFile(path) }
         details.onGroupTree = { [weak self] tree, index in
             self?.setUp(tree) { [weak self] path in
-                // The first parent's group shows what the top's files do: the merge against that parent.
-                let parents = self?.store.selectedParents ?? []
-                let parent = index > 0 && index < parents.count ? parents[index].hash : nil
-                self?.openFile(path, against: parent)
+                self?.openFile(path, against: self?.state.parentToCompare(group: index))
             }
         }
     }
@@ -434,9 +417,7 @@ final class GitLogPanel: FlippedView {
             open: { [weak self] in self?.openInReview(commit) },
             copyHash: { [weak window] in CopyNotice.copy(commit.hash, as: .hash, in: window) },
             cherryPick: store.store(of: commit.project).flatMap { repository in
-                // The branches read are the selected commit's: of another one, they tell nothing of this one.
-                let holdsIt = store.selectedHash == commit.hash && store.selectedBranches.contains("HEAD")
-                return feature?.cherryPickItem(commit, in: repository, holdsIt: holdsIt)
+                feature?.cherryPickItem(commit, in: repository, holdsIt: state.holdsHead(commit))
             }
         )
         let menu = PopupMenu(entries, width: Metrics.rowMenuWidth)

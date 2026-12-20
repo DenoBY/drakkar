@@ -18,6 +18,7 @@ enum GitLogFetchScenario {
         covers: ScenarioPaths(
             "Sources/DrakkarUI/Git/FetchRefreshButton.swift",
             "Sources/DrakkarUI/Git/GitLogPanel.swift",
+            "Sources/DrakkarState/Git/GitLogPanelState.swift",
             "Sources/DrakkarUI/Git/GitLogFilterBar.swift",
             "Sources/DrakkarState/Git/GitLogStore+Fetch.swift",
             "Sources/DrakkarModel/Git/GitParser+Fetch.swift",
