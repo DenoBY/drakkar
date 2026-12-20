@@ -36,7 +36,7 @@ enum AgentStatusScenario {
             "Sources/DrakkarModel/Agents/",
             "Sources/DrakkarModel/Hooks/",
             "Sources/DrakkarModel/Project/AbsolutePath.swift",
-            "Sources/DrakkarState/Agents/AppStore+TurnFacts.swift",
+            "Sources/DrakkarState/Agents/AgentRuns+TurnFacts.swift",
             "Sources/DrakkarState/Tabs/PaneModel+Turn.swift",
             "Sources/DrakkarHost/Agents/AgentTurns.swift",
             "Sources/DrakkarHost/HostEngine+Turns.swift",
@@ -47,7 +47,7 @@ enum AgentStatusScenario {
             "Sources/DrakkarModel/Process/DurationSeconds.swift",
             "Sources/DrakkarModel/Process/ServerProbe.swift",
             "Sources/Drakkar/Debug/Scenarios/QuitBusyScenario.swift",
-            "Sources/DrakkarState/Agents/AppStore+UsageLimit.swift",
+            "Sources/DrakkarState/Agents/AgentRuns+UsageLimit.swift",
         ).adding(Scenarios.tabs, Scenarios.agentNotices),
         summary:
             "A claude tab out of sight stops with two background agents: 2 agents ● waiting, a blue ring, "

@@ -38,7 +38,7 @@ enum TabRowsScenario {
             "Sources/DrakkarUI/Workspaces/ContextMeterView.swift",
             "Sources/DrakkarUI/Workspaces/AgentWorktreeRows.swift",
             "Sources/DrakkarUI/Workspaces/WorkspacesSidebar+Worktrees.swift",
-            "Sources/DrakkarState/App/AppStore+StatusLine.swift",
+            "Sources/DrakkarState/Agents/AgentRuns+StatusLine.swift",
             "Sources/DrakkarState/Project/AgentCopies/AgentCopies+Owners.swift",
             "Sources/DrakkarState/Project/AgentCopies/AgentCopies+Subagents.swift",
             "Sources/DrakkarState/Project/AgentCopies/AgentCopies+Clean.swift",

@@ -34,9 +34,9 @@ enum WorkspaceWaitScenario {
     static let scenario = Scenario(
         block: .mcp,
         covers: ScenarioPaths(
-            "Sources/DrakkarState/Agents/AppStore+WorkspaceHolds.swift",
-            "Sources/DrakkarState/Agents/AppStore+WorkspaceReports.swift",
-            "Sources/DrakkarState/Agents/AppStore+WorkTold.swift",
+            "Sources/DrakkarState/Agents/AgentRuns+WorkspaceHolds.swift",
+            "Sources/DrakkarState/Agents/AgentRuns+WorkspaceReports.swift",
+            "Sources/DrakkarState/Agents/AgentRuns+WorkTold.swift",
             "Sources/Drakkar/EngineHooks.swift",
             "Sources/DrakkarHost/Tools/HostEngine+WorkspaceTools.swift",
             "Sources/DrakkarHost/Claude/AgentFiles/HookSettings.swift",
