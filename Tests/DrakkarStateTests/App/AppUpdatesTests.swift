@@ -158,6 +158,38 @@ struct AppUpdatesTests {
         #expect(updates.phase == .checking)
     }
 
+    @Test("An installation that stopped after Restart shows why in the window, and Retry downloads the update again")
+    func installFailed() {
+        let harness = Harness()
+        let (updates, updater) = started(harness)
+        updater.tell(.ready(Self.offer))
+        updates.restart()
+        updater.tell(.installFailed(.noPermission(folder: "/Applications")))
+        #expect(updates.phase == .installFailed(Self.offer, .noPermission(folder: "/Applications")))
+        #expect(!updates.isRestarting)
+        #expect(updates.isWindowShown)
+        let shown = harness.store.noticeCenter.stacks.values.flatMap(\.self)
+        #expect(shown.isEmpty)
+        updates.hideWindow()
+        updates.checkForUpdates()
+        #expect(updates.isWindowShown)
+        #expect(updater.checks == 0)
+        updates.retry()
+        #expect(updater.checks == 1)
+        updater.tell(.checking, .found(Self.offer, downloaded: false, userAsked: true))
+        #expect(updater.choices == [.install])
+        #expect(updates.phase == .downloading(Self.offer, UpdateProgress(received: 0, expected: 141_400_000)))
+    }
+
+    @Test("Why an installation stopped, and what Retry does about it")
+    func installProblemWords() {
+        let denied = InstallProblem.noPermission(folder: "/Applications")
+        #expect(denied.sentence == "The installation stopped: macOS did not let Drakkar replace itself in /Applications.")
+        #expect(denied.retry == "Retry downloads it again, then macOS asks for permission again.")
+        #expect(InstallProblem.damaged.sentence == "The installation stopped: the downloaded update is damaged.")
+        #expect(InstallProblem.damaged.retry == "Retry downloads it again.")
+    }
+
     @Test("Another version's withdrawal leaves the update in hand as it is")
     func readyWithdrawnOfAnotherVersion() {
         let harness = Harness()

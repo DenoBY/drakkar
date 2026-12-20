@@ -183,6 +183,24 @@ final class UpdateWindow {
                 cancel: { [updates] in updates.later() },
                 confirm: { [updates] in updates.retry() }
             )
+        case .installFailed(let offer, let problem):
+            let box = ConnectionProblemBox()
+            box.show(
+                message: problem.sentence,
+                fix: "\(problem.retry) Drakkar \(updates.currentVersion) keeps working meanwhile."
+            )
+            return dialog(
+                "Could not install Drakkar \(offer.version)",
+                accessory: installed,
+                parts: [box],
+                hint: [.confirm("retry"), .close],
+                buttons: [
+                    button("Close", .plain) { [updates] in updates.hideWindow() },
+                    button("Retry", .primary) { [updates] in updates.retry() },
+                ],
+                cancel: { [updates] in updates.hideWindow() },
+                confirm: { [updates] in updates.retry() }
+            )
         }
     }
 

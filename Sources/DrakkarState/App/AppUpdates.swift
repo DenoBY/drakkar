@@ -58,6 +58,8 @@ package enum AppUpdaterEvent: Sendable, Hashable {
     case readyWithdrawn(UpdateOffer)
     /// The check or the download failed.
     case failed(UpdateFailure)
+    /// The installation of the downloaded update stopped: the updater no longer has the download.
+    case installFailed(InstallProblem)
     /// The updater no longer waits for an answer to the update it found.
     case sessionEnded
 }
@@ -94,6 +96,36 @@ package struct UpdateFailure: Sendable, Hashable {
             return "The download stopped: \(reason)"
         }
         return "The download stopped at \(progress.text): \(reason)"
+    }
+}
+
+/// Why the installation of a downloaded update stopped.
+///
+/// Sparkle forgets the download of an installation that stopped, so Retry always downloads it again.
+package enum InstallProblem: Sendable, Hashable {
+    /// macOS did not let Drakkar replace itself in `folder`, as when its password was not given.
+    case noPermission(folder: String)
+    /// The downloaded update did not unpack, or its signature did not match.
+    case damaged
+    /// Anything else, the end of a sentence in the updater's words.
+    case other(String)
+
+    /// Such as `The installation stopped: the downloaded update is damaged.`
+    package var sentence: String {
+        switch self {
+        case .noPermission(let folder):
+            "The installation stopped: macOS did not let Drakkar replace itself in \(folder)."
+        case .damaged: "The installation stopped: the downloaded update is damaged."
+        case .other(let reason): "The installation stopped: \(reason)"
+        }
+    }
+
+    /// What Retry does.
+    package var retry: String {
+        switch self {
+        case .noPermission: "Retry downloads it again, then macOS asks for permission again."
+        case .damaged, .other: "Retry downloads it again."
+        }
     }
 }
 
@@ -157,11 +189,14 @@ package enum UpdatePhase: Sendable, Hashable {
     case ready(UpdateOffer)
     case checkFailed(reason: String)
     case downloadFailed(UpdateOffer, reason: String, progress: UpdateProgress?)
+    /// Downloaded, and its installation stopped.
+    case installFailed(UpdateOffer, InstallProblem)
 
     /// The update the phase is about.
     package var offer: UpdateOffer? {
         switch self {
-        case .available(let offer), .downloading(let offer, _), .ready(let offer), .downloadFailed(let offer, _, _):
+        case .available(let offer), .downloading(let offer, _), .ready(let offer), .downloadFailed(let offer, _, _),
+            .installFailed(let offer, _):
             offer
         case .idle, .checking, .upToDate, .checkFailed: nil
         }
@@ -295,7 +330,7 @@ package final class AppUpdates {
         isWindowShown = true
         windowRequests += 1
         switch phase {
-        case .downloading, .ready, .downloadFailed: return
+        case .downloading, .ready, .downloadFailed, .installFailed: return
         case .available where awaitsChoice: return
         default: break
         }
@@ -363,6 +398,8 @@ package final class AppUpdates {
             updater?.check()
         case .downloadFailed(let offer, _, _):
             takeBackNotice()
+            retryDownload(offer)
+        case .installFailed(let offer, _):
             retryDownload(offer)
         default: break
         }
@@ -432,6 +469,7 @@ package final class AppUpdates {
         case .ready(let offer): ready(offer)
         case .readyWithdrawn(let offer): readyWithdrawn(offer)
         case .failed(let failure): failed(failure)
+        case .installFailed(let problem): installFailed(problem)
         case .sessionEnded: sessionEnded()
         }
     }
@@ -509,6 +547,18 @@ package final class AppUpdates {
             phase = .downloadFailed(offer, reason: sentence, progress: progress)
             tell(UpdateNotice(.downloadFailed(reason: sentence), offer: offer))
         }
+    }
+
+    /// Shows why the installation the user started stopped, in the window, over the notice of the update ready.
+    private func installFailed(_ problem: InstallProblem) {
+        installWhenFound = nil
+        awaitsChoice = false
+        isRestarting = false
+        guard let offer = phase.offer else { return }
+        takeBackNotice()
+        phase = .installFailed(offer, problem)
+        isWindowShown = true
+        windowRequests += 1
     }
 
     private func sessionEnded() {

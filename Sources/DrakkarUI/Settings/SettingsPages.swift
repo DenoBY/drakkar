@@ -752,6 +752,7 @@ private struct UpdateStatus: View {
             case .available(let offer): "\(offer.version) is available"
             case .checkFailed: "could not check"
             case .downloadFailed(let offer, _, _): "could not download \(offer.version)"
+            case .installFailed(let offer, _): "could not install \(offer.version)"
             }
         return AttributedString([current, doing].compactMap(\.self).joined(separator: " · "))
     }
@@ -764,7 +765,7 @@ private struct UpdateStatus: View {
         case .checkFailed: ("Try again", updates.checkForUpdates)
         case .ready: ("Restart…", updates.showWindow)
         case .available: ("Install…", updates.showWindow)
-        case .downloadFailed: ("Retry…", updates.showWindow)
+        case .downloadFailed, .installFailed: ("Retry…", updates.showWindow)
         case .checking, .downloading: nil
         }
     }
