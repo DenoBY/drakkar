@@ -359,7 +359,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         installFiles(locator: locator, files: thisMacFiles, machine: thisMacServers)
         machines?.windows = self
         store.machineRestarts = self
-        store.paneTerminals = pool
+        store.agentRuns.paneTerminals = pool
         let reviews = ReviewCenter(services: Self.makeReviewServices(thisMac: thisMac.client), app: store)
         store.reviews = reviews
         let review = ReviewCoordinator(center: reviews, pool: pool)

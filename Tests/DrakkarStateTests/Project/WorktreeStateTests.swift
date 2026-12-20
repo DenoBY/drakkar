@@ -295,7 +295,7 @@ struct BusyCopyTests {
             $0[copy] = [.process(pid: 4242, name: "swiftpm-testing-helper")]
             $0[other] = [.process(pid: 5151, name: "swift-build")]
         }
-        harness.store.busyProcessCheckInterval = .milliseconds(10)
+        harness.store.agentRuns.busyProcessCheckInterval = .milliseconds(10)
         let project = await harness.open()
         let models = project.agentWorktrees(of: project.main)
         // The refresh that listed the copies checked them.
@@ -322,7 +322,7 @@ struct BusyCopyTests {
         let harness = Harness()
         let copy = harness.addAgentCopy("agent-a", parent: harness.root)
         harness.occupancy.reasons.withLock { $0[copy] = [.process(pid: 4242, name: "sleep")] }
-        harness.store.busyProcessCheckInterval = .milliseconds(10)
+        harness.store.agentRuns.busyProcessCheckInterval = .milliseconds(10)
         let project = await harness.open()
         let askedBefore = harness.occupancy.asked.withLock { $0.count }
 

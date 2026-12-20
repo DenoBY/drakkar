@@ -32,11 +32,11 @@ struct ShellAgentEnvironmentTests {
         )
         let scratch = try #require(await fixture.harness.scratchAgent())
 
-        #expect(await fixture.app.shellAgentEnvironment(ofPane: main.agentID) == ["MINE": "MINE-value"])
-        #expect(await fixture.app.shellAgentEnvironment(ofPane: child.agentID) == ["MINE": "MINE-value"])
-        #expect(await fixture.app.shellAgentEnvironment(ofPane: scratch).isEmpty)
-        #expect(await fixture.app.shellAgentEnvironment(ofPane: UUID().uuidString.lowercased()).isEmpty)
-        #expect(await fixture.app.shellAgentEnvironment(ofPane: "").isEmpty)
+        #expect(await fixture.app.agentRuns.shellAgentEnvironment(ofPane: main.agentID) == ["MINE": "MINE-value"])
+        #expect(await fixture.app.agentRuns.shellAgentEnvironment(ofPane: child.agentID) == ["MINE": "MINE-value"])
+        #expect(await fixture.app.agentRuns.shellAgentEnvironment(ofPane: scratch).isEmpty)
+        #expect(await fixture.app.agentRuns.shellAgentEnvironment(ofPane: UUID().uuidString.lowercased()).isEmpty)
+        #expect(await fixture.app.agentRuns.shellAgentEnvironment(ofPane: "").isEmpty)
         store.stop()
     }
 
@@ -52,12 +52,12 @@ struct ShellAgentEnvironmentTests {
         )
         let scratch = try #require(await fixture.harness.scratchAgent())
         let terminals = SessionsOfPanes(sessions: [pane.id: 4242])
-        fixture.app.paneTerminals = terminals
+        fixture.app.agentRuns.paneTerminals = terminals
 
-        #expect(fixture.app.shellPaneSession(ofPane: pane.agentID) == 4242)
-        #expect(fixture.app.shellPaneSession(ofPane: other.agentID) == nil)
-        #expect(fixture.app.shellPaneSession(ofPane: scratch) == nil)
-        #expect(fixture.app.shellPaneSession(ofPane: "") == nil)
+        #expect(fixture.app.agentRuns.shellPaneSession(ofPane: pane.agentID) == 4242)
+        #expect(fixture.app.agentRuns.shellPaneSession(ofPane: other.agentID) == nil)
+        #expect(fixture.app.agentRuns.shellPaneSession(ofPane: scratch) == nil)
+        #expect(fixture.app.agentRuns.shellPaneSession(ofPane: "") == nil)
         fixture.connections.stop()
     }
 }

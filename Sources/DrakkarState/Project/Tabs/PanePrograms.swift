@@ -14,10 +14,8 @@ protocol PaneProgramsApp: AnyObject {
     func scheduleSave()
     /// The plugin folder of the flows the agents of the project at `root` start with.
     func flowPluginFolder(forProject root: URL) -> URL?
-    func launchAgent(in pane: PaneModel, start: AgentStart?)
-    func agentExited(_ pane: PaneModel, code: Int32)
-    func tellTurn(_ fact: AgentTurnFact, of pane: PaneModel)
-    func endSubagentSessions(of panes: [PaneModel])
+    /// The agents of this Mac's panes.
+    var agentRunsApp: any ProjectAgentRunsApp { get }
     /// Ends the sessions of panes on servers.
     var serverAgentsApp: any ProjectServerAgentsApp { get }
 }
@@ -67,7 +65,7 @@ extension ProjectStore: PaneProgramsDelegate {
     }
 
     func tellStatusChanged(of pane: PaneModel, in tab: TabModel, from before: AgentStatus) {
-        app?.statusChanged(of: pane, in: tab, of: self, from: before)
+        app?.agentRunsApp.statusChanged(of: pane, in: tab, of: self, from: before)
     }
 
     func tellCommandFinished(in pane: PaneModel, exitCode: Int?, duration: Duration) {
@@ -128,7 +126,7 @@ package final class PanePrograms {
             // The server's host launches it with its own program and files.
             delegate?.launchServerAgent(in: pane, start: start)
         } else {
-            app?.launchAgent(in: pane, start: start)
+            app?.agentRunsApp.launchAgent(in: pane, start: start)
         }
         app?.inbox.noteAgentStatusChanged()
         app?.scheduleSave()
@@ -188,12 +186,12 @@ package final class PanePrograms {
     }
 
     private func noteExit(of pane: PaneModel, code: Int32) {
-        app?.endSubagentSessions(of: [pane])
+        app?.agentRunsApp.endSubagentSessions(of: [pane])
         let before = pane.displayStatus
         // A session that ended with its machine is no exit of its agent: the host that started anew knows nothing of
         // it, and the restart's one notice tells it, not a notice of each agent.
         if let app, pane.endedWithMachine == nil {
-            app.agentExited(pane, code: code)
+            app.agentRunsApp.agentExited(pane, code: code)
         } else {
             pane.noteExit(code: code)
         }
@@ -230,9 +228,9 @@ package final class PanePrograms {
             if let duration { delegate?.tellCommandFinished(in: pane, exitCode: exitCode, duration: duration) }
             return
         }
-        app?.endSubagentSessions(of: [pane])
+        app?.agentRunsApp.endSubagentSessions(of: [pane])
         pane.leaveShell()
-        app?.tellTurn(.shellLeft, of: pane)
+        app?.agentRunsApp.tellTurn(.shellLeft, of: pane)
         app?.scheduleSave()
     }
 

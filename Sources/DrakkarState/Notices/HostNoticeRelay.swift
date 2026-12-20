@@ -155,7 +155,7 @@ package final class HostNoticeRelay {
     /// with no pane here is shown by what the notice says.
     private func present(_ notice: HostNotice, of host: HostID) {
         guard let kind = Self.kind(of: notice.kind), let agentID = notice.agentID else { return }
-        guard let pane = app?.runningAgent(agentID)?.pane else {
+        guard let pane = app?.agentRuns.runningAgent(agentID)?.pane else {
             if host != app?.services.thisMacId { presentUnplaced(notice, kind, of: host) }
             return
         }
@@ -183,7 +183,7 @@ package final class HostNoticeRelay {
     private func showHeld(_ agentID: String) {
         guard let waiting = held.removeValue(forKey: agentID) else { return }
         waiting.until.cancel()
-        guard let pane = app?.runningAgent(agentID)?.pane else { return }
+        guard let pane = app?.agentRuns.runningAgent(agentID)?.pane else { return }
         show(waiting.kind, of: pane, key: waiting.key)
     }
 
@@ -254,7 +254,7 @@ package final class HostNoticeRelay {
             let clock = ContinuousClock()
             let deadline = clock.now + Self.placeWait
             while clock.now < deadline {
-                if let place = app.runningAgent(agent.agentID)?.place {
+                if let place = app.agentRuns.runningAgent(agent.agentID)?.place {
                     app.showTab(id: place.tab.id.uuidString)
                     return
                 }

@@ -516,12 +516,12 @@ package final class ProjectStore: Identifiable {
         // Subagents of an earlier run are gone: their clean copies have nothing left to give.
         let copies = agentCopies.subagentCopies().map(\.copy)
         if let app {
-            let launch = app.subagentActivity.launchedAt
+            let launch = app.subagentsApp.subagentActivity.launchedAt
             let earlier = copies.filter { copy in
                 // Without a date it may be this run's: kept rather than taken for over.
                 watch.madeAt(of: copy.path).map { $0 < launch } ?? false
             }
-            app.subagentActivity.noteEarlierCopies(earlier.map(\.path))
+            app.subagentsApp.subagentActivity.noteEarlierCopies(earlier.map(\.path))
         }
         agentCopies.scheduleSubagentCopyChecks(of: copies)
     }
@@ -566,7 +566,7 @@ package final class ProjectStore: Identifiable {
         // project that lives only on a server.
         app?.machinesApp.keepHeldNotes(of: (isServerPlace && places.home == nil ? [self] : []) + places.stores)
         places.closeStores()
-        app?.agentsStopped(tabs.flatMap(\.orderedPanes))
+        app?.agentRunsApp.agentsStopped(tabs.flatMap(\.orderedPanes))
         stopWatching()
         // Closed while it loaded: the layout went back to Welcome and must not open here.
         tabState.dropSavedTabs()

@@ -35,6 +35,7 @@ enum MultiRepoWorkspaceScenario {
             "Sources/DrakkarState/Project/AgentCopies/AgentCopies+Groups.swift",
             "Sources/DrakkarState/Project/Groups/AppWorkspaceGroups.swift",
             "Sources/DrakkarState/Project/AgentCopies/AgentCopies+Subagents.swift",
+            "Sources/DrakkarState/Agents/AgentRuns+Subagents.swift",
             "Sources/DrakkarState/App/TrashKeeper.swift",
             "Sources/DrakkarState/Project/Groups/WorkspaceGroups+Records.swift",
             "Sources/DrakkarState/Project/Creation/WorkspaceCreation+Groups.swift",

@@ -21,11 +21,11 @@ extension AppStore {
         agentID: String,
         context: ToolContext = .agent
     ) async -> Result<AgentToolAnswer, HostError> {
-        placeAgents()
-        agentPlacements.tell(running: workspacesRunning())
+        agentRuns.placeAgents()
+        agentRuns.agentPlacements.tell(running: workspacesRunning())
         let params = AgentToolParams(agentID: agentID, tool: tool, arguments: arguments, context: context)
         do {
-            return .success(try await agentPlacements.tool(params))
+            return .success(try await agentRuns.agentPlacements.tool(params))
         } catch {
             return .failure(error)
         }

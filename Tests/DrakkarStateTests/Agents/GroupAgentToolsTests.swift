@@ -98,7 +98,7 @@ struct GroupAgentToolsTests {
         #expect(!fixture.root.tabs(for: model).isEmpty)
         // Its agent works in the folder's project, whose connections and automations it reaches.
         let pane = try #require(fixture.root.tabs(for: model).flatMap(\.orderedPanes).first)
-        let placed = fixture.disk.app.agentPlacement(of: pane).workspace
+        let placed = fixture.disk.app.agentRuns.agentPlacement(of: pane).workspace
         #expect(placed?.project == fixture.root.project.root.path(percentEncoded: false))
 
         let taken = await fixture.call(

@@ -63,7 +63,7 @@ struct WorkspaceReportsTests {
         /// Starts the wait of the creator's `Stop` hook, once it is held.
         func waitForReports() async -> Task<WorkspaceReportsAnswer?, Never> {
             let wait = Task { await harness.hooks.waitForReports(ofAgent: pane.agentID) }
-            #expect(await eventually { store.waitsForReports(pane) })
+            #expect(await eventually { store.agentRuns.waitsForReports(pane) })
             return wait
         }
 
@@ -205,7 +205,7 @@ struct WorkspaceReportsTests {
         #expect(
             await eventually { (await creator.harness.hooks.reports()).values.first?.report.text == "Still deploying." }
         )
-        #expect(creator.store.waitsForReports(creator.pane))
+        #expect(creator.store.agentRuns.waitsForReports(creator.pane))
         #expect(creator.pane.holdingWorkspaces == 1)
 
         creator.send(.userPromptSubmit, prompt: "check the deploy", to: child.pane)
@@ -235,7 +235,7 @@ struct WorkspaceReportsTests {
         #expect(
             await eventually { (await creator.harness.hooks.reports()).values.first?.report.text == "Build is slow." }
         )
-        #expect(creator.store.waitsForReports(creator.pane))
+        #expect(creator.store.agentRuns.waitsForReports(creator.pane))
         #expect(creator.pane.holdingWorkspaces == 1)
         creator.send(.userPromptSubmit, source: "system", to: child.pane)
         creator.send(.stop, message: "Built.", shells: [:], to: child.pane)
@@ -374,7 +374,7 @@ struct WorkspaceReportsTests {
         let checks = probe.asked.withLock { $0.count }
         #expect(await eventually { probe.asked.withLock { $0.count } >= checks + 2 })
         #expect(child.pane.statusWord == "waiting · 1 shell")
-        #expect(creator.store.waitsForReports(creator.pane))
+        #expect(creator.store.agentRuns.waitsForReports(creator.pane))
 
         creator.send(.userPromptSubmit, source: "system", to: child.pane)
         creator.send(.stop, message: "All checks pass.", shells: [:], to: child.pane)
@@ -431,7 +431,7 @@ struct WorkspaceReportsTests {
         // The hook's time is up, or its connection drops.
         wait.cancel()
         #expect(await wait.value == nil)
-        #expect(await eventually { !creator.store.waitsForReports(creator.pane) })
+        #expect(await eventually { !creator.store.agentRuns.waitsForReports(creator.pane) })
         #expect(creator.pane.displayStatus == .waiting(agents: 0, workspaces: 1))
 
         creator.send(.stop, message: "Form built.", to: child.pane)
@@ -535,7 +535,7 @@ struct WorkspaceReportsTests {
 
         creator.send(.sessionStart, source: "startup", to: agent)
         try await Task.sleep(for: .milliseconds(100))
-        #expect(creator.store.waitsForReports(creator.pane))
+        #expect(creator.store.agentRuns.waitsForReports(creator.pane))
         creator.send(.userPromptSubmit, source: "user", to: agent)
         creator.send(.stop, message: "Form built.", to: agent)
         let name = creator.project.toolName(of: workspace)
@@ -605,14 +605,14 @@ struct WorkspaceReportsTests {
         creator.send(.userPromptSubmit, source: "user", to: grandchild)
         creator.send(.stop, message: "Made grid, waiting.", to: child.pane)
         let childWait = Task { await creator.harness.hooks.waitForReports(ofAgent: child.pane.agentID) }
-        #expect(await eventually { creator.store.waitsForReports(child.pane) })
+        #expect(await eventually { creator.store.agentRuns.waitsForReports(child.pane) })
         creator.send(.stop)
         let wait = await creator.waitForReports()
 
         creator.send(.stop, message: "Grid built.", to: grandchild)
         #expect(creator.sent(await childWait.value)?.contains("Grid built.") == true)
         try await Task.sleep(for: .milliseconds(100))
-        #expect(creator.store.waitsForReports(creator.pane))
+        #expect(creator.store.agentRuns.waitsForReports(creator.pane))
         creator.send(.userPromptSubmit, source: "system", to: child.pane)
         creator.send(.stop, message: "Form built on the grid.", to: child.pane)
         #expect(creator.sent(await wait.value) == report("Workspace \(child.name) finished:\nForm built on the grid."))
@@ -636,7 +636,7 @@ struct WorkspaceReportsTests {
         creator.send(.stop, message: "Tests started.", shells: [:], to: child.pane)
         try await Task.sleep(for: .milliseconds(100))
         #expect(child.pane.status == .waiting(agents: 0))
-        #expect(creator.store.waitsForReports(creator.pane))
+        #expect(creator.store.agentRuns.waitsForReports(creator.pane))
         creator.send(.userPromptSubmit, source: "system", to: child.pane)
         creator.send(.stop, message: "All tests pass.", shells: [:], to: child.pane)
         #expect(creator.sent(await wait.value) == report("Workspace \(child.name) finished:\nAll tests pass."))
@@ -800,7 +800,7 @@ struct WorkspaceReportsTests {
         let wait = await creator.waitForReports()
         creator.send(.userPromptSubmit, source: "user")
         #expect(creator.sent(await wait.value) == nil)
-        #expect(!creator.store.waitsForReports(creator.pane))
+        #expect(!creator.store.agentRuns.waitsForReports(creator.pane))
 
         creator.send(.stop, message: "Form built.", to: child.pane)
         #expect(await eventually { (await creator.harness.hooks.reports()).count == 1 })
@@ -819,10 +819,10 @@ struct WorkspaceReportsTests {
         let first = await creator.waitForReports()
         let second = Task { await creator.harness.hooks.waitForReports(ofAgent: creator.pane.agentID) }
         #expect(creator.sent(await first.value) == nil)
-        #expect(await eventually { creator.store.waitsForReports(creator.pane) })
+        #expect(await eventually { creator.store.agentRuns.waitsForReports(creator.pane) })
         second.cancel()
         #expect(creator.sent(await second.value) == nil)
-        #expect(await eventually { !creator.store.waitsForReports(creator.pane) })
+        #expect(await eventually { !creator.store.agentRuns.waitsForReports(creator.pane) })
     }
 
     @Test("After /clear the reports reach the creator's new session: by its wait, or as missed at its start")
@@ -941,7 +941,7 @@ struct WorkspaceReportsTests {
         #expect((await creator.harness.hooks.reports()).values.first?.report.resetsAt == reset)
         #expect(await eventually { creator.pane.displayStatus == .limit(resetsAt: reset) })
         try await Task.sleep(for: .milliseconds(100))
-        #expect(creator.store.waitsForReports(creator.pane))
+        #expect(creator.store.agentRuns.waitsForReports(creator.pane))
 
         creator.send(.userPromptSubmit, source: "user")
         #expect(creator.sent(await wait.value) == nil)

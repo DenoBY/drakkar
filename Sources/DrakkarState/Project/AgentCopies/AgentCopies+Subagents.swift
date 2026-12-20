@@ -319,126 +319,6 @@ struct CopyCommits: Hashable {
     let parentTip: String
 }
 
-extension AppStore {
-    /// Returns whether the agent process of `runner` still runs the subagent in a pane of Drakkar's.
-    ///
-    /// Esc stops a subagent without a subagent end, and a pane that exited or closed sends no
-    /// session end: so a subagent not in the background counts only while its pane works or waits.
-    func isAlive(_ runner: SubagentRunner) -> Bool {
-        guard let id = runner.pane, let pane = runningAgent(id)?.pane, pane.kind.isAgent, pane.exit == nil
-        else { return false }
-        return runner.inBackground || pane.displayStatus.isBusy
-    }
-
-    /// Sessions of the agent processes running in panes now, and of the other processes that carry a pane's
-    /// id (``PaneModel/otherSessions``).
-    ///
-    /// A pane whose agent process Drakkar saw end runs none, though it shows its session until it closes or
-    /// reports its exit; the other processes go on without it.
-    var liveAgentSessions: Set<String> {
-        var sessions = Set<String>()
-        let ended = subagentActivity.endedPanes
-        let panes = projects.flatMap(\.tabs).flatMap(\.orderedPanes) + panesOutsideTabs
-        for pane in panes {
-            sessions.formUnion(pane.otherSessions)
-            guard pane.kind.isAgent, pane.exit == nil, !ended.contains(pane.agentID) else { continue }
-            if let session = pane.sessionID { sessions.insert(session) }
-        }
-        return sessions
-    }
-
-    /// Follows subagents through one agent event and checks the copies it may have freed: those of the
-    /// subagents it stopped, the one a returned call names, every one after the end of a session, those of
-    /// subagents a later end of turn shows never started.
-    ///
-    /// A copy a returned call or a subagent's end in it names that no project lists yet is found by the
-    /// refresh this asks for, whose counts check it.
-    func followSubagentCopies(_ event: AgentEvent) {
-        let before = subagentActivity
-        subagentActivity.record(event)
-        if subagentActivity != before { subagentRuns += 1 }
-        freeUnstartedCopies(after: event)
-        let activity = subagentActivity
-        let ended = activity.stopped.subtracting(before.stopped)
-        let matches: (WorkspaceModel, DrakkarWorktreeMarker) -> Bool
-        // A copy the event names that no project lists yet is worth a refresh.
-        var namesCopy = false
-        switch event.kind {
-        case .helperLaunched(let launch):
-            guard let path = launch.copy else { return }
-            let key = PathKey.normalized(path)
-            matches = { copy, _ in PathKey.normalized(copy.path) == key }
-            namesCopy = true
-        case .sessionEnded:
-            matches = { _, _ in true }
-        default:
-            guard !ended.isEmpty else { return }
-            matches = { copy, marker in activity.agentID(of: marker, at: copy.path).map(ended.contains) ?? false }
-            if case .subagentEnded(_, let maybeInCopy) = event.kind { namesCopy = maybeInCopy }
-        }
-        var found = false
-        for project in allStores {
-            let copies = project.agentCopies.subagentCopies().filter { matches($0.copy, $0.marker) }.map(\.copy)
-            found = found || !copies.isEmpty
-            project.agentCopies.scheduleSubagentCopyChecks(of: copies)
-        }
-        // Most subagents run without a copy: only a named one is worth a refresh. A wrong guess costs one.
-        if !found, namesCopy, let agentID = event.paneID,
-            let project = place(ofAgent: agentID)?.project
-        {
-            // A copy of a workspace of several repositories is one per project: their stores list them.
-            for store in [project] + project.members { store.watch.scheduleRefresh() }
-        }
-    }
-}
-
-extension AppStore {
-    /// Ends the sessions of the agent processes in `panes`, which close or exit without a
-    /// session end, and checks the copies they may have freed.
-    ///
-    /// The checks run even when a session end ended them already: its checks may have found the exiting
-    /// agent process still in its copy.
-    func endSubagentSessions(of panes: [PaneModel]) {
-        let ending = panes.filter { $0.kind.isAgent }
-        guard !ending.isEmpty else { return }
-        let before = subagentActivity
-        for pane in ending {
-            subagentActivity.endPane(pane.agentID, session: pane.sessionID)
-            if let session = pane.sessionID { services.hookServer.forget(session: session) }
-        }
-        if subagentActivity != before { subagentRuns += 1 }
-        for project in allStores {
-            project.agentCopies.scheduleSubagentCopyChecks(of: project.agentCopies.subagentCopies().map(\.copy))
-        }
-    }
-
-    /// Notes that `pane` starts an agent process again before its session start says so: a check meanwhile
-    /// must find the session it shows live.
-    func agentStarts(in pane: PaneModel) {
-        let before = subagentActivity
-        subagentActivity.agentStarts(inPane: pane.agentID)
-        if subagentActivity != before { subagentRuns += 1 }
-    }
-
-    /// Frees the copies of subagents a main agent's end of turn shows never started
-    /// (``SubagentActivity/unstartedAgent(of:endingTurn:)``); an empty one goes.
-    ///
-    /// The user's next prompt is no such end: it may come mid-turn, or while a background call is queued.
-    private func freeUnstartedCopies(after event: AgentEvent) {
-        // Most events end no turn: no need to walk the copies.
-        guard event.work != nil, event.subagentID == nil else { return }
-        for project in allStores {
-            let unstarted = project.agentCopies.subagentCopies().compactMap { copy, marker in
-                subagentActivity.unstartedAgent(of: marker, endingTurn: event).map { (copy: copy, agent: $0) }
-            }
-            guard !unstarted.isEmpty else { continue }
-            subagentActivity.noteUnstarted(unstarted.map(\.agent))
-            subagentRuns += 1
-            project.agentCopies.scheduleSubagentCopyChecks(of: unstarted.map(\.copy))
-        }
-    }
-}
-
 extension AgentCopies {
     // MARK: - Subagents' copies
 
@@ -454,14 +334,14 @@ extension AgentCopies {
     /// (``SubagentActivity/mayWork(in:at:liveSessions:)``); its row says `working` and Clean up leaves it.
     ///
     /// The same rule as the automatic removal's: a subagent its agent process still runs (Quit's
-    /// ``AppStore/isAlive(_:)``) is always among these, so Clean up keeps every copy it kept before.
+    /// ``AgentRuns/isAlive(_:)``) is always among these, so Clean up keeps every copy it kept before.
     package func runsAgent(_ copy: WorkspaceModel) -> Bool {
         guard let app else { return false }
         // Observed: the hooks' news reaches the rows through it.
-        _ = app.subagentRuns
-        let activity = app.subagentActivity
+        _ = app.subagentsApp.subagentRuns
+        let activity = app.subagentsApp.subagentActivity
         guard let marker = subagentMarker(of: copy) else { return activity.runsWorkflowAgent(at: copy.path) }
-        return activity.mayWork(in: marker, at: copy.path, liveSessions: app.liveAgentSessions)
+        return activity.mayWork(in: marker, at: copy.path, liveSessions: app.subagentsApp.liveAgentSessions)
     }
 
     /// The state of an agent's copy as its row shows it: `working` while its agent works there, whatever
@@ -504,7 +384,7 @@ extension AgentCopies {
     /// branch is merged, and one with agent-file edits until they are carried.
     func scheduleSubagentCopyChecks(of copies: [WorkspaceModel]) {
         guard let app, !model.isClosed else { return }
-        let live = app.liveAgentSessions
+        let live = app.subagentsApp.liveAgentSessions
         let keys = copies.compactMap { copy -> String? in
             guard !isBeingRemoved(copy) else {
                 // Sent again by the next refresh, should the removal keep it.
@@ -512,7 +392,7 @@ extension AgentCopies {
                 return nil
             }
             guard let marker = subagentMarker(of: copy), !isOtherDrakkars(marker),
-                !app.subagentActivity.mayWork(in: marker, at: copy.path, liveSessions: live)
+                !app.subagentsApp.subagentActivity.mayWork(in: marker, at: copy.path, liveSessions: live)
             else { return nil }
             return PathKey.normalized(copy.path)
         }
@@ -586,7 +466,11 @@ extension AgentCopies {
         guard let app, copy.availability == .present, model.tabs(for: copy).isEmpty, !isBeingRemoved(copy),
             let marker = subagentMarker(of: copy), !isOtherDrakkars(marker),
             let entry = watch.entry(at: copy.path), !holdsCopies(copy),
-            !app.subagentActivity.mayWork(in: marker, at: copy.path, liveSessions: app.liveAgentSessions)
+            !app.subagentsApp.subagentActivity.mayWork(
+                in: marker,
+                at: copy.path,
+                liveSessions: app.subagentsApp.liveAgentSessions
+            )
         else {
             // Kept before git was asked: the next refresh tries again, as cheaply.
             copy.removalCheckedAt = nil
@@ -640,7 +524,11 @@ extension AgentCopies {
             guard model.tabs(for: copy).isEmpty, !holdsCopies(copy), subagentMarker(of: copy) == marker,
                 copy.branch == marker.branch,
                 status.branch == marker.branch,
-                !app.subagentActivity.mayWork(in: marker, at: copy.path, liveSessions: app.liveAgentSessions)
+                !app.subagentsApp.subagentActivity.mayWork(
+                    in: marker,
+                    at: copy.path,
+                    liveSessions: app.subagentsApp.liveAgentSessions
+                )
             else {
                 copy.removalCheckedAt = nil
                 return nil
@@ -663,7 +551,11 @@ extension AgentCopies {
         return model.tabs(for: copy).isEmpty && !isBeingRemoved(copy) && !holdsCopies(copy)
             && subagentMarker(of: copy) == clean.marker
             && copy.branch == clean.marker.branch && (copy.busyReasons ?? []).isEmpty
-            && !app.subagentActivity.mayWork(in: clean.marker, at: copy.path, liveSessions: app.liveAgentSessions)
+            && !app.subagentsApp.subagentActivity.mayWork(
+                in: clean.marker,
+                at: copy.path,
+                liveSessions: app.subagentsApp.liveAgentSessions
+            )
     }
 
     /// True while a Delete removes the copy's folder or one it lies in: the copy goes, or stays, with that Delete.

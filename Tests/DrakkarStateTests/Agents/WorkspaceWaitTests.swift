@@ -557,7 +557,7 @@ struct WorkspaceWaitTests {
         let child = try await child(of: creator)
         creator.send(.stop)
         let wait = Task { await creator.harness.hooks.waitForReports(ofAgent: creator.pane.agentID) }
-        #expect(await eventually { creator.store.waitsForReports(creator.pane) })
+        #expect(await eventually { creator.store.agentRuns.waitsForReports(creator.pane) })
         creator.send(.stop, to: child)
         let answer = try #require(await wait.value)
         answer.settle(true)

@@ -39,7 +39,7 @@ extension AppStore {
         case nil:
             return .none
         }
-        placeAgents()
-        return try await agentPlacements.toolList(params)
+        agentRuns.placeAgents()
+        return try await agentRuns.agentPlacements.toolList(params)
     }
 }

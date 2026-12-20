@@ -11,8 +11,7 @@ typealias ProjectApp = ProjectStoreApp & ProjectWindowApp & ProjectViewApp & Wor
     & ProjectWorktreesApp & WorkspaceRemovalsApp & TabPlacesApp
 
 /// What a project's store itself calls on the app it is open in.
-typealias ProjectStoreApp = ProjectPreferencesApp & ProjectAgentsApp & ProjectSubagentsApp
-    & ProjectNoticesApp & ProjectStoresApp
+typealias ProjectStoreApp = ProjectPreferencesApp & ProjectAgentsApp & ProjectNoticesApp & ProjectStoresApp
 
 /// The settings and saved preferences a project reads and changes.
 @MainActor
@@ -100,8 +99,10 @@ extension AppStore {
 protocol ProjectAgentsApp: AnyObject {
     /// The agents of the places on servers.
     var serverAgentsApp: any ProjectServerAgentsApp { get }
-    func agentsStopped(_ panes: [PaneModel])
-    func statusChanged(of pane: PaneModel, in tab: TabModel, of project: ProjectStore, from before: AgentStatus)
+    /// The agents of this Mac's panes.
+    var agentRunsApp: any ProjectAgentRunsApp { get }
+    /// The subagents of the app's agents.
+    var subagentsApp: any ProjectSubagentsApp { get }
     func commandFinished(in pane: PaneModel, of project: ProjectStore, exitCode: Int?, duration: Duration)
     func sessionEndedWithMachine(_ pane: PaneModel, of store: ProjectStore, at date: Date)
     /// The tokens the agents of this Drakkar carry: a process outside its tabs that carries one is theirs.
@@ -110,10 +111,25 @@ protocol ProjectAgentsApp: AnyObject {
 
 extension AppStore: ProjectAgentsApp {
     var serverAgentsApp: any ProjectServerAgentsApp { serverAgents }
+    var agentRunsApp: any ProjectAgentRunsApp { agentRuns }
+    var subagentsApp: any ProjectSubagentsApp { agentRuns }
 
     /// See ``HookListening/agentTokens``: Review reads it here.
     var agentTokens: Set<String> { hookListening.agentTokens }
 }
+
+/// Starting this Mac's agents of a project's panes and following what they do.
+@MainActor
+protocol ProjectAgentRunsApp: AnyObject {
+    func launchAgent(in pane: PaneModel, start: AgentStart?)
+    func agentExited(_ pane: PaneModel, code: Int32)
+    func tellTurn(_ fact: AgentTurnFact, of pane: PaneModel)
+    func endSubagentSessions(of panes: [PaneModel])
+    func agentsStopped(_ panes: [PaneModel])
+    func statusChanged(of pane: PaneModel, in tab: TabModel, of project: ProjectStore, from before: AgentStatus)
+}
+
+extension AgentRuns: ProjectAgentRunsApp {}
 
 /// The agents and setups the servers' hosts run in the places of a project.
 @MainActor
@@ -138,9 +154,13 @@ extension ServerAgents: ProjectServerAgentsApp {}
 @MainActor
 protocol ProjectSubagentsApp: AnyObject {
     var subagentActivity: SubagentActivity { get set }
+    func isAlive(_ runner: SubagentRunner) -> Bool
+    var subagentRuns: Int { get }
+    var liveAgentSessions: Set<String> { get }
+    var busyProcessCheckInterval: Duration { get }
 }
 
-extension AppStore: ProjectSubagentsApp {}
+extension AgentRuns: ProjectSubagentsApp {}
 
 /// The notices, notifications and Inbox records a project leaves.
 @MainActor

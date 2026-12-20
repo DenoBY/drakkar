@@ -1110,7 +1110,7 @@ struct LiveClaudeTests {
         // Its Stop hook now waits for the report: cart's claude still works.
         var waiting = false
         for _ in 0..<600 where !waiting {
-            waiting = app.waitsForReports(creator)
+            waiting = app.agentRuns.waitsForReports(creator)
             if !waiting { try await Task.sleep(for: .milliseconds(100)) }
         }
         let events = fixture.hooks.received.events.withLock { $0.map { "\($0.name.rawName)@\($0.paneID ?? "-")" } }

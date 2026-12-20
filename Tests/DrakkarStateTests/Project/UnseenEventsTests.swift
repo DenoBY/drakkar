@@ -395,15 +395,27 @@ struct UnseenRingTests {
         let harness = Harness(servers: server.parts)
         let agent = try await restoredServerAgent(on: server, harness)
         var following = AgentFollowing(own: "window")
-        harness.store.take(.earlier(agent.event(.promptSubmitted(by: .user, title: nil))), following: &following)
-        harness.store.take(.earlier(agent.event(.turnEnded(lastMessage: nil, work: nil))), following: &following)
+        harness.store.agentRuns.take(
+            .earlier(agent.event(.promptSubmitted(by: .user, title: nil))),
+            following: &following
+        )
+        harness.store.agentRuns.take(
+            .earlier(agent.event(.turnEnded(lastMessage: nil, work: nil))),
+            following: &following
+        )
         #expect(agent.pane.displayStatus == .done)
         #expect(agent.place.unseenEvent(of: agent.tab) == nil)
         #expect(agent.pane.isQuietAfterRestore)
         #expect(!agent.pane.answeredSinceSeen)
 
-        harness.store.take(.notice(agent.event(.promptSubmitted(by: .user, title: nil))), following: &following)
-        harness.store.take(.notice(agent.event(.turnEnded(lastMessage: nil, work: nil))), following: &following)
+        harness.store.agentRuns.take(
+            .notice(agent.event(.promptSubmitted(by: .user, title: nil))),
+            following: &following
+        )
+        harness.store.agentRuns.take(
+            .notice(agent.event(.turnEnded(lastMessage: nil, work: nil))),
+            following: &following
+        )
         #expect(agent.place.unseenEvent(of: agent.tab) == .done)
         #expect(agent.pane.answeredSinceSeen)
         await server.client.disconnect()
@@ -415,9 +427,15 @@ struct UnseenRingTests {
         let harness = Harness(servers: server.parts)
         let agent = try await restoredServerAgent(on: server, harness)
         var following = AgentFollowing(own: "window")
-        harness.store.take(.earlier(agent.event(.promptSubmitted(by: .user, title: nil))), following: &following)
+        harness.store.agentRuns.take(
+            .earlier(agent.event(.promptSubmitted(by: .user, title: nil))),
+            following: &following
+        )
         #expect(agent.pane.isQuietAfterRestore)
-        harness.store.take(.notice(agent.event(.turnEnded(lastMessage: nil, work: nil))), following: &following)
+        harness.store.agentRuns.take(
+            .notice(agent.event(.turnEnded(lastMessage: nil, work: nil))),
+            following: &following
+        )
         #expect(agent.place.unseenEvent(of: agent.tab) == .done)
         await server.client.disconnect()
     }

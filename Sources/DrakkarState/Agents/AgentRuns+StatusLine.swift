@@ -23,7 +23,7 @@ package struct ContextMeter: Sendable, Hashable {
     }
 }
 
-extension AppStore {
+extension AgentRuns {
     /// Keeps what the agent of the pane `agentID` reported for its status line, as this Mac's host tells it.
     ///
     /// - Parameters:
@@ -31,7 +31,7 @@ extension AppStore {
     ///   - agentID: The pane the status line runs in, `nil` when it named none.
     package func noteUsage(_ status: AgentUsage, ofAgent agentID: String?) {
         if status.hasLimits { lastLimits = status }
-        if let agentID, let pane = place(ofAgent: agentID)?.pane, pane.kind.isAgent, pane.usage != status {
+        if let agentID, let pane = delegate?.place(ofAgent: agentID)?.pane, pane.kind.isAgent, pane.usage != status {
             pane.usage = status
         }
     }

@@ -92,7 +92,7 @@ struct ThisMacAwakeTests {
         let pane = try await idleAgent(harness)
         prompt(pane, in: harness)
         #expect(await eventually { await harness.hostAwake()?.agents == 1 })
-        harness.store.agentExited(pane, code: 1)
+        harness.store.agentRuns.agentExited(pane, code: 1)
         #expect(await eventually { await harness.hostAwake()?.agents == 0 })
         #expect(await eventually { harness.store.thisMacAwake.status?.agents == 0 })
     }

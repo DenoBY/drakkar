@@ -5,24 +5,31 @@ import Foundation
 
 private nonisolated let serverAgentLog = DrakkarLog(.agents)
 
-/// What the agents of the servers' places need from the app: its stores, the agents that run and what starts and
-/// follows them, the saves of an agent's workspace settings, the notices of created workspaces and a save once the
-/// panes changed.
+/// What the agents of the servers' places need from the app: its stores, the saves of an agent's workspace settings,
+/// the notices of created workspaces and a save once the panes changed.
 @MainActor
 protocol ServerAgentsDelegate: AnyObject {
     var allStores: [ProjectStore] { get }
     var placeStores: [ProjectStore] { get }
-    func runningAgent(_ agentID: String) -> RunningAgent?
-    func cannotLaunchAgent(in pane: PaneModel, start: AgentStart)
-    func agentStarts(in pane: PaneModel)
     func owner(of pane: PaneModel) -> (ProjectStore, TabModel)?
-    func followAgents(of host: HostID, client: HostClient) -> Task<Void, Never>
     func notifyCreated(_ names: [String], parent: WorkspaceModel, in project: ProjectStore, asker: TabModel?)
     /// Saves the workspace settings an agent of the server `host` asked to save; `nil` when the window shows no such
     /// agent there.
     func saveWorkspaceSettings(_ save: AgentSettingsSave, of host: HostID) async -> AgentToolAnswer?
     func scheduleSave()
 }
+
+/// What the agents of the servers' places need from this Mac's agents: the agents that run, and what starts and follows
+/// them.
+@MainActor
+protocol ServerAgentRunsDelegate: AnyObject {
+    func runningAgent(_ agentID: String) -> RunningAgent?
+    func cannotLaunchAgent(in pane: PaneModel, start: AgentStart)
+    func agentStarts(in pane: PaneModel)
+    func followAgents(of host: HostID, client: HostClient) -> Task<Void, Never>
+}
+
+extension AgentRuns: ServerAgentRunsDelegate {}
 
 /// The agents of servers' places, the Scratch agent and the Inbox's sessions on servers.
 ///
@@ -56,6 +63,8 @@ package final class ServerAgents {
     let serverPlaces: ServerPlaces
     /// The app, which knows the stores and the agents that run.
     @ObservationIgnored weak var delegate: (any ServerAgentsDelegate)?
+    /// This Mac's agents, which know the agents that run and start and follow them.
+    @ObservationIgnored weak var runs: (any ServerAgentRunsDelegate)?
 
     init(
         services: StoreServices,
@@ -86,7 +95,7 @@ extension ServerAgents {
         if case .request = start { pane.turn.launch(withPrompt: true) } else { pane.turn.launch(withPrompt: false) }
         if case .resume = start { pane.hasTranscript = true }
         if start?.goesOnConversation != true { pane.forgetSessionName() }
-        delegate?.agentStarts(in: pane)
+        runs?.agentStarts(in: pane)
         endServerSessions(of: [pane])
         pane.command = nil
         pane.serverStartFailure = nil
@@ -106,7 +115,7 @@ extension ServerAgents {
         guard let (host, client) = store.services.server, let terminals = store.services.serverTerminals,
             let tab = store.tab(of: pane)
         else {
-            delegate?.cannotLaunchAgent(in: pane, start: start)
+            runs?.cannotLaunchAgent(in: pane, start: start)
             return
         }
         let size = TerminalSize(grid: pane.terminalGrid)
@@ -130,8 +139,8 @@ extension ServerAgents {
             session = opened
         } catch {
             serverAgentLog.error("The server did not start the agent", error: error)
-            if delegate?.runningAgent(pane.agentID) != nil, pane.agentStartAttempt == attempt {
-                delegate?.cannotLaunchAgent(in: pane, start: start)
+            if runs?.runningAgent(pane.agentID) != nil, pane.agentStartAttempt == attempt {
+                runs?.cannotLaunchAgent(in: pane, start: start)
                 // Its strip says why, as the server told it, with Retry and the way to fix it.
                 let failure = (error as? HostError).map(ServerStartFailure.init) ?? .refused(ErrorText.of(error))
                 store.panePrograms.paneDidNotStart(pane, onServer: failure)
@@ -139,18 +148,18 @@ extension ServerAgents {
             return
         }
         // Re-check after await: the pane may have been closed, or its agent started again, meanwhile.
-        guard delegate?.runningAgent(pane.agentID) != nil, pane.agentStartAttempt == attempt else {
+        guard runs?.runningAgent(pane.agentID) != nil, pane.agentStartAttempt == attempt else {
             PanePrograms.close(session, on: client)
             return
         }
         guard let command = await terminals.attach(pane: pane.id, to: session, on: client, size: size) else {
             PanePrograms.close(session, on: client)
-            if delegate?.runningAgent(pane.agentID) != nil, pane.agentStartAttempt == attempt {
-                delegate?.cannotLaunchAgent(in: pane, start: start)
+            if runs?.runningAgent(pane.agentID) != nil, pane.agentStartAttempt == attempt {
+                runs?.cannotLaunchAgent(in: pane, start: start)
             }
             return
         }
-        guard delegate?.runningAgent(pane.agentID) != nil, pane.agentStartAttempt == attempt else {
+        guard runs?.runningAgent(pane.agentID) != nil, pane.agentStartAttempt == attempt else {
             await terminals.release(pane: pane.id)
             PanePrograms.close(session, on: client)
             return
@@ -205,11 +214,11 @@ extension ServerAgents {
                 listed = nil
             }
             // Re-check after await: the pane may have closed, or started its agent again, meanwhile.
-            guard let self, let store, self.delegate?.runningAgent(pane.agentID) != nil,
+            guard let self, let store, self.runs?.runningAgent(pane.agentID) != nil,
                 pane.agentStartAttempt == attempt
             else { return }
             guard let listed else {
-                self.delegate?.cannotLaunchAgent(in: pane, start: .resume(sessionID: id))
+                self.runs?.cannotLaunchAgent(in: pane, start: .resume(sessionID: id))
                 return
             }
             guard listed.contains(session) else {
@@ -217,15 +226,15 @@ extension ServerAgents {
                 return
             }
             guard let command = await terminals.attach(pane: pane.id, to: session, on: client, size: size) else {
-                guard self.delegate?.runningAgent(pane.agentID) != nil, pane.agentStartAttempt == attempt else {
+                guard self.runs?.runningAgent(pane.agentID) != nil, pane.agentStartAttempt == attempt else {
                     return
                 }
                 // Its agent stops with it: Restart resumes the session alone.
                 PanePrograms.close(session, on: client)
-                self.delegate?.cannotLaunchAgent(in: pane, start: .resume(sessionID: id))
+                self.runs?.cannotLaunchAgent(in: pane, start: .resume(sessionID: id))
                 return
             }
-            guard self.delegate?.runningAgent(pane.agentID) != nil, pane.agentStartAttempt == attempt else {
+            guard self.runs?.runningAgent(pane.agentID) != nil, pane.agentStartAttempt == attempt else {
                 await terminals.release(pane: pane.id)
                 return
             }
@@ -360,10 +369,10 @@ extension ServerAgents {
     /// Their hooks drive the panes of its places. A new client of the host, such as after Connect again, takes over
     /// from the one before.
     func followServerAgents(of host: HostID, client: HostClient) {
-        guard let delegate else { return }
+        guard let runs else { return }
         if let following = serverAgentFollowing[host], following.client === client { return }
         serverAgentFollowing[host]?.task.cancel()
-        serverAgentFollowing[host] = (client, delegate.followAgents(of: host, client: client))
+        serverAgentFollowing[host] = (client, runs.followAgents(of: host, client: client))
     }
 }
 

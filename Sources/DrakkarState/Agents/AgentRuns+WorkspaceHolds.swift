@@ -2,9 +2,9 @@ import DrakkarModel
 import Foundation
 
 // The workspaces an agent created hold it: this Mac's host counts them (`children`), as a server's counts its own, and
-// the window takes each count (``AppStore/take(_:ofAgent:)``), ends the agents' turns as the host does and follows
+// the window takes each count (``AgentRuns/take(_:ofAgent:)``), ends the agents' turns as the host does and follows
 // their sessions in the workspaces' markers.
-extension AppStore {
+extension AgentRuns {
     /// Takes off the done ring of the agent in `pane`, held again just now, if it wrote nothing since `tab` was seen.
     ///
     /// Only the end of a wait rang then, such as a workspace done for a moment while its background work handed

@@ -180,7 +180,7 @@ package final class InboxPanes: InboxSessions {
         )
         panes[id] = pane
         showingTerminal.insert(id)
-        app.launchAgent(in: pane, start: .resume(sessionID: session.sessionID))
+        app.agentRuns.launchAgent(in: pane, start: .resume(sessionID: session.sessionID))
         return nil
     }
 
@@ -250,7 +250,7 @@ package final class InboxPanes: InboxSessions {
 
     package func end(ofItem id: UUID) {
         guard let pane = panes[id] else { return }
-        app?.agentsStopped([pane])
+        app?.agentRuns.agentsStopped([pane])
         remove(pane, ofItem: id)
     }
 
@@ -305,8 +305,8 @@ package final class InboxPanes: InboxSessions {
     package func paneExited(_ pane: PaneModel, code: Int32) {
         guard let id = item(of: pane), pane.command != nil, pane.exit == nil, let app else { return }
         let didNotStart = pane.isStarting
-        app.endSubagentSessions(of: [pane])
-        app.agentExited(pane, code: code)
+        app.agentRuns.endSubagentSessions(of: [pane])
+        app.agentRuns.agentExited(pane, code: code)
         let title = app.inbox.item(id)?.title
         remove(pane, ofItem: id)
         let message =

@@ -603,7 +603,7 @@ extension ReviewGroupFinish {
         let answer: AgentToolAnswer
         do throws(HostError) {
             // The host reads the Review dialogs open now, not those the window told before the user closed one.
-            await app.agentPlacements.sent()
+            await app.agentRuns.agentPlacements.sent()
             answer = try await ask(change)
         } catch {
             let asked = deleteAfter && change.merge != nil

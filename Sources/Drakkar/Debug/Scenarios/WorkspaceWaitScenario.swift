@@ -117,7 +117,11 @@ enum WorkspaceWaitScenario {
             try s.requireTyping(into: creator, in: window)
             s.user.type("stop\n", in: window)
         } expect: {
-            try s.check(s.app.store.waitsForReports(creator), "the creator's hook waiting", got: "not waiting")
+            try s.check(
+                s.app.store.agentRuns.waitsForReports(creator),
+                "the creator's hook waiting",
+                got: "not waiting"
+            )
             let screen = try s.ui.screen(of: creator)
             try s.check(!screen.contains(FakeClaude.notWoken), "the hook still running", got: "it ended: \(screen)")
         }
@@ -158,7 +162,11 @@ enum WorkspaceWaitScenario {
             let marker = WorktreeMarkerStore.read(gitdir: URL(filePath: gitDir, directoryHint: .isDirectory))
             try ScenarioCheckFailure.requireEqual(marker?.sessionID, cleared, "the session in cart's marker")
             try ScenarioCheckFailure.requireEqual(marker?.paneID, creator.agentID, "the pane in cart's marker")
-            try s.check(s.app.store.waitsForReports(creator), "the creator's hook still waiting", got: "it ended")
+            try s.check(
+                s.app.store.agentRuns.waitsForReports(creator),
+                "the creator's hook still waiting",
+                got: "it ended"
+            )
             _ = try s.ui.label("waiting · 1 workspace", in: window)
             try ScenarioCheckFailure.requireEqual(
                 creator.displayStatus,
@@ -185,7 +193,7 @@ enum WorkspaceWaitScenario {
                 "the creator woken with cart's report",
                 got: screen
             )
-            try s.check(!s.app.store.waitsForReports(creator), "the hook answered", got: "still waiting")
+            try s.check(!s.app.store.agentRuns.waitsForReports(creator), "the hook answered", got: "still waiting")
             // cart no longer holds it, but the report is about to wake it: no done, no ring, no Finished.
             _ = try s.ui.label("waiting · 1 workspace", in: window)
             try ScenarioCheckFailure.requireEqual(
@@ -389,7 +397,11 @@ enum WorkspaceWaitScenario {
         try await s.step("claude's Stop hook waits: the report of the limit does not wake it") {
             s.user.type("stop\n", in: window)
         } expect: {
-            try s.check(s.app.store.waitsForReports(creator), "the creator's hook waiting", got: "not waiting")
+            try s.check(
+                s.app.store.agentRuns.waitsForReports(creator),
+                "the creator's hook waiting",
+                got: "not waiting"
+            )
             let screen = try s.ui.screen(of: creator)
             try s.check(!screen.contains("hit the usage limit"), "no report of the limit yet", got: screen)
         }
@@ -550,7 +562,11 @@ enum WorkspaceWaitScenario {
         try await s.step("claude's Stop hook waits for cart's report") {
             s.user.type("stop\n", in: window)
         } expect: {
-            try s.check(s.app.store.waitsForReports(creator), "the creator's hook waiting", got: "not waiting")
+            try s.check(
+                s.app.store.agentRuns.waitsForReports(creator),
+                "the creator's hook waiting",
+                got: "not waiting"
+            )
             _ = try s.ui.label("waiting · 1 workspace", in: window)
         }
         try await s.prepare("cart's claude ends its turn while check.sh runs in the background (Stop with a shell)") {
@@ -580,7 +596,11 @@ enum WorkspaceWaitScenario {
         try await s.step("claude's Stop hook waits again for cart's report") {
             s.user.type("stop\n", in: window)
         } expect: {
-            try s.check(s.app.store.waitsForReports(creator), "the creator's hook waiting", got: "not waiting")
+            try s.check(
+                s.app.store.agentRuns.waitsForReports(creator),
+                "the creator's hook waiting",
+                got: "not waiting"
+            )
             _ = try s.ui.label("waiting · 1 workspace", in: window)
         }
         try await s.prepare(
@@ -594,7 +614,7 @@ enum WorkspaceWaitScenario {
         } expect: {
             let screen = try s.ui.screen(of: creator)
             try s.check(screen.contains("All checks pass."), "the creator woken with cart's final report", got: screen)
-            try s.check(!s.app.store.waitsForReports(creator), "the hook answered", got: "still waiting")
+            try s.check(!s.app.store.agentRuns.waitsForReports(creator), "the hook answered", got: "still waiting")
         }
     }
 

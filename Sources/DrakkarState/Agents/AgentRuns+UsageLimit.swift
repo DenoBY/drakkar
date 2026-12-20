@@ -1,6 +1,6 @@
 import Foundation
 
-extension AppStore {
+extension AgentRuns {
     /// When the usage limit the agent in `pane` ran into at `moment` starts over, by its last status-line update with
     /// limits, else any agent's: the limits are the account's; `nil` when that does not tell.
     ///

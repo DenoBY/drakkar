@@ -39,7 +39,7 @@ extension AppStore {
         let feed = feed()
         guard let event = feed.translator.translate(hook) else { return }
         if let engine = feed.engine { play(.event(event), of: event.paneID, into: engine, feed: feed) }
-        handle(event)
+        agentRuns.handle(event)
     }
 
     /// Hands `notice` of the pane `agentID` to `engine` in order with the ones before it: a real agent's hooks come
@@ -78,7 +78,7 @@ extension AppStore {
     /// Plays what an agent's status line reported, as the host tells it.
     func playUsage(_ usage: AgentUsage, ofAgent agentID: String?) {
         feed().engine?.queuePlayed(.usage(agentID: agentID, usage))
-        noteUsage(usage, ofAgent: agentID)
+        agentRuns.noteUsage(usage, ofAgent: agentID)
     }
 
     private func feed() -> HookFeed {

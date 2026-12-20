@@ -244,7 +244,7 @@ extension ProjectTabs {
         let forgetting = dropFromCloseQuestions(tab)
         // Close other tabs of another place of the strip may ask about it there.
         for other in delegate?.otherPlaceTabs ?? [] { _ = other.dropFromCloseQuestions(tab) }
-        app?.agentsStopped(tab.orderedPanes)
+        app?.agentRunsApp.agentsStopped(tab.orderedPanes)
         for pane in tab.orderedPanes { delegate?.forgetDeferredDelete(of: pane.agentID) }
         if model.activeTabID == tab.id { activateNeighbor(of: tab) }
         model.tabs.removeAll { $0 === tab }
@@ -303,7 +303,7 @@ extension ProjectTabs {
     func removePane(_ pane: PaneModel, from tab: TabModel) {
         // Its shell exited, or its agent, while a question about it was open: nothing is left to ask about.
         dropQuestions(aboutPane: pane.id)
-        app?.agentsStopped([pane])
+        app?.agentRunsApp.agentsStopped([pane])
         delegate?.forgetDeferredDelete(of: pane.agentID)
         if !tab.remove(pane.id) {
             if !workspace(of: tab).isMain, pane.kind.isAgent {

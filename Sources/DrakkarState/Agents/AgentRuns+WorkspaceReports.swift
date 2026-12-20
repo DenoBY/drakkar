@@ -6,7 +6,7 @@ private let log = DrakkarLog(.agents)
 
 // The reports of the workspaces an agent created are this Mac's host's: it makes them as each one's work ends or
 // pauses, wakes the agent's end of turn with them (`/reports`) and tells a session it starts again what it missed.
-extension AppStore {
+extension AgentRuns {
     /// True while the end of turn of the agent in `pane` waits for reports of the workspaces it created, as this Mac's
     /// host told (`reportWaitOpened`).
     package func waitsForReports(_ pane: PaneModel) -> Bool {

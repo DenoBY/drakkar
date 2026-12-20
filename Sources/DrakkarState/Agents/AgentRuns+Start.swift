@@ -38,10 +38,10 @@ private struct AgentStartPlace {
     var environment: [String: String] = [:]
 }
 
-extension AppStore {
+extension AgentRuns {
     /// The agent `agentID`, in a project, in Scratch or in the Inbox.
     func runningAgent(_ agentID: String) -> RunningAgent? {
-        if let place = place(ofAgent: agentID) { return RunningAgent(pane: place.pane, place: place) }
+        if let place = delegate?.place(ofAgent: agentID) { return RunningAgent(pane: place.pane, place: place) }
         guard let pane = panesOutsideTabs.first(where: { $0.agentID == agentID }) else { return nil }
         return RunningAgent(pane: pane, place: nil)
     }
@@ -51,11 +51,6 @@ extension AppStore {
         if let project = agent.place?.project { return project.machineHome }
         if agent.pane === scratch.pane { return machines.home(of: scratch.machine) }
         return inboxPanes.machineHome(of: agent.pane)
-    }
-
-    /// The panes of agents in no tab and no project: Scratch's and the Inbox's.
-    var panesOutsideTabs: [PaneModel] {
-        (scratch.pane.map { [$0] } ?? []) + inboxPanes.allPanes
     }
 
     /// Starts the agent of `pane`: a new session when `start` is `nil`, a fork of a session that runs
@@ -147,7 +142,7 @@ extension AppStore {
         var pluginFolder: URL?
         var secrets: [String: String] = [:]
         await startAgent(in: pane, start: start) {
-            guard let owner = self.owner(of: pane)?.0 else { return false }
+            guard let owner = self.delegate?.owner(of: pane)?.0 else { return false }
             let root = owner.project.root
             pluginFolder = await self.flows.preparePluginFolder(forProject: root)
             // A workspace's agent is its project's: bindings name the project it belongs to.
@@ -155,7 +150,7 @@ extension AppStore {
             secrets = await self.connections.agentEnvironment(for: .project(project))
             return true
         } place: {
-            guard let (project, tab) = self.owner(of: pane) else { return nil }
+            guard let (project, tab) = self.delegate?.owner(of: pane) else { return nil }
             return AgentStartPlace(
                 place: AgentLaunchPlace(
                     directory: pane.directory,
@@ -171,14 +166,14 @@ extension AppStore {
     /// The process session of the terminal of this Mac's pane `agentID`, which a process asking for its secrets
     /// must run in; `nil` for a pane of no project on this Mac or without a running terminal.
     func shellPaneSession(ofPane agentID: String) -> Int32? {
-        guard let place = place(ofAgent: agentID), place.project.services.server == nil else { return nil }
+        guard let place = delegate?.place(ofAgent: agentID), place.project.services.server == nil else { return nil }
         return paneTerminals?.processSession(ofPane: place.pane.id)
     }
 
     /// The plain secrets of the agent a shell's `claude` starts in the pane `agentID`, by variable: as for an agent
     /// pane of its project; none for a pane of no project on this Mac.
     func shellAgentEnvironment(ofPane agentID: String) async -> [String: String] {
-        guard let place = place(ofAgent: agentID), place.project.services.server == nil else { return [:] }
+        guard let place = delegate?.place(ofAgent: agentID), place.project.services.server == nil else { return [:] }
         // A workspace's agent is its project's: bindings name the project it belongs to.
         let project = (place.project.owner ?? place.project).project.root.path(percentEncoded: false)
         return await connections.agentEnvironment(for: .project(project))

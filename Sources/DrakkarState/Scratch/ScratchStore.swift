@@ -412,7 +412,7 @@ package final class ScratchStore {
     private func stopAgent() {
         if endedWithMachine != nil { endedWithMachine = nil }
         guard let pane else { return }
-        app?.agentsStopped([pane])
+        app?.agentRuns.agentsStopped([pane])
         if !pane.hasTranscript, let session = pane.sessionID { forget(session) }
         self.pane = nil
         if server != nil {
@@ -593,7 +593,7 @@ package final class ScratchStore {
                 client: server.client
             )
         } else {
-            app?.launchAgent(in: pane, start: target.start)
+            app?.agentRuns.launchAgent(in: pane, start: target.start)
         }
         app?.scheduleSave()
     }
@@ -674,12 +674,12 @@ package final class ScratchStore {
     private func noteExit(of pane: PaneModel, code: Int32) {
         // A session that ended with its server was attached and ran before, whatever its agent reported.
         let didNotStart = pane.isStarting && endedWithMachine == nil
-        app?.endSubagentSessions(of: [pane])
+        app?.agentRuns.endSubagentSessions(of: [pane])
         let before = pane.displayStatus
-        if let app { app.agentExited(pane, code: code) } else { pane.noteExit(code: code) }
+        if let app { app.agentRuns.agentExited(pane, code: code) } else { pane.noteExit(code: code) }
         if didNotStart { startFailure = .exited(code: code) }
         // An `/exit` after the start is the user's own doing: no notice and no dot.
-        if didNotStart || code != 0 { app?.scratchStatusChanged(of: pane, from: before) }
+        if didNotStart || code != 0 { app?.agentRuns.scratchStatusChanged(of: pane, from: before) }
     }
 
     /// Rings the rail's dot when the agent finished, needs the user or failed out of sight.

@@ -3,7 +3,7 @@ import Foundation
 
 private let log = DrakkarLog(.hooks)
 
-extension AppStore {
+extension AgentRuns {
     /// Takes a fact this Mac's host found about the turn of the agent in the pane `agentID`, or that another client
     /// told it, and does what the change calls for: the host waits for the agents' wake, prompt and registry, watches
     /// the deadlines of their tasks and the ends of their usage limits, checks their shells for servers, counts the
@@ -65,7 +65,7 @@ extension AppStore {
             dropFalseDone(of: pane, in: place.tab, of: project, wakes: wakes)
         case .released(_?):
             pane.lastActivity = Date()
-            noteUnseen(of: pane, in: place.tab, of: project, from: before)
+            delegate?.noteUnseen(of: pane, in: place.tab, of: project, from: before)
             // An agent's child that stopped waiting may be merged into its parent already.
             project.removals.scheduleMergeChecks(after: [project.workspace(of: place.tab)])
         case .none, .held, .released(nil):

@@ -717,9 +717,9 @@ struct QuitCopiesTests {
         let copy = try #require(project.agentWorktrees(of: project.main).first)
         // Its session is live and Drakkar has not heard of the subagent yet: it may work there.
         #expect(project.agentCopies.copyState(of: copy) == .working)
-        let runs = harness.store.subagentRuns
+        let runs = harness.store.agentRuns.subagentRuns
         start(harness, "a6", in: pane)
-        #expect(harness.store.subagentRuns > runs)
+        #expect(harness.store.agentRuns.subagentRuns > runs)
         #expect(project.agentCopies.copyState(of: copy) == .working)
         harness.store.handle(
             ClaudeHookEvent(name: .subagentStop, sessionID: copySession, agentID: pane.agentID, subagentID: "a6")

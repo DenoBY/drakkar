@@ -14,9 +14,9 @@ protocol ProjectTabsApp: AnyObject {
     func visibilityChanged()
     /// The saves of the settings.
     var settingsApp: any ProjectSettingsApp { get }
-    func agentsStopped(_ panes: [PaneModel])
     func forgetNotifications(of tab: TabModel)
-    func tellTurn(_ fact: AgentTurnFact, of pane: PaneModel)
+    /// The agents of this Mac's panes.
+    var agentRunsApp: any ProjectAgentRunsApp { get }
     /// What is kept about each project.
     var preferencesApp: any SavedPreferencesApp { get }
 }

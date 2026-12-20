@@ -3,7 +3,7 @@ import DrakkarProtocol
 import Foundation
 import Observation
 
-extension AppStore {
+extension AgentRuns {
     /// Keeps this Mac's host told what only the window knows of the work of the workspaces its agents created: how
     /// far each is from its agent's start (`agent.childSetup`); again whenever what it reads changes.
     func tellWorkspaceWork() {

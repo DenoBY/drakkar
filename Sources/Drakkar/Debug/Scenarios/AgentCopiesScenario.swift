@@ -47,6 +47,7 @@ enum AgentCopiesScenario {
             "Sources/DrakkarUI/Workspaces/AgentWorktreeRows.swift",
             "Sources/DrakkarUI/Workspaces/WorkspacesSidebar+Worktrees.swift",
             "Sources/DrakkarState/Project/AgentCopies/AgentCopies+Subagents.swift",
+            "Sources/DrakkarState/Agents/AgentRuns+Subagents.swift",
             "Sources/DrakkarState/Project/AgentCopies/AgentCopies+Owners.swift",
             "Sources/DrakkarState/Project/AgentCopies/AgentCopies+Clean.swift",
             "Sources/DrakkarState/Project/AgentCopies/AgentCopies+Files.swift",

@@ -13,7 +13,7 @@ extension ServerAgents {
     func launchScratchServerAgent(in pane: PaneModel, start: AgentStart, on host: HostID, client: HostClient) {
         if case .request = start { pane.turn.launch(withPrompt: true) } else { pane.turn.launch(withPrompt: false) }
         if case .resume = start { pane.hasTranscript = true }
-        delegate?.agentStarts(in: pane)
+        runs?.agentStarts(in: pane)
         // Known before the await below, as the start's own session.
         pane.sessionID = start.session.runningSession
         let attempt = UUID()
@@ -32,7 +32,7 @@ extension ServerAgents {
         attempt: UUID
     ) async {
         guard let terminals = services.serverTerminals else {
-            delegate?.cannotLaunchAgent(in: pane, start: start)
+            runs?.cannotLaunchAgent(in: pane, start: start)
             return
         }
         let size = TerminalSize(grid: pane.terminalGrid)
@@ -55,20 +55,20 @@ extension ServerAgents {
             opened = id
         } catch {
             scratchServerLog.error("The server did not start the Scratch agent", error: error)
-            if delegate?.runningAgent(pane.agentID) != nil, pane.agentStartAttempt == attempt {
-                delegate?.cannotLaunchAgent(in: pane, start: start)
+            if runs?.runningAgent(pane.agentID) != nil, pane.agentStartAttempt == attempt {
+                runs?.cannotLaunchAgent(in: pane, start: start)
                 scratch.serverRefused(pane, ErrorText.of(error))
             }
             return
         }
         // Re-check after await: the pane may have closed, or its agent started again, meanwhile.
-        guard delegate?.runningAgent(pane.agentID) != nil, pane.agentStartAttempt == attempt,
+        guard runs?.runningAgent(pane.agentID) != nil, pane.agentStartAttempt == attempt,
             let command = await terminals.attach(pane: pane.id, to: opened, on: client, size: size)
         else {
             PanePrograms.close(opened, on: client)
             return
         }
-        guard delegate?.runningAgent(pane.agentID) != nil, pane.agentStartAttempt == attempt else {
+        guard runs?.runningAgent(pane.agentID) != nil, pane.agentStartAttempt == attempt else {
             await terminals.release(pane: pane.id)
             PanePrograms.close(opened, on: client)
             return

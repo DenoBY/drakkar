@@ -7,11 +7,8 @@ import Observation
 /// several repositories they made and the trash Clean up keeps copies in.
 @MainActor
 protocol AgentCopiesApp: AnyObject {
-    var subagentActivity: SubagentActivity { get set }
-    func isAlive(_ runner: SubagentRunner) -> Bool
-    var subagentRuns: Int { get }
-    var liveAgentSessions: Set<String> { get }
-    var busyProcessCheckInterval: Duration { get }
+    /// The subagents of the app's agents.
+    var subagentsApp: any ProjectSubagentsApp { get }
     /// The app's workspaces of several repositories and their subagents' copies.
     var groupsApp: any ProjectGroupsApp { get }
     /// What is kept about each project.
@@ -195,7 +192,7 @@ package final class AgentCopies {
 
     // MARK: - Busy processes
 
-    /// Checks every ``AgentCopiesApp/busyProcessCheckInterval`` whether the processes that keep copies busy
+    /// Checks every ``ProjectSubagentsApp/busyProcessCheckInterval`` whether the processes that keep copies busy
     /// still run, while any does; a copy none of whose processes runs any more is checked again by itself,
     /// and a subagent's copy then goes through the removal check like any other.
     ///
@@ -206,7 +203,7 @@ package final class AgentCopies {
         busyProcessWatch = Task { [weak self] in
             // Pids already found gone: a copy that still names only these is not checked again for them.
             var gone: Set<Int32> = []
-            while let interval = self?.app?.busyProcessCheckInterval {
+            while let interval = self?.app?.subagentsApp.busyProcessCheckInterval {
                 try? await Task.sleep(for: interval)
                 guard !Task.isCancelled, let self, let delegate else { return }
                 let watched = processBusyCopies.filter { !$0.pids.isSubset(of: gone) }
@@ -258,9 +255,9 @@ package final class AgentCopies {
         guard model.tabs(for: copy).isEmpty else { return false }
         if stoppedByQuit.contains(PathKey.normalized(copy.path)) { return true }
         guard let app else { return false }
-        let activity = app.subagentActivity
+        let activity = app.subagentsApp.subagentActivity
         let runner = subagentMarker(of: copy).flatMap { activity.runner(in: $0, at: copy.path) }
-        return (runner ?? activity.workflowRunner(at: copy.path)).map(app.isAlive) ?? false
+        return (runner ?? activity.workflowRunner(at: copy.path)).map(app.subagentsApp.isAlive) ?? false
     }
 
     /// Checks which of the agents' copies at `entries` hold work that quitting Drakkar would stop: a process

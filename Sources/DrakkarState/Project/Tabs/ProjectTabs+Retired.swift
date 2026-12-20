@@ -82,7 +82,7 @@ extension ProjectTabs {
             }
             // While the tab is open: the host finds the agent by its tab, and its terminal is still in the pool.
             for pane in agents {
-                app?.tellTurn(.retired, of: pane)
+                app?.agentRunsApp.tellTurn(.retired, of: pane)
                 delegate?.endAgent(in: pane)
             }
             removeTab(tab)
