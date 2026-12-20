@@ -10,7 +10,7 @@ import DrakkarProtocol
 /// The `connectionBook.*` group: Settings › Connections of the user's Mac reading and changing its connections through
 /// the engine, which only an engine whose book changes them serves.
 struct ConnectionBookService: CallService {
-    let engine: WorkspaceDeleteSource
+    let link: EngineLink
 
     var group: String { "connectionBook" }
 
@@ -19,7 +19,7 @@ struct ConnectionBookService: CallService {
         guard request.method == call.method else {
             throw RPCErrorObject(code: RPCErrorObject.invalidParams, message: "params of another method")
         }
-        let engine = try engine.engine()
+        let engine = try link.engine()
         do throws(ConnectionsBookError) {
             return try await engine.answerConnectionBook(request, origin: call.origin)
         } catch {
@@ -48,11 +48,11 @@ extension HostEngine {
         book: (any ConnectionsBook)?,
         replica: ConnectionStore?,
         processes: any ProcessRunner,
-        engine: WorkspaceDeleteSource
+        link: EngineLink
     ) -> [any CallService] {
         switch role {
         case .server: replica.map { [ConnectionService(store: $0, processes: processes)] } ?? []
-        case .userMac: book == nil ? [] : [ConnectionBookService(engine: engine)]
+        case .userMac: book == nil ? [] : [ConnectionBookService(link: link)]
         case .scheduler: []
         }
     }
@@ -172,12 +172,14 @@ extension HostEngine {
             }
             return .value(keepStaged(.key(connection: connection, replacing: shown, before: before)))
         case .commit(let id):
-            guard let staged = connectionStagings.staged.removeValue(forKey: id) else {
+            guard let staged = connectionNews.stagings.staged.removeValue(forKey: id) else {
                 throw ConnectionsBookError("The form waited too long: its values were taken back.")
             }
             try await commit(staged, edits: edits, origin: origin)
         case .takeBack(let id):
-            if let staged = connectionStagings.staged.removeValue(forKey: id) { await takeBack(staged, edits: edits) }
+            if let staged = connectionNews.stagings.staged.removeValue(forKey: id) {
+                await takeBack(staged, edits: edits)
+            }
         case .importConnection(let connection, let values):
             await edits.removeLeftValues()
             try await freeingDeletedNames([connection.name])
@@ -256,7 +258,7 @@ extension HostEngine {
     /// settings that use it.
     private func keepStaged(_ staged: EngineConnectionStagings.Staged) -> ConnectionStaging {
         let id = UUID()
-        connectionStagings.staged[id] = staged
+        connectionNews.stagings.staged[id] = staged
         background.follow { [weak self] in
             // The stop cancels the wait, and the stop waits for what follows it.
             try? await Task.sleep(for: ConnectionStaging.lifetime)
@@ -266,7 +268,7 @@ extension HostEngine {
     }
 
     private func stagingOutlived(_ id: UUID) async {
-        guard let staged = connectionStagings.staged.removeValue(forKey: id), let edits = connectionEdits else {
+        guard let staged = connectionNews.stagings.staged.removeValue(forKey: id), let edits = connectionEdits else {
             return
         }
         await takeBack(staged, edits: edits)
@@ -279,7 +281,7 @@ extension HostEngine {
                 try await edits.eraseValues(of: name)
             } catch {
                 // The next start removes values no connection names.
-                platform.log.error("Values of a connection not added stayed", detail: error.sentence)
+                platform.log.error("Values of a connection not added stayed", error: error)
             }
         }
     }

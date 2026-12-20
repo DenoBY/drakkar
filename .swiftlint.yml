@@ -254,6 +254,11 @@ custom_rules:
     regex: "[lL]og\\??\\.(debug|info|notice|error|fault)\\(\\s*\"[^\"\\n]*\\\\\\((String\\(describing: )?(error|failure)(\\.localizedDescription)?\\)"
     message: "ERR-2: the message is public and reaches the log file unredacted; log an error with error(_:error:context:)"
     severity: error
+  error_in_log_detail:
+    included: "Sources/.*\\.swift"
+    regex: "[lL]og\\??\\.(debug|info|notice|error|fault)\\([^\\n]*detail: *\"[^\"\\n]*\\\\\\((String\\(describing: )?(error|failure)\\)"
+    message: "ERR-2: an error goes in the log with error(_:error:context:), which records its type and case too"
+    severity: error
   error_text_direct:
     included: "Sources/(Drakkar|DrakkarUI|DrakkarState|DrakkarMachineLink|DrakkarHost|DrakkarHostDarwin|DrakkarServices|DrakkarProtocol|DrakkarLocalFiles|DrakkarCore|DrakkarRemote|DrakkarHostLinux|DrakkarTerminal)/.*\\.swift"
     regex: "^(?![^\\n]*(DrakkarLog|[lL]og\\w*\\??\\.(debug|info|notice|warning|error|fault)\\())[^\\n]*?(\\.localizedDescription\\b|\\b(error|failure|err)\\??\\.(description|sentence)\\b(?!\\s*\\()|\\\\\\((String\\(describing: *)?(error|failure|err)\\))"

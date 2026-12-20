@@ -64,13 +64,13 @@ extension HostEngine {
 
     /// Tells a change of the connections' file that the engine did not tell yet.
     private func connectionsFileChanged() {
-        guard readConnectionsFile() != connectionDeletes.file else { return }
+        guard readConnectionsFile() != connectionNews.deletes.file else { return }
         tellConnectionsChanged(renames: [], origin: nil)
     }
 
     /// Takes what the connections' file holds now as told.
     private func noteConnectionsFile() {
-        connectionDeletes.file = readConnectionsFile()
+        connectionNews.deletes.file = readConnectionsFile()
     }
 
     private func readConnectionsFile() -> Data? {
@@ -102,10 +102,10 @@ extension HostEngine {
         }
         try stillAsked()
         let removed = try await edits.remove(name)
-        let window = connectionDeletes.window
+        let window = connectionNews.deletes.window
         let until = Date() + window.timeInterval
         let id = UUID()
-        connectionDeletes.pending[name] = EngineConnectionDeletes.Pending(removed: removed, until: until, id: id)
+        connectionNews.deletes.pending[name] = EngineConnectionDeletes.Pending(removed: removed, until: until, id: id)
         noteConnectionsFile()
         background.follow { [weak self] in
             try? await Task.sleep(for: window)
@@ -125,7 +125,7 @@ extension HostEngine {
     /// - Throws: ``ConnectionsBookError``; a name taken meanwhile ends the Undo, its values erased.
     func undoConnectionDelete(_ name: String, origin: String?) async throws(ConnectionsBookError) {
         let edits = try changingConnections()
-        guard let pending = connectionDeletes.pending.removeValue(forKey: name) else {
+        guard let pending = connectionNews.deletes.pending.removeValue(forKey: name) else {
             throw ConnectionsBookError("The Undo of \(name) is over.")
         }
         do throws(ConnectionsBookError) {
@@ -149,13 +149,13 @@ extension HostEngine {
     ///
     /// - Returns: Why the values stayed; `nil` when they are gone or there were none.
     func endConnectionDeletion(of name: String) async -> ConnectionsBookError? {
-        if connectionDeletes.pending.removeValue(forKey: name) != nil {
+        if connectionNews.deletes.pending.removeValue(forKey: name) != nil {
             eraseValues(of: name)
             tellDeleteEnded(of: name, undone: false)
         }
-        guard let erasure = connectionDeletes.erasures[name] else { return nil }
+        guard let erasure = connectionNews.deletes.erasures[name] else { return nil }
         let failure = await erasure.value
-        if connectionDeletes.erasures[name] == erasure { connectionDeletes.erasures[name] = nil }
+        if connectionNews.deletes.erasures[name] == erasure { connectionNews.deletes.erasures[name] = nil }
         return failure
     }
 
@@ -172,7 +172,7 @@ extension HostEngine {
 
     /// The snapshot of `connectionBook`: the deletions whose Undo works.
     func connectionBookSnapshot() -> JSONValue {
-        let deleting = connectionDeletes.pending.sorted { $0.key < $1.key }.map {
+        let deleting = connectionNews.deletes.pending.sorted { $0.key < $1.key }.map {
             ConnectionBookSnapshot.Deleting(name: $0.key, until: Timestamp($0.value.until))
         }
         return (try? JSONValue(encoding: ConnectionBookSnapshot(deleting: deleting))) ?? .null
@@ -193,7 +193,7 @@ extension HostEngine {
     }
 
     private func undoWindowEnded(of name: String, id: UUID) async {
-        guard connectionDeletes.pending[name]?.id == id else { return }
+        guard connectionNews.deletes.pending[name]?.id == id else { return }
         if let failure = await endConnectionDeletion(of: name) {
             platform.log.error("A deleted connection's values stayed", detail: failure.sentence)
         }
@@ -201,7 +201,7 @@ extension HostEngine {
 
     private func eraseValues(of name: String) {
         guard let edits = connectionEdits else { return }
-        connectionDeletes.erasures[name] = background.run { () -> ConnectionsBookError? in
+        connectionNews.deletes.erasures[name] = background.run { () -> ConnectionsBookError? in
             do throws(ConnectionsBookError) {
                 try await edits.eraseValues(of: name)
                 return nil

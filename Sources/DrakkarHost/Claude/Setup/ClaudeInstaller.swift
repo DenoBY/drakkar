@@ -118,7 +118,7 @@ package actor ClaudeInstaller {
         while !Task.isCancelled {
             // A machine the user never installed Claude Code on gets none by itself.
             if !installed().isEmpty, case .failed(let failure) = await installed(ofLines: install(nil)) {
-                platform.log.error("Claude Code could not be kept current", detail: "\(failure)")
+                platform.log.error("Claude Code could not be kept current", error: failure)
             }
             removeUnused()
             try? await Task.sleep(for: interval)
@@ -145,7 +145,7 @@ package actor ClaudeInstaller {
                 // The version's folder goes once no platform is left in it.
                 rmdir(binary.deletingLastPathComponent().deletingLastPathComponent().path(percentEncoded: false))
             } catch {
-                platform.log.error("An old version of Claude Code could not be removed", detail: "\(error)")
+                platform.log.error("An old version of Claude Code could not be removed", error: error)
             }
         }
     }

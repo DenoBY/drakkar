@@ -361,7 +361,7 @@ package actor AutomationRunner {
                 timeZone: clock
             )
         } catch {
-            parts.log.error("The schedule's file failed", detail: error.description)
+            parts.log.error("The schedule's file failed", error: error)
             return
         }
         switch firing {
@@ -402,7 +402,7 @@ package actor AutomationRunner {
         do throws(AutomationStoreError) {
             try await schedule.recordMissed(of: id, firing: firing)
         } catch {
-            parts.log.error("The schedule's file failed", detail: error.description)
+            parts.log.error("The schedule's file failed", error: error)
         }
     }
 
@@ -429,7 +429,7 @@ package actor AutomationRunner {
         do throws(AutomationStoreError) {
             try places.changeNotices.update { $0[automation.id] = hash }
         } catch {
-            parts.log.error("The notices' file failed", detail: error.description)
+            parts.log.error("The notices' file failed", error: error)
             return
         }
         await news.post(
@@ -480,7 +480,7 @@ package actor AutomationRunner {
                     do throws(AutomationStoreError) {
                         try await schedule.adopt(automationID, lastRun: lastRun, since: since)
                     } catch {
-                        parts.log.error("The schedule's file failed", detail: error.description)
+                        parts.log.error("The schedule's file failed", error: error)
                     }
                 }
                 requests.remove(request)
@@ -573,7 +573,7 @@ package actor AutomationRunner {
             try await inbox.update(itemID) { $0.kind = .question(options: options, answer: label) }
         } catch {
             requests.remove(request)
-            parts.log.error("An answer was not saved", detail: error.description)
+            parts.log.error("An answer was not saved", error: error)
             return
         }
         await news.dismiss(HostNotice.subject(ofInboxItem: itemID))
@@ -601,7 +601,7 @@ package actor AutomationRunner {
             try runs.createOutput(of: run)
             try runs.write(run)
         } catch {
-            parts.log.error("A run's record was not written", detail: error.description)
+            parts.log.error("A run's record was not written", error: error)
             return
         }
         if case .resume = trigger {
@@ -611,7 +611,7 @@ package actor AutomationRunner {
                 try await schedule.recordRun(of: automation.id, at: now)
             } catch {
                 // Not started: without the record the same firing would start again at every tick.
-                parts.log.error("The schedule's file failed", detail: error.description)
+                parts.log.error("The schedule's file failed", error: error)
                 await settleHere(
                     AutomationRunContext(run: run, slug: entry.slug, name: automation.name, trigger: trigger),
                     outcome: failed(ErrorText.of(error), automation)
@@ -744,7 +744,7 @@ package actor AutomationRunner {
         do throws(AutomationStoreError) {
             try AutomationDisk.write(Data(), to: marker, mode: 0o600)
         } catch {
-            parts.log.error("The sweep's mark was not written", detail: error.description)
+            parts.log.error("The sweep's mark was not written", error: error)
         }
     }
 

@@ -91,7 +91,7 @@ package actor GitAccess {
                 attributes: [.posixPermissions: 0o700]
             )
         } catch {
-            log.error("The host's ~/.ssh cannot be made", detail: "\(folder): \(error)")
+            log.error("The host's ~/.ssh cannot be made", error: error, context: folder)
             throw .internal
         }
         let made = try await run(
@@ -172,7 +172,7 @@ package actor GitAccess {
         } catch ProcessError.executableNotFound {
             throw .refused(.noGit)
         } catch {
-            log.error("git ls-remote did not run", detail: "\(error)")
+            log.error("git ls-remote did not run", error: error)
             throw .internal
         }
         return GitRemoteAccess.reading(status: result.status, errors: result.stderrText)
@@ -203,7 +203,7 @@ package actor GitAccess {
         } catch ProcessError.executableNotFound {
             return .failed(message: "The server has no ssh.")
         } catch {
-            log.error("ssh to a hosting did not run", detail: "\(error)")
+            log.error("ssh to a hosting did not run", error: error)
             throw .internal
         }
         return GitRemoteAccess.greeting(status: result.status, output: result.stdoutText + "\n" + result.stderrText)
@@ -251,7 +251,7 @@ package actor GitAccess {
         } catch ProcessError.executableNotFound {
             throw .refused(missing)
         } catch {
-            log.error("\(program) did not run", detail: "\(error)")
+            log.error("\(program) did not run", error: error)
             throw .internal
         }
     }

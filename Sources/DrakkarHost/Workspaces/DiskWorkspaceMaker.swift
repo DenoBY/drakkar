@@ -45,6 +45,8 @@ package struct DiskWorkspaceMaker: WorkspaceMaker {
     let languageServerIndexes: LanguageServerIndexes?
     /// Told of a project whose worktrees or markers it just changed on the disk, before it tells of them.
     let worktreesChanged: @Sendable (_ project: URL) async -> Void
+    /// Reads the projects' workspace settings for the commands it runs and the workspaces it makes.
+    let settingsFiles: any WorkspaceSettingsReading
     /// The setup and teardown commands running, which the engine's stop ends.
     let scripts = ScriptProcesses()
 
@@ -61,6 +63,8 @@ package struct DiskWorkspaceMaker: WorkspaceMaker {
     ///   - worktreesChanged: Told of a project whose worktrees or markers it just changed on the disk, before it tells
     ///     of them: the host's lists read them now, so whoever learns of a new workspace or a marker's change finds it
     ///     in the list, however late the watches tell of the marker.
+    ///   - settingsFiles: Reads the projects' workspace settings in place of the disk, such as a test's gate over it;
+    ///     `nil` reads the disk.
     package init(
         platform: any HostPlatform,
         agents: AgentRegistry,
@@ -68,7 +72,8 @@ package struct DiskWorkspaceMaker: WorkspaceMaker {
         trash: WorktreeTrash = WorktreeTrash(),
         teardowns: TrashTeardownLedger? = nil,
         languageServerIndexes: LanguageServerIndexes? = nil,
-        worktreesChanged: @escaping @Sendable (_ project: URL) async -> Void = { _ in }
+        worktreesChanged: @escaping @Sendable (_ project: URL) async -> Void = { _ in },
+        settingsFiles: (any WorkspaceSettingsReading)? = nil
     ) {
         let git = CLIGitClient(runner: platform.processes, trash: { try platform.trash($0) }, log: platform.log)
         self.git = git
@@ -82,6 +87,7 @@ package struct DiskWorkspaceMaker: WorkspaceMaker {
         numbers = WorkspaceNumbers(log: platform.log)
         self.languageServerIndexes = languageServerIndexes
         self.worktreesChanged = worktreesChanged
+        self.settingsFiles = settingsFiles ?? WorkspaceSettingsDisk(log: platform.log)
     }
 
     package func layout(for project: URL, root: URL?, inRepositoryFolder: String, isRepository: Bool) async throws
@@ -298,10 +304,7 @@ package struct DiskWorkspaceMaker: WorkspaceMaker {
 
     /// The workspace settings of `project`, its files read on this disk now.
     func settings(of project: URL, preferences: ProjectPreferences) async -> ProjectWorkspaceSettings {
-        let files = await WorkspaceSettingsDisk(log: platform.log).files(
-            of: project,
-            copyListFiles: agents.copyListFiles
-        )
+        let files = await settingsFiles.files(of: project, copyListFiles: agents.copyListFiles)
         return ProjectWorkspaceSettings.read(files, preferences: preferences, agents: agents)
     }
 

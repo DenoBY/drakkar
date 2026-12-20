@@ -38,16 +38,16 @@ extension HostEngine {
 
     /// Takes what the journal holds as told: a client gets it in the topic's snapshot.
     private func primeConnectionCalls() {
-        toldConnectionCalls = connections?.callRecords() ?? [:]
+        connectionNews.toldCalls = connections?.callRecords() ?? [:]
     }
 
     /// Tells the subscribers of `connections` of each call the journal holds that they were not told of yet.
     func tellConnectionCalls() {
         guard let records = connections?.callRecords() else { return }
-        for (name, record) in records.sorted(by: { $0.key < $1.key }) where toldConnectionCalls[name] != record {
+        for (name, record) in records.sorted(by: { $0.key < $1.key }) where connectionNews.toldCalls[name] != record {
             publish(.connectionCall(ConnectionCallNews(connection: name, record: record)), key: name)
         }
-        toldConnectionCalls = records
+        connectionNews.toldCalls = records
     }
 
     /// The snapshot of `connections`: the last call of each connection.
@@ -61,7 +61,7 @@ extension HostEngine {
 
     /// The snapshot of `connectionSignIns`: the server's sign-ins as told.
     func connectionSignInsSnapshot() -> JSONValue {
-        let states = toldSignIns.keys.sorted().compactMap { toldSignIns[$0] }
+        let states = connectionNews.toldSignIns.keys.sorted().compactMap { connectionNews.toldSignIns[$0] }
         return (try? JSONValue(encoding: states)) ?? .null
     }
 
@@ -105,11 +105,12 @@ extension HostEngine {
             await store.signInStates().map { ($0.connection, $0) },
             uniquingKeysWith: { first, _ in first }
         )
+        let told = connectionNews.toldSignIns
         if !quietly {
-            for name in Set(states.keys).union(toldSignIns.keys).sorted() where states[name] != toldSignIns[name] {
+            for name in Set(states.keys).union(told.keys).sorted() where states[name] != told[name] {
                 publish(.connectionSignIn(states[name] ?? .none(of: name)), key: name)
             }
         }
-        toldSignIns = states
+        connectionNews.toldSignIns = states
     }
 }

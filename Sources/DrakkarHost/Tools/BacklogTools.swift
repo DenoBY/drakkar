@@ -82,32 +82,47 @@ struct BacklogToolCaller: Sendable {
     }
 }
 
-// The backlog tools for the agents of a machine's projects: each project's backlog as the engine keeps it, changed task
-// by task as a client's change is, every change written before the answer. Only reading the main checkout's HEAD for
-// Done runs git.
-extension HostEngine {
-    /// Runs backlog tool `params.tool` for the agent placed in `place`, as the client `origin` asks (`nil` for the
-    /// agent's own call to `/mcp`).
-    func answerBacklogTool(_ params: AgentToolParams, at place: AgentWorkspace, origin: String?) async
-        -> AgentToolAnswer
-    {
-        let arguments = params.arguments
-        guard arguments[BacklogMCPTools.backlogOfKey] == nil else {
+/// The backlog tools for the agents of a machine's projects.
+///
+/// Each project's backlog is changed as the engine keeps it, task by task as a client's change is, every change written
+/// before the answer. Only reading the main checkout's HEAD for Done runs git.
+struct BacklogTools: ToolService {
+    static var names: Set<String> { BacklogMCPTools.names }
+
+    /// The projects' preferences, which name their workspaces.
+    let preferences: PreferencesStore
+    /// The projects' lists of workspaces.
+    let lists: WorkspaceLists
+    /// The workspaces of several repositories the machine keeps.
+    let groups: WorkspaceGroupStore
+    /// Reads the HEAD of a main checkout an agent puts a task in Done at.
+    let git: CLIGitClient
+    /// The projects' backlogs.
+    let files: ProjectFileStore<BacklogFile>
+    /// The engine, which knows the panes and tells the clients of a change.
+    let link: EngineLink
+
+    var names: Set<String> { Self.names }
+
+    /// Runs backlog tool `call.params.tool` for the agent placed in `call.place`, as the client `call.origin` asks
+    /// (`nil` for the agent's own call to `/mcp`).
+    nonisolated(nonsending) func answer(_ call: AgentToolCall) async -> AgentToolAnswer {
+        let params = call.params
+        guard params.arguments[BacklogMCPTools.backlogOfKey] == nil else {
             return AgentToolAnswer(text: BacklogToolAnswers.ownBacklogOnly, isError: true)
         }
-        var caller = await backlogToolCaller(params.agentID, at: place)
+        guard let engine = try? link.engine() else { return call.unknownPane }
+        var caller = await backlogToolCaller(params.agentID, at: call.place, of: engine)
         // Re-check after await: the pane may have been forgotten or retired meanwhile.
-        guard toolPlace(of: params.agentID) == place else {
-            return AgentToolAnswer(text: Self.unknownPane(params.agentID), isError: true)
-        }
-        caller.origin = origin
-        return await answerBacklogTool(params.tool, arguments, for: caller)
+        guard await engine.toolPlace(of: params.agentID) == call.place else { return call.unknownPane }
+        caller.origin = call.origin
+        return await answer(params.tool, params.arguments, for: caller)
     }
 
     /// Runs backlog tool `params.tool` for the agent of the Scratch of this Mac's window, on the backlog of the project
     /// it names, as the window that asks (`origin`) knows it.
-    func answerScratchBacklogTool(_ params: AgentToolParams, facts: BacklogToolFacts, origin: String?) async
-        -> AgentToolAnswer
+    nonisolated(nonsending) func answerScratch(_ params: AgentToolParams, facts: BacklogToolFacts, origin: String?)
+        async -> AgentToolAnswer
     {
         guard let reference = params.arguments[BacklogMCPTools.backlogOfKey]?.stringValue, !reference.isEmpty else {
             return AgentToolAnswer(text: BacklogToolAnswers.nameTheProject(among: facts.projects), isError: true)
@@ -129,12 +144,14 @@ extension HostEngine {
             origin: origin,
             listed: Set(open?.listed ?? [])
         )
-        return await answerBacklogTool(params.tool, params.arguments, for: caller)
+        return await answer(params.tool, params.arguments, for: caller)
     }
 
-    private func answerBacklogTool(_ tool: String, _ arguments: [String: JSONValue], for caller: BacklogToolCaller)
-        async -> AgentToolAnswer
-    {
+    private nonisolated(nonsending) func answer(
+        _ tool: String,
+        _ arguments: [String: JSONValue],
+        for caller: BacklogToolCaller
+    ) async -> AgentToolAnswer {
         switch tool {
         case BacklogMCPTools.backlogList: return await listBacklog(arguments, for: caller)
         case BacklogMCPTools.backlogGet: return await getTask(arguments, for: caller)
@@ -146,7 +163,11 @@ extension HostEngine {
     }
 
     /// What the engine knows of the caller's place and project now.
-    private func backlogToolCaller(_ agentID: String, at place: AgentWorkspace) async -> BacklogToolCaller {
+    private nonisolated(nonsending) func backlogToolCaller(
+        _ agentID: String,
+        at place: AgentWorkspace,
+        of engine: HostEngine
+    ) async -> BacklogToolCaller {
         let root = URL(filePath: place.project, directoryHint: .isDirectory)
         let rootKey = PathKey.normalized(root)
         let names = await preferences.entry(for: root).workspaceNames
@@ -176,7 +197,7 @@ extension HostEngine {
             root: root,
             name: place.projectName ?? root.lastPathComponent,
             folder: URL(filePath: place.folder, directoryHint: .isDirectory),
-            session: turns[agentID]?.turn.sessionID,
+            session: await engine.sessionID(ofPane: agentID),
             workspaces: workspaces,
             branches: branches,
             projectNames: nested
@@ -188,7 +209,8 @@ extension HostEngine {
 
     // MARK: - Reading
 
-    private func listBacklog(_ arguments: [String: JSONValue], for caller: BacklogToolCaller) async
+    private nonisolated(nonsending) func listBacklog(_ arguments: [String: JSONValue], for caller: BacklogToolCaller)
+        async
         -> AgentToolAnswer
     {
         let filter: BacklogToolArguments.Filter
@@ -196,7 +218,7 @@ extension HostEngine {
         case .success(let read): filter = read
         case .failure(let error): return AgentToolAnswer(text: error.message, isError: true)
         }
-        let backlog = await backlogFiles.content(of: caller.project).replica.backlog
+        let backlog = await files.content(of: caller.project).replica.backlog
         let tasks = backlog.tasks.filter(filter.admits).map {
             BacklogToolAnswers.json(of: $0, withBody: false, place: caller.place(of: $0))
         }
@@ -204,13 +226,15 @@ extension HostEngine {
         return AgentToolAnswer(text: BacklogToolAnswers.text(of: json))
     }
 
-    private func getTask(_ arguments: [String: JSONValue], for caller: BacklogToolCaller) async -> AgentToolAnswer {
+    private nonisolated(nonsending) func getTask(_ arguments: [String: JSONValue], for caller: BacklogToolCaller) async
+        -> AgentToolAnswer
+    {
         let number: Int
         switch BacklogToolArguments.number(arguments) {
         case .success(let read): number = read
         case .failure(let error): return AgentToolAnswer(text: error.message, isError: true)
         }
-        guard let task = await backlogFiles.content(of: caller.project).replica.backlog.task(number) else {
+        guard let task = await files.content(of: caller.project).replica.backlog.task(number) else {
             return Self.refusal(.noTask(number))
         }
         let json = BacklogToolAnswers.json(of: task, withBody: true, place: caller.place(of: task))
@@ -219,7 +243,9 @@ extension HostEngine {
 
     // MARK: - Changes
 
-    private func addTask(_ arguments: [String: JSONValue], for caller: BacklogToolCaller) async -> AgentToolAnswer {
+    private nonisolated(nonsending) func addTask(_ arguments: [String: JSONValue], for caller: BacklogToolCaller) async
+        -> AgentToolAnswer
+    {
         let addition: BacklogToolArguments.Addition
         switch BacklogToolArguments.addition(arguments) {
         case .success(let read): addition = read
@@ -252,12 +278,15 @@ extension HostEngine {
     }
 
     /// The HEAD of the main checkout an agent there puts a task in Done at; `nil` for any other update.
-    private func doneHead(of update: BacklogToolArguments.Update, for caller: BacklogToolCaller) async -> String? {
+    private nonisolated(nonsending) func doneHead(of update: BacklogToolArguments.Update, for caller: BacklogToolCaller)
+        async -> String?
+    {
         guard update.status == .done, caller.isMain, let folder = caller.folder else { return nil }
-        return try? await deleter.git.status(in: folder).head
+        return try? await git.status(in: folder).head
     }
 
-    private func updateTask(_ arguments: [String: JSONValue], for caller: BacklogToolCaller) async
+    private nonisolated(nonsending) func updateTask(_ arguments: [String: JSONValue], for caller: BacklogToolCaller)
+        async
         -> AgentToolAnswer
     {
         let update: BacklogToolArguments.Update
@@ -265,7 +294,7 @@ extension HostEngine {
         case .success(let read): update = read
         case .failure(let error): return AgentToolAnswer(text: error.message, isError: true)
         }
-        guard await backlogFiles.content(of: caller.project).replica.backlog.task(update.number) != nil else {
+        guard await files.content(of: caller.project).replica.backlog.task(update.number) != nil else {
             return Self.refusal(.noTask(update.number))
         }
         var projects: [String]?
@@ -303,7 +332,8 @@ extension HostEngine {
     }
 
     /// Deletes a task as the user's Delete does: the notice's Undo puts it back where it was.
-    private func deleteTask(_ arguments: [String: JSONValue], for caller: BacklogToolCaller) async
+    private nonisolated(nonsending) func deleteTask(_ arguments: [String: JSONValue], for caller: BacklogToolCaller)
+        async
         -> AgentToolAnswer
     {
         let number: Int
@@ -331,7 +361,7 @@ extension HostEngine {
     ///   - caller: The agent that changes it.
     ///   - body: Changes a copy of the backlog; it gets which workspaces the project lists.
     /// - Returns: What `body` returned, or its refusal: nothing changed then.
-    private func changeBacklog<Value: Sendable>(
+    private nonisolated(nonsending) func changeBacklog<Value: Sendable>(
         of caller: BacklogToolCaller,
         _ body: @escaping @Sendable (inout Backlog, (String) -> Bool) throws(BacklogError) -> Value
     ) async -> Result<Value, BacklogError> {
@@ -355,7 +385,7 @@ extension HostEngine {
     ///   - listed: Whether the project lists the workspace at a normalized path.
     ///   - body: Changes a copy of the backlog; it gets `listed`.
     /// - Returns: What `body` returned, or its refusal: nothing changed then.
-    func changeBacklog<Value: Sendable>(
+    nonisolated(nonsending) func changeBacklog<Value: Sendable>(
         of project: String,
         origin: String?,
         kind: String,
@@ -364,7 +394,7 @@ extension HostEngine {
     ) async -> Result<Value, BacklogError> {
         let outcome = Mutex<Result<Value, BacklogError>?>(nil)
         let changed = Mutex(false)
-        await backlogFiles.change(project) { file in
+        await files.change(project) { file in
             let before = file.replica.backlog
             var after = before
             let result: Result<Value, BacklogError>
@@ -386,7 +416,7 @@ extension HostEngine {
         }
         // Every other client reads it again: the one that asked takes it with its answer.
         if changed.withLock({ $0 }) {
-            publish(.changed(.backlog, kind: kind, origin: origin), key: project)
+            await (try? link.engine())?.publish(.changed(.backlog, kind: kind, origin: origin), key: project)
         }
         return outcome.withLock { $0 } ?? .failure(.notLoaded)
     }

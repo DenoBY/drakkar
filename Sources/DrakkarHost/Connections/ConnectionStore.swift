@@ -161,7 +161,7 @@ package actor ConnectionStore {
             do throws(VersionedFileError) {
                 try file.remove()
             } catch {
-                log.error("A secret not removed", detail: error.sentence)
+                log.error("A secret not removed", error: error)
                 throw .internal
             }
         }
@@ -312,7 +312,7 @@ package actor ConnectionStore {
             do throws(StoredFile.Failure) {
                 try StoredFile.remove(folder.appending(path: file, directoryHint: .notDirectory))
             } catch {
-                log.error("A secret not removed", detail: error.reason)
+                log.error("A secret not removed", error: error)
                 throw .internal
             }
         }

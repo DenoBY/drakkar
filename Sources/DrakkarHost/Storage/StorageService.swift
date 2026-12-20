@@ -84,7 +84,7 @@ package struct HostStorage: Sendable {
             try file.write(content)
             return true
         } catch {
-            log.error("\(name) not written from state.json", detail: error.sentence)
+            log.error("\(name) not written from state.json", error: error)
             return false
         }
     }

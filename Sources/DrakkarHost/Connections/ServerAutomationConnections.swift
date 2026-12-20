@@ -100,7 +100,7 @@ package struct ServerAutomationConnections: AutomationConnectionSource {
             let list = try await store.list()
             return Dictionary(list.compactMap(Kept.init).map { ($0.name, $0) }) { first, _ in first }
         } catch {
-            log.error("The connections of a run do not read", detail: "\(error)")
+            log.error("The connections of a run do not read", error: error)
             throw Self.unreadable
         }
     }
@@ -217,7 +217,7 @@ package struct ServerAutomationConnections: AutomationConnectionSource {
             do throws(HostError) {
                 value = try await store.value(of: key)
             } catch {
-                log.error("A secret of a run does not read", detail: "\(connection.name): \(error)")
+                log.error("A secret of a run does not read", error: error, context: connection.name)
                 throw Self.unreadable
             }
             guard let value else {

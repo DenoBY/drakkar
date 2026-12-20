@@ -76,7 +76,7 @@ package struct AutomationStateFile<Value: Codable & Sendable>: Sendable {
         case .unreadable(let reason):
             log.error("Unreadable automation state", detail: "\(url.lastPathComponent): \(reason)")
         case .broken(let error):
-            log.error("Unreadable automation state", detail: "\(url.lastPathComponent): \(error)")
+            log.error("Unreadable automation state", error: error, context: url.lastPathComponent)
         }
     }
 }

@@ -307,7 +307,7 @@ extension DiskWorkspaceMaker {
         do throws(WorktreeTrashError) {
             try WorktreeTrash.save(record)
         } catch {
-            platform.log.error("\(step) failed", detail: error.message)
+            platform.log.error("\(step) failed", error: error)
         }
     }
 

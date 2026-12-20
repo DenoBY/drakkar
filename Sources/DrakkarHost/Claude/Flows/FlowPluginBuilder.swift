@@ -107,7 +107,7 @@ package actor FlowPluginBuilder {
                 try build(flow)
                 built.insert(flow.slug)
             } catch {
-                platform.log.error("Building the plugin of a flow failed", detail: error.reason)
+                platform.log.error("Building the plugin of a flow failed", error: error)
             }
         }
         removeBuilt(except: Set(flows.map(\.slug)))
@@ -123,7 +123,7 @@ package actor FlowPluginBuilder {
                 linkPlugins(project.plugins, into: project.root)
                 linked.insert(project.root)
             } catch {
-                platform.log.error("Linking a project's flow failed", detail: error.reason)
+                platform.log.error("Linking a project's flow failed", error: error)
                 // A link left behind would point at a flow the project no longer follows.
                 unlink(project.root)
             }
@@ -181,7 +181,7 @@ package actor FlowPluginBuilder {
                 try replaceLink(folder.appending(path: plugin.name), with: plugin.folder.path(percentEncoded: false))
             } catch {
                 kept.remove(plugin.name)
-                platform.log.error("Linking an imported plugin failed", detail: error.reason)
+                platform.log.error("Linking an imported plugin failed", error: error)
             }
         }
         removeLinks(in: folder, except: kept)

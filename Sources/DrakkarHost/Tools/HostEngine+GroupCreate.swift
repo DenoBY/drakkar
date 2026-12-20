@@ -455,8 +455,13 @@ extension HostEngine {
     func setUpGroup(_ start: ChildStart) async {
         guard let group = start.group else { return }
         let folder = start.workspace.path
+        let told = flows.macSettings
         let planned = await groupSetupPlan(of: group, in: folder)
-        guard planned.waits.isEmpty else { return waitGroup(start, for: planned.waits) }
+        guard planned.waits.isEmpty else {
+            // Re-check after await: Mac settings told meanwhile may answer the question; a wait would miss them.
+            guard flows.macSettings == told else { return await setUpGroup(start) }
+            return waitGroup(start, for: planned.waits)
+        }
         guard let ran = await runGroupSetups(planned.runs, of: start) else { return }
         guard ran.failures.isEmpty else {
             // Its agent does not start: the failed setups are the child's report to its creator.
@@ -466,7 +471,10 @@ extension HostEngine {
             )
             return
         }
-        guard ran.waits.isEmpty else { return waitGroup(start, for: ran.waits) }
+        guard ran.waits.isEmpty else {
+            guard flows.macSettings == told else { return await setUpGroup(start) }
+            return waitGroup(start, for: ran.waits)
+        }
         await startAgent(start)
     }
 

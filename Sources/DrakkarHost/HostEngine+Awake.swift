@@ -95,8 +95,8 @@ extension HostEngine {
 
     private func tellAwake() {
         let status = awakeStatus
-        guard status != toldAwake else { return }
-        toldAwake = status
+        guard status != awake.told else { return }
+        awake.told = status
         publish(.awake(status), key: AwakeStatus.eventKey)
     }
 
