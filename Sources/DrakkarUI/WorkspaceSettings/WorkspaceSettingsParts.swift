@@ -73,30 +73,25 @@ struct CopyDrag: Equatable {
     var canDrop = true
 }
 
-/// Add file or folder at the end of a group of the files, its menu opening under it.
+/// Add file or folder at the end of a group of the files, the row button of the list's row height, its menu opening
+/// under it.
 struct AddCopyRow: View {
     var shared: Bool
     var open: (NSView?) -> Void
-    @Environment(\.settingsFonts) private var fonts
     @State private var anchor = MenuAnchorBox()
 
     var body: some View {
-        Button {
+        let anchor = anchor
+        KitButton(
+            title: "Add file or folder",
+            style: .row,
+            icon: .plus,
+            spokenLabel: shared ? WorkspaceSettingsForm.addSharedLabel : nil
+        ) {
             open(anchor.view)
-        } label: {
-            HStack(spacing: DesignTokens.Space.s6) {
-                SettingsIcon(data: Icon.plus.pathData)
-                    .icon(size: WorkspaceSettingsMetrics.addIcon, color: Theme.Color.accentText.color)
-                Text("Add file or folder").font(fonts.field).foregroundStyle(Theme.Color.accentText.color)
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, WorkspaceSettingsMetrics.copyRowInsets.leading)
-            .frame(height: WorkspaceSettingsMetrics.copyRowHeight)
-            .contentShape(Rectangle())
         }
-        .settingsButtonStyle()
+        .frame(height: WorkspaceSettingsMetrics.copyRowHeight)
         .help(shared ? WorkspaceSettingsForm.addSharedHint : WorkspaceSettingsForm.addHint)
-        .accessibilityLabel(shared ? WorkspaceSettingsForm.addSharedLabel : "Add file or folder")
         .background(MenuAnchor(box: anchor))
     }
 }

@@ -2,8 +2,7 @@ import DrakkarCore
 import SwiftUI
 
 /// Sizes of Workspace settings: a 470-wide card, title row 44 tall, fields of a part 14 apart, Committed select
-/// 120×26, fields `padding: 7px 10px` with 19-point lines, copy rows 28 tall; its mode segments 18 tall in a 1-point
-/// inset track.
+/// 120×26, fields `padding: 7px 10px` with 19-point lines, copy rows 28 tall.
 ///
 /// The card is 880 wide in two columns, FILES and COMMANDS 340 wide, while the window holds it.
 package enum WorkspaceSettingsMetrics {
@@ -15,6 +14,8 @@ package enum WorkspaceSettingsMetrics {
     /// Between the fields of a part.
     static let fieldGap: CGFloat = DesignTokens.Space.s14
     static let footerPadding: CGFloat = DesignTokens.Space.s14
+    /// The warning that the repository's file took over stands this far under the title, as far in as the parts.
+    static let warningTop: CGFloat = DesignTokens.Space.s12
     static let sharingWidth = Scale.length(120)
     static let sharingHeight: CGFloat = DesignTokens.Size.s26
     static let fieldInsets = EdgeInsets(
@@ -33,21 +34,12 @@ package enum WorkspaceSettingsMetrics {
         bottom: Scale.length(0),
         trailing: DesignTokens.Space.s8
     )
-    static let copyClose: CGFloat = 11
     /// The warning under a synced line git sees: `padding: 0 8px 7px 10px`, a 13-point icon.
     static let visibleBottom: CGFloat = DesignTokens.Space.s7
     static let visibleIcon: CGFloat = 13
-    /// `copy | sync` of a copy line: segments 18 tall, `padding: 0 7px`.
-    static let modeHeight: CGFloat = DesignTokens.Size.s18
-    static let modePadding: CGFloat = DesignTokens.Space.s7
-    /// The segments sit this far inside the control's border.
-    static let modeInset: CGFloat = 1
     /// The menu of Add file or folder.
     static let addMenuWidth = Scale.length(280)
-    static let addIcon: CGFloat = 12
     static let portsIcon: CGFloat = 13
-    static let buttonHeight: CGFloat = DesignTokens.Size.s30
-    static let buttonPadding: CGFloat = DesignTokens.Space.s14
     /// The card keeps this much of the window free around it.
     static let windowMargin: CGFloat = 64
     /// "Move settings to the project?" and "Move settings back to this Mac?" over the card.

@@ -517,26 +517,13 @@ struct WorkspaceFilesPart: View {
                     }
                 }
             }
-            Group {
-                if form.canEdit(row) || row.isAsked, row.kind == .line {
-                    Button {
-                        if row.isAsked { form.dismissShared(row) } else { form.removeCopy(row) }
-                    } label: {
-                        SettingsIcon(data: Icon.close.pathData)
-                            .icon(
-                                size: WorkspaceSettingsMetrics.copyClose,
-                                color: Theme.Color.textMuted.color,
-                                lineWidth: Icon.close.strokeWidth
-                            )
-                            .frame(width: DesignTokens.Size.s16)
-                            .contentShape(Rectangle())
-                    }
-                    .settingsButtonStyle()
-                    .help(WorkspaceSettingsForm.removeHint(row))
-                } else {
-                    // The × column stays, so the labels line up with those of rows that have one.
-                    Color.clear.frame(width: DesignTokens.Size.s16)
+            if form.canEdit(row) || row.isAsked, row.kind == .line {
+                KitCloseButton(name: WorkspaceSettingsForm.removeHint(row)) {
+                    if row.isAsked { form.dismissShared(row) } else { form.removeCopy(row) }
                 }
+            } else {
+                // The × column stays, so the labels line up with those of rows that have one.
+                Color.clear.frame(width: KitCloseButton.side)
             }
         }
         // A line inside another's folder stands a step in per level; its label, modes and × stay in their columns.
@@ -558,41 +545,25 @@ struct WorkspaceFilesPart: View {
         return same.map { "\(row.title)\n\($0)" } ?? row.title
     }
 
-    /// `copy | sync` of a line; sync is greyed out, with why on hover, for a line it cannot be.
+    /// `copy | sync` of a line; sync is greyed out, with why on hover, for a line it cannot be. The mode a line has
+    /// reads as chosen, even one git does not let it keep.
     private func modeSegments(_ row: WorkspaceCopyRow) -> some View {
-        HStack(spacing: DesignTokens.Space.s2) {
-            ForEach(CopyMode.allCases, id: \.self) { mode in
-                let isOn = row.mode == mode
-                let isEnabled = mode == .copy || row.canSync
-                // The mode a line has reads as chosen, even one git does not let it keep.
-                let color =
-                    isOn ? Theme.Color.textPrimary : isEnabled ? Theme.Color.textMuted : Theme.Color.textDisabled
-                Button {
-                    form.setMode(mode, of: row)
-                } label: {
-                    Text(mode.rawValue)
-                        .font(fonts.font(DesignTokens.Text.caption))
-                        .foregroundStyle(color.color)
-                        .padding(.horizontal, WorkspaceSettingsMetrics.modePadding)
-                        .frame(height: WorkspaceSettingsMetrics.modeHeight)
-                        .background(
-                            RoundedRectangle(cornerRadius: DesignTokens.Radius.xs)
-                                .fill(isOn ? Theme.Color.surfacePressed.color : Color.clear)
-                        )
-                        .contentShape(Rectangle())
-                }
-                // Not `.disabled`: a greyed-out sync still says on hover why it is.
-                .settingsButtonStyle(enabled: isEnabled && !isOn)
-                .help(
-                    isEnabled ? WorkspaceSettingsForm.modeHint(mode) : WorkspaceSettingsForm.cannotSyncHint(row.title)
+        let form = form
+        return KitSegmented(
+            options: CopyMode.allCases.map { mode in
+                let canPick = mode == .copy || row.canSync
+                return SettingsSegment(
+                    id: mode.rawValue,
+                    label: mode.rawValue,
+                    isEnabled: canPick || row.mode == mode,
+                    hint: canPick ? WorkspaceSettingsForm.modeHint(mode) : WorkspaceSettingsForm.cannotSyncHint(row.title)
                 )
-                .accessibilityAddTraits(isOn ? .isSelected : [])
-            }
+            },
+            selected: row.mode.rawValue,
+            size: .row
+        ) { id in
+            if let mode = CopyMode(rawValue: id) { form.setMode(mode, of: row) }
         }
-        .padding(WorkspaceSettingsMetrics.modeInset)
-        .overlay(
-            RoundedRectangle(cornerRadius: DesignTokens.Radius.sm).strokeBorder(Theme.Color.borderDivider.color)
-        )
         .fixedSize()
     }
 
