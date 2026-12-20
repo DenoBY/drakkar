@@ -289,7 +289,7 @@ enum Scenarios {
         "Sources/DrakkarUI/Review/ReviewDialogParts.swift",
         "Sources/DrakkarState/Review/ReviewCenter.swift",
         "Sources/DrakkarState/Review/ReviewStore.swift",
-        "Sources/DrakkarState/Review/ReviewStore+Delete.swift",
+        "Sources/DrakkarState/Review/Finish/ReviewFinish+Delete.swift",
         "Sources/DrakkarState/Review/ReviewTypes.swift",
         "Sources/DrakkarState/Project/Tabs/ProjectStore+RetiredTabs.swift",
         "Sources/DrakkarState/App/TrashKeeper.swift",

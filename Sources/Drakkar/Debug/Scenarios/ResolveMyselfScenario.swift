@@ -67,7 +67,7 @@ enum ResolveMyselfScenario {
             "Sources/DrakkarState/Review/Conflicts/ReviewConflicts+Actions.swift",
             "Sources/DrakkarState/Review/ConflictsTypes.swift",
             "Sources/DrakkarState/Review/ReviewStore+Finish.swift",
-            "Sources/DrakkarState/Review/ReviewStore+Merge.swift",
+            "Sources/DrakkarState/Review/Finish/ReviewFinish+Merge.swift",
             "Sources/DrakkarHost/HostEngine+Merge.swift",
             "Sources/DrakkarHost/Workspaces/WorkspaceMerger.swift",
             "Sources/DrakkarHost/Workspaces/WorkspaceMerger+Checks.swift",

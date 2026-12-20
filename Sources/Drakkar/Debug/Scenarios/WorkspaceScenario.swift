@@ -45,7 +45,7 @@ enum WorkspaceScenario {
             "Sources/DrakkarUI/Workspaces/WorkspacesSidebar+RowMenu.swift",
             "Sources/DrakkarState/Project/Tabs/ProjectStore+RowMenu.swift",
             "Sources/DrakkarState/Agents/AgentWorkspaceBroker+Delete.swift",
-            "Sources/DrakkarState/Review/ReviewStore+AgentDelete.swift",
+            "Sources/DrakkarState/Review/Finish/ReviewFinish+AgentDelete.swift",
             "Sources/DrakkarUI/Window/ProjectPickerMenu.swift",
             "Sources/DrakkarUI/Components/KeyHintLine.swift",
             "Scripts/fake-claude.sh",
