@@ -139,7 +139,7 @@ final class ProjectRowMenu {
         {
             return "\(running.title) runs; try again once it ends"
         }
-        if app.workspaceGroups.all.contains(where: { PathKey.normalized($0.root) == PathKey.normalized(root) }) {
+        if !app.workspaceGroups.workspaceGroups(of: root).isEmpty {
             return "Delete its workspaces of several repositories first"
         }
         return nil
