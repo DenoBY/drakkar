@@ -126,6 +126,16 @@ struct ConnectionTests {
         #expect(connection.name == "x")
         #expect(connection.secretNames == ["B"])
         let written = try #require(connection.mcpServerJSON)
+        #expect(
+            written == """
+                {
+                  "url": "https://x/mcp",
+                  "headers": {
+                    "A": "${B}"
+                  }
+                }
+                """
+        )
         #expect(try Connection.parseMCPServer(name: "x", written) == connection)
         #expect(throws: ConnectionConfigError.self) {
             try Connection.parseMCPServer(name: "x", "{")

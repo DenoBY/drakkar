@@ -154,7 +154,7 @@ struct AgentWorkspaceToolsTests {
                 "main is the main checkout's name in Drakkar's tools. Pick another name.",
                 "ws-7 is the kind of name Drakkar gives a workspace made without one. Pick a name that says what the "
                     + "task is.",
-                "Branch fix/token-refresh already exists in repo. Pick another name.",
+                "A branch named fix/token-refresh exists already in repo. Pick another name.",
                 nil,
                 "form is asked for twice in this call; each workspace needs its own name.",
                 nil,
@@ -683,7 +683,7 @@ struct AgentWorkspaceToolsTests {
         let project = fixture.project
         let child = try await child(fixture)
         try await project.worktrees.renameBranch(of: child, from: "feature/form", to: "feature/form-renamed")
-        let marker = try await WorktreeMarkerStore(git: fixture.disk.client).read(in: child.path)
+        let marker = try await TestMarkers(git: fixture.disk.client).read(in: child.path)
         #expect(marker?.branch == "feature/form-renamed")
         #expect(child.branch == "feature/form-renamed")
 

@@ -196,7 +196,7 @@ package final class FindInFilesPanel: Surface, NSTextFieldDelegate, NSOpenSavePa
             Task { @MainActor in
                 guard let self else { return }
                 self.choosingIn = nil
-                guard response == .OK, let url, let folder = Self.folder(url, in: root) else { return }
+                guard response == .OK, let url, let folder = FileSearch.folder(url, in: root) else { return }
                 self.useFolder(folder)
             }
         }
@@ -223,18 +223,13 @@ package final class FindInFilesPanel: Surface, NSTextFieldDelegate, NSOpenSavePa
         target.currentEditor()?.selectedRange = NSRange(location: end, length: 0)
     }
 
-    /// The folder `url` names relative to `root`, without a trailing `/`: empty for the root itself, `nil` outside it.
-    static func folder(_ url: URL, in root: URL) -> String? {
-        PathKey.relative(PathKey.normalized(url), to: PathKey.normalized(root))
-    }
-
     package func panel(_ sender: Any, shouldEnable url: URL) -> Bool {
         guard let root = choosingIn else { return true }
-        return Self.folder(url, in: root) != nil
+        return FileSearch.folder(url, in: root) != nil
     }
 
     package func panel(_ sender: Any, validate url: URL) throws {
-        guard let root = choosingIn, Self.folder(url, in: root) == nil else { return }
+        guard let root = choosingIn, FileSearch.folder(url, in: root) == nil else { return }
         let reason = "Choose a folder inside \(root.lastPathComponent)."
         throw CocoaError(.fileReadNoPermission, userInfo: [NSLocalizedDescriptionKey: reason])
     }

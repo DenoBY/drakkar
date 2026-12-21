@@ -239,6 +239,11 @@ struct WorkspaceMoveTests {
             let transcript = try #require(result.transcripts[MoveWorkspace.session])
             #expect(try await server.disk.text(of: transcript) == "{\"type\":\"user\"}\n")
             #expect(try await !mac.disk.exists(moving.workspace))
+            #expect(
+                try await mac.git(["worktree", "list", "--porcelain"], in: moving.project).components(
+                    separatedBy: "worktree "
+                ).count == 2
+            )
         }
     }
 

@@ -28,10 +28,18 @@ package enum PathKey {
         return withoutPrivate(real)
     }
 
+    package static func normalized(_ path: String) -> String {
+        normalized(URL(filePath: path, directoryHint: .isDirectory))
+    }
+
     /// Returns the key of a path on this machine's own disk: as ``normalized(_:)``, with the links of the part
     /// that exists resolved, so a gone folder under a linked one keeps the key it had.
     package static func local(_ url: URL) -> String {
         withoutPrivate(real(standard(url)))
+    }
+
+    package static func local(_ path: String) -> String {
+        local(URL(filePath: path, directoryHint: .isDirectory))
     }
 
     /// Returns `path` without trailing slashes, as git and the agents record a working directory; `/` stays.
@@ -46,10 +54,15 @@ package enum PathKey {
         plain(url.path(percentEncoded: false))
     }
 
-    /// Returns ``plain(_:)`` of `url` with `.` and `..` taken out by the text, without the disk: the key of a
-    /// path compared as it is written.
+    /// Returns ``plain(_:)`` of `url` with `.` and `..` taken out by the text: the key of a path of this
+    /// machine as it is written. macOS drops `/private` where the short path is on its disk, so a path of another
+    /// machine takes ``lexical(_:)``.
     package static func standard(_ url: URL) -> String {
         plain(url.standardizedFileURL)
+    }
+
+    package static func standard(_ path: String) -> String {
+        standard(URL(filePath: path, directoryHint: .isDirectory))
     }
 
     /// Returns `path` without the `/private` macOS puts before `/var`, `/tmp` and `/etc`.
@@ -108,6 +121,10 @@ package enum PathKey {
         return "/" + parts.joined(separator: "/")
     }
 
+    package static func lexical(_ url: URL) -> String {
+        lexical(url.path(percentEncoded: false))
+    }
+
     /// Returns `path` with a leading `~` read as `home`, as a shell reads it: `~` is the home and `~/x` lies in it;
     /// `~user` and any other path stay as they are.
     package static func expandingTilde(_ path: String, home: String) -> String {
@@ -115,6 +132,25 @@ package enum PathKey {
         let home = plain(home)
         guard path != "~" else { return home }
         return (home.hasSuffix("/") ? home : home + "/") + path.dropFirst(2)
+    }
+
+    /// Returns ``expandingTilde(_:home:)`` of a path typed on this machine, where `~name` is the home of that user
+    /// here; a user this machine does not know leaves the path as it is.
+    package static func expandingTilde(_ path: String, localHome home: String) -> String {
+        guard path.hasPrefix("~") else { return path }
+        let user = path.dropFirst().prefix { $0 != "/" }
+        guard !user.isEmpty else { return expandingTilde(path, home: home) }
+        guard let userHome = self.home(ofUser: String(user)) else { return path }
+        return userHome + path.dropFirst(user.count + 1)
+    }
+
+    private static func home(ofUser name: String) -> String? {
+        var entry = passwd()
+        var found: UnsafeMutablePointer<passwd>?
+        var buffer = [CChar](repeating: 0, count: 16384)
+        guard getpwnam_r(name, &entry, &buffer, buffer.count, &found) == 0, found != nil, let home = entry.pw_dir
+        else { return nil }
+        return String(cString: home)
     }
 
     /// Returns `folder` and `name` joined by one slash.

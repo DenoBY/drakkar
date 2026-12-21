@@ -192,11 +192,15 @@ actor RPCConnection {
             do {
                 guard let message = try decoder.nextMessage() else { return }
                 dispatch(message)
-            } catch .malformedBody(let detail) {
+            } catch .malformedBody(let reason, let cause) {
                 // The frame boundaries are intact, so the stream goes on after a bad body.
-                Self.log.error("dropped a malformed language server message: \(detail)")
+                if let cause {
+                    Self.log.error("dropped a malformed language server message", logged: cause, context: reason)
+                } else {
+                    Self.log.error("dropped a malformed language server message", detail: reason)
+                }
             } catch {
-                close(.protocolViolation(String(describing: error)))
+                close(.protocolViolation(ErrorText.of(error)))
             }
         }
     }

@@ -7,7 +7,7 @@ import Foundation
 
 extension MachineProcesses {
     /// The processes of this Mac, with Claude's probe of its locks reading the session registry of `claude`.
-    static func onThisMac(claude: ClaudeHome = ClaudeHome(root: URL(filePath: "/nonexistent-claude")))
+    static func onThisMac(claude: ClaudeFolders = ClaudeFolders(root: URL(filePath: "/nonexistent-claude")))
         -> MachineProcesses
     {
         MachineProcesses(table: DarwinProcessTable(), probes: [.claude: ClaudeCopyProbe.onThisMac(claude: claude)])
@@ -16,7 +16,7 @@ extension MachineProcesses {
 
 extension DiskWorktreeInventory {
     /// The inventory of this Mac's repositories through `git`, reading the session registry of `claude`.
-    static func onThisMac(git: any GitClient, claude: ClaudeHome, home: URL) -> DiskWorktreeInventory {
+    static func onThisMac(git: any GitClient, claude: ClaudeFolders, home: URL) -> DiskWorktreeInventory {
         DiskWorktreeInventory(
             git: git,
             agents: AgentDefinitions.known.registry,
@@ -30,7 +30,7 @@ extension DiskWorktreeInventory {
 
 extension ClaudeCopyProbe {
     /// Claude's probe on this Mac, reading the session registry of `claude`.
-    static func onThisMac(claude: ClaudeHome) -> ClaudeCopyProbe {
+    static func onThisMac(claude: ClaudeFolders) -> ClaudeCopyProbe {
         let platform = DarwinPlatform(processes: SystemProcessRunner())
         return ClaudeCopyProbe(home: ClaudeFolders(root: claude.root), processStart: { platform.processStart(of: $0) })
     }

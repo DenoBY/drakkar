@@ -50,7 +50,7 @@ final class GitHarness {
         let (thisMac, thisMacHooks) = AppDelegate.makeThisMacEngine(
             trash: { _ = try trash($0) },
             storage: ThisMacHost.storage(in: folder),
-            claude: ClaudeFolders(root: homes.claude.root),
+            claude: homes.claude,
             home: homes.home
         )
         let git = HostGitClient(client: thisMac.client)

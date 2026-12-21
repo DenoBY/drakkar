@@ -223,7 +223,7 @@ struct MachineMappingTests {
 
     @Test func theMovesProgressReadsAsTheSheetsSteps() throws {
         var facts = MoveFacts(workspace: "feature", project: "drakkar", from: "This Mac", to: "dev-1", branch: "f")
-        facts.agentUpdate = VersionChange(from: "2.1.89", to: "2.1.90")
+        facts.agentUpdate = VersionChange(agent: .claude, from: "2.1.89", to: "2.1.90")
         let model = MoveWorkspaceModel(facts: facts, mover: IdleMover()) {}
         let relay = MoveSheetRelay(model: model, agent: .claude, from: "This Mac", to: "dev-1")
         relay.report(.checking)
@@ -303,7 +303,7 @@ struct MachineMappingTests {
         model.press(.confirm)
         #expect(!model.steps.contains(.updateAgent))
         relay.report(.updatingAgent(try #require(ClaudeVersion("2.1.96"))))
-        #expect(model.facts.agentUpdate == VersionChange(from: "2.1.94", to: "2.1.96"))
+        #expect(model.facts.agentUpdate == VersionChange(agent: .claude, from: "2.1.94", to: "2.1.96"))
         #expect(model.steps.first == .updateAgent)
         relay.report(.sending(part: .workspace, sent: 2_100_000, total: 3_500_000))
         // The numbers are the user's locale's: the comparison takes either separator.

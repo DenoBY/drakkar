@@ -32,12 +32,12 @@ enum ReplayClaude {
         var all = variables
         all["REPLAY_CLAUDE_TURNS"] = scripts.appending(path: "replay/\(turns).py").path(percentEncoded: false)
         all["REPLAY_CLAUDE_HOME"] = home
-        let exports = all.sorted { $0.key < $1.key }.map { "export \($0.key)=\(quoted($0.value))" }
+        let exports = all.sorted { $0.key < $1.key }.map { "export \($0.key)=\(ShellQuote.quoted($0.value))" }
         let engine = scripts.appending(path: "replay-claude.py").path(percentEncoded: false)
         let lines = [
             "# login(1)'s \"Last login\" line goes before claude draws.",
             #"[ -t 1 ] && printf '\033[2J\033[3J\033[H'"#,
-            "exec /usr/bin/python3 -I \(quoted(engine)) \"$@\"",
+            "exec /usr/bin/python3 -I \(ShellQuote.quoted(engine)) \"$@\"",
             "",
         ]
         let program = (["#!/bin/sh"] + exports + lines).joined(separator: "\n")
@@ -46,11 +46,6 @@ enum ReplayClaude {
         let path = file.path(percentEncoded: false)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: path)
         return path
-    }
-
-    /// `word` quoted for `sh`.
-    static func quoted(_ word: String) -> String {
-        "'" + word.replacing("'", with: "'\\''") + "'"
     }
 }
 #endif

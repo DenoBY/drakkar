@@ -26,7 +26,7 @@ struct SessionFilesBenchmarks {
         let base = URL(filePath: PathKey.real(folder), directoryHint: .isDirectory)
         let root = base.appending(path: "project", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        let home = ClaudeHome(root: base.appending(path: "home/claude", directoryHint: .isDirectory))
+        let home = ClaudeFolders(root: base.appending(path: "home/claude", directoryHint: .isDirectory))
         let transcripts = try #require(home.projectFolders(for: root).first)
         try FileManager.default.createDirectory(at: transcripts, withIntermediateDirectories: true)
         var bytes = 0

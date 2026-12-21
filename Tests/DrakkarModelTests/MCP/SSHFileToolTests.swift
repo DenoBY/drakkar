@@ -173,7 +173,7 @@ struct SSHFileToolTests {
         #expect(ConnectionCaller.agent(.scratch).localFolder == nil)
         #expect(ConnectionCaller.agent(.project("/p"), folder: "/w/ws-1").localFolder == "/w/ws-1")
         #expect(ConnectionCaller.automation(tools: [], folder: "/a/data").localFolder == "/a/data")
-        #expect(ConnectionCaller.agent(.project("/p"), folder: "/w").label(agent: "claude") == "claude in p")
+        #expect(ConnectionCaller.agent(.project("/p"), folder: "/w", kind: .claude).label == "claude in p")
     }
 
     @Test("A script's ssh needs exec turned on: the file tools alone run no command")

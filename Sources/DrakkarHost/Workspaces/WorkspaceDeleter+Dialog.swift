@@ -162,7 +162,7 @@ extension WorkspaceDeleter {
         }
         if let approval {
             return DeleteDone(
-                outcome: .kept(DeleteRefusal(reason: approval.change ?? Self.confirmFirst)),
+                outcome: .kept(DeleteRefusal(reason: approval.change ?? DeleteWords.confirmFirst)),
                 target: fresh.target,
                 approval: approval
             )
@@ -200,7 +200,4 @@ extension WorkspaceDeleter {
         )
         return done
     }
-
-    /// Why a confirmed Delete waits when the choice does not agree to what the dialog shows.
-    static let confirmFirst = "Confirm the work that would be lost and the worktrees in use first."
 }

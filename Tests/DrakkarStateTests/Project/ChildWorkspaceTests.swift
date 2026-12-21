@@ -66,7 +66,7 @@ struct ChildWorkspaceTests {
         let parentTip = try await disk.git("rev-parse", "HEAD", in: parent.path)
         for child in children {
             #expect(try await disk.git("rev-parse", "HEAD", in: child.workspace.path) == parentTip)
-            let marker = try #require(try await WorktreeMarkerStore(git: disk.client).read(in: child.workspace.path))
+            let marker = try #require(try await TestMarkers(git: disk.client).read(in: child.workspace.path))
             #expect(
                 marker.parent.map { PathKey.real(URL(filePath: $0)) } == PathKey.real(parent.path)
             )

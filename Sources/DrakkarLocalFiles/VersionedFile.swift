@@ -355,7 +355,8 @@ package struct VersionedFile<Content: Codable & Sendable>: Sendable {
         do {
             return try encoder.encode(Stamped(content: content, version: statesVersion ? version : nil))
         } catch {
-            throw .encodeFailed(reason: String(describing: error))
+            encodeLog.error("A data file's content did not encode", error: error, context: url.lastPathComponent)
+            throw .encodeFailed(reason: ErrorText.of(error))
         }
     }
 
@@ -560,6 +561,8 @@ package enum BrokenFile {
 }
 
 /// The C library's `read`, which ``VersionedFile/read()`` hides inside the type.
+private let encodeLog = DrakkarLog(.storage)
+
 private func readBytes(_ descriptor: Int32, _ buffer: UnsafeMutableRawPointer?, _ count: Int) -> Int {
     read(descriptor, buffer, count)
 }

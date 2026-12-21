@@ -15,7 +15,7 @@ struct PathKeyTests {
         #expect(PathKey.plain(URL(filePath: "/a/b", directoryHint: .isDirectory)) == "/a/b")
     }
 
-    @Test("A standard path takes out dot steps by the text, keeps the root and reads no disk")
+    @Test("A standard path takes out dot steps by the text, keeps the root and follows no link")
     func standard() {
         #expect(PathKey.standard(URL(filePath: "/a/./b/../c/", directoryHint: .isDirectory)) == "/a/c")
         #expect(PathKey.standard(URL(filePath: "/", directoryHint: .isDirectory)) == "/")
@@ -40,6 +40,40 @@ struct PathKeyTests {
         #expect(PathKey.expandingTilde("~dev/a", home: "/Users/dev") == "~dev/a")
         #expect(PathKey.expandingTilde("/a/~/b", home: "/Users/dev") == "/a/~/b")
         #expect(PathKey.expandingTilde("a", home: "/Users/dev") == "a")
+    }
+
+    @Test("On this machine ~name is that user's home, and a name it does not know stays")
+    func expandingLocalTilde() throws {
+        let entry = try #require(getpwuid(getuid()))
+        let name = String(cString: entry.pointee.pw_name)
+        let userHome = String(cString: entry.pointee.pw_dir)
+
+        #expect(PathKey.expandingTilde("~\(name)/a/b", localHome: "/Users/dev") == userHome + "/a/b")
+        #expect(PathKey.expandingTilde("~\(name)", localHome: "/Users/dev") == userHome)
+        #expect(PathKey.expandingTilde("~no-such-user-here/a", localHome: "/Users/dev") == "~no-such-user-here/a")
+        #expect(PathKey.expandingTilde("~/a", localHome: "/Users/dev/") == "/Users/dev/a")
+        #expect(PathKey.expandingTilde("~", localHome: "/Users/dev") == "/Users/dev")
+        #expect(PathKey.expandingTilde("/a/~\(name)", localHome: "/Users/dev") == "/a/~\(name)")
+    }
+
+    @Test("A path given as text keys as its folder's URL does")
+    func keysOfText() throws {
+        let folder = try Self.folder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let path = folder.path(percentEncoded: false)
+
+        #expect(PathKey.normalized(PathKey.plain(path)) == PathKey.normalized(folder))
+        #expect(PathKey.normalized(path + "/") == PathKey.normalized(folder))
+        #expect(PathKey.local(path + "/gone/") == PathKey.local(folder.appending(path: "gone")))
+        #expect(PathKey.standard("/a/./b/../c/") == "/a/c")
+        #expect(PathKey.standard("/") == "/")
+    }
+
+    @Test("Another machine's path keys by its text alone")
+    func lexicalURL() {
+        #expect(PathKey.lexical(URL(filePath: "/home/./api/../web/", directoryHint: .isDirectory)) == "/home/web")
+        #expect(PathKey.lexical(URL(filePath: "/private/tmp")) == "/private/tmp")
+        #expect(PathKey.lexical(URL(filePath: "/", directoryHint: .isDirectory)) == "/")
     }
 
     @Test("Only the folders macOS links into /private lose it")

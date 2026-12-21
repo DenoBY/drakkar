@@ -11,7 +11,7 @@ enum TestHooks {
     }
 
     static func request(_ name: String, agent: String, session: String, _ extra: String = "") -> HookRequest {
-        HookRequest(route: .hook, agentID: agent, body: Array(body(name, session: session, extra).utf8))
+        HookRequest(route: .hook, agent: .claude, agentID: agent, body: Array(body(name, session: session, extra).utf8))
     }
 }
 

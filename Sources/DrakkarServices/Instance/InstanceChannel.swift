@@ -111,7 +111,8 @@ package final class InstanceChannel: Sendable {
         do {
             body = try JSONEncoder().encode(request)
         } catch {
-            throw .sendFailed(path: path, reason: String(describing: error))
+            Self.log.error("A launch request did not encode", error: error)
+            throw .sendFailed(path: path, reason: ErrorText.of(error))
         }
         let deadline = ContinuousClock.now + timeout
         while true {

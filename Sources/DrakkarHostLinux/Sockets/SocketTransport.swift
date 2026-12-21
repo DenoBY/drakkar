@@ -1,3 +1,4 @@
+import DrakkarModel
 import DrakkarProtocol
 import NIOCore
 import NIOPosix
@@ -49,7 +50,7 @@ package final class SocketTransport: HostTransport {
             // Only a channel never made leaves the descriptor here; closing one NIO closed could close another's.
             if !adopted.isRaised { POSIX.closeDescriptor(descriptor) }
             continuation.finish()
-            throw .failed(SystemError("connect", path: path, reason: String(describing: error)))
+            throw .failed(SystemError("connect", path: path, thrown: error))
         }
     }
 
@@ -106,7 +107,7 @@ package final class UnixSocketServer: Sendable {
                 .get()
         } catch {
             accepted.finish()
-            throw .failed(SystemError("bind", path: path, reason: String(describing: error)))
+            throw .failed(SystemError("bind", path: path, thrown: error))
         }
         // The process's umask already keeps the socket 0600; this holds whatever the umask.
         chmod(path, 0o600)
@@ -162,5 +163,16 @@ private final class IncomingBytes: ChannelInboundHandler {
     func errorCaught(context: ChannelHandlerContext, error: any Error) {
         continuation.finish()
         context.close(promise: nil)
+    }
+}
+
+extension SystemError {
+    fileprivate init(_ call: String, path: String, thrown error: any Error) {
+        if let error = error as? IOError {
+            self.init(call, path: path, code: error.errnoCode)
+        } else {
+            DrakkarLog(.host).error("A socket's channel failed", error: error, context: call)
+            self.init(call, path: path, reason: ErrorText.of(error))
+        }
     }
 }

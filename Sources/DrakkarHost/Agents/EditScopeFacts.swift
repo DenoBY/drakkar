@@ -175,7 +175,7 @@ struct EditScopeFacts: Sendable {
             return workspaces.first { PathKey.local($0.path) == key }?.path
         }
         if let root = entry.marker?.root,
-            let owner = shown(PathKey.local(URL(filePath: root, directoryHint: .isDirectory)))
+            let owner = shown(PathKey.local(root))
         {
             return owner
         }
@@ -248,7 +248,7 @@ struct EditScopeFacts: Sendable {
     static func toolName(of copy: Copy, names: [String: String]) -> String {
         if copy.kind == .main { return Self.mainToolName }
         if copy.isWorkspace,
-            let name = names.first(where: { PathKey.local(URL(filePath: $0.key)) == PathKey.local(copy.path) }
+            let name = names.first(where: { PathKey.local($0.key) == PathKey.local(copy.path) }
             )
         {
             return name.value

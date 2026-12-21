@@ -29,7 +29,7 @@ package enum ConnectionReach: Sendable, Hashable {
     package static func key(_ path: String) -> String? {
         let trimmed = path.trimming(.whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
-        return PathKey.standard(URL(filePath: trimmed, directoryHint: .isDirectory))
+        return PathKey.standard(trimmed)
     }
 
     /// Whether this reaches a connection bound as `binding`, its folder's binding in it.

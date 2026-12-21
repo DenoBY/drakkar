@@ -212,7 +212,7 @@ package final class RemoteFolderModel {
             listing = .denied("It doesn't exist.")
             return
         }
-        if missing == nil { missing = Self.trimmed(path) }
+        if missing == nil { missing = PathKey.plain(path) }
         path = parent
         list()
     }
@@ -225,7 +225,7 @@ package final class RemoteFolderModel {
     /// The folder above `path`, ending with `/`: `~/` of `~/projects/`, `/home/` of `~/` with the home
     /// `/home/deno`; `nil` for `/`, a path without a folder above, and `~` of a home not known.
     package static func parent(of path: String, home: String?) -> String? {
-        let bare = trimmed(path.trimmingCharacters(in: .whitespaces))
+        let bare = PathKey.plain(path.trimmingCharacters(in: .whitespaces))
         if bare == "~" {
             guard let home, home.hasPrefix("/") else { return nil }
             return parent(of: home, home: nil)
@@ -235,15 +235,8 @@ package final class RemoteFolderModel {
         return above.isEmpty ? (bare == "/" ? nil : "/") : above + "/"
     }
 
-    /// `path` without its trailing `/`, `/` itself kept.
-    private static func trimmed(_ path: String) -> String {
-        var path = path
-        while path.count > 1, path.hasSuffix("/") { path.removeLast() }
-        return path
-    }
-
     /// The folder's path as the card names it: `~/deploy` of `~/deploy/`.
-    package var shownPath: String { Self.trimmed(path) }
+    package var shownPath: String { PathKey.plain(path) }
 
     /// Go up of a folder that could not be read: the folder above it.
     package func goUp() {

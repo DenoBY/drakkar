@@ -332,7 +332,7 @@ extension HostEngine {
             guard case .object(var object) = entry, let path = object["path"]?.stringValue,
                 let name = object["workspace"]?.stringValue
             else { return entry }
-            let folder = PathKey.normalized(URL(filePath: path, directoryHint: .isDirectory))
+            let folder = PathKey.normalized(path)
             // Made and renamed since, it goes by its new name; one still made goes by the name asked for.
             let isMade = !rows.creating.contains { $0.name.lowercased() == name.lowercased() }
             if isMade, let listed = project.workspaces.first(where: { $0.key == folder }) {
@@ -371,7 +371,7 @@ extension HostEngine {
             guard case .object(var object) = entry, let path = object["path"]?.stringValue,
                 let name = object["workspace"]?.stringValue
             else { return entry }
-            let folder = PathKey.normalized(URL(filePath: path, directoryHint: .isDirectory))
+            let folder = PathKey.normalized(path)
             let status = windowStatus(of: folder, name: name, waits: made.waits.contains(folder), in: rows)
             if status == "removed", let reason = failures.reason(at: folder) {
                 return ChildEntry.failed(object, reason)
@@ -393,7 +393,7 @@ extension HostEngine {
         let running = runningSetups()
         let now = Date()
         for path in entries.compactMap({ $0["path"]?.stringValue }) {
-            let folder = PathKey.normalized(URL(filePath: path, directoryHint: .isDirectory))
+            let folder = PathKey.normalized(path)
             let members = groups.first { PathKey.normalized($0.folder) == folder }?.members ?? []
             for worktree in [folder] + members.map({ PathKey.normalized($0.worktree) }) {
                 if running[worktree] != nil { return true }

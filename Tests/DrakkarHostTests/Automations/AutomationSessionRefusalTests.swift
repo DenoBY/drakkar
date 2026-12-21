@@ -145,7 +145,7 @@ struct AutomationSessionRefusalTests {
             to: machine.places.automation(entry.slug).appending(path: Automation.promptFileName)
         )
         let waits = await machine.refusal(of: item.id, start: .resume(sessionID: "s-1"))
-        #expect(waits == Self.refused("\(automation.name) changed and waits for Allow."))
+        #expect(waits == Self.refused("\(automation.name) changed and waits for Allow, so its agent can't go on."))
         _ = try await machine.automations.delete(entry.slug)
         let gone = await machine.refusal(of: item.id, start: .resume(sessionID: "s-1"))
         #expect(gone == Self.refused("\(automation.name) is gone."))

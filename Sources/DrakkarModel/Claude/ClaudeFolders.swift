@@ -1,17 +1,13 @@
-import DrakkarModel
-
 #if canImport(FoundationEssentials)
     import FoundationEssentials
 #else
     import Foundation
 #endif
 
-/// The folders of Claude Code the host reads its sessions from: `~/.claude`, or the folder of its config.
+/// Claude Code's own folder as the app and a host both read it: `~/.claude`, or the folder of its config.
 package struct ClaudeFolders: Sendable, Hashable {
-    /// Claude Code's own folder.
     package var root: URL
 
-    /// Reads Claude Code's folder at `root`.
     package init(root: URL) {
         self.root = root
     }
@@ -22,18 +18,25 @@ package struct ClaudeFolders: Sendable, Hashable {
         root = URL(filePath: ClaudeConfigFolder.path(environment: environment, home: home), directoryHint: .isDirectory)
     }
 
-    /// Claude Code's user settings, which this only reads.
-    var settings: URL {
+    /// Returns where Claude Code keeps its own MCP servers: `.claude.json` in `CLAUDE_CONFIG_DIR` when it is set, else
+    /// in the home; nothing is read.
+    package static func userSettingsFile(environment: [String: String], home: URL) -> URL {
+        let folder = ClaudeConfigFolder.configured(environment: environment, home: PathKey.plain(home))
+            .map { URL(filePath: $0, directoryHint: .isDirectory) }
+        return (folder ?? home).appending(path: ".claude.json", directoryHint: .notDirectory)
+    }
+
+    package var settingsFile: URL {
         root.appending(path: "settings.json", directoryHint: .notDirectory)
     }
 
     /// Folder with one subfolder of session transcripts per working directory.
-    var projects: URL {
+    package var projects: URL {
         root.appending(path: "projects", directoryHint: .isDirectory)
     }
 
     /// Registry of running Claude Code processes, one `<pid>.json` each.
-    var sessions: URL {
+    package var sessions: URL {
         root.appending(path: "sessions", directoryHint: .isDirectory)
     }
 
@@ -41,7 +44,7 @@ package struct ClaudeFolders: Sendable, Hashable {
     ///
     /// Claude Code names the folder after the real path of its working directory (`/private/tmp`, not
     /// `/tmp`), while Drakkar may hold a path through a symlink; both spellings are returned.
-    func projectFolders(for directory: URL) -> [URL] {
+    package func projectFolders(for directory: URL) -> [URL] {
         var names: [String] = []
         for path in [PathKey.real(directory), PathKey.plain(directory)] {
             let name = ProjectFolderName.encode(path)
@@ -57,7 +60,7 @@ package struct ClaudeFolders: Sendable, Hashable {
     /// `<root>/.worktrees` gives `<encoded root>--worktrees-`, which every workspace folder name starts
     /// with, also once the workspace is removed. Both spellings of the path are returned, as in
     /// ``projectFolders(for:)``; the folder itself may be gone, so its parent is resolved.
-    func projectFolderPrefixes(inside folder: URL) -> [String] {
+    package func projectFolderPrefixes(inside folder: URL) -> [String] {
         var prefixes: [String] = []
         for path in Self.spellings(ofFolder: folder) {
             // A name over the limit is cut and gets a hash; folders inside share only the cut part.
@@ -73,7 +76,7 @@ package struct ClaudeFolders: Sendable, Hashable {
     /// The real path and the path as given of `folder`, without a trailing slash and without repeats.
     ///
     /// The folder may be gone, so its parent is resolved instead.
-    static func spellings(ofFolder folder: URL) -> [String] {
+    package static func spellings(ofFolder folder: URL) -> [String] {
         let plain = PathKey.plain(folder)
         let real = PathKey.joined(PathKey.real(folder.deletingLastPathComponent()), folder.lastPathComponent)
         return real == plain ? [real] : [real, plain]

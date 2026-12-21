@@ -95,7 +95,7 @@ extension HostEngine {
     func delete(_ request: WorkspaceDeleteRequest) async -> DeleteAnswer {
         let name = request.told.name
         let key = PathKey.normalized(request.workspace)
-        guard places.workspace(of: request.caller).map({ PathKey.normalized(URL(filePath: $0.folder)) }) == key else {
+        guard places.workspace(of: request.caller).map({ PathKey.normalized($0.folder) }) == key else {
             return .refused(DeleteRefusal(reason: "Only the agent of \(request.told.name) defers its Delete here."))
         }
         if let open = dialog(at: key) {
@@ -135,7 +135,7 @@ extension HostEngine {
         let key = PathKey.normalized(request.workspace)
         let refused = { (refusal: DeleteRefusal) in DeleteDone(outcome: .kept(refusal)) }
         // Deleting its own folder now would end the call: that Delete waits for the end of its turn.
-        if let own = places.workspace(of: request.caller).map({ PathKey.normalized(URL(filePath: $0.folder)) }),
+        if let own = places.workspace(of: request.caller).map({ PathKey.normalized($0.folder) }),
             PathKey.isWithin(own, key)
         {
             return refused(DeleteRefusal(.askersOwn, of: name))
@@ -215,7 +215,7 @@ extension HostEngine {
             return done
         }
         // Deleting its own folder now would end the call: that Delete waits for the end of its turn.
-        if let own = places.workspace(of: request.caller).map({ PathKey.normalized(URL(filePath: $0.folder)) }),
+        if let own = places.workspace(of: request.caller).map({ PathKey.normalized($0.folder) }),
             PathKey.isWithin(own, key)
         {
             return refused(DeleteRefusal(.askersOwn, of: name))
@@ -254,7 +254,7 @@ extension HostEngine {
     ///   - agentID: The agent's pane.
     ///   - tells: Tells the clients the workspace stays, with why; false when its pane closed.
     func dropDeferredDelete(of agentID: String, tells: Bool) {
-        let agent = turns[agentID]?.kind ?? .defaultAgent
+        let agent = turns.kind(of: agentID)
         let ended = DeleteRefusal(reason: RemovalSnapshot.turnEndedUnfinished(agent: agent))
         if let group = deletes.deferredGroups.removeValue(forKey: agentID), tells {
             tellEnd(of: group.request, group.group, GroupDeleteDone(outcome: .kept(ended)), delete: nil)
@@ -481,7 +481,7 @@ extension HostEngine {
     /// `besides` left out.
     func busyStatuses(in folders: Set<String>, besides: String?) -> [AgentStatus] {
         places.all().compactMap { agentID, workspace -> AgentStatus? in
-            guard agentID != besides, folders.contains(PathKey.normalized(URL(filePath: workspace.folder))),
+            guard agentID != besides, folders.contains(PathKey.normalized(workspace.folder)),
                 let entry = turns[agentID], entry.isAgentPane, entry.turn.displayStatus.isBusy
             else { return nil }
             return entry.turn.displayStatus
@@ -490,7 +490,7 @@ extension HostEngine {
 
     /// The normalized paths of the folders panes are placed in.
     private func placedFolders() -> Set<String> {
-        Set(places.all().values.map { PathKey.normalized(URL(filePath: $0.folder)) })
+        Set(places.all().values.map { PathKey.normalized($0.folder) })
     }
 
     /// What the engine's Delete reads of the agents.

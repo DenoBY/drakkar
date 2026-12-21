@@ -63,7 +63,7 @@ struct WorkspaceCreationTests {
         #expect(await project.creations.branchNameProblem(type: "bad type", name: "x") == .invalid("bad type/x"))
         #expect(await project.creations.branchNameProblem(type: "feature", name: "Login") == .taken("feature/login"))
         #expect(await project.creations.branchNameProblem(type: "fix", name: "Login") == nil)
-        #expect(BranchNameProblem.taken("a").message == "Branch a already exists")
+        #expect(BranchNameProblem.taken("a").message == "A branch named a exists already")
         // A taken branch stops the creation before git runs.
         await project.creations.newWorkspace(NewWorkspaceRequest(branchType: "feature", branchName: "login"))
         #expect(harness.worktrees.createdOptions.withLock { $0.isEmpty })
@@ -72,7 +72,7 @@ struct WorkspaceCreationTests {
             Issue.record("expected a notice")
             return
         }
-        #expect(detail == "Branch feature/login already exists")
+        #expect(detail == "A branch named feature/login exists already")
     }
 
     @Test("A failed branch retries under the suggested branch name")

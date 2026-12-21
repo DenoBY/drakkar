@@ -363,7 +363,7 @@ extension AgentCopies {
     /// True when another Drakkar's hook made the copy with `marker`: this one does not hear its agent.
     func isOtherDrakkars(_ marker: DrakkarWorktreeMarker) -> Bool {
         guard let instance = marker.instance, let own = model.services.supportFolder else { return false }
-        return PathKey.normalized(URL(filePath: instance, directoryHint: .isDirectory)) != PathKey.normalized(own)
+        return PathKey.normalized(instance) != PathKey.normalized(own)
     }
 
     /// The marker of a subagent's copy as last read; `nil` for any other copy.
@@ -616,7 +616,7 @@ extension AgentCopies {
                 guard !listed.contains(PathKey.normalized(entry.worktree.path)), entry.marker?.createdBy == .subagent,
                     let parent = entry.marker?.parent
                 else { return nil }
-                return PathKey.normalized(URL(filePath: parent, directoryHint: .isDirectory))
+                return PathKey.normalized(parent)
             }
         )
         guard !parents.isEmpty else { return }
@@ -664,7 +664,7 @@ extension AgentCopies {
     private func holdsCopies(_ copy: WorkspaceModel) -> Bool {
         let key = PathKey.normalized(copy.path)
         return subagentCopies().contains { entry in
-            entry.marker.parent.map { PathKey.normalized(URL(filePath: $0, directoryHint: .isDirectory)) } == key
+            entry.marker.parent.map { PathKey.normalized($0) } == key
         }
     }
 

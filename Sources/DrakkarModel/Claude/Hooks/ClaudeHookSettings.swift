@@ -164,6 +164,6 @@ package enum ClaudeHookSettings {
 
     /// A path quoted for the shell, as a hook's or status line's command.
     package static func command(_ path: String) -> String {
-        "'" + path.replacing("'", with: #"'\''"#) + "'"
+        ShellQuote.quoted(path)
     }
 }

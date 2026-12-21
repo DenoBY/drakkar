@@ -338,6 +338,19 @@ struct WorkspaceSettingsCopyListTests {
         #expect(draft.sharedRows.map(\.path) == ["/notes.md"])
     }
 
+    @Test("A file picked in a folder whose name only starts with the project's is outside the project")
+    func pickedBesideTheRoot() {
+        let root = URL(filePath: "/tmp/shop")
+        var draft = Self.draft(copy: [])
+        let urls = [
+            URL(filePath: "/tmp/shop2/a.txt"),
+            URL(filePath: "/tmp/shop/notes.md"),
+            URL(filePath: "/tmp/shop/../shop2/b.txt"),
+        ]
+        WorkspaceSettingsForm.addPicked(urls, root: root, to: &draft)
+        #expect(draft.rows == [Self.copied("/notes.md")])
+    }
+
     /// A line of a group as ``WorkspaceSettingsForm/arranged(_:order:)`` takes it: a folder ends with `/`.
     private static func line(_ path: String) -> WorkspaceCopyRow {
         WorkspaceCopyRow(pattern: path, title: path, kind: path == ".drakkar/workspace/" ? .scripts : .line)

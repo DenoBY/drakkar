@@ -24,7 +24,7 @@ extension KnownProjects {
     ///   - host: The machine; `nil` for this Mac, whose place is the project's root.
     /// - Returns: The root.
     package func projectRoot(ofPlaceAt path: String, on host: HostID?) -> URL? {
-        let key = PathKey.normalized(URL(filePath: path, directoryHint: .isDirectory))
+        let key = PathKey.normalized(path)
         let machine = host ?? services.thisMacId
         return all.first { project in
             project.allPlaces(thisMac: services.thisMacId).contains {
@@ -35,7 +35,7 @@ extension KnownProjects {
 
     /// The root on this Mac of the project whose place on the server `host` holds `folder`, such as a workspace's.
     func projectRoot(containing folder: String, on host: HostID) -> URL? {
-        let key = PathKey.normalized(URL(filePath: folder, directoryHint: .isDirectory))
+        let key = PathKey.normalized(folder)
         return all.first { project in
             project.places.contains { place in
                 guard place.hostId == host else { return false }

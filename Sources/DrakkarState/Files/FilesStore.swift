@@ -200,7 +200,7 @@ package final class FilesStore {
     /// `..` taken out: its host tells paths as it was asked of them, and this Mac's disk knows nothing of the server's
     /// links.
     nonisolated static func normalized(_ path: String, onThisMac: Bool) -> String {
-        onThisMac ? PathKey.real(path) : PathKey.standard(URL(filePath: path))
+        onThisMac ? PathKey.real(path) : PathKey.lexical(path)
     }
 
     /// ``normalized(_:onThisMac:)`` on the machine of the store's place.

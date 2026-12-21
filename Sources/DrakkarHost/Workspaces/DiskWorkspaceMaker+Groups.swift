@@ -416,7 +416,7 @@ extension DiskWorkspaceMaker {
             let taken = RootLinks.copies(settings: settings, root: root, entries: names, agents: agents).taken
             return names.filter { !taken.contains($0) }
         }
-        let ignored = try await copier.ignored(names, in: root)
+        let ignored = try await copier.list.ignored(names, in: root)
         return names.filter { ignored.contains($0) || ignored.contains($0 + "/") }
     }
 }

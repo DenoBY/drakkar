@@ -333,40 +333,20 @@ package enum FlowsPage {
         line id: String,
         flowsFolder: URL?
     ) -> FlowProblem {
-        let message: String
-        var file: URL?
-        switch error as? FlowStoreError {
-        case .noSuchFlow(let flow): message = "the flow \(flow) is gone"
-        case .noSuchLine(_, let line): message = "\(line) is no longer in the flow"
-        case .invalidLineID(let line): message = "“\(line)” cannot be a file name"
-        case .emptyName: message = "the name is empty"
-        case .brokenManifest(let flow):
-            message = "\(flow)/\(FlowFile.manifestName) cannot be read; fix it first"
-            file = flowsFolder?.appending(path: flow).appending(path: FlowFile.manifestName)
-        case .writeFailed(let path, let reason):
-            message = reason
-            file = URL(filePath: path)
-        case .changedSince: message = "it changed since it was shown; look at it again"
-        case .invalidFilePath, .fileTaken, .noSuchFile: message = fileProblem(error)
-        case nil: message = ErrorText.of(error)
-        }
-        return FlowProblem(line: id, text: "Couldn’t \(action): \(message)", file: file)
-    }
-
-    /// A failed change of a file of a skill folder, in words.
-    private static func fileProblem(_ error: any Error) -> String {
-        switch error as? FlowStoreError {
-        case .invalidFilePath(let path): "“\(path)” cannot be a file of the skill"
-        case .fileTaken(let path): "the skill already has \(path)"
-        case .noSuchFile(_, _, let path): "\(path) is no longer in the skill"
-        default: ErrorText.of(error)
-        }
+        let file: URL? =
+            switch error as? FlowStoreError {
+            case .brokenManifest(let flow): flowsFolder?.appending(path: flow).appending(path: FlowFile.manifestName)
+            case .writeFailed(let path, _): URL(filePath: path)
+            default: nil
+            }
+        let reason = (error as? FlowStoreError)?.phrase ?? ErrorText.of(error)
+        return FlowProblem(line: id, text: "Couldn’t \(action): \(reason)", file: file)
     }
 
     /// Why a file of a skill folder can't have the name it was given; `nil` for any other failure.
     static func fileNameProblem(_ error: FlowStoreError) -> String? {
         switch error {
-        case .invalidFilePath, .fileTaken: fileProblem(error)
+        case .invalidFilePath, .fileTaken: error.phrase
         default: nil
         }
     }
@@ -415,12 +395,7 @@ package enum FlowsPage {
     /// `name`, or `name 2`, `name 3`… when a flow already has it.
     package static func unusedName(_ name: String, among flows: [Flow]) -> String {
         let taken = Set(flows.map { $0.name.lowercased() })
-        guard taken.contains(name.lowercased()) else { return name }
-        var number = 2
-        while taken.contains("\(name) \(number)".lowercased()) {
-            number += 1
-        }
-        return "\(name) \(number)"
+        return NumberedName.free(name, separator: " ") { taken.contains($0.lowercased()) }
     }
 
     /// The note under a flow's name in the list.

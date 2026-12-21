@@ -465,7 +465,7 @@ enum AskAboutCodeScenario {
         if let sessions {
             let added = try s.found(added, "--add-dir")
             try ScenarioCheckFailure.requireEqual(
-                PathKey.normalized(URL(filePath: added)),
+                PathKey.normalized(added),
                 PathKey.normalized(sessions),
                 "--add-dir"
             )
@@ -484,7 +484,7 @@ enum AskAboutCodeScenario {
         try ScenarioCheckFailure.requireEqual(settings["sandbox"]?["enabled"]?.boolValue, true, "the sandbox")
         let denied = settings["sandbox"]?["filesystem"]?["denyWrite"]?.arrayValue?.compactMap(\.stringValue) ?? []
         try ScenarioCheckFailure.requireEqual(
-            denied.map { PathKey.normalized(URL(filePath: $0)) },
+            denied.map { PathKey.normalized($0) },
             [copy, sessions].compactMap { $0.map(PathKey.normalized) },
             "what commands can't write"
         )

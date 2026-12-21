@@ -240,7 +240,7 @@ extension HostSuites.HostConformanceTests {
         try await family.place("child", in: workspace, launchedOn: Self.secondSession)
         await family.hook("UserPromptSubmit", agent: "child", session: Self.secondSession, #","prompt":"Add it""#)
         await family.hook("Stop", agent: "creator", session: Self.firstSession, #","last_assistant_message":"Made""#)
-        let request = HookRequest(route: .reports, agentID: "creator", body: [])
+        let request = HookRequest(route: .reports, agent: .claude, agentID: "creator", body: [])
         let engine = family.host.engine
         #expect(await engine.receiveHook(request, limits: HookLimits(reportWait: .milliseconds(200))) == .empty)
         let hungUp = Task { await engine.receiveHook(request) }

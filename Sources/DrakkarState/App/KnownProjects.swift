@@ -180,10 +180,7 @@ extension KnownProjects {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let base = trimmed.isEmpty ? "New group" : trimmed
         let taken = Set(groupNames)
-        guard taken.contains(base) else { return base }
-        var number = 2
-        while taken.contains("\(base) \(number)") { number += 1 }
-        return "\(base) \(number)"
+        return NumberedName.free(base, separator: " ") { taken.contains($0) }
     }
 }
 

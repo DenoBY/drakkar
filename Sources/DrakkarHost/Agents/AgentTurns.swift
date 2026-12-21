@@ -37,6 +37,13 @@ struct AgentTurns {
 
     subscript(agentID: String) -> Entry? { entries[agentID] }
 
+    func kind(of agentID: String) -> AgentKind { Self.kind(told: entries[agentID]?.kind) }
+
+    /// The one place the host falls back to the default agent: nothing told it the agent of the pane or the call.
+    private static func kind(told kind: AgentKind?) -> AgentKind { kind ?? .defaultAgent }
+
+    static func changeAuthor(seenInPane kind: AgentKind?) -> AgentKind { self.kind(told: kind) }
+
     /// Applies `event` to the turn of its pane's agent at `now`.
     ///
     /// - Returns: The turn before and after; `nil` for an event of no pane, of another session or after the exit.
@@ -69,7 +76,7 @@ struct AgentTurns {
         -> (before: AgentTurn, after: AgentTurn, hold: ChildHoldsChange)?  // swiftlint:disable:this large_tuple
     {
         let isLaunch = if case .launched = fact { true } else { false }
-        guard var entry = entries[agentID] ?? (isLaunch ? Entry(kind: kind ?? .defaultAgent) : nil) else { return nil }
+        guard var entry = entries[agentID] ?? (isLaunch ? Entry(kind: Self.kind(told: kind)) : nil) else { return nil }
         if let kind { entry.kind = kind }
         let before = entry.turn
         let taken = entry.turn.taking(fact, now: now)

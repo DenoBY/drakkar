@@ -50,7 +50,7 @@ final class DiskWorkspaces {
     private let automations: AutomationServices?
     let runner = SystemProcessRunner(environment: DiskWorkspaces.environment)
     let client: CLIGitClient
-    let claudeHome: ClaudeHome
+    let claudeHome: ClaudeFolders
     let appState = FakeAppState()
     /// What the host keeps of each project, which outlives a relaunch as the app state does.
     let preferences = FakePreferences()
@@ -134,7 +134,7 @@ final class DiskWorkspaces {
         hookServer: any HookServer = FakeHookServer(),
         serviceRunner: (any ProcessRunner)? = nil,
         fileWatcher: any FileWatcher = FakeWatcher(),
-        sessions: (ClaudeHome) -> any SessionStore = { _ in FakeSessions() },
+        sessions: (ClaudeFolders) -> any SessionStore = { _ in FakeSessions() },
         mover: @escaping WorktreeTrash.Mover = WorktreeTrash.rename,
         portProbe: any PortProbe = SocketPortProbe(),
         portAllocator: PortBlockAllocator = .standard,
@@ -170,7 +170,7 @@ final class DiskWorkspaces {
             self.flows = flows.map { Flows(store: FakeFlowStore($0), plugins: TestFlowPlugins(in: support.url)) }
         }
         client = CLIGitClient(runner: runner)
-        claudeHome = ClaudeHome(root: base.appending(path: "claude", directoryHint: .isDirectory))
+        claudeHome = ClaudeFolders(root: base.appending(path: "claude", directoryHint: .isDirectory))
         self.serviceRunner = serviceRunner ?? runner
         self.fileWatcher = fileWatcher
         let doubles = ClaudeDoubles(hookServer: hookServer, sessions: sessions(claudeHome))
@@ -276,7 +276,7 @@ final class DiskWorkspaces {
         thisMac: LocalHost?
     ) -> StoreServices {
         let client: any GitClient = thisMac.map { HostGitClient(client: $0.client) } ?? CLIGitClient(runner: runner)
-        let claudeHome = ClaudeHome(root: base.appending(path: "claude", directoryHint: .isDirectory))
+        let claudeHome = ClaudeFolders(root: base.appending(path: "claude", directoryHint: .isDirectory))
         return StoreServices(
             git: MachineGit(git: client, workspaceSettings: WorkspaceSettingsDisk(log: DrakkarLog.silent, git: client)),
             worktrees: GitWorktreeManager(

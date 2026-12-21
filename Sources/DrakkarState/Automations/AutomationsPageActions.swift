@@ -342,10 +342,7 @@ package final class AutomationsPageActions {
 
     private func freeSkillName(_ wanted: String, in slug: String) -> String {
         let taken = Set(AutomationsPage.skills(in: state.files[slug] ?? []))
-        guard taken.contains(wanted) else { return wanted }
-        var number = 2
-        while taken.contains("\(wanted)-\(number)") { number += 1 }
-        return "\(wanted)-\(number)"
+        return NumberedName.free(wanted) { taken.contains($0) }
     }
 
     /// `New skill`: a skill with an empty `SKILL.md` showing under its row, its name ready to be typed.

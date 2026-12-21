@@ -58,7 +58,7 @@ package actor LoginShellClaudeLocator: AgentLocator {
 
     package func locate(configuredPath: String?) async -> AgentLocation {
         if let configuredPath, !configuredPath.isEmpty {
-            let path = (configuredPath as NSString).expandingTildeInPath
+            let path = PathKey.expandingTilde(configuredPath, localHome: NSHomeDirectory())
             return isExecutable(path) ? .found(URL(filePath: path)) : .notFound(configuredPath: configuredPath)
         }
         let task = lookup ?? Task { await self.search() }

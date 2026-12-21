@@ -139,11 +139,11 @@ package final class InboxPanes: InboxSessions {
         let id = session.itemID
         // The id comes from a file an agent with a shell could change, and the agent's resume takes it as an argument.
         guard UUID(uuidString: session.sessionID) != nil else {
-            return InboxResumeBlock(reason: "This session can't be continued.")
+            return InboxResumeBlock(reason: InboxResumeRefusal.unusableID.sentence)
         }
         if let server = session.server { return startOnServer(session, server) }
         guard let services, let folder, let app, let adapter = adapters[automation.agent] else {
-            return InboxResumeBlock(reason: "\(automation.agent.name) can't go on in a terminal.")
+            return InboxResumeBlock(reason: InboxResumeRefusal.noAdapter(agent: automation.agent.name).sentence)
         }
         let written: AgentSessionFiles
         do {

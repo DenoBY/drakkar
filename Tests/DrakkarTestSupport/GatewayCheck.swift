@@ -132,10 +132,10 @@ package struct GatewayCheck: Sendable, CustomTestStringConvertible {
         #expect(!answer.isError)
         #expect(answer.text.hasPrefix("key \(secret) from "))
         #expect(await bench.call("echo", as: .agent(.scratch)) == answer)
-        #expect(await bench.call("echo", as: .agent(.project(site + "/"))) == answer)
+        #expect(await bench.call("echo", as: .agent(.project(site + "/"), kind: .claude)) == answer)
         let record = try #require(bench.stand.journal.records()["srv"])
         #expect(record.failure == nil)
-        #expect(record.caller == "\(AgentKind.defaultAgent.name) in site")
+        #expect(record.caller == "\(AgentKind.claude.name) in site")
         await bench.gateway.stopAll()
     }
 

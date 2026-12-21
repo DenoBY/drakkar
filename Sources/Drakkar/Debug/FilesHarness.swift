@@ -53,7 +53,7 @@ final class FilesHarness {
         let (thisMac, thisMacHooks) = AppDelegate.makeThisMacEngine(
             trash: { _ = try trash($0) },
             storage: ThisMacHost.storage(in: support),
-            claude: ClaudeFolders(root: homes.claude.root),
+            claude: homes.claude,
             home: homes.home,
             ask: AskHarnessSample.parts
         )

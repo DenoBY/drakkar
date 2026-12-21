@@ -219,7 +219,7 @@ struct EngineChildStarts {
         let waiting = file.waiting.filter { isThere($0.wait.workspace) }
         // The observers do not run in the initializer.
         self.started = Dictionary(started.map { ($0.agentID, $0) }) { _, last in last }
-        let byFolder = waiting.map { (PathKey.normalized(URL(filePath: $0.wait.workspace)), $0) }
+        let byFolder = waiting.map { (PathKey.normalized($0.wait.workspace), $0) }
         self.waiting = Dictionary(byFolder) { _, last in last }
         if started.count < file.started.count || waiting.count < file.waiting.count { save() }
     }

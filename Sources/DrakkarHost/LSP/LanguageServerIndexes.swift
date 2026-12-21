@@ -95,13 +95,13 @@ package struct LanguageServerIndexes: Sendable {
     static func spellings(of folder: String) -> Set<String> {
         let given = PathKey.plain(folder)
         guard given.hasPrefix("/"), given != "/" else { return [] }
-        let resolved = PathKey.normalized(URL(filePath: given))
+        let resolved = PathKey.normalized(given)
         return resolved.hasPrefix("/") && resolved != "/" ? [given, resolved] : [given]
     }
 
     /// Whether `path`, as given or with its links resolved, is one of `folders` or inside one.
     static func isPath(_ path: String, inside folders: Set<String>) -> Bool {
-        let paths = [PathKey.plain(path), PathKey.normalized(URL(filePath: path))]
+        let paths = [PathKey.plain(path), PathKey.normalized(path)]
         return paths.contains { path in folders.contains { PathKey.isWithin(path, $0) } }
     }
 

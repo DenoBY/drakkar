@@ -1,3 +1,5 @@
+import DrakkarModel
+
 /// Why ``WorkspaceCreation/createWorkspace(_:onAdded:)`` made no workspace.
 package enum WorkspaceCreationFailure: Error {
     /// The project is not a git repository.
@@ -15,7 +17,7 @@ package enum WorkspaceCreationFailure: Error {
     @MainActor package var message: String {
         switch self {
         case .notARepository: "The project is not a git repository."
-        case .needsFirstCommit: "The repository has no commits yet."
+        case .needsFirstCommit: WorktreeError.needsFirstCommit.sentence
         case .branchName(let problem): problem.message
         case .unavailable(let message): message
         case .refused(let error): [error.explanation, error.gitMessage].compactMap(\.self).joined(separator: " ")

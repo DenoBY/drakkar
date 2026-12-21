@@ -74,7 +74,7 @@ extension HostEngine {
     private func takeWork(_ change: ToldWork.Change) {
         switch change {
         case .setup(let workspace, let setup):
-            let folder = PathKey.normalized(URL(filePath: workspace, directoryHint: .isDirectory))
+            let folder = PathKey.normalized(workspace)
             workWaits.setups[folder] = setup
             // Ready, told of a workspace gone already: another made in its folder later has not started its agent.
             let known =
@@ -183,7 +183,7 @@ extension HostEngine {
         await follow(projects)
         var byFolder: [String: [String]] = [:]
         for (agentID, workspace) in placed where turns[agentID]?.isAgentPane == true {
-            byFolder[PathKey.normalized(URL(filePath: workspace.folder, directoryHint: .isDirectory)), default: []]
+            byFolder[PathKey.normalized(workspace.folder), default: []]
                 .append(agentID)
         }
         let made = editScopes.creationsMade()
@@ -547,7 +547,7 @@ extension HostEngine {
             queueTake(.reportWakeLapsed(id), of: agentID)
             return
         }
-        let grace = workWaits.reportWakeGrace ?? wakeGrace(of: turns[agentID]?.kind ?? .defaultAgent)
+        let grace = workWaits.reportWakeGrace ?? wakeGrace(of: turns.kind(of: agentID))
         background.follow { [weak self] in
             guard (try? await Task.sleep(for: grace)) != nil else { return }
             self?.queueTake(.reportWakeLapsed(id), of: agentID)
@@ -563,7 +563,7 @@ extension HostEngine {
     /// The last report of the workspace at `path`, `nil` before its work first ended or paused; shown to the agent
     /// `caller`, it counts as given when that agent created the workspace.
     package func readReport(ofWorkspace path: String, by caller: String) -> WorkspaceReport? {
-        let folder = PathKey.normalized(URL(filePath: path, directoryHint: .isDirectory))
+        let folder = PathKey.normalized(path)
         guard let key = workWaits.count.children.first(where: { $0.child.folder == folder })?.child.key,
             let entry = work.reports[key]
         else { return nil }
@@ -645,7 +645,7 @@ extension HostEngine {
 
     /// The projects of the workspace of a folder of several repositories `place` is, `nil` for any other place.
     private func groupContext(of place: AgentWorkspace) async -> String? {
-        let folder = PathKey.normalized(URL(filePath: place.folder, directoryHint: .isDirectory))
+        let folder = PathKey.normalized(place.folder)
         let groups = await editScopes.groups()
         guard let group = groups.first(where: { PathKey.normalized($0.folder) == folder }) else { return nil }
         let title = EditScopeFacts.toolName(of: group, names: await editScopes.names(of: group.root))

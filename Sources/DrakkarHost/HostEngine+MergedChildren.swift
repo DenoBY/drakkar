@@ -194,7 +194,7 @@ extension HostEngine {
     /// the folder.
     func onlyIdleAgentsPlaced(in keys: Set<String>) -> Bool {
         places.all().allSatisfy { agentID, workspace in
-            guard keys.contains(PathKey.normalized(URL(filePath: workspace.folder))) else { return true }
+            guard keys.contains(PathKey.normalized(workspace.folder)) else { return true }
             guard let entry = turns[agentID], entry.isAgentPane else { return false }
             return !entry.turn.displayStatus.isBusy
         }

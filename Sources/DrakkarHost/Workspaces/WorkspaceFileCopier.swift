@@ -22,8 +22,7 @@ struct WorkspaceFileCopier: Sendable {
         var failures: [FailedCopy] = []
     }
 
-    /// The machine's git, which tells what it tracks and ignores.
-    let git: any GitClient
+    let list: CopyListGit
     /// The agents whose files no sync carries.
     let agents: AgentRegistry
     /// Makes the copies.
@@ -61,7 +60,7 @@ struct WorkspaceFileCopier: Sendable {
         guard !patterns.isEmpty else { return Result() }
         var paths: [String]
         do {
-            paths = try await matchingUntracked(patterns, in: project)
+            paths = try await list.matchingUntracked(patterns, in: project)
             paths = try await withoutMarked(paths, marked: marked.filter(patterns.contains), in: project)
         } catch {
             return Result(failures: [FailedCopy(path: patterns.joined(separator: ", "), reason: ErrorText.of(error))])
@@ -95,65 +94,16 @@ struct WorkspaceFileCopier: Sendable {
         return Result(copied: tally.progress, failures: tally.failures)
     }
 
-    /// Lists untracked paths matching `patterns`; a folder ends with `/` when matched as a whole.
-    func matchingUntracked(_ patterns: [String], in project: URL) async throws -> [String] {
-        let paths = try await gitCall { try await git.untrackedPaths(matching: patterns, in: project) }
-        return Self.wholeEntries(paths)
-    }
-
-    /// Returns the paths of `paths` git ignores in `project`, one `check-ignore` for all.
-    func ignored(_ paths: [String], in project: URL) async throws -> Set<String> {
-        Set(try await gitCall { try await git.ignoredPaths(paths, in: project) })
-    }
-
-    /// Runs a call of the machine's git, its failure as a ``WorktreeError``.
-    private func gitCall<Value>(_ call: () async throws -> Value) async throws -> Value {
-        do {
-            return try await call()
-        } catch let error as GitError {
-            throw WorktreeError.git(error)
-        }
-    }
-
     /// Leaves out the files of the `marked` lines git sees.
     ///
     /// Until the user's Allow keeps them out of git, an agent in the workspace could commit them. What git ignores of them is copied; a line git sees nothing of now is
     /// copied whole.
     private func withoutMarked(_ paths: [String], marked: [String], in project: URL) async throws -> [String] {
         guard !marked.isEmpty, !paths.isEmpty else { return paths }
-        let waiting = try await visibleUntracked(marked, among: paths, in: project).values.joined()
+        let waiting = try await list.visibleUntracked(marked, among: paths, in: project).values.joined()
         let files = Set(waiting)
         let folders = files.filter { $0.hasSuffix("/") }
         return paths.filter { path in !files.contains(path) && !folders.contains { path.hasPrefix($0) } }
-    }
-
-    /// Returns the paths of `matches` each of `lines` brings that git does not ignore, by the line as given.
-    func visibleUntracked(_ lines: [String], among matches: [String], in project: URL) async throws
-        -> [String: [String]]
-    {
-        var found: [String: [String]] = [:]
-        for line in Set(lines) where !line.isEmpty && !line.hasPrefix("!") {
-            let paths = Self.shared(try await matchingUntracked([line], in: project), with: matches)
-            if !paths.isEmpty { found[line] = paths }
-        }
-        let candidates = Set(found.values.joined())
-        guard !candidates.isEmpty else { return [:] }
-        let ignored = try await ignored(candidates.sorted(), in: project)
-        return found.compactMapValues { paths in
-            let visible = paths.filter { !ignored.contains($0) }
-            return visible.isEmpty ? nil : visible
-        }
-    }
-
-    /// The paths of one line's matches `own` that the whole list's matches `all` copy: those `all` names or
-    /// holds a folder of, and those of `all` inside a folder `own` names whole.
-    static func shared(_ own: [String], with all: [String]) -> [String] {
-        let allSet = Set(all)
-        let allFolders = all.filter { $0.hasSuffix("/") }
-        let ownFolders = own.filter { $0.hasSuffix("/") }
-        var shared = Set(own.filter { path in allSet.contains(path) || allFolders.contains { path.hasPrefix($0) } })
-        shared.formUnion(all.filter { path in ownFolders.contains { path != $0 && path.hasPrefix($0) } })
-        return shared.sorted()
     }
 
     /// Leaves out the paths inside a synced root git ignores.
@@ -167,7 +117,7 @@ struct WorkspaceFileCopier: Sendable {
             return roots.first { WorkspaceCopyList.path(path, isIn: $0) }
         }
         let owning = Set(owners.compactMap(\.self))
-        guard !owning.isEmpty, let ignored = try? await ignored(owning.sorted(), in: project) else {
+        guard !owning.isEmpty, let ignored = try? await list.ignored(owning.sorted(), in: project) else {
             return paths
         }
         var kept: [String] = []
@@ -184,17 +134,6 @@ struct WorkspaceFileCopier: Sendable {
             }
         }
         return kept
-    }
-
-    /// Drops the folders git lists only because a matched file lies inside them.
-    static func wholeEntries(_ paths: [String]) -> [String] {
-        let sorted = paths.sorted()
-        return sorted.enumerated().compactMap { index, path in
-            guard path.hasSuffix("/"), index + 1 < sorted.count, sorted[index + 1].hasPrefix(path) else {
-                return path
-            }
-            return nil
-        }
     }
 
     /// True when a folder between `workspace` and `relative` is a link.

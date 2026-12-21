@@ -15,7 +15,7 @@ struct WorktreeFixture {
     let workspaceHead: String
     let copy: URL
     let external: URL
-    let claudeHome: ClaudeHome
+    let claudeHome: ClaudeFolders
 
     static let lockStart = "Mon Oct 12 18:48:11 2026"
 
@@ -33,7 +33,7 @@ struct WorktreeFixture {
         try await git.addWorktree(at: copy, newBranch: "worktree-agent-a1234567", base: workspaceHead, in: repo.url)
         external = repo.sibling("elsewhere")
         try await git.addWorktree(at: external, newBranch: "other", base: "main", in: repo.url)
-        claudeHome = ClaudeHome(root: repo.sibling("claude"))
+        claudeHome = ClaudeFolders(root: repo.sibling("claude"))
     }
 
     func gitdir(of worktree: URL) async throws -> URL {
@@ -161,7 +161,7 @@ struct WorktreeInventoryTests {
             branch: "ws-1",
             base: "main"
         )
-        try await WorktreeMarkerStore(git: TempRepository.client).write(marker, in: fixture.external)
+        try await TestMarkers(git: TempRepository.client).write(marker, in: fixture.external)
         let inventory = try await fixture.inventory()
         #expect(inventory.entry(fixture.external)?.kind == .workspace)
         #expect(inventory.entry(fixture.external)?.marker == marker)

@@ -298,7 +298,7 @@ enum WorkspaceScenario {
         try await deleteByAgent(agentDeleted, claude: mainClaude, project: project, window: window, s: s)
         try await forgetMissing(agentMade, project: project, window: window, s: s)
 
-        let claudeHome = ClaudeHome(root: s.root.home.appending(path: "claude", directoryHint: .isDirectory))
+        let claudeHome = ClaudeFolders(root: s.root.home.appending(path: "claude", directoryHint: .isDirectory))
         let session = try s.found(pane.sessionID, "the session of the workspace's claude")
         try await s.prepare("The claude of \(name) answered: its turn is over and its transcript is on disk") {
             s.app.store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: session, agentID: pane.agentID))
@@ -416,7 +416,7 @@ enum WorkspaceScenario {
             try s.check(!project.isPreparing(workspace), "\(workspace.name) set up", got: "still preparing")
         }
         try await s.prepare("A past session of claude in \(workspace.name); its claude past its start") {
-            let claudeHome = ClaudeHome(root: s.root.home.appending(path: "claude", directoryHint: .isDirectory))
+            let claudeHome = ClaudeFolders(root: s.root.home.appending(path: "claude", directoryHint: .isDirectory))
             try writeTranscript(past, cwd: workspace.path, in: claudeHome)
             if let agent = project.tabState.tab(for: workspace)?.agentPane {
                 s.app.store.handle(
@@ -677,7 +677,7 @@ enum WorkspaceScenario {
 
     /// Writes the transcript of `session` as Claude Code does, a prompt and its answer, where sessions
     /// that ran in `cwd` go.
-    private static func writeTranscript(_ session: String, cwd: URL, in claude: ClaudeHome) throws {
+    private static func writeTranscript(_ session: String, cwd: URL, in claude: ClaudeFolders) throws {
         let path = PathKey.plain(cwd)
         let folder = claude.projects.appending(path: ProjectFolderName.encode(path), directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

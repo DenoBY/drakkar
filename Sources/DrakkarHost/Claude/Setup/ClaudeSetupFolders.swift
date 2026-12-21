@@ -46,7 +46,7 @@ package struct ClaudeSetupFolders: Sendable, Hashable {
     /// The folder of the installed versions.
     var versions: URL { root.appending(path: "versions", directoryHint: .isDirectory) }
     /// The marks of the versions the machines of the home run.
-    var marks: URL { root.appending(path: "marks", directoryHint: .isDirectory) }
+    var marks: URL { root.appending(path: HostMarks.folder, directoryHint: .isDirectory) }
     /// The binary of `version` for `platform`, such as `linux-arm64`.
     func binary(of version: ClaudeVersion, for platform: String) -> URL {
         versions.appending(path: version.description, directoryHint: .isDirectory)

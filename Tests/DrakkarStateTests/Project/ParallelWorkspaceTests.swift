@@ -38,7 +38,7 @@ struct ParallelWorkspaceTests {
         #expect(project.workspaces.count == 3)
         #expect(project.creations.pending.isEmpty)
         #expect(try await disk.listedWorktrees(in: repo).count == 4)
-        let marker = try await WorktreeMarkerStore(git: disk.client).read(in: created[0].path)
+        let marker = try await TestMarkers(git: disk.client).read(in: created[0].path)
         #expect(marker?.task == "Fix the login redirect")
         #expect(marker?.createdBy == .user)
         #expect(marker?.parent == nil)

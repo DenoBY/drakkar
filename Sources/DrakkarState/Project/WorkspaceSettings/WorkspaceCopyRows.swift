@@ -181,12 +181,9 @@ extension WorkspaceSettingsForm {
         shared: Bool = false,
         isMachineOwn: (String) -> Bool = { _ in false }
     ) {
-        let base = root.standardizedFileURL.path(percentEncoded: false)
+        let base = PathKey.standard(root)
         for url in urls {
-            let path = url.standardizedFileURL.path(percentEncoded: false)
-            guard path.hasPrefix(base) else { continue }
-            let trimmed = String(path.dropFirst(base.count)).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-            guard !trimmed.isEmpty else { continue }
+            guard let trimmed = PathKey.relative(PathKey.standard(url), to: base), !trimmed.isEmpty else { continue }
             let relative = url.hasDirectoryPath ? trimmed + "/" : trimmed
             let line = trimmed.contains("/") ? relative : "/" + relative
             guard draft.row(relative) == nil, draft.row(line) == nil, !WorkspaceConfig.namesDrakkarFolder(relative),

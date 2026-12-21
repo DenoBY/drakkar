@@ -77,7 +77,7 @@ final class RemoteFolders: RemoteFolderBrowsing {
                     first.localizedStandardCompare(second) == .orderedAscending
                 }
                 let folders = shown.filter(\.isFolder).map(\.name).sorted(by: byName).map { name in
-                    let full = Self.key(folder.appending(path: name, directoryHint: .isDirectory))
+                    let full = PathKey.lexical(folder.appending(path: name, directoryHint: .isDirectory))
                     return RemoteFolder(name, isGit: git.contains(name), note: places[full])
                 }
                 // The files after the folders: a key is picked among them.
@@ -237,7 +237,7 @@ final class RemoteFolders: RemoteFolderBrowsing {
                 let open =
                     project.livesOnServers && place.path == project.root
                     && app.appWindows.project(at: project.root) != nil
-                notes[key(place.path)] = open ? "open" : "\(project.name)'s place"
+                notes[PathKey.lexical(place.path)] = open ? "open" : "\(project.name)'s place"
             }
         }
         return notes
@@ -245,10 +245,10 @@ final class RemoteFolders: RemoteFolderBrowsing {
 
     /// The root of the project whose place on the machine `hostId` is `folder`, as this Mac knows it.
     private static func place(at folder: URL, on hostId: HostID, in app: AppStore) -> URL? {
-        let wanted = key(folder)
+        let wanted = PathKey.lexical(folder)
         return app.knownProjects.all.first { project in
             project.allPlaces(thisMac: app.machines.thisMac.id).contains {
-                $0.hostId == hostId && key($0.path) == wanted
+                $0.hostId == hostId && PathKey.lexical($0.path) == wanted
             }
         }?.root
     }
@@ -305,15 +305,6 @@ final class RemoteFolders: RemoteFolderBrowsing {
         case .beingErased(let project, let server?): "\(project) is being deleted on \(server)."
         case .beingErased(let project, nil): "\(project) is being moved to the Trash."
         }
-    }
-
-    /// A path of the server to compare by: standardized, without a trailing `/`.
-    ///
-    /// The disk of this Mac is not asked: the path is the server's.
-    private static func key(_ url: URL) -> String {
-        var path = url.standardized.path(percentEncoded: false)
-        while path.count > 1, path.hasSuffix("/") { path.removeLast() }
-        return path
     }
 
     /// Whether the call went unanswered: the connection is gone, or went before the answer came.

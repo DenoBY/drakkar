@@ -178,7 +178,7 @@ extension ConnectionFailure {
 
     /// Returns why `ssh` did not start on the machine that runs it, from what starting it threw.
     package static func sshNotStarted(_ error: any Error) -> ConnectionFailure {
-        let detail = "ssh could not run: \(error)"
+        let detail = "ssh could not run: \(ErrorText.of(error))"
         if case .executableNotFound? = error as? ProcessError {
             return ConnectionFailure(.notFound(program: "ssh"), detail: detail, fix: "Install OpenSSH's ssh.")
         }
@@ -346,15 +346,12 @@ extension ConnectionFailure: CustomStringConvertible, LogKindNaming {
 
 extension ConnectionCaller {
     /// Who calls, as the box of a failed call names them: `claude in radar-reports`, `an automation`.
-    ///
-    /// - Parameter agent: The agent's name, for a caller that is an agent.
-    /// - Returns: The words.
-    package func label(agent: String) -> String {
+    package var label: String {
         switch self {
-        case .agent(.project(let root), _):
+        case .agent(.project(let root), _, let kind):
             let name = root.split(separator: "/").last.map(String.init) ?? root
-            return "\(agent) in \(name)"
-        case .agent(.scratch, _): return "\(agent) in Scratch"
+            return "\(kind?.name ?? "an agent") in \(name)"
+        case .agent(.scratch, _, let kind): return "\(kind?.name ?? "an agent") in Scratch"
         case .automation: return "an automation"
         }
     }

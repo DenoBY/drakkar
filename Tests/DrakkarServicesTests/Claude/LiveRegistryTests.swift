@@ -80,7 +80,7 @@ struct LiveRegistryTests {
     @Test("Without a registry, Claude Code's folder is watched until the registry appears, then the registry alone")
     func registryAppears() async throws {
         let temp = try TempFolder()
-        let home = ClaudeHome(root: try temp.folder("claude"))
+        let home = ClaudeFolders(root: try temp.folder("claude"))
         let watcher = FakeFileWatcher()
         let store = ClaudeSessions(home: ClaudeFolders(root: home.root), watcher: watcher, follower: watcher) { _ in
             true

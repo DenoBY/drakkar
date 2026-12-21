@@ -29,7 +29,7 @@ extension WorkspaceSettingsDisk {
             let ignored = Set(try await git.ignoredPaths(found, in: project))
             let covered =
                 copy.isEmpty
-                ? [] : Set(WorkspaceFileCopier.wholeEntries(try await git.untrackedPaths(matching: copy, in: project)))
+                ? [] : Set(CopyListGit.wholeEntries(try await git.untrackedPaths(matching: copy, in: project)))
             missing = found.filter { ignored.contains($0) && !covered.contains($0) && !covered.contains($0 + "/") }
         } catch {
             log.error("Cannot tell what new workspaces miss", error: error)

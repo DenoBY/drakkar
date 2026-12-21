@@ -1,6 +1,7 @@
 #if DEBUG
 import AppKit
 import DrakkarCore
+import DrakkarHost
 import DrakkarModel
 import DrakkarServices
 import DrakkarState
@@ -331,7 +332,8 @@ enum MultiRepoWorkspaceScenario {
             for name in projects {
                 let part = copy.appending(path: name, directoryHint: .isDirectory)
                 let gitDir = try await s.disk.git(["rev-parse", "--path-format=absolute", "--git-dir"], in: part)
-                let marker = WorktreeMarkerStore.read(gitdir: URL(filePath: gitDir, directoryHint: .isDirectory))
+                let gitFolder = URL(filePath: gitDir, directoryHint: .isDirectory)
+                let marker = WorktreeMarkers.read(gitdir: gitFolder, log: .silent)
                 try s.check(
                     marker?.groupID == group.id && marker?.createdBy == .subagent,
                     "\(name)'s copy marked as the subagent's of \(workspace.name)",

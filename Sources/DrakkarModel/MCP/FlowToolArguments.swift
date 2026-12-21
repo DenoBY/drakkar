@@ -106,7 +106,7 @@ package struct FlowLineArguments: Sendable, Hashable {
         do {
             line = try FlowFile.parseLine(FlowFile.text(header: header, body: body), id: id, reserved: reserved)
         } catch {
-            throw FlowToolArgumentError(error.description)
+            throw FlowToolArgumentError(ErrorText.of(error))
         }
         try Self.requireAbout(of: line, replacing: existing)
         return Self.keepingFiles(of: existing, in: line)

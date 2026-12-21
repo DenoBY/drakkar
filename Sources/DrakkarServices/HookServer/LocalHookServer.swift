@@ -98,7 +98,7 @@ package actor LocalHookServer: HookServer {
         do {
             listener = try NWListener(using: parameters)
         } catch {
-            throw .listenFailed(reason: String(describing: error))
+            throw .listenFailed(reason: Self.reason(of: error))
         }
         let handler = HookRequestHandler(
             gate: HookGate(token: token, routes: receiver.routes),
@@ -199,6 +199,13 @@ package actor LocalHookServer: HookServer {
         listener.map(ObjectIdentifier.init)
     }
 
+    // Network's error says its words only as an errno: ErrorText alone reads it as unknown.
+    private static func reason(of error: any Error) -> String {
+        if case .posix(let code)? = error as? NWError { return ErrorText.of(errno: code.rawValue) }
+        log.error("Hook server's listener failed", error: error)
+        return ErrorText.of(error)
+    }
+
     /// Starts `listener` and returns its port once it is ready.
     private static func waitUntilReady(_ listener: NWListener, on queue: DispatchQueue) async throws(HookServerError)
         -> UInt16
@@ -224,7 +231,7 @@ package actor LocalHookServer: HookServer {
                     }
                 case .failed(let error), .waiting(let error):
                     listener?.cancel()
-                    finish(.failure(.listenFailed(reason: String(describing: error))))
+                    finish(.failure(.listenFailed(reason: Self.reason(of: error))))
                 case .cancelled:
                     finish(.failure(.listenFailed(reason: "cancelled")))
                 case .setup:

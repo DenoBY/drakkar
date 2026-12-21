@@ -108,12 +108,8 @@ package struct BacklogToolFacts: Codable, Hashable, Sendable {
 
     /// The open project at `root`, `nil` while the window has it closed.
     package func open(at root: String) -> OpenProject? {
-        guard let open, Self.key(open.root) == Self.key(root) else { return nil }
+        guard let open, PathKey.normalized(open.root) == PathKey.normalized(root) else { return nil }
         return open
-    }
-
-    private static func key(_ path: String) -> String {
-        PathKey.normalized(URL(filePath: path, directoryHint: .isDirectory))
     }
 }
 

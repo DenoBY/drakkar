@@ -49,7 +49,7 @@ package struct ClaudeProjects: Sendable {
         for name in names where !name.hasPrefix(".") {
             let folder = home.projects.appending(path: name, directoryHint: .isDirectory)
             guard let project = Self.project(in: folder, worktreesRoot: root) else { continue }
-            let key = project.folder.standardizedFileURL.path(percentEncoded: false)
+            let key = PathKey.standard(project.folder)
             if let known = found[key] {
                 found[key] = AgentProject(
                     folder: known.folder,

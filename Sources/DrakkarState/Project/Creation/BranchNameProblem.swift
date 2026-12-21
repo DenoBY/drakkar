@@ -15,9 +15,9 @@ package enum BranchNameProblem: Sendable, Hashable {
     package var message: String {
         switch self {
         case .noLetters: "Use letters or digits in the name, or leave it empty for the next ws-N"
-        case .invalid(let branch): "\(branch) is not a usable branch name"
-        case .taken(let branch): "Branch \(branch) already exists"
-        case .takenIn(let branch, let repository): "Taken in \(repository): branch \(branch) exists"
+        case .invalid(let branch): BranchNameRefusal.invalid(branch).phrase
+        case .taken(let branch): BranchNameRefusal.taken(branch).phrase
+        case .takenIn(let branch, let repository): BranchNameRefusal.taken(branch, in: repository).phrase
         }
     }
 
@@ -29,7 +29,10 @@ package enum BranchNameProblem: Sendable, Hashable {
     /// - Returns: The problem, `nil` when the branch can be used.
     package static func check(_ branch: String, existing: Set<String>) -> BranchNameProblem? {
         if branch.isEmpty { return .noLetters }
-        if !BranchName.isValid(branch) { return .invalid(branch) }
-        return existing.contains(branch) ? .taken(branch) : nil
+        switch BranchName.refusal(of: branch, existing: existing) {
+        case .invalid: return .invalid(branch)
+        case .taken: return .taken(branch)
+        case nil: return nil
+        }
     }
 }

@@ -70,12 +70,23 @@ struct LSPJSONRPCTests {
         #expect(throws: RPCFrameError.badContentLength("99999999999")) { try decoder.nextBody() }
     }
 
+    @Test("A broken frame says what is wrong with it in words, not its case")
+    func frameErrorWords() {
+        #expect(ErrorText.of(RPCFrameError.missingContentLength) == "a message without a Content-Length header")
+        #expect(ErrorText.of(RPCFrameError.badContentLength("x")) == "a message with the Content-Length x")
+        #expect(ErrorText.of(RPCFrameError.malformedBody("bad")) == "a message that does not read: bad")
+    }
+
     @Test("A malformed body is reported and the next frame still decodes")
     func malformedBody() throws {
         var decoder = RPCFrameDecoder()
         decoder.append(frame("{not json"))
         decoder.append(frame(#"{"jsonrpc":"2.0","method":"x"}"#))
-        #expect(throws: RPCFrameError.self) { try decoder.nextMessage() }
+        let thrown = #expect(throws: RPCFrameError.self) { try decoder.nextMessage() }
+        guard case .malformedBody("message is not JSON", .some) = thrown else {
+            Issue.record("The decoder's error is not carried for the log")
+            return
+        }
         #expect(try decoder.nextMessage() == .notification(method: "x", params: nil))
     }
 

@@ -100,7 +100,7 @@ enum RootLinks {
         guard !name.isEmpty, !name.contains("/"),
             let destination = DiskFiles.linkDestination(folder.appending(path: name).path(percentEncoded: false))
         else { return false }
-        return PathKey.standard(URL(filePath: destination))
+        return PathKey.standard(destination)
             == PathKey.standard(root.appending(path: name))
     }
 

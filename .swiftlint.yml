@@ -225,11 +225,19 @@ custom_rules:
       - doccomment
     message: "A path under ~ is PathKey.tilde with the home of the machine it is on (AppStore.shownPath, ProjectStore.shownPath): this Mac's home shortens no server's path"
     severity: error
-  # `while x.count > 1, x.hasSuffix("/")` takes every trailing slash off typed text: not the same as plain.
+  path_expanding_tilde:
+    included: "Sources/.*\\.swift"
+    regex: "\\bexpandingTildeInPath\\b"
+    excluded_match_kinds:
+      - comment
+      - doccomment
+    message: "A typed ~ is PathKey.expandingTilde with the home of the machine the path is on (localHome: for a path of this one, where ~name counts): this Mac's home opens no server's path"
+    severity: error
+  # The `if`, `while` and `&&` forms alike: PathKey.plain takes every trailing slash off and keeps `/`.
   path_trailing_slash:
     included: "Sources/.*\\.swift"
     excluded: "Sources/DrakkarModel/Worktrees/PathKey\\.swift"
-    regex: "(?<!while )\\b[A-Za-z_][A-Za-z0-9_.]*\\.count > 1(,| &&) [A-Za-z_][A-Za-z0-9_.]*\\.hasSuffix\\(\"/\"\\)|\\.hasSuffix\\(\"/\"\\)( && [A-Za-z_][A-Za-z0-9_.]*\\.count > 1)? \\? String\\([A-Za-z_$][A-Za-z0-9_.$]*\\.dropLast\\(\\)\\)"
+    regex: "\\b[A-Za-z_][A-Za-z0-9_.]*\\.count > 1(,| &&) [A-Za-z_][A-Za-z0-9_.]*\\.hasSuffix\\(\"/\"\\)|\\.hasSuffix\\(\"/\"\\)( && [A-Za-z_][A-Za-z0-9_.]*\\.count > 1)? \\? String\\([A-Za-z_$][A-Za-z0-9_.$]*\\.dropLast\\(\\)\\)"
     excluded_match_kinds:
       - comment
       - doccomment
@@ -252,6 +260,32 @@ custom_rules:
       - comment
       - doccomment
     message: "/var and /private/var are one folder: PathKey.withoutPrivate, real or normalized, not a list of its own"
+    severity: error
+  path_key_by_hand:
+    included: "Sources/.*\\.swift"
+    excluded: "Sources/DrakkarModel/Worktrees/PathKey\\.swift"
+    regex: "\\.standardized(FileURL)?\\s*\\.path\\b|\\bstandardizingPath\\b"
+    excluded_match_kinds:
+      - comment
+      - doccomment
+    message: "A path to compare or keep is PathKey.standard (this machine's) or lexical (another machine's): a hand-made one keeps the trailing slash, so two spellings of one folder miss each other"
+    severity: error
+  path_key_of_url:
+    included: "Sources/.*\\.swift"
+    excluded: "Sources/DrakkarModel/Worktrees/PathKey\\.swift"
+    regex: "PathKey\\.(normalized|local|standard|real|lexical|plain)\\(\\s*URL\\((filePath|fileURLWithPath):"
+    excluded_match_kinds:
+      - comment
+      - doccomment
+    message: "PathKey takes the path itself: PathKey.normalized(path), not a URL made for the call"
+    severity: error
+  path_key_in_ui:
+    included: "Sources/DrakkarUI/.*\\.swift"
+    regex: "PathKey\\.(normalized|local|real|realIfPresent)\\b"
+    excluded_match_kinds:
+      - comment
+      - doccomment
+    message: "PathKey.normalized, local and real read the disk: a view takes the key or the answer from its store in DrakkarState (ARCH-9)"
     severity: error
   test_support_imports:
     included: "Tests/DrakkarTestSupport/.*\\.swift"
@@ -300,8 +334,12 @@ custom_rules:
     message: "ERR-2: an error goes in the log with error(_:error:context:), which records its type and case too"
     severity: error
   error_text_direct:
-    included: "Sources/(Drakkar|DrakkarUI|DrakkarState|DrakkarMachineLink|DrakkarHost|DrakkarHostDarwin|DrakkarServices|DrakkarProtocol|DrakkarLocalFiles|DrakkarCore|DrakkarRemote|DrakkarHostLinux|DrakkarTerminal)/.*\\.swift"
-    regex: "^(?![^\\n]*(DrakkarLog|[lL]og\\w*\\??\\.(debug|info|notice|warning|error|fault)\\())[^\\n]*?(\\.localizedDescription\\b|\\b(error|failure|err)\\??\\.(description|sentence)\\b(?!\\s*\\()|\\\\\\((String\\(describing: *)?(error|failure|err)\\))"
+    included: "Sources/.*\\.swift"
+    excluded:
+      # The log writes the raw error into its private detail, and ErrorText is where an error becomes words.
+      - "Sources/DrakkarModel/Log/"
+      - "Sources/DrakkarModel/Errors/ErrorText\\.swift"
+    regex: "^(?![^\\n]*(DrakkarLog|[lL]og\\w*\\??\\.(debug|info|notice|warning|error|fault)\\())[^\\n]*?(\\.localizedDescription\\b|\\b(error|failure|err)\\??\\.(description|sentence)\\b(?!\\s*\\()|\\\\\\((String\\(describing: *)?(error|failure|err)\\)|\\bString\\((describing|reflecting): *(error|failure|err)\\))"
     excluded_match_kinds:
       - comment
       - doccomment
@@ -404,10 +442,12 @@ custom_rules:
     message: "Menus, buttons and titles inside the window are in sentence case (New folder…); Title Case is for the menu bar"
     severity: error
   agent_name_in_text:
-    included: "Sources/(DrakkarHost|DrakkarMachineLink|DrakkarState|DrakkarUI)/.*\\.swift"
+    included: "Sources/.*\\.swift"
     excluded:
-      # The agent's adapter in each layer.
-      - "Sources/(DrakkarHost|DrakkarState)/Claude/"
+      # The agent's adapter in each layer, where its definition says its words.
+      - "Sources/Drakkar(Host|LocalFiles|Model|Protocol|Services|State)/Claude/"
+      # The harnesses and scenarios drive Claude as tests do, and name the steps and the texts they check.
+      - "Sources/Drakkar/Debug/"
       # Setting up a server and the machine cards install Claude Code and sign it in: one agent's screens until a
       # second one sets up on a machine (as in claude_outside_adapter).
       - "Sources/DrakkarMachineLink/(ServerSetter|ServerMachines(\\+(Actions|Cards|Known))?|ServerRequirements|MachineState)\\.swift"
@@ -425,6 +465,45 @@ custom_rules:
     regex: "== ?1 \\? \"([^\"]*\" : \"e?s[\" ]|[^\"]*\\b1 [a-z][^\"]*\" : \"[^\"]*\\\\\\(|([a-z ]+)\" : \"\\2e?s\"|([a-z ]*)y\" : \"\\3ies\")"
     excluded_match_kinds: [comment, doccomment]
     message: "A count with its noun is plural(count, one, many): 1 file, 2 files, 2 copies; only a verb that agrees with it stays a ternary"
+    severity: error
+  # One helper each, in the model: a copy next to its caller drifts from it.
+  shell_quote_by_hand:
+    included: "(Sources|Tests)/.*\\.swift"
+    excluded: "Sources/DrakkarModel/Agents/HookAddress\\.swift"
+    regex: "\\.replacing(Occurrences)?\\((of: )?\"'\", with: (#\"'\\\\''\"#|\"'\\\\\\\\''\")\\)"
+    message: "A word in single quotes for a shell is ShellQuote.quoted, a word quoted only when it needs it ShellQuote.word"
+    severity: error
+  numbered_name_by_hand:
+    included: "Sources/.*\\.swift"
+    excluded: "Sources/DrakkarModel/Text/NumberedName\\.swift"
+    regex: "var number = 2\\s+while |\\bwhile [^\\n]*\\\\\\([^()\\n]+\\)[- ]\\\\\\(\\w+\\)\""
+    message: "A name made free by a number (dev-2, New group 2) is NumberedName.free(_:separator:isTaken:)"
+    severity: error
+  json_quote_by_hand:
+    included: "Sources/.*\\.swift"
+    excluded:
+      - "Sources/DrakkarModel/Text/JSONText\\.swift"
+      # The protocol's encoder writes whole messages, not one string.
+      - "Sources/DrakkarProtocol/RPC/JSONRPC\\.swift"
+    regex: "\\.outputFormatting = (\\.withoutEscapingSlashes\\b|\\[\\.withoutEscapingSlashes\\])"
+    message: "A string in JSON quotes is JSONText.quoted"
+    severity: error
+  glob_escape_by_hand:
+    included: "Sources/.*\\.swift"
+    excluded: "Sources/DrakkarModel/Files/ExcludedFolders\\.swift"
+    regex: "\"\\*\\?\\[\\]\\\\\\\\\""
+    message: "A name inside a glob pathspec is ExcludedFolders.escapingGlob"
+    severity: error
+  # The folders of version marks in a host's folder are counted by the host and by the Mac's removal script alike.
+  host_marks_literal:
+    included: "Sources/.*\\.swift"
+    excluded:
+      - "Sources/DrakkarModel/Hosts/HostMarks\\.swift"
+      # Scenarios plant and read the folders as a test does.
+      - "Sources/Drakkar/Debug/"
+    regex: "/marks\\b|\\bmarks/|\"marks\""
+    match_kinds: [string]
+    message: "A folder of version marks in a host's folder is HostMarks.folder, all of them HostMarks.folders"
     severity: error
   no_design_refs:
     regex: "\\.dc\\.html\\b"
@@ -465,5 +544,40 @@ custom_rules:
       - "Sources/DrakkarState/Machines/AgentProxyStore\\.swift"
     regex: "\\w*[Cc]laude\\w*"
     excluded_match_kinds: [comment, doccomment, string]
-    message: "ARCH-10: Claude's code lives in its adapter (a Claude folder); elsewhere speak of the agent of a kind: adapters[kind], kind.productName, AgentKind.defaultAgent"
+    message: "ARCH-10: Claude's code lives in its adapter (a Claude folder); elsewhere speak of the agent of a kind: adapters[kind], kind.productName; the pane's, the call's or the turn's kind when one is known, AgentKind.defaultAgent only when nothing chose the agent"
+    severity: error
+  # `.defaultAgent` is for a place nothing chose the agent in: a fallback or a default argument hides a caller that
+  # knows the agent of its pane, call, turn or files and does not pass it.
+  default_agent_fallback:
+    included: "Sources/.*\\.swift"
+    excluded:
+      # The host's one fallback: a pane or a call that no launch and no event told it the agent of.
+      - "Sources/DrakkarHost/Agents/AgentTurns\\.swift"
+      # An automation deleted during its run names no agent for the sessions the run left.
+      - "Sources/DrakkarHost/Automations/AutomationRunEnd\\.swift"
+      # What names no agent is the default agent's: a hook without the header, an automation's file without the
+      # key (and its init, as the file), a setup call of an older peer.
+      - "Sources/DrakkarModel/(Agents/HookGate|Automations/Automation)\\.swift"
+      - "Sources/DrakkarProtocol/Agents/AgentSetupCall\\.swift"
+      # A workspace with no agent tab open and no agent run before moves with the default one.
+      - "Sources/DrakkarMachineLink/WorkspaceMoveRunner\\.swift"
+      # The window's fallbacks from before the rule, each still to be told its agent or kept with its reason; a
+      # file that loses its last one leaves the list.
+      - "Sources/DrakkarState/App/HookListening\\.swift"
+      - "Sources/DrakkarState/Automations/AutomationsStore\\.swift"
+      - "Sources/DrakkarState/Notices/(AppNotices|HostNoticeRelay)\\.swift"
+      - "Sources/DrakkarState/Project/Creation/(NewWorkspaceRequest|WorkspaceCreation\\+Children)\\.swift"
+      - "Sources/DrakkarState/Project/Setup/WorkspaceSetups(\\+(FullSetup|Groups|Run))?\\.swift"
+      - "Sources/DrakkarState/Project/Tabs/ProjectTabs\\+(Open|RowMenu)\\.swift"
+      - "Sources/DrakkarState/Scratch/ScratchStore\\.swift"
+      - "Sources/DrakkarUI/Ask/AskPanelView\\.swift"
+      - "Sources/DrakkarUI/Dialogs/ProjectDialogs\\.swift"
+      - "Sources/DrakkarUI/Notices/NoticePresenter\\.swift"
+      - "Sources/DrakkarUI/Review/(ReviewFooter|ReviewView\\+Notes)\\.swift"
+      - "Sources/DrakkarUI/Scratch/ScratchWindowController\\.swift"
+      - "Sources/DrakkarUI/Settings/SettingsAutomationRuns\\.swift"
+      - "Sources/DrakkarUI/Workspaces/WorkspacesSidebar\\+Worktrees\\.swift"
+    regex: "\\?\\?\\s*(AgentKind)?\\.defaultAgent\\b|:\\s*AgentKind\\s*=\\s*(AgentKind)?\\.defaultAgent\\s*[,)]"
+    excluded_match_kinds: [comment, doccomment, string]
+    message: "The agent of a pane, a call, a turn or a file is the one it names (turns.kind(of:), pane.kind, automation.agent); .defaultAgent is only for a place nothing chose the agent in, and is passed by the caller, not as a fallback or a default argument"
     severity: error

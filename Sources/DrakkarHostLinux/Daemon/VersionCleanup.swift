@@ -28,7 +28,7 @@ enum VersionCleanup {
 
     /// Marks the versions this machine runs, so the other machines that share the home keep them.
     static func mark(in folder: HostFolder, log: DrakkarLog) {
-        let marks = folder.path + "/marks"
+        let marks = folder.path + "/" + HostMarks.folder
         do {
             try HostFolder.makeDirectory(marks)
         } catch {
@@ -71,8 +71,8 @@ enum VersionCleanup {
             guard now - Double(status.st_mtim.tv_sec) >= grace else { continue }
             if POSIX.removeTree(version) {
                 removed.append(version)
-                for mark in POSIX.names(in: folder.path + "/marks") where mark.hasPrefix(name + "@") {
-                    unlink(folder.path + "/marks/" + mark)
+                for mark in POSIX.names(in: folder.path + "/" + HostMarks.folder) where mark.hasPrefix(name + "@") {
+                    unlink(folder.path + "/" + HostMarks.folder + "/" + mark)
                 }
             } else {
                 log.error("The host version \(name) cannot be removed.")
@@ -98,7 +98,7 @@ enum VersionCleanup {
     /// The versions another machine marked within ``markLifetime``; this machine's own marks do not count, its
     /// processes tell.
     private static func markedElsewhere(in folder: HostFolder) -> Set<String> {
-        let marks = folder.path + "/marks"
+        let marks = folder.path + "/" + HostMarks.folder
         let own = "@" + folder.machineKey
         let now = Date.now.timeIntervalSince1970
         let lifetime = Double(markLifetime.components.seconds)

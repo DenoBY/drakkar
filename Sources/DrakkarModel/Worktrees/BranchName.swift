@@ -25,6 +25,11 @@ package enum BranchName {
             && name.split(separator: "/").allSatisfy { !$0.hasPrefix(".") && !$0.hasSuffix(".lock") }
     }
 
+    package static func refusal(of name: String, existing: Set<String>) -> BranchNameRefusal? {
+        if !isValid(name) { return .invalid(name) }
+        return existing.contains(name) ? .taken(name) : nil
+    }
+
     /// Returns the branch without its type: `login-redirect` for `feature/login-redirect`; a branch
     /// without one comes back as it is.
     package static func withoutType(_ branch: String) -> String {
@@ -32,4 +37,20 @@ package enum BranchName {
         let rest = branch[branch.index(after: slash)...]
         return rest.isEmpty ? branch : String(rest)
     }
+}
+
+package enum BranchNameRefusal: UserFacingError, Hashable, Sendable {
+    case invalid(String)
+    case taken(String, in: String? = nil)
+
+    /// The sentence without its full stop, as a line under a form's field has it.
+    package var phrase: String {
+        switch self {
+        case .invalid(let name): "\(name) is not a usable branch name"
+        case .taken(let name, let repository):
+            "A branch named \(name) exists already" + (repository.map { " in \($0)" } ?? "")
+        }
+    }
+
+    package var sentence: String { phrase + "." }
 }

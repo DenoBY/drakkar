@@ -174,7 +174,7 @@ package actor MachineConnectionGateway: ConnectionGateway {
     }
 
     private func note(_ outcome: CallOutcome, of connection: String, by caller: ConnectionCaller) async {
-        let label = caller.label(agent: AgentKind.defaultAgent.name)
+        let label = caller.label
         switch outcome {
         case .reached:
             await journal?.note(connection, failure: nil, caller: label)
@@ -194,7 +194,7 @@ package actor MachineConnectionGateway: ConnectionGateway {
         for caller: ConnectionCaller
     ) async throws(ConnectionCallRefusal) {
         switch caller {
-        case .agent(let target, _):
+        case .agent(let target, _, _):
             guard try await connections.reaches(connection, as: target) else {
                 throw ConnectionCallTool.notYours(connection, of: caller)
             }

@@ -97,7 +97,7 @@ struct AgentCopyFiller: Sendable {
             patterns.append("/\(DrakkarFolder.workspacePath)/")
         }
         let linked = lists.synced.map(WorkspaceCopyList.normalizedPath).filter { !visible.contains($0) }
-        return await WorkspaceFileCopier(git: git, agents: agents, platform: platform)
+        return await WorkspaceFileCopier(list: CopyListGit(git: git), agents: agents, platform: platform)
             .copy(patterns, from: parent, to: copy, synced: linked, marked: lists.marked, progress: nil)
     }
 

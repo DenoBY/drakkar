@@ -41,7 +41,7 @@ package struct ClaudeHostAdapter: HostAgentAdapter {
         hostEnvironment: [String: String]
     ) -> ServerAgent {
         let folders = ClaudeSetupFolders(
-            root: host.root.appending(path: "claude", directoryHint: .isDirectory),
+            root: host.root.appending(path: ClaudeHostFolder.name, directoryHint: .isDirectory),
             secrets: host.secrets,
             home: host.home,
             machine: host.machine

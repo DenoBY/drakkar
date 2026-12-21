@@ -48,7 +48,7 @@ package final class AutomationBackgroundLock: Sendable {
         do {
             try FileManager.default.createDirectory(at: folder.url, withIntermediateDirectories: true)
         } catch {
-            throw .lockFailed(path: path, reason: String(describing: error))
+            throw .lockFailed(path: path, reason: ErrorText.of(error))
         }
         // Close-on-exec: an agent or a script started by this copy must not keep the folder held after it is gone.
         let descriptor = open(path, O_RDWR | O_CREAT | O_CLOEXEC, 0o600)

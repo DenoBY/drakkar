@@ -138,7 +138,7 @@ enum DrakkarHostCommand {
             Output.write(try HostFolder.ofCurrentUser().machineKey + "\n", to: STDOUT_FILENO)
             return 0
         } catch {
-            Output.write("drakkar-host: \(error)\n", to: STDERR_FILENO)
+            Output.write("drakkar-host: \(ErrorText.of(error))\n", to: STDERR_FILENO)
             return 1
         }
     }
@@ -152,7 +152,7 @@ enum DrakkarHostCommand {
         do {
             file = try HostFolder.ofCurrentUser().logFile()
         } catch {
-            Output.write("drakkar-host: \(error)\n", to: STDERR_FILENO)
+            Output.write("drakkar-host: \(ErrorText.of(error))\n", to: STDERR_FILENO)
             return 1
         }
         let offset = LogFollower.utcOffset(zone: command.zone, fallback: command.utcOffset)
@@ -385,14 +385,14 @@ enum DrakkarHostCommand {
         do throws(AutomationConnectionRefusal) {
             server = try await connections.launch(connection, environment: ProcessInfo.processInfo.environment)
         } catch {
-            Output.write("drakkar-host: \(error.description)\n", to: STDERR_FILENO)
+            Output.write("drakkar-host: \(ErrorText.of(error))\n", to: STDERR_FILENO)
             return 1
         }
         let variables = server.env.map { "\($0.key)=\($0.value)" }
         do {
             try Spawn.become([server.command] + server.args, environment: variables)
         } catch {
-            Output.write("drakkar-host: \(connection): \(error)\n", to: STDERR_FILENO)
+            Output.write("drakkar-host: \(connection): \(ErrorText.of(error))\n", to: STDERR_FILENO)
         }
         return 1
     }
@@ -435,7 +435,7 @@ enum DrakkarHostCommand {
             _ = POSIX.writeAll(STDERR_FILENO, [UInt8](result.stderr))
             return result.status
         case .failure(let failure):
-            Output.write("drakkar-host: \(failure)\n", to: STDERR_FILENO)
+            Output.write("drakkar-host: \(ErrorText.of(failure))\n", to: STDERR_FILENO)
             return 255
         }
     }
@@ -563,7 +563,7 @@ enum DrakkarHostCommand {
             _ = try Spawn.start([program, "daemon"] + (replace ? ["--replace"] : []))
             return 0
         } catch {
-            Output.write("drakkar-host: \(error)\n", to: STDERR_FILENO)
+            Output.write("drakkar-host: \(ErrorText.of(error))\n", to: STDERR_FILENO)
             return 1
         }
     }
@@ -574,7 +574,7 @@ enum DrakkarHostCommand {
         do {
             folder = try HostFolder.ofCurrentUser()
         } catch {
-            Output.write("drakkar-host: \(error)\n", to: STDERR_FILENO)
+            Output.write("drakkar-host: \(ErrorText.of(error))\n", to: STDERR_FILENO)
             return 1
         }
         let report = await SystemReport.current(folder: folder, processes: SpawnRunner())

@@ -133,7 +133,7 @@ struct GroupAgentToolsTests {
             ["tasks": [Self.task("cart", projects: ["api"])]]
         )
         #expect(taken.isError)
-        #expect(taken.text.contains("Branch feature/cart already exists in shop"))
+        #expect(taken.text.contains("A branch named feature/cart exists already in shop"))
     }
 
     @Test("add_workspace_project adds a project to a workspace on its branch; a project in it already is an error")

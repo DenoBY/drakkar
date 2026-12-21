@@ -119,14 +119,14 @@ extension WorkspaceDeleter {
         let workspaces = entries.filter(\.kind.isWorkspace)
         let byKey = Dictionary(workspaces.map { (PathKey.normalized($0.worktree.path), $0) }) { first, _ in first }
         let ownKey = PathKey.normalized(entry.worktree.path)
-        guard let declared = entry.marker?.parent.map({ PathKey.normalized(URL(filePath: $0)) }), declared != ownKey,
+        guard let declared = entry.marker?.parent.map({ PathKey.normalized($0) }), declared != ownKey,
             let parent = byKey[declared]
         else { return nil }
         if let parentID = entry.marker?.parentID, parent.marker?.id != parentID { return nil }
         // Bounded: markers are files on disk and may name each other.
         var current: ClassifiedWorktree? = parent
         for _ in 0..<byKey.count {
-            guard let step = current?.marker?.parent.map({ PathKey.normalized(URL(filePath: $0)) }) else {
+            guard let step = current?.marker?.parent.map({ PathKey.normalized($0) }) else {
                 return parent
             }
             if step == ownKey { return nil }
@@ -139,7 +139,7 @@ extension WorkspaceDeleter {
     /// when the child's marker keeps it, as the window counts it: a loop of markers or a missing folder is no gone
     /// parent.
     private static func listsParent(of entry: ClassifiedWorktree, in entries: [ClassifiedWorktree]) -> Bool {
-        guard let parent = entry.marker?.parent.map({ PathKey.normalized(URL(filePath: $0)) }) else { return false }
+        guard let parent = entry.marker?.parent.map({ PathKey.normalized($0) }) else { return false }
         let parentID = entry.marker?.parentID
         return entries.contains { listed in
             listed.kind.isWorkspace && PathKey.normalized(listed.worktree.path) == parent

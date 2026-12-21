@@ -26,7 +26,7 @@ private struct Sandbox {
         extraFiles: [String: String] = [:]
     ) throws {
         let base = FileManager.default.temporaryDirectory.appending(path: "drakkar-lsp-\(UUID().uuidString)")
-        let root = (base.path(percentEncoded: false) as NSString).standardizingPath
+        let root = PathKey.standard(base)
         let manager = FileManager.default
         try manager.createDirectory(atPath: root + "/.drakkar/workspace", withIntermediateDirectories: true)
         try FakeLanguageServer.script.write(toFile: root + "/server.py", atomically: true, encoding: .utf8)

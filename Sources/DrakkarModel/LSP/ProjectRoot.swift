@@ -49,9 +49,8 @@ package enum ProjectRoot {
     /// The folder above an absolute path, as `NSString.deletingLastPathComponent` gives it: `/` above `/a` and above
     /// itself, a trailing slash ignored.
     package static func parent(of path: String) -> String {
-        var path = Substring(path)
-        while path.count > 1, path.hasSuffix("/") { path = path.dropLast() }
-        guard let slash = path.lastIndex(of: "/") else { return String(path) }
+        let path = PathKey.plain(path)
+        guard let slash = path.lastIndex(of: "/") else { return path }
         return slash == path.startIndex ? "/" : String(path[..<slash])
     }
 }

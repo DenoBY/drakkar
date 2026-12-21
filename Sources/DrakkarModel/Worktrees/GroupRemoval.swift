@@ -53,7 +53,7 @@ package struct GroupRemovalRead: Sendable, Hashable, Codable {
             case .success(.steps(let steps)):
                 plans.append(steps)
             case .success(.needsConfirmation):
-                return .failure(DeleteRefusal(reason: Self.confirmFirst))
+                return .failure(DeleteRefusal(reason: DeleteWords.confirmFirst))
             case .failure(let error):
                 return .failure(DeleteRefusal(reason: "\(removal.repository): \(RemovalSnapshot.reason(error))"))
             }
@@ -152,9 +152,6 @@ package struct GroupRemovalRead: Sendable, Hashable, Codable {
         }
         return nil
     }
-
-    /// Why a Delete waits when the choice does not agree to what it reads.
-    package static let confirmFirst = "Confirm the work that would be lost and the worktrees in use first."
 }
 
 extension RemovalResult {

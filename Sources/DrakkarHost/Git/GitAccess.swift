@@ -233,8 +233,8 @@ package actor GitAccess {
         if ownSSH.status != 0, hostEnvironment["GIT_SSH_COMMAND"] == nil, hostEnvironment["GIT_SSH"] == nil {
             environment["GIT_SSH_COMMAND"] =
                 "ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20"
-                + " -o IdentityFile=\(Self.sshWord(keyFile))"
-                + " -o UserKnownHostsFile=\(Self.sshWord(home + "/.ssh/known_hosts"))"
+                + " -o IdentityFile=\(ShellQuote.quoted(keyFile))"
+                + " -o UserKnownHostsFile=\(ShellQuote.quoted(home + "/.ssh/known_hosts"))"
         }
         return environment
     }
@@ -275,11 +275,6 @@ package actor GitAccess {
     /// A name or email git takes: not empty, on one line.
     private static func isIdentityPart(_ text: String) -> Bool {
         !text.trimming(.whitespaces).isEmpty && !text.contains(where: { $0.isNewline || $0 == "\0" })
-    }
-
-    /// `path` as one word of an ssh option, which git hands to a shell.
-    private static func sshWord(_ path: String) -> String {
-        "'" + path.replacing("'", with: #"'\''"#) + "'"
     }
 
     private static func publicLine(at path: String) -> String? {

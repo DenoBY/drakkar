@@ -31,10 +31,9 @@ package struct BranchNameCheck: Sendable, Hashable {
     /// - Returns: The tone and the sentence under the field.
     package static func check(_ name: String, existing: Set<String>, fine: String = plainBranch) -> BranchNameCheck {
         if name.isEmpty { return BranchNameCheck(tone: .fine, message: fine) }
-        if !BranchName.isValid(name) {
-            return BranchNameCheck(tone: .error, message: "Not a valid branch name: no spaces, ~ ^ : ? * [ \\ or “..”.")
+        if let refusal = BranchName.refusal(of: name, existing: existing) {
+            return BranchNameCheck(tone: .error, message: refusal.sentence)
         }
-        if existing.contains(name) { return BranchNameCheck(tone: .error, message: "Branch \(name) already exists.") }
         return BranchNameCheck(tone: .fine, message: fine)
     }
 }
@@ -178,7 +177,7 @@ package final class NewBranchStore {
         check = BranchNameCheck.check(name, existing: Set(existing.keys), fine: fine)
         // One project of several having it already is named: the others do not.
         if isForAllProjects, check.tone == .error, let holder = existing[name] ?? nil {
-            check.message = "Branch \(name) already exists in \(holder)."
+            check.message = BranchNameRefusal.taken(name, in: holder).sentence
         }
     }
 

@@ -876,7 +876,8 @@ enum AgentCopiesScenario {
                 "the copy's .drakkar/workspace/serve.sh, from the workspace it was made from"
             )
             let gitDir = try await s.disk.git(["rev-parse", "--path-format=absolute", "--git-dir"], in: copy)
-            let marker = WorktreeMarkerStore.read(gitdir: URL(filePath: gitDir, directoryHint: .isDirectory))
+            let gitFolder = URL(filePath: gitDir, directoryHint: .isDirectory)
+            let marker = WorktreeMarkers.read(gitdir: gitFolder, log: .silent)
             try s.check(marker?.createdBy == .subagent, "a subagent's marker", got: "\(String(describing: marker))")
             try s.check(marker?.ports == nil, "no ports of its own", got: "\(String(describing: marker?.ports))")
             let status = try await s.disk.git(["status", "--porcelain"], in: copy)
