@@ -551,7 +551,7 @@ package final class AskStore {
     /// layout.
     private func key(of conversation: AskConversation) -> String {
         if let key = copyKeys[conversation.copy] { return key }
-        let key = PathKey.normalized(URL(filePath: conversation.copy, directoryHint: .isDirectory))
+        let key = PathKey.normalized(conversation.copy)
         copyKeys[conversation.copy] = key
         return key
     }

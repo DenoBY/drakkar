@@ -136,7 +136,7 @@ extension WorkspaceTrash {
     package func failedTeardowns(of root: URL) -> [TrashedWorktree] {
         let key = PathKey.normalized(root)
         return failedTeardownEntries.filter {
-            PathKey.normalized(URL(filePath: $0.projectRoot, directoryHint: .isDirectory)) == key
+            PathKey.normalized($0.projectRoot) == key
         }
     }
 

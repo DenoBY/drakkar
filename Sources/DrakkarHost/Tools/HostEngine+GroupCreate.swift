@@ -597,7 +597,7 @@ extension HostEngine {
     /// clients.
     private func waitGroup(_ start: ChildStart, for waits: [HostSetupWait]) {
         for wait in waits {
-            childStarts.waiting[PathKey.normalized(URL(filePath: wait.workspace))] = WaitingChild(
+            childStarts.waiting[PathKey.normalized(wait.workspace)] = WaitingChild(
                 wait: wait,
                 start: start
             )

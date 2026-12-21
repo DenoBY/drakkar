@@ -230,7 +230,7 @@ package struct WorktreeTrash: Sendable {
             return false
         }
         let path = data.lossyUTF8.trimming(.whitespacesAndNewlines)
-        return PathKey.normalized(URL(filePath: path)) == PathKey.normalized(record.recordFile)
+        return PathKey.normalized(path) == PathKey.normalized(record.recordFile)
     }
 
     /// Takes the entry's lock, so two purges, of this Drakkar or another sharing the trash, never work on

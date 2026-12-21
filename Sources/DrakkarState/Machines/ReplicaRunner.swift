@@ -166,7 +166,7 @@ package final class ReplicaRunner {
         for project in openProjects {
             if let key {
                 let kept = isThisMac ? project.root : project.places[hostId].map(Self.trimmed)
-                guard kept == (isThisMac ? PathKey.normalized(URL(filePath: key)) : Self.trimmed(key)) else { continue }
+                guard kept == (isThisMac ? PathKey.normalized(key) : Self.trimmed(key)) else { continue }
             } else if !isThisMac, project.places[hostId] == nil {
                 continue
             }

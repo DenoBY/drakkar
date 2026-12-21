@@ -148,7 +148,7 @@ extension ServerAgents {
 
     /// The open place of the server `host` at `root`, `nil` when the window shows none.
     private func place(of host: HostID, at root: String) -> ProjectStore? {
-        let key = PathKey.normalized(URL(filePath: root, directoryHint: .isDirectory))
+        let key = PathKey.normalized(root)
         return placeStores.first { $0.services.server?.id == host && PathKey.normalized($0.project.root) == key }
     }
 
@@ -214,7 +214,7 @@ extension ServerAgents {
             store.tabs.contains { $0.panes[id] != nil }
         }
         if shown { return .alreadyShown }
-        let key = PathKey.normalized(URL(filePath: started.workspace.folder, directoryHint: .isDirectory))
+        let key = PathKey.normalized(started.workspace.folder)
         guard let workspace = store.workspaces.first(where: { PathKey.normalized($0.path) == key }) else {
             return .notListed
         }
@@ -280,7 +280,7 @@ extension ServerAgents {
             )
             return
         }
-        let key = PathKey.normalized(URL(filePath: folder, directoryHint: .isDirectory))
+        let key = PathKey.normalized(folder)
         for store in placeStores where store.services.server?.id == host {
             let approvals = store.setups.approvals.compactMap { $0.without(key) }
             if approvals != store.setups.approvals { store.setups.approvals = approvals }

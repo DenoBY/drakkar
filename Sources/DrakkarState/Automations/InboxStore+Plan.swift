@@ -206,8 +206,8 @@ extension InboxStore {
         }
         for item in items {
             var moved = item
-            guard moved.apply(event, pathKey: Self.pathKey) else { continue }
-            change(item.id) { $0.apply(event, pathKey: Self.pathKey) }
+            guard moved.apply(event, pathKey: PathKey.normalized) else { continue }
+            change(item.id) { $0.apply(event, pathKey: PathKey.normalized) }
         }
     }
 
@@ -217,7 +217,7 @@ extension InboxStore {
         let key = PathKey.normalized(old)
         for item in items {
             for (index, point) in item.planPoints.enumerated() {
-                guard let taken = point.taken, let path = taken.workspacePath, Self.pathKey(path) == key else {
+                guard let taken = point.taken, let path = taken.workspacePath, PathKey.normalized(path) == key else {
                     continue
                 }
                 let moved = taken.moved(
@@ -239,7 +239,7 @@ extension InboxStore {
     /// True when a point of a plan is taken by the workspace whose path's key is `key`.
     func takesPoint(workspace key: String) -> Bool {
         items.lazy.flatMap(\.planPoints).contains { point in
-            point.taken?.workspacePath.map(Self.pathKey) == key
+            point.taken?.workspacePath.map(PathKey.normalized) == key
         }
     }
 
@@ -250,7 +250,7 @@ extension InboxStore {
         for point in items.flatMap(\.planPoints) {
             if let batch = point.released?.batch, !app.workspaceTrash.trash.keeps(batch) { record(.batchPurged(batch)) }
             if let taken = point.taken, let path = taken.workspacePath, await isWorkspaceGone(of: taken, app: app) {
-                record(.deleted(workspace: Self.pathKey(path), batch: nil))
+                record(.deleted(workspace: PathKey.normalized(path), batch: nil))
             }
         }
     }
@@ -275,10 +275,6 @@ extension InboxStore {
         return !app.appWindows.stores(at: rootURL).contains { store in
             store.removals.finishingByUser.contains(key) || store.copies.contains { PathKey.normalized($0.path) == key }
         }
-    }
-
-    private nonisolated static func pathKey(_ path: String) -> String {
-        PathKey.normalized(URL(filePath: path, directoryHint: .isDirectory))
     }
 
     // MARK: - Opening

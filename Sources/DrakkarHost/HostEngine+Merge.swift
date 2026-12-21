@@ -73,7 +73,7 @@ extension HostEngine {
         var delete = request.delete
         // The tip the merge took is merged: its synced files go to the target with the folder.
         delete.told.mergedTip = ran.mergedTip
-        let own = places.workspace(of: request.caller).map { PathKey.normalized(URL(filePath: $0.folder)) } == key
+        let own = places.workspace(of: request.caller).map { PathKey.normalized($0.folder) } == key
         if !request.byUser, own {
             // Deleting its own folder now would end the call: it goes once its turn ends, checked now and then.
             return await deferAfterMerge(delete, done: done, request: request, key: key)

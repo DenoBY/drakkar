@@ -162,7 +162,7 @@ actor EngineTrash {
         let key = PathKey.normalized(folder)
         return restoring[key] != nil
             || batches.values.contains { kept in
-                kept.records.contains { PathKey.normalized(URL(filePath: $0.originalPath)) == key }
+                kept.records.contains { PathKey.normalized($0.originalPath) == key }
             }
     }
 
@@ -177,7 +177,7 @@ actor EngineTrash {
         let erasing = records.filter { busy.contains($0.recordFile) }
         let free = records.filter { !busy.contains($0.recordFile) }
         let taken = take(free)
-        let keys = free.map { PathKey.normalized(URL(filePath: $0.originalPath)) }
+        let keys = free.map { PathKey.normalized($0.originalPath) }
         busy.formUnion(free.map(\.recordFile))
         for key in keys { restoring[key, default: 0] += 1 }
         let failures = free.isEmpty ? [] : await body(free)

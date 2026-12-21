@@ -101,7 +101,7 @@ extension HostEngine {
         let busy = busyStatuses(in: Self.folders(of: delete.group), besides: request.caller)
         if !busy.isEmpty { return kept(.busy(busy)) }
         // Deleting its own folder now would end the call: that Delete waits for the end of its turn.
-        guard let own = places.workspace(of: request.caller).map({ PathKey.normalized(URL(filePath: $0.folder)) }),
+        guard let own = places.workspace(of: request.caller).map({ PathKey.normalized($0.folder) }),
             PathKey.isWithin(own, folder)
         else { return nil }
         return await deferGroupDelete(request, delete)
