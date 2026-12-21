@@ -51,7 +51,11 @@ package enum FileIcon {
         case .type(let type):
             let scale = deviceScale()
             guard let image = image(type, scale: scale) else {
-                Icon.file.draw(in: centred(min(outlineSize, rect.width), in: rect, scale: 1), color: outlineColor)
+                Icon.file.draw(
+                    in: centred(min(outlineSize, rect.width), in: rect, scale: 1),
+                    color: outlineColor.nsColor,
+                    lineWidth: Icon.file.strokeWidth
+                )
                 return
             }
             image.draw(

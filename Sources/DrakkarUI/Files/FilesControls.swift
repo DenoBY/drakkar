@@ -222,21 +222,3 @@ extension SyntaxLanguage {
         return names[name] ?? name.prefix(1).uppercased() + name.dropFirst()
     }
 }
-
-extension Icon {
-    /// Strokes the icon into `rect` of the current flipped context, as ``IconView`` does.
-    func draw(in rect: NSRect, color: RGBA) {
-        guard let context = NSGraphicsContext.current?.cgContext else { return }
-        let scale = min(rect.width, rect.height) / 24
-        context.saveGState()
-        context.translateBy(x: rect.minX, y: rect.minY)
-        context.scaleBy(x: scale, y: scale)
-        context.addPath(path)
-        context.setStrokeColor(color.nsColor.cgColor)
-        context.setLineWidth(strokeWidth)
-        context.setLineCap(.round)
-        context.setLineJoin(.round)
-        context.strokePath()
-        context.restoreGState()
-    }
-}

@@ -121,7 +121,7 @@ package struct DeleteConsent {
     package mutating func set(_ tick: Tick, to isOn: Bool) {
         switch tick {
         case .work: losesWork = isOn
-        case .branch: losesBranch = isOn
+        case .branch: losesBranch = isOn && branchTick != nil
         }
     }
 }

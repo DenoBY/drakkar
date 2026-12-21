@@ -450,6 +450,12 @@ custom_rules:
     excluded_match_kinds: [comment, doccomment]
     message: "An Icon is stroked by Icon.draw(in:color:lineWidth:fill:) (IconView, PathIconView, PathButton): do not write another painter"
     severity: error
+  icon_extension:
+    included: "Sources/(DrakkarUI|Drakkar)/.*\\.swift"
+    excluded: "Sources/DrakkarUI/Components/Icon\\.swift"
+    regex: "^extension Icon\\b"
+    message: "What an Icon can do lives with it in Components/Icon.swift: an extension elsewhere grows a second painter or a second set of paths"
+    severity: error
   font_weight_by_hand:
     included: "Sources/DrakkarUI/.*\\.swift"
     # Bold and italic of a font the user chose or the text brings (transcript, code, the words of a problem) have

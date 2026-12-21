@@ -114,6 +114,14 @@ struct DeleteConsentTests {
         #expect(snapshot.outcome(consent.choice) == .ready)
     }
 
+    @Test("A branch tick the dialog did not offer does not force the branch away")
+    func branchTickNotOfferedIsNotTaken() {
+        var consent = Self.consent(Self.snapshot())
+        consent.set(.branch, to: true)
+        #expect(!consent.losesBranch)
+        #expect(consent.choice.deleteBranch == .ifMerged)
+    }
+
     @Test("The branch tick does not agree to lose uncommitted files: Delete stays off without the work tick")
     func branchTickIsNotTheWorkTick() {
         let snapshot = Self.snapshot(uncommitted: ["wip.py"], uniqueCommits: 2, merged: false)

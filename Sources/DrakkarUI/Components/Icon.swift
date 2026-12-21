@@ -33,8 +33,6 @@ package enum Icon: Sendable, CaseIterable {
     case sliders, typeface, asterisk, flow, schedule, globe, keyboard
     case textLines, textSearch, book, person, shieldCheck, flag, plug, circleCheck, box, download, upload, history
     case clock, calendar
-    /// Shapes a screen drew of its own while the set had another of the same meaning: ``terminal``, ``code``,
-    /// ``play``, ``stop``, ``reveal``, ``person``, ``list`` and ``tag``.
     case settingsPrompt, settingsCode, flowPrompt, flowPlay, flowStop, flowReveal, gitPerson, gitList, gitTag
     case mergeTakeLeft, mergeTakeRight, mergeAppendLeft, mergeAppendRight, mergeIgnore
 
