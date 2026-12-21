@@ -196,7 +196,7 @@ extension HostEngine {
         }
         // The plain secrets bound to its project, every one for Scratch, under everything the launch sets itself.
         var secrets: [String: String] = [:]
-        if let bound { secrets = await connectionEnvironment(for: bound) }
+        if let bound { secrets = await tools.connections.environment(for: bound, on: self) }
         let terminal = try HostAgentLaunch.terminal(
             for: params,
             parts: HostAgentLaunch.Parts(

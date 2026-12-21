@@ -46,10 +46,10 @@ extension HostEngine {
             guard let folder = scratchAgents[params.agentID] else {
                 return AgentToolAnswer(text: Self.unknownPane(params.agentID), isError: true)
             }
-            guard Self.scratchToolNames.contains(params.tool) else {
+            guard ConnectionTools.scratchNames.contains(params.tool) else {
                 return AgentToolAnswer(text: DrakkarMCPTools.scratchRefusal(params.tool), isError: true)
             }
-            return await answerScratchConnectionTool(params, folder: folder, agent: agent)
+            return await tools.connections.answerScratch(params, folder: folder, agent: agent, on: self)
         }
         guard let family = tools.family(of: params.tool),
             origin == nil || !Self.agentOnlyToolNames.contains(params.tool)
@@ -117,7 +117,7 @@ extension HostEngine {
                 return noTool
             }
             let folder = SSHLocalFolders.scratchFolder(told, home: homeFolder, canonical: PathKey.realIfPresent)
-            return await answerScratchConnectionTool(params, folder: folder, agent: agent)
+            return await tools.connections.answerScratch(params, folder: folder, agent: agent, on: self)
         }
     }
 

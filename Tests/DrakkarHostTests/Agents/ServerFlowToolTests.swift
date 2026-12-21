@@ -180,7 +180,9 @@ struct ServerConnectionToolTests {
         #expect(names == ["OWN", "ops.DB"], "\(listed.text)")
         #expect(!listed.text.contains("FREE") && !listed.text.contains("zebra"), "\(listed.text)")
         // The catalog of its instructions says the same.
-        let catalog = await server.engine.connectionCatalog(for: .project(root)).map(\.name)
+        let catalog = await server.engine.isolated {
+            await $0.tools.connections.catalog(for: .project(root), on: $0).map(\.name)
+        }
         let variables = (names ?? []).map { ConnectionCatalog.name($0, kind: .secret) }
         #expect(Set(catalog) == Set(variables), "\(catalog)")
         await server.finish()
@@ -230,7 +232,9 @@ struct ServerConnectionToolTests {
         let names = json["connections"]?.arrayValue?.compactMap { $0["connection"]?.stringValue } ?? []
         #expect(Set(names) == Set(secrets.map(\.0)), "\(listed.text)")
         // Its instructions name what is in its environment: not a secret of its sign-in.
-        let catalog = await server.engine.connectionCatalog(for: .scratch).map(\.name)
+        let catalog = await server.engine.isolated {
+            await $0.tools.connections.catalog(for: .scratch, on: $0).map(\.name)
+        }
         #expect(Set(catalog) == ["OWN", "FREE", "ZEBRA_BILLING"], "\(catalog)")
 
         let zebra = #"{"connection":"ZEBRA_BILLING","tool":"x"}"#

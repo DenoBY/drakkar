@@ -169,7 +169,7 @@ struct ConnectionDeletesTests {
         _ = try await fixture.nextSnapshot()
         try await fixture.engine.deleteConnection("FREE", by: nil, origin: nil)
         _ = try await fixture.nextEvent()
-        let snapshot = await fixture.engine.connectionBookSnapshot()
+        let snapshot = await fixture.engine.isolated { $0.connections.bookSnapshot }
         #expect(try snapshot.decode(ConnectionBookSnapshot.self).deleting.map(\.name) == ["FREE"])
 
         let saved = try await fixture.client.agentTool(
@@ -187,7 +187,7 @@ struct ConnectionDeletesTests {
         #expect(!fixture.hasValues(of: "FREE"))
         let changed = try await fixture.nextEvent()
         #expect(changed.body == .connectionsChanged(ConnectionBookChange()))
-        let after = await fixture.engine.connectionBookSnapshot()
+        let after = await fixture.engine.isolated { $0.connections.bookSnapshot }
         #expect(try after.decode(ConnectionBookSnapshot.self).deleting.isEmpty)
     }
 
@@ -197,7 +197,7 @@ struct ConnectionDeletesTests {
         _ = try await fixture.nextSnapshot()
         try await fixture.engine.deleteConnection("FREE", by: nil, origin: nil)
         _ = try await fixture.nextEvent()
-        let freeing = await fixture.engine.freeingDeletedNames
+        let freeing = await fixture.engine.isolated { $0.connections.freeingDeletedNames(on: $0) }
         let renames = try await fixture.book.rename("OWN", to: "FREE", freeing: freeing)
         #expect(renames == [ConnectionRename(from: "OWN", to: "FREE")])
         #expect(fixture.book.state.withLock { $0.erased } == ["FREE"])

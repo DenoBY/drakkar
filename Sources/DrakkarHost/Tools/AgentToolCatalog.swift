@@ -80,8 +80,8 @@ extension HostEngine {
             machine: role.machine,
             agents: deleter.agents,
             hasAutomations: automationParts != nil,
-            hasConnections: connections != nil,
-            editsConnections: role.editsConnections && connections != nil,
+            hasConnections: connectionsBook != nil,
+            editsConnections: role.editsConnections && connectionsBook != nil,
             scratchHasProjectTools: role.servesScratchBacklogAndFlows,
             scratchHasAutomationTools: role.scratchHasAutomationTools
         )
@@ -137,7 +137,7 @@ extension HostEngine {
             tools: catalog.scratchTools(agent: agent),
             instructions: catalog.scratchInstructions(
                 projects: projects,
-                connections: await connectionCatalog(for: .scratch)
+                connections: await tools.connections.catalog(for: .scratch, on: self)
             )
         )
     }
@@ -171,7 +171,7 @@ extension HostEngine {
             ports: workspace.ports
         )
         facts.hasAutomationTools = catalog.hasAutomations
-        facts.connections = await connectionCatalog(for: .project(place.project))
+        facts.connections = await tools.connections.catalog(for: .project(place.project), on: self)
         if workspace.isMain {
             facts.mainProjects = project.rootProjects
         } else {

@@ -130,11 +130,11 @@ package actor HostEngine {
     /// The families of the tools the engine answers for its agents (`HostEngine+Tools`).
     let tools: EngineTools
     /// The machine's connections, which its agents' connection tools reach; `nil` for a host without them.
-    nonisolated let connections: (any ConnectionsBook)?
+    nonisolated let connectionsBook: (any ConnectionsBook)?
     /// What changes the machine's connections: the user's Mac's book (``Role/editsConnections``), `nil` elsewhere.
     nonisolated let connectionEdits: (any ConnectionsBookEdits)?
     /// The deletes, the staged values and what the clients were last told of the machine's connections.
-    var connectionNews: EngineConnectionNews
+    let connections: EngineConnections
     /// The panes of the agents of Scratch this host launched, each with the folder it started in: no project, every
     /// connection this host keeps.
     var scratchAgents: [String: String] = [:]
@@ -241,11 +241,11 @@ package actor HostEngine {
         self.turnTimings = turnTimings
         self.retireWait = RetireWait(duration: retireWait, after: deleteParts.afterRetireWait)
         automationParts = automations
-        self.connections = connections
+        connectionsBook = connections
         assert(connectionReplica == nil || role == .server, "Only a server keeps a copy of the Mac's connections")
         assert(!role.editsConnections || connections == nil || connections?.edits != nil, "The Mac's book changes")
         connectionEdits = role.editsConnections ? connections?.edits : nil
-        connectionNews = EngineConnectionNews(undoWindow: connectionUndoWindow)
+        self.connections = EngineConnections(undoWindow: connectionUndoWindow)
         self.role = role
         launchFiles = AgentLaunchFileKeeper(log: platform.log)
         self.adapters = adapters
@@ -809,9 +809,9 @@ package actor HostEngine {
         case .machine: .object([AwakeStatus.eventKey: (try? JSONValue(encoding: awakeStatus)) ?? .null])
         case .flows: flows.snapshot
         case .agentStarts: agentStartsSnapshot()
-        case .connections: connectionCallsSnapshot()
-        case .connectionSignIns: connectionSignInsSnapshot()
-        case .connectionBook: connectionBookSnapshot()
+        case .connections: connections.callsSnapshot(on: self)
+        case .connectionSignIns: connections.signInsSnapshot
+        case .connectionBook: connections.bookSnapshot
         default: .null
         }
     }
@@ -954,7 +954,7 @@ package actor HostEngine {
                     await scripts.stopAll()
                 },
                 ServiceGroup.Entry("the connections' servers", waits: processStop) {
-                    await self.connections?.gateway.stopAll()
+                    await self.connectionsBook?.gateway.stopAll()
                 },
                 ServiceGroup.Entry("the engine's work", waits: processStop) { await background.ended() },
                 ServiceGroup.Entry("the session index", waits: .toEnd) { await sessionIndex.saveIndex() },

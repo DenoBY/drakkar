@@ -360,7 +360,7 @@ extension HostEngine {
             services += AgentSetupCall.groups.map { AgentSetupGroup(group: $0, setups: setups) }
         }
         if let gitAccess = given.gitAccess { services.append(GitAccessService(access: gitAccess)) }
-        services += connectionServices(
+        services += EngineConnections.services(
             for: given.role,
             book: given.connections,
             replica: given.replica,
@@ -409,10 +409,10 @@ extension HostEngine {
     nonisolated func startFollowing(_ given: Given, _ folders: WorkspaceParts, _ machine: SessionParts) {
         let watcher = given.platform.watcher
         if let automations = given.automations, let watcher { followAutomationFiles(automations, watcher: watcher) }
-        followConnectionCalls(watcher: watcher)
-        followConnectionsFile(watcher: watcher)
-        followSignIns(of: given.replica, watcher: watcher)
-        removeLeftConnectionValues()
+        EngineConnections.followCalls(for: self, watcher: watcher)
+        EngineConnections.followFile(for: self, watcher: watcher)
+        EngineConnections.followSignIns(of: given.replica, for: self, watcher: watcher)
+        EngineConnections.removeLeftValues(for: self)
         let (listNews, forgottenPanes, toldTurns) = (folders.listNews, folders.forgottenPanes, machine.toldTurns)
         background.follow { [weak self] in
             for await news in listNews {

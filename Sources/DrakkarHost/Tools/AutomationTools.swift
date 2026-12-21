@@ -13,7 +13,7 @@ import DrakkarProtocol
 /// They answer through `/mcp` on a server, and through `agent.tool` for this Mac's window, which tells what only it
 /// knows (`AutomationToolFacts`). The window's Scratch asks each machine for its own automations and puts the answers
 /// together. An agent of a project reaches the automations of its project, and what it saves waits for the user's
-/// Allow. The connection tools have their own answer (`HostEngine+ConnectionTools`).
+/// Allow. The connection tools have their own answer (`ConnectionTools`).
 struct AutomationTools: ToolService {
     static var names: Set<String> { AutomationMCPTools.automationNames }
 
