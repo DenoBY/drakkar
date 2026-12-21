@@ -54,8 +54,9 @@ package enum PathKey {
         plain(url.path(percentEncoded: false))
     }
 
-    /// Returns ``plain(_:)`` of `url` with `.` and `..` taken out by the text, without the disk: the key of a
-    /// path compared as it is written.
+    /// Returns ``plain(_:)`` of `url` with `.` and `..` taken out by the text: the key of a path of this
+    /// machine as it is written. macOS drops `/private` where the short path is on its disk, so a path of another
+    /// machine takes ``lexical(_:)``.
     package static func standard(_ url: URL) -> String {
         plain(url.standardizedFileURL)
     }

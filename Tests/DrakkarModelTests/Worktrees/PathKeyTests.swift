@@ -15,7 +15,7 @@ struct PathKeyTests {
         #expect(PathKey.plain(URL(filePath: "/a/b", directoryHint: .isDirectory)) == "/a/b")
     }
 
-    @Test("A standard path takes out dot steps by the text, keeps the root and reads no disk")
+    @Test("A standard path takes out dot steps by the text, keeps the root and follows no link")
     func standard() {
         #expect(PathKey.standard(URL(filePath: "/a/./b/../c/", directoryHint: .isDirectory)) == "/a/c")
         #expect(PathKey.standard(URL(filePath: "/", directoryHint: .isDirectory)) == "/")
