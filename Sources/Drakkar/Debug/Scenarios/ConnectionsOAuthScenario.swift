@@ -31,7 +31,8 @@ enum ConnectionsOAuthScenario {
             "Sources/DrakkarServices/Connections/MCPOAuthCallbackListener.swift",
             "Sources/DrakkarServices/Connections/MCPOAuthHTTP.swift",
             "Sources/DrakkarServices/Connections/MCPSignInError.swift",
-            "Sources/DrakkarServices/Connections/MCPSignInLock.swift",
+            "Sources/DrakkarLocalFiles/Connections/MachineSignIns.swift",
+            "Sources/DrakkarLocalFiles/Connections/SignInLocks.swift",
             "Sources/DrakkarModel/MCP/OAuth/"
         ),
         summary:
