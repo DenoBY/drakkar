@@ -22,7 +22,8 @@ import Foundation
 /// focused, a folder's menu open), mdeditor, mdsplit, mdpreview (README.md in Editor, Split or Preview), markers,
 /// markers-merge (the worktree stopped in a rebase with conflicts in conn.py: Merge… of the bar over it, open),
 /// serveroff (the project's language servers not allowed yet: the question under the tabs),
-/// serversettings (Workspace settings once they are allowed: the Revoke line), tree-deep (the tree four levels deep,
+/// serversettings (Workspace settings once they are allowed: the Revoke line), picture (`assets/logo.png` of the
+/// worktree under its zoom control), tree-deep (the tree four levels deep,
 /// to `daemon/proto/v1/frames.py`, which the worktree must hold beside `daemon/proto/codec.py`), ask (the Ask panel
 /// in the Files slot on a conversation about conn.py, its lines 54–56 selected and a follow-up typed).
 /// `DRAKKAR_WINDOW_WIDTH=<points>` sets the window's width, for the narrow status bar.
@@ -236,10 +237,11 @@ final class FilesHarness {
         await AskHarnessSample.showPanel(of: project, typing: AskHarnessSample.editorFollowUp)
     }
 
-    /// For `tree-deep`, opens `daemon/proto/v1/frames.py` beside conn.py: the active file's folders open in the tree.
+    private static let fileOpenedBesideConn = ["tree-deep": "daemon/proto/v1/frames.py", "picture": "assets/logo.png"]
+
     private func openDeepFile(files: FilesStore) {
-        guard state == "tree-deep", let conn = files.active else { return }
-        files.open("daemon/proto/v1/frames.py", in: conn.copy)
+        guard let path = Self.fileOpenedBesideConn[state], let conn = files.active else { return }
+        files.open(path, in: conn.copy)
     }
 
     /// README.md in Split or Preview; for `markers`, the bar over conn.py with its conflict markers, and for
