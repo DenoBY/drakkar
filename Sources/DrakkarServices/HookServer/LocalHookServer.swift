@@ -202,6 +202,7 @@ package actor LocalHookServer: HookServer {
     // Network's error says its words only as an errno: ErrorText alone reads it as unknown.
     private static func reason(of error: any Error) -> String {
         if case .posix(let code)? = error as? NWError { return ErrorText.of(errno: code.rawValue) }
+        log.error("Hook server's listener failed", error: error)
         return ErrorText.of(error)
     }
 

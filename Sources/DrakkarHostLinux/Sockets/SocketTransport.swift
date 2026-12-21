@@ -171,6 +171,7 @@ extension SystemError {
         if let error = error as? IOError {
             self.init(call, path: path, code: error.errnoCode)
         } else {
+            DrakkarLog(.host).error("A socket's channel failed", error: error, context: call)
             self.init(call, path: path, reason: ErrorText.of(error))
         }
     }

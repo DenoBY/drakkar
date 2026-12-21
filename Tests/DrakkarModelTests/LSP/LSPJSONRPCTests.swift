@@ -82,7 +82,11 @@ struct LSPJSONRPCTests {
         var decoder = RPCFrameDecoder()
         decoder.append(frame("{not json"))
         decoder.append(frame(#"{"jsonrpc":"2.0","method":"x"}"#))
-        #expect(throws: RPCFrameError.self) { try decoder.nextMessage() }
+        let thrown = #expect(throws: RPCFrameError.self) { try decoder.nextMessage() }
+        guard case .malformedBody("message is not JSON", .some) = thrown else {
+            Issue.record("The decoder's error is not carried for the log")
+            return
+        }
         #expect(try decoder.nextMessage() == .notification(method: "x", params: nil))
     }
 

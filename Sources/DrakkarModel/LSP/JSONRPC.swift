@@ -131,7 +131,7 @@ package enum RPCMessage: Sendable, Hashable {
 package enum RPCFrameError: Error, Sendable, Hashable {
     case missingContentLength
     case badContentLength(String)
-    case malformedBody(String)
+    case malformedBody(String, cause: LoggedError? = nil)
 }
 
 extension RPCFrameError: UserFacingError {
@@ -139,7 +139,7 @@ extension RPCFrameError: UserFacingError {
         switch self {
         case .missingContentLength: "a message without a Content-Length header"
         case .badContentLength(let value): "a message with the Content-Length \(value)"
-        case .malformedBody(let reason): "a message that does not read: \(reason)"
+        case .malformedBody(let reason, _): "a message that does not read: \(reason)"
         }
     }
 }
@@ -214,7 +214,7 @@ package struct RPCFrameDecoder: Sendable {
         do {
             json = try JSONDecoder().decode(JSONValue.self, from: body)
         } catch {
-            throw .malformedBody(ErrorText.of(error))
+            throw .malformedBody("message is not JSON", cause: LoggedError(error))
         }
         return try RPCMessage(json: json)
     }
