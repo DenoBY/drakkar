@@ -3,31 +3,6 @@ import DrakkarLocalFiles
 import DrakkarModel
 import Foundation
 
-/// Why a flow change could not be made.
-package enum FlowStoreError: Error, Sendable, Hashable {
-    case noSuchFlow(String)
-    /// No line, or for a set change no set, with that id.
-    case noSuchLine(flow: String, line: String)
-    /// A line or set id that is not a valid ``FlowSlug``.
-    case invalidLineID(String)
-    /// A flow name that is empty after trimming.
-    case emptyName
-    /// The flow's `flow.json` cannot be read, or has a set that cannot; the flow is not changed
-    /// until it is fixed, so a hand edit in it is never overwritten.
-    case brokenManifest(flow: String)
-    case writeFailed(path: String, reason: String)
-    /// The line, or the flow when `line` is `nil`, is no longer what the user was shown: an Allow
-    /// or an Undo would act on something else.
-    case changedSince(flow: String, line: String?)
-    /// A path a file of a skill folder cannot have: absolute, climbing out with `..`, hidden,
-    /// `SKILL.md` in any case, or through a symlink.
-    case invalidFilePath(String)
-    /// A path already taken in the skill folder, in any case.
-    case fileTaken(String)
-    /// No file `path` next to the `SKILL.md` of skill `line`.
-    case noSuchFile(flow: String, line: String, path: String)
-}
-
 /// An earlier text of a line file or of a file of a skill folder, kept in the flow history.
 package struct FlowLineVersion: Sendable, Hashable {
     /// The version's name in the history: when the text was replaced, `yyyyMMdd-HHmmss-SSS` in UTC.

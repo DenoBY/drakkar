@@ -47,7 +47,7 @@ final class FlowToolBroker {
             let applied = try await flows.applyAgentChange(change, by: author, scope: scope)
             return MCPToolResult(text: BacklogToolAnswers.text(of: applied.answer(inProject: root != nil)))
         } catch {
-            return .error(error.answer ?? error.failure.map(Self.text(of:)) ?? FlowToolAnswers.notChanged(error.reason))
+            return .error(error.answer ?? error.failure?.toolAnswer ?? FlowToolAnswers.notChanged(error.reason))
         }
     }
 
@@ -60,22 +60,6 @@ final class FlowToolBroker {
     /// The names of the projects that chose each flow, by its slug.
     private static func chosenBy(in flows: FlowsStore) -> [String: [String]] {
         Dictionary(flows.flows.map { ($0.slug, flows.projectNames(following: $0.slug)) }) { first, _ in first }
-    }
-
-    private static func text(of error: FlowStoreError) -> String {
-        switch error {
-        case .noSuchFlow(let flow): FlowToolAnswers.noFlow(flow)
-        case .noSuchLine(let flow, let line): FlowToolAnswers.noLine(flow: flow, line: line)
-        case .invalidLineID(let id): FlowToolAnswers.invalidLineID(id)
-        case .emptyName: FlowToolAnswers.emptyName
-        case .brokenManifest(let flow): FlowToolAnswers.brokenManifest(flow: flow)
-        case .writeFailed(let path, let reason): FlowToolAnswers.writeFailed(path: path, reason: reason)
-        case .changedSince(let flow, _): FlowToolAnswers.changedSince(flow: flow)
-        // The flow tools never change the files of a skill folder.
-        case .invalidFilePath(let path): FlowToolAnswers.invalidFilePath(path)
-        case .fileTaken(let path): FlowToolAnswers.fileTaken(path)
-        case .noSuchFile(_, let line, let path): FlowToolAnswers.noSuchFile(line: line, path: path)
-        }
     }
 }
 
