@@ -16,6 +16,7 @@ final class FakeUpdater: AppUpdater {
     private(set) var choices: [UpdateChoice] = []
     private(set) var cancels = 0
     private(set) var restarts = 0
+    private(set) var refusals = 0
 
     func start(automatic: Bool, onEvent: @escaping (AppUpdaterEvent) -> Void) {
         self.onEvent = onEvent
@@ -26,6 +27,7 @@ final class FakeUpdater: AppUpdater {
     func choose(_ choice: UpdateChoice) { choices.append(choice) }
     func cancel() { cancels += 1 }
     func restart() { restarts += 1 }
+    func restartRefused() { refusals += 1 }
 
     func tell(_ events: AppUpdaterEvent...) { events.forEach { onEvent?($0) } }
 }
@@ -133,7 +135,9 @@ struct AppUpdatesTests {
         #expect(updater.restarts == 1)
         #expect(updates.isRestarting)
         updates.restartRefused()
+        updates.restartRefused()
         #expect(!updates.isRestarting)
+        #expect(updater.refusals == 1)
         updates.restart()
         updater.tell(.failed(UpdateFailure(.download, reason: "its signature did not match.")))
         #expect(!updates.isRestarting)
@@ -199,6 +203,36 @@ struct AppUpdatesTests {
         updater.tell(.ready(Self.offer))
         updater.tell(.readyWithdrawn(UpdateOffer(version: "0.1.9", notes: Self.offer.notes)))
         #expect(updates.phase == .ready(Self.offer))
+    }
+
+    @Test("A newer version that replaces a downloaded one is told in its place, and Restart installs it")
+    func replacedByNewer() {
+        let harness = Harness()
+        let (updates, updater) = started(harness)
+        let newer = UpdateOffer(version: "0.3.0", notes: Self.offer.notes)
+        updater.tell(.ready(Self.offer))
+        updates.later()
+        updater.tell(.readyWithdrawn(Self.offer), .downloadingInBackground(newer))
+        #expect(updates.phase == .downloading(newer, nil))
+        updater.tell(.ready(newer))
+        #expect(updates.phase == .ready(newer))
+        #expect(updateNotices(harness).map(\.title) == ["Drakkar 0.3.0 is ready", "Drakkar 0.2.0 is ready"])
+        updates.restart()
+        #expect(updater.restarts == 1)
+    }
+
+    @Test("The same failure of each hourly try is told once")
+    func repeatedDownloadFailure() {
+        let harness = Harness()
+        let (updates, updater) = started(harness)
+        defer { withExtendedLifetime(updates) {} }
+        for _ in 0..<3 {
+            updater.tell(
+                .downloadingInBackground(Self.offer),
+                .failed(UpdateFailure(.download, reason: "this Mac went offline."))
+            )
+        }
+        #expect(updateNotices(harness).count == 1)
     }
 
     @Test("With automatic updates off a scheduled check's find is told with Install…, which opens the window on it")

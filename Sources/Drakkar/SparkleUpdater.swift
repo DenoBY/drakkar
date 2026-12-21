@@ -1,6 +1,7 @@
 import AppKit
 import DrakkarCore
 import DrakkarModel
+import DrakkarServices
 import DrakkarState
 import Sparkle
 
@@ -10,7 +11,8 @@ import Sparkle
 /// update window as events.
 ///
 /// With automatic updates on, Sparkle downloads in the background without telling the driver; the finished download
-/// comes to the delegate, which keeps it for Restart now and lets it install on quit.
+/// comes to the delegate, which keeps it for Restart now and lets it install on quit. Sparkle checks for nothing newer
+/// meanwhile, so ``UpdateWatch`` does, and a newer version replaces the one that waits.
 final class SparkleUpdater: NSObject, AppUpdater {
     private var onEvent: ((AppUpdaterEvent) -> Void)?
     private var updater: SPUUpdater?
@@ -40,6 +42,18 @@ final class SparkleUpdater: NSObject, AppUpdater {
     /// The update whose installation the user started, until its update cycle ends: a failure then is the
     /// installation's.
     private var installing: UpdateOffer?
+    private let appcasts = AppcastReader()
+    private lazy var watch = UpdateWatch(
+        interval: { [weak self] in self?.checkInterval ?? .seconds(86400) },
+        isNewerOut: { [weak self] in await self?.isNewerOut(than: $0) ?? false },
+        replace: { [weak self] in self?.replace($0) },
+        tryAgain: { [weak self] in self?.checkInBackground() }
+    )
+    private var replacement = UpdateReplacement()
+    /// True from asking Sparkle to end the cycle that holds an installation until it ended: it must not install then.
+    private var isLettingGo = false
+    /// Puts back the version the user skipped, which cancelling an installation overwrites.
+    private var restoreSkipped: (() -> Void)?
 
     private static let log = DrakkarLog(.system)
 
@@ -65,6 +79,8 @@ final class SparkleUpdater: NSObject, AppUpdater {
 
     func setAutomatic(_ automatic: Bool) {
         self.automatic = automatic
+        watch.setAutomatic(automatic)
+        if !automatic { replacement.end() }
         guard let updater else { return }
         // Only the changes: each set writes Sparkle's defaults and reschedules its check.
         if updater.automaticallyChecksForUpdates != automatic { updater.automaticallyChecksForUpdates = automatic }
@@ -100,19 +116,26 @@ final class SparkleUpdater: NSObject, AppUpdater {
         case .install:
             if let found, found.downloaded { installing = found.offer }
             reply(.install)
-        case .later: reply(.dismiss)
-        case .skip: reply(.skip)
+        case .later:
+            endReplacement()
+            reply(.dismiss)
+        case .skip:
+            endReplacement()
+            watch.waitsNoMore()
+            reply(.skip)
         }
     }
 
     func cancel() {
         pendingCheck = false
+        endReplacement()
         let cancellation = cancellation
         self.cancellation = nil
         cancellation?()
     }
 
     func restart() {
+        watch.pause()
         if let held = hold.offer, let installNow = hold.takeInstallation() {
             background = nil
             installing = held
@@ -132,8 +155,13 @@ final class SparkleUpdater: NSObject, AppUpdater {
         }
     }
 
+    func restartRefused() {
+        watch.resume()
+    }
+
     private func runPendingCheck() {
-        guard pendingCheck, let updater, updater.canCheckForUpdates else { return }
+        // The check that goes on with the cancelling is the user's then.
+        guard pendingCheck, !replacement.isCancelling, let updater, updater.canCheckForUpdates else { return }
         pendingCheck = false
         updater.checkForUpdates()
     }
@@ -184,6 +212,12 @@ extension SparkleUpdater: SPUUserDriver {
         cancellation = nil
         let offer = Self.offer(appcastItem)
         let downloaded = state.stage != .notDownloaded
+        if downloaded, replacement.isCancelling {
+            cancelInstallation(of: offer, userAsked: state.userInitiated, reply: reply)
+            return
+        }
+        replacement.foundNewer()
+        if downloaded { waits(offer) }
         found = (offer, downloaded)
         if downloaded, restartWhenReady {
             reply(.install)
@@ -212,13 +246,21 @@ extension SparkleUpdater: SPUUserDriver {
         restartWhenReady = false
         cancellation = nil
         downloading = false
+        if replacement.isCancelling, (error as NSError).code == SUError.resumeAppcastError.rawValue {
+            // The installer quit between the check's two questions to it: the user's check goes on after this cycle.
+            pendingCheck = true
+            acknowledgement()
+            return
+        }
         if installing != nil {
             installing = nil
+            watch.waitsNoMore()
             Self.log.error("Update installation failed", error: error)
             tell(.installFailed(Self.installProblem(error as NSError)), "installation failed")
             acknowledgement()
             return
         }
+        watch.resume()
         Self.log.error("Update failed", error: error)
         tell(.failed(UpdateFailure(stage, reason: Self.reason(error as NSError, stage: stage))), "error")
         acknowledgement()
@@ -255,6 +297,7 @@ extension SparkleUpdater: SPUUserDriver {
         self.reply = reply
         guard let offer = found?.offer else { return }
         found = (offer, true)
+        waits(offer)
         tell(.ready(offer), "ready to restart")
     }
 
@@ -295,6 +338,7 @@ extension SparkleUpdater: SPUUpdaterDelegate {
         guard !showing else { return }
         let offer = Self.offer(item)
         background = offer
+        replacement.foundNewer()
         tell(.downloadingInBackground(offer), "background download started")
     }
 
@@ -306,9 +350,15 @@ extension SparkleUpdater: SPUUpdaterDelegate {
         let offer = Self.offer(item)
         background = offer
         hold.hold(offer, installNow: immediateInstallHandler)
+        waits(offer)
         tell(.ready(offer), "background download ready")
         // Drakkar keeps the installation: Restart now runs it; it also installs on quit.
         return true
+    }
+
+    /// False makes Sparkle end the cycle that holds an installation without installing it.
+    func updaterShouldRelaunchApplication(_ updater: SPUUpdater) -> Bool {
+        !isLettingGo
     }
 
     func updater(_ updater: SPUUpdater, didAbortWithError error: any Error) {
@@ -327,11 +377,12 @@ extension SparkleUpdater: SPUUpdaterDelegate {
         // Sparkle shows no error when the user turned down macOS's question for permission to install.
         if code == SUError.installationCanceledError.rawValue, installing != nil {
             installing = nil
+            watch.waitsNoMore()
             tell(.installFailed(Self.installProblem(error as NSError)), "installation not permitted")
             return
         }
         guard code != SUError.noUpdateError.rawValue, code != SUError.installationCanceledError.rawValue else { return }
-        // The driver told the failures of what it showed; a background check fails quietly, and tries again tomorrow.
+        // The driver told the failures of what it showed; a background check fails quietly, and tries again later.
         guard let offer = background, !showing else {
             Self.log.notice("Background update check failed", detail: "\(code)")
             return
@@ -351,20 +402,144 @@ extension SparkleUpdater: SPUUpdaterDelegate {
             Self.log.notice("Held update installation ended", detail: held.version)
             dropHold(held)
         }
-        runPendingCheck()
+        isLettingGo = false
+        restoreSkipped?()
+        restoreSkipped = nil
+        proceed(replacement.cycleEnded(Self.end(of: error as NSError?)))
     }
 
-    /// Forgets the held update quietly, as its cycle ended without installing: the next check asks Sparkle again.
+    /// Forgets the held update quietly, as it does not install: the next check asks Sparkle again.
     private func dropHold(_ held: UpdateOffer) {
         forget()
         tell(.readyWithdrawn(held), "held update dropped: \(held.version)")
     }
 
     private func forget() {
+        watch.waitsNoMore()
         background = nil
         restartWhenReady = false
         retryQuit = nil
     }
+}
+
+// MARK: - A newer update in place of the downloaded one
+
+extension SparkleUpdater {
+    private func waits(_ offer: UpdateOffer) {
+        replacement.end()
+        watch.waits(offer)
+    }
+
+    private func isNewerOut(than waiting: UpdateOffer) async -> Bool {
+        guard let updater, let url = updater.feedURL else { return false }
+        do {
+            let appcast = try await appcasts.read(url, userAgent: updater.userAgentString)
+            let system = ProcessInfo.processInfo.operatingSystemVersion
+            let newest = appcast.newest(
+                over: waiting.version,
+                skipped: UserDefaults.standard.string(forKey: Self.skippedVersionKey),
+                system: "\(system.majorVersion).\(system.minorVersion).\(system.patchVersion)"
+            )
+            Self.log.info("Looked for an update newer than \(waiting.version)", detail: newest ?? "none")
+            return newest != nil
+        } catch {
+            Self.log.notice("Appcast not read while an update waits", error: error)
+            return false
+        }
+    }
+
+    private func replace(_ waiting: UpdateOffer) {
+        Self.log.notice("Replacing the downloaded update by a newer one", detail: waiting.version)
+        replacement.begin()
+        installing = nil
+        let (installation, reply, retryQuit) = (hold.installation, reply, retryQuit)
+        _ = hold.cycleEnded()
+        self.reply = nil
+        dropHold(waiting)
+        // Each ends the cycle that is open, if one is; its end goes on with the replacement.
+        if let installation {
+            isLettingGo = true
+            installation()
+        } else if let reply {
+            keepSkippedVersion()
+            reply(.skip)
+        } else if let retryQuit {
+            isLettingGo = true
+            retryQuit()
+        } else {
+            proceed(.check(after: .zero))
+        }
+    }
+
+    private func cancelInstallation(
+        of offer: UpdateOffer,
+        userAsked: Bool,
+        reply: (SPUUserUpdateChoice) -> Void
+    ) {
+        Self.log.info("Cancelling the installation of the downloaded update", detail: offer.version)
+        if userAsked { pendingCheck = true }
+        keepSkippedVersion()
+        reply(.skip)
+    }
+
+    /// Sparkle cancels an installation only as Skip this version does, and records the version as skipped.
+    private func keepSkippedVersion() {
+        guard restoreSkipped == nil else { return }
+        let skipped = UserDefaults.standard.string(forKey: Self.skippedVersionKey)
+        restoreSkipped = { UserDefaults.standard.set(skipped, forKey: Self.skippedVersionKey) }
+    }
+
+    private func proceed(_ step: UpdateReplacement.Step) {
+        switch step {
+        case .nothing: runPendingCheck()
+        case .check(.zero): checkInBackground()
+        case .check(let delay):
+            Task { [weak self] in
+                try? await Task.sleep(for: delay)
+                guard let self, self.replacement.isCancelling else { return }
+                self.checkInBackground()
+            }
+        case .tryLater:
+            watch.tryLater()
+            // The user's check does not wait: with the installer still there it finds the update downloaded before.
+            if pendingCheck, replacement.isCancelling { replacement.end() }
+            runPendingCheck()
+        }
+    }
+
+    private func checkInBackground() {
+        guard replacement.isUnderWay, let updater else { return }
+        if updater.sessionInProgress {
+            watch.tryLater()
+        } else if pendingCheck {
+            pendingCheck = false
+            updater.checkForUpdates()
+        } else {
+            updater.checkForUpdatesInBackground()
+        }
+    }
+
+    /// Sparkle's own interval, which its defaults may set to any number.
+    private var checkInterval: Duration {
+        .seconds(max(60, updater?.updateCheckInterval ?? 86400))
+    }
+
+    private func endReplacement() {
+        replacement.end()
+        watch.triesNoMore()
+    }
+
+    private static func end(of error: NSError?) -> UpdateReplacement.End {
+        guard let error else { return .quietly }
+        switch SUError(rawValue: OSStatus(error.code)) {
+        case .resumeAppcastError: return .quietly
+        case .downloadError, .appcastError, .appcastParseError: return .notSent
+        default: return .settled
+        }
+    }
+
+    /// Sparkle's own key of the version Skip this version left out.
+    private static let skippedVersionKey = "SUSkippedVersion"
 }
 
 // MARK: - Reasons

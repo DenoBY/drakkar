@@ -24,6 +24,8 @@ package protocol AppUpdater: AnyObject {
     func cancel()
     /// Installs the downloaded update and relaunches Drakkar.
     func restart()
+    /// The quit ``restart()`` started was refused: the update waits on.
+    func restartRefused()
 }
 
 /// The user's answer to an update the updater found.
@@ -54,7 +56,8 @@ package enum AppUpdaterEvent: Sendable, Hashable {
     case downloaded(bytes: Int64)
     /// The update is downloaded and checked: a restart installs it, and so does quitting.
     case ready(UpdateOffer)
-    /// The update told ready no longer is, as its installation ended without installing: the next check asks again.
+    /// The update told ready no longer is, as its installation ended without installing or a newer one replaces it: the
+    /// next check asks again.
     case readyWithdrawn(UpdateOffer)
     /// The check or the download failed.
     case failed(UpdateFailure)
@@ -441,7 +444,9 @@ package final class AppUpdates {
 
     /// The quit the update started was refused, as by an edit the user kept: the next quit asks as ever.
     package func restartRefused() {
+        guard isRestarting else { return }
         isRestarting = false
+        updater?.restartRefused()
     }
 
     /// Turns automatic updates on or off: the update window's box is Settings › General's switch.

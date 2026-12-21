@@ -30,6 +30,7 @@ struct UpdateHoldTests {
         #expect(hold.ready == nil)
         let again = hold.takeInstallation()
         #expect(again == nil)
+        #expect(hold.installation != nil)
     }
 
     @Test("Once the held cycle ends, a check and Restart now go to the updater", arguments: [false, true])
@@ -41,6 +42,7 @@ struct UpdateHoldTests {
         #expect(ended == Self.offer)
         #expect(hold.ready == nil)
         #expect(hold.offer == nil)
+        #expect(hold.installation == nil)
         let taken = hold.takeInstallation()
         #expect(taken == nil)
         #expect(installs.done == 0)

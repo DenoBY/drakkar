@@ -29,6 +29,7 @@ final class PlayedUpdater: AppUpdater {
     func choose(_ choice: UpdateChoice) { choices.append(choice) }
     func cancel() { cancels += 1 }
     func restart() { restarts += 1 }
+    func restartRefused() {}
 
     /// Tells the app `events`, as Sparkle would.
     func play(_ events: AppUpdaterEvent...) {

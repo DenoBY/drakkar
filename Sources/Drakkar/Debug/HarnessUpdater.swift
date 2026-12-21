@@ -43,5 +43,6 @@ final class HarnessUpdater: AppUpdater {
     func choose(_ choice: UpdateChoice) {}
     func cancel() {}
     func restart() {}
+    func restartRefused() {}
 }
 #endif

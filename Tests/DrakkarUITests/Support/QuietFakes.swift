@@ -15,6 +15,7 @@ final class NoUpdates: AppUpdater {
     func choose(_ choice: UpdateChoice) {}
     func cancel() {}
     func restart() {}
+    func restartRefused() {}
 }
 
 /// A scan that finds no language servers.
