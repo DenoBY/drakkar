@@ -552,7 +552,7 @@ package final class InboxStore {
     }
 
     private static func waitsBlock(name: String, id: UUID) -> InboxResumeBlock {
-        InboxResumeBlock(reason: "\(name) changed and waits for Allow, so its agent can't go on.", awaitsAllowOf: id)
+        InboxResumeBlock(reason: InboxResumeRefusal.waitsForAllow(automation: name).sentence, awaitsAllowOf: id)
     }
 
     // MARK: - The screen
@@ -886,19 +886,14 @@ package final class InboxStore {
             await app?.reloadAutomations(on: machine.server)
             return .blocked(block)
         case .success(let ready):
-            if ready.session.hasWaitingAnswer {
+            let session: String
+            do throws(InboxResumeRefusal) {
+                session = try ready.session.freeSession(of: ready.automation.name)
+            } catch {
                 // A copy on its way out left it for the next one, and with no schedule nothing else starts one; a
                 // server's daemon takes it itself.
-                if machine.server == nil { await services.background.startProgram() }
-                return .blocked(
-                    InboxResumeBlock(reason: "Your answer is on its way to the agent, so it can't go on in a terminal.")
-                )
-            }
-            guard !ready.session.isInUse, let session = ready.session.id else {
-                let name = ready.automation.name
-                return .blocked(
-                    InboxResumeBlock(reason: "\(name) is still running, so its agent can't go on in a terminal yet.")
-                )
+                if error == .answerOnItsWay, machine.server == nil { await services.background.startProgram() }
+                return .blocked(InboxResumeBlock(reason: ErrorText.of(error)))
             }
             return .ready(
                 InboxContinuation(
@@ -912,18 +907,8 @@ package final class InboxStore {
         }
     }
 
-    /// What the program's files say of the session behind an item.
-    private struct ResumeSession: Sendable, Hashable {
-        /// `nil` while a run that just began has not told its session yet.
-        var id: String?
-        /// A run under way holds it.
-        var isInUse: Bool
-        /// An answer to the item waits for the program.
-        var hasWaitingAnswer: Bool
-    }
-
     private struct ReadyResume: Sendable, Hashable {
-        var session: ResumeSession
+        var session: InboxResumeFacts
         var automation: Automation
         var folder: URL
     }
@@ -952,11 +937,12 @@ package final class InboxStore {
             let reason = "Drakkar couldn't read the state of \(item.automationName)'s run."
             return .failure(InboxResumeBlock(reason: reason))
         }
-        guard session.id != nil || session.isInUse else {
-            return .failure(InboxResumeBlock(reason: "This run left no session to go on with."))
+        guard session.hasSession else {
+            return .failure(InboxResumeBlock(reason: InboxResumeRefusal.noSession.sentence))
         }
         guard let entry = await store.list().first(where: { $0.automation?.id == item.automationID }) else {
-            return .failure(InboxResumeBlock(reason: "\(item.automationName) is gone."))
+            let gone = InboxResumeRefusal.automationGone(item.automationName)
+            return .failure(InboxResumeBlock(reason: gone.sentence))
         }
         switch await store.check(item.automationID, inFolder: entry.slug) {
         case .ready(let automation, let folder, _):
@@ -969,7 +955,7 @@ package final class InboxStore {
     }
 
     /// What the host says of the session; `nil` when it did not answer, which lets nothing go on.
-    private func session(of item: InboxItem, _ host: HostAutomations) async -> ResumeSession? {
+    private func session(of item: InboxItem, _ host: HostAutomations) async -> InboxResumeFacts? {
         let itemID = item.id
         let runID = item.runID
         var session = item.sessionID
@@ -981,7 +967,7 @@ package final class InboxStore {
             if case .answer(itemID, _) = request.action { return true }
             return false
         }
-        return ResumeSession(id: session, isInUse: isInUse, hasWaitingAnswer: hasAnswer)
+        return InboxResumeFacts(session: session, isInUse: isInUse, hasWaitingAnswer: hasAnswer)
     }
 
     /// `Run again` of a failure: a task starts anew, a run of the automation goes as `Run now` does.

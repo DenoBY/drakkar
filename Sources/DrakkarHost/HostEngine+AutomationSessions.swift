@@ -58,12 +58,12 @@ extension HostEngine {
         guard let parts = automationParts else { throw .refused(.notOnThisMachine) }
         // The agent's id names a folder: only an id, never a path.
         guard let agent = UUID(uuidString: agentID) else {
-            throw Self.sessionRefusal("This session can't be continued.")
+            throw Self.sessionRefusal(.unusableID)
         }
         let item = try Self.freeSession(of: id, start: start, parts: parts)
         let store = parts.store()
         guard let entry = await store.list().first(where: { $0.automation?.id == item.automationID }) else {
-            throw Self.sessionRefusal("\(item.automationName) is gone.")
+            throw Self.sessionRefusal(.automationGone(item.automationName))
         }
         let automation: Automation
         let folder: URL
@@ -72,13 +72,13 @@ extension HostEngine {
             automation = ready
             folder = readyFolder
         case .waitsForAllow:
-            throw Self.sessionRefusal("\(entry.displayName) changed and waits for Allow.")
+            throw Self.sessionRefusal(.waitsForAllow(automation: entry.displayName))
         case .refused(let reason):
             throw Self.sessionRefusal(reason)
         }
         // Only an agent the host has an adapter of writes the files its session goes on with.
         guard let adapter = adapters[automation.agent] else {
-            throw Self.sessionRefusal("\(automation.agent.name) can't go on in a terminal on this machine.")
+            throw Self.sessionRefusal(.noAdapter(agent: automation.agent.name))
         }
         let servers: [AgentMCPServer]
         let secrets: AutomationScriptSecrets
@@ -147,19 +147,26 @@ extension HostEngine {
         let runs = AutomationRunStore(places: places, log: parts.log)
         let session = item.sessionID ?? item.runID.flatMap { runs.find($0)?.sessionID }
         guard case .resume(let asked) = start, let session, asked == session else {
-            throw sessionRefusal("This run left no session to go on with.")
-        }
-        if runs.holdsSession(run: item.runID, session: session), parts.schedulerIsAlive() {
-            let name = item.automationName
-            throw sessionRefusal("\(name) is still running, so its agent can't go on in a terminal yet.")
+            throw sessionRefusal(.noSession)
         }
         let answers = AutomationRequestFolder(places: places, log: parts.log).pending { request in
             if case .answer(id, _) = request.action { true } else { false }
         }
-        if !answers.isEmpty {
-            throw sessionRefusal("Your answer is on its way to the agent, so it can't go on in a terminal.")
+        let facts = InboxResumeFacts(
+            session: session,
+            isInUse: runs.holdsSession(run: item.runID, session: session) && parts.schedulerIsAlive(),
+            hasWaitingAnswer: !answers.isEmpty
+        )
+        do throws(InboxResumeRefusal) {
+            _ = try facts.freeSession(of: item.automationName)
+        } catch {
+            throw sessionRefusal(error)
         }
         return item
+    }
+
+    private static func sessionRefusal(_ refusal: InboxResumeRefusal) -> HostError {
+        sessionRefusal(refusal.sentence)
     }
 
     private static func sessionRefusal(_ reason: String) -> HostError {
