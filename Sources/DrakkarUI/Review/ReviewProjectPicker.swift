@@ -4,21 +4,17 @@ import DrakkarState
 
 /// `[ ▭ All projects ▾ ]` in the header of Review of a copy of several repositories: the project it shows, in a
 /// track as the compare switch's; a click opens the list of projects.
-package final class ReviewProjectPicker: Surface {
+package final class ReviewProjectPicker: SegmentTrack {
     /// The picker was pressed, from the segment given.
     var onPress: ((NSView) -> Void)?
     /// Highlighted while its menu is open.
     var isOpen = false {
-        didSet { segment.isOpen = isOpen }
+        didSet { segment.isSelected = isOpen }
     }
-    private let segment = Segment()
+    private let segment = Face()
 
     init() {
-        super.init(
-            background: Theme.Color.surfaceTerminal,
-            border: SegmentedControl.Size.medium.border,
-            cornerRadius: SegmentedControl.Size.medium.radius
-        )
+        super.init(size: .medium)
         toolTip = "Show the changes of one project"
         setAccessibilityElement(true)
         setAccessibilityRole(.popUpButton)
@@ -30,7 +26,7 @@ package final class ReviewProjectPicker: Surface {
     }
 
     @available(*, unavailable)
-    required init?(coder: NSCoder) {
+    package required init?(coder: NSCoder) {
         fatalError("init(coder:) is not supported")
     }
 
@@ -57,51 +53,28 @@ package final class ReviewProjectPicker: Surface {
         return true
     }
 
-    private static var inset: CGFloat {
-        SegmentedControl.Size.medium.edge
-    }
-
     override package var fittingSize: NSSize {
-        NSSize(
-            width: segment.fittingWidth + Self.inset * 2,
-            height: SegmentedControl.Size.medium.segmentHeight + Self.inset * 2
-        )
+        NSSize(width: segment.fittingWidth + size.edge * 2, height: size.height)
     }
 
     /// The narrowest the picker gets in a narrow header: the name down to `…`.
     package var minimumWidth: CGFloat {
-        segment.minimumWidth + Self.inset * 2
+        segment.minimumWidth + size.edge * 2
     }
 
     /// The width with the name cut in the middle to a few characters at each end, `rad-…tend`: how far it
     /// shortens before the header's links go.
     package var shortenedWidth: CGFloat {
-        segment.shortenedWidth + Self.inset * 2
+        segment.shortenedWidth + size.edge * 2
     }
 
     override package func layout() {
         super.layout()
-        let inset = Self.inset
-        segment.frame = NSRect(
-            x: inset,
-            y: inset,
-            width: max(0, bounds.width - inset * 2),
-            height: SegmentedControl.Size.medium.segmentHeight
-        )
+        segment.frame = segmentFrame(x: size.edge, width: max(0, bounds.width - size.edge * 2))
     }
 
     /// The folder, the project's name and the chevron.
-    private final class Segment: Surface {
-        var onPress: (() -> Void)?
-        var isOpen = false {
-            didSet {
-                background = isOpen ? Theme.Color.surfaceSelected : nil
-                let color = isOpen ? Theme.Color.textPrimary : Theme.Color.textBody
-                label.color = color
-                folder.color = color
-                chevron.color = color
-            }
-        }
+    private final class Face: SegmentCell {
         var name: String {
             get { label.stringValue }
             set { label.stringValue = newValue }
@@ -111,8 +84,7 @@ package final class ReviewProjectPicker: Surface {
         private let chevron = IconView(.chevronDown, size: ReviewMetrics.compareChevron, color: Theme.Color.textBody)
 
         init() {
-            super.init(cornerRadius: SegmentedControl.Size.medium.segmentRadius)
-            showsPointingHand = true
+            super.init(size: .medium, role: nil, chosenFill: Theme.Color.surfaceSelected)
             // Both ends of a long name tell projects apart: `radar-reports-2-frontend` keeps `rada` and `tend`.
             label.lineBreakMode = .byTruncatingMiddle
             [folder, label, chevron].forEach(addSubview)
@@ -123,9 +95,15 @@ package final class ReviewProjectPicker: Surface {
             fatalError("init(coder:) is not supported")
         }
 
+        override func tint(_ color: RGBA) {
+            label.color = color
+            folder.color = color
+            chevron.color = color
+        }
+
         /// The paddings, the folder, the chevron and the gaps between them: all but the name.
         private var chrome: CGFloat {
-            SegmentedControl.Size.medium.segmentPadding + ReviewMetrics.projectPickerIcon + DesignTokens.Space.s6
+            size.segmentPadding + ReviewMetrics.projectPickerIcon + DesignTokens.Space.s6
                 + DesignTokens.Space.s6 + ReviewMetrics.compareChevron + ReviewMetrics.compareBaseRight
         }
 
@@ -145,7 +123,7 @@ package final class ReviewProjectPicker: Surface {
             super.layout()
             let height = bounds.height
             let icon = ReviewMetrics.projectPickerIcon
-            var x = SegmentedControl.Size.medium.segmentPadding
+            var x = size.segmentPadding
             folder.frame = NSRect(x: x, y: (height - icon) / 2, width: icon, height: icon)
             x += icon + DesignTokens.Space.s6
             let width = min(label.fittingWidth, max(0, bounds.width - chrome))
@@ -157,10 +135,6 @@ package final class ReviewProjectPicker: Surface {
                 width: chevronSide,
                 height: chevronSide
             )
-        }
-
-        override func mouseDown(with event: NSEvent) {
-            onPress?()
         }
     }
 }

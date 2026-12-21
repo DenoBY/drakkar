@@ -187,11 +187,6 @@ enum FilesMetrics {
     static let markdownSwitchScrollerGap: CGFloat = 6
     /// The zoom group of a picture without the switch: 14 from the right.
     static let pictureControlRight: CGFloat = 14
-    /// Segments 26×22 with a 14-point icon, 2 apart in a 2-point inset track.
-    static let markdownSegmentWidth: CGFloat = 26
-    static let markdownSegmentHeight: CGFloat = 22
-    static let markdownSegmentIcon: CGFloat = 14
-    static let markdownSwitchInset: CGFloat = 2
     /// The narrowest a side of Split gets while the divider is dragged.
     static let markdownMinimumSide: CGFloat = 160
     /// The pause in typing after which Split renders the text again.
@@ -245,9 +240,8 @@ enum FilesMetrics {
     /// Cells of the checkerboard under a picture: 8 points at any zoom.
     static let checkerCell: CGFloat = 8
     /// The zoom group: −, the percent 46 wide, +, a 1 × 14 divider 2 off its neighbours, then Fit and
-    /// 1:1 as words in segments padded 7 at 11.5 pt; it stands 8 left of SVG's Editor | Split | Preview.
+    /// 1:1; it stands 8 left of SVG's Editor | Split | Preview.
     static let zoomPercentWidth: CGFloat = 46
-    static let zoomTextPadding: CGFloat = 7
     static let zoomDividerHeight: CGFloat = 14
     static let zoomDividerMargin: CGFloat = 2
     static let zoomSwitchGap: CGFloat = 8
