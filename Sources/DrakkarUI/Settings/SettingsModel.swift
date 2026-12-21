@@ -52,14 +52,13 @@ package enum SettingsPage: String, CaseIterable, Sendable, Identifiable {
         case .terminal: "m4 17 6-6-6-6M12 19h8"
         case .agents: "M12 3v18M3 12h18M5.6 5.6l12.8 12.8M18.4 5.6 5.6 18.4"
         case .scratch: Icon.scratch.pathData
-        case .notifications:
-            "M6 9.5a6 6 0 0 1 12 0c0 4.6 1.3 6.9 2.4 8H3.6C4.7 16.4 6 14.1 6 9.5ZM10 20.6a2.3 2.3 0 0 0 4 0"
+        case .notifications: Icon.bell.pathData
         case .flows: "M5 3v6a3 3 0 0 0 3 3h8a3 3 0 0 1 3 3v6M5 21v-4M19 3v4M3 9h4M17 15h4"
         case .automations: "M21 12a9 9 0 1 1-3-6.7M21 3v5h-5M12 7.5V12l3 2"
         case .connections: FlowIcon.hook
         case .machines: Icon.server.pathData
         case .proxy: "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0zM3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"
-        case .git: "M6 3v12M21 6a3 3 0 1 1-6 0 3 3 0 0 1 6 0M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0M18 9a9 9 0 0 1-9 9"
+        case .git: Icon.branch.pathData
         case .files: Icon.folder.pathData
         case .languages: "m8 6-6 6 6 6M16 6l6 6-6 6"
         case .keymap: "M3 6h18v12H3zM7 10h.01M11 10h.01M15 10h.01M7 14h10"
