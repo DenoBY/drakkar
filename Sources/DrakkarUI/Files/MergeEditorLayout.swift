@@ -56,7 +56,6 @@ enum MergeEditorMetrics {
     static let rowButton: CGFloat = 18
     static let rowButtonGap: CGFloat = 2
     static let rowIcon: CGFloat = 14
-    static let rowIconStroke: CGFloat = 1.2
     /// The ribbons and the dotted outline of a resolved change: a ribbon narrows to a strip 2 high where a column has
     /// no line of the change; the outline's dots are 1-point squares on every third point of the canvas's x.
     static let ribbonStrip: CGFloat = 2

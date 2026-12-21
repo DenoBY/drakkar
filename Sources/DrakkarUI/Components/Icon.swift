@@ -1,7 +1,8 @@
 import AppKit
 import DrakkarCore
 
-/// Interface icons: SVG paths on a 24-point grid, drawn as strokes; a solid one is filled.
+/// Interface icons: SVG paths on a 24-point grid, a few on their own ``grid``, drawn as strokes; a solid one is
+/// filled.
 package enum Icon: Sendable, CaseIterable {
     case splitRight, splitDown, plus, minus, chevronDown, chevronRight, terminal, search, more
     case folder, folderOpen, file, branch, star, commit, sessions, workspaces, review, close, merge, push
@@ -29,10 +30,61 @@ package enum Icon: Sendable, CaseIterable {
     case key
     /// What Drakkar keeps of a project: its tabs, Backlog, notes and settings.
     case database
+    case sliders, typeface, asterisk, flow, schedule, globe, keyboard
+    case textLines, textSearch, book, person, shieldCheck, flag, plug, circleCheck, box, download, upload, history
+    case clock, calendar
+    /// Shapes a screen drew of its own while the set had another of the same meaning: ``terminal``, ``code``,
+    /// ``play``, ``stop``, ``reveal``, ``person``, ``list`` and ``tag``.
+    case settingsPrompt, settingsCode, flowPrompt, flowPlay, flowStop, flowReveal, gitPerson, gitList, gitTag
+    case mergeTakeLeft, mergeTakeRight, mergeAppendLeft, mergeAppendRight, mergeIgnore
 
-    /// SVG path data on the 24×24 grid.
+    /// The side of the square the path is drawn on.
+    package var grid: CGFloat {
+        switch self {
+        case .mergeTakeLeft, .mergeTakeRight, .mergeAppendLeft, .mergeAppendRight, .mergeIgnore: 14
+        default: 24
+        }
+    }
+
+    /// SVG path data on the icon's ``grid``.
     package var pathData: String {
         switch self {
+        case .sliders: "M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"
+        case .typeface: "M4 7V4h16v3M9 20h6M12 4v16"
+        case .asterisk: "M12 3v18M3 12h18M5.6 5.6l12.8 12.8M18.4 5.6 5.6 18.4"
+        case .flow: "M5 3v6a3 3 0 0 0 3 3h8a3 3 0 0 1 3 3v6M5 21v-4M19 3v4M3 9h4M17 15h4"
+        case .schedule: "M21 12a9 9 0 1 1-3-6.7M21 3v5h-5M12 7.5V12l3 2"
+        case .globe: "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0zM3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"
+        case .keyboard: "M3 6h18v12H3zM7 10h.01M11 10h.01M15 10h.01M7 14h10"
+        case .textLines: "M5 6h14M5 10h14M5 14h14M5 18h9"
+        case .textSearch: "M5 6h14M5 10h14M5 14h6M5 18h4M16.5 13.5a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM18.7 19.2l2 2"
+        case .book: "M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5zM4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"
+        case .person: "M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0"
+        case .shieldCheck: "M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6zM9 12l2 2 4-4"
+        case .flag: "M5 21V4h11l-2 4 2 4H5"
+        case .plug: "M9 2v5M15 2v5M6 7h12v4a6 6 0 0 1-12 0zM12 17v5"
+        case .circleCheck: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM8.5 12.5l2.5 2.5 5-5"
+        case .box: "M21 8 12 3 3 8v8l9 5 9-5zM3 8l9 5 9-5M12 13v8"
+        case .download: "M12 3v12M7 10l5 5 5-5M5 21h14"
+        case .upload: "M12 15V3M7 8l5-5 5 5M5 21h14"
+        case .history: "M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 3"
+        case .clock: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2"
+        case .calendar: "M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2zM4 10h16M9 2v4M15 2v4"
+        case .settingsPrompt: "m4 17 6-6-6-6M12 19h8"
+        case .settingsCode: "m8 6-6 6 6 6M16 6l6 6-6 6"
+        case .flowPrompt: "m4 7 6 5-6 5M12 19h8"
+        case .flowPlay: "M7 4.5v15l12-7.5z"
+        case .flowStop: "M6 6h12v12H6z"
+        case .flowReveal:
+            "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM12 10v6M9 13l3 3 3-3"
+        case .gitPerson: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0"
+        case .gitList: "M4 6h16M4 12h16M4 18h16"
+        case .gitTag: "M20 12l-8 8-9-9V3h8zM7.5 7.5h.01"
+        case .mergeTakeLeft: "M3.5 3.5L7 7L3.5 10.5M7.25 3.5L10.75 7L7.25 10.5"
+        case .mergeTakeRight: "M10.5 3.5L7 7L10.5 10.5M6.75 3.5L3.25 7L6.75 10.5"
+        case .mergeAppendLeft: "M10 3.5V10.5H3.5M7.75 3.5V8.25H3.5"
+        case .mergeAppendRight: "M4 3.5V10.5H10.5M6.25 3.5V8.25H10.5"
+        case .mergeIgnore: "M4.25 4.25L9.75 9.75M9.75 4.25L4.25 9.75"
         case .splitRight: Self.frame + "M12 4v16"
         case .splitDown: Self.frame + "M3 12h18"
         case .plus: "M12 5v14M5 12h14"
@@ -169,10 +221,11 @@ package enum Icon: Sendable, CaseIterable {
     /// Whether the icon is filled with its stroke colour, its holes cut out.
     package var isSolid: Bool { self == .currentBranchFavourite || self == .magicWand }
 
-    /// Stroke width of the icon on the 24-point grid; 0 for a filled shape drawn without a stroke.
+    /// Stroke width of the icon on its grid; 0 for a filled shape drawn without a stroke.
     package var strokeWidth: CGFloat {
         switch self {
         case .magicWand: 0
+        case .mergeTakeLeft, .mergeTakeRight, .mergeAppendLeft, .mergeAppendRight, .mergeIgnore: 1.2
         case .plus, .search, .terminal, .close, .check, .expandAll, .collapseAll, .swap, .eye, .eyeOff: 2
         case .arrowUp, .arrowDown, .tick, .replace, .alert: 2
         case .chevronDown, .chevronRight, .chevronLeft, .chevronUp: 2.4
@@ -181,9 +234,41 @@ package enum Icon: Sendable, CaseIterable {
         }
     }
 
-    /// The parsed path on the 24-point grid, y down.
+    /// The parsed path on the icon's grid, y down.
     package var path: CGPath {
         Self.paths[self] ?? CGMutablePath()
+    }
+
+    /// Draws the icon centred in `rect` of the current flipped context: `fill` under the path, then the path
+    /// `lineWidth` wide on its grid in `color`; a width of 0 leaves the path unstroked.
+    package func draw(
+        in rect: NSRect,
+        color: NSColor,
+        lineWidth: CGFloat,
+        fill: NSColor? = nil,
+        fillRule: CGPathFillRule = .evenOdd
+    ) {
+        guard let context = NSGraphicsContext.current?.cgContext else { return }
+        let scale = min(rect.width, rect.height) / grid
+        context.saveGState()
+        defer { context.restoreGState() }
+        context.translateBy(
+            x: rect.minX + (rect.width - grid * scale) / 2,
+            y: rect.minY + (rect.height - grid * scale) / 2
+        )
+        context.scaleBy(x: scale, y: scale)
+        if let fill {
+            context.addPath(path)
+            context.setFillColor(fill.cgColor)
+            context.fillPath(using: fillRule)
+        }
+        guard lineWidth > 0 else { return }
+        context.addPath(path)
+        context.setStrokeColor(color.cgColor)
+        context.setLineWidth(lineWidth)
+        context.setLineCap(.round)
+        context.setLineJoin(.round)
+        context.strokePath()
     }
 
     private static let paths: [Icon: CGPath] = Dictionary(
@@ -244,23 +329,50 @@ package final class IconView: NSView {
 
     /// Draws `icon` centred in `rect` of the current flipped context, as the view shows it.
     package static func draw(_ icon: Icon, color: RGBA, fill: RGBA? = nil, in rect: NSRect) {
-        guard let context = NSGraphicsContext.current?.cgContext else { return }
-        let scale = min(rect.width, rect.height) / 24
-        context.saveGState()
-        defer { context.restoreGState() }
-        context.translateBy(x: rect.minX + (rect.width - 24 * scale) / 2, y: rect.minY + (rect.height - 24 * scale) / 2)
-        context.scaleBy(x: scale, y: scale)
-        if let fill = fill ?? (icon.isSolid ? color : nil) {
-            context.addPath(icon.path)
-            context.setFillColor(fill.nsColor.cgColor)
-            context.fillPath(using: .evenOdd)
-        }
-        guard icon.strokeWidth > 0 else { return }
-        context.addPath(icon.path)
-        context.setStrokeColor(color.nsColor.cgColor)
-        context.setLineWidth(icon.strokeWidth)
-        context.setLineCap(.round)
-        context.setLineJoin(.round)
-        context.strokePath()
+        icon.draw(
+            in: rect,
+            color: color.nsColor,
+            lineWidth: icon.strokeWidth,
+            fill: (fill ?? (icon.isSolid ? color : nil))?.nsColor
+        )
+    }
+}
+
+/// An ``Icon`` stroked at the width its place asks for and never filled.
+package final class PathIconView: NSView {
+    package var icon: Icon {
+        didSet { needsDisplay = true }
+    }
+    package var color: RGBA {
+        didSet { needsDisplay = true }
+    }
+    private let size: CGFloat
+    private let lineWidth: CGFloat
+
+    package init(_ icon: Icon, size: CGFloat, color: RGBA, lineWidth: CGFloat = Metrics.iconStroke) {
+        self.icon = icon
+        self.color = color
+        self.size = size
+        self.lineWidth = lineWidth
+        super.init(frame: NSRect(x: 0, y: 0, width: size, height: size))
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    override package var isFlipped: Bool { true }
+
+    override package var intrinsicContentSize: NSSize {
+        NSSize(width: size, height: size)
+    }
+
+    override package var fittingSize: NSSize { intrinsicContentSize }
+
+    override package func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override package func draw(_ dirtyRect: NSRect) {
+        icon.draw(in: bounds, color: color.nsColor, lineWidth: lineWidth)
     }
 }

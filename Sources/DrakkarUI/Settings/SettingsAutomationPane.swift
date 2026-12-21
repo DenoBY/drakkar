@@ -154,9 +154,9 @@ struct SettingsIconButton: View {
 
     @ViewBuilder private var glyph: some View {
         if isSolid {
-            SettingsIcon(data: icon.pathData).fill(color.color).frame(width: iconSize, height: iconSize)
+            SettingsIcon(icon).fill(color.color).frame(width: iconSize, height: iconSize)
         } else {
-            SettingsIcon(data: icon.pathData).icon(size: iconSize, color: color.color, lineWidth: icon.strokeWidth)
+            SettingsIcon(icon).icon(size: iconSize, color: color.color, lineWidth: icon.strokeWidth)
         }
     }
 
@@ -377,7 +377,7 @@ private struct AutomationSkillHead: View {
 
     var body: some View {
         FlowPaneHead(
-            icon: FlowIcon.skill,
+            icon: .book,
             name: skill,
             namePlaceholder: "Name",
             about: about,
@@ -478,6 +478,6 @@ struct AutomationProblemLine: View {
 extension SettingsPage {
     /// The icon of an automation in its panel, the page's own.
     @MainActor static var automationIcon: SettingsIcon {
-        SettingsIcon(data: SettingsPage.automations.icon)
+        SettingsIcon(SettingsPage.automations.icon)
     }
 }

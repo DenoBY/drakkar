@@ -160,17 +160,18 @@ extension EnvironmentValues {
     }
 }
 
-/// A stroked icon from SVG path data on the 24-point grid.
 struct SettingsIcon: Shape {
     private let shape: Path
+    private let grid: CGFloat
 
     @MainActor
-    init(data: String) {
-        shape = Path(SVGPath.path(data))
+    init(_ icon: Icon) {
+        shape = Path(icon.path)
+        grid = icon.grid
     }
 
     nonisolated func path(in rect: CGRect) -> Path {
-        let scale = min(rect.width, rect.height) / 24
+        let scale = min(rect.width, rect.height) / grid
         return shape.applying(CGAffineTransform(translationX: rect.minX, y: rect.minY).scaledBy(x: scale, y: scale))
     }
 }
@@ -178,7 +179,7 @@ struct SettingsIcon: Shape {
 extension SettingsIcon {
     @MainActor
     func icon(size: CGFloat, color: Color, lineWidth: CGFloat = Metrics.iconStroke) -> some View {
-        stroke(color, style: StrokeStyle(lineWidth: lineWidth * size / 24, lineCap: .round, lineJoin: .round))
+        stroke(color, style: StrokeStyle(lineWidth: lineWidth * size / grid, lineCap: .round, lineJoin: .round))
             .frame(width: size, height: size)
     }
 }
@@ -324,7 +325,7 @@ struct SettingsSearchField: View {
 
     var body: some View {
         HStack(spacing: DesignTokens.Space.s8) {
-            SettingsIcon(data: Icon.search.pathData)
+            SettingsIcon(.search)
                 .icon(
                     size: SettingsMetrics.searchIcon,
                     color: Theme.Color.textMuted.color,
@@ -520,7 +521,7 @@ struct SettingsSelect: View {
                         .foregroundStyle((current?.noteColor ?? Theme.Color.textMuted).color)
                         .fixedSize()
                 }
-                SettingsIcon(data: Icon.chevronDown.pathData)
+                SettingsIcon(.chevronDown)
                     .icon(
                         size: SettingsMetrics.selectChevron,
                         color: (isEnabled ? Theme.Color.textMuted : Theme.Color.textDisabled).color,
@@ -667,7 +668,6 @@ struct SettingsSelect: View {
         monoLabels ? fonts.mono : compact ? fonts.field : fonts.body
     }
 
-    private func optionIcon(_ icon: Icon, isEnabled: Bool) -> some View {
     private var currentLabelFont: Font {
         // SwiftUI picks the mono face: the app ships no semibold one, and a text style would name a face that only
         // some Macs have.
@@ -676,7 +676,8 @@ struct SettingsSelect: View {
             : fonts.font(compact ? DesignTokens.Text.button : DesignTokens.Text.bodySemibold)
     }
 
-        SettingsIcon(data: icon.pathData)
+    private func optionIcon(_ icon: Icon, isEnabled: Bool) -> some View {
+        SettingsIcon(icon)
             .icon(
                 size: SettingsMetrics.selectIcon,
                 color: (isEnabled ? Theme.Color.textMuted : Theme.Color.textDisabled).color,
@@ -776,7 +777,7 @@ struct SettingsLink: View {
             HStack(spacing: DesignTokens.Space.s2) {
                 Text(title).font(font ?? fonts.small).foregroundStyle(color)
                 if let chevron {
-                    SettingsIcon(data: Icon.chevronDown.pathData)
+                    SettingsIcon(.chevronDown)
                         .icon(size: chevron, color: color, lineWidth: Icon.chevronDown.strokeWidth)
                 }
             }

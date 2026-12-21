@@ -103,7 +103,7 @@ private struct NavItem: View {
     var body: some View {
         Button(action: pick) {
             HStack(spacing: DesignTokens.Space.s10) {
-                SettingsIcon(data: page.icon).icon(size: SettingsMetrics.navIcon, color: foreground)
+                SettingsIcon(page.icon).icon(size: SettingsMetrics.navIcon, color: foreground)
                 Text(page.title).font(fonts.body).foregroundStyle(foreground)
                 Spacer(minLength: 0)
                 if let count {

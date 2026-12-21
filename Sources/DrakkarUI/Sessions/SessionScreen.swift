@@ -35,7 +35,12 @@ final class SessionScreen: Panel, TranscriptViewDelegate, NSTextFieldDelegate {
         border: Theme.Color.accent,
         radius: DesignTokens.Radius.sm
     )
-    private let findIcon = GlyphView(.search, color: Theme.Color.textMuted)
+    private let findIcon = PathIconView(
+        .search,
+        size: SessionListMetrics.queryIcon,
+        color: Theme.Color.textMuted,
+        lineWidth: SessionGlyph.lineWidth
+    )
     private let findField = PlainField(font: Typography.monoRow, placeholder: "Find")
     private let matchLabel = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textBody)
     private let previousMatch = SessionButton(
@@ -567,7 +572,7 @@ private final class BackLink: PressControl {
             width: Dims.backChevron,
             height: Dims.backChevron
         )
-        SessionGlyph.draw(.chevronLeft, in: chevron, color: color)
+        Icon.chevronLeft.draw(in: chevron, color: color, lineWidth: SessionGlyph.lineWidth)
         let size = (title as NSString).size(withAttributes: attributes)
         (title as NSString).draw(
             at: NSPoint(x: chevron.maxX + Dims.backGap, y: (bounds.height - size.height) / 2),

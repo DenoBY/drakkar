@@ -206,9 +206,9 @@ enum FlowAddMenu {
             label: FlowAddition.rawHook.label,
             note: "any \(product) event",
             startsSection: true,
-            icon: FlowIcon.hook
+            icon: .plug
         )
-        let set = SettingsMenuItem(id: setItem, label: "Set", startsSection: true, icon: Icon.folder.pathData)
+        let set = SettingsMenuItem(id: setItem, label: "Set", startsSection: true, icon: .folder)
         return head + kinds + [hook] + (withSet ? [set] : [])
     }
 
@@ -492,7 +492,7 @@ private struct FlowTreeRow: View {
                 ui.endEditing()
                 state.toggle(node, in: flow.slug)
             } label: {
-                SettingsIcon(data: icon.pathData)
+                SettingsIcon(icon)
                     .icon(
                         size: FlowsSettingsMetrics.chevron,
                         color: faded(Theme.Color.textMuted).color,
@@ -513,25 +513,25 @@ private struct FlowTreeRow: View {
         case .file(_, let path):
             FlowFileIcon(path: path, isExecutable: node.isExecutable, lineIcon: FilesMetrics.treeIcon)
         case .folder:
-            SettingsIcon(data: Icon.folder.pathData).icon(
+            SettingsIcon(.folder).icon(
                 size: FilesMetrics.treeIcon,
                 color: faded(Theme.Color.textMuted).color
             )
         default:
-            SettingsIcon(data: iconPath).icon(
+            SettingsIcon(rowIcon).icon(
                 size: FlowsSettingsMetrics.icon,
                 color: faded(Theme.Color.textMuted).color
             )
         }
     }
 
-    private var iconPath: String {
+    private var rowIcon: Icon {
         switch node.item {
-        case .set, .folder: Icon.folder.pathData
+        case .set, .folder: .folder
         case .line(let line): FlowIcon.of(line)
-        case .plugin: FlowIcon.plugin
+        case .plugin: .box
         case .pluginItem(let entry): FlowIcon.of(entry)
-        case .file: Icon.file.pathData
+        case .file: .file
         }
     }
 

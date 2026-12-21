@@ -153,55 +153,6 @@ package final class AppStatusBar: Surface {
     }
 }
 
-/// An icon drawn from SVG path data on the 24-point grid, for icons only the app screens use.
-package final class PathIconView: NSView {
-    private let path: CGPath
-    private let size: CGFloat
-    private let lineWidth: CGFloat
-    /// Stroke colour.
-    package var color: RGBA {
-        didSet { needsDisplay = true }
-    }
-
-    /// Creates an icon `size` points square.
-    package init(_ data: String, size: CGFloat, color: RGBA, lineWidth: CGFloat = Metrics.iconStroke) {
-        path = SVGPath.path(data)
-        self.color = color
-        self.size = size
-        self.lineWidth = lineWidth
-        super.init(frame: NSRect(x: 0, y: 0, width: size, height: size))
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) is not supported")
-    }
-
-    override package var isFlipped: Bool { true }
-
-    override package var intrinsicContentSize: NSSize {
-        NSSize(width: size, height: size)
-    }
-
-    override package var fittingSize: NSSize { intrinsicContentSize }
-
-    override package func hitTest(_ point: NSPoint) -> NSView? { nil }
-
-    override package func draw(_ dirtyRect: NSRect) {
-        guard let context = NSGraphicsContext.current?.cgContext else { return }
-        // Centred: a dialog row gives the icon a column wider than it is.
-        let scale = min(bounds.width, bounds.height) / 24
-        context.translateBy(x: (bounds.width - 24 * scale) / 2, y: (bounds.height - 24 * scale) / 2)
-        context.scaleBy(x: scale, y: scale)
-        context.addPath(path)
-        context.setStrokeColor(color.nsColor.cgColor)
-        context.setLineWidth(lineWidth)
-        context.setLineCap(.round)
-        context.setLineJoin(.round)
-        context.strokePath()
-    }
-}
-
 /// The Drakkar mark from `assets/mark.svg`: the hull in accent, the prompt in primary text.
 package final class MarkView: NSView {
     /// The mark's own box in SVG units (`viewBox="4 12 56 40"`).

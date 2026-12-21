@@ -138,7 +138,7 @@ struct MachineIcon: View {
     var size: CGFloat = MachineMetrics.icon
 
     var body: some View {
-        SettingsIcon(data: icon.pathData).icon(size: size, color: color.color)
+        SettingsIcon(icon).icon(size: size, color: color.color)
     }
 }
 

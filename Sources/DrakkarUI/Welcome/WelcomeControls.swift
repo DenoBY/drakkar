@@ -57,18 +57,11 @@ final class WelcomeOpenButton: NSControl {
         let ink = Theme.Color.onAccent.nsColor
         var x = WelcomeMetrics.primaryPadding
         let icon = WelcomeMetrics.primaryIcon
-        if let context = NSGraphicsContext.current?.cgContext {
-            context.saveGState()
-            context.translateBy(x: x, y: (bounds.height - icon) / 2)
-            context.scaleBy(x: icon / 24, y: icon / 24)
-            context.addPath(Icon.folder.path)
-            context.setStrokeColor(ink.cgColor)
-            context.setLineWidth(2)
-            context.setLineCap(.round)
-            context.setLineJoin(.round)
-            context.strokePath()
-            context.restoreGState()
-        }
+        Icon.folder.draw(
+            in: NSRect(x: x, y: (bounds.height - icon) / 2, width: icon, height: icon),
+            color: ink,
+            lineWidth: WelcomeMetrics.primaryStroke
+        )
         x += icon + DesignTokens.Space.s8
         let titleAttributes: [NSAttributedString.Key: Any] = [.font: titleFont, .foregroundColor: ink]
         let titleSize = (title as NSString).size(withAttributes: titleAttributes)
@@ -77,18 +70,13 @@ final class WelcomeOpenButton: NSControl {
             withAttributes: titleAttributes
         )
         x += titleSize.width + DesignTokens.Space.s8
-        if showsChevron, let context = NSGraphicsContext.current?.cgContext {
+        if showsChevron {
             let side = WelcomeMetrics.openChevron
-            context.saveGState()
-            context.translateBy(x: x, y: (bounds.height - side) / 2)
-            context.scaleBy(x: side / 24, y: side / 24)
-            context.addPath(Icon.chevronDown.path)
-            context.setStrokeColor(ink.cgColor)
-            context.setLineWidth(2)
-            context.setLineCap(.round)
-            context.setLineJoin(.round)
-            context.strokePath()
-            context.restoreGState()
+            Icon.chevronDown.draw(
+                in: NSRect(x: x, y: (bounds.height - side) / 2, width: side, height: side),
+                color: ink,
+                lineWidth: WelcomeMetrics.primaryStroke
+            )
             x += side + DesignTokens.Space.s8
         }
         if let shortcut {

@@ -77,7 +77,7 @@ final class FlowsPageUI {
                     id: "\(index)",
                     label: Self.dateText(entry.date),
                     note: notes[index],
-                    icon: FlowIcon.history
+                    icon: .history
                 )
             }
         } else {
@@ -88,7 +88,7 @@ final class FlowsPageUI {
                     label: Self.dateText(entry.date),
                     note: entry.line == nil ? "no longer reads" : notes[index],
                     isEnabled: entry.line != nil,
-                    icon: FlowIcon.history
+                    icon: .history
                 )
             }
         }

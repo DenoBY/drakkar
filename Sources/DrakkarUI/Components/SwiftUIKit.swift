@@ -128,12 +128,12 @@ private struct KitButtonLabel: View {
         let isRow = button.style == .row
         HStack(spacing: isRow ? DesignTokens.Space.s10 : DesignTokens.Space.s6) {
             if let icon = button.icon {
-                SettingsIcon(data: icon.pathData)
+                SettingsIcon(icon)
                     .icon(size: ButtonMetrics.labelIcon, color: foreground, lineWidth: icon.strokeWidth)
             }
             title(foreground)
             if button.opensMenu {
-                SettingsIcon(data: Icon.chevronDown.pathData)
+                SettingsIcon(.chevronDown)
                     .icon(
                         size: ButtonMetrics.trailingIcon,
                         color: Theme.Color.textMuted.color,
@@ -338,7 +338,7 @@ struct KitCloseButton: View {
 
     var body: some View {
         Button(action: action) {
-            SettingsIcon(data: Icon.close.pathData)
+            SettingsIcon(.close)
                 .icon(
                     size: StripMetrics.closeIcon,
                     color: (hovering ? Theme.Color.textPrimary : Theme.Color.textMuted).color,
@@ -371,7 +371,7 @@ struct KitWarning: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
         HStack(alignment: .firstTextBaseline, spacing: DesignTokens.Space.s8) {
-            SettingsIcon(data: icon.pathData)
+            SettingsIcon(icon)
                 .icon(size: KitWarningMetrics.icon, color: Theme.Color.statusWaiting.color, lineWidth: icon.strokeWidth)
                 .alignmentGuide(.firstTextBaseline) { $0[.bottom] - KitWarningMetrics.iconDrop }
             Text(text)
@@ -594,8 +594,7 @@ private struct OutputBlock: View {
 /// Grey icon 40, title, muted text in a column, the buttons 18 apart with the main one last, on the right; all in the
 /// middle of the area.
 struct KitEmptyState<Actions: View>: View {
-    /// Path data of the icon over the title, `nil` for none.
-    var icon: String?
+    var icon: Icon?
     var iconLineWidth = Metrics.iconStroke
     var title: String
     var message: String?
@@ -607,7 +606,7 @@ struct KitEmptyState<Actions: View>: View {
     var body: some View {
         VStack(spacing: 0) {
             if let icon {
-                SettingsIcon(data: icon)
+                SettingsIcon(icon)
                     .icon(
                         size: EmptyStateMetrics.icon,
                         color: Theme.Color.borderControl.color,
@@ -638,7 +637,7 @@ struct KitEmptyState<Actions: View>: View {
 }
 
 extension KitEmptyState where Actions == EmptyView {
-    init(icon: String? = nil, title: String, message: String?, messageWidth: CGFloat = EmptyStateMetrics.contentWidth) {
+    init(icon: Icon? = nil, title: String, message: String?, messageWidth: CGFloat = EmptyStateMetrics.contentWidth) {
         self.init(icon: icon, title: title, message: message, messageWidth: messageWidth) { EmptyView() }
     }
 }

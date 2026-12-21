@@ -322,8 +322,8 @@ struct SettingsConnectionsPage: View {
     private static let newFolderItem = "newFolder"
 
     private static let addItems = [
-        SettingsMenuItem(id: "connection", label: "Add connection", icon: Icon.link.pathData),
-        SettingsMenuItem(id: newFolderItem, label: "New folder", icon: Icon.folder.pathData),
+        SettingsMenuItem(id: "connection", label: "Add connection", icon: .link),
+        SettingsMenuItem(id: newFolderItem, label: "New folder", icon: .folder),
     ]
 
     // MARK: - Dragging
@@ -430,7 +430,7 @@ struct SettingsConnectionsPage: View {
                 .lineLimit(1)
         case .folder(let name):
             let chevron = state.collapsedFolders.contains(name) ? Icon.chevronRight : Icon.chevronDown
-            SettingsIcon(data: chevron.pathData)
+            SettingsIcon(chevron)
                 .icon(
                     size: FlowsSettingsMetrics.chevron,
                     color: Theme.Color.textMuted.color,
@@ -493,9 +493,9 @@ struct SettingsConnectionsPage: View {
         folders: [ConnectionFolder] = [],
         folder: String? = nil
     ) -> [SettingsMenuItem] {
-        var items = [SettingsMenuItem(id: "rename", label: "Rename", icon: Icon.pencil.pathData)]
+        var items = [SettingsMenuItem(id: "rename", label: "Rename", icon: .pencil)]
         if ConnectionsPage.version(of: entry)?.kind != .secret {
-            items.append(SettingsMenuItem(id: "test", label: "Test connection", icon: FlowIcon.hook))
+            items.append(SettingsMenuItem(id: "test", label: "Test connection", icon: .plug))
         }
         items.append(SettingsMenuItem(id: "head", label: "Move to", startsSection: true, isHeader: true))
         let sorted = folders.map(\.name).sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
@@ -503,13 +503,13 @@ struct SettingsConnectionsPage: View {
             SettingsMenuItem(
                 id: Self.moveItemPrefix + name,
                 label: name,
-                icon: Icon.folder.pathData,
+                icon: .folder,
                 isCurrent: name == folder
             )
         }
-        items.append(SettingsMenuItem(id: Self.newFolderItem, label: "New folder…", icon: Icon.plus.pathData))
+        items.append(SettingsMenuItem(id: Self.newFolderItem, label: "New folder…", icon: .plus))
         if folder != nil {
-            items.append(SettingsMenuItem(id: Self.unfileItem, label: "Remove from folder", icon: Icon.close.pathData))
+            items.append(SettingsMenuItem(id: Self.unfileItem, label: "Remove from folder", icon: .close))
         }
         items.append(
             SettingsMenuItem(
@@ -517,7 +517,7 @@ struct SettingsConnectionsPage: View {
                 label: isUsed ? "Delete…" : "Delete",
                 isDanger: true,
                 startsSection: true,
-                icon: Icon.trash.pathData
+                icon: .trash
             )
         )
         return items
@@ -529,15 +529,15 @@ struct SettingsConnectionsPage: View {
     /// The items of a folder's menu: Add connection…, whose connection goes into the folder; Bound to…, which opens
     /// BOUND TO with every project; what it holds stays when it goes, so it goes without asking.
     static let folderMenuItems = [
-        SettingsMenuItem(id: "renameFolder", label: "Rename", icon: Icon.pencil.pathData),
-        SettingsMenuItem(id: addInFolderItem, label: "Add connection…", icon: Icon.plus.pathData),
-        SettingsMenuItem(id: boundToItem, label: "Bound to…", icon: Icon.link.pathData),
+        SettingsMenuItem(id: "renameFolder", label: "Rename", icon: .pencil),
+        SettingsMenuItem(id: addInFolderItem, label: "Add connection…", icon: .plus),
+        SettingsMenuItem(id: boundToItem, label: "Bound to…", icon: .link),
         SettingsMenuItem(
             id: "deleteFolder",
             label: "Delete",
             isDanger: true,
             startsSection: true,
-            icon: Icon.trash.pathData
+            icon: .trash
         ),
     ]
 
@@ -703,18 +703,18 @@ struct ConnectionKindIcon: View {
     var kind: ConnectionKind?
 
     var body: some View {
-        let (path, lineWidth) = Self.icon(of: kind)
-        SettingsIcon(data: path)
+        let (icon, lineWidth) = Self.icon(of: kind)
+        SettingsIcon(icon)
             .icon(size: ConnectionsMetrics.kindIcon, color: Theme.Color.textMuted.color, lineWidth: lineWidth)
             .frame(width: ConnectionsMetrics.kindIcon, height: ConnectionsMetrics.kindIcon)
             .accessibilityHidden(true)
     }
 
-    private static func icon(of kind: ConnectionKind?) -> (path: String, lineWidth: CGFloat) {
+    private static func icon(of kind: ConnectionKind?) -> (icon: Icon, lineWidth: CGFloat) {
         switch kind {
-        case .ssh: (Icon.terminal.pathData, Icon.terminal.strokeWidth)
-        case .mcpStdio, .mcpHTTP: (FlowIcon.hook, Metrics.iconStroke)
-        case .secret, nil: (Icon.key.pathData, Icon.key.strokeWidth)
+        case .ssh: (.terminal, Icon.terminal.strokeWidth)
+        case .mcpStdio, .mcpHTTP: (.plug, Metrics.iconStroke)
+        case .secret, nil: (.key, Icon.key.strokeWidth)
         }
     }
 }

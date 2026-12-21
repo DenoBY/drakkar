@@ -44,24 +44,23 @@ package enum SettingsPage: String, CaseIterable, Sendable, Identifiable {
         }
     }
 
-    /// Icon path of the list item.
-    var icon: String {
+    var icon: Icon {
         switch self {
-        case .general: "M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"
-        case .appearance: "M4 7V4h16v3M9 20h6M12 4v16"
-        case .terminal: "m4 17 6-6-6-6M12 19h8"
-        case .agents: "M12 3v18M3 12h18M5.6 5.6l12.8 12.8M18.4 5.6 5.6 18.4"
-        case .scratch: Icon.scratch.pathData
-        case .notifications: Icon.bell.pathData
-        case .flows: "M5 3v6a3 3 0 0 0 3 3h8a3 3 0 0 1 3 3v6M5 21v-4M19 3v4M3 9h4M17 15h4"
-        case .automations: "M21 12a9 9 0 1 1-3-6.7M21 3v5h-5M12 7.5V12l3 2"
-        case .connections: FlowIcon.hook
-        case .machines: Icon.server.pathData
-        case .proxy: "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0zM3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"
-        case .git: Icon.branch.pathData
-        case .files: Icon.folder.pathData
-        case .languages: "m8 6-6 6 6 6M16 6l6 6-6 6"
-        case .keymap: "M3 6h18v12H3zM7 10h.01M11 10h.01M15 10h.01M7 14h10"
+        case .general: .sliders
+        case .appearance: .typeface
+        case .terminal: .settingsPrompt
+        case .agents: .asterisk
+        case .scratch: .scratch
+        case .notifications: .bell
+        case .flows: .flow
+        case .automations: .schedule
+        case .connections: .plug
+        case .machines: .server
+        case .proxy: .globe
+        case .git: .branch
+        case .files: .folder
+        case .languages: .settingsCode
+        case .keymap: .keyboard
         }
     }
 }

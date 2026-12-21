@@ -10,8 +10,8 @@ final class MergeEditorToolbar: Surface {
     var onApplyNonConflicting: ((MergeEditorModel.Sides) -> Void)?
     var onResolveSimple: (() -> Void)?
     var onToggleFold: (() -> Void)?
-    private let previous = PathButton(path: Icon.arrowUp.pathData, iconSize: MergeEditorMetrics.arrowIcon)
-    private let next = PathButton(path: Icon.arrowDown.pathData, iconSize: MergeEditorMetrics.arrowIcon)
+    private let previous = PathButton(.arrowUp, iconSize: MergeEditorMetrics.arrowIcon)
+    private let next = PathButton(.arrowDown, iconSize: MergeEditorMetrics.arrowIcon)
     private let firstSeparator = Surface(background: Theme.Color.borderDivider)
     private let left = ToolButton(.glyph("»"), title: "Left")
     private let all = ToolButton(.glyph("»«"), title: "All")

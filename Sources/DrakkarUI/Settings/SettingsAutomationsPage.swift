@@ -200,31 +200,31 @@ struct SettingsAutomationsPage: View {
         canRunNow: Bool = true,
         isRunning: Bool = false
     ) -> [SettingsMenuItem] {
-        let reveal = SettingsMenuItem(id: "reveal", label: "Reveal in Finder", icon: FlowIcon.reveal)
-        let newFile = SettingsMenuItem(id: "newFile", label: "New file", icon: Icon.newFile.pathData)
+        let reveal = SettingsMenuItem(id: "reveal", label: "Reveal in Finder", icon: .flowReveal)
+        let newFile = SettingsMenuItem(id: "newFile", label: "New file", icon: .newFile)
         switch target {
         case .automation:
             return [
                 isRunning
-                    ? SettingsMenuItem(id: "stop", label: "Stop", icon: FlowIcon.stop)
-                    : SettingsMenuItem(id: "runNow", label: "Run now", isEnabled: canRunNow, icon: FlowIcon.runNow),
-                SettingsMenuItem(id: "newFile", label: "New file", startsSection: true, icon: Icon.newFile.pathData),
-                SettingsMenuItem(id: "newSkill", label: "New skill", icon: FlowIcon.skill),
-                SettingsMenuItem(id: "rename", label: "Rename", startsSection: true, icon: Icon.pencil.pathData),
+                    ? SettingsMenuItem(id: "stop", label: "Stop", icon: .flowStop)
+                    : SettingsMenuItem(id: "runNow", label: "Run now", isEnabled: canRunNow, icon: .flowPlay),
+                SettingsMenuItem(id: "newFile", label: "New file", startsSection: true, icon: .newFile),
+                SettingsMenuItem(id: "newSkill", label: "New skill", icon: .book),
+                SettingsMenuItem(id: "rename", label: "Rename", startsSection: true, icon: .pencil),
                 reveal,
                 SettingsMenuItem(
                     id: "delete",
                     label: "Delete",
                     isDanger: true,
                     startsSection: true,
-                    icon: Icon.trash.pathData
+                    icon: .trash
                 ),
             ]
         case .skill:
             return [
                 newFile,
-                SettingsMenuItem(id: "rename", label: "Rename", startsSection: true, icon: Icon.pencil.pathData),
-                SettingsMenuItem(id: "duplicate", label: "Duplicate", key: "⌘D", icon: Icon.copy.pathData),
+                SettingsMenuItem(id: "rename", label: "Rename", startsSection: true, icon: .pencil),
+                SettingsMenuItem(id: "duplicate", label: "Duplicate", key: "⌘D", icon: .copy),
                 reveal,
                 SettingsMenuItem(
                     id: "delete",
@@ -232,13 +232,13 @@ struct SettingsAutomationsPage: View {
                     key: "⌫",
                     isDanger: true,
                     startsSection: true,
-                    icon: Icon.trash.pathData
+                    icon: .trash
                 ),
             ]
         case .folder:
             return [newFile, reveal]
         case .run:
-            return [SettingsMenuItem(id: "showOutput", label: "Show output", icon: Icon.terminal.pathData)]
+            return [SettingsMenuItem(id: "showOutput", label: "Show output", icon: .terminal)]
         case .file(let path):
             let isSkillFile = path.hasSuffix("/\(AutomationSkillFile.fileName)")
             let isFixed = AutomationsPage.isFixedFile(path)
@@ -251,7 +251,7 @@ struct SettingsAutomationsPage: View {
                     note: note,
                     isEnabled: !isFixed,
                     startsSection: true,
-                    icon: Icon.pencil.pathData
+                    icon: .pencil
                 ),
                 reveal,
                 SettingsMenuItem(
@@ -261,7 +261,7 @@ struct SettingsAutomationsPage: View {
                     isEnabled: !isFixed,
                     isDanger: true,
                     startsSection: true,
-                    icon: Icon.trash.pathData
+                    icon: .trash
                 ),
             ]
         }

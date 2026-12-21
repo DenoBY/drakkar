@@ -97,7 +97,7 @@ struct FilesPage: View {
         let rest = kept.count - names.count
         let summary = showsBuiltIns ? "\(kept.count)" : names.joined(separator: ", ") + (rest > 0 ? " +\(rest)" : "")
         return HStack(spacing: DesignTokens.Space.s8) {
-            SettingsIcon(data: (showsBuiltIns ? Icon.chevronDown : Icon.chevronRight).pathData)
+            SettingsIcon(showsBuiltIns ? .chevronDown : .chevronRight)
                 .icon(
                     size: FilesPageMetrics.chevron,
                     color: Theme.Color.textMuted.color,

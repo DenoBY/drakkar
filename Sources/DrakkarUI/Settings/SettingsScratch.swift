@@ -124,7 +124,7 @@ struct ScratchModeControl: View {
             .zIndex(1)
             HStack(alignment: .top, spacing: DesignTokens.Space.s6) {
                 if mode.isUnsafe {
-                    SettingsIcon(data: Icon.warning.pathData)
+                    SettingsIcon(.warning)
                         .icon(size: ScratchSettingsMetrics.warningIcon, color: Theme.Color.statusWaiting.color)
                         .padding(.top, ScratchSettingsMetrics.warningTop)
                 }

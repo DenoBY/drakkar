@@ -14,7 +14,7 @@ struct FlowSetPane: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             FlowPaneHead(
-                icon: Icon.folder.pathData,
+                icon: .folder,
                 name: set.name,
                 namePlaceholder: "Set name",
                 about: set.about,
@@ -83,7 +83,7 @@ struct FlowPluginPane: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             FlowPaneHead(
-                icon: FlowIcon.plugin,
+                icon: .box,
                 name: status?.plugin?.contents.name ?? line.title,
                 namePlaceholder: "",
                 about: "Imported plugin: loads whole, as its source has it; its lines are read only here.",

@@ -6,21 +6,6 @@ import DrakkarState
 enum SessionGlyph {
     /// Stroke of the glyphs on their 24-point grid.
     static let lineWidth: CGFloat = 2
-
-    static func draw(_ icon: Icon, in rect: NSRect, color: NSColor, width: CGFloat = lineWidth) {
-        guard let context = NSGraphicsContext.current?.cgContext else { return }
-        let scale = min(rect.width, rect.height) / 24
-        context.saveGState()
-        context.translateBy(x: rect.minX, y: rect.minY)
-        context.scaleBy(x: scale, y: scale)
-        context.addPath(icon.path)
-        context.setStrokeColor(color.cgColor)
-        context.setLineWidth(width)
-        context.setLineCap(.round)
-        context.setLineJoin(.round)
-        context.strokePath()
-        context.restoreGState()
-    }
 }
 
 /// A button of the Sessions screens: 12-point text with an optional icon.
@@ -142,7 +127,7 @@ final class SessionButton: NSControl {
         if let glyph {
             let rect = NSRect(x: x, y: (bounds.height - glyphSize) / 2, width: glyphSize, height: glyphSize)
             let color = look == .icon && isEnabled ? iconColor : textColor
-            SessionGlyph.draw(glyph, in: rect, color: color.nsColor)
+            glyph.draw(in: rect, color: color.nsColor, lineWidth: SessionGlyph.lineWidth)
             x += glyphSize + (title.isEmpty ? 0 : gap)
         }
         if !title.isEmpty {

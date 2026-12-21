@@ -66,7 +66,7 @@ private struct SetupProxyToggle: View {
         Button(action: toggle) {
             HStack(spacing: DesignTokens.Space.s4) {
                 Text(title).font(fonts.field).foregroundStyle(color)
-                SettingsIcon(data: Icon.chevronRight.pathData)
+                SettingsIcon(.chevronRight)
                     .icon(size: SetupProxyMetrics.chevron, color: color, lineWidth: Icon.chevronRight.strokeWidth)
                     .rotationEffect(.degrees(isOpen ? 90 : 0))
             }

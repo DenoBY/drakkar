@@ -17,7 +17,7 @@ private struct AutomationCommandChip: View {
                 .foregroundStyle(Theme.Color.textBody.color)
                 .lineLimit(1)
             Button(action: remove) {
-                SettingsIcon(data: Icon.close.pathData)
+                SettingsIcon(.close)
                     .icon(
                         size: AutomationsMetrics.commandRemoveIcon,
                         color: (isHovered ? Theme.Color.textPrimary : Theme.Color.textMuted).color,

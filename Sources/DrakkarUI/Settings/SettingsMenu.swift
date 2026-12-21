@@ -19,7 +19,7 @@ struct SettingsMenuItem: Identifiable {
     /// A divider goes before it.
     var startsSection = false
     /// The line icon in the leading slot of a ``SettingsMenu`` with `leadingSlot`, as SVG path data.
-    var icon: String?
+    var icon: Icon?
     /// The current item of a menu with `leadingSlot`: a ✓ in the slot and a semibold label, no
     /// background, as the menus of Settings › Flows mark it.
     var isCurrent = false
@@ -151,7 +151,7 @@ struct SettingsMenu: View {
                 }
                 Spacer(minLength: DesignTokens.Space.s10)
                 if item.submenu != nil {
-                    SettingsIcon(data: Icon.chevronRight.pathData)
+                    SettingsIcon(.chevronRight)
                         .icon(
                             size: SettingsMenuMetrics.submenuChevron,
                             color: noteColor(item).color,
@@ -208,7 +208,7 @@ struct SettingsMenu: View {
         if item.isCurrent {
             SettingsTick(isOn: true)
         } else if let icon = item.icon {
-            SettingsIcon(data: icon).icon(size: SettingsMenuMetrics.icon, color: iconColor(item).color)
+            SettingsIcon(icon).icon(size: SettingsMenuMetrics.icon, color: iconColor(item).color)
         } else {
             // Empty, the slot still keeps the label in the column of the others.
             Color.clear.frame(height: 1)

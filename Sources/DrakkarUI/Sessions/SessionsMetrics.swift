@@ -18,16 +18,10 @@ enum SessionListMetrics {
     static let clearIcon: CGFloat = 11
     /// The Branch menu under its chip: `width: 300px`.
     static let branchMenuWidth = Scale.length(300)
-    /// Toggles: 28 tall, `padding: 0 10px; gap: 6px`, a 12-point box with 3-point corners.
     static let toggleHeight: CGFloat = DesignTokens.Size.s28
     static let togglePadding: CGFloat = DesignTokens.Space.s10
     static let toggleGap: CGFloat = DesignTokens.Space.s6
     static let toggleBox: CGFloat = 12
-    static let toggleBoxRadius = DesignTokens.Radius.s2xs
-    static let toggleBoxBorder: CGFloat = 1.5
-    /// The tick: a 9-point icon in the 12-point box, stroke 3.5 on its 24-point grid.
-    static let tickInset: CGFloat = 1.5
-    static let tickStroke: CGFloat = 3.5
 
     // MARK: - List
 

@@ -370,7 +370,7 @@ struct AppScreensTests {
     @Test("Settings › Scratch opens by the ids a link names, as Settings › Agents does")
     func scratchPageRoutes() async throws {
         #expect(SettingsPage.scratch.title == "Scratch")
-        #expect(SettingsPage.scratch.icon == Icon.scratch.pathData)
+        #expect(SettingsPage.scratch.icon == .scratch)
 
         let bench = try BenchProject(name: "scratch-page")
         defer { bench.remove() }

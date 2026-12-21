@@ -187,7 +187,7 @@ private struct AutomationTreeChevron: View {
             ui.endEditing()
             toggle()
         } label: {
-            SettingsIcon(data: icon.pathData)
+            SettingsIcon(icon)
                 .icon(
                     size: FlowsSettingsMetrics.chevron,
                     color: Theme.Color.textMuted.color,
@@ -342,7 +342,7 @@ private struct AutomationSkillRow: View {
             AutomationTreeChevron(ui: ui, isExpanded: isExpanded, height: FlowsSettingsMetrics.lineRowHeight) {
                 state.toggle(key)
             }
-            SettingsIcon(data: FlowIcon.skill)
+            SettingsIcon(.book)
                 .icon(size: FlowsSettingsMetrics.icon, color: Theme.Color.textMuted.color)
                 .padding(.trailing, FlowsSettingsMetrics.iconGap)
             VStack(alignment: .leading, spacing: FlowsSettingsMetrics.nameGap) {
@@ -469,7 +469,7 @@ private struct AutomationFolderTreeRow: View {
                 height: FlowsSettingsMetrics.rowHeight,
                 toggle: toggle
             )
-            SettingsIcon(data: Icon.folder.pathData)
+            SettingsIcon(.folder)
                 .icon(size: FilesMetrics.treeIcon, color: Theme.Color.textMuted.color)
                 .padding(.trailing, FileIcon.nameGap)
             Text(node.name)

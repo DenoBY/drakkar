@@ -101,13 +101,13 @@ struct SettingsMachinesPage: View {
     /// The menu of a server's row: Rename… types over its name on its page; Remove machine… asks what goes with it,
     /// offline too, as it may wait for the host to stop.
     static let rowMenuItems = [
-        SettingsMenuItem(id: "rename", label: "Rename…", icon: Icon.pencil.pathData),
+        SettingsMenuItem(id: "rename", label: "Rename…", icon: .pencil),
         SettingsMenuItem(
             id: "remove",
             label: "Remove machine…",
             isDanger: true,
             startsSection: true,
-            icon: Icon.trash.pathData
+            icon: .trash
         ),
     ]
 
@@ -200,7 +200,7 @@ struct SettingsMachinesPage: View {
 
     private func empty(_ machines: MachinesModel) -> some View {
         KitEmptyState(
-            icon: Icon.server.pathData,
+            icon: .server,
             iconLineWidth: Icon.server.strokeWidth,
             title: "No servers yet",
             message:

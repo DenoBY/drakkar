@@ -28,7 +28,6 @@ enum LogTableMetrics {
     static let chipTwinOffset: CGFloat = 6
     static let chipGap: CGFloat = DesignTokens.Space.s8
     /// The tag icon on its 24-point grid: the outline that parts a twin's icons and the hole.
-    static let tagGrid: CGFloat = 24
     static let tagOutline: CGFloat = 2
     static let tagHole = CGRect(x: 5.9, y: 5.9, width: 3.2, height: 3.2)
     /// Least name width a chip shortens to; shorter forms say nothing.
@@ -391,24 +390,24 @@ final class GitLogTable: NSView {
 
     /// Draws a filled `Icon.tag` with its hole, outlined in the row's background so a twin's icons part.
     private func drawTag(at origin: NSPoint, color: RGBA, background: RGBA) {
-        guard let context = NSGraphicsContext.current?.cgContext else { return }
         typealias Dims = LogTableMetrics
-        let grid = Dims.tagGrid
-        let hole = Dims.tagHole
-        context.saveGState()
-        context.translateBy(x: origin.x, y: origin.y)
-        context.scaleBy(x: Dims.chipIcon / grid, y: Dims.chipIcon / grid)
-        context.addPath(Icon.tag.path)
-        context.setFillColor(color.nsColor.cgColor)
-        context.fillPath()
-        context.addPath(Icon.tag.path)
-        context.setStrokeColor(background.nsColor.cgColor)
-        context.setLineWidth(Dims.tagOutline)
-        context.setLineJoin(.round)
-        context.strokePath()
-        context.setFillColor(background.nsColor.cgColor)
-        context.fillEllipse(in: hole)
-        context.restoreGState()
+        let scale = Dims.chipIcon / Icon.tag.grid
+        Icon.tag.draw(
+            in: NSRect(x: origin.x, y: origin.y, width: Dims.chipIcon, height: Dims.chipIcon),
+            color: background.nsColor,
+            lineWidth: Dims.tagOutline,
+            fill: color.nsColor,
+            fillRule: .winding
+        )
+        background.nsColor.setFill()
+        NSBezierPath(
+            ovalIn: NSRect(
+                x: origin.x + Dims.tagHole.minX * scale,
+                y: origin.y + Dims.tagHole.minY * scale,
+                width: Dims.tagHole.width * scale,
+                height: Dims.tagHole.height * scale
+            )
+        ).fill()
     }
 
     private func laneX(_ lane: Int, in row: NSRect) -> CGFloat {

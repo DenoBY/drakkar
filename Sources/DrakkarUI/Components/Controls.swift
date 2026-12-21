@@ -11,6 +11,9 @@ enum ControlMetrics {
     static let tickCorner = CGPoint(x: 0.43, y: 0.32)
     static let tickEnd = CGPoint(x: 0.76, y: 0.70)
     static let tickWidth: CGFloat = 1.8
+    static let filterBoxBorder: CGFloat = 1.5
+    static let filterTickInset: CGFloat = 1.5
+    static let filterTickWidth: CGFloat = 3.5
     /// The dash of a box some of whose items are on, in SwiftUI.
     static let dashStart = CGPoint(x: 0.29, y: 0.5)
     static let dashEnd = CGPoint(x: 0.71, y: 0.5)
@@ -314,31 +317,88 @@ package final class Checkbox: FlippedView {
         weak var owner: Checkbox?
 
         override func draw(_ dirtyRect: NSRect) {
-            let on = owner?.isOn ?? false
-            let enabled = owner?.isEnabled ?? true
-            let radius = DesignTokens.Radius.xs
-            let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: radius, yRadius: radius)
-            if on {
-                (enabled ? Theme.Color.accent : Theme.Color.fillDisabled).nsColor.setFill()
-                path.fill()
-                let tick = NSBezierPath()
-                typealias Dims = ControlMetrics
-                tick.move(to: NSPoint(x: bounds.width * Dims.tickStart.x, y: bounds.height * Dims.tickStart.y))
-                tick.line(to: NSPoint(x: bounds.width * Dims.tickCorner.x, y: bounds.height * Dims.tickCorner.y))
-                tick.line(to: NSPoint(x: bounds.width * Dims.tickEnd.x, y: bounds.height * Dims.tickEnd.y))
-                tick.lineWidth = Dims.tickWidth
-                tick.lineCapStyle = .round
-                tick.lineJoinStyle = .round
-                (enabled ? Theme.Color.onAccent : Theme.Color.textMuted).nsColor.setStroke()
-                tick.stroke()
-            } else {
-                Theme.Color.borderControl.nsColor.setStroke()
-                path.lineWidth = Metrics.borderWidth
-                path.stroke()
-            }
+            Checkbox.drawBox(in: bounds, isOn: owner?.isOn ?? false, isEnabled: owner?.isEnabled ?? true)
         }
 
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
+}
+
+extension Checkbox {
+    struct BoxLook {
+        enum Tick {
+            /// A line through three points given as fractions of the box, y up, in a context that is not flipped.
+            case line(start: CGPoint, corner: CGPoint, end: CGPoint, width: CGFloat)
+            /// ``Icon/tick`` inset from the box and stroked `lineWidth` wide on its grid, in a flipped context.
+            case icon(inset: CGFloat, lineWidth: CGFloat)
+        }
+
+        var radius: CGFloat
+        var border: CGFloat
+        var offBorder: RGBA
+        /// Outlines the box in its fill while on: it then covers what its outline covers while off.
+        var outlinesFill: Bool
+        var tick: Tick
+
+        static let control = BoxLook(
+            radius: DesignTokens.Radius.xs,
+            border: Metrics.borderWidth,
+            offBorder: Theme.Color.borderControl,
+            outlinesFill: false,
+            tick: .line(
+                start: ControlMetrics.tickStart,
+                corner: ControlMetrics.tickCorner,
+                end: ControlMetrics.tickEnd,
+                width: ControlMetrics.tickWidth
+            )
+        )
+        static let sessionsFilter = BoxLook(
+            radius: DesignTokens.Radius.s2xs,
+            border: ControlMetrics.filterBoxBorder,
+            offBorder: Theme.Color.statusIdle,
+            outlinesFill: true,
+            tick: .icon(inset: ControlMetrics.filterTickInset, lineWidth: ControlMetrics.filterTickWidth)
+        )
+    }
+
+    static func drawBox(in rect: NSRect, isOn: Bool, isEnabled: Bool = true, look: BoxLook = .control) {
+        let inset = look.border / 2
+        let shape = NSBezierPath(
+            roundedRect: rect.insetBy(dx: inset, dy: inset),
+            xRadius: look.radius,
+            yRadius: look.radius
+        )
+        shape.lineWidth = look.border
+        guard isOn else {
+            look.offBorder.nsColor.setStroke()
+            shape.stroke()
+            return
+        }
+        let fill = (isEnabled ? Theme.Color.accent : Theme.Color.fillDisabled).nsColor
+        fill.setFill()
+        shape.fill()
+        if look.outlinesFill {
+            fill.setStroke()
+            shape.stroke()
+        }
+        let mark = (isEnabled ? Theme.Color.onAccent : Theme.Color.textMuted).nsColor
+        switch look.tick {
+        case .line(let start, let corner, let end, let width):
+            func point(_ fraction: CGPoint) -> NSPoint {
+                NSPoint(x: rect.minX + rect.width * fraction.x, y: rect.minY + rect.height * fraction.y)
+            }
+            let tick = NSBezierPath()
+            tick.move(to: point(start))
+            tick.line(to: point(corner))
+            tick.line(to: point(end))
+            tick.lineWidth = width
+            tick.lineCapStyle = .round
+            tick.lineJoinStyle = .round
+            mark.setStroke()
+            tick.stroke()
+        case .icon(let inset, let lineWidth):
+            Icon.tick.draw(in: rect.insetBy(dx: inset, dy: inset), color: mark, lineWidth: lineWidth)
+        }
     }
 }
 

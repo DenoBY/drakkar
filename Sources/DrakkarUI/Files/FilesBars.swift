@@ -215,7 +215,7 @@ package final class ConflictBanner: Surface {
 package final class SaveFailedBanner: Surface {
     var onTryAgain: (() -> Void)?
     private let icon = PathIconView(
-        Icon.alert.pathData,
+        .alert,
         size: FilesMetrics.bannerIcon,
         color: Theme.Color.statusError,
         lineWidth: FilesMetrics.bannerIconStroke
@@ -280,7 +280,7 @@ final class ServerPermissionBar: Surface {
     var onStart: (() -> Void)?
     var onNotNow: (() -> Void)?
     private let icon = PathIconView(
-        Icon.warning.pathData,
+        .warning,
         size: FilesMetrics.bannerIcon,
         color: Theme.Color.statusWaiting
     )
