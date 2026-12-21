@@ -113,10 +113,7 @@ struct MachineSetupView: View {
         Group {
             switch verdict {
             case .met: MachineIcon(icon: .check, color: Theme.Color.statusDone, size: MachineMetrics.mark)
-            case .warning:
-                Text("!").font(fonts.field).fontWeight(.bold).foregroundStyle(
-                    Theme.Color.statusWaiting.color
-                )
+            case .warning: KitAlertMark()
             case .blocking: MachineIcon(icon: .close, color: Theme.Color.statusError, size: MachineMetrics.mark)
             }
         }
@@ -333,8 +330,7 @@ struct MachineSetupView: View {
                 HStack(spacing: DesignTokens.Space.s10) {
                     Group {
                         if line.warns {
-                            Text("!").font(fonts.field).fontWeight(.bold)
-                                .foregroundStyle(Theme.Color.statusWaiting.color)
+                            KitAlertMark()
                         } else if let icon = line.icon {
                             MachineIcon(icon: icon)
                         } else {

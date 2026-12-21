@@ -301,6 +301,9 @@ for group in tokens.type.groups {
         guard style.fontSize.hasSuffix("px"), let size = px(style.fontSize) else {
             fail("Bad font size \(style.fontSize) of \(style.name)")
         }
+        guard [400, 500, 600, 700].contains(style.fontWeight) else {
+            fail("Font weight \(style.fontWeight) of \(style.name) has no face in TextStyle.nsFont: add it there first")
+        }
         cssText.append((group.family, style))
         let line: String
         if style.lineHeight.hasSuffix("px"), let value = px(style.lineHeight) {

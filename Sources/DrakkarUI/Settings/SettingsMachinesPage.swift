@@ -227,7 +227,7 @@ private struct MachineListRow: View {
             HStack(spacing: DesignTokens.Space.s10) {
                 MachineIcon(icon: machine.icon, color: isSelected ? Theme.Color.textBody : Theme.Color.textMuted)
                 VStack(alignment: .leading, spacing: ConnectionsMetrics.rowLineGap) {
-                    Text(machine.name).font(fonts.body).fontWeight(.medium)
+                    Text(machine.name).font(fonts.font(DesignTokens.Text.bodyStrong))
                         .foregroundStyle((isSelected ? Theme.Color.textPrimary : Theme.Color.textBody).color)
                     Text(machine.address)
                         .font(machine.kind == .server ? fonts.monoSmall : fonts.font(DesignTokens.Text.caption))
@@ -555,7 +555,7 @@ private struct MachinePane: View {
     private func warning(title: String, text: String) -> some View {
         VStack(alignment: .leading, spacing: DesignTokens.Space.s4) {
             HStack(spacing: DesignTokens.Space.s4) {
-                Text("!").fontWeight(.bold).foregroundStyle(Theme.Color.statusWaiting.color)
+                KitAlertMark()
                 Text(title).foregroundStyle(Theme.Color.textPrimary.color)
             }
             .font(fonts.field)

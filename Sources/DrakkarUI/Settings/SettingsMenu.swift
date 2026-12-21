@@ -139,8 +139,7 @@ struct SettingsMenu: View {
                 }
                 HStack(spacing: DesignTokens.Space.s6) {
                     Text(item.label)
-                        .font(fonts.field)
-                        .fontWeight(item.isCurrent ? .semibold : nil)
+                        .font(fonts.font(item.isCurrent ? DesignTokens.Text.button : DesignTokens.Text.row))
                         .foregroundStyle(labelColor(item).color)
                         .lineLimit(1)
                         .truncationMode(.tail)

@@ -123,7 +123,7 @@ private struct ProxyListRow: View {
             HStack(spacing: DesignTokens.Space.s10) {
                 MachineIcon(icon: machine.icon, color: isSelected ? Theme.Color.textBody : Theme.Color.textMuted)
                 VStack(alignment: .leading, spacing: ConnectionsMetrics.rowLineGap) {
-                    Text(machine.name).font(fonts.body).fontWeight(.medium)
+                    Text(machine.name).font(fonts.font(DesignTokens.Text.bodyStrong))
                         .foregroundStyle((isSelected ? Theme.Color.textPrimary : Theme.Color.textBody).color)
                         .lineLimit(1)
                     // `· loopback` stays whole: the address before it gives way.
@@ -301,7 +301,7 @@ struct ProxyWarning: View {
     var body: some View {
         VStack(alignment: .leading, spacing: DesignTokens.Space.s4) {
             HStack(alignment: .firstTextBaseline, spacing: DesignTokens.Space.s4) {
-                Text("!").fontWeight(.bold).foregroundStyle(Theme.Color.statusWaiting.color)
+                KitAlertMark()
                 Text(title).foregroundStyle(Theme.Color.textPrimary.color)
             }
             .font(fonts.field)

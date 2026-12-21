@@ -95,7 +95,8 @@ struct UseServerView: View {
     /// `primrose · 2 workspaces` and its folder there at the end.
     private func projectRow(_ project: MachineProject) -> some View {
         HStack(spacing: DesignTokens.Space.s8) {
-            Text(project.name).font(fonts.field).fontWeight(.medium).foregroundStyle(Theme.Color.textBody.color)
+            Text(project.name).font(fonts.font(DesignTokens.Text.rowStrong))
+                .foregroundStyle(Theme.Color.textBody.color)
             if let count = project.workspaces, count > 0 {
                 Text("· " + plural(count, "workspace")).font(fonts.small)
                     .foregroundStyle(Theme.Color.textMuted.color)

@@ -540,8 +540,7 @@ private struct FlowTreeRow: View {
             // The tag stands 6 after the name.
             HStack(spacing: DesignTokens.Space.s4) {
                 Text(node.name.isEmpty ? placeholderName : node.name)
-                    .font(fonts.field)
-                    .fontWeight(isBlock ? .medium : nil)
+                    .font(fonts.font(isBlock ? DesignTokens.Text.rowStrong : DesignTokens.Text.row))
                     .foregroundStyle(nameColor.color)
                     .lineLimit(1)
                     .truncationMode(.tail)
