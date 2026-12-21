@@ -64,7 +64,7 @@ struct AutomationRunsTab: View {
         } else {
             AutomationRunRow(model: model, run: run)
                 .contentShape(Rectangle())
-                .pointerStyle(.link)
+                .clickablePointer()
                 .onTapGesture { open(run) }
                 .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(.isButton)

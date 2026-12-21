@@ -654,7 +654,7 @@ private struct ConnectionRow: View {
         .background(RoundedRectangle(cornerRadius: DesignTokens.Radius.sm).fill(fill))
         .opacity(isLifted ? PaneDragMetrics.fadedAlpha : 1)
         .contentShape(Rectangle())
-        .pointerStyle(.link)
+        .clickablePointer()
         .onHover { isHovered = $0 }
         .connectionDragSource(.connection(entry.name), handlers: drag, tip: text.tip, click: select)
         .overlay {

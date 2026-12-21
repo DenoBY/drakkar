@@ -80,7 +80,7 @@ struct ConnectionFolderRow: View {
         }
         .opacity(isLifted ? PaneDragMetrics.fadedAlpha : 1)
         .contentShape(Rectangle())
-        .pointerStyle(.link)
+        .clickablePointer()
         .connectionDragSource(.folder(name), handlers: drag, click: pick)
         .overlay {
             GeometryReader { geometry in

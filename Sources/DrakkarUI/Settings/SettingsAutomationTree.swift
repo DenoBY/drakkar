@@ -142,7 +142,7 @@ private struct AutomationTreeRowFrame<Content: View>: View {
                     .fill(isSelected ? Theme.Color.surfaceSelected.color : Color.clear)
             )
             .contentShape(Rectangle())
-            .pointerStyle(.link)
+            .clickablePointer()
             .onTapGesture(perform: click)
             .overlay {
                 GeometryReader { geometry in

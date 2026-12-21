@@ -466,7 +466,7 @@ private struct FlowTreeRow: View {
                 .fill(isSelected ? Theme.Color.surfaceSelected.color : Color.clear)
         )
         .contentShape(Rectangle())
-        .pointerStyle(.link)
+        .clickablePointer()
         .onTapGesture { select() }
         .overlay { menuArea }
         .accessibilityElement(children: .contain)
