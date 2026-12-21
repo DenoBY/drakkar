@@ -212,8 +212,10 @@ package final class ConnectionAddForm {
 
     // MARK: - Changes
 
-    /// Takes what the fields hold now. A change drops the reason of a failed save, and, unless only the SSH name
-    /// changed, what a test found: the name is not what a test tries.
+    /// Takes what the fields hold now.
+    ///
+    /// A change drops the reason of a failed save, and, unless only the SSH name changed, what a test found: the
+    /// name is not what a test tries.
     package func type(_ typed: Texts) {
         guard typed != texts else { return }
         var renamed = texts

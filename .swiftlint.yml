@@ -672,7 +672,7 @@ custom_rules:
       # file that loses its last one leaves the list.
       - "Sources/DrakkarState/App/HookListening\\.swift"
       - "Sources/DrakkarState/Automations/AutomationsStore\\.swift"
-      - "Sources/DrakkarState/Notices/(AppNotices|HostNoticeRelay)\\.swift"
+      - "Sources/DrakkarState/Notices/(AppNotices|HostNoticeRelay|NoticeWords)\\.swift"
       - "Sources/DrakkarState/Project/Creation/(NewWorkspaceRequest|WorkspaceCreation\\+Children)\\.swift"
       - "Sources/DrakkarState/Project/Setup/WorkspaceSetups(\\+(FullSetup|Groups|Run))?\\.swift"
       - "Sources/DrakkarState/Project/Tabs/ProjectTabs\\+(Open|RowMenu)\\.swift"
