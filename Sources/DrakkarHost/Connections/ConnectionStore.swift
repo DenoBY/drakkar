@@ -21,7 +21,7 @@ import DrakkarProtocol
 /// - `connections.json`: the connections by name.
 /// - `secrets/<connection>/<NAME>.json`: a secret's value with the stamp its client made of it. Names are checked
 ///   before they name a file, so none reaches out of the folder.
-/// - `sign-ins/`: the server's own sign-ins to MCP servers (``ConnectionSignIns``), which a sync never removes.
+/// - `sign-ins/`: the server's own sign-ins to MCP servers (``SignInFiles``), which a sync never removes.
 ///
 /// Without a folder it keeps them only while the host runs.
 package actor ConnectionStore {
@@ -29,11 +29,13 @@ package actor ConnectionStore {
     package static let folderName = "connections"
 
     private let folder: URL?
-    private let log: DrakkarLog
+    nonisolated let log: DrakkarLog
+    nonisolated let now: @Sendable () -> Date
     private var connections: [String: SyncedConnection]?
     private var memorySecrets: [SecretKey: SecretFile] = [:]
     /// The server's own sign-ins.
-    package nonisolated let signIns: ConnectionSignIns
+    package nonisolated let signIns: SignInFiles
+    nonisolated let signInLocks: SignInLocks
     /// Tells of each change of the connections or the sign-ins this process makes, which can change a sign-in's state.
     package nonisolated let changes: AsyncStream<Void>
     private let changed: AsyncStream<Void>.Continuation
@@ -48,12 +50,10 @@ package actor ConnectionStore {
         self.folder = folder
         self.log = log
         (changes, changed) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
-        signIns = ConnectionSignIns(
-            folder: folder?.appending(path: ConnectionSignIns.folderName, directoryHint: .isDirectory),
-            log: log,
-            changed: changed,
-            now: now
-        )
+        self.now = now
+        let signInFolder = folder?.appending(path: SignInFiles.folderName, directoryHint: .isDirectory)
+        signIns = SignInFiles(folder: signInFolder, log: log, changed: changed)
+        signInLocks = SignInLocks(folder: signInFolder) { try? SignInFiles.makePrivateFolder($0) }
     }
 
     /// The connections kept, by name.
@@ -70,14 +70,11 @@ package actor ConnectionStore {
         changed.yield()
     }
 
-    /// Removes connections and their secrets' values, and signs the server out of them, their clients kept
-    /// (``ConnectionSignIns/signOutDeleted(_:poster:)``).
+    /// Removes connections and their secrets' values; their sign-ins are the caller's to end
+    /// (``MachineSignIns/signOutDeleted(_:revoking:)``).
     ///
-    /// - Parameters:
-    ///   - names: The connections.
-    ///   - poster: Sends the revocations of the sign-ins.
     /// - Throws: `HostError.internal`.
-    func delete(_ names: [String], poster: any SignInPoster) async throws(HostError) {
+    func delete(_ names: [String]) throws(HostError) {
         var connections = try loaded()
         for name in names {
             connections[name] = nil
@@ -85,7 +82,6 @@ package actor ConnectionStore {
             try removeSecrets(of: name)
         }
         try save(connections)
-        try await signIns.signOutDeleted(names, poster: poster)
         changed.yield()
     }
 

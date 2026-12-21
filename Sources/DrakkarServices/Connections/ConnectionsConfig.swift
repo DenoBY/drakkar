@@ -373,7 +373,9 @@ package actor ConnectionsConfig {
         await startMoving()
         defer { endMoving() }
         // A renewal in another process would write its rotated token under the old name, after the move.
-        guard let signInLocks = await signIns.lock(renames.flatMap { [$0.from, $0.to] }) else { throw .signInBusy }
+        guard let signInLocks = await signIns.records.lock(renames.flatMap { [$0.from, $0.to] }) else {
+            throw .signInBusy
+        }
         defer { signInLocks.release() }
         var allowed = try allowedForWriting()
         var live = try readableLive()
@@ -417,7 +419,7 @@ package actor ConnectionsConfig {
             await undoRename(moved, plainSecrets: plainSecrets, isStuck: isStuck, liveBefore: liveBefore, after: error)
             throw error
         }
-        signIns.noteRenamed(renames.map(\.from))
+        signIns.records.noteRenamed(renames.map(\.from))
         forgetMoving()
     }
 

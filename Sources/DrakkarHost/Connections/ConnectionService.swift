@@ -19,13 +19,14 @@ struct ConnectionService: CallService {
     let store: ConnectionStore
     /// Runs `curl` for the revocations of a Sign out and of a deletion.
     let processes: any ProcessRunner
+    let link: EngineLink
     /// The host's home folder, which a key's `~/` names, as `drakkar-host mcp-ssh` reads it.
     var home: String = SSHKeyPath.home
 
     var group: String { "connection" }
 
-    private var revocations: CurlSignInPoster {
-        CurlSignInPoster(processes: processes, folder: FileManager.default.temporaryDirectory)
+    private var signIns: ServerSignIns {
+        store.machineSignIns(processes: processes, folder: FileManager.default.temporaryDirectory)
     }
 
     func answer(_ call: HostCall) async throws -> CallReply {
@@ -39,7 +40,8 @@ struct ConnectionService: CallService {
         case .put(let connection):
             try await store.put(connection)
         case .delete(let names):
-            try await store.delete(names, poster: revocations)
+            try await store.delete(names)
+            try await signIns.signOutDeleted(names, revoking: try link.engine().background)
         case .secretList:
             return .value(try await store.secrets())
         case .secretPut(let key, let value, let stamp):
@@ -60,15 +62,22 @@ struct ConnectionService: CallService {
         case .signInList:
             return .value(await store.signInStates())
         case .signInPut(let connection, let record):
-            try await store.signIns.put(record, of: connection)
+            try Self.checkNames([connection])
+            _ = try await signIns.keep(record, of: connection)
         case .signInDelete(let connection):
-            try await store.signIns.signOut(of: connection, poster: revocations)
+            try Self.checkNames([connection])
+            try await signIns.signOut(connection)
         case .signInRename(let from, let to):
-            try await store.signIns.rename(from: from, to: to)
+            try Self.checkNames([from, to])
+            try await signIns.rename(from: from, to: to)
         default:
             break
         }
         return .value(Empty())
+    }
+
+    private static func checkNames(_ connections: [String]) throws(HostError) {
+        guard connections.allSatisfy(SyncedConnection.isValidName) else { throw .refused(.invalidName) }
     }
 
     /// Looks at the file at `path`, `~/` being `home`, as `ssh` takes a key: a plain file its group and others don't

@@ -25,7 +25,7 @@ extension MachineConnectionGateway {
             program: "drakkar-host",
             connections: connections,
             servers: ServerGatewayServers(
-                signIns: connections.signIns,
+                signIns: connections.signIns(processes: processes, folder: folder),
                 processes: processes,
                 environment: environment,
                 folder: folder,
@@ -54,7 +54,7 @@ extension ConnectionCallJournal {
 }
 
 private struct ServerGatewayServers: GatewayServers {
-    let signIns: ConnectionSignIns
+    let signIns: ServerSignIns
     let processes: any ProcessRunner
     let environment: [String: String]
     let folder: URL
@@ -83,8 +83,7 @@ private struct ServerGatewayServers: GatewayServers {
                 signIn: ServerSignIn(
                     connection: resolved.connection.name,
                     serverURL: server.url,
-                    signIns: signIns,
-                    poster: CurlSignInPoster(processes: processes, folder: folder)
+                    signIns: signIns
                 ),
                 transport: MCPCurlTransport(processes: processes, folder: folder),
                 timeout: timeout
@@ -99,11 +98,11 @@ private struct ServerSignIn: MCPSignInSource {
     let connection: String
     /// The server's address now: a sign-in to another resource is none.
     let serverURL: String
-    let signIns: ConnectionSignIns
-    let poster: any SignInPoster
+    let signIns: ServerSignIns
 
     func authorization(rejected: String?) async -> String? {
-        await signIns.authorization(of: connection, serverURL: serverURL, rejected: rejected, poster: poster)
+        // A record that was not kept is told by the log; the call then goes on as one not signed in.
+        try? await signIns.authorization(for: connection, serverURL: serverURL, rejected: rejected)
     }
 }
 

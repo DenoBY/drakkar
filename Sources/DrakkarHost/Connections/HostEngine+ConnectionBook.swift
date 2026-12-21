@@ -51,7 +51,7 @@ extension HostEngine {
         link: EngineLink
     ) -> [any CallService] {
         switch role {
-        case .server: replica.map { [ConnectionService(store: $0, processes: processes)] } ?? []
+        case .server: replica.map { [ConnectionService(store: $0, processes: processes, link: link)] } ?? []
         case .userMac: book == nil ? [] : [ConnectionBookService(link: link)]
         case .scheduler: []
         }
