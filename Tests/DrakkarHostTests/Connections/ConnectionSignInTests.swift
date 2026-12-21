@@ -126,7 +126,7 @@ struct ConnectionSignInTests {
         try await connections.putSignIn(Self.record(access: "access-2", refresh: "refresh-2"), of: "work.atlassian")
         try await ConnectionsSync.bring(connections, to: ConnectionsSource(connections: [other], secrets: [:]))
         #expect(await eventually { curl.requests.contains { $0.body.contains("token=refresh-2") } })
-        let deleted = try #require(await store.signIns.record(of: "work.atlassian"))
+        let deleted = try #require(await store.signIns.signIn(of: "work.atlassian"))
         #expect(deleted.session == nil && !deleted.expired)
         #expect(deleted.client == Self.record().client)
         let kept = try String(contentsOf: folder.appending(path: "sign-ins/work.atlassian.json"), encoding: .utf8)
@@ -141,35 +141,39 @@ struct ConnectionSignInTests {
         let temp = try TempFolder()
         let store = ConnectionStore(folder: temp.url.appending(path: ConnectionStore.folderName), log: .silent)
         try await store.put(Self.atlassian)
-        try await store.signIns.put(Self.record(), of: "atlassian")
+        try await store.signIns.setSignIn(Self.record(), of: "atlassian")
 
         let held = HeldPoster(answer: FakeCurl.Answer(status: 200))
-        try await store.delete(["atlassian"], poster: held)
+        let background = TaskBag()
+        try await store.delete(["atlassian"])
+        try await store.machineSignIns(poster: held).signOutDeleted(["atlassian"], revoking: background)
         await held.started()
+        #expect(!background.isEmpty)
         #expect(try await store.list().isEmpty)
-        #expect(await store.signIns.record(of: "atlassian")?.session == nil)
+        #expect(await store.signIns.signIn(of: "atlassian")?.session == nil)
 
         try await store.put(Self.atlassian)
         let client = Self.record().client
         let back = ConnectionSignInState(connection: "atlassian", status: .signedOut, client: client)
         #expect(await store.signInStates() == [back])
-        let record = try #require(await store.signIns.record(of: "atlassian"))
+        let record = try #require(await store.signIns.signIn(of: "atlassian"))
         #expect(record.reusableClient(issuer: client.issuer) == client)
         held.release()
+        await background.ended()
     }
 
     @Test("A broken or older sign-in is set aside under a hidden name, never read as a connection's; a newer stays")
     func keptBesideHidden() async throws {
         let temp = try TempFolder()
         let folder = temp.url.appending(path: "connections/sign-ins")
-        let signIns = ConnectionSignIns(folder: folder, log: .silent)
-        try await signIns.put(Self.record(access: "dotted"), of: "api.v1")
+        let signIns = SignInFiles(folder: folder, log: .silent)
+        try await signIns.setSignIn(Self.record(access: "dotted"), of: "api.v1")
         let api = folder.appending(path: "api.json")
         try Data("not json".utf8).write(to: api)
-        try await signIns.put(Self.record(), of: "api")
+        try await signIns.setSignIn(Self.record(), of: "api")
         try Data(#"{"version":0}"#.utf8).write(to: api)
-        #expect(await signIns.record(of: "api") == nil)
-        try await signIns.put(Self.record(), of: "api")
+        #expect(await signIns.signIn(of: "api") == nil)
+        try await signIns.setSignIn(Self.record(), of: "api")
 
         let names = try FileManager.default.contentsOfDirectory(atPath: folder.path(percentEncoded: false))
         let files = Set(names.filter { $0.hasSuffix(".json") })
@@ -180,10 +184,20 @@ struct ConnectionSignInTests {
 
         let newer = Data(#"{"version":2}"#.utf8)
         try newer.write(to: api)
-        await #expect(throws: HostError.internal) { try await signIns.put(Self.record(), of: "api") }
-        await #expect(throws: HostError.internal) { try await signIns.rename(from: "api.v1", to: "api") }
+        await #expect(throws: HostError.internal) { try await signIns.setSignIn(Self.record(), of: "api") }
+        await #expect(throws: HostError.internal) { try await signIns.moveSignIn(from: "api.v1", to: "api") }
         #expect(try Data(contentsOf: api) == newer)
-        #expect(await signIns.record(of: "api.v1") == Self.record(access: "dotted"))
+        #expect(await signIns.signIn(of: "api.v1") == Self.record(access: "dotted"))
+    }
+
+    private static func process(in folder: URL, at now: Date, poster: any SignInPoster) -> ServerSignIns {
+        MachineSignIns(
+            store: SignInFiles(folder: folder, log: .silent),
+            locks: SignInLocks(folder: folder) { try? SignInFiles.makePrivateFolder($0) },
+            poster: poster,
+            log: .silent,
+            now: { now }
+        )
     }
 
     // MARK: - One change at a time
@@ -193,34 +207,31 @@ struct ConnectionSignInTests {
         let temp = try TempFolder()
         let folder = temp.url.appending(path: "connections/sign-ins")
         let later = Self.now.addingTimeInterval(7200)
-        let renewing = ConnectionSignIns(folder: folder, log: .silent, now: { later })
-        let other = ConnectionSignIns(folder: folder, log: .silent, now: { later })
-        try await renewing.put(Self.record(), of: "atlassian")
-
         let held = HeldPoster(answer: Self.tokens)
-        let renewal = Task {
-            await renewing.authorization(of: "atlassian", serverURL: Self.url, poster: held)
-        }
+        let revocations = FakePoster(answer: FakeCurl.Answer(status: 200))
+        let renewing = Self.process(in: folder, at: later, poster: held)
+        let other = Self.process(in: folder, at: later, poster: revocations)
+        _ = try await renewing.keep(Self.record(), of: "atlassian")
+
+        let renewal = Task { try await renewing.authorization(for: "atlassian", serverURL: Self.url) }
         await held.started()
         let again = Self.record(access: "access-9", signedInAt: later)
-        let put = Task { try await other.put(again, of: "atlassian") }
+        let put = Task { try await other.keep(again, of: "atlassian") }
         held.release()
-        #expect(await renewal.value == "Bearer fresh")
-        try await put.value
-        #expect(await renewing.record(of: "atlassian") == again)
+        #expect(try await renewal.value == "Bearer fresh")
+        _ = try await put.value
+        #expect(try await renewing.record(of: "atlassian") == again)
 
-        try await renewing.put(Self.record(), of: "atlassian")
+        _ = try await renewing.keep(Self.record(), of: "atlassian")
         let heldAgain = HeldPoster(answer: Self.tokens)
-        let second = Task {
-            await renewing.authorization(of: "atlassian", serverURL: Self.url, poster: heldAgain)
-        }
+        let renewingAgain = Self.process(in: folder, at: later, poster: heldAgain)
+        let second = Task { try await renewingAgain.authorization(for: "atlassian", serverURL: Self.url) }
         await heldAgain.started()
-        let revocations = FakePoster(answer: FakeCurl.Answer(status: 200))
-        let signOut = Task { try await other.signOut(of: "atlassian", poster: revocations) }
+        let signOut = Task { try await other.signOut("atlassian") }
         heldAgain.release()
-        _ = await second.value
+        _ = try await second.value
         try await signOut.value
-        let record = try #require(await renewing.record(of: "atlassian"))
+        let record = try #require(try await renewing.record(of: "atlassian"))
         #expect(record.session == nil && !record.expired)
         #expect(revocations.bodies == ["token=refresh-2&token_type_hint=refresh_token&client_id=client-1"])
     }
@@ -230,15 +241,15 @@ struct ConnectionSignInTests {
         let temp = try TempFolder()
         let folder = temp.url.appending(path: "connections/sign-ins")
         let later = Self.now.addingTimeInterval(7200)
-        let first = ConnectionSignIns(folder: folder, log: .silent, now: { later })
-        let second = ConnectionSignIns(folder: folder, log: .silent, now: { later })
-        try await first.put(Self.record(), of: "atlassian")
         let poster = FakePoster(answer: Self.tokens, delay: .milliseconds(200))
-        async let one = first.authorization(of: "atlassian", serverURL: Self.url, poster: poster)
-        async let two = second.authorization(of: "atlassian", serverURL: Self.url, poster: poster)
-        #expect(await [one, two] == ["Bearer fresh", "Bearer fresh"])
+        let first = Self.process(in: folder, at: later, poster: poster)
+        let second = Self.process(in: folder, at: later, poster: poster)
+        _ = try await first.keep(Self.record(), of: "atlassian")
+        async let one = first.authorization(for: "atlassian", serverURL: Self.url)
+        async let two = second.authorization(for: "atlassian", serverURL: Self.url)
+        #expect(try await [one, two] == ["Bearer fresh", "Bearer fresh"])
         #expect(poster.bodies.count == 1)
-        #expect(await second.record(of: "atlassian")?.session?.refreshToken == "refresh-2")
+        #expect(try await second.record(of: "atlassian")?.session?.refreshToken == "refresh-2")
     }
 
     // MARK: - Calls
@@ -259,7 +270,7 @@ struct ConnectionSignInTests {
     ) async throws -> Server {
         let store = ConnectionStore(folder: temp.url.appending(path: "connections"), log: .silent, now: { now })
         try await store.put(connection)
-        try await store.signIns.put(record, of: "atlassian")
+        try await store.signIns.setSignIn(record, of: "atlassian")
         let journal = ConnectionCallJournal(inMachineFolder: temp.url.appending(path: "machine"), log: .silent)
         let gateway = MachineConnectionGateway.server(
             connections: ServerAutomationConnections(store: store, program: "/bin/false", log: .silent),
@@ -292,7 +303,7 @@ struct ConnectionSignInTests {
         #expect(renewals.count == 1)
         #expect(renewals.first?.body.contains("refresh_token=refresh-1") == true)
         #expect(!curl.requests.flatMap(\.arguments).contains { $0.contains("refresh-1") || $0.contains("fresh") })
-        let record = try #require(await store.signIns.record(of: "atlassian"))
+        let record = try #require(await store.signIns.signIn(of: "atlassian"))
         #expect(record.session?.accessToken == "fresh")
         #expect(record.session?.refreshToken == "refresh-2")
         #expect(journal.records()["atlassian"]?.failure == nil)
@@ -341,7 +352,7 @@ struct ConnectionSignInTests {
         let (expiring, store) = (refusingServer.gateway, refusingServer.store)
         let refused = await expiring.call("atlassian", tool: "search", arguments: [:], for: Self.caller)
         #expect(refused.isError)
-        let record = try #require(await store.signIns.record(of: "atlassian"))
+        let record = try #require(await store.signIns.signIn(of: "atlassian"))
         #expect(record.expired && record.session == nil)
         #expect(await store.signInStates().first?.status == .expired)
         await gateway.stopAll()
@@ -434,13 +445,13 @@ struct ConnectionSignInTests {
         #expect(await changes.next() == .changed(signedIn))
 
         // A run's own process renews it, and the server says the grant is gone.
-        let run = ConnectionSignIns(
-            folder: folder.appending(path: ConnectionSignIns.folderName),
-            log: .silent,
-            now: { Self.now.addingTimeInterval(7200) }
-        )
         let refusal = FakePoster(answer: FakeCurl.Answer(status: 400, body: #"{"error":"invalid_grant"}"#))
-        #expect(await run.authorization(of: "atlassian", serverURL: Self.url, poster: refusal) == nil)
+        let run = Self.process(
+            in: folder.appending(path: SignInFiles.folderName),
+            at: Self.now.addingTimeInterval(7200),
+            poster: refusal
+        )
+        #expect(try await run.authorization(for: "atlassian", serverURL: Self.url) == nil)
         let expired = ConnectionSignInState(connection: "atlassian", status: .expired, client: signedIn.client)
         #expect(await changes.next() == .changed(expired))
 
@@ -477,6 +488,7 @@ final class FakeCurl: ProcessRunner {
         var status: Int
         var headers: [String: String] = [:]
         var body: String = ""
+        var hold: Latch?
     }
 
     private let answer: @Sendable (Request) -> Answer
@@ -523,9 +535,13 @@ final class FakeCurl: ProcessRunner {
         }
         let fails = arguments.contains("--fail-with-body") && answer.status >= 400
         return AsyncThrowingStream { continuation in
-            continuation.yield(.stdout(Data(answer.body.utf8)))
-            continuation.yield(.exited(fails ? 22 : 0))
-            continuation.finish()
+            let answering = Task {
+                await answer.hold?.wait()
+                continuation.yield(.stdout(Data(answer.body.utf8)))
+                continuation.yield(.exited(fails ? 22 : 0))
+                continuation.finish()
+            }
+            continuation.onTermination = { _ in answering.cancel() }
         }
     }
 

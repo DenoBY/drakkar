@@ -395,8 +395,9 @@ package struct ServerAutomationConnections: AutomationConnectionSource {
 
     package func removeLeftovers(olderThan moment: Date) {}
 
-    /// The server's own sign-ins to the MCP servers of the connections.
-    var signIns: ConnectionSignIns { store.signIns }
+    func signIns(processes: any ProcessRunner, folder: URL) -> ServerSignIns {
+        store.machineSignIns(processes: processes, folder: folder)
+    }
 
     /// The plain secrets the agents of `target` start with, by variable: those bound to its project, every one
     /// ``ConnectionEnv/reachesScratch(_:)`` lets in for Scratch; none of two that clash.

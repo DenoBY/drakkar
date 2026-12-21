@@ -124,6 +124,16 @@ custom_rules:
       - string
     message: "ARCH-21: the gateway of connections and its channels are one for every machine (DrakkarLocalFiles/Connections): a machine gives GatewayConnections, GatewayServers, GatewaySSH and MCPHTTPTransport"
     severity: error
+  one_connection_sign_in:
+    included: "Sources/.*\\.swift"
+    excluded: "Sources/(DrakkarLocalFiles/Connections|DrakkarModel/MCP/OAuth)/"
+    regex: "\\.(refreshRequest|revocationRequest|expiring|signedOut)\\(\\)|\\.(refreshed\\(with|afterFailedRefresh\\(|mayReplace\\(|setSignIn\\(|moveSignIn\\()"
+    excluded_match_kinds:
+      - comment
+      - doccomment
+      - string
+    message: "ARCH-21: a sign-in's record is renewed, expired, signed out and moved only by MachineSignIns (DrakkarLocalFiles/Connections), under its lock: a machine gives SignInStore, SignInLocks and SignInPoster"
+    severity: error
   no_tool_text:
     included: "(Sources|Tests)/.*\\.swift"
     excluded: "Sources/DrakkarModel/"

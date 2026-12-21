@@ -31,6 +31,7 @@ private final class FakeOAuthServer: Sendable {
         var accessLifetime = 3600
         var insecureTokenEndpoint = false
         var revocationFails = false
+        var forgotItsClients = false
         /// What a renewal's answer waits for.
         var refreshHold: Latch?
     }
@@ -175,6 +176,7 @@ private final class FakeOAuthServer: Sendable {
         state.withLock { state in
             switch form["grant_type"] {
             case "authorization_code":
+                guard !state.forgotItsClients else { return json(#"{"error":"invalid_client"}"#, status: 401) }
                 guard let code = form["code"], let grant = state.codes.removeValue(forKey: code),
                     grant.clientID == form["client_id"], grant.redirect == form["redirect_uri"],
                     grant.resource == "\(origin)/mcp", form["resource"] == grant.resource,
@@ -267,7 +269,15 @@ private struct SignInFixture {
     }
 
     func authorization(_ signIns: ConnectionSignIns? = nil) async throws -> String? {
-        try await (signIns ?? config.signIns).authorization(for: "srv", serverURL: oauth.url)
+        try await (signIns ?? config.signIns).records.authorization(for: "srv", serverURL: oauth.url)
+    }
+
+    func authorization(at serverURL: String) async throws -> String? {
+        try await config.signIns.records.authorization(for: "srv", serverURL: serverURL)
+    }
+
+    func status(at serverURL: String? = nil) async throws -> MCPSignInStatus {
+        try await record()?.status(serverURL: serverURL ?? oauth.url) ?? .signedOut
     }
 
     func test() async throws -> Result<[MCPTool], ConnectionFailure> {
@@ -305,7 +315,7 @@ struct MCPOAuthTests {
         #expect(try await fixture.record() == record)
         #expect(fixture.keychain.items[SignInFixture.account] != nil)
         #expect(
-            try await fixture.config.signIns.status(of: "srv", serverURL: fixture.oauth.url)
+            try await fixture.status()
                 == .signedIn(at: try #require(record.session).signedInAt)
         )
         let paths = fixture.oauth.requests.map { URLComponents(string: $0.path)?.path ?? "" }
@@ -404,7 +414,7 @@ struct MCPOAuthTests {
 
     @Test func aSignInCancelledWhileItWaitsForTheLockWritesNothing() async throws {
         let fixture = try await SignInFixture()
-        let rename = try #require(await fixture.signIns().lock(["srv"]))
+        let rename = try #require(await fixture.signIns().records.lock(["srv"]))
         let signIn = Task { await signInError { try await fixture.signIn() } }
         #expect(await eventually { fixture.oauth.requests.contains { $0.path == "/token" } })
 
@@ -476,6 +486,28 @@ struct MCPOAuthTests {
         #expect(again.client == first.client)
         #expect(fixture.oauth.now.registrations == 1)
         #expect(try await fixture.record() == nil)
+    }
+
+    @Test func aServersClientItsAuthorizationServerForgotIsNotOfferedAgain() async throws {
+        let fixture = try await SignInFixture()
+        let signIns = fixture.config.signIns
+        let signIn = { (place: MCPSignInPlace) in
+            try await signIns.signIn("srv", server: fixture.server, for: place, open: browser)
+        }
+        let first = try await signIn(.server(name: "dev-1", previous: nil))
+        let withItsClient = MCPSignInPlace.server(name: "dev-1", previous: first.client)
+
+        fixture.oauth.change { $0.forgotItsClients = true }
+        let refusal = await signInError { try await signIn(withItsClient) }
+        guard case .refused = refusal else {
+            Issue.record("the sign-in was not refused")
+            return
+        }
+
+        fixture.oauth.change { $0.forgotItsClients = false }
+        let again = try await signIn(withItsClient)
+        #expect(again.client != first.client)
+        #expect(fixture.oauth.now.registrations == 2)
     }
 
     // MARK: - Tokens of calls
@@ -574,7 +606,7 @@ struct MCPOAuthTests {
         #expect(record.expired)
         #expect(record.session == nil)
         #expect(record.client == signedIn.client)
-        #expect(try await fixture.config.signIns.status(of: "srv", serverURL: fixture.oauth.url) == .expired)
+        #expect(try await fixture.status() == .expired)
     }
 
     @Test func a401ToTheTokenRenewsItOnceAndTriesAgain() async throws {
@@ -598,7 +630,7 @@ struct MCPOAuthTests {
         guard case .failure(let failure) = try await fixture.test() else { Issue.record("connected"); return }
 
         #expect(failure.cause == .needsSignIn)
-        #expect(try await fixture.config.signIns.status(of: "srv", serverURL: fixture.oauth.url) == .expired)
+        #expect(try await fixture.status() == .expired)
     }
 
     @Test func aRecordForAnotherAddressIsNotSent() async throws {
@@ -606,11 +638,11 @@ struct MCPOAuthTests {
         try await fixture.signIn()
 
         #expect(
-            try await fixture.config.signIns.authorization(for: "srv", serverURL: "https://elsewhere.example/mcp")
+            try await fixture.authorization(at: "https://elsewhere.example/mcp")
                 == nil
         )
         #expect(
-            try await fixture.config.signIns.status(of: "srv", serverURL: "https://elsewhere.example/mcp") == .signedOut
+            try await fixture.status(at: "https://elsewhere.example/mcp") == .signedOut
         )
     }
 
@@ -620,8 +652,8 @@ struct MCPOAuthTests {
         record.resource = "http://mcp.corp/mcp"
         try await fixture.config.secrets.setSignIn(record, of: "srv")
 
-        #expect(try await fixture.config.signIns.authorization(for: "srv", serverURL: "http://mcp.corp/mcp") == nil)
-        #expect(try await fixture.config.signIns.status(of: "srv", serverURL: "http://mcp.corp/mcp") == .signedOut)
+        #expect(try await fixture.authorization(at: "http://mcp.corp/mcp") == nil)
+        #expect(try await fixture.status(at: "http://mcp.corp/mcp") == .signedOut)
     }
 
     @Test func aServersErrorShowsNeitherTheTokenNorAValueToTheAgentOrTheJournal() async throws {
@@ -668,7 +700,7 @@ struct MCPOAuthTests {
         let record = try #require(try await fixture.record())
         #expect(record.session == nil)
         #expect(record.client == signedIn.client)
-        #expect(try await fixture.config.signIns.status(of: "srv", serverURL: fixture.oauth.url) == .signedOut)
+        #expect(try await fixture.status() == .signedOut)
     }
 
     @Test func aRevocationThatFailsStillSignsOut() async throws {
