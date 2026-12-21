@@ -469,4 +469,5 @@ private final class FakeUpdates: AppUpdater {
     func choose(_ choice: UpdateChoice) {}
     func cancel() {}
     func restart() {}
+    func restartRefused() {}
 }

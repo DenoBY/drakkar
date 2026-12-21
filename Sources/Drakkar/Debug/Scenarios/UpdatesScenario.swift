@@ -14,7 +14,7 @@ import Foundation
 /// to the corner of the status bar and opened again from its list, a download that failed and Retry, ready with the busy agents listed,
 /// an installation that stopped (no permission, a damaged download) and Retry. With automatic updates off a find is told with
 /// Install…, and a background download that failed with Retry. A held installation that ended without installing leaves
-/// Ready quietly, and Check for Updates… asks again.
+/// Ready quietly, and Check for Updates… asks again. A newer version that replaces a downloaded one is told in its place.
 ///
 /// The updater is ``PlayedUpdater``: the scenario plays what Sparkle tells, as drakkar.run's answer has no window.
 enum UpdatesScenario {
@@ -36,11 +36,14 @@ enum UpdatesScenario {
             "Sources/Drakkar/MainMenu.swift",
             "Sources/Drakkar/Debug/Scenarios/PlayedUpdater.swift",
             "Sources/DrakkarState/App/UpdateHold.swift",
+            "Sources/DrakkarState/App/UpdateReplacement.swift",
+            "Sources/DrakkarState/App/UpdateWatch.swift",
         ),
         summary: "Updates: a background download's notice with What's new and Restart now over busy agents; the "
             + "update window checking, failing, up to date, the update found, downloading, hidden to the status "
             + "bar's corner and back from its list, failing and ready, an installation that stopped; "
-            + "Install… with automatic updates off; a failed background download's Retry",
+            + "Install… with automatic updates off; a failed background download's Retry; a newer version in place of "
+            + "a downloaded one",
         playsUpdates: true
     ) { s in
         let updater = try s.found(s.app.playedUpdater, "the played updater")
@@ -61,6 +64,7 @@ enum UpdatesScenario {
         try await manual(updater, window: window, s: s)
         try await automaticOff(updater, window: window, s: s)
         try await heldInstallationEnded(updater, window: window, s: s)
+        try await replacedByNewer(updater, window: window, s: s)
     }
 
     // MARK: - The background path
@@ -507,6 +511,42 @@ enum UpdatesScenario {
             try s.user.press(try s.ui.button("Later", in: window, inside: dialog))
         } expect: {
             try s.check(s.ui.dialog("Drakkar 0.1.3 is available", in: window) == nil, "the window closed", got: "open")
+        }
+    }
+
+    // MARK: - A newer version in place of a downloaded one
+
+    private static func replacedByNewer(
+        _ updater: PlayedUpdater,
+        window: NSWindow,
+        s: ScenarioContext
+    ) async throws {
+        let newer = UpdateSample.offer("0.1.4")
+        try await s.step("Sparkle has 0.1.3 downloaded in the background") {
+            updater.play(.ready(offer))
+        } expect: {
+            _ = try s.notice("Drakkar 0.1.3 is ready", in: window)
+        }
+
+        try await s.step("0.1.4 is out and downloads in its place") {
+            updater.play(.readyWithdrawn(offer), .downloadingInBackground(newer))
+        } expect: {
+            try s.check((try? s.notice("Drakkar 0.1.3 is ready", in: window)) == nil, "the notice gone", got: "shown")
+            let corner = try s.ui.activityCorner(in: window)
+            try s.check(
+                corner.toolTip?.hasPrefix("Downloading Drakkar 0.1.4") == true,
+                "the download in the status bar",
+                got: corner.toolTip ?? "none"
+            )
+        }
+
+        let restarts = updater.restarts
+        try await s.step("0.1.4 is downloaded") {
+            updater.play(.ready(newer))
+        } expect: {
+            let notice = try s.notice("Drakkar 0.1.4 is ready", in: window)
+            _ = try s.ui.button("Restart now", in: window, inside: notice)
+            try s.check(updater.restarts == restarts, "no restart by itself", got: "\(updater.restarts - restarts)")
         }
     }
 }

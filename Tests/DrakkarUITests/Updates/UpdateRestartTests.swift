@@ -16,6 +16,7 @@ private final class RestartCounter: AppUpdater {
     func choose(_ choice: UpdateChoice) {}
     func cancel() {}
     func restart() { restarts += 1 }
+    func restartRefused() {}
 }
 
 @MainActor
