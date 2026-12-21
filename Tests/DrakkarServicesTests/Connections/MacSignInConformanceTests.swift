@@ -29,7 +29,7 @@ private struct MacSignInMachine: SignInCheckMachine {
         let http = try await FakeHTTPServer { request in
             let ask = SignInSetup.Ask(path: request.path, body: String(bytes: request.body, encoding: .utf8) ?? "")
             let reply = setup.authorizationServer(ask)
-            return FakeHTTPServer.Response(status: reply.status, body: reply.body)
+            return FakeHTTPServer.Response(status: reply.status, body: reply.body, hold: reply.hold)
         }
         let url = http.url
         return SignInStand(
@@ -40,7 +40,8 @@ private struct MacSignInMachine: SignInCheckMachine {
                 let server = MCPHTTPServer(url: url)
                 _ = try await config.saveFromForm(Connection(name: name, kind: .mcpHTTP(server)), replacing: nil)
             },
-            keep: { record, name in _ = try await signIns.records.keep(record, of: name) },
+            keep: { try await config.signIns.records.keep($0, of: $1, unlessRenamedSince: $2) },
+            renames: { config.signIns.records.renames(of: $0) },
             record: { try await signIns.record(of: $0) },
             authorization: { try await signIns.records.authorization(for: $0, serverURL: url, rejected: $1) },
             signOut: { try await signIns.signOut($0) },
@@ -48,6 +49,7 @@ private struct MacSignInMachine: SignInCheckMachine {
             delete: { name in
                 _ = try await book.remove(name)
                 try await book.eraseValues(of: name)
+                await book.revocationsOfDeleted.ended()
             }
         )
     }

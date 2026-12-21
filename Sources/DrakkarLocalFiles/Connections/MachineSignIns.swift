@@ -33,8 +33,9 @@ package enum SignInLimits {
 
 /// A machine's sign-ins to the MCP HTTP servers of its connections (OAuth 2.1, as MCP's authorization asks), this
 /// Mac's and a server's: the token of each call, its renewal, and what Sign out, a rename and a deletion do to a
-/// record. The machine only keeps the records and sends the requests.
+/// record.
 ///
+/// The machine only keeps the records and sends the requests.
 /// A record changes only under its connection's lock, and a renewal writes only over the record it read, so a
 /// sign-in, Sign out or rename meanwhile wins.
 package struct MachineSignIns<Store: SignInStore>: Sendable {
@@ -113,10 +114,7 @@ package struct MachineSignIns<Store: SignInStore>: Sendable {
         }
         // Without a renewal only a new sign-in helps, once the server refuses the access token.
         guard let request else { return wasRejected ? read.expiring() : nil }
-        guard let answer = await poster.post(request) else {
-            log.notice("A sign-in's server was not reached to renew it", detail: connection)
-            return nil
-        }
+        guard let answer = await poster.post(request) else { return nil }
         do throws(MCPOAuthError) {
             return read.refreshed(
                 with: try MCPOAuthTokenAnswer.parse(status: answer.status, body: answer.body),
@@ -210,6 +208,8 @@ package struct MachineSignIns<Store: SignInStore>: Sendable {
     }
 
     private func endSession(of connection: String) async throws(Store.Failure) -> MCPOAuthRequest? {
+        let neverSignedIn = try await store.signIn(of: connection) == nil
+        guard !neverSignedIn else { return nil }
         guard let held = await locks.take([connection]) else { throw Store.lockNotHad }
         defer { held.release() }
         guard let record = try await store.signIn(of: connection), record != record.signedOut() else { return nil }

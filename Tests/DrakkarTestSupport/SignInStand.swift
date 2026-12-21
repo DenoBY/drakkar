@@ -27,17 +27,21 @@ package struct SignInSetup: Sendable {
     package struct Reply: Sendable {
         package var status: Int
         package var body = ""
+        package var hold: Latch?
     }
 }
 
 package struct SignInStand: Sendable {
     package typealias Authorization =
         @Sendable (_ connection: String, _ rejected: String?) async throws -> String?
+    package typealias Keep =
+        @Sendable (_ record: MCPSignIn, _ connection: String, _ unlessRenamedSince: Int?) async throws -> Bool
 
     package let serverURL: String
     package let issuer: String
     package let addConnectionToServerURL: @Sendable (String) async throws -> Void
-    package let keep: @Sendable (MCPSignIn, String) async throws -> Void
+    package let keep: Keep
+    package let renames: @Sendable (String) -> Int
     package let record: @Sendable (String) async throws -> MCPSignIn?
     package let authorization: Authorization
     package let signOut: @Sendable (String) async throws -> Void
@@ -50,7 +54,8 @@ package struct SignInStand: Sendable {
         issuer: String,
         kept: any Sendable = 0,
         add: @escaping @Sendable (String) async throws -> Void,
-        keep: @escaping @Sendable (MCPSignIn, String) async throws -> Void,
+        keep: @escaping Keep,
+        renames: @escaping @Sendable (String) -> Int,
         record: @escaping @Sendable (String) async throws -> MCPSignIn?,
         authorization: @escaping Authorization,
         signOut: @escaping @Sendable (String) async throws -> Void,
@@ -62,6 +67,7 @@ package struct SignInStand: Sendable {
         keptWhileTheTestRuns = kept
         addConnectionToServerURL = add
         self.keep = keep
+        self.renames = renames
         self.record = record
         self.authorization = authorization
         self.signOut = signOut

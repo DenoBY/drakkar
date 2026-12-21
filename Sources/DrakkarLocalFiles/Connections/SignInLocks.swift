@@ -103,8 +103,11 @@ package final class SignInLocks: Sendable {
         }
     }
 
-    private func takeFile(of connection: String, in folder: URL, until deadline: ContinuousClock.Instant) async -> Int32?
-    {
+    private func takeFile(
+        of connection: String,
+        in folder: URL,
+        until deadline: ContinuousClock.Instant
+    ) async -> Int32? {
         makeFolder(folder)
         let path = folder.appending(path: "\(connection).lock", directoryHint: .notDirectory)
         let descriptor = open(path.path(percentEncoded: false), O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0o600)

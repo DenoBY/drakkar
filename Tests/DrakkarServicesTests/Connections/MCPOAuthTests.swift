@@ -270,6 +270,10 @@ private struct SignInFixture {
         try await (signIns ?? config.signIns).records.authorization(for: "srv", serverURL: oauth.url)
     }
 
+    func authorization(at serverURL: String) async throws -> String? {
+        try await config.signIns.records.authorization(for: "srv", serverURL: serverURL)
+    }
+
     func status(at serverURL: String? = nil) async throws -> MCPSignInStatus {
         try await record()?.status(serverURL: serverURL ?? oauth.url) ?? .signedOut
     }
@@ -610,7 +614,7 @@ struct MCPOAuthTests {
         try await fixture.signIn()
 
         #expect(
-            try await fixture.config.signIns.records.authorization(for: "srv", serverURL: "https://elsewhere.example/mcp")
+            try await fixture.authorization(at: "https://elsewhere.example/mcp")
                 == nil
         )
         #expect(
@@ -624,7 +628,7 @@ struct MCPOAuthTests {
         record.resource = "http://mcp.corp/mcp"
         try await fixture.config.secrets.setSignIn(record, of: "srv")
 
-        #expect(try await fixture.config.signIns.records.authorization(for: "srv", serverURL: "http://mcp.corp/mcp") == nil)
+        #expect(try await fixture.authorization(at: "http://mcp.corp/mcp") == nil)
         #expect(try await fixture.status(at: "http://mcp.corp/mcp") == .signedOut)
     }
 

@@ -40,8 +40,9 @@ struct ConnectionService: CallService {
         case .put(let connection):
             try await store.put(connection)
         case .delete(let names):
+            let background = try link.engine().background
             try await store.delete(names)
-            try await signIns.signOutDeleted(names, revoking: try link.engine().background)
+            try await signIns.signOutDeleted(names, revoking: background)
         case .secretList:
             return .value(try await store.secrets())
         case .secretPut(let key, let value, let stamp):

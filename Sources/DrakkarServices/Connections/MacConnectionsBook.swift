@@ -9,6 +9,7 @@ package struct MacConnectionsBook: ConnectionsBook, ConnectionsBookEdits {
     private let agentChanges: AgentChangeLog
     private let removesLeftValues: Bool
     package let connectionsFile: URL?
+    package let revocationsOfDeleted = TaskBag()
     private static let log = DrakkarLog(.automations)
 
     /// Creates the book.
@@ -292,7 +293,7 @@ package struct MacConnectionsBook: ConnectionsBook, ConnectionsBookEdits {
 
     package func eraseValues(of name: String) async throws(ConnectionsBookError) {
         // The grant would outlive the tokens erased below; a sign-out that fails must not keep the values.
-        try? await config.signIns.signOut(name)
+        try? await config.signIns.records.signOutDeleted([name], revoking: revocationsOfDeleted)
         do throws(ConnectionSecretError) {
             try await config.secrets.removeAll(of: name)
         } catch {

@@ -369,7 +369,12 @@ extension ConnectionSecrets: SignInStore {
 
 extension MCPOAuthHTTP: SignInPoster {
     func post(_ request: MCPOAuthRequest) async -> (status: Int, body: Data)? {
-        guard let reply = try? await send(request) else { return nil }
-        return (reply.status, reply.body)
+        do throws(MCPSignInError) {
+            let reply = try await send(request)
+            return (reply.status, reply.body)
+        } catch {
+            DrakkarLog(.automations).notice("A sign-in's request did not reach its server", error: error)
+            return nil
+        }
     }
 }

@@ -12,7 +12,7 @@ package struct SignInCheck: Sendable, CustomTestStringConvertible {
     package static let all = [
         SignInCheck("a fresh token is sent as it is; one about to expire is renewed, its refresh token rotated", due),
         SignInCheck("two calls at once renew the token once", oneRenewal),
-        SignInCheck("a token the server refused is renewed once; a second caller with the old one gets the new", refused),
+        SignInCheck("a refused token is renewed once; a second caller with the old one gets the new", refused),
         SignInCheck("a grant the server no longer takes leaves the sign-in expired", grantGone),
         SignInCheck("a renewal that fails for now keeps the sign-in", passingFailure),
         SignInCheck("a refused token that cannot be renewed leaves the sign-in expired", noRefreshToken),
@@ -21,7 +21,9 @@ package struct SignInCheck: Sendable, CustomTestStringConvertible {
         SignInCheck("a revocation that fails still signs out", revocationFails),
         SignInCheck("a renamed connection keeps its sign-in under the new name", rename),
         SignInCheck("a deleted connection is signed out and its grant revoked", deletion),
-        SignInCheck("a cancelled call renews nothing", cancelled),
+        SignInCheck("a Sign out during a renewal leaves the machine signed out", signOutDuringRenewal),
+        SignInCheck("a sign-in begun before its connection was renamed is not kept", renamedMeanwhile),
+        SignInCheck("a cancelled call renews nothing and keeps its token", cancelled),
     ]
 
     private init(_ name: String, _ body: @escaping @Sendable (any SignInCheckMachine) async throws -> Void) {
@@ -84,7 +86,11 @@ package struct SignInCheck: Sendable, CustomTestStringConvertible {
 
         func signIn(_ connection: String, refresh: String? = "refresh-1", resource: String? = nil) async throws {
             try await stand.addConnectionToServerURL(connection)
-            let record = MCPSignIn(
+            _ = try await stand.keep(record(refresh: refresh, resource: resource), connection, nil)
+        }
+
+        func record(refresh: String? = "refresh-1", resource: String? = nil) -> MCPSignIn {
+            MCPSignIn(
                 client: MCPOAuthClient(
                     issuer: stand.issuer,
                     clientId: "client-1",
@@ -101,7 +107,12 @@ package struct SignInCheck: Sendable, CustomTestStringConvertible {
                     signedInAt: clock.now
                 )
             )
-            try await stand.keep(record, connection)
+        }
+
+        func holdRenewals() -> Latch {
+            let hold = Latch()
+            server.change { $0.token.hold = hold }
+            return hold
         }
 
         func tokenNearlyExpires() {
@@ -140,10 +151,38 @@ package struct SignInCheck: Sendable, CustomTestStringConvertible {
     private static func oneRenewal(_ machine: any SignInCheckMachine) async throws {
         let bench = try await Bench(machine)
         bench.tokenNearlyExpires()
-        async let first = bench.authorization()
-        async let second = bench.authorization()
-        #expect(try await [first, second] == ["Bearer fresh", "Bearer fresh"])
+        let hold = bench.holdRenewals()
+        let first = Task { try await bench.authorization() }
+        #expect(await eventually { bench.server.renewals.count == 1 })
+        let second = Task { try await bench.authorization() }
+        hold.open()
+        #expect(try await first.value == "Bearer fresh")
+        #expect(try await second.value == "Bearer fresh")
         #expect(bench.server.renewals.count == 1)
+    }
+
+    private static func signOutDuringRenewal(_ machine: any SignInCheckMachine) async throws {
+        let bench = try await Bench(machine)
+        bench.tokenNearlyExpires()
+        let hold = bench.holdRenewals()
+        let renewal = Task { try await bench.authorization() }
+        #expect(await eventually { bench.server.renewals.count == 1 })
+        let signOut = Task { try await bench.stand.signOut("srv") }
+        hold.open()
+        _ = try await renewal.value
+        try await signOut.value
+        #expect(try await bench.status() == .signedOut)
+        #expect(try await bench.authorization() == nil)
+        #expect(bench.server.revocations.map { $0.form["token"] } == ["refresh-2"])
+    }
+
+    private static func renamedMeanwhile(_ machine: any SignInCheckMachine) async throws {
+        let bench = try await Bench(machine)
+        let before = bench.stand.renames("srv")
+        try await bench.stand.rename("srv", "tracker")
+        #expect(try await bench.stand.keep(bench.record(), "srv", before) == false)
+        #expect(try await bench.stand.record("srv") == nil)
+        #expect(try await bench.stand.keep(bench.record(), "tracker", bench.stand.renames("tracker")))
     }
 
     private static func refused(_ machine: any SignInCheckMachine) async throws {
@@ -237,7 +276,9 @@ package struct SignInCheck: Sendable, CustomTestStringConvertible {
     private static func deletion(_ machine: any SignInCheckMachine) async throws {
         let bench = try await Bench(machine)
         try await bench.stand.deleteAndAwaitRevocation("srv")
-        #expect(try await bench.stand.record("srv")?.session == nil)
+        let left = try await bench.stand.record("srv")
+        #expect(left?.session == nil)
+        #expect(left.map { $0.client.clientId == "client-1" } ?? true)
         #expect(try await bench.authorization() == nil)
         #expect(bench.server.revocations.map { $0.form["token"] } == ["refresh-1"])
     }
@@ -252,7 +293,7 @@ package struct SignInCheck: Sendable, CustomTestStringConvertible {
             withUnsafeCurrentTask { $0?.cancel() }
             return try await bench.authorization()
         }
-        _ = try? await call.value
+        #expect(try await call.value == "Bearer access-1")
         #expect(bench.server.renewals.isEmpty)
         #expect(try await bench.stand.record("srv") == before)
     }

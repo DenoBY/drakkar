@@ -488,6 +488,7 @@ final class FakeCurl: ProcessRunner {
         var status: Int
         var headers: [String: String] = [:]
         var body: String = ""
+        var hold: Latch?
     }
 
     private let answer: @Sendable (Request) -> Answer
@@ -534,9 +535,13 @@ final class FakeCurl: ProcessRunner {
         }
         let fails = arguments.contains("--fail-with-body") && answer.status >= 400
         return AsyncThrowingStream { continuation in
-            continuation.yield(.stdout(Data(answer.body.utf8)))
-            continuation.yield(.exited(fails ? 22 : 0))
-            continuation.finish()
+            let answering = Task {
+                await answer.hold?.wait()
+                continuation.yield(.stdout(Data(answer.body.utf8)))
+                continuation.yield(.exited(fails ? 22 : 0))
+                continuation.finish()
+            }
+            continuation.onTermination = { _ in answering.cancel() }
         }
     }
 

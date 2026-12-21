@@ -26,7 +26,7 @@ private struct ServerSignInMachine: SignInCheckMachine {
         let curl = FakeCurl { request in
             let ask = SignInSetup.Ask(path: URL(string: request.url)?.path ?? "", body: request.body)
             let reply = setup.authorizationServer(ask)
-            return FakeCurl.Answer(status: reply.status, body: reply.body)
+            return FakeCurl.Answer(status: reply.status, body: reply.body, hold: reply.hold)
         }
         let signIns = store.machineSignIns(processes: curl, folder: setup.folder)
         let background = TaskBag()
@@ -34,10 +34,12 @@ private struct ServerSignInMachine: SignInCheckMachine {
             serverURL: Self.url,
             issuer: "https://auth.example.test",
             add: { name in
-                let definition: JSONValue = ["name": .string(name), "kind": "mcp", "server": ["url": .string(Self.url)]]
+                let server: JSONValue = ["url": .string(Self.url)]
+                let definition: JSONValue = ["name": .string(name), "kind": "mcp", "server": server]
                 try await store.put(SyncedConnection(name: name, definition: definition, binding: .none))
             },
-            keep: { record, name in _ = try await signIns.keep(record, of: name) },
+            keep: { try await signIns.keep($0, of: $1, unlessRenamedSince: $2) },
+            renames: { signIns.renames(of: $0) },
             record: { await store.signIns.signIn(of: $0) },
             authorization: { try await signIns.authorization(for: $0, serverURL: Self.url, rejected: $1) },
             signOut: { try await signIns.signOut($0) },
