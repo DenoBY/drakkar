@@ -668,21 +668,27 @@ custom_rules:
       - "Sources/DrakkarProtocol/Agents/AgentSetupCall\\.swift"
       # A workspace with no agent tab open and no agent run before moves with the default one.
       - "Sources/DrakkarMachineLink/WorkspaceMoveRunner\\.swift"
-      # The window's fallbacks from before the rule, each still to be told its agent or kept with its reason; a
-      # file that loses its last one leaves the list.
+      # The window's own fallbacks, each a place nothing chose the agent in; a file that loses its last one leaves
+      # the list.
+      # The hook server lost while no agent runs: the notice speaks of the default one.
       - "Sources/DrakkarState/App/HookListening\\.swift"
+      # An automation deleted, or one whose automation.json cannot be read, names no agent for its runs and items.
       - "Sources/DrakkarState/Automations/AutomationsStore\\.swift"
+      # Created workspaces shown by a tab with no agent pane left; a server's notice without its agent; a burst or
+      # a backlog change of a source that names none (NoticeSource.changesAgent, the one place for both).
       - "Sources/DrakkarState/Notices/(AppNotices|HostNoticeRelay|NoticeWords)\\.swift"
-      - "Sources/DrakkarState/Project/Creation/(NewWorkspaceRequest|WorkspaceCreation\\+Children)\\.swift"
+      # A child's request takes its creator's agent; the default argument stays until the Inbox's plan, which starts
+      # the default one, and the samples pass it.
+      - "Sources/DrakkarState/Project/Creation/WorkspaceCreation\\+Children\\.swift"
+      # A workspace no tab ran in yet, or gone by now, has no last agent: its setup waits for the default one, a
+      # click on its row and Resume start it.
       - "Sources/DrakkarState/Project/Setup/WorkspaceSetups(\\+(FullSetup|Groups|Run))?\\.swift"
       - "Sources/DrakkarState/Project/Tabs/ProjectTabs\\+(Open|RowMenu)\\.swift"
-      - "Sources/DrakkarState/Scratch/ScratchStore\\.swift"
-      - "Sources/DrakkarUI/Ask/AskPanelView\\.swift"
+      # The close dialog of a tab whose agent pane went meanwhile.
       - "Sources/DrakkarUI/Dialogs/ProjectDialogs\\.swift"
-      - "Sources/DrakkarUI/Notices/NoticePresenter\\.swift"
-      - "Sources/DrakkarUI/Review/(ReviewFooter|ReviewView\\+Notes)\\.swift"
-      - "Sources/DrakkarUI/Scratch/ScratchWindowController\\.swift"
-      - "Sources/DrakkarUI/Settings/SettingsAutomationRuns\\.swift"
+      # A note of a workspace no agent runs in, and Send to … of a copy whose parent has no agent tab, name the
+      # agent that would take them.
+      - "Sources/DrakkarUI/Review/ReviewView\\+Notes\\.swift"
       - "Sources/DrakkarUI/Workspaces/WorkspacesSidebar\\+Worktrees\\.swift"
     regex: "\\?\\?\\s*(AgentKind)?\\.defaultAgent\\b|:\\s*AgentKind\\s*=\\s*(AgentKind)?\\.defaultAgent\\s*[,)]"
     excluded_match_kinds: [comment, doccomment, string]

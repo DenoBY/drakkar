@@ -101,6 +101,8 @@ package final class ScratchStore {
 
     /// The agent's pane; a new one with each start, `nil` before the first and while one is prepared.
     package private(set) var pane: PaneModel?
+    static let newSessionAgent = AgentKind.defaultAgent
+    package var agent: AgentKind { pane?.kind ?? Self.newSessionAgent }
     /// True while the Scratch window is on screen, on whichever desktop.
     package private(set) var isShown = false
     /// True while the Scratch window has the keyboard; the UI keeps it current.
@@ -198,7 +200,7 @@ package final class ScratchStore {
 
     /// The title of ``ScratchScreen/didNotStart(_:)``: `claude didn't start`.
     package var didNotStartTitle: String {
-        "\((pane?.kind ?? .defaultAgent).name) didn't start"
+        "\(agent.name) didn't start"
     }
 
     /// The folder new sessions start in unless the settings name another.
@@ -570,7 +572,7 @@ package final class ScratchStore {
             app?.scheduleSave()
             return
         }
-        let pane = PaneModel(kind: .defaultAgent, directory: target.folder)
+        let pane = PaneModel(kind: Self.newSessionAgent, directory: target.folder)
         let session: String
         switch target.start {
         case .new(let id), .request(let id, _), .fork(_, let id): session = id.uuidString.lowercased()

@@ -104,7 +104,9 @@ final class ReviewFooter: Surface {
         let chosen = store.targetAgent
         send.isHidden = kind == .merged || !hasNotes || chosen == nil
         notesLabel.attributedStringValue = ReviewNotesLabel.text(notes: notes, drafts: drafts)
-        showSend(agents: store.sendAgents, chosen: chosen, place: store.name(of: target), offline: offline)
+        if let chosen {
+            showSend(agents: store.sendAgents, chosen: chosen, place: store.name(of: target), offline: offline)
+        }
         more.toolTip = "\(noteCopy.title), \(clear.title)"
         send.isEnabled = !store.isRunning
         let into = store.mergeTarget(of: target).name
@@ -153,8 +155,8 @@ final class ReviewFooter: Surface {
     }
 
     /// Send's title and tooltip: the chosen agent by its title, and the place; with several agents, its `⌄`.
-    private func showSend(agents: [SendAgent], chosen: PaneModel?, place: String, offline: String?) {
-        let kind = chosen?.kind ?? .defaultAgent
+    private func showSend(agents: [SendAgent], chosen: PaneModel, place: String, offline: String?) {
+        let kind = chosen.kind
         let named = agents.first { $0.pane === chosen }
         send.isSplit = agents.count > 1
         sendTitle = "Send to \(kind.mark) " + (named?.shortLabel ?? kind.name)

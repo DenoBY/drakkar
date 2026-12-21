@@ -337,7 +337,7 @@ package final class NoticePresenter {
             case .finished: .dot(.done)
             case .failed: .dot(.error)
             case .limit: .dot(.limit)
-            case .workspacesCreated: .agent(notice.source.agent ?? .defaultAgent)
+            case .workspacesCreated: .agent(state.agent)
             }
         var face = NoticeFace(mark: mark, notice.words)
         if state.kind == .needsYou, let ask = state.ask { face.textIsCode = ask.isCode }
@@ -415,7 +415,7 @@ package final class NoticePresenter {
 
     /// `Task added`, `Tasks done ×3` with Show, which a click does too; `Task deleted` with Undo.
     private func backlogFace(_ changes: BacklogNotice, of notice: Notice, inHistory: Bool) -> NoticeFace {
-        var face = NoticeFace(mark: .agent(notice.source.agent ?? .defaultAgent), notice.words)
+        var face = NoticeFace(mark: .agent(notice.source.changesAgent), notice.words)
         let show = open("Show", of: notice) { [store] in store.backlogs.showBacklog(of: changes) }
         if changes.change == .deleted {
             let undo = action("Undo", .undo, of: notice, undone: true) { [store] in
@@ -566,7 +566,7 @@ package final class NoticePresenter {
 
     /// `claude made changes ×6` with the kinds and their ×N; Show opens the history, where each is a row.
     private func burstFace(_ burst: NoticeBurst, of notice: Notice, inHistory: Bool) -> NoticeFace {
-        var face = NoticeFace(mark: .agent(notice.source.agent ?? .defaultAgent), notice.words)
+        var face = NoticeFace(mark: .agent(notice.source.changesAgent), notice.words)
         let show = open("Show", of: notice) { [store] in store.showHistory(of: notice) }
         face.links = links([show], of: notice, inHistory)
         return face

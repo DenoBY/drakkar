@@ -420,6 +420,7 @@ struct WorkspaceWaitTests {
         let made = await creator.project.creations.createWorkspace(
             NewWorkspaceRequest(
                 branchName: "by-user",
+                agent: .claude,
                 requester: AgentRequester(pane: creator.pane.agentID, session: creator.session),
                 startsWithTask: false
             )

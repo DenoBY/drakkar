@@ -34,6 +34,7 @@ package struct AgentStateNotice: Sendable, Hashable {
     }
 
     package var kind: Kind
+    package var agent: AgentKind
     /// The project and tab, the title of the macOS banner.
     package var place: String
     /// What the agent asks, did or created.
@@ -41,8 +42,9 @@ package struct AgentStateNotice: Sendable, Hashable {
     /// What the agent asks, for a notice of an agent that needs the user.
     package var ask: AgentAsk?
 
-    package init(kind: Kind, place: String, body: String, ask: AgentAsk? = nil) {
+    package init(kind: Kind, agent: AgentKind, place: String, body: String, ask: AgentAsk? = nil) {
         self.kind = kind
+        self.agent = agent
         self.place = place
         self.body = body
         self.ask = ask

@@ -44,7 +44,12 @@ enum NoticeHistoryScenario {
             var tab = project.noticeSource
             tab.tab = UUID()
             tab.tabTitle = "fix-reattach"
-            let finished = AgentStateNotice(kind: .finished, place: "shop · fix-reattach", body: "Finished")
+            let finished = AgentStateNotice(
+                kind: .finished,
+                agent: .defaultAgent,
+                place: "shop · fix-reattach",
+                body: "Finished"
+            )
             for _ in 0..<2 { center.post(.agent(finished), category: .finished, from: tab, in: nil) }
             for number in 0..<12 {
                 var build = project.noticeSource

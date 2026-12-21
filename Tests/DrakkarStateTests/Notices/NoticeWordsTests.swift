@@ -122,7 +122,12 @@ struct NoticeWordsTests {
     @Test("An agent's state and its backlog changes keep the banner's own two lines")
     func bannersOfTheirOwn() {
         let source = NoticeSource(projectName: "shop", tab: UUID(), tabTitle: "main", agent: .claude)
-        let state = AgentStateNotice(kind: .limit, place: "shop · main", body: "Usage limit · resets at 20:20")
+        let state = AgentStateNotice(
+            kind: .limit,
+            agent: .claude,
+            place: "shop · main",
+            body: "Usage limit · resets at 20:20"
+        )
         let limit = notice(.agent(state), from: source)
         #expect(limit.words == NoticeWords("claude hit the usage limit", "resets at 20:20"))
         #expect(limit.bannerLines.title == "shop · main")

@@ -31,6 +31,12 @@ package struct NoticeWords: Sendable, Hashable {
     }
 }
 
+extension NoticeSource {
+    package var changesAgent: AgentKind {
+        agent ?? .defaultAgent
+    }
+}
+
 extension Notice {
     package var words: NoticeWords {
         content.words(from: source)
@@ -41,7 +47,7 @@ extension NoticeContent {
     // swiftlint:disable:next cyclomatic_complexity
     package func words(from source: NoticeSource) -> NoticeWords {
         switch self {
-        case .agent(let state): Self.words(of: state, by: source.agent ?? .defaultAgent)
+        case .agent(let state): Self.words(of: state)
         case .backlog(let notice): NoticeWords(notice.change.words(plural: notice.items.count > 1), notice.titles)
         case .flow(let notices): Self.words(of: notices)
         case .workspace(let notice): Self.words(of: notice)
@@ -79,12 +85,12 @@ extension NoticeContent {
         case .message(let message): NoticeWords(message.title, message.detail, alert: message.alert)
         case .automation(let notice): NoticeWords(notice.words)
         case .machine(let notice): NoticeWords(notice.words)
-        case .burst(let burst): Self.words(of: burst, by: source.agent ?? .defaultAgent)
+        case .burst(let burst): Self.words(of: burst, by: source.changesAgent)
         }
     }
 
-    private static func words(of state: AgentStateNotice, by agent: AgentKind) -> NoticeWords {
-        let name = agent.name
+    private static func words(of state: AgentStateNotice) -> NoticeWords {
+        let name = state.agent.name
         // The body is `Failed · server error`, `Usage limit · resets at 20:20`, `claude created 3 workspaces · a, b`:
         // the title says its first part in the notice's own words, the text the rest.
         let parts = state.body.split(separator: " · ", maxSplits: 1).map(String.init)

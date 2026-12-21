@@ -41,7 +41,7 @@ package struct NewWorkspaceRequest: Sendable, Hashable {
         branchType: String? = nil,
         branchName: String? = nil,
         base: String? = nil,
-        agent: AgentKind = .defaultAgent,
+        agent: AgentKind,
         projects: [GroupProject] = [],
         task: String? = nil,
         parent: URL? = nil,

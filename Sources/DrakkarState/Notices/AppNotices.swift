@@ -169,7 +169,7 @@ extension AppNotices {
             }
         let body = Self.notificationBody(kind, detail: detail)
         return noticeCenter.post(
-            .agent(AgentStateNotice(kind: kind, place: place, body: body, ask: ask)),
+            .agent(AgentStateNotice(kind: kind, agent: pane.kind, place: place, body: body, ask: ask)),
             category: kind.category,
             from: source,
             in: window
@@ -193,8 +193,13 @@ extension AppNotices {
         else {
             return
         }
-        let body = Self.createdBody(names, by: tab.agentPane?.kind ?? .defaultAgent)
-        let notice = AgentStateNotice(kind: .workspacesCreated, place: project.noticeTitle(of: tab), body: body)
+        let agent = tab.agentPane?.kind ?? .defaultAgent
+        let notice = AgentStateNotice(
+            kind: .workspacesCreated,
+            agent: agent,
+            place: project.noticeTitle(of: tab),
+            body: Self.createdBody(names, by: agent)
+        )
         noticeCenter.post(
             .agent(notice),
             category: notice.kind.category,

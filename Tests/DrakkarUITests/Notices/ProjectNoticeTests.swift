@@ -69,7 +69,7 @@ struct ProjectNoticeTests {
         let fixture = try Fixture()
         defer { fixture.remove() }
         func face(_ body: String) throws -> NoticeFace {
-            let state = AgentStateNotice(kind: .limit, place: "drakkar · main", body: body)
+            let state = AgentStateNotice(kind: .limit, agent: .claude, place: "drakkar · main", body: body)
             return fixture.presenter.face(of: try #require(fixture.post(.agent(state))))
         }
         let timed = try face("Usage limit · resets at 20:20")
@@ -224,7 +224,9 @@ struct NoticePresenterTests {
     func goToTabWhileTabIsThere() throws {
         let fixture = try Fixture()
         defer { fixture.remove() }
-        let finished = NoticeContent.agent(AgentStateNotice(kind: .finished, place: "drakkar · main", body: "Finished"))
+        let finished = NoticeContent.agent(
+            AgentStateNotice(kind: .finished, agent: .claude, place: "drakkar · main", body: "Finished")
+        )
         let shown = try #require(fixture.post(finished, tab: UUID()))
         #expect(fixture.links(of: shown) == ["Go to tab"])
         let row = try #require(fixture.post(finished, inStack: false, tab: UUID()))
@@ -237,7 +239,7 @@ struct NoticePresenterTests {
         defer { fixture.remove() }
         let ask = AgentAsk(verb: .run, subject: "swift test --filter Notice")
         let content = NoticeContent.agent(
-            AgentStateNotice(kind: .needsYou, place: "drakkar · main", body: ask.line, ask: ask)
+            AgentStateNotice(kind: .needsYou, agent: .claude, place: "drakkar · main", body: ask.line, ask: ask)
         )
         let notice = try #require(fixture.post(content, tab: UUID()))
         let face = fixture.presenter.face(of: notice)
@@ -431,7 +433,9 @@ struct NoticePresenterTests {
             .command(FinishedCommand(command: "npm test", exitCode: 1, duration: .seconds(48))),
             .welcome("shop is gone"),
             .languageServer(.stopped(name: "gopls", reason: "It crashed 3 times")),
-            .agent(AgentStateNotice(kind: .failed, place: "drakkar · main", body: "Failed · server error")),
+            .agent(
+                AgentStateNotice(kind: .failed, agent: .claude, place: "drakkar · main", body: "Failed · server error")
+            ),
             .machine(.away(AwaySummary(since: "12:03", events: 2, waiting: 1, machines: ["HardBox"]))),
             .message(NoticeMessage(.error, title: "Not saved", detail: "The disk is full", alert: "a.swift")),
         ]
