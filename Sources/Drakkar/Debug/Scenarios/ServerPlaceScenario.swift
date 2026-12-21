@@ -61,6 +61,7 @@ enum ServerPlaceScenario {
             "Sources/DrakkarMachineLink/ServerMachines+Actions.swift",
             "Sources/DrakkarState/Machines/HostLogPanes.swift",
             "Sources/DrakkarUI/Machines/HostLogWindowController.swift",
+            "Sources/DrakkarModel/Log/LogRedaction.swift",
             "Sources/DrakkarRemote/Install/HostCommands.swift",
             "Sources/DrakkarHostLinux/Sessions/SessionSupervisor.swift",
         ),
