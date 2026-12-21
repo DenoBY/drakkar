@@ -40,7 +40,9 @@ struct AgentTurns {
     func kind(of agentID: String) -> AgentKind { Self.kind(told: entries[agentID]?.kind) }
 
     /// The one place the host falls back to the default agent: nothing told it the agent of the pane or the call.
-    static func kind(told kind: AgentKind?) -> AgentKind { kind ?? .defaultAgent }
+    private static func kind(told kind: AgentKind?) -> AgentKind { kind ?? .defaultAgent }
+
+    static func changeAuthor(seenInPane kind: AgentKind?) -> AgentKind { self.kind(told: kind) }
 
     /// Applies `event` to the turn of its pane's agent at `now`.
     ///

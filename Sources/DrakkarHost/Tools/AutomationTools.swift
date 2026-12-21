@@ -263,7 +263,7 @@ struct AutomationTools: ToolService {
             place = AgentChangeAuthor.scratch
         }
         let now = parts?.now() ?? Date()
-        let agent = AgentTurns.kind(told: await (try? link.engine())?.agentKind(ofPane: agentID))
+        let agent = AgentTurns.changeAuthor(seenInPane: await (try? link.engine())?.agentKind(ofPane: agentID))
         return AgentChangeAuthor(agent: agent, place: place, savedAt: now)
     }
 
