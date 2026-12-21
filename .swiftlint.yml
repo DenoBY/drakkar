@@ -387,6 +387,43 @@ custom_rules:
     excluded_match_kinds: [comment, doccomment]
     message: "A tick, a status dot or a red box in SwiftUI is the kit's (SettingsTick, StatusDot, ProblemBox in Components/SwiftUIKit.swift)"
     severity: error
+  own_segment:
+    included: "Sources/DrakkarUI/.*\\.swift"
+    excluded: "Sources/DrakkarUI/(Components|Theme)/.*"
+    regex: "(\\bclass\\s+\\w*Segment\\w*\\s*:\\s*(Surface|NSView|NSControl|FlippedView)\\b|\\bsegmentRadius\\b)"
+    excluded_match_kinds: [comment, doccomment]
+    message: "A segment is SegmentCell in a SegmentTrack, a row of choices is SegmentedControl (Components/SegmentCell.swift, Controls.swift); do not draw the track or the segment again"
+    severity: error
+  radio_by_hand:
+    included: "Sources/DrakkarUI/.*\\.swift"
+    excluded: "Sources/DrakkarUI/(Components|Theme)/.*"
+    regex: "(\\bCircle\\(\\)\\s*\\.strokeBorder\\([^)]*\\bborderControl\\b|\\bNSBezierPath\\(ovalIn:[^\\n]*\\n[^\\n]*\\bborderControl\\b|\\bstatic (let|var) radio\\w*\\s*[:=])"
+    excluded_match_kinds: [comment, doccomment]
+    message: "A radio ring is the kit's (KitRadio in SwiftUI, RadioRing in AppKit; sizes in RadioMetrics)"
+    severity: error
+  # A label of words alone with a control's frame around it, pressed as a settings button. A select drawn the same
+  # way has a row of parts in its label and is not caught.
+  button_by_hand:
+    included: "Sources/DrakkarUI/.*\\.swift"
+    excluded: "Sources/DrakkarUI/(Components|Theme)/.*"
+    regex: "\\blabel:\\s*\\{\\s*\\n\\s*Text\\([^\\n]*\\n(?:\\s*[.()R][^\\n]*\\n){1,16}?\\s*\\.strokeBorder\\([^\\n]*\\bborderControl\\b[^\\n]*\\n(?:\\s*[.)][^\\n]*\\n){0,3}?\\s*\\}\\s*\\n\\s*\\.settingsButtonStyle\\("
+    excluded_match_kinds: [comment, doccomment]
+    message: "A button with words in a frame is the kit's (KitButton in Components/SwiftUIKit.swift; in a list row — size: .small)"
+    severity: error
+  settings_switch_literal:
+    included: "Sources/DrakkarUI/Settings/.*\\.swift"
+    excluded: "Sources/DrakkarUI/Settings/SettingsMachinesPage\\.swift"
+    regex: "\\bSettingsSwitch\\(\\s*text:\\s*\""
+    excluded_match_kinds: [comment, doccomment]
+    message: "A switch of a settings page takes its sentence from the catalog (SettingsKey.x.switchSentence), so the search finds it"
+    severity: error
+  # The names are the view-side state there is: a pointer, an open menu, a key being recorded.
+  view_observable:
+    included: "Sources/DrakkarUI/.*\\.swift"
+    regex: "@Observable\\b(?:\\s+@\\w+(?:\\([^)\\n]*\\))?)*\\s+(?:(?:package|public|internal|fileprivate|private|final)\\s+)*class\\s+(?!(?:SettingsModel|ConnectionsPagePointer|FlowsPageUI|AutomationsPageUI|ShortcutRecorder|InfoPopoverTrigger)\\b)\\w+"
+    excluded_match_kinds: [comment, doccomment]
+    message: "Decisions and the state of a scenario live in DrakkarState (architecture skill, «Паттерн UI»); an @Observable of DrakkarUI holds only what the view itself knows (pointer, open menu) and is named in this rule"
+    severity: error
   window_title_case:
     included: "Sources/DrakkarUI/.*\\.swift"
     regex: "(\\b(MenuItem|menuItem|KitButton|ChromeButton)\\(|\\b(label|title):)\\s*\"[A-Z][a-z]+( [^\"\\s\\\\]+)*? (?!(Review|Finder|Inbox|Git|Mac|This|System|Trash|Welcome|JSON|Meta|Claude|Drakkar|Keymap|Settings|Scratch|Backlog|Sessions|Workspaces|Files|Ask|SSH|MCP|GitHub|Terminal|Markdown|Docker|Linux|Keychain|Agents|Automations|Connections|Flows|Proxy|Machines|General|Appearance|Languages)\\b)[A-Z][a-z]+"
