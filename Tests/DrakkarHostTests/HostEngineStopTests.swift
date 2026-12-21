@@ -1,3 +1,4 @@
+import DrakkarLocalFiles
 import DrakkarModel
 import DrakkarProtocol
 import DrakkarTestSupport
@@ -26,7 +27,7 @@ struct HostEngineStopTests {
         let store = ConnectionStore(folder: nil, log: DrakkarLog.silent)
         try await store.put(server.connection)
         let host = InProcessHost(role: .server, connections: store)
-        let gateway = try #require(host.engine.connections?.gateway as? ServerConnectionGateway)
+        let gateway = try #require(host.engine.connections?.gateway as? MachineConnectionGateway)
         let answer = await gateway.call(RecordedServer.name, tool: "echo", arguments: [:], for: .agent(.scratch))
         #expect(answer.text == "done")
         let pid = try #require(server.pid)
@@ -52,7 +53,7 @@ struct HostEngineStopTests {
         let store = ConnectionStore(folder: nil, log: DrakkarLog.silent)
         try await store.put(server.connection)
         let host = InProcessHost(role: .server, connections: store)
-        let gateway = try #require(host.engine.connections?.gateway as? ServerConnectionGateway)
+        let gateway = try #require(host.engine.connections?.gateway as? MachineConnectionGateway)
         async let answer = gateway.call(RecordedServer.name, tool: "echo", arguments: [:], for: .agent(.scratch))
         try await server.initializeAsked()
         let pid = try #require(server.pid)

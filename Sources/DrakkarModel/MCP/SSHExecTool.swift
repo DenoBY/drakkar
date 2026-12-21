@@ -99,6 +99,8 @@ package enum SSHExecTool {
         )
     }
 
+    /// Seconds a host has to answer before `ssh` gives up a sign-in: a slow server takes several.
+    package static let answerSeconds = 15
     /// The name of the tool that runs a command.
     package static let toolName = "exec"
     /// The names of all the tools, `exec` first.
@@ -187,6 +189,14 @@ package struct SSHExecFailure: Error, Sendable, Hashable, UserFacingError, Custo
     package init(_ description: String, failure: ConnectionFailure? = nil) {
         self.description = description
         self.failure = failure
+    }
+
+    /// A host whose fingerprint nobody confirmed, which nothing connects to.
+    package static func hostNotConfirmed(connection: String, host: String) -> SSHExecFailure {
+        SSHExecFailure(
+            "\(connection): the fingerprint of \(host) isn't confirmed yet. Confirm it in Settings > Connections.",
+            failure: .notTrusted
+        )
     }
 
     /// A command stopped at `timeout`, in the words the agent gets.

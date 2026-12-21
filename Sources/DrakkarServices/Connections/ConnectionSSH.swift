@@ -25,11 +25,11 @@ package enum SSHExecError: LocalCopyFailure, Sendable, Hashable, UserFacingError
         case .notSSH(let name):
             "\(name) isn't an SSH connection."
         case .hostNotConfirmed(let connection, let host):
-            "\(connection): the fingerprint of \(host) isn't confirmed yet. Confirm it in Settings > Connections."
+            SSHExecFailure.hostNotConfirmed(connection: connection, host: host).description
         case .timedOut(let timeout):
             SSHExecTool.timedOutWords(after: timeout)
         case .cancelled:
-            "The call was stopped."
+            ConnectionCallTool.stoppedWords
         case .failed(let failure):
             failure.detail
         case .local(let reason):
@@ -43,14 +43,24 @@ extension SSHExecError {
     static func notRun(_ reason: String) -> SSHExecError {
         .failed(ConnectionFailure(.other("Couldn't run ssh"), detail: reason))
     }
+
+    /// The error as a gateway of connections tells it, on any machine.
+    var failure: SSHExecFailure {
+        switch self {
+        case .hostNotConfirmed(let connection, let host): .hostNotConfirmed(connection: connection, host: host)
+        case .timedOut(let timeout): .timedOut(after: timeout, signInSeconds: SSHKnownHosts.answerSeconds)
+        case .failed(let failure): SSHExecFailure(description, failure: failure)
+        case .refused, .notSSH, .cancelled, .local: SSHExecFailure(description)
+        }
+    }
 }
 
 /// The file of host keys SSH connections trust: Drakkar's own, not the user's `~/.ssh/known_hosts`.
 ///
 /// Connecting uses `StrictHostKeyChecking=yes`, so a host gets in here only after the user confirmed what it showed.
 package struct SSHKnownHosts: Sendable {
-    /// Seconds a host has to answer a scan of its keys and a sign-in: a slow server takes several.
-    package static let answerSeconds = 15
+    /// Seconds a host has to answer a scan of its keys and a sign-in.
+    package static let answerSeconds = SSHExecTool.answerSeconds
     /// The scan's own limit, past `ssh-keyscan -T`, which ends it first.
     private static let scanTimeout = Duration.seconds(answerSeconds + 5)
 

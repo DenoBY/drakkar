@@ -1,3 +1,4 @@
+import DrakkarLocalFiles
 import DrakkarModel
 import Foundation
 
@@ -65,7 +66,7 @@ package struct ConnectionLaunchCommand: Sendable {
         }
         guard case .mcpStdio(let server) = resolved.connection.kind else { throw .notAStdioServer(name) }
         let variables = server.environment(over: environment, sessions: AgentDefinitions.known.sessionVariables)
-        guard let program = SystemProcessRunner.resolve(server.command, searchPath: variables["PATH"]) else {
+        guard let program = ProgramSearch.find(server.command, searchPath: variables["PATH"]) else {
             throw .programNotFound(connection: name)
         }
         return Prepared(

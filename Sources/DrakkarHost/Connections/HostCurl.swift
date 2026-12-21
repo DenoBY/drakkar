@@ -25,15 +25,17 @@ enum HostCurl {
             return words.count > 1 ? Int(words[1]) : nil
         }
 
-        /// The value of header `name` in the last response, `nil` when it has none.
-        func header(_ name: String) -> String? {
-            for line in head.split(whereSeparator: \.isNewline).reversed() {
-                guard let colon = line.firstIndex(of: ":") else { continue }
-                if line[..<colon].trimming(.whitespaces).equalsIgnoringCase(name) {
-                    return String(line[line.index(after: colon)...]).trimming(.whitespaces)
+        var headers: [String: String] {
+            var headers: [String: String] = [:]
+            for line in head.split(whereSeparator: \.isNewline) {
+                if line.hasPrefix("HTTP/") {
+                    headers = [:]
+                } else if let colon = line.firstIndex(of: ":") {
+                    let value = String(line[line.index(after: colon)...])
+                    headers[line[..<colon].trimming(.whitespaces)] = value.trimming(.whitespaces)
                 }
             }
-            return nil
+            return headers
         }
     }
 
@@ -52,8 +54,6 @@ enum HostCurl {
         /// The headers; one with a line break in its name or value is left out.
         var headers: [String: String]
         var body: Data
-        /// Whether `curl` fails on an HTTP error, keeping the body.
-        var failsWithBody: Bool
         /// The most bytes the answer may bring.
         var answerLimit: Int
         var timeout: Duration
@@ -65,9 +65,16 @@ enum HostCurl {
     ///   - post: The request.
     ///   - folder: Where the request's file is written, and removed after.
     ///   - processes: Runs `curl`.
-    /// - Returns: The answer, also of a `curl` that failed.
+    ///   - isEnough: Takes the body as it comes and tells whether to stop `curl`: a stream may stay open after what
+    ///     was asked for came.
+    /// - Returns: The answer, also of a `curl` that failed or was stopped.
     /// - Throws: ``Failure``.
-    static func post(_ post: Post, folder: URL, processes: any ProcessRunner) async throws(Failure) -> Answer {
+    static func post(
+        _ post: Post,
+        folder: URL,
+        processes: any ProcessRunner,
+        until isEnough: (Data) -> Bool = { _ in false }
+    ) async throws(Failure) -> Answer {
         let (url, headers, timeout) = (post.url, post.headers, post.timeout)
         guard !url.contains(where: \.isNewline) else { throw .lineBreakInURL }
         let call = folder.appending(path: "drakkar-mcp-\(UUID().uuidString.lowercased())", directoryHint: .isDirectory)
@@ -95,8 +102,8 @@ enum HostCurl {
         defer { try? FileManager.default.removeItem(at: call) }
         var request = ProcessRequest(
             executable: "/usr/bin/env",
-            arguments: ["curl", "--silent", "--show-error"] + (post.failsWithBody ? ["--fail-with-body"] : []) + [
-                "--proto", "=http,https", "--max-redirs", "0",
+            arguments: [
+                "curl", "--silent", "--show-error", "--no-buffer", "--proto", "=http,https", "--max-redirs", "0",
                 "--max-time", "\(timeout.components.seconds)", "--max-filesize", "\(post.answerLimit)",
                 "--config", config.path(percentEncoded: false), "--dump-header", head.path(percentEncoded: false),
                 "--request", "POST", "--data-binary", "@-",
@@ -106,9 +113,20 @@ enum HostCurl {
         )
         request.inheritsEnvironment = false
         request.input = post.body
-        let result: ProcessResult
+        let stop = ProcessStop()
+        request.stop = stop
+        var result = ProcessResult(status: -1)
         do {
-            result = try await processes.run(request)
+            for try await event in processes.stream(request) {
+                switch event {
+                case .stdout(let piece):
+                    result.stdout.append(piece)
+                    if !stop.isStopped, isEnough(piece) { stop.stop() }
+                case .stderr(let piece): result.stderr.append(piece)
+                case .exited(let status): result.status = status
+                }
+            }
+            try Task.checkCancellation()
         } catch {
             throw .notRun(ErrorText.of(error))
         }

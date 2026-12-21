@@ -1,3 +1,4 @@
+import DrakkarLocalFiles
 import DrakkarModel
 import DrakkarProtocol
 
@@ -13,7 +14,7 @@ package struct ServerConnectionsBook: ConnectionsBook {
     /// The copy, which `connection.*` serves to the Mac's sync.
     package let store: ConnectionStore
     package let gateway: any ConnectionGateway
-    private let journal: ServerConnectionCalls?
+    private let journal: ConnectionCallJournal?
     private let log: DrakkarLog
 
     /// Why the agents' connections are not there when the copy does not read.
@@ -29,9 +30,9 @@ package struct ServerConnectionsBook: ConnectionsBook {
     package init(store: ConnectionStore, machineFolder: URL?, processes: any ProcessRunner, log: DrakkarLog) {
         self.store = store
         self.log = log
-        let journal = machineFolder.map { ServerConnectionCalls(inMachineFolder: $0, log: log.in(.automations)) }
+        let journal = machineFolder.map { ConnectionCallJournal(inMachineFolder: $0, log: log.in(.automations)) }
         self.journal = journal
-        gateway = ServerConnectionGateway(
+        gateway = MachineConnectionGateway.server(
             connections: ServerAutomationConnections(store: store, program: "", log: log),
             processes: processes,
             environment: ProcessInfo.processInfo.environment,
@@ -68,7 +69,7 @@ package struct ServerConnectionsBook: ConnectionsBook {
     }
 
     package var callJournal: URL? {
-        journal?.url
+        journal?.file
     }
 
     package func environment(for target: ConnectionTarget) async -> [String: String] {

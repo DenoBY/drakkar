@@ -1,3 +1,4 @@
+import DrakkarLocalFiles
 import DrakkarModel
 import DrakkarProtocol
 import DrakkarTestSupport
@@ -14,7 +15,7 @@ struct ConnectionCallsTopicTests {
     func calls() async throws {
         let temp = try TempFolder()
         let folder = try temp.folder("machine")
-        let journal = ServerConnectionCalls(inMachineFolder: folder, log: .silent)
+        let journal = ConnectionCallJournal(inMachineFolder: folder, log: .silent)
         let earlier = Date(timeIntervalSince1970: 1_763_560_000)
         await journal.note("old", failure: .keyChanged, caller: "an automation", at: earlier)
         let host = InProcessHost(

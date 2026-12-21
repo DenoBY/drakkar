@@ -17,6 +17,7 @@ enum ConnectionCallScenario {
     static let scenario = Scenario(
         block: .mcp,
         covers: ScenarioPaths(
+            "Sources/DrakkarLocalFiles/Connections/",
             "Sources/DrakkarServices/Connections/MacConnectionGateway.swift",
             "Sources/DrakkarModel/MCP/ConnectionCall.swift",
             "Sources/DrakkarState/Automations/AppStore+ConnectionTools.swift",

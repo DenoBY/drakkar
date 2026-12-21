@@ -114,6 +114,16 @@ custom_rules:
       - doccomment
     message: "ARCH-21: a comment that the host does it as on the Mac marks a copy: share the code in a module both build, or say the reason without the Mac"
     severity: warning
+  one_connection_gateway:
+    included: "Sources/.*\\.swift"
+    excluded: "Sources/DrakkarLocalFiles/Connections/"
+    regex: "\\b(actor|class|struct|enum|extension)\\s+\\w+[^{}]*:[^{}]*\\b(ConnectionGateway|MCPChannel)\\b[^{}]*\\{"
+    excluded_match_kinds:
+      - comment
+      - doccomment
+      - string
+    message: "ARCH-21: the gateway of connections and its channels are one for every machine (DrakkarLocalFiles/Connections): a machine gives GatewayConnections, GatewayServers, GatewaySSH and MCPHTTPTransport"
+    severity: error
   no_tool_text:
     included: "(Sources|Tests)/.*\\.swift"
     excluded: "Sources/DrakkarModel/"

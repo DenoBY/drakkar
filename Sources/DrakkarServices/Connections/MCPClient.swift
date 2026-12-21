@@ -1,117 +1,13 @@
 import DrakkarCore
+import DrakkarLocalFiles
 import DrakkarModel
 import Foundation
 
-/// Why a step of the conversation with a server ended it.
-enum MCPClientError: Error, Sendable, Hashable {
-    /// A 401 the sign-in, if any, did not get past, with the challenge it came with.
-    case needsSignIn(MCPOAuthChallenge?)
-    case failed(String)
-    /// A stdio server's program is not there.
-    case notFound(program: String)
-    /// A stdio server's program is there but did not start.
-    case couldNotStart(program: String)
-    /// A stdio server's program ended, with its code when it exited and the last lines it wrote to stderr.
-    case exited(code: Int32?, output: String)
-    /// Something answered, but not as an MCP server; the words say how.
-    case notMCP(String)
-    /// The server said nothing within this many seconds.
-    case timedOut(seconds: Int)
-
-    /// A JSON-RPC error answer; its message is the server's, in which ``MCPClient`` hides values.
-    static func refused(_ method: String, _ error: RPCResponseError) -> MCPClientError {
-        let failure = ConnectionFailure.refused(method: method, message: error.message)
-        return failure.cause == .notMCP ? .notMCP(failure.detail) : .failed(failure.detail)
-    }
-
-    /// Returns the error with each of `values` hidden in what the server wrote.
-    func hiding(_ values: [String]) -> MCPClientError {
-        guard !values.isEmpty else { return self }
-        let hidden = AutomationScriptSecrets(hidden: values)
-        switch self {
-        case .failed(let words): return .failed(hidden.hiding(in: words))
-        case .notMCP(let words): return .notMCP(hidden.hiding(in: words))
-        case .exited(let code, let output): return .exited(code: code, output: hidden.hiding(in: output))
-        case .notFound(let program): return .notFound(program: hidden.hiding(in: program))
-        case .couldNotStart(let program): return .couldNotStart(program: hidden.hiding(in: program))
-        case .needsSignIn, .timedOut: return self
-        }
-    }
-
-    /// The words for whoever reads why, an agent or the user.
-    var text: String {
-        switch self {
-        case .needsSignIn: ConnectionFailure.needsSignIn.detail
-        case .failed(let reason), .notMCP(let reason): reason
-        case .notFound(let program): ConnectionFailure.programNotFound(program).detail
-        case .couldNotStart(let program): ConnectionFailure.programDidNotStart(program).detail
-        case .exited(_, let output): ConnectionFailure.serverStoppedWords(output: output)
-        case .timedOut(let seconds): ConnectionFailure.noAnswer(seconds: seconds).detail
-        }
-    }
-
-    /// Returns the failure a test or a call shows, the values taken out of what the server wrote.
-    ///
-    /// - Parameters:
-    ///   - kind: The connection's kind, which says what to check.
-    ///   - secrets: The connection's values.
-    /// - Returns: The failure.
-    func failure(of kind: ConnectionKind, hiding secrets: ConnectionSecretSet) -> ConnectionFailure {
-        let fix = Self.fix(for: kind)
-        switch self {
-        case .needsSignIn:
-            return .needsSignIn
-        case .notFound(let program):
-            return .programNotFound(secrets.hiding(in: program))
-        case .couldNotStart(let program):
-            return .programDidNotStart(secrets.hiding(in: program))
-        case .exited(let code, let output):
-            return .serverStopped(code: code, output: secrets.hiding(in: output))
-        case .timedOut(let seconds):
-            return .noAnswer(seconds: seconds, fix: fix)
-        case .notMCP(let words):
-            return ConnectionFailure(.notMCP, detail: secrets.hiding(in: words), fix: fix)
-        case .failed(let words):
-            let hidden = secrets.hiding(in: words)
-            return ConnectionFailure(.other(ConnectionFailure.firstWords(of: hidden)), detail: hidden, fix: fix)
-        }
-    }
-
-    /// Returns the failure a test or a call of `server` shows, its values taken out of what the server wrote; a 401
-    /// of a server that sends a key of its own says the key was refused.
-    func failure(of server: ResolvedConnection) -> ConnectionFailure {
-        failure(of: server.connection.kind, hiding: server.secrets).keyRefused(sendsKey: server.sendsKey)
-    }
-
-    private static func fix(for kind: ConnectionKind) -> String {
-        switch kind {
-        case .mcpHTTP: ConnectionFailure.httpServerFix
-        case .mcpStdio: ConnectionFailure.stdioServerFix
-        case .ssh: "Check Host, User and Port, and that this key is on the server."
-        case .secret: ""
-        }
-    }
-}
-
-/// One conversation with a server, whatever carries it.
-protocol MCPChannel: Sendable {
-    /// Sends a request and returns the `result` of its answer.
-    func request(id: Int, method: String, params: JSONValue?) async throws(MCPClientError) -> JSONValue
-    /// Sends a notification, which gets no answer.
-    func notify(method: String) async throws(MCPClientError)
-    /// Ends the conversation and whatever carried it.
-    func close() async
-}
-
-/// A client for testing a connection: stdio and HTTP, `initialize` and `tools/list`.
-///
-/// It is not the agent's client: it answers "does this work, and with what tools" and then closes.
+/// This Mac's client of MCP servers, stdio and HTTP: it starts the conversations of the gateway of connections, and
+/// tests a connection by `initialize` and `tools/list` alone, closing after.
 package struct MCPClient: Sendable {
-    /// How many pages of `tools/list` are read: a server that always has more must not keep a check going.
-    private static let pageLimit = 50
-
-    private var timeout: Duration
-    private let clientVersion: String
+    private let timeout: Duration
+    package let clientVersion: String
     private let environment: @Sendable () -> [String: String]
     private let directory: URL
     /// This Mac's sign-ins, which an HTTP server whose config sends no key gets its token from.
@@ -120,7 +16,7 @@ package struct MCPClient: Sendable {
     /// Makes a client.
     ///
     /// - Parameters:
-    ///   - timeout: How long the whole conversation may take; a stdio server may be downloaded on its first start.
+    ///   - timeout: How long the whole conversation of a test may take; a stdio server may be downloaded on its first start.
     ///   - clientVersion: Drakkar's version for `clientInfo`.
     ///   - environment: What a stdio server's environment starts from, before
     ///     ``MCPStdioServer/environment(over:sessions:)``.
@@ -141,13 +37,6 @@ package struct MCPClient: Sendable {
     package func signingIn(with signIns: ConnectionSignIns) -> MCPClient {
         var client = self
         client.signIns = signIns
-        return client
-    }
-
-    /// The same client with another limit on a conversation.
-    package func with(timeout: Duration) -> MCPClient {
-        var client = self
-        client.timeout = timeout
         return client
     }
 
@@ -174,9 +63,10 @@ package struct MCPClient: Sendable {
     private func converse(with server: ResolvedConnection) async -> Result<[MCPTool], MCPClientError> {
         let conversation = Task { () -> Result<[MCPTool], MCPClientError> in
             do throws(MCPClientError) {
-                let channel = try makeChannel(for: server)
+                let channel = try makeChannel(for: server, timeout: timeout)
                 do throws(MCPClientError) {
-                    let tools = try await converse(over: channel)
+                    try await channel.initialize(clientVersion: clientVersion)
+                    let tools = try await channel.listTools(firstID: 2)
                     await channel.close()
                     return .success(tools)
                 } catch {
@@ -192,11 +82,15 @@ package struct MCPClient: Sendable {
         conversation.cancel()
         // Awaited: the server is stopped before this returns.
         let stopped = await conversation.value
-        return isCancelled ? stopped : .failure(.timedOut(seconds: Self.seconds(timeout)))
+        return isCancelled ? stopped : .failure(.timedOut(seconds: Int(timeout.components.seconds)))
     }
+}
 
-    /// Starts a conversation with the server of `resolved`, a stdio server as its own process; nothing is sent yet.
-    func makeChannel(for resolved: ResolvedConnection) throws(MCPClientError) -> any MCPChannel {
+extension MCPClient: GatewayServers {
+    package func makeChannel(
+        for resolved: ResolvedConnection,
+        timeout: Duration
+    ) throws(MCPClientError) -> any MCPChannel {
         let connection = resolved.connection
         switch connection.kind {
         case .mcpStdio(let server):
@@ -205,65 +99,35 @@ package struct MCPClient: Sendable {
                 server: server,
                 environment: server.environment(over: environment(), sessions: sessions),
                 directory: directory,
-                secrets: resolved.secrets
+                secrets: resolved.secrets,
+                processes: SystemProcessRunner()
             )
         case .mcpHTTP(let server):
-            let signIn = signIns.map { MCPSignInSource(signIns: $0, connection: connection.name) }
-            return try MCPHTTPChannel(server: server, timeout: timeout, signIn: resolved.sendsKey ? nil : signIn)
-        case .ssh, .secret:
-            throw .failed("This connection is not an MCP server.")
-        }
-    }
-
-    private func converse(over channel: any MCPChannel) async throws(MCPClientError) -> [MCPTool] {
-        try await initialize(over: channel)
-        return try await listTools(over: channel, firstID: 2)
-    }
-
-    /// Opens the conversation: `initialize` and its notification.
-    func initialize(over channel: any MCPChannel) async throws(MCPClientError) {
-        _ = try await channel.request(
-            id: 1,
-            method: "initialize",
-            params: [
-                "protocolVersion": .string(MCPProtocol.supportedVersions[0]),
-                "capabilities": [:],
-                "clientInfo": ["name": "Drakkar", "version": .string(clientVersion)],
-            ]
-        )
-        try await channel.notify(method: "notifications/initialized")
-    }
-
-    /// Reads every page of `tools/list`, the requests numbered from `firstID`.
-    func listTools(over channel: any MCPChannel, firstID: Int) async throws(MCPClientError) -> [MCPTool] {
-        var tools: [MCPTool] = []
-        var cursor: String?
-        for page in 0..<Self.pageLimit {
-            let result = try await channel.request(
-                id: firstID + page,
-                method: "tools/list",
-                params: cursor.map { ["cursor": .string($0)] }
+            return try MCPHTTPChannel(
+                server: server,
+                sendsKey: resolved.sendsKey,
+                signIn: signIns.map { MacSignIn(signIns: $0, connection: connection.name, serverURL: server.url) },
+                transport: MCPURLSessionTransport(),
+                timeout: timeout
             )
-            guard let listed = result["tools"]?.arrayValue else {
-                throw .notMCP("The server's list of tools can't be read.")
-            }
-            tools += listed.compactMap(Self.tool)
-            cursor = result["nextCursor"]?.stringValue
-            if cursor == nil { break }
+        case .ssh, .secret:
+            throw .notAServer
         }
-        return tools
     }
+}
 
-    private static func tool(_ value: JSONValue) -> MCPTool? {
-        guard let name = value["name"]?.stringValue else { return nil }
-        return MCPTool(
-            name: name,
-            description: value["description"]?.stringValue ?? "",
-            inputSchema: value["inputSchema"] ?? [:]
-        )
-    }
+private struct MacSignIn: MCPSignInSource {
+    let signIns: ConnectionSignIns
+    let connection: String
+    /// The server's address now: a sign-in to another resource is none.
+    let serverURL: String
 
-    static func seconds(_ duration: Duration) -> Int {
-        Int(duration.components.seconds)
+    func authorization(rejected: String?) async throws(MCPClientError) -> String? {
+        do throws(KeychainError) {
+            guard let rejected else { return try await signIns.authorization(for: connection, serverURL: serverURL) }
+            return try await signIns.authorization(for: connection, serverURL: serverURL, rejected: rejected)
+        } catch {
+            throw .failed("Keychain did not give the sign-in: \(ErrorText.of(error))")
+        }
     }
 }

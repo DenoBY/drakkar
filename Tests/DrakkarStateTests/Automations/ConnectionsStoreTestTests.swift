@@ -340,7 +340,7 @@ struct ConnectionsStoreTestTests {
         let fixture = try fixture()
         let store = fixture.connections
         try await seedReadingCalls([Self.host], in: fixture)
-        let journal = ConnectionCallJournal(folder: fixture.support)
+        let journal = ConnectionServices.callJournal(of: fixture.support)
         let timedOut = ConnectionFailure.timedOut(
             ConnectionFailure.SSHPlace(user: "deploy", host: "example.com", port: 2222, key: "~/.ssh/id_ed25519"),
             seconds: 15
@@ -368,7 +368,7 @@ struct ConnectionsStoreTestTests {
         let fixture = try fixture()
         let store = fixture.connections
         try await seedReadingCalls([Self.host], in: fixture)
-        let journal = ConnectionCallJournal(folder: fixture.support)
+        let journal = ConnectionServices.callJournal(of: fixture.support)
         // The journal keeps whole seconds.
         let start = Date(timeIntervalSince1970: Date().timeIntervalSince1970.rounded(.up))
         func call(_ failure: ConnectionFailure?, after seconds: TimeInterval) -> [String: ConnectionCallRecord] {
@@ -424,7 +424,7 @@ struct ConnectionsStoreTestTests {
     func earlierFailureIsNotTold() async throws {
         let fixture = try fixture()
         let store = fixture.connections
-        await ConnectionCallJournal(folder: fixture.support).note("prod-logs", failure: .keyChanged, caller: nil)
+        await ConnectionServices.callJournal(of: fixture.support).note("prod-logs", failure: .keyChanged, caller: nil)
 
         try await seedReadingCalls([Self.host], in: fixture)
 
@@ -439,7 +439,7 @@ struct ConnectionsStoreTestTests {
         let store = fixture.connections
         try await seedReadingCalls([Self.host], in: fixture)
         try store.confirmHost([Self.key])
-        let journal = ConnectionCallJournal(folder: fixture.support)
+        let journal = ConnectionServices.callJournal(of: fixture.support)
         await journal.note("prod-logs", failure: .keyChanged, caller: nil)
         #expect(await eventually { toldCalls(fixture).count == 1 })
 
@@ -457,7 +457,7 @@ struct ConnectionsStoreTestTests {
         let fixture = try fixture()
         let store = fixture.connections
         try await seedReadingCalls([Self.host], in: fixture)
-        let journal = ConnectionCallJournal(folder: fixture.support)
+        let journal = ConnectionServices.callJournal(of: fixture.support)
         await journal.note("prod-logs", failure: .keyChanged, caller: nil)
         #expect(await eventually { store.failedCalls["prod-logs"] != nil })
 
