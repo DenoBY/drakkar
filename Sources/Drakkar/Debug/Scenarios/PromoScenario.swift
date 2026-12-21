@@ -134,6 +134,7 @@ enum PromoScenario {
             "Scripts/replay/promo.py",
             "Sources/Drakkar/Debug/Scenarios/DemoFolders.swift",
             "Sources/Drakkar/Debug/Scenarios/PromoScenario+Film.swift",
+            "Sources/Drakkar/Debug/Scenarios/ReplayClaude.swift",
         ),
         summary: "The promo film: bookmarks with three agents, a new workspace and its task, Review, a note sent to "
             + "the agent and its fix, Merge, the Git log, api's claude asking and answered from its notice, Scratch, "
