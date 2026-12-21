@@ -34,10 +34,16 @@ struct AppDataFileSamplesTests {
         .of("machines--cache.json") { folder in
             await FileMachineCache(folder: AppSupportFolder(url: folder)).cacheFile(in: folder)
         },
-        .of("machines--cache.json", as: "machines--held-notes.json") { folder in
+        .of("machines--held-notes.json") { folder in
             await FileMachineCache(folder: AppSupportFolder(url: folder)).heldNotesFile(in: folder)
         },
-        .of("machines--cache.json", as: "machines--seen.json") { folder in
+        .of("machines--cache.json", as: "machines--held-notes.json from cache.json") { folder in
+            await FileMachineCache(folder: AppSupportFolder(url: folder)).heldNotesFile(in: folder)
+        },
+        .of("machines--seen.json") { folder in
+            await FileMachineCache(folder: AppSupportFolder(url: folder)).seenFile(in: folder)
+        },
+        .of("machines--cache.json", as: "machines--seen.json from cache.json") { folder in
             await FileMachineCache(folder: AppSupportFolder(url: folder)).seenFile(in: folder)
         },
         .of("state.json") { FileAppStateStore.file(at: $0.appending(path: "state.json")) },

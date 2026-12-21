@@ -140,6 +140,9 @@ struct HostDataFileSamplesTests {
         .of("review-notes--notes.json") { folder in
             try await some(ProjectFileStore<ReviewNotesFile>(folder: folder, log: .silent).file(of: project))
         },
+        .of("ask-conversations--conversations.json") { folder in
+            try await some(ProjectFileStore<AskConversationsFile>(folder: folder, log: .silent).file(of: project))
+        },
         .of("trash-teardowns.json") { try some(TrashTeardownLedger(folder: $0, log: .silent).file) },
         .of("workspace-groups.json") { try await some(WorkspaceGroupsFile(folder: $0, log: .silent).file) },
         .of("state.json", as: "workspace-groups.json from this Mac's state.json") { folder in

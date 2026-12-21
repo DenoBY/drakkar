@@ -1,0 +1,73 @@
+{
+  "conversations" : [
+    {
+      "agent" : "claude",
+      "copy" : "/Users/me/code/shop",
+      "isFinished" : false,
+      "isStarted" : true,
+      "messages" : [
+        {
+          "answer" : "`total` truncates with `Int(_:)` before adding the tax, so cents are dropped.",
+          "chips" : [
+            {
+              "lines" : [
+                12,
+                18
+              ],
+              "path" : "Sources/Cart/Total.swift"
+            }
+          ],
+          "question" : "Why does the cart round totals down?"
+        },
+        {
+          "answer" : "",
+          "chips" : [
+            {
+              "path" : "Sources/Cart/Price.swift"
+            }
+          ],
+          "failure" : {
+            "failed" : {
+              "output" : "error: interrupted",
+              "reason" : "The agent stopped."
+            }
+          },
+          "question" : "Where else is it used?"
+        }
+      ],
+      "places" : [
+        "Sources/Cart/Total.swift",
+        "Sources/Cart/Price.swift"
+      ],
+      "sessionID" : "4c1f9a2e-7b3d-4e8a-9f60-2d5c8b1e7a43",
+      "title" : "Why does the cart round totals down?"
+    },
+    {
+      "agent" : "claude",
+      "copy" : "/Users/me/code/shop-ws-1",
+      "isFinished" : true,
+      "isStarted" : false,
+      "messages" : [
+        {
+          "answer" : "",
+          "chips" : [
+
+          ],
+          "failure" : {
+            "programNotFound" : {
+              "reason" : "claude is not on this machine."
+            }
+          },
+          "question" : "What starts the sync?"
+        }
+      ],
+      "places" : [
+
+      ],
+      "sessionID" : "9e2b7c40-1a5d-4f3e-8c21-6b0d9f4a2e17",
+      "title" : "What starts the sync?"
+    }
+  ],
+  "root" : "/Users/me/code/shop",
+  "version" : 1
+}

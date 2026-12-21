@@ -35,7 +35,8 @@ package struct DataFileSamples: Sendable, CustomTestStringConvertible {
     ///
     /// - Parameters:
     ///   - sample: The name of the samples in each release's folder.
-    ///   - name: The kind's name, for samples of the file it was split off (``VersionedFile/splitFrom``).
+    ///   - name: The kind's name, for samples of the file it was split off (``VersionedFile/splitFrom``): only those of
+    ///     a version the split reads, or older than the oldest read, are the kind's.
     ///   - bytes: What the current version's sample keeps of its bytes when written back.
     ///   - file: The kind's file in the folder given.
     ///   - write: How the kind's writer writes the file, for one that writes the bytes itself; `nil` for
@@ -49,7 +50,8 @@ package struct DataFileSamples: Sendable, CustomTestStringConvertible {
         write: (@Sendable (Content, VersionedFile<Content>) throws -> Void)? = nil
     ) -> DataFileSamples {
         DataFileSamples(sample: sample, name: name) { samples in
-            try await Check(bytes: bytes, make: file, writer: write ?? { try $1.write($0) }).run(samples)
+            try await Check(bytes: bytes, ofSplitFrom: name != nil, make: file, writer: write ?? { try $1.write($0) })
+                .run(samples)
         }
     }
 
@@ -70,12 +72,14 @@ package struct DataFileSamples: Sendable, CustomTestStringConvertible {
 
 private struct Check<Content: Codable & Sendable> {
     let bytes: DataFileSamples.Bytes
+    let ofSplitFrom: Bool
     let make: @Sendable (URL) async throws -> VersionedFile<Content>
     let writer: @Sendable (Content, VersionedFile<Content>) throws -> Void
 
-    func run(_ samples: [Data]) async throws {
+    func run(_ given: [Data]) async throws {
         let decoding = try TempFolder()
         let reader = try await make(decoding.url)
+        let samples = try given.filter { try !ofSplitFrom || Self.isOwn($0, of: reader) }
         let newest = samples.last { reader.decode($0).content != nil }
         let content = newest.flatMap { reader.decode($0).content }
         for sample in samples {
@@ -236,6 +240,12 @@ private struct Check<Content: Codable & Sendable> {
             return
         }
         try await setAside(older, of: stated, content: content, in: folder.url)
+    }
+
+    /// Whether `sample`, of the file `file` was split off, is one of `file` too.
+    private static func isOwn(_ sample: Data, of file: VersionedFile<Content>) throws -> Bool {
+        guard let stated = try statedVersion(of: sample, stamp: file.stamp) else { return true }
+        return file.version(splitFrom: stated) != nil || stated < file.oldestVersion
     }
 
     private static func put(_ data: Data, at url: URL) throws {
