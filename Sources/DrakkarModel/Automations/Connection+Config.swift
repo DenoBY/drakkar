@@ -78,7 +78,7 @@ extension Connection {
             let order = ["command", "args", "env", "url", "headers"]
             let keys = order.filter { object[$0] != nil } + object.keys.filter { !order.contains($0) }.sorted()
             let lines = keys.compactMap { key in
-                object[key].map { "\(inner)\(JSONText.quoted(key)):\(printed($0, indent: inner))" }
+                object[key].map { "\(inner)\(JSONText.quoted(key)): \(printed($0, indent: inner))" }
             }
             return "{\n\(lines.joined(separator: ",\n"))\n\(indent)}"
         case .array(let items) where !items.isEmpty:
