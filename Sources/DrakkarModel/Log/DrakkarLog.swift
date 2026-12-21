@@ -81,6 +81,11 @@ package struct DrakkarLog: Sendable {
         write(.error, message, error: error, context: context)
     }
 
+    /// Writes an operation that failed with an error told elsewhere, as ``error(_:error:context:)`` writes the error.
+    package func error(_ message: String, logged: LoggedError, context: String? = nil) {
+        write(.error, message, logged: logged, context: context)
+    }
+
     /// Writes an invariant that broke.
     package func fault(_ message: String, detail: String? = nil) {
         write(.fault, message, detail: detail)
@@ -102,9 +107,12 @@ package struct DrakkarLog: Sendable {
     }
 
     private func write(_ level: LogLevel, _ message: String, error: any Error, context: String?) {
-        let described = String(describing: error)
-        let detail = context.map { "\($0): \(described)" } ?? described
-        write(level, "\(message): \(LogErrorKind.of(error))", detail: detail)
+        write(level, message, logged: LoggedError(error), context: context)
+    }
+
+    private func write(_ level: LogLevel, _ message: String, logged: LoggedError, context: String?) {
+        let detail = context.map { "\($0): \(logged.described)" } ?? logged.described
+        write(level, "\(message): \(logged.kind)", detail: detail)
     }
 }
 

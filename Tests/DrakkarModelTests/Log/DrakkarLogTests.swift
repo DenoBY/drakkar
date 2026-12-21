@@ -64,6 +64,18 @@ struct DrakkarLogTests {
         #expect(record?.detail == #"repo: withPath("/Users/someone/repo")"#)
     }
 
+    @Test func anErrorToldElsewhereIsWrittenAsTheErrorItself() {
+        let kept = Kept()
+        let log = DrakkarLog(.hooks, backend: kept)
+        let error = Sample.withPath("/Users/someone/repo")
+        log.error("Reading refs failed", error: error, context: "repo")
+        log.error("Reading refs failed", logged: LoggedError(error), context: "repo")
+        let records = kept.records.withLock { $0 }
+        #expect(records.count == 2)
+        #expect(records.first == records.last)
+        #expect(LoggedError(error) == LoggedError(Sample.withPath("/Users/someone/repo")))
+    }
+
     @Test func aDebugLineNotWantedIsNeverMade() {
         let kept = Kept(from: .info)
         let made = Mutex(false)
