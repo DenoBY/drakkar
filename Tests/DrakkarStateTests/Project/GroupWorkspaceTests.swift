@@ -132,7 +132,7 @@ struct GroupWorkspaceTests {
             Issue.record("expected a notice")
             return
         }
-        #expect(detail == "Taken in web: branch feature/login exists")
+        #expect(detail == "A branch named feature/login exists already in web")
         #expect(disk.app.workspaceGroups.all.isEmpty)
         #expect(try await disk.listedWorktrees(in: disk.repo("ivroshe/api")).count == 1)
     }

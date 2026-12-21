@@ -291,7 +291,7 @@ struct AddProjectPinTests {
         try await fixture.disk.git("branch", "feature/form", in: fixture.repo("web"))
         refusal(
             await fixture.add(["project": "web", "workspace": "form"]),
-            "web not added to form: Taken in web: branch feature/form exists"
+            "web not added to form: A branch named feature/form exists already in web"
         )
         #expect(fixture.root.groups.workspaceGroup(of: form)?.members.count == 1)
     }

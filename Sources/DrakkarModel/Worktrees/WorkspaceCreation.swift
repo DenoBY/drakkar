@@ -177,8 +177,8 @@ extension WorktreeError: UserFacingError {
         switch self {
         case .needsFirstCommit: "The repository has no commits yet."
         case .nameTaken(let name): "A workspace named \(name) exists already."
-        case .invalidBranch(let branch): "\(branch) is not a usable branch name."
-        case .branchTaken(let branch): "A branch named \(branch) exists already."
+        case .invalidBranch(let branch): BranchNameRefusal.invalid(branch).sentence
+        case .branchTaken(let branch): BranchNameRefusal.taken(branch).sentence
         case .notAWorkspace(let folder): "\(folder.lastPathComponent) is not a workspace of this project."
         case .syncedFilesNotLinked(let folder): "The synced files were not linked into \(folder.lastPathComponent)."
         case .fileOperationFailed(let path, let reason): path.isEmpty ? reason : "\(path): \(reason)"

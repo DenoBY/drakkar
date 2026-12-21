@@ -56,7 +56,7 @@ struct MultiRepoBranchesTests {
         #expect(store.bases.first?.kind == .current)
         store.name = "api-only"
         #expect(store.check.tone == .error)
-        #expect(store.check.message == "Branch api-only already exists in api.")
+        #expect(store.check.message == "A branch named api-only exists already in api.")
         store.name = "feature/x"
         #expect(store.check.message == BranchNameCheck.plainBranches)
 
