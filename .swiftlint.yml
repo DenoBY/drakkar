@@ -449,14 +449,13 @@ custom_rules:
     excluded_match_kinds: [comment, doccomment]
     message: "A radio ring is the kit's (KitRadio in SwiftUI, RadioRing in AppKit; sizes in RadioMetrics)"
     severity: error
-  # A label of words alone with a control's frame around it, pressed as a settings button. A select drawn the same
-  # way has a row of parts in its label and is not caught.
+  # A control's frame drawn by hand around the label of a settings button: words alone or a select's row of parts.
   button_by_hand:
     included: "Sources/DrakkarUI/.*\\.swift"
     excluded: "Sources/DrakkarUI/(Components|Theme)/.*"
-    regex: "\\blabel:\\s*\\{\\s*\\n\\s*Text\\([^\\n]*\\n(?:\\s*[.()R][^\\n]*\\n){1,16}?\\s*\\.strokeBorder\\([^\\n]*\\bborderControl\\b[^\\n]*\\n(?:\\s*[.)][^\\n]*\\n){0,3}?\\s*\\}\\s*\\n\\s*\\.settingsButtonStyle\\("
+    regex: "\\.strokeBorder\\([^\\n]*\\bborderControl\\b[^\\n]*\\n(?:\\s*[.)][^\\n]*\\n){0,3}?\\s*\\}\\s*\\n\\s*\\.settingsButtonStyle\\("
     excluded_match_kinds: [comment, doccomment]
-    message: "A button with words in a frame is the kit's (KitButton in Components/SwiftUIKit.swift; in a list row — size: .small)"
+    message: "A button or a select with a frame is the kit's (KitButton in Components/SwiftUIKit.swift; in a list row — size: .small; SettingsSelect in Settings/SettingsControls.swift)"
     severity: error
   settings_switch_literal:
     included: "Sources/DrakkarUI/Settings/.*\\.swift"
