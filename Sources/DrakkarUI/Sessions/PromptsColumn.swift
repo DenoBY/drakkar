@@ -18,12 +18,12 @@ final class PromptsColumn: Panel {
     private let count = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
     private let previous = SessionButton(
         look: .icon,
-        glyph: SessionGlyph.chevronUp,
+        glyph: .chevronUp,
         glyphSize: SessionScreenMetrics.arrowIcon
     )
     private let next = SessionButton(
         look: .icon,
-        glyph: SessionGlyph.chevronDown,
+        glyph: .chevronDown,
         glyphSize: SessionScreenMetrics.arrowIcon
     )
     private let head = Panel(edges: [.bottom])

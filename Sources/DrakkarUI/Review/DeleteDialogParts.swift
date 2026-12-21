@@ -117,7 +117,7 @@ enum DeleteDialogParts {
 
     static func warningPart() -> BoxRow.Part {
         .init(
-            view: PathIconView(PathIconView.warning, size: ReviewMetrics.dialogIcon, color: Theme.Color.statusWaiting),
+            view: PathIconView(Icon.warning.pathData, size: ReviewMetrics.dialogIcon, color: Theme.Color.statusWaiting),
             width: ReviewMetrics.iconColumn
         )
     }

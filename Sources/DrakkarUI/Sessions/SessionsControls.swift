@@ -2,35 +2,18 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// Icons of the Sessions mode that the shared ``Icon`` set does not have, on the 24-point grid.
+/// The icons of the Sessions mode, stroked at its own width rather than each icon's.
 enum SessionGlyph {
-    static let chevronUp = "m6 15 6-6 6 6"
-    static let chevronDown = "m6 9 6 6 6-6"
-    static let chevronLeft = "m15 6-6 6 6 6"
-    static let close = "M6 6l12 12M18 6 6 18"
-    static let search = "M18 11a7 7 0 1 1-14 0 7 7 0 0 1 14 0zm2 9-3.5-3.5"
-    static let tick = "m5 12 5 5 9-10"
     /// Stroke of the glyphs on their 24-point grid.
     static let lineWidth: CGFloat = 2
 
-    /// Every glyph above, parsed once.
-    private static let paths: [String: CGPath] = Dictionary(
-        uniqueKeysWithValues: [chevronUp, chevronDown, chevronLeft, close, search, tick].map { ($0, SVGPath.path($0)) }
-    )
-
-    /// The parsed path of one of the glyphs above.
-    static func path(_ data: String) -> CGPath {
-        paths[data] ?? SVGPath.path(data)
-    }
-
-    /// Strokes `data` into `rect` with round caps and joins.
-    static func draw(_ data: String, in rect: NSRect, color: NSColor, width: CGFloat = lineWidth) {
+    static func draw(_ icon: Icon, in rect: NSRect, color: NSColor, width: CGFloat = lineWidth) {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
         let scale = min(rect.width, rect.height) / 24
         context.saveGState()
         context.translateBy(x: rect.minX, y: rect.minY)
         context.scaleBy(x: scale, y: scale)
-        context.addPath(path(data))
+        context.addPath(icon.path)
         context.setStrokeColor(color.cgColor)
         context.setLineWidth(width)
         context.setLineCap(.round)
@@ -67,7 +50,7 @@ final class SessionButton: NSControl {
         didSet { needsDisplay = true }
     }
     let look: Look
-    private let glyph: String?
+    private let glyph: Icon?
     private let glyphSize: CGFloat
     private let padding: CGFloat
     private var hovering = false
@@ -76,7 +59,7 @@ final class SessionButton: NSControl {
     init(
         _ title: String = "",
         look: Look = .bordered,
-        glyph: String? = nil,
+        glyph: Icon? = nil,
         glyphSize: CGFloat = SessionScreenMetrics.buttonIcon,
         padding: CGFloat = SessionScreenMetrics.buttonPadding,
         onPress: (() -> Void)? = nil

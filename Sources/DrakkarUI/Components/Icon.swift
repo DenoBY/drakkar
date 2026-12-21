@@ -15,7 +15,9 @@ package enum Icon: Sendable, CaseIterable {
     case cherryPick
     case locate, expandAll, collapseAll, moveToNewTab, moveToTab, swap, markdownEditor, preview
     case eye, eyeOff, lock, symlink, gear, worktree, unlock, warning, info, noLineBreak, magicWand
-    case backlog, label, chevronLeft, bell, scratch, inbox
+    case backlog, label, chevronLeft, chevronUp, bell, scratch, inbox, replace, alert
+    /// The ✓ in the box of a Sessions filter, longer than ``check``.
+    case tick
     case archive, play, stop, question, list, ring
     /// A speech bubble with a question mark: the Ask button of the right rail.
     case ask
@@ -39,6 +41,10 @@ package enum Icon: Sendable, CaseIterable {
         case .inbox: "M3 13h5l1.5 3h5L16 13h5M5.5 5h13L21 13v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-5z"
         case .chevronRight: "m9 6 6 6-6 6"
         case .chevronLeft: "m15 6-6 6 6 6"
+        case .chevronUp: "m6 15 6-6 6 6"
+        case .tick: "m5 12 5 5 9-10"
+        case .replace: "M4 7h11a4 4 0 0 1 0 8H8M11 12l-3 3 3 3"
+        case .alert: "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0zM12 7v6M12 16.5v.5"
         case .terminal: "m5 8 4 4-4 4M12 16h7"
         case .search: "M18 11a7 7 0 1 1-14 0 7 7 0 0 1 14 0zm2 9-3.5-3.5"
         case .more: "M5 12h.01M12 12h.01M19 12h.01"
@@ -168,8 +174,8 @@ package enum Icon: Sendable, CaseIterable {
         switch self {
         case .magicWand: 0
         case .plus, .search, .terminal, .close, .check, .expandAll, .collapseAll, .swap, .eye, .eyeOff: 2
-        case .arrowUp, .arrowDown: 2
-        case .chevronDown, .chevronRight, .chevronLeft: 2.4
+        case .arrowUp, .arrowDown, .tick, .replace, .alert: 2
+        case .chevronDown, .chevronRight, .chevronLeft, .chevronUp: 2.4
         case .more, .symlink: 3
         default: Metrics.iconStroke
         }

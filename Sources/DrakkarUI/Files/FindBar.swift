@@ -44,12 +44,12 @@ package final class FindBar: Surface, NSTextFieldDelegate {
     }
 
     private let chevron = PathButton(
-        path: FilesIcon.chevronDown,
+        path: Icon.chevronDown.pathData,
         iconSize: FilesMetrics.treeChevron,
         lineWidth: FilesMetrics.chevronStroke
     )
     private let chevronRight = PathButton(
-        path: "m9 6 6 6-6 6",
+        path: Icon.chevronRight.pathData,
         iconSize: FilesMetrics.treeChevron,
         lineWidth: FilesMetrics.chevronStroke
     )
@@ -72,8 +72,8 @@ package final class FindBar: Surface, NSTextFieldDelegate {
         font: DesignTokens.Text.monoHint.nsFont,
         color: Theme.Color.textBody
     )
-    private let previous = PathButton(path: FilesIcon.chevronUp, iconSize: FilesMetrics.tabIcon)
-    private let next = PathButton(path: FilesIcon.chevronDown, iconSize: FilesMetrics.tabIcon)
+    private let previous = PathButton(path: Icon.chevronUp.pathData, iconSize: FilesMetrics.tabIcon)
+    private let next = PathButton(path: Icon.chevronDown.pathData, iconSize: FilesMetrics.tabIcon)
     /// What to do about a regex problem, after the arrows.
     private let hint = TextLabel(
         "",
@@ -83,7 +83,7 @@ package final class FindBar: Surface, NSTextFieldDelegate {
     private let close = ChromeButton(icon: .close, style: .toolbar)
     private let replaceRow = FlippedView()
     private let replaceBox = FieldSurface()
-    private let replaceIcon = PathButton(path: FilesIcon.replace, iconSize: FilesMetrics.tabIcon)
+    private let replaceIcon = PathButton(path: Icon.replace.pathData, iconSize: FilesMetrics.tabIcon)
     private let replaceField = NSTextField()
     private let replaceOne = ChromeButton("Replace", style: .secondary)
     private let replaceAll = ChromeButton("Replace all", style: .secondary)

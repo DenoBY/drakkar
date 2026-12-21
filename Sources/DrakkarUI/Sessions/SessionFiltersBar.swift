@@ -22,9 +22,9 @@ final class SessionFiltersBar: Panel, NSTextFieldDelegate {
         border: Theme.Color.borderControl,
         radius: DesignTokens.Radius.sm
     )
-    private let queryIcon = GlyphView(SessionGlyph.search, color: Theme.Color.textMuted)
+    private let queryIcon = GlyphView(.search, color: Theme.Color.textMuted)
     private let query = PlainField(font: Typography.row, placeholder: "Filter by title or branch")
-    private let clear = SessionButton(look: .icon, glyph: SessionGlyph.close, glyphSize: SessionListMetrics.clearIcon)
+    private let clear = SessionButton(look: .icon, glyph: .close, glyphSize: SessionListMetrics.clearIcon)
     private let queryKey = TextLabel("⌘F", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
     private let branch = FilterChip(name: "Branch")
     private var branchMenu: PopupMenu?
@@ -310,7 +310,7 @@ final class SessionFiltersBar: Panel, NSTextFieldDelegate {
 
 /// An SVG icon of ``SessionGlyph`` at a fixed colour.
 final class GlyphView: NSView {
-    var data: String {
+    var icon: Icon {
         didSet { needsDisplay = true }
     }
     var color: RGBA {
@@ -320,8 +320,8 @@ final class GlyphView: NSView {
         didSet { needsDisplay = true }
     }
 
-    init(_ data: String, color: RGBA) {
-        self.data = data
+    init(_ icon: Icon, color: RGBA) {
+        self.icon = icon
         self.color = color
         super.init(frame: .zero)
     }
@@ -336,7 +336,7 @@ final class GlyphView: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
     override func draw(_ dirtyRect: NSRect) {
-        SessionGlyph.draw(data, in: bounds, color: color.nsColor, width: lineWidth)
+        SessionGlyph.draw(icon, in: bounds, color: color.nsColor, width: lineWidth)
     }
 }
 
@@ -433,7 +433,7 @@ private final class FilterToggle: Panel {
         shape.stroke()
         if isOn {
             SessionGlyph.draw(
-                SessionGlyph.tick,
+                .tick,
                 in: box.insetBy(dx: Dims.tickInset, dy: Dims.tickInset),
                 color: Theme.Color.onAccent.nsColor,
                 width: Dims.tickStroke
