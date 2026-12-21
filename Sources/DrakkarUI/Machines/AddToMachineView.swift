@@ -107,7 +107,7 @@ struct AddToMachineView: View {
             KitRadio(isOn: isOn, look: .thickRing).padding(.top, DesignTokens.Space.s2)
             VStack(alignment: .leading, spacing: DesignTokens.Space.s2) {
                 HStack(spacing: DesignTokens.Space.s8) {
-                    Text(title).font(fonts.field).fontWeight(.semibold)
+                    Text(title).font(fonts.font(DesignTokens.Text.button))
                         .foregroundStyle((reason == nil ? Theme.Color.textPrimary : Theme.Color.textDisabled).color)
                     if let tag { Text(tag).font(fonts.small).foregroundStyle(Theme.Color.textMuted.color) }
                 }
@@ -223,7 +223,7 @@ struct AddToMachineView: View {
     @ViewBuilder private func done(_ path: String, _ head: String) -> some View {
         HStack(spacing: DesignTokens.Space.s6) {
             MachineIcon(icon: .check, color: Theme.Color.statusDone, size: MachineMetrics.mark)
-            Text("\(model.project) is on \(model.machine)").font(fonts.field).fontWeight(.semibold)
+            Text("\(model.project) is on \(model.machine)").font(fonts.font(DesignTokens.Text.button))
                 .foregroundStyle(Theme.Color.textPrimary.color)
         }
         Text("\(path) · \(head)").font(fonts.monoSmall).foregroundStyle(Theme.Color.textMuted.color)

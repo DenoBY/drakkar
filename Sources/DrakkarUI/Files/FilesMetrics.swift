@@ -38,7 +38,6 @@ enum FilesMetrics {
     static let ignoredChipPadding: CGFloat = DesignTokens.Space.s5
     static let ignoredChipHeight = Scale.length(17)
     static let ignoredChipRadius = DesignTokens.Radius.xs
-    static let ignoredChipFont = CGFloat(DesignTokens.Text.monoTiny.size)
     /// The branch icon of the copy above the tree.
     static let pickerIcon: CGFloat = 13
 

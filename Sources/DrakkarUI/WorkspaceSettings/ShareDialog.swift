@@ -8,7 +8,7 @@ private enum ShareMetrics {
     static let width = Scale.length(440)
     static let choiceHeight: CGFloat = DesignTokens.Size.s28
     /// The settings folder after the title of Share parts of `.claude/`: mono a point under the title's size.
-    static var folderFont: NSFont { DesignTokens.Text.code.resized(to: DesignTokens.Text.heading.size) }
+    static var folderFont: NSFont { DesignTokens.Text.monoLarge.nsFont }
 }
 
 /// The question of which version of a line every machine keeps, a choice per machine with when it changed, and the

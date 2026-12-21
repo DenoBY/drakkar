@@ -131,7 +131,7 @@ struct RemoteFolderView: View {
                     VStack(spacing: 0) { ForEach(model.folders, id: \.name) { row($0) } }
                         .padding(DesignTokens.Space.s4)
                     VStack(spacing: DesignTokens.Space.s4) {
-                        Text("\(model.folderName) is empty").font(fonts.field).fontWeight(.semibold)
+                        Text("\(model.folderName) is empty").font(fonts.font(DesignTokens.Text.button))
                             .foregroundStyle(Theme.Color.textPrimary.color)
                         if let note = model.emptyNote {
                             Text(note).font(fonts.small)
@@ -195,7 +195,7 @@ struct RemoteFolderView: View {
                     .init(
                         text: match.title,
                         color: Theme.Color.textPrimary,
-                        font: fonts.field.weight(.semibold)
+                        font: fonts.font(DesignTokens.Text.button)
                     ),
                     .init(text: " — same origin \(match.origin)", color: Theme.Color.textMuted),
                 ],

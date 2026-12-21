@@ -110,7 +110,7 @@ struct ConnectServerView: View {
             note("Uses `/usr/bin/ssh` with your `~/.ssh/config`, agent and keys.")
         case .hostKey(let type, let fingerprint):
             Text("First connection to \(model.target?.host ?? "")")
-                .font(fonts.field).fontWeight(.medium).foregroundStyle(Theme.Color.textPrimary.color)
+                .font(fonts.font(DesignTokens.Text.rowStrong)).foregroundStyle(Theme.Color.textPrimary.color)
             CommandBox(text: "\(type) key fingerprint is \(fingerprint)")
             note("Compare it with the one your hosting shows for the server. Trusting adds it to `~/.ssh/known_hosts`.")
         case .question(let prompt) where model.reconnecting != nil:
@@ -257,7 +257,8 @@ struct ConnectServerView: View {
         let color = host.isAdded ? Theme.Color.textFaint : (isOn ? Theme.Color.textPrimary : Theme.Color.textBody)
         return HStack(spacing: DesignTokens.Space.s10) {
             MachineIcon(icon: .server, color: host.isAdded ? Theme.Color.textFaint : Theme.Color.textMuted)
-            Text(host.name).font(fonts.field).fontWeight(isOn ? .medium : .regular).foregroundStyle(color.color)
+            Text(host.name).font(fonts.font(isOn ? DesignTokens.Text.rowStrong : DesignTokens.Text.row))
+                .foregroundStyle(color.color)
                 .frame(width: ConnectServerMetrics.hostNameWidth, alignment: .leading)
             Text(host.address + (host.jump.map { " via \($0)" } ?? ""))
                 .font(fonts.mono)

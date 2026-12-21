@@ -14,7 +14,7 @@ package final class QuickOpenPanel: Surface, NSTextFieldDelegate, OverlayMenu {
     private weak var actions: (any FilesActions)?
     private let searchIcon = IconView(.search, size: FilesMetrics.panelIcon, color: Theme.Color.textMuted)
     private let field = PlainField(
-        font: DesignTokens.Text.body.resized(to: DesignTokens.Text.heading.size),
+        font: DesignTokens.Text.bodyLarge.nsFont,
         placeholder: "File name or path"
     )
     private let includeExcluded: Checkbox
@@ -517,7 +517,7 @@ enum IgnoredChip {
         NSAttributedString(
             string: "ignored",
             attributes: [
-                .font: FilesFonts.monoSmall.withSize(FilesMetrics.ignoredChipFont),
+                .font: DesignTokens.Text.monoTiny.nsFont,
                 .foregroundColor: Theme.Color.textMuted.nsColor,
             ]
         )

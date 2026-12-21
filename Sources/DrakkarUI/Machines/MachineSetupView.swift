@@ -270,7 +270,7 @@ struct MachineSetupView: View {
             MachineIcon(icon: .folder, color: Theme.Color.textMuted).padding(.top, DesignTokens.Space.s2)
             VStack(alignment: .leading, spacing: DesignTokens.Space.s2) {
                 HStack(spacing: DesignTokens.Space.s8) {
-                    Text(choice.name).font(fonts.field).fontWeight(.semibold)
+                    Text(choice.name).font(fonts.font(DesignTokens.Text.button))
                         .foregroundStyle((isOn ? Theme.Color.textPrimary : Theme.Color.textBody).color)
                     Text(choice.origin).font(fonts.monoSmall).foregroundStyle(Theme.Color.textMuted.color)
                 }
@@ -298,7 +298,7 @@ struct MachineSetupView: View {
         return HStack(alignment: .top, spacing: DesignTokens.Space.s10) {
             MachineIcon(icon: .folder, color: Theme.Color.textMuted).padding(.top, DesignTokens.Space.s2)
             VStack(alignment: .leading, spacing: DesignTokens.Space.s2) {
-                Text("Another project or folder…").font(fonts.field).fontWeight(.semibold)
+                Text("Another project or folder…").font(fonts.font(DesignTokens.Text.button))
                     .foregroundStyle((isOn ? Theme.Color.textPrimary : Theme.Color.textBody).color)
                 Text("Pick from Welcome, or a folder already on the server.").font(fonts.small)
                     .foregroundStyle(Theme.Color.textMuted.color)

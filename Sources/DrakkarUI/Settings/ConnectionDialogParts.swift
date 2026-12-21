@@ -464,7 +464,7 @@ final class ConnectionFoundRow: FlippedView {
     init(_ connection: Connection) {
         name = TextLabel(
             connection.name,
-            font: .systemFont(ofSize: Typography.row.pointSize, weight: .medium),
+            font: DesignTokens.Text.rowStrong.nsFont,
             color: Theme.Color.textPrimary
         )
         let (how, line) = Self.words(of: connection)

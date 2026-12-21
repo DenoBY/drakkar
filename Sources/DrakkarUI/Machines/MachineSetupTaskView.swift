@@ -133,7 +133,7 @@ struct MachineSetupTaskView: View {
         return HStack(spacing: DesignTokens.Space.s10) {
             MachineIcon(icon: .folder, color: there ? Theme.Color.textFaint : Theme.Color.textMuted)
             VStack(alignment: .leading, spacing: DesignTokens.Space.s2) {
-                Text(choice.name).font(fonts.field).fontWeight(.medium)
+                Text(choice.name).font(fonts.font(DesignTokens.Text.rowStrong))
                     .foregroundStyle((there ? Theme.Color.textFaint : Theme.Color.textPrimary).color)
                 Text(choice.origin).font(fonts.monoSmall)
                     .foregroundStyle((there ? Theme.Color.textFaint : Theme.Color.textMuted).color)

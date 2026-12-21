@@ -229,6 +229,9 @@
   --text-heading-size: 14px;
   --text-heading-line: 20px;
   --text-heading-weight: 600;
+  --text-body-large-size: 14px;
+  --text-body-large-line: 20px;
+  --text-body-large-weight: 400;
   --text-body-size: 13px;
   --text-body-line: 18px;
   --text-body-weight: 400;
@@ -241,6 +244,9 @@
   --text-row-size: 12.5px;
   --text-row-line: 18px;
   --text-row-weight: 400;
+  --text-row-strong-size: 12.5px;
+  --text-row-strong-line: 18px;
+  --text-row-strong-weight: 500;
   --text-button-size: 12.5px;
   --text-button-line: 18px;
   --text-button-weight: 600;
@@ -286,6 +292,9 @@
   --text-editor-strong-size: 13px;
   --text-editor-strong-line: 22px;
   --text-editor-strong-weight: 500;
+  --text-mono-large-size: 14px;
+  --text-mono-large-line: 20px;
+  --text-mono-large-weight: 400;
   --text-mono-body-size: 13px;
   --text-mono-body-line: 18px;
   --text-mono-body-weight: 400;
@@ -313,10 +322,12 @@
 .t-display { font: 600 28px/34px var(--font-sans); }
 .t-title { font: 600 15px/20px var(--font-sans); }
 .t-heading { font: 600 14px/20px var(--font-sans); }
+.t-body-large { font: 400 14px/20px var(--font-sans); }
 .t-body { font: 400 13px/18px var(--font-sans); }
 .t-body-strong { font: 500 13px/18px var(--font-sans); }
 .t-body-semibold { font: 600 13px/18px var(--font-sans); }
 .t-row { font: 400 12.5px/18px var(--font-sans); }
+.t-row-strong { font: 500 12.5px/18px var(--font-sans); }
 .t-button { font: 600 12.5px/18px var(--font-sans); }
 .t-small { font: 400 12px/18px var(--font-sans); }
 .t-small-strong { font: 500 12px/18px var(--font-sans); }
@@ -332,6 +343,7 @@
 .t-code { font: 400 12.5px/22px var(--font-mono); }
 .t-editor { font: 400 13px/22px var(--font-mono); }
 .t-editor-strong { font: 500 13px/22px var(--font-mono); }
+.t-mono-large { font: 400 14px/20px var(--font-mono); }
 .t-mono-body { font: 400 13px/18px var(--font-mono); }
 .t-mono-row { font: 400 12.5px/18px var(--font-mono); }
 .t-mono-label { font: 400 12px/16px var(--font-mono); }

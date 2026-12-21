@@ -325,7 +325,7 @@ private final class PushBody: FlippedView, DialogBody {
     /// `feature tracks origin/develop; this push goes to origin/feature`, the names in mono.
     private static func redirectNote(_ redirect: PushRedirect) -> NSAttributedString {
         let plain = DesignTokens.Text.small.nsFont
-        let mono = DesignTokens.Text.monoSmall.nsFont.withSize(DesignTokens.Text.small.size)
+        let mono = DesignTokens.Text.monoLabel.nsFont
         let note = NSMutableAttributedString()
         func name(_ text: String) { note.append(GitFormat.text(text, mono, Theme.Color.textBody)) }
         func words(_ text: String) { note.append(GitFormat.text(text, plain, Theme.Color.textMuted)) }
