@@ -1,13 +1,17 @@
-import DrakkarCore
 import DrakkarModel
-import Foundation
 import Synchronization
+
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
 
 /// MCP over a server's standard input and output: one JSON message per line.
 ///
-/// The server is a program of ``SystemProcessRunner`` whose stdin is written as it runs (``ProcessInput``); its output
-/// is read by a task of its own, whose cancel stops it.
-actor MCPStdioChannel: MCPChannel {
+/// The server is a program of the machine's runner whose stdin is written as it runs (``ProcessInput``); its output is
+/// read by a task of its own until the program is gone.
+package actor MCPStdioChannel: MCPChannel {
     /// The longest line read: a server that never ends one must not grow this without limit.
     private static let lineLimit = 16 * 1024 * 1024
     private static let stderrLines = 3
@@ -19,7 +23,7 @@ actor MCPStdioChannel: MCPChannel {
     /// stopped there, not kept in memory without limit.
     ///
     /// Its stderr goes to a bounded tail instead: a server idle between calls may log there.
-    static let relayLimit = 256
+    package static let relayLimit = 256
 
     /// What the relay passes on to the conversation.
     private enum Relayed: Sendable {
@@ -39,7 +43,7 @@ actor MCPStdioChannel: MCPChannel {
     private let lines: AsyncStream<[UInt8]>.Continuation
     /// What the server wrote, then why the relay stopped, if it did.
     private var output: AsyncStream<Relayed>.Iterator
-    /// Reads the server's output; cancelled, it stops the server.
+    private let stop = ProcessStop()
     private let reading: Task<Void, Never>
     private var ended = false
     /// The code the server exited with, once it did.
@@ -47,21 +51,20 @@ actor MCPStdioChannel: MCPChannel {
     private let errors = StderrTail()
     private var buffer = Data()
 
-    /// Starts the server.
-    ///
-    /// - Throws: `MCPClientError.notFound` when its program can't be found.
-    init(
+    /// Starts the server, its program looked up in the `PATH` of `environment`, which is all it gets.
+    package init(
         server: MCPStdioServer,
         environment: [String: String],
         directory: URL,
         secrets: ConnectionSecretSet,
+        processes: any ProcessRunner,
         relayLimit: Int = MCPStdioChannel.relayLimit,
         log: DrakkarLog = DrakkarLog(.automations)
     ) throws(MCPClientError) {
         command = secrets.hiding(in: server.command)
         self.secrets = secrets
         self.log = log
-        guard let program = SystemProcessRunner.resolve(server.command, searchPath: environment["PATH"]) else {
+        guard let program = ProgramSearch.find(server.command, searchPath: environment["PATH"]) else {
             throw .notFound(program: command)
         }
         let input = ProcessInput()
@@ -74,16 +77,18 @@ actor MCPStdioChannel: MCPChannel {
         )
         request.inheritsEnvironment = false
         request.streamedInput = input
-        let stop = ProcessStop()
         request.stop = stop
-        let events = SystemProcessRunner().stream(request)
+        // `npx` and the like run the server as their child, which a stop of the program alone would leave running.
+        request.stopsProcessGroup = true
+        let events = processes.stream(request)
         let (received, deliver) = AsyncStream.makeStream(
             of: Relayed.self,
             bufferingPolicy: .bufferingOldest(relayLimit)
         )
         output = received.makeAsyncIterator()
-        let errors = errors
+        let (errors, stop) = (errors, stop)
         reading = Task {
+            var hasOverflowed = false
             do {
                 for try await event in events {
                     let relayed: Relayed
@@ -94,12 +99,12 @@ actor MCPStdioChannel: MCPChannel {
                     case .stdout(let data): relayed = .stdout(data)
                     case .exited(let code): relayed = .exited(code)
                     }
+                    guard !hasOverflowed else { continue }
                     // The last place is the overflow's.
-                    guard case .enqueued(let free) = deliver.yield(relayed), free > 1 else {
-                        deliver.yield(.overflowed)
-                        stop.stop()
-                        break
-                    }
+                    if case .enqueued(let free) = deliver.yield(relayed), free > 1 { continue }
+                    hasOverflowed = true
+                    deliver.yield(.overflowed)
+                    stop.stop()
                 }
             } catch {
                 deliver.yield(.couldNotStart)
@@ -114,7 +119,7 @@ actor MCPStdioChannel: MCPChannel {
         }
     }
 
-    func request(id: Int, method: String, params: JSONValue?) async throws(MCPClientError) -> JSONValue {
+    package func request(id: Int, method: String, params: JSONValue?) async throws(MCPClientError) -> JSONValue {
         let wanted = RPCRequestID.number(id)
         send(.request(id: wanted, method: method, params: params))
         while true {
@@ -132,15 +137,15 @@ actor MCPStdioChannel: MCPChannel {
         }
     }
 
-    func notify(method: String) {
+    package func notify(method: String) {
         send(.notification(method: method, params: nil))
     }
 
-    func close() async {
+    package func close() async {
         lines.finish()
         ended = true
-        // Leaving the output stops the server: SIGTERM, then SIGKILL after the grace.
-        reading.cancel()
+        stop.stop()
+        await reading.value
     }
 
     /// Answers what a server asks during the conversation, so it does not wait for it.
@@ -217,8 +222,9 @@ actor MCPStdioChannel: MCPChannel {
 
     /// The last `lines` lines the server wrote to stderr, its values hidden.
     private func stderrTail(lines: Int) -> String {
-        let tail = (String(bytes: errors.kept, encoding: .utf8) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        return secrets.hiding(in: tail.split(separator: "\n").suffix(lines).joined(separator: "\n"))
+        // Hidden before it is cut into lines: a value of several lines cut in two would no longer be found.
+        let tail = secrets.hiding(in: errors.kept.lossyUTF8).trimming(.whitespacesAndNewlines)
+        return tail.split(separator: "\n").suffix(lines).joined(separator: "\n")
     }
 }
 

@@ -113,7 +113,7 @@ struct HostDataFileSamplesTests {
             let signIns = ConnectionSignIns(folder: folder.appending(path: "sign-ins"), log: .silent)
             return try await some(signIns.file(of: "logs"))
         },
-        .of("connection-calls--calls.json") { ServerConnectionCalls(inMachineFolder: $0, log: .silent).file },
+        .of("connection-calls--calls.json") { ConnectionCallJournal(inMachineFolder: $0, log: .silent).stored },
     ]
 
     private static let flowsMovesNoticesSamples: [DataFileSamples] = [

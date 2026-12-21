@@ -1,3 +1,4 @@
+import DrakkarLocalFiles
 import DrakkarModel
 import DrakkarTestSupport
 import Foundation
@@ -25,8 +26,8 @@ struct HostFileSamplesTests {
     @Test("The journal of connection calls reads as written, a note adds to it in one sorted line")
     func connectionCalls() async throws {
         let temp = try TempFolder()
-        let journal = ServerConnectionCalls(inMachineFolder: temp.url, log: .silent)
-        let file = journal.folder.appending(path: "calls.json")
+        let journal = ConnectionCallJournal(inMachineFolder: temp.url, log: .silent)
+        let file = journal.file
         try temp.write(#"{"shop/db":{"at":800000000,"caller":"claude in shop"}}"#, to: "connection-calls/calls.json")
         let shop = ConnectionCallRecord(at: Self.moment, failure: nil, caller: "claude in shop")
         #expect(journal.records() == ["shop/db": shop])

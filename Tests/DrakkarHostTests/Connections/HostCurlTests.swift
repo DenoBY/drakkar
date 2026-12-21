@@ -1,3 +1,4 @@
+import DrakkarLocalFiles
 import DrakkarModel
 import DrakkarTestSupport
 import Synchronization
@@ -32,7 +33,6 @@ struct HostCurlTests {
                 url: url,
                 headers: [:],
                 body: Data(),
-                failsWithBody: true,
                 answerLimit: 1024,
                 timeout: .seconds(5)
             )
@@ -42,5 +42,37 @@ struct HostCurlTests {
         }
         #expect(processes.started.withLock { $0 } == 0)
         #expect(try FileManager.default.contentsOfDirectory(atPath: temp.url.path(percentEncoded: false)).isEmpty)
+    }
+
+    private struct OpenStream: ProcessRunner {
+        let piece: String
+
+        func stream(_ request: ProcessRequest) -> AsyncThrowingStream<ProcessEvent, any Error> {
+            AsyncThrowingStream { continuation in
+                if let flag = request.arguments.firstIndex(of: "--dump-header") {
+                    let head = URL(filePath: request.arguments[flag + 1])
+                    try? Data("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\n".utf8).write(to: head)
+                }
+                request.stop?.whenStopped {
+                    continuation.yield(.exited(15))
+                    continuation.finish()
+                }
+                continuation.yield(.stdout(Data(piece.utf8)))
+            }
+        }
+    }
+
+    @Test("A stream that stays open after the answer does not hold the call", .hangGuard)
+    func openStream() async throws {
+        let temp = try TempFolder()
+        let processes = OpenStream(piece: "data: {\"jsonrpc\":\"2.0\",\"id\":7,\"result\":{\"ok\":true}}\n\n")
+        let channel = try MCPHTTPChannel(
+            server: MCPHTTPServer(url: "https://mcp.example.test/mcp"),
+            sendsKey: false,
+            signIn: nil,
+            transport: MCPCurlTransport(processes: processes, folder: temp.url),
+            timeout: .seconds(600)
+        )
+        #expect(try await channel.request(id: 7, method: "tools/call", params: nil) == ["ok": true])
     }
 }

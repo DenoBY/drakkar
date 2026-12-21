@@ -414,7 +414,6 @@ struct CurlSignInPoster: SignInPoster {
                 url: request.url.absoluteString,
                 headers: request.headers,
                 body: request.body,
-                failsWithBody: false,
                 answerLimit: Self.answerLimit,
                 timeout: timeout
             )

@@ -1,5 +1,6 @@
 import DrakkarCore
 import DrakkarHostDarwin
+import DrakkarLocalFiles
 import DrakkarModel
 import DrakkarTestSupport
 import Foundation
@@ -165,6 +166,7 @@ struct ConnectionMCPClientTests {
             environment: ["PATH": "/usr/bin:/bin"],
             directory: fixture.temp.url,
             secrets: ConnectionSecretSet(values: ["API_KEY": secretValue]),
+            processes: SystemProcessRunner(),
             log: DrakkarLog(.automations, backend: lines)
         )
 
@@ -186,6 +188,7 @@ struct ConnectionMCPClientTests {
             environment: ["PATH": "/usr/bin:/bin"],
             directory: fixture.temp.url,
             secrets: ConnectionSecretSet(values: [:]),
+            processes: SystemProcessRunner(),
             relayLimit: 4
         )
         #expect(await eventually { (try? fixture.noted("chattered")) != nil })
@@ -203,6 +206,7 @@ struct ConnectionMCPClientTests {
             environment: ["PATH": "/usr/bin:/bin"],
             directory: fixture.temp.url,
             secrets: ConnectionSecretSet(values: [:]),
+            processes: SystemProcessRunner(),
             relayLimit: 4
         )
         #expect(await eventually { (try? fixture.noted("started-pid")).flatMap { Int32($0) } != nil })
@@ -222,7 +226,8 @@ struct ConnectionMCPClientTests {
                 server: MCPStdioServer(command: "/no/such/\(secretValue)/server"),
                 environment: ["PATH": "/usr/bin:/bin"],
                 directory: FileManager.default.temporaryDirectory,
-                secrets: ConnectionSecretSet(values: ["API_KEY": secretValue])
+                secrets: ConnectionSecretSet(values: ["API_KEY": secretValue]),
+                processes: SystemProcessRunner()
             )
             Issue.record("A missing program started")
         } catch {

@@ -1,46 +1,32 @@
 import DrakkarCore
+import DrakkarLocalFiles
 import DrakkarModel
 import DrakkarTestSupport
 import Foundation
-import Synchronization
 import Testing
 
 @testable import DrakkarServices
 
-/// The gateway of this Mac over a temporary folder: `srv`, a stdio server that answers calls with its `API_KEY`.
 private struct GatewayFixture {
     static let primrose = "/Users/dev/Projects/primrose"
-    static let shop = "/Users/dev/Projects/shop"
 
     let temp: TempFolder
     let keychain: FakeKeychain
     let config: ConnectionsConfig
-    let gateway: MacConnectionGateway
+    let gateway: MachineConnectionGateway
 
-    init(idleLimit: Duration = .seconds(600), processes: any ProcessRunner = SystemProcessRunner()) throws {
+    init(processes: any ProcessRunner) throws {
         temp = try TempFolder()
-        keychain = FakeKeychain(items: ["srv/API_KEY": "first-key"])
+        keychain = FakeKeychain()
         let support = AppSupportFolder(url: temp.url)
         config = ConnectionsConfig(folder: support, keychain: keychain)
-        let client = MCPClient(
-            timeout: .seconds(600),
-            environment: { ["PATH": "/usr/bin:/bin"] },
-            directory: temp.url
-        )
-        gateway = MacConnectionGateway(
+        gateway = .mac(
             config: config,
-            client: client,
+            client: MCPClient(directory: temp.url),
             ssh: SSHConnectionRunner(folder: support, connections: config, processes: processes),
-            journal: ConnectionCallJournal(folder: support),
-            callLimit: .seconds(600),
-            idleLimit: idleLimit
+            journal: ConnectionServices.callJournal(of: support),
+            callLimit: .seconds(600)
         )
-    }
-
-    func saveServer() async throws {
-        let script = try FakeStdioServer.write(.calls, in: temp.url)
-        let server = MCPStdioServer(command: script.path(percentEncoded: false), env: ["API_KEY": "${API_KEY}"])
-        _ = try await config.saveFromForm(Connection(name: "srv", kind: .mcpStdio(server)), replacing: nil)
     }
 
     /// Saves `app`, an SSH host with a pasted key whose key is trusted, bound to `primrose`.
@@ -51,11 +37,6 @@ private struct GatewayFixture {
         let hosts = SSHKnownHosts(folder: AppSupportFolder(url: temp.url), processes: FakeProcessRunner())
         try hosts.confirm([SSHHostKey(line: "app.example ssh-ed25519 AAAA", fingerprint: "SHA256:x")])
         try await config.bind(connection: "app", to: ConnectionBinding(projects: [Self.primrose]))
-    }
-
-    var starts: Int {
-        let text = (try? String(contentsOf: temp.url.appending(path: "starts"), encoding: .utf8)) ?? ""
-        return text.count { $0 == "\n" }
     }
 }
 
@@ -79,130 +60,11 @@ private struct ShellAsHost: ProcessRunner {
     }
 }
 
-@Suite("This Mac's gateway: who may call, the server kept and started again with its key")
+@Suite("This Mac's own part of the gateway: copies over its ssh")
 struct MacConnectionGatewayTests {
-    @Test("A project's agent calls only what is bound to its project, nothing by default; Scratch's calls every one")
-    func agentReach() async throws {
-        let fixture = try GatewayFixture()
-        try await fixture.saveServer()
-        let primrose = ConnectionCaller.agent(.project(GatewayFixture.primrose))
-        let refused = await fixture.gateway.call("srv", tool: "echo", arguments: [:], for: primrose)
-        #expect(refused.isError)
-        #expect(refused.text == "srv is not one of this project's connections: connection_list shows them.")
-        #expect(fixture.starts == 0)
-
-        try await fixture.config.bind(connection: "srv", to: ConnectionBinding(projects: [GatewayFixture.primrose]))
-        let answer = await fixture.gateway.call("srv", tool: "echo", arguments: ["text": "hi"], for: primrose)
-        #expect(!answer.isError)
-        // The answer comes as the server gave it, nothing hidden.
-        #expect(answer.text.hasPrefix("key first-key from "))
-        let tools = try await fixture.gateway.tools(of: "srv", for: primrose)
-        #expect(tools.map(\.name) == ["echo"])
-        #expect(tools.first?.inputSchema["properties"]?["text"] != nil)
-
-        let shop = await fixture.gateway.call(
-            "srv",
-            tool: "echo",
-            arguments: [:],
-            for: .agent(.project(GatewayFixture.shop))
-        )
-        #expect(shop.isError)
-        let scratch = await fixture.gateway.call("srv", tool: "echo", arguments: [:], for: .agent(.scratch))
-        #expect(scratch.text.hasPrefix("key first-key from "))
-        await fixture.gateway.stopAll()
-    }
-
-    @Test("Each call that reaches its server or fails to is kept with who called; a refused one is not")
-    func callsAreKept() async throws {
-        let fixture = try GatewayFixture()
-        let journal = ConnectionCallJournal(folder: AppSupportFolder(url: fixture.temp.url))
-        try await fixture.saveServer()
-        let shop = ConnectionCaller.agent(.project(GatewayFixture.shop))
-        _ = await fixture.gateway.call("srv", tool: "echo", arguments: [:], for: shop)
-        #expect(journal.records().isEmpty)
-
-        try await fixture.config.bind(connection: "srv", to: ConnectionBinding(projects: [GatewayFixture.shop]))
-        _ = await fixture.gateway.call("srv", tool: "echo", arguments: ["text": "hi"], for: shop)
-        #expect(journal.records()["srv"]?.failure == nil)
-        #expect(journal.records()["srv"]?.caller == "claude in shop")
-
-        let dead = MCPStdioServer(command: "no-such-program-here")
-        let before = try #require(await fixture.config.snapshot().entry(named: "srv")?.current)
-        _ = try await fixture.config.saveFromForm(Connection(name: "srv", kind: .mcpStdio(dead)), replacing: before)
-        _ = await fixture.gateway.call("srv", tool: "echo", arguments: [:], for: shop)
-        let failed = try #require(journal.records()["srv"])
-        #expect(failed.failure?.short == "Didn't start: no-such-program-here not found")
-        #expect(failed.failingSince == failed.at)
-        await fixture.gateway.stopAll()
-    }
-
-    @Test("A command past its time reached the host, ending a failure; an ssh that did not start is one")
-    func sshCommandTimeOut() async throws {
-        let answers = Mutex<[Result<ProcessResult, ProcessError>]>([
-            .success(
-                ProcessResult(status: 255, stderr: Data("deploy@app.example: Permission denied (publickey).".utf8))
-            ),
-            .failure(.timedOut(executable: "/usr/bin/ssh")),
-            .failure(.launchFailed(executable: "/usr/bin/ssh", reason: "Operation not permitted")),
-        ])
-        let processes = FakeProcessRunner { _ in try answers.withLock { $0.removeFirst() }.get() }
-        let fixture = try GatewayFixture(processes: processes)
-        let journal = ConnectionCallJournal(folder: AppSupportFolder(url: fixture.temp.url))
-        try await fixture.saveHost()
-        let primrose = ConnectionCaller.agent(.project(GatewayFixture.primrose))
-        let command: [String: JSONValue] = ["command": "find / -name app.log"]
-
-        _ = await fixture.gateway.call("app", tool: "exec", arguments: command, for: primrose)
-        #expect(journal.records()["app"]?.failure?.cause == .keyNotAccepted)
-
-        let slow = await fixture.gateway.call("app", tool: "exec", arguments: command, for: primrose)
-        #expect(slow.isError)
-        #expect(slow.text == "The command took longer than 600 seconds.")
-        let reached = try #require(journal.records()["app"])
-        #expect(reached.failure == nil)
-        #expect(reached.failingSince == nil)
-
-        let dead = await fixture.gateway.call("app", tool: "exec", arguments: command, for: primrose)
-        #expect(dead.isError)
-        let failed = try #require(journal.records()["app"]?.failure)
-        #expect(failed.short == "ssh didn't start")
-        #expect(failed.detail.hasPrefix("ssh could not run: "))
-    }
-
     /// The names in `folder`: a part file left behind shows here.
     private static func names(in folder: URL) throws -> [String] {
         try FileManager.default.contentsOfDirectory(atPath: folder.path(percentEncoded: false)).sorted()
-    }
-
-    @Test("An SSH host offers exec, download and upload; an automation sees and calls only those it turned on")
-    func sshTools() async throws {
-        let fixture = try GatewayFixture(processes: FakeProcessRunner())
-        try await fixture.saveHost()
-        let folder = fixture.temp.url.path(percentEncoded: false)
-        let primrose = ConnectionCaller.agent(.project(GatewayFixture.primrose), folder: folder)
-        let tools = try await fixture.gateway.tools(of: "app", for: primrose)
-        #expect(tools.map(\.name) == ["exec", "download", "upload"])
-        #expect(try await fixture.gateway.listedTools(of: "app").count == 3)
-
-        let automation = ConnectionCaller.automation(tools: ["app.exec"], folder: folder)
-        #expect(try await fixture.gateway.tools(of: "app", for: automation).map(\.name) == ["exec"])
-        let off = await fixture.gateway.call(
-            "app",
-            tool: "upload",
-            arguments: ["local_path": "a", "remote_path": "a"],
-            for: automation
-        )
-        #expect(off.text.hasPrefix("app.upload is not turned on for this automation"))
-
-        let unknown = await fixture.gateway.call("app", tool: "scp", arguments: [:], for: primrose)
-        #expect(unknown.text == "app has no tool scp: its tools are exec, download and upload.")
-        let nowhere = await fixture.gateway.call(
-            "app",
-            tool: "download",
-            arguments: ["local_path": "a", "remote_path": "a"],
-            for: .agent(.project(GatewayFixture.primrose))
-        )
-        #expect(nowhere.isError)
     }
 
     @Test("download and upload stream a file over ssh and replace the destination only once it is whole")
@@ -213,7 +75,7 @@ struct MacConnectionGatewayTests {
         let fixture = try GatewayFixture(processes: ShellAsHost(home: home))
         try await fixture.saveHost()
         let agent = ConnectionCaller.agent(.project(GatewayFixture.primrose), folder: task.path(percentEncoded: false))
-        let journal = ConnectionCallJournal(folder: AppSupportFolder(url: fixture.temp.url))
+        let journal = ConnectionServices.callJournal(of: AppSupportFolder(url: fixture.temp.url))
         // Bytes of every value, more than a pipe holds.
         let bytes = Data((0..<300_000).map { UInt8(truncatingIfNeeded: $0 &* 31) })
         _ = try temp.folder("host/logs")
@@ -321,74 +183,6 @@ struct MacConnectionGatewayTests {
         #expect(try Self.mode(of: script) == 0o750)
     }
 
-    @Test("An automation calls only the tools it turned on")
-    func automationTools() async throws {
-        let fixture = try GatewayFixture()
-        try await fixture.saveServer()
-        let off = await fixture.gateway.call(
-            "srv",
-            tool: "echo",
-            arguments: [:],
-            for: .automation(tools: ["web-search"])
-        )
-        #expect(off.text == "srv is not turned on for this automation: connection_list shows them.")
-        let other = await fixture.gateway.call(
-            "srv",
-            tool: "run",
-            arguments: [:],
-            for: .automation(tools: ["srv.echo"])
-        )
-        #expect(other.text.hasPrefix("srv.run is not turned on for this automation"))
-        let on = await fixture.gateway.call("srv", tool: "echo", arguments: [:], for: .automation(tools: ["srv.echo"]))
-        #expect(!on.isError)
-        await fixture.gateway.stopAll()
-    }
-
-    @Test("The server is kept between calls, started again when its secret changes, and stopped when idle")
-    func serverLife() async throws {
-        let fixture = try GatewayFixture(idleLimit: .milliseconds(400))
-        try await fixture.saveServer()
-        let caller = ConnectionCaller.agent(.scratch)
-        let first = await fixture.gateway.call("srv", tool: "echo", arguments: [:], for: caller)
-        let second = await fixture.gateway.call("srv", tool: "echo", arguments: [:], for: caller)
-        #expect(first.text == second.text)
-        #expect(fixture.starts == 1)
-        #expect(await fixture.gateway.running == ["srv"])
-
-        try await fixture.keychain.store("second-key", for: "srv/API_KEY")
-        let changed = await fixture.gateway.call("srv", tool: "echo", arguments: [:], for: caller)
-        #expect(!changed.isError)
-        #expect(changed.text != first.text)
-        #expect(fixture.starts == 2)
-
-        #expect(await eventually { await fixture.gateway.running.isEmpty })
-    }
-
-    @Test("A plain secret is no server: the agent is told where it is")
-    func plainSecret() async throws {
-        let fixture = try GatewayFixture()
-        _ = try await fixture.config.saveFromForm(try Connection.secret(name: "ZABBIX_TOKEN"), replacing: nil)
-        let answer = await fixture.gateway.call("ZABBIX_TOKEN", tool: "x", arguments: [:], for: .agent(.scratch))
-        #expect(answer.isError)
-        #expect(answer.text.contains("$ZABBIX_TOKEN"))
-    }
-
-    @Test("A 401 of a server that sends its own key says the key was refused, to the agent and in the journal")
-    func keyNotAccepted() async throws {
-        let fixture = try GatewayFixture()
-        let journal = ConnectionCallJournal(folder: AppSupportFolder(url: fixture.temp.url))
-        try await fixture.keychain.store("old-key", for: "app/API_KEY")
-        let server = try await FakeHTTPServer { _ in FakeHTTPServer.Response(status: 401) }
-        let kind = ConnectionKind.mcpHTTP(MCPHTTPServer(url: server.url, headers: ["X-Api-Key": "${API_KEY}"]))
-        _ = try await fixture.config.saveFromForm(Connection(name: "app", kind: kind), replacing: nil)
-
-        let answer = await fixture.gateway.call("app", tool: "search", arguments: [:], for: .agent(.scratch))
-
-        #expect(answer.isError)
-        #expect(answer.text == ConnectionFailure.keyNotAcceptedWords)
-        #expect(journal.records()["app"]?.failure == .keyNotAccepted)
-        await fixture.gateway.stopAll()
-    }
 }
 
 @Suite("connection_call's arguments and what a server's answer gives the agent")

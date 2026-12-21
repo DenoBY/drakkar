@@ -407,7 +407,7 @@ struct ConnectionsSignInTests {
     @Test func aSignInThatExpiredUnderARunIsToldOnceAndStaysAProblemUntilANewOne() async throws {
         let setup = try await setup()
         let connections = setup.fixture.connections
-        let journal = ConnectionCallJournal(folder: setup.fixture.support)
+        let journal = ConnectionServices.callJournal(of: setup.fixture.support)
         #expect(await eventually { connections.callsRead })
         setup.signIns.setRecord(FakeSignIns.record(resource: Self.url).expiring(), of: Self.name)
         let needsSignIn = ConnectionFailure(.needsSignIn, detail: "The server asks you to sign in.", fix: "Sign in.")

@@ -1,3 +1,4 @@
+import DrakkarLocalFiles
 import DrakkarModel
 import DrakkarProtocol
 import DrakkarTestSupport
@@ -243,9 +244,9 @@ struct ConnectionSignInTests {
     // MARK: - Calls
 
     private struct Server {
-        var gateway: ServerConnectionGateway
+        var gateway: MachineConnectionGateway
         var store: ConnectionStore
-        var journal: ServerConnectionCalls
+        var journal: ConnectionCallJournal
     }
 
     /// A gateway of a server that keeps `connection` and its sign-in `record`, its `curl` answered by `curl`.
@@ -259,8 +260,8 @@ struct ConnectionSignInTests {
         let store = ConnectionStore(folder: temp.url.appending(path: "connections"), log: .silent, now: { now })
         try await store.put(connection)
         try await store.signIns.put(record, of: "atlassian")
-        let journal = ServerConnectionCalls(inMachineFolder: temp.url.appending(path: "machine"), log: .silent)
-        let gateway = ServerConnectionGateway(
+        let journal = ConnectionCallJournal(inMachineFolder: temp.url.appending(path: "machine"), log: .silent)
+        let gateway = MachineConnectionGateway.server(
             connections: ServerAutomationConnections(store: store, program: "/bin/false", log: .silent),
             processes: curl,
             environment: [:],
@@ -414,7 +415,7 @@ struct ConnectionSignInTests {
     func topic() async throws {
         let temp = try TempFolder()
         let machine = try temp.folder("machine")
-        let journal = ServerConnectionCalls(inMachineFolder: machine, log: .silent)
+        let journal = ConnectionCallJournal(inMachineFolder: machine, log: .silent)
         await journal.note("atlassian", failure: nil, caller: "claude in shop", at: Self.now)
         let folder = temp.url.appending(path: ConnectionStore.folderName)
         let host = InProcessHost(
