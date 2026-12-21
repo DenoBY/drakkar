@@ -114,7 +114,7 @@ package struct HostFolder: Sendable {
     package func otherMachineKeys(now: Date = .now) -> Set<String> {
         var keys = Set(POSIX.names(in: machinesFolder))
         let lifetime = Double(Self.markLifetime.components.seconds)
-        for marks in [path + "/marks", path + "/claude/marks"] {
+        for marks in HostMarks.folders.map({ path + "/" + $0 }) {
             for name in POSIX.names(in: marks) {
                 guard let at = name.lastIndex(of: "@"), name.index(after: at) != name.endIndex else { continue }
                 var status = stat()

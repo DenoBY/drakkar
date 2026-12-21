@@ -82,6 +82,12 @@ struct HostCommandsTests {
         #expect(exists(unit))
     }
 
+    @Test func scriptCountsAndRemovesMarksInEveryFolderOfMarks() {
+        let script = HostCommands.removeScript
+        #expect(script.contains(#"find "$root/marks" "$root/claude/marks" -type f -name "*@?*" -mmin -1440"#))
+        #expect(script.contains(#"rm -f "$root"/marks/*@"$key" "$root"/claude/marks/*@"$key"; echo"#))
+    }
+
     @Test func buildThatNamesNoFolderIsRefused() {
         #expect(throws: RemoteCommandError.self) { try HostCommands.removeFolder(build: "../x") }
     }
