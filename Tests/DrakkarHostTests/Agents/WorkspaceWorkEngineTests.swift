@@ -41,6 +41,14 @@ extension HostSuites.HostConformanceTests {
             await host.engine.turn(ofAgent: agentID)?.displayStatus
         }
 
+        func reportWait(of agentID: String) async -> Task<WorkspaceReportsAnswer?, Never> {
+            let longerThanABusyMachineTakes = Duration.seconds(600)
+            await host.engine.setReportWakeGrace(longerThanABusyMachineTakes)
+            let wait = Task { await host.engine.waitForReports(ofAgent: agentID) }
+            #expect(await eventually { await host.engine.turn(ofAgent: agentID)?.hold.waitOpen == true })
+            return wait
+        }
+
         /// Makes a workspace `creator` asked for, all the way; `name` is its folder's, `nil` for the next free one.
         func child(named name: String? = nil) async throws -> URL {
             var options = options()
@@ -209,7 +217,7 @@ extension HostSuites.HostConformanceTests {
         try await family.place("child", in: workspace, launchedOn: Self.secondSession)
         await family.hook("UserPromptSubmit", agent: "child", session: Self.secondSession, #","prompt":"Add it""#)
         await family.hook("Stop", agent: "creator", session: Self.firstSession, #","last_assistant_message":"Made""#)
-        let reports = Task { await family.host.engine.waitForReports(ofAgent: "creator") }
+        let reports = await family.reportWait(of: "creator")
         await family.hook("Stop", agent: "child", session: Self.secondSession, #","last_assistant_message":"Added""#)
         let answer = try #require(await reports.value)
         answer.settle(true)
@@ -308,7 +316,7 @@ extension HostSuites.HostConformanceTests {
         try await family.place("child", in: workspace, launchedOn: Self.secondSession)
         await family.hook("UserPromptSubmit", agent: "child", session: Self.secondSession, #","prompt":"Add it""#)
         await family.hook("Stop", agent: "creator", session: Self.firstSession, #","last_assistant_message":"Made""#)
-        let reports = Task { await family.host.engine.waitForReports(ofAgent: "creator") }
+        let reports = await family.reportWait(of: "creator")
         await family.hook("StopFailure", agent: "child", session: Self.secondSession, #","error":"server_error""#)
         let answer = try #require(await reports.value)
         answer.settle(true)
