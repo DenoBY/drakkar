@@ -29,6 +29,8 @@
 /// the checks' bind window since its first check is not checked again. It serves once it listens through
 /// the checks' settle time with its processes quiet: a server waits for requests, while a test run that
 /// listens on a port of its own for a while keeps working and ends.
+///
+/// Nor is a shell waited for whose command is known never to end (``RunningTask/neverEnds``), such as `caffeinate -di`.
 package struct AgentBackground: Sendable, Hashable {
     /// Subagents that started or asked and have not stopped, by id.
     package private(set) var running: Set<String> = []
@@ -38,6 +40,8 @@ package struct AgentBackground: Sendable, Hashable {
     package private(set) var commands: [String: String] = [:]
     /// Shells found to serve.
     package private(set) var servers: Set<String> = []
+    /// Shells of the last list whose command never ends on its own.
+    package private(set) var endless: Set<String> = []
     /// The subagent that started each task of the last list, by task id, when the agent told.
     package private(set) var taskOwners: [String: String] = [:]
     /// Subagents of the last list that gave their final result: neither they nor what they left running hold.
@@ -97,6 +101,7 @@ package struct AgentBackground: Sendable, Hashable {
         deadlines = list.compactMapValues(\.deadline)
         delivered = work.delivered ?? []
         servers.formIntersection(list.keys)
+        endless = Set(list.filter(\.value.neverEnds).keys)
         probeStarts = probeStarts.filter { list[$0.key] != nil }
         listeningSince = listeningSince.filter { list[$0.key] != nil }
         processorTimes = processorTimes.filter { list[$0.key] != nil }
@@ -215,16 +220,16 @@ package struct AgentBackground: Sendable, Hashable {
         )
     }
 
-    /// Whether the agent waits for task `id` itself: no subagent started it and it does not serve.
+    /// Whether the agent waits for task `id` itself: no subagent started it, and it neither serves nor runs forever.
     private func isOwnTask(_ id: String) -> Bool {
-        !servers.contains(id) && taskOwners[id] == nil
+        !servers.contains(id) && !endless.contains(id) && taskOwners[id] == nil
     }
 
     /// The commands of the agent's own running shells to check for servers at `now`, by id: not found to
     /// serve, and first checked less than `window` ago, not yet, or found to listen.
     package func shellsToProbe(at now: ContinuousClock.Instant, within window: Duration) -> [String: String] {
         commands.filter { id, _ in
-            tasks[id] == .shell && taskOwners[id] == nil && !servers.contains(id)
+            tasks[id] == .shell && isOwnTask(id)
                 && (probeStarts[id].map { now - $0 < window } ?? true || listeningSince[id] != nil)
         }
     }
