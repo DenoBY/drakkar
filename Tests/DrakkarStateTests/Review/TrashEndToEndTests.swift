@@ -1,6 +1,7 @@
 import DrakkarHost
 import DrakkarModel
 import DrakkarServices
+import DrakkarTestSupport
 import Foundation
 import Testing
 
@@ -77,7 +78,7 @@ struct TrashEndToEndTests {
         try disk.write("work.txt", "work\n", in: path)
         let head = try await disk.commitAll("work", in: path)
         try disk.write(".env", "SECRET=1\n", in: path)
-        let marker = try #require(try await WorktreeMarkerStore(git: disk.client).read(in: path))
+        let marker = try #require(try await TestMarkers(git: disk.client).read(in: path))
         project.tabState.addTab(in: path, kind: .shell, start: nil)
         #expect(project.tabs(for: workspace).count == 2)
 
@@ -107,7 +108,7 @@ struct TrashEndToEndTests {
         #expect(listed.contains("branch refs/heads/feature/undo"))
         #expect(try await disk.git("status", "--porcelain", in: path).isEmpty)
         #expect(try await tip("feature/undo", in: repo, disk: disk) == head)
-        let restored = try #require(try await WorktreeMarkerStore(git: disk.client).read(in: path))
+        let restored = try #require(try await TestMarkers(git: disk.client).read(in: path))
         var expected = marker
         expected.cameBackFromTrash = true
         #expect(restored == expected)
@@ -433,7 +434,7 @@ struct TrashEndToEndTests {
         let child = try await disk.newWorkspace(in: project, type: "feature", name: "child", base: "feature/parent")
         try disk.write("child.txt", "c\n", in: child.path)
         let childTip = try await disk.commitAll("child", in: child.path)
-        let markers = WorktreeMarkerStore(git: disk.client)
+        let markers = TestMarkers(git: disk.client)
         let parentMarker = try #require(try await markers.read(in: parent.path))
         var marker = try #require(try await markers.read(in: child.path))
         marker.parent = parent.path.path(percentEncoded: false)
@@ -484,7 +485,7 @@ struct TrashEndToEndTests {
         let child = try await disk.newWorkspace(in: project, type: "feature", name: "child", base: "feature/parent")
         try disk.write("child.txt", "c\n", in: child.path)
         let childTip = try await disk.commitAll("child", in: child.path)
-        let markers = WorktreeMarkerStore(git: disk.client)
+        let markers = TestMarkers(git: disk.client)
         var marker = try #require(try await markers.read(in: child.path))
         marker.parent = parent.path.path(percentEncoded: false)
         marker.parentID = try await markers.read(in: parent.path)?.id

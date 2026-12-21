@@ -32,20 +32,12 @@ extension GitWorktreeManager {
 
 extension GitWorktreeManager {
     /// The markers of the manager's worktrees, read as the app reads them.
-    var markers: WorktreeMarkerStore { WorktreeMarkerStore(git: git) }
+    var markers: TestMarkers { TestMarkers(git: git) }
 
     /// The host's maker the manager's workspaces come from, for what a test reads of it.
     var disk: DiskWorkspaceMaker {
         guard let disk = maker as? DiskWorkspaceMaker else { preconditionFailure("The workspaces come from no disk") }
         return disk
-    }
-}
-
-extension WorktreeMarkerStore {
-    /// Writes a worktree's marker as its host would, for a fixture.
-    func write(_ marker: DrakkarWorktreeMarker, in worktree: URL) async throws {
-        let file = try await TempRepository.client.gitPath(DrakkarWorktreeMarker.fileName, in: worktree)
-        try marker.encoded().write(to: file, options: .atomic)
     }
 }
 

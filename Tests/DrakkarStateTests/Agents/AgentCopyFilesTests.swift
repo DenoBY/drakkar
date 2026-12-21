@@ -109,7 +109,7 @@ struct AgentCopyFilesTests {
         #expect(read("vendor/lib/a.php", in: copy) == "lib\n")
         #expect(read(".claude/settings.local.json", in: copy) == "{\"local\": true}\n")
         #expect(ranIn() == [Substring(PathKey.real(fixture.workspace.path))])
-        let marker = try await WorktreeMarkerStore(git: fixture.disk.client).read(in: copy)
+        let marker = try await TestMarkers(git: fixture.disk.client).read(in: copy)
         #expect(marker?.createdBy == .subagent)
         #expect(marker?.ports == nil)
         #expect(try await fixture.disk.git("status", "--porcelain", in: copy).isEmpty)

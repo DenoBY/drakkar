@@ -12,20 +12,20 @@ import DrakkarModel
 ///
 /// Its methods have no suspension point, so each runs whole: a change's read and write never interleave with
 /// another write of the same file.
-actor WorktreeMarkers {
+package actor WorktreeMarkers {
     /// What Drakkar last copied into a workspace's `.drakkar/workspace/`, in its gitdir: SHA-256 by path.
     static let copiedFolderFile = "drakkar-folder.json"
 
     private let log: DrakkarLog
 
-    init(log: DrakkarLog) {
+    package init(log: DrakkarLog) {
         self.log = log
     }
 
     /// Writes a marker, replacing the old one in one step.
     ///
     /// - Throws: `WorktreeError.fileOperationFailed` when the file cannot be written.
-    func write(_ marker: DrakkarWorktreeMarker, to file: URL) throws(WorktreeError) {
+    package func write(_ marker: DrakkarWorktreeMarker, to file: URL) throws(WorktreeError) {
         try Self.write(marker, to: file)
     }
 
@@ -55,7 +55,7 @@ actor WorktreeMarkers {
     }
 
     /// Returns the marker in `file`; `nil` when there is none or it does not decode.
-    static func read(at file: URL, log: DrakkarLog) -> DrakkarWorktreeMarker? {
+    package static func read(at file: URL, log: DrakkarLog) -> DrakkarWorktreeMarker? {
         guard let data = FileManager.default.contents(atPath: file.path(percentEncoded: false)) else { return nil }
         guard let marker = DrakkarWorktreeMarker.decode(data) else {
             // A corrupt marker only costs the workspace its kind; the list must still load.
@@ -66,7 +66,7 @@ actor WorktreeMarkers {
     }
 
     /// Returns the marker in a gitdir already located, such as one listed under the common dir.
-    static func read(gitdir: URL, log: DrakkarLog) -> DrakkarWorktreeMarker? {
+    package static func read(gitdir: URL, log: DrakkarLog) -> DrakkarWorktreeMarker? {
         read(at: gitdir.appending(path: DrakkarWorktreeMarker.fileName), log: log)
     }
 

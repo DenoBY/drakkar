@@ -26,17 +26,6 @@ extension GitWorktreeManager {
     }
 }
 
-extension WorktreeMarkerStore {
-    /// Writes a worktree's marker as its host would, for a fixture.
-    func write(_ marker: DrakkarWorktreeMarker, in worktree: URL) async throws {
-        let file = try await CLIGitClient(runner: SystemProcessRunner()).gitPath(
-            DrakkarWorktreeMarker.fileName,
-            in: worktree
-        )
-        try marker.encoded().write(to: file, options: .atomic)
-    }
-}
-
 extension AgentFilesSync {
     /// The sync this Mac's own host carries the synced files with, on its disk.
     static var onThisMac: AgentFilesSync {
