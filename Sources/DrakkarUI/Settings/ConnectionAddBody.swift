@@ -13,16 +13,9 @@ final class ConnectionAddBody: FlippedView, DialogBody, NSTextFieldDelegate {
     var onCancel: (() -> Void)?
     /// Runs on Return in a field.
     var onReturn: (() -> Void)?
-    /// Tests what the form holds; nothing is saved.
-    var onTest: ((ConnectionsStore.Draft) async -> ConnectionsStore.DraftResult)?
-    /// Trusts the key a test showed for a host; returns why it could not.
-    var onTrust: ((SSHHostKey, SSHServer) -> String?)?
 
-    private(set) var mode: ConnectionAddMode
-    private let isChangingKey: Bool
-    private let naming: () -> ConnectionNaming
-    private var keys: [SSHKeyFile] = []
-    private var key: ConnectionKeyChoice?
+    let form: ConnectionAddForm
+    private var loop: ObservationLoop?
 
     private let segments: SegmentedControl
     private let intro = TextLabel("", font: Typography.row, color: Theme.Color.textMuted).wraps()
@@ -30,8 +23,6 @@ final class ConnectionAddBody: FlippedView, DialogBody, NSTextFieldDelegate {
     private var foundRows: [ConnectionFoundRow] = []
     private var secretRows: [ConnectionSecretValueRow] = []
     private let problem = ConnectionProblemBox()
-    /// A reason from the save itself, shown until the next edit.
-    private var saveProblem: (message: String, fix: String)?
 
     private let nameLabel = ConnectionAddBody.label("Name")
     private let hostLabel = ConnectionAddBody.label("Host")
@@ -52,8 +43,6 @@ final class ConnectionAddBody: FlippedView, DialogBody, NSTextFieldDelegate {
     private let environmentSelect = FormSelect(
         font: DesignTokens.Text.monoLabel.nsFont
     )
-    /// The environment of the new connection's server, `nil` for none.
-    private var environment: ServerEnvironment?
     private let keyText: ConnectionTextArea
     private let valueHint = ConnectionAddBody.hint(
         "Saved in the macOS Keychain. A script you pick in an automation gets it as env under this name."
@@ -63,11 +52,7 @@ final class ConnectionAddBody: FlippedView, DialogBody, NSTextFieldDelegate {
     private let note = TextLabel("", font: Typography.row, color: Theme.Color.textMuted).wraps()
     /// The test row under the last field, which Change key and a secret have not.
     let testRow = ConnectionTestRowView()
-    /// What the last test found, until a field changes.
-    private var test: ConnectionsStore.DraftResult?
-    /// The host and the words of the test shown, for its Trust and its line.
-    private var tested: (server: SSHServer?, passed: String)?
-    private var testing: Task<Void, Never>?
+    private var shownTest: ConnectionsStore.DraftResult?
 
     /// The example the empty config shows, the shape people paste.
     private static let configExample = """
@@ -81,45 +66,38 @@ final class ConnectionAddBody: FlippedView, DialogBody, NSTextFieldDelegate {
         }
         """
 
-    /// Creates the form.
-    ///
-    /// - Parameters:
-    ///   - draft: What it opens with.
-    ///   - connection: The connection whose key Change key changes, `nil` for Add connection.
-    ///   - naming: What a new connection's name is checked against.
-    init(
-        draft: ConnectionAddDraft,
-        changesKeyOf connection: String? = nil,
-        naming: @escaping () -> ConnectionNaming
-    ) {
-        mode = draft.mode
-        isChangingKey = connection != nil
-        self.naming = naming
-        key = draft.key
+    init(form: ConnectionAddForm) {
+        self.form = form
+        let texts = form.texts
         segments = SegmentedControl(
             ConnectionAddMode.allCases.map { Segment($0.title) },
-            selectedIndex: draft.mode.rawValue,
+            selectedIndex: form.mode.rawValue,
             size: .small
         )
         config = ConnectionTextArea(
-            text: draft.text,
+            text: texts.config,
             placeholder: Self.configExample,
             lines: ConnectionDialogMetrics.configLines,
             label: "Server config as JSON"
         )
         keyText = ConnectionTextArea(
-            text: draft.keyText,
+            text: texts.keyText,
             placeholder: "-----BEGIN OPENSSH PRIVATE KEY-----",
             lines: ConnectionDialogMetrics.keyLines,
             label: "Private key"
         )
-        serverName = .connectionField(text: draft.name, placeholder: "prod-logs", label: "Name")
-        secretName = .connectionField(text: draft.name, placeholder: "TELEGRAM_TOKEN", mono: true, label: "Name")
-        host = .connectionField(text: draft.host, placeholder: "example.com", mono: true, label: "Host")
-        port = .connectionField(text: draft.port, placeholder: "22", mono: true, label: "Port")
-        user = .connectionField(text: draft.user, placeholder: "deploy", mono: true, label: "User")
+        serverName = .connectionField(text: texts.serverName, placeholder: "prod-logs", label: "Name")
+        secretName = .connectionField(
+            text: texts.secretName,
+            placeholder: "TELEGRAM_TOKEN",
+            mono: true,
+            label: "Name"
+        )
+        host = .connectionField(text: texts.host, placeholder: "example.com", mono: true, label: "Host")
+        port = .connectionField(text: texts.port, placeholder: "22", mono: true, label: "Port")
+        user = .connectionField(text: texts.user, placeholder: "deploy", mono: true, label: "User")
         value = .connectionField(
-            text: draft.value,
+            text: texts.value,
             placeholder: "Value",
             mono: true,
             isSecure: true,
@@ -142,7 +120,7 @@ final class ConnectionAddBody: FlippedView, DialogBody, NSTextFieldDelegate {
                 Theme.Color.textMuted
             )
             .value
-        if let connection { note.stringValue = "\(connection) reconnects when you save." }
+        if let connection = form.changesKeyOf { note.stringValue = "\(connection) reconnects when you save." }
         keySelect.setAccessibilityLabel("Key")
         keySelect.onPress = { [weak self] in self?.openKeyMenu() }
         environmentSelect.setAccessibilityLabel("Environment")
@@ -150,21 +128,18 @@ final class ConnectionAddBody: FlippedView, DialogBody, NSTextFieldDelegate {
         environmentSelect.onPress = { [weak self] in self?.openEnvironmentMenu() }
         segments.onChange = { [weak self] index in
             guard let self, let picked = ConnectionAddMode(rawValue: index) else { return }
-            self.mode = picked
-            self.saveProblem = nil
-            self.forgetTest()
+            self.form.pick(mode: picked)
             self.refresh()
         }
         for box in fields { box.field.delegate = self }
         for area in [config, keyText] {
-            area.onChange = { [weak self] in
-                self?.saveProblem = nil
-                self?.forgetTest()
-                self?.refresh()
-            }
+            area.onChange = { [weak self] in self?.textChanged() }
             area.onCancel = { [weak self] in self?.onCancel?() }
         }
-        testRow.onTest = { [weak self] in self?.startTest() }
+        testRow.onTest = { [weak self] in
+            self?.form.startTest()
+            self?.refresh()
+        }
         [
             segments, intro, config, problem, nameLabel, hostLabel, portLabel, userLabel, keyLabel, valueLabel,
             passphraseLabel, serverName, secretName, host, port, user, value, passphrase, keySelect, keyText, valueHint,
@@ -174,6 +149,10 @@ final class ConnectionAddBody: FlippedView, DialogBody, NSTextFieldDelegate {
         refreshKeySelect()
         refreshEnvironmentSelect()
         refresh()
+        loop = ObservationLoop { [weak self] in
+            guard let self, self.form.test != self.shownTest else { return }
+            self.refresh()
+        }
     }
 
     @available(*, unavailable)
@@ -200,124 +179,48 @@ final class ConnectionAddBody: FlippedView, DialogBody, NSTextFieldDelegate {
 
     /// The view that takes the keyboard as the dialog opens.
     var focusView: NSView {
-        if isChangingKey { return keySelect }
-        switch mode {
+        if form.isChangingKey { return keySelect }
+        switch form.mode {
         case .mcp: return config.textView
         case .ssh: return serverName.field
         case .secret: return secretName.field
         }
     }
 
-    /// The word of the button: `Add`, or `Add 2` for two servers in one JSON.
-    var buttonTitle: String {
-        if isChangingKey { return "Save" }
-        if mode == .mcp, case .servers(let servers, _) = reading, servers.count > 1 {
-            return "Add \(servers.count)"
-        }
-        return "Add"
-    }
-
-    /// Whether only ⌘Return runs the action: Return makes a line in a multi-line field.
-    var isMultiLine: Bool {
-        (mode == .mcp && !isChangingKey) || (showsKeyFields && key == .pasted)
-    }
-
-    /// Whether everything needed is there.
-    var canConfirm: Bool {
-        if isChangingKey { return isKeyReady }
-        switch mode {
-        case .mcp:
-            guard case .servers(_, let secrets) = reading else { return false }
-            return secrets.allSatisfy { !secretValue(of: $0).isEmpty }
-        case .ssh:
-            return !serverName.typedText.trimmed.isEmpty && !host.typedText.trimmed.isEmpty
-                && !user.typedText.trimmed.isEmpty && Int(port.typedText.trimmed) != nil
-                && nameProblem == nil && isKeyReady
-        case .secret:
-            return !secretName.typedText.trimmed.isEmpty && nameProblem == nil
-                && !value.field.stringValue.trimmed.isEmpty
-        }
-    }
-
-    /// What the form holds as its action runs.
-    var input: ConnectionFormInput {
-        let servers: [Connection]
-        if case .servers(let read, _) = reading { servers = read } else { servers = [] }
-        return ConnectionFormInput(
-            mode: mode,
-            servers: servers,
-            secretValues: Dictionary(
-                uniqueKeysWithValues: secretRows.map { ($0.secret, $0.box.field.stringValue) }
-            ),
-            name: mode == .secret ? secretName.typedText.trimmed : serverName.typedText.trimmed,
-            host: host.typedText.trimmed,
-            port: Int(port.typedText.trimmed) ?? 22,
-            user: user.typedText.trimmed,
-            key: key,
-            keyText: keyText.text,
-            passphrase: passphrase.field.stringValue,
-            value: value.field.stringValue,
-            environment: showsEnvironment ? environment : nil
-        )
-    }
-
-    /// Shows why the save failed, until the next edit.
     func show(saveProblem text: String) {
-        saveProblem = (text, isChangingKey ? "The key stays as it was." : "Nothing was added.")
+        form.show(saveProblem: text)
         refresh()
     }
 
-    /// Takes the keys found in `~/.ssh`; the first choice is `id_ed25519` when there is one.
     func use(keys: [SSHKeyFile]) {
-        self.keys = keys
-        if key == nil {
-            let preferred = keys.first { $0.relativePath == "id_ed25519" } ?? keys.first
-            key = preferred.map { .file($0.path) } ?? .pasted
-        }
+        form.use(keys: keys)
         refreshKeySelect()
         refresh()
     }
 
-    private var reading: ConnectionForm.Reading {
-        ConnectionForm.read(config.text, naming: naming())
-    }
-
-    private func secretValue(of secret: String) -> String {
-        secretRows.first { $0.secret == secret }?.box.field.stringValue.trimmed ?? ""
-    }
-
-    private var nameProblem: ConnectionConfigError? {
-        switch mode {
-        case .ssh: ConnectionForm.serverNameProblem(serverName.typedText, naming: naming())
-        case .secret: ConnectionForm.secretNameProblem(secretName.typedText, naming: naming())
-        case .mcp: nil
-        }
-    }
-
-    private var showsKeyFields: Bool { isChangingKey || mode == .ssh }
-
-    private var isKeyReady: Bool {
-        switch key {
-        case .pasted: !keyText.text.trimmed.isEmpty
-        case .file(let path): !needsPassphrase(path) || !passphrase.field.stringValue.isEmpty
-        case nil: false
-        }
-    }
-
-    private func needsPassphrase(_ path: String) -> Bool {
-        keys.first { $0.path == path }?.isEncrypted == true
-    }
-
-    private var showsPassphrase: Bool {
-        guard showsKeyFields else { return false }
-        switch key {
-        case .pasted: return true
-        case .file(let path): return needsPassphrase(path)
-        case nil: return false
-        }
+    private var typed: ConnectionAddForm.Texts {
+        var texts = ConnectionAddForm.Texts()
+        texts.config = config.text
+        texts.serverName = serverName.typedText
+        texts.secretName = secretName.typedText
+        texts.host = host.typedText
+        texts.port = port.typedText
+        texts.user = user.typedText
+        texts.value = value.field.stringValue
+        texts.passphrase = passphrase.field.stringValue
+        texts.keyText = keyText.text
+        texts.secretValues = Dictionary(
+            uniqueKeysWithValues: secretRows.map { ($0.secret, $0.box.field.stringValue) }
+        )
+        return texts
     }
 
     // MARK: - Changes
+
+    private func textChanged() {
+        form.type(typed)
+        refresh()
+    }
 
     private func refresh() {
         refreshParts()
@@ -327,41 +230,41 @@ final class ConnectionAddBody: FlippedView, DialogBody, NSTextFieldDelegate {
     }
 
     private func refreshParts() {
-        let isMCP = mode == .mcp && !isChangingKey
-        let isSSH = mode == .ssh && !isChangingKey
-        let isSecret = mode == .secret && !isChangingKey
+        let isChangingKey = form.isChangingKey
+        let isMCP = form.mode == .mcp && !isChangingKey
+        let isSSH = form.mode == .ssh && !isChangingKey
+        let isSecret = form.mode == .secret && !isChangingKey
         segments.isHidden = isChangingKey
         [intro, config].forEach { $0.isHidden = !isMCP }
         [nameLabel, serverName, hostLabel, host, portLabel, port, userLabel, user].forEach { $0.isHidden = !isSSH }
-        [keyLabel, keySelect].forEach { $0.isHidden = !showsKeyFields }
-        [environmentLabel, environmentSelect].forEach { $0.isHidden = !showsEnvironment }
-        [keyText, keyHint].forEach { $0.isHidden = !(showsKeyFields && key == .pasted) }
-        [passphraseLabel, passphrase, passphraseHint].forEach { $0.isHidden = !showsPassphrase }
+        [keyLabel, keySelect].forEach { $0.isHidden = !form.showsKeyFields }
+        [environmentLabel, environmentSelect].forEach { $0.isHidden = !form.showsEnvironment }
+        [keyText, keyHint].forEach { $0.isHidden = !showsPastedKey }
+        [passphraseLabel, passphrase, passphraseHint].forEach { $0.isHidden = !form.showsPassphrase }
         [secretName, value, valueLabel, valueHint].forEach { $0.isHidden = !isSecret }
         if isSecret { nameLabel.isHidden = false }
         note.isHidden = !isChangingKey
         passphrase.field.placeholderAttributedString = NSAttributedString(
-            string: key == .pasted ? "If the key has one" : "This key needs one",
+            string: form.key == .pasted ? "If the key has one" : "This key needs one",
             attributes: [
                 .foregroundColor: Theme.Color.textMuted.nsColor,
                 .font: passphrase.field.font ?? Typography.monoRow,
             ]
         )
-        refreshReading(isMCP: isMCP)
-        refreshProblem(isMCP: isMCP)
+        refreshReading()
+        problem.isHidden = form.problem == nil
+        if let shown = form.problem { problem.show(message: shown.message, fix: shown.fix) }
         refreshTest()
         updateKeyLoop()
     }
 
-    private func refreshReading(isMCP: Bool) {
+    private var showsPastedKey: Bool { form.showsKeyFields && form.key == .pasted }
+
+    private func refreshReading() {
         foundRows.forEach { $0.removeFromSuperview() }
-        foundRows = []
-        var wanted: [String] = []
-        if isMCP, case .servers(let servers, let secrets) = reading {
-            foundRows = servers.map(ConnectionFoundRow.init)
-            foundRows.forEach(addSubview)
-            wanted = secrets
-        }
+        foundRows = form.foundServers.map(ConnectionFoundRow.init)
+        foundRows.forEach(addSubview)
+        let wanted = form.wantedSecrets
         let kept = secretRows.filter { wanted.contains($0.secret) }
         secretRows.filter { !wanted.contains($0.secret) }.forEach { $0.removeFromSuperview() }
         secretRows = wanted.map { secret in
@@ -373,18 +276,10 @@ final class ConnectionAddBody: FlippedView, DialogBody, NSTextFieldDelegate {
         }
     }
 
-    private func refreshProblem(isMCP: Bool) {
-        var shown: (message: String, fix: String)? = saveProblem
-        if shown == nil, isMCP, case .problem(let reason) = reading { shown = (reason.message, reason.fix) }
-        if shown == nil, let reason = nameProblem, !isChangingKey { shown = (reason.message, reason.fix) }
-        problem.isHidden = shown == nil
-        if let shown { problem.show(message: shown.message, fix: shown.fix) }
-    }
-
     private func refreshKeySelect() {
-        switch key {
+        switch form.key {
         case .file(let path):
-            let cut = isChangingKey ? ConnectionDialogMetrics.wideKeyCut : ConnectionDialogMetrics.formKeyCut
+            let cut = form.isChangingKey ? ConnectionDialogMetrics.wideKeyCut : ConnectionDialogMetrics.formKeyCut
             keySelect.show(name: ConnectionsPage.midCut(path, to: cut))
             keySelect.toolTip = path
         case .pasted:
@@ -398,15 +293,15 @@ final class ConnectionAddBody: FlippedView, DialogBody, NSTextFieldDelegate {
 
     private func openKeyMenu() {
         guard let window else { return }
-        var entries: [MenuEntry] = keys.map { file in
+        var entries: [MenuEntry] = form.keys.map { file in
             var item = MenuItem(file.path) { [weak self] in self?.pick(.file(file.path)) }
             item.monoTitle = true
-            item.tick = key == .file(file.path)
+            item.tick = form.key == .file(file.path)
             return .item(item)
         }
         if !entries.isEmpty { entries.append(.divider) }
         var paste = MenuItem("Paste a key…") { [weak self] in self?.pick(.pasted) }
-        paste.tick = key == .pasted
+        paste.tick = form.key == .pasted
         entries.append(.item(paste))
         keySelect.isOpen = true
         let menu = PopupMenu(entries, width: ConnectionDialogMetrics.keyMenuWidth)
@@ -416,19 +311,15 @@ final class ConnectionAddBody: FlippedView, DialogBody, NSTextFieldDelegate {
         }
     }
 
-    /// Whether the form has Environment: an MCP server's or an SSH host's; a secret is no server.
-    private var showsEnvironment: Bool {
-        !isChangingKey && mode != .secret
-    }
-
     private func refreshEnvironmentSelect() {
+        let environment = form.environment
         environmentSelect.show(name: ConnectionEnvironmentWords.label(of: environment), muted: environment == nil)
     }
 
     private func openEnvironmentMenu() {
         guard let window else { return }
-        let entries = ConnectionEnvironmentWords.menu(current: environment) { [weak self] picked in
-            self?.environment = picked
+        let entries = ConnectionEnvironmentWords.menu(current: form.environment) { [weak self] picked in
+            self?.form.pick(environment: picked)
             self?.refreshEnvironmentSelect()
         }
         environmentSelect.isOpen = true
@@ -440,130 +331,43 @@ final class ConnectionAddBody: FlippedView, DialogBody, NSTextFieldDelegate {
     }
 
     private func pick(_ choice: ConnectionKeyChoice) {
-        key = choice
-        saveProblem = nil
-        forgetTest()
+        form.pick(key: choice)
         refreshKeySelect()
         refresh()
     }
 
-    // MARK: - Test
-
-    /// Whether the form has the test row: Add connection of an MCP server or an SSH host; a secret has nothing to
-    /// test.
-    private var showsTestRow: Bool {
-        !isChangingKey && mode != .secret
-    }
-
-    /// What the test tries, `nil` until Host, User and Key are there, or JSON that reads as servers.
-    private var draft: ConnectionsStore.Draft? {
-        switch mode {
-        case .mcp:
-            guard case .servers(let servers, _) = reading else { return nil }
-            let values = Dictionary(uniqueKeysWithValues: secretRows.map { ($0.secret, $0.box.field.stringValue) })
-            return .mcp(servers, values: values)
-        case .ssh:
-            let hostName = host.typedText.trimmed
-            let userName = user.typedText.trimmed
-            guard !hostName.isEmpty, !userName.isEmpty, let number = Int(port.typedText.trimmed), let key,
-                key != .pasted || !keyText.text.trimmed.isEmpty
-            else { return nil }
-            let server = SSHServer(host: hostName, port: number, user: userName, key: Self.serverKey(key))
-            return .ssh(
-                server,
-                pastedKey: key == .pasted ? keyText.text : nil,
-                passphrase: passphrase.field.stringValue
-            )
-        case .secret:
-            return nil
-        }
-    }
-
-    private static func serverKey(_ choice: ConnectionKeyChoice) -> SSHServer.Key {
-        switch choice {
-        case .file(let path): .file(path)
-        case .pasted: .stored
-        }
-    }
-
-    /// Tests what the form holds; a change of a field while it runs drops what it finds.
-    private func startTest() {
-        guard let draft, let onTest else { return }
-        testing?.cancel()
-        var server: SSHServer?
-        var passed = ""
-        if case .ssh(let host, _, _) = draft {
-            server = host
-            passed = "Connected to \(ConnectionsPage.address(of: host, withPort: true))"
-        }
-        tested = (server, passed)
-        test = ConnectionsStore.DraftResult(state: .running)
-        refresh()
-        testing = Task { [weak self] in
-            let result = await onTest(draft)
-            guard !Task.isCancelled, let self else { return }
-            test = result
-            refresh()
-        }
-    }
-
-    /// Drops what a test found, as a field it tests changes.
-    private func forgetTest() {
-        testing?.cancel()
-        testing = nil
-        test = nil
-    }
-
     private func refreshTest() {
-        testRow.isHidden = !showsTestRow
-        testRow.isReady = draft != nil
-        guard let test else {
+        testRow.isHidden = !form.showsTestRow
+        testRow.isReady = form.isTestReady
+        shownTest = form.test
+        guard let test = form.test else {
             testRow.show(nil)
             return
         }
         var action: ChromeButton?
-        if let key = test.hostKey, let server = tested?.server {
+        if form.canTrust {
             let trust = ChromeButton("Trust", style: .secondary)
             trust.onPress = { [weak self] in
-                guard let self else { return }
-                if let refused = onTrust?(key, server) {
-                    self.test = ConnectionsStore.DraftResult(
-                        state: .failed(ConnectionFailure(.other("Not trusted"), detail: refused))
-                    )
-                    refresh()
-                    return
-                }
-                startTest()
+                self?.form.trust()
+                self?.refresh()
             }
             action = trust
         }
-        testRow.show(test.state, passed: passedWords(test.state), action: action)
-    }
-
-    /// `Connected to deploy@example.com:22 · 0.4 s`, `Started · 14 tools`, `Needs sign-in — sign in after adding`.
-    private func passedWords(_ state: ConnectionTestState) -> String {
-        guard case .passed(let pass) = state else { return "" }
-        switch pass {
-        case .connected(let seconds):
-            return "\(tested?.passed ?? "Connected") · \(ConnectionTestPass.seconds(seconds)) s"
-        case .started, .needsSignIn:
-            return pass.words
-        }
+        testRow.show(test.state, passed: form.passedWords, action: action)
     }
 
     /// Tab goes through what shows, top to bottom.
     private func updateKeyLoop() {
         let order: [NSView?]
-        switch mode {
-        case _ where isChangingKey:
-            order = [key == .pasted ? keyText.textView : nil, showsPassphrase ? passphrase.field : nil]
+        let pastedKey = form.key == .pasted ? keyText.textView : nil
+        let passphraseField = form.showsPassphrase ? passphrase.field : nil
+        switch form.mode {
+        case _ where form.isChangingKey:
+            order = [pastedKey, passphraseField]
         case .mcp:
             order = [config.textView] + secretRows.map(\.box.field)
         case .ssh:
-            order = [
-                serverName.field, host.field, port.field, user.field, key == .pasted ? keyText.textView : nil,
-                showsPassphrase ? passphrase.field : nil,
-            ]
+            order = [serverName.field, host.field, port.field, user.field, pastedKey, passphraseField]
         case .secret:
             order = [secretName.field, value.field]
         }
@@ -576,10 +380,7 @@ final class ConnectionAddBody: FlippedView, DialogBody, NSTextFieldDelegate {
     // MARK: - Fields
 
     package func controlTextDidChange(_ notification: Notification) {
-        saveProblem = nil
-        // The name is not what a test tries; every other field is.
-        if (notification.object as? NSTextField) !== serverName.field { forgetTest() }
-        refresh()
+        textChanged()
     }
 
     package func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
@@ -646,18 +447,19 @@ final class ConnectionAddBody: FlippedView, DialogBody, NSTextFieldDelegate {
         func keyExtras() {
             let x = Dims.inset + Dims.labelWidth + Dims.columnGap
             let room = width - Dims.inset - x
-            if key == .pasted {
+            if form.key == .pasted {
                 y += Dims.rowGap + Dims.keyGap
                 if apply { keyText.frame = NSRect(x: x, y: y, width: room, height: keyText.height) }
                 y += keyText.height
                 hint(keyHint, x: x, width: room)
             }
-            if showsPassphrase {
+            if form.showsPassphrase {
                 labelled(passphraseLabel, top: Dims.rowGap) { x, room in place(passphrase, x: x, width: room) }
                 hint(passphraseHint, x: x, width: room)
             }
         }
 
+        let isChangingKey = form.isChangingKey
         if !isChangingKey {
             y += Dims.segmentsTop
             if apply {
@@ -670,7 +472,7 @@ final class ConnectionAddBody: FlippedView, DialogBody, NSTextFieldDelegate {
             }
             y += segments.fittingSize.height
         }
-        switch (isChangingKey, mode) {
+        switch (isChangingKey, form.mode) {
         case (false, .mcp):
             put(intro, top: Dims.textTop, height: intro.fittingHeight(width: inner))
             put(config, top: Dims.areaTop, height: config.height)
@@ -713,7 +515,7 @@ final class ConnectionAddBody: FlippedView, DialogBody, NSTextFieldDelegate {
             put(note, top: Dims.textTop, height: note.fittingHeight(width: inner))
         }
         // Under the last field, on the labels' left edge: 8 above it, as between the rows of fields.
-        if showsTestRow {
+        if form.showsTestRow {
             put(testRow, top: Dims.testTop, height: testRow.height(forWidth: inner))
         }
         if !problem.isHidden {
@@ -731,11 +533,5 @@ final class ConnectionAddBody: FlippedView, DialogBody, NSTextFieldDelegate {
             width: label.fittingWidth,
             height: height
         )
-    }
-}
-
-extension String {
-    fileprivate var trimmed: String {
-        trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }
