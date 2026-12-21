@@ -229,14 +229,7 @@ package enum ClaudeFlowPlugin {
     /// `value` as one line in YAML double quotes, each line break a space; a JSON string is one.
     package static func yamlString(_ value: String) -> String {
         let lines = value.unicodeScalars.split(omittingEmptySubsequences: false) { ScalarSet.newlines.contains($0) }
-        return quoted(lines.map { String(String.UnicodeScalarView($0)) }.joined(separator: " "))
-    }
-
-    private static func quoted(_ value: String) -> String {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = .withoutEscapingSlashes
-        // A string always encodes.
-        return (try? encoder.encode(value)).flatMap { String(bytes: $0, encoding: .utf8) } ?? "\"\""
+        return JSONText.quoted(lines.map { String(String.UnicodeScalarView($0)) }.joined(separator: " "))
     }
 
     private struct PluginManifest: Encodable {

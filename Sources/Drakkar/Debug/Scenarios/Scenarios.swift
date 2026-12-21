@@ -287,6 +287,7 @@ enum Scenarios {
         "Sources/DrakkarHost/Workspaces/CreationJob.swift",
         "Sources/DrakkarHost/Workspaces/DiskWorkspaceMaker.swift",
         "Sources/DrakkarHost/Workspaces/WorkspaceFileCopier.swift",
+        "Sources/DrakkarModel/Worktrees/CopyListGit.swift",
         "Sources/DrakkarHost/Workspaces/WorktreeMarkers.swift",
         "Sources/DrakkarHostDarwin/DarwinCopy.swift",
         "Sources/DrakkarUI/Dialogs/ProjectDialogs.swift",
@@ -543,17 +544,13 @@ enum FakeClaude {
     /// - Throws: When the program cannot be written.
     static func program(at file: URL, variables: [String: String]) throws -> String {
         let fakeClaude = ProcessInfo.processInfo.environment["DRAKKAR_FAKE_CLAUDE"] ?? ""
-        let assignments = variables.sorted { $0.key < $1.key }.map { "\($0.key)=\(quoted($0.value))" }
+        let assignments = variables.sorted { $0.key < $1.key }.map { "\($0.key)=\(ShellQuote.quoted($0.value))" }
         let script =
-            "#!/bin/sh\nexec /usr/bin/env \(assignments.joined(separator: " ")) \(quoted(fakeClaude)) \"$@\"\n"
+            "#!/bin/sh\nexec /usr/bin/env \(assignments.joined(separator: " ")) \(ShellQuote.quoted(fakeClaude))\"$@\"\n"
         try Data(script.utf8).write(to: file)
         let path = file.path(percentEncoded: false)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: path)
         return path
-    }
-
-    private static func quoted(_ word: String) -> String {
-        "'" + word.replacing("'", with: "'\\''") + "'"
     }
 }
 

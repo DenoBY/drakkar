@@ -78,23 +78,17 @@ extension Connection {
             let order = ["command", "args", "env", "url", "headers"]
             let keys = order.filter { object[$0] != nil } + object.keys.filter { !order.contains($0) }.sorted()
             let lines = keys.compactMap { key in
-                object[key].map { "\(inner)\(quoted(key)): \(printed($0, indent: inner))" }
+                object[key].map { "\(inner)\(JSONText.quoted(key)):\(printed($0, indent: inner))" }
             }
             return "{\n\(lines.joined(separator: ",\n"))\n\(indent)}"
         case .array(let items) where !items.isEmpty:
             let lines = items.map { "\(inner)\(printed($0, indent: inner))" }
             return "[\n\(lines.joined(separator: ",\n"))\n\(indent)]"
         case .string(let text):
-            return quoted(text)
+            return JSONText.quoted(text)
         default:
             return (try? AutomationJSON.encode(value)).flatMap { String(bytes: $0, encoding: .utf8) } ?? "null"
         }
-    }
-
-    private static func quoted(_ text: String) -> String {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = .withoutEscapingSlashes
-        return (try? encoder.encode(text)).flatMap { String(bytes: $0, encoding: .utf8) } ?? "\"\""
     }
 
     /// Makes an SSH connection, checking what ends up on the command line

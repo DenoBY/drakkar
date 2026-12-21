@@ -561,10 +561,7 @@ package final class AutomationsStore {
     /// The next free `Untitled`, for `+ Add`.
     package var newAutomationName: String {
         let taken = Set(entries.map { $0.displayName.lowercased() })
-        guard taken.contains("untitled") else { return "Untitled" }
-        var number = 2
-        while taken.contains("untitled \(number)") { number += 1 }
-        return "Untitled \(number)"
+        return NumberedName.free("Untitled", separator: " ") { taken.contains($0.lowercased()) }
     }
 
     /// Why `name` can't be an automation's, `nil` when it can.
