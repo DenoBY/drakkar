@@ -28,7 +28,10 @@ package struct GatewayCheck: Sendable, CustomTestStringConvertible {
         GatewayCheck("a server starts again with a new value", newValue),
         GatewayCheck("a cancelled call tells nothing of the server", cancelledCall),
         GatewayCheck("a call cancelled in the queue leaves the server alone", cancelledWait),
+        GatewayCheck("a server that refuses a call is kept", refused),
         GatewayCheck("a stopped gateway starts nothing", stopped),
+        GatewayCheck("a stop ends a server in its start", stoppedAtStart),
+        GatewayCheck("a stop ends a server in a call", stoppedInACall),
         GatewayCheck("a 401 of a server with a key refused the key", keyRefused),
         GatewayCheck("a 401 of a server without a key needs a sign-in", needsSignIn),
         GatewayCheck("an HTTP error is told by its code", httpError),
@@ -273,6 +276,39 @@ package struct GatewayCheck: Sendable, CustomTestStringConvertible {
         #expect(late.text.hasSuffix("is stopping: srv does not start."))
         #expect(bench.script.pids == [pid])
         #expect(bench.failure(of: "srv") == nil)
+    }
+
+    private static func stoppedAtStart(_ machine: any GatewayMachine) async throws {
+        let bench = try await Bench(machine)
+        try bench.script.leaveInitializeUnanswered()
+        async let starting = bench.call("echo")
+        #expect(await eventually { bench.script.calls == ["initialize"] })
+        try await stopsUnderACall(bench)
+        #expect(await starting.text.hasSuffix("is stopping: srv does not start."))
+    }
+
+    private static func stoppedInACall(_ machine: any GatewayMachine) async throws {
+        let bench = try await Bench(machine)
+        async let called = bench.call("mute")
+        #expect(await eventually { bench.script.calls == ["mute"] })
+        try await stopsUnderACall(bench)
+        #expect(await called == .error(ConnectionCallTool.stoppedWords))
+    }
+
+    private static func stopsUnderACall(_ bench: Bench) async throws {
+        let pid = try #require(bench.script.pids.first)
+        await bench.gateway.stopAll()
+        #expect(bench.script.isGone(pid))
+        #expect(await bench.gateway.running.isEmpty)
+        #expect(bench.stand.journal.records().isEmpty)
+    }
+
+    private static func refused(_ machine: any GatewayMachine) async throws {
+        let bench = try await Bench(machine)
+        #expect(await bench.call("refuse") == .error("The server refused tools/call: bad"))
+        #expect(!(await bench.call("echo")).isError)
+        #expect(bench.script.pids.count == 1)
+        await bench.gateway.stopAll()
     }
 
     // MARK: - HTTP

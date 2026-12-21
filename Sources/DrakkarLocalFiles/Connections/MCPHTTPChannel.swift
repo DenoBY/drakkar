@@ -47,13 +47,16 @@ package actor MCPHTTPChannel: MCPChannel {
     private var protocolVersion: String?
     /// The tokens sent, which the words of a failure must not show.
     private var sentTokens: [String] = []
+    private var posts: [Int: Task<Result<MCPHTTPAnswer, MCPClientError>, Never>] = [:]
+    private var nextPost = 0
+    private var isClosed = false
 
     /// Prepares the conversation, without `signIn` when the config sends a key of its own; nothing is sent yet.
     package init(
         server: MCPHTTPServer,
         sendsKey: Bool,
         signIn: (any MCPSignInSource)?,
-        transport: any MCPHTTPTransport,
+        transport: @autoclosure () -> any MCPHTTPTransport,
         timeout: Duration
     ) throws(MCPClientError) {
         guard !server.url.contains(where: \.isNewline), let url = URL(string: server.url),
@@ -63,7 +66,7 @@ package actor MCPHTTPChannel: MCPChannel {
         }
         self.server = server
         self.signIn = !sendsKey && MCPOAuthAddress.isSecure(server.url) ? signIn : nil
-        self.transport = transport
+        self.transport = transport()
         self.timeout = timeout
     }
 
@@ -86,6 +89,10 @@ package actor MCPHTTPChannel: MCPChannel {
     }
 
     package func close() async {
+        isClosed = true
+        let posts = Array(posts.values)
+        for post in posts { post.cancel() }
+        for post in posts { _ = await post.value }
         await transport.close()
     }
 
@@ -139,8 +146,25 @@ package actor MCPHTTPChannel: MCPChannel {
             body: body,
             timeout: timeout + Self.timeoutSlack
         )
-        var answer = MCPHTTPAnswer(to: wanted)
-        try await transport.post(message, answer: &answer)
-        return answer
+        // The channel may have been closed while the sign-in was read: a closed transport takes no message.
+        guard !isClosed else { throw .cancelled }
+        let post = Task { [transport] () async -> Result<MCPHTTPAnswer, MCPClientError> in
+            var answer = MCPHTTPAnswer(to: wanted)
+            do throws(MCPClientError) {
+                try await transport.post(message, answer: &answer)
+                return .success(answer)
+            } catch {
+                return .failure(error)
+            }
+        }
+        let id = nextPost
+        nextPost += 1
+        posts[id] = post
+        defer { posts[id] = nil }
+        return try await withTaskCancellationHandler {
+            await post.value
+        } onCancel: {
+            post.cancel()
+        }.get()
     }
 }

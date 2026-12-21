@@ -104,7 +104,7 @@ struct GatewayServerScript {
               id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
               case "$line" in
                 *initialized*) ;;
-                *initialize*) reply '{"protocolVersion":"2025-06-18","capabilities":{},"serverInfo":{"name":"f","version":"1"}}' ;;
+                *initialize*) if [ -e "$here/deaf" ]; then echo initialize >> "$here/calls"; continue; fi; reply '{"protocolVersion":"2025-06-18","capabilities":{},"serverInfo":{"name":"f","version":"1"}}' ;;
                 *cursor*) reply '{"tools":[{"name":"hold"}]}' ;;
                 *tools*list*) reply '{"tools":[{"name":"echo","description":"Echoes","inputSchema":{"type":"object"}}],"nextCursor":"more"}' ;;
                 *'"name":"echo"'*) echo echo >> "$here/calls"; text "key $KEY from $$" ;;
@@ -112,6 +112,7 @@ struct GatewayServerScript {
                   echo hold >> "$here/calls"
                   while [ ! -e "$here/go" ]; do sleep 0.05; done
                   text "held by $$" ;;
+                *'"name":"refuse"'*) printf '{"jsonrpc":"2.0","id":%s,"error":{"code":-32602,"message":"bad"}}\n' "$id" ;;
                 *'"name":"mute"'*) echo mute >> "$here/calls" ;;
                 *'"name":"die"'*) printf 'lost\n%s\n' "$KEY" >&2; exit 3 ;;
               esac
@@ -127,6 +128,10 @@ struct GatewayServerScript {
 
     func letGo() throws {
         try Data().write(to: folder.appending(path: "go"))
+    }
+
+    func leaveInitializeUnanswered() throws {
+        try Data().write(to: folder.appending(path: "deaf"))
     }
 
     func isGone(_ pid: pid_t) -> Bool {

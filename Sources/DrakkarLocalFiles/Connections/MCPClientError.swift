@@ -5,6 +5,8 @@ package enum MCPClientError: Error, Sendable, Hashable {
     /// A 401 the sign-in, if any, did not get past, with the challenge it came with.
     case needsSignIn(MCPOAuthChallenge?)
     case failed(String)
+    /// The server answered a request with an error of its own: the conversation goes on.
+    case refused(String)
     /// A stdio server's program is not there.
     case notFound(program: String)
     /// A stdio server's program is there but did not start.
@@ -30,7 +32,7 @@ package enum MCPClientError: Error, Sendable, Hashable {
     /// A JSON-RPC error answer; its message is the server's, in which the caller hides values.
     package static func refused(_ method: String, _ error: RPCResponseError) -> MCPClientError {
         let failure = ConnectionFailure.refused(method: method, message: error.message)
-        return failure.cause == .notMCP ? .notMCP(failure.detail) : .failed(failure.detail)
+        return failure.cause == .notMCP ? .notMCP(failure.detail) : .refused(failure.detail)
     }
 
     /// Returns the error with each of `values` hidden in what the server wrote.
@@ -39,6 +41,7 @@ package enum MCPClientError: Error, Sendable, Hashable {
         let hidden = AutomationScriptSecrets(hidden: values)
         switch self {
         case .failed(let words): return .failed(hidden.hiding(in: words))
+        case .refused(let words): return .refused(hidden.hiding(in: words))
         case .notMCP(let words): return .notMCP(hidden.hiding(in: words))
         case .exited(let code, let output): return .exited(code: code, output: hidden.hiding(in: output))
         case .notFound(let program): return .notFound(program: hidden.hiding(in: program))
@@ -54,7 +57,7 @@ package enum MCPClientError: Error, Sendable, Hashable {
     package var text: String {
         switch self {
         case .needsSignIn: ConnectionFailure.needsSignIn.detail
-        case .failed(let reason), .notMCP(let reason), .notTried(let reason): reason
+        case .failed(let reason), .refused(let reason), .notMCP(let reason), .notTried(let reason): reason
         case .notFound(let program): ConnectionFailure.programNotFound(program).detail
         case .couldNotStart(let program): ConnectionFailure.programDidNotStart(program).detail
         case .couldNotRun(let program, let reason): "\(program) could not run: \(reason)"
@@ -81,7 +84,7 @@ package enum MCPClientError: Error, Sendable, Hashable {
             return .noAnswer(seconds: seconds, fix: fix)
         case .notMCP(let words):
             return ConnectionFailure(.notMCP, detail: secrets.hiding(in: words), fix: fix)
-        case .failed(let words), .notTried(let words):
+        case .failed(let words), .refused(let words), .notTried(let words):
             let hidden = secrets.hiding(in: words)
             return ConnectionFailure(.other(ConnectionFailure.firstWords(of: hidden)), detail: hidden, fix: fix)
         }

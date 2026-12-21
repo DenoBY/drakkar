@@ -320,7 +320,7 @@ package actor MachineConnectionGateway: ConnectionGateway {
             return CallAnswer(ConnectionCallTool.result(of: result), .reached)
         } catch {
             // A server that broke, took too long or was left halfway is started anew by the next call.
-            await stop(connection)
+            if case .refused = error { keep(connection) } else { await stop(connection) }
             // ``stopAll()`` ended it: no failure of the server's.
             return CallAnswer((isStopped ? .cancelled : error).refusal(of: session.resolved))
         }
@@ -381,11 +381,9 @@ package actor MachineConnectionGateway: ConnectionGateway {
         }
     }
 
-    /// Stops the server of `connection` unless it is called: the call keeps it anew as it ends.
     private func stopIfIdle(_ connection: String) async {
-        guard let session = sessions[connection], !busy.contains(connection),
-            clock.now - session.lastCall >= idleLimit
-        else { return }
+        guard let session = sessions[connection], clock.now - session.lastCall >= idleLimit else { return }
+        guard !busy.contains(connection) else { return keep(connection) }
         await stop(connection)
     }
 
