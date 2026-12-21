@@ -40,7 +40,7 @@ extension ServerMachines {
         guard let saved = store.server(named: name) else { return nil }
         let step = saved.setupStep.flatMap(SetupStep.init(key:))
         guard saved.setupFinished else { return step.flatMap { $0 > .install ? .step($0) : nil } }
-        return .step(step ?? (gits[name]?.key == nil ? .git : .project))
+        return .step(step ?? (git.hasKey(name) ? .project : .git))
     }
 
     /// Runs a link of a server's panel in Settings › Machines, its rename, Remove machine or Use this server.
@@ -258,16 +258,13 @@ extension ServerMachines {
             }
             // Re-check after await: the server may have gone, or been renamed.
             guard let name = currentName(of: remote) else { return }
-            gits[name] = status
+            git.read(status, of: name)
             refresh()
         }
     }
 
-    /// Takes what a Check access found of a hosting from the server named `name`: a hosting it now reaches takes the
-    /// projects there off `no access to origin`.
     func noteAccess(_ name: String, _ hosting: String, _ access: GitHosting.Access) {
-        hostingAccess[name, default: [:]][hosting] = access
-        if case .fetchAndPush = access { deniedOrigins[name]?.removeAll { GitHostings.host(of: $0) == hosting } }
+        git.noteAccess(name, hosting, access)
         refresh()
     }
 
@@ -277,24 +274,15 @@ extension ServerMachines {
         guard let remote = remotes[name] else { return }
         Task {
             let origins = await kit.placedOrigins(host)
-            let git = HostGitAccess(client: remote.client)
+            let host = HostGitAccess(client: remote.client)
             var found: [(origin: String, access: GitRemoteAccess)] = []
             for origin in origins {
-                guard let access = try? await git.status(checking: origin).remote else { continue }
+                guard let access = try? await host.status(checking: origin).remote else { continue }
                 found.append((origin, access))
             }
             // Re-check after await: the server may have gone, or been renamed.
             guard let name = currentName(of: remote) else { return }
-            for (origin, access) in found {
-                if let hosting = GitHostings.host(of: origin) {
-                    hostingAccess[name, default: [:]][hosting] = GitHostings.access(access)
-                }
-            }
-            // Only a refusal: a hosting out of reach for a moment is not the key's fault.
-            deniedOrigins[name] = found.compactMap { item in
-                if case .denied = item.access { return item.origin }
-                return nil
-            }
+            git.notePlaced(found, of: name)
             refresh()
         }
     }
@@ -327,33 +315,10 @@ extension ServerMachines {
 
     /// Takes the commits' name and email the server named `name` has after the setup set them.
     func noteIdentity(_ name: String, _ identity: GitIdentity) {
-        guard var status = gits[name] else {
+        guard git.noteIdentity(identity, of: name) else {
             lookAtGit(name)
             return
         }
-        status.identity = identity
-        gits[name] = status
         refresh()
-    }
-
-    /// Puts what the server's git has into its panel: its key, or No key yet without; the hostings that refused it
-    /// and the first origin of its places it does not reach, which the bell names; Commits as while it has a name and
-    /// an email.
-    func fillGit(of server: SavedServer, into detail: inout MachineDetail) {
-        guard let status = gits[server.name] else { return }
-        if status.key == nil {
-            detail.git = .noKey
-        } else {
-            let refused = (hostingAccess[server.name] ?? [:]).compactMap { hosting, access -> String? in
-                if case .denied = access { hosting } else { nil }
-            }
-            detail.git = GitFacts(
-                refused: refused.sorted(),
-                unreachableOrigin: deniedOrigins[server.name]?.first.map(PlaceAdder.shown(origin:))
-            )
-        }
-        if let name = status.identity.name, let email = status.identity.email {
-            detail.commits = "\(name) · \(email)"
-        }
     }
 }
