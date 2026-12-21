@@ -89,7 +89,7 @@ package actor LanguageServerPool: LanguageServerProvider {
         machineName: String? = nil,
         agents: AgentRegistry = AgentDefinitions.known.registry
     ) {
-        self.repositoryRoot = (repositoryRoot as NSString).standardizingPath
+        self.repositoryRoot = PathKey.standard(repositoryRoot)
         self.locator = locator
         self.machine = machine
         self.files = files.serving(project: URL(filePath: self.repositoryRoot, directoryHint: .isDirectory))
@@ -192,7 +192,7 @@ package actor LanguageServerPool: LanguageServerProvider {
     }
 
     package func stopServers(in copy: String) async {
-        let folder = (copy as NSString).standardizingPath
+        let folder = PathKey.standard(copy)
         let inside = { (key: LanguageServerKey) in PathKey.isWithin(key.root, folder) }
         for (key, pending) in starting where inside(key) {
             abandoned.insert(key)
@@ -218,7 +218,7 @@ package actor LanguageServerPool: LanguageServerProvider {
         key: LanguageServerKey, spec: LanguageServerSpec
     ) {
         let registry = await registry()
-        let copy = (copy as NSString).standardizingPath
+        let copy = PathKey.standard(copy)
         let file = path.hasPrefix("/") ? path : copy + "/" + path
         let name = (path as NSString).lastPathComponent
         let ext = (name as NSString).pathExtension
@@ -263,7 +263,7 @@ package actor LanguageServerPool: LanguageServerProvider {
     private func projectRoot(for file: String, in copy: String, spec: LanguageServerSpec) async throws -> String {
         guard spec.rootsMode == .nearest, !spec.roots.isEmpty else { return copy }
         return try await machine.projectRoot(
-            of: (file as NSString).standardizingPath,
+            of: PathKey.standard(file),
             repositoryRoot: copy,
             markers: spec.roots,
             project: repositoryRoot
