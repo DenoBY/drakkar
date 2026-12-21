@@ -138,15 +138,7 @@ struct SetupSignInWays: View {
     private func option(_ method: ClaudeSignInMethod) -> some View {
         let isOn = model.method == method
         return HStack(alignment: .top, spacing: DesignTokens.Space.s10) {
-            ZStack {
-                Circle().strokeBorder((isOn ? Theme.Color.accent : Theme.Color.borderControl).color)
-                if isOn {
-                    Circle().fill(Theme.Color.accent.color)
-                        .frame(width: MachineSetupMetrics.radioDot, height: MachineSetupMetrics.radioDot)
-                }
-            }
-            .frame(width: MachineSetupMetrics.radio, height: MachineSetupMetrics.radio)
-            .padding(.top, DesignTokens.Space.s2)
+            KitRadio(isOn: isOn).padding(.top, DesignTokens.Space.s2)
             VStack(alignment: .leading, spacing: DesignTokens.Space.s2) {
                 HStack(spacing: DesignTokens.Space.s8) {
                     Text(method.title).font(fonts.field).fontWeight(.semibold)

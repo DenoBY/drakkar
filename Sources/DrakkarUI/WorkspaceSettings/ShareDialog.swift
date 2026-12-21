@@ -7,8 +7,6 @@ import DrakkarState
 private enum ShareMetrics {
     static let width = Scale.length(440)
     static let choiceHeight: CGFloat = DesignTokens.Size.s28
-    static let ring: CGFloat = 14
-    static let ringDot: CGFloat = 6
     /// The settings folder after the title of Share parts of `.claude/`: mono a point under the title's size.
     static var folderFont: NSFont { DesignTokens.Text.code.resized(to: DesignTokens.Text.heading.size) }
 }
@@ -125,7 +123,7 @@ private final class ShareChoiceList: FlippedView {
 /// A choice: `◉ This Mac's — changed today 14:20`.
 private final class ShareChoiceRow: ClickableSurface {
     let version: ShareVersion
-    private let ring = RadioRing(dot: ShareMetrics.ringDot)
+    private let ring = RadioRing()
     private let label: TextLabel
 
     var isOn = false {
@@ -157,9 +155,9 @@ private final class ShareChoiceRow: ClickableSurface {
 
     override func layout() {
         super.layout()
-        let ringY = ((bounds.height - ShareMetrics.ring) / 2).rounded()
-        ring.frame = NSRect(x: 0, y: ringY, width: ShareMetrics.ring, height: ShareMetrics.ring)
-        let x = ShareMetrics.ring + DesignTokens.Space.s10
+        let ringY = ((bounds.height - RadioMetrics.size) / 2).rounded()
+        ring.frame = NSRect(x: 0, y: ringY, width: RadioMetrics.size, height: RadioMetrics.size)
+        let x = RadioMetrics.size + DesignTokens.Space.s10
         place(label, x: x, top: 0, height: bounds.height, width: bounds.width - x)
     }
 }

@@ -14,9 +14,7 @@ private enum UpdateMetrics {
     static let headRow: CGFloat = DesignTokens.Size.s22
     /// A mode card: `padding: 8px 10px`, ring 14 two points down, two 18-point lines.
     static let cardPadding = Scale.size(width: 10, height: 8)
-    static let ring: CGFloat = 14
     static let ringTop: CGFloat = DesignTokens.Space.s2
-    static let ringDot: CGFloat = 6
     static let line: CGFloat = DesignTokens.Size.s18
 }
 
@@ -244,7 +242,7 @@ private final class UpdateBody: FlippedView, DialogBody {
 /// A radio card: `◉ Merge` over a sentence on what it does.
 private final class ModeCard: ClickableSurface {
     let mode: UpdateMode
-    private let ring = RadioRing(dot: UpdateMetrics.ringDot)
+    private let ring = RadioRing()
     private let name: TextLabel
     private let note = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted).wraps()
 
@@ -276,7 +274,7 @@ private final class ModeCard: ClickableSurface {
         needsLayout = true
     }
 
-    private var textX: CGFloat { UpdateMetrics.cardPadding.width + UpdateMetrics.ring + DesignTokens.Space.s10 }
+    private var textX: CGFloat { UpdateMetrics.cardPadding.width + RadioMetrics.size + DesignTokens.Space.s10 }
 
     func height(forWidth width: CGFloat) -> CGFloat {
         let textWidth = width - textX - UpdateMetrics.cardPadding.width
@@ -289,8 +287,8 @@ private final class ModeCard: ClickableSurface {
         ring.frame = NSRect(
             x: padding.width,
             y: padding.height + UpdateMetrics.ringTop,
-            width: UpdateMetrics.ring,
-            height: UpdateMetrics.ring
+            width: RadioMetrics.size,
+            height: RadioMetrics.size
         )
         let width = bounds.width - textX - padding.width
         place(name, x: textX, top: padding.height, height: UpdateMetrics.line, width: width)

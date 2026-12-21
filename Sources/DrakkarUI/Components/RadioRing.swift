@@ -1,18 +1,20 @@
 import AppKit
 import DrakkarCore
 
+enum RadioMetrics {
+    static let size: CGFloat = 14
+    static let dot: CGFloat = 6
+    static let thickRing: CGFloat = 4
+}
+
 /// The ring of a radio choice with an accent dot when chosen.
 final class RadioRing: NSView {
     var isOn = false {
         didSet { needsDisplay = true }
     }
 
-    /// The dot's diameter.
-    private let dot: CGFloat
-
-    init(dot: CGFloat) {
-        self.dot = dot
-        super.init(frame: .zero)
+    init() {
+        super.init(frame: NSRect(x: 0, y: 0, width: RadioMetrics.size, height: RadioMetrics.size))
     }
 
     @available(*, unavailable)
@@ -26,7 +28,7 @@ final class RadioRing: NSView {
         ring.lineWidth = Metrics.borderWidth
         ring.stroke()
         guard isOn else { return }
-        let inset = (bounds.width - dot) / 2
+        let inset = (bounds.width - RadioMetrics.dot) / 2
         Theme.Color.accent.nsColor.setFill()
         NSBezierPath(ovalIn: bounds.insetBy(dx: inset, dy: inset)).fill()
     }

@@ -32,8 +32,6 @@ enum MachineSetupMetrics {
     static let taskLoadingHeight = Scale.length(160)
     /// A project's row in Add a project to.
     static let projectRowHeight: CGFloat = DesignTokens.Size.s44
-    static let radio: CGFloat = 14
-    static let radioDot: CGFloat = 6
 }
 
 /// The setup card of a server after it is connected.
