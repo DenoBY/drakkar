@@ -9,7 +9,6 @@ import DrakkarModel
 /// What an MCP server over HTTP answered one message with, read as a machine's transport brings it: the head, then the
 /// body, JSON or an event stream, until the answer the message waits for is there.
 package struct MCPHTTPAnswer: Sendable {
-    /// The most bytes one answer may bring.
     package static let limit = 16 * 1024 * 1024
     private static let dataField = Data("data:".utf8)
     private static let newline = UInt8(ascii: "\n")
@@ -55,7 +54,6 @@ package struct MCPHTTPAnswer: Sendable {
         headers[name.lowercased()]
     }
 
-    /// The answer, once the transport is done.
     mutating func ended() throws(MCPClientError) -> Result<JSONValue, RPCResponseError> {
         try checkStatus()
         _ = endLine()

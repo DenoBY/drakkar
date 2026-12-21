@@ -25,7 +25,6 @@ enum HostCurl {
             return words.count > 1 ? Int(words[1]) : nil
         }
 
-        /// The headers of the last response.
         var headers: [String: String] {
             var headers: [String: String] = [:]
             for line in head.split(whereSeparator: \.isNewline) {

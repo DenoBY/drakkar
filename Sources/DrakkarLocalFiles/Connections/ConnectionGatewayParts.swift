@@ -1,6 +1,5 @@
 import DrakkarModel
 
-/// The connections a machine keeps, as its gateway reads them.
 package protocol GatewayConnections: Sendable {
     /// Whether the agents of `target` reach `connection`: bound to its project, or any for Scratch; no for one that is
     /// not there.
@@ -13,7 +12,6 @@ package protocol GatewayConnections: Sendable {
     func resolved(named name: String) async throws(ConnectionCallRefusal) -> ResolvedConnection
 }
 
-/// What starts a machine's conversations with MCP servers.
 package protocol GatewayServers: Sendable {
     /// Drakkar's version for `clientInfo`.
     var clientVersion: String { get }
@@ -25,7 +23,6 @@ package protocol GatewayServers: Sendable {
     ) throws(MCPClientError) -> any MCPChannel
 }
 
-/// How a machine signs in to the hosts of its SSH connections.
 package protocol GatewaySSH: Sendable {
     func exec(
         _ connection: String,

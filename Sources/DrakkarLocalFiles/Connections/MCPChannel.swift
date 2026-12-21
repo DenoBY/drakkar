@@ -1,10 +1,7 @@
 import DrakkarModel
 
-/// One conversation with a server, whatever carries it.
 package protocol MCPChannel: Sendable {
-    /// Sends a request and returns the `result` of its answer.
     func request(id: Int, method: String, params: JSONValue?) async throws(MCPClientError) -> JSONValue
-    /// Sends a notification, which gets no answer.
     func notify(method: String) async throws(MCPClientError)
     /// Ends the conversation and whatever carried it, and returns once a stdio server's process is gone.
     func close() async
@@ -52,7 +49,6 @@ extension MCPChannel {
 }
 
 extension MCPTool {
-    /// A tool as `tools/list` gives it; `nil` without a name.
     fileprivate init?(listed value: JSONValue) {
         guard let name = value["name"]?.stringValue else { return nil }
         self.init(

@@ -7,7 +7,6 @@ import DrakkarModel
 /// the machine gives its connections with their values, starts the servers and runs `ssh`. A server starts at the first
 /// call, stops after ``idleLimit`` without one, and starts again when its settings or a secret's value changed.
 package actor MachineConnectionGateway: ConnectionGateway {
-    /// How long a server is kept with no call.
     package static let idleLimit = Duration.seconds(600)
     /// How long one call may take for an agent in a pane: as long as for an automation's agent, a minute under the
     /// limit Claude Code puts on a silent call; the machine's listener keeps such a request open that long.
@@ -147,7 +146,6 @@ package actor MachineConnectionGateway: ConnectionGateway {
 
     // MARK: - How a call went
 
-    /// What a call gave the agent, and whether it reached the connection.
     private struct CallAnswer {
         var result: MCPToolResult
         var outcome: CallOutcome
@@ -175,7 +173,6 @@ package actor MachineConnectionGateway: ConnectionGateway {
         case notTried
     }
 
-    /// Keeps how a call went for Settings › Connections, and writes a failure in the log.
     private func note(_ outcome: CallOutcome, of connection: String, by caller: ConnectionCaller) async {
         let label = caller.label(agent: AgentKind.defaultAgent.name)
         switch outcome {
@@ -191,7 +188,6 @@ package actor MachineConnectionGateway: ConnectionGateway {
 
     // MARK: - Who reaches what
 
-    /// Refuses a connection `caller` may not reach, or a tool of it an automation did not turn on.
     private func check(
         _ connection: String,
         tool: String?,
@@ -369,7 +365,6 @@ package actor MachineConnectionGateway: ConnectionGateway {
         ConnectionCallRefusal("\(program) is stopping: \(connection) does not start.")
     }
 
-    /// Keeps the server of `connection` another ``idleLimit``.
     private func keep(_ connection: String) {
         guard sessions[connection] != nil else { return }
         sessions[connection]?.lastCall = clock.now

@@ -6,7 +6,6 @@ import DrakkarModel
     import Foundation
 #endif
 
-/// Where a program to start lies on this machine.
 package enum ProgramSearch {
     // Apps started from Finder get launchd's short PATH without Homebrew, where git usually lives.
     private static let fallbackSearchPaths = ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"]

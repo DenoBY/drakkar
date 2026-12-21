@@ -116,7 +116,6 @@ extension MCPClient: GatewayServers {
     }
 }
 
-/// This Mac's sign-in to the server of a connection, kept in Keychain.
 private struct MacSignIn: MCPSignInSource {
     let signIns: ConnectionSignIns
     let connection: String

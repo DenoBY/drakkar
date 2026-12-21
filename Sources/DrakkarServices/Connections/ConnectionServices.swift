@@ -41,7 +41,6 @@ package struct ConnectionServices: Sendable {
         renameQueue = SignInRenameQueue(folder: folder)
     }
 
-    /// The journal of how the last call of each connection went, kept in the data folder `folder`.
     package static func callJournal(of folder: AppSupportFolder) -> ConnectionCallJournal {
         ConnectionCallJournal(
             file: folder.url.appending(path: "connection-calls.json", directoryHint: .notDirectory),

@@ -13,7 +13,6 @@ package protocol MCPSignInSource: Sendable {
     func authorization(rejected: String?) async throws(MCPClientError) -> String?
 }
 
-/// How a machine posts a message to an MCP server over HTTP.
 package protocol MCPHTTPTransport: Sendable {
     /// Posts `message`, no redirect followed: it would carry the headers' secrets to another address. The request ends
     /// once `answer` has enough.

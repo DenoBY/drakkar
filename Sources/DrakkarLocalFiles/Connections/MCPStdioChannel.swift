@@ -44,7 +44,6 @@ package actor MCPStdioChannel: MCPChannel {
     /// What the server wrote, then why the relay stopped, if it did.
     private var output: AsyncStream<Relayed>.Iterator
     private let stop = ProcessStop()
-    /// Ends once the server is gone.
     private let reading: Task<Void, Never>
     private var ended = false
     /// The code the server exited with, once it did.

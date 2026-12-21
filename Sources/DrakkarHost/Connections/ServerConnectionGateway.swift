@@ -53,7 +53,6 @@ extension ConnectionCallJournal {
     }
 }
 
-/// Starts a server's conversations: a stdio server as a process of this host, an HTTP server through `curl`.
 private struct ServerGatewayServers: GatewayServers {
     let signIns: ConnectionSignIns
     let processes: any ProcessRunner
@@ -96,7 +95,6 @@ private struct ServerGatewayServers: GatewayServers {
     }
 }
 
-/// The host's own sign-in to the MCP server of one connection.
 private struct ServerSignIn: MCPSignInSource {
     let connection: String
     /// The server's address now: a sign-in to another resource is none.
@@ -109,7 +107,6 @@ private struct ServerSignIn: MCPSignInSource {
     }
 }
 
-/// This server's `ssh`.
 private struct ServerGatewaySSH: GatewaySSH {
     let connections: ServerAutomationConnections
     let processes: any ProcessRunner

@@ -12,7 +12,6 @@ package struct GatewaySetup: Sendable {
     package var folder: URL
     package var callLimit: Duration
     package var idleLimit: Duration
-    /// Plays the `ssh` of the machine.
     package var ssh: any ProcessRunner
     /// Plays the HTTP server at ``GatewayStand/address``.
     package var http: @Sendable (HTTPAsk) -> HTTPReply
@@ -62,7 +61,6 @@ package struct GatewayStand: Sendable {
     }
 }
 
-/// Answers each `ssh` with the next of its answers, starting nothing.
 package final class SSHAnswers: ProcessRunner {
     private let answers: Mutex<[Result<ProcessResult, ProcessError>]>
 

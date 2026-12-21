@@ -1,6 +1,5 @@
 import DrakkarModel
 
-/// Why a step of the conversation with a server ended it.
 package enum MCPClientError: Error, Sendable, Hashable {
     /// A 401 the sign-in, if any, did not get past, with the challenge it came with.
     case needsSignIn(MCPOAuthChallenge?)
@@ -17,7 +16,6 @@ package enum MCPClientError: Error, Sendable, Hashable {
     case exited(code: Int32?, output: String)
     /// Something answered, but not as an MCP server; the words say how.
     case notMCP(String)
-    /// The server said nothing within this many seconds.
     case timedOut(seconds: Int)
     /// The call ended before it told anything of the server, for the reason given.
     case notTried(String)
@@ -35,7 +33,6 @@ package enum MCPClientError: Error, Sendable, Hashable {
         return failure.cause == .notMCP ? .notMCP(failure.detail) : .refused(failure.detail)
     }
 
-    /// Returns the error with each of `values` hidden in what the server wrote.
     package func hiding(_ values: [String]) -> MCPClientError {
         guard !values.isEmpty else { return self }
         let hidden = AutomationScriptSecrets(hidden: values)

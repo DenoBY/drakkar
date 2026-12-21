@@ -2,7 +2,6 @@
 ///
 /// It prints and reflects nothing but the name.
 package struct ResolvedConnection: Sendable, Hashable {
-    /// The connection with values filled in.
     package let connection: Connection
     /// Its values, for hiding them in text that comes back from the server.
     package let secrets: ConnectionSecretSet
