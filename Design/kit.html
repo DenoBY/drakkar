@@ -168,6 +168,8 @@
   .btn.link { padding: 0; color: var(--accent-text); }
   .btn.link:hover { color: var(--accent-text-hover); }
   .btn.outline { padding: 0 10px; border: 1px solid var(--border-control); color: var(--text-primary); font-size: var(--text-small-size); }
+  .btn.small { height: 24px; padding: 0 10px; border: 1px solid var(--border-control); font-size: var(--text-small-size); }
+  .btn.small.on { background: var(--surface-pressed); }
   .btn.primary:disabled, .btn.danger:disabled { background: var(--fill-disabled); color: var(--text-muted); cursor: default; }
   .btn:disabled:not(.primary):not(.danger) { color: var(--text-disabled); cursor: default; }
   .btn.icon { width: 26px; height: 26px; padding: 0; color: var(--text-muted); }
@@ -214,6 +216,44 @@
   .seg.row { height: auto; padding: 1px; gap: 2px; border-radius: var(--radius-sm); border-color: var(--border-divider); background: none; }
   .seg.row button { height: 18px; padding: 0 7px; border-radius: var(--radius-xs); font-size: var(--text-caption-size); color: var(--text-muted); white-space: nowrap; }
   .seg.row button.on { color: var(--text-primary); }
+  .seg.float { height: 28px; padding: 2px; gap: 2px; border-color: var(--border-control); background: var(--surface-chrome); }
+  .seg.float button { display: flex; align-items: center; justify-content: center; height: 22px; padding: 0 7px; border-radius: var(--radius-sm); font-size: var(--text-hint-size); color: var(--text-muted); }
+  .seg.float button.icon { width: 26px; padding: 0; }
+  .seg.float button.icon .ic { width: 14px; height: 14px; }
+  .seg.float button:hover { background: var(--surface-selected); color: var(--text-primary); }
+  .seg.float button.on { background: var(--surface-pressed); color: var(--text-primary); }
+  .seg.float button:disabled { background: none; color: var(--text-disabled); }
+  .seg.float .pct { align-self: center; width: 46px; text-align: center; font: 400 var(--text-mono-small-size)/16px var(--font-mono); color: var(--text-body); }
+  .seg.float .bar { align-self: center; width: 1px; height: 14px; margin: 0 2px; background: var(--border-divider); }
+  .radio { display: inline-flex; align-items: center; gap: 8px; font-size: var(--text-row-size); color: var(--text-body); }
+  .radio i { box-sizing: border-box; flex: none; display: flex; align-items: center; justify-content: center; width: 14px; height: 14px; border-radius: var(--radius-full); border: 1px solid var(--border-control); }
+  .radio.on i { border-color: var(--accent); }
+  .radio.on i::after { content: ""; width: 6px; height: 6px; border-radius: var(--radius-full); background: var(--accent); }
+  .radio.thick.on i { border-width: 4px; }
+  .radio.thick.on i::after { content: none; }
+
+  /* ── Spinner (Spinner, SpinnerView): ring border-control, a quarter arc going round ── */
+  .spinner { flex: none; width: 12px; height: 12px; fill: none; stroke: var(--border-control); stroke-width: 1.5; overflow: visible; }
+  .spinner .arc { stroke: var(--status-working); stroke-linecap: round; transform-origin: 6px 6px; animation: kit-spin 1s linear infinite; }
+  .spinner.flat .arc { stroke-linecap: butt; animation-duration: .8s; }
+  .spinner.s11 { width: 11px; height: 11px; }
+  .spinner.muted .arc { stroke: var(--text-muted); }
+  .spinner.body .arc { stroke: var(--text-body); }
+  @keyframes kit-spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .spinner .arc { animation: none; } }
+
+  /* ── Context meter (ContextMeterView): bar 24×4 on surface-pressed, 5 to the share in caption ── */
+  .ctx { display: inline-flex; align-items: center; gap: 5px; height: 16px; font: 400 var(--text-caption-size)/16px var(--font-sans); color: var(--status-waiting); }
+  .ctx i { flex: none; width: 24px; height: 4px; border-radius: calc(4px / 2); background: linear-gradient(to right, currentColor var(--share), var(--surface-pressed) var(--share)); }
+  .ctx.critical { color: var(--status-error); }
+
+  /* ── Scroller (ChromeScroller): a strip 12 over the content's edge; thin knob, wide knob on a track ── */
+  .scroller { position: absolute; top: 0; right: 0; bottom: 0; width: 12px; }
+  .scroller.across { top: auto; left: 0; width: auto; height: 12px; }
+  .scroller i { position: absolute; right: var(--size-scroller-inset); width: var(--size-scroller-knob); min-height: 20px; border-radius: calc(var(--size-scroller-knob) / 2); background: var(--scroller-knob); }
+  .scroller.across i { right: auto; bottom: var(--size-scroller-inset); width: auto; min-width: 20px; min-height: 0; height: var(--size-scroller-knob); }
+  .scroller.wide::before { content: ""; position: absolute; top: var(--size-scroller-inset); bottom: var(--size-scroller-inset); right: var(--size-scroller-inset); width: var(--size-scroller-slot); border-radius: calc(var(--size-scroller-slot) / 2); background: var(--scroller-slot); }
+  .scroller.wide i { width: var(--size-scroller-knob-hover); border-radius: calc(var(--size-scroller-knob-hover) / 2); background: var(--scroller-knob-hover); }
 
   /* ── Find bar (⌘F; FindBar): row 38 on surface-sidebar, bottom divider; the editor's ⌄ Replace 22 at x 10, the field 8
      after it (Review has no Replace: the field at x 10); field 320×28 r6, search icon 13, Aa W .* 24×22 mono 11.5;
@@ -472,6 +512,13 @@
   <symbol id="i-note" viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/></symbol>
   <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1"/></symbol>
   <symbol id="i-code" viewBox="0 0 24 24"><path d="m8 8-4 4 4 4M16 8l4 4-4 4"/></symbol>
+  <symbol id="i-chevron-up" viewBox="0 0 24 24"><path d="m6 15 6-6 6 6" stroke-width="2.4"/></symbol>
+  <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+  <symbol id="i-tick" viewBox="0 0 24 24"><path d="m5 12 5 5 9-10" stroke-width="2"/></symbol>
+  <symbol id="i-replace" viewBox="0 0 24 24"><path d="M4 7h11a4 4 0 0 1 0 8H8M11 12l-3 3 3 3" stroke-width="2"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0zM12 7v6M12 16.5v.5" stroke-width="2"/></symbol>
+  <symbol id="i-markdown-editor" viewBox="0 0 24 24"><path d="M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM7 9h10M7 12h10M7 15h6"/></symbol>
+  <symbol id="i-preview" viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12zM12 9.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5z"/></symbol>
   <symbol id="i-claude" viewBox="0 0 125 125"><path stroke="none" d="M54.375 118.75L56.125 111L58.125 101L59.75 93L61.25 83.125L62.125 79.875L62 79.625L61.375 79.75L53.875 90L42.5 105.375L33.5 114.875L31.375 115.75L27.625 113.875L28 110.375L30.125 107.375L42.5 91.5L50 81.625L54.875 76L54.75 75.25H54.5L21.5 96.75L15.625 97.5L13 95.125L13.375 91.25L14.625 90L24.5 83.125L49.125 69.375L49.5 68.125L49.125 67.5H47.875L43.75 67.25L29.75 66.875L17.625 66.375L5.75 65.75L2.75 65.125L0 61.375L0.25 59.5L2.75 57.875L6.375 58.125L14.25 58.75L26.125 59.5L34.75 60L47.5 61.375H49.5L49.75 60.5L49.125 60L48.625 59.5L36.25 51.25L23 42.5L16 37.375L12.25 34.75L10.375 32.375L9.625 27.125L13 23.375L17.625 23.75L18.75 24L23.375 27.625L33.25 35.25L46.25 44.875L48.125 46.375L49 45.875V45.5L48.125 44.125L41.125 31.375L33.625 18.375L30.25 13L29.375 9.75C29.0417 8.625 28.875 7.375 28.875 6L32.75 0.750006L34.875 0L40.125 0.750006L42.25 2.625L45.5 10L50.625 21.625L58.75 37.375L61.125 42.125L62.375 46.375L62.875 47.75H63.75V47L64.375 38L65.625 27.125L66.875 13.125L67.25 9.125L69.25 4.375L73.125 1.87501L76.125 3.25L78.625 6.875L78.25 9.125L76.875 18.75L73.875 33.875L72 44.125H73.125L74.375 42.75L79.5 36L88.125 25.25L91.875 21L96.375 16.25L99.25 14H104.625L108.5 19.875L106.75 26L101.25 33L96.625 38.875L90 47.75L86 54.875L86.375 55.375H87.25L102.125 52.125L110.25 50.75L119.75 49.125L124.125 51.125L124.625 53.125L122.875 57.375L112.625 59.875L100.625 62.25L82.75 66.5L82.5 66.625L82.75 67L90.75 67.75L94.25 68H102.75L118.5 69.125L122.625 71.875L125 75.125L124.625 77.75L118.25 80.875L109.75 78.875L89.75 74.125L83 72.5H82V73L87.75 78.625L98.125 88L111.25 100.125L111.875 103.125L110.25 105.625L108.5 105.375L97 96.625L92.5 92.75L82.5 84.375H81.875V85.25L84.125 88.625L96.375 107L97 112.625L96.125 114.375L92.875 115.5L89.5 114.875L82.25 104.875L74.875 93.5L68.875 83.375L68.25 83.875L64.625 121.625L63 123.5L59.25 125L56.125 122.625L54.375 118.75Z"/></symbol>
   <symbol id="fti-d-python" viewBox="0 0 24 24"><path fill="#0288d1" d="M9.86 2A2.86 2.86 0 0 0 7 4.86v1.68h4.29c.39 0 .71.57.71.96H4.86A2.86 2.86 0 0 0 2 10.36v3.781a2.86 2.86 0 0 0 2.86 2.86h1.18v-2.68a2.85 2.85 0 0 1 2.85-2.86h5.25c1.58 0 2.86-1.271 2.86-2.851V4.86A2.86 2.86 0 0 0 14.14 2zm-.72 1.61c.4 0 .72.12.72.71s-.32.891-.72.891c-.39 0-.71-.3-.71-.89s.32-.711.71-.711"/><path fill="#fdd835" d="M17.959 7v2.68a2.85 2.85 0 0 1-2.85 2.859H9.86A2.85 2.85 0 0 0 7 15.389v3.75a2.86 2.86 0 0 0 2.86 2.86h4.28A2.86 2.86 0 0 0 17 19.14v-1.68h-4.291c-.39 0-.709-.57-.709-.96h7.14A2.86 2.86 0 0 0 22 13.64V9.86A2.86 2.86 0 0 0 19.14 7zM8.32 11.513l-.004.004.038-.004zm6.54 7.276c.39 0 .71.3.71.89a.71.71 0 0 1-.71.71c-.4 0-.72-.12-.72-.71s.32-.89.72-.89"/></symbol>
 </svg>
@@ -486,7 +533,7 @@
     <li>Variant labels (<code>&lt;figcaption&gt;</code>, grey mono) belong to this page only: don't copy them into a draft.</li>
   </ul>
   <nav class="toc" aria-label="Blocks">
-    <a href="#window">Window</a><a href="#tabs">Tabs</a><a href="#sidebar-rows">Sidebar</a><a href="#buttons">Buttons</a><a href="#fields">Fields</a><a href="#find-bar">Find bar</a><a href="#menu">Menu</a><a href="#dialog">Dialogs</a><a href="#tree">Tree</a><a href="#list">List</a><a href="#settings">Settings</a><a href="#status">Statuses</a><a href="#notice">Notices</a><a href="#empty">Empty</a><a href="#hints">Hints</a><a href="#errors">Errors</a>
+    <a href="#window">Window</a><a href="#tabs">Tabs</a><a href="#sidebar-rows">Sidebar</a><a href="#buttons">Buttons</a><a href="#fields">Fields</a><a href="#find-bar">Find bar</a><a href="#menu">Menu</a><a href="#dialog">Dialogs</a><a href="#tree">Tree</a><a href="#list">List</a><a href="#settings">Settings</a><a href="#status">Statuses</a><a href="#spinner">Spinner</a><a href="#context-meter">Context meter</a><a href="#scroller">Scroller</a><a href="#notice">Notices</a><a href="#empty">Empty</a><a href="#hints">Hints</a><a href="#errors">Errors</a>
   </nav>
 
   <!-- ═══════════════════════════════════════════════════════════════ -->
@@ -683,7 +730,7 @@
   <!-- ═══════════════════════════════════════════════════════════════ -->
   <section class="kb" id="buttons">
     <div class="kb-label"><h2>Buttons</h2><span class="id">KIT: buttons</span></div>
-    <ul class="kb-note"><li>Height 30, radius 6.</li><li><b>primary</b> — the one main action: <code>accent</code> fill, <code>on-accent</code> text, 600.</li><li><b>secondary</b> — <code>border-control</code> border.</li><li><b>plain</b> — Cancel.</li><li><b>destructive</b> — border and red text (Delete, Stop).</li><li><b>danger</b> — red fill: deleting a workspace or a connection, Rollback; every other delete is destructive.</li><li>Disabled — never by transparency: <code>fill-disabled</code> fill or <code>text-disabled</code> text.</li><li>Shortcuts go in the tooltip and the key hint line, never in the button.</li><li>A secondary button that opens a menu: an icon 14 before the title, a chevron 10 <code>text-muted</code> 6 after it (<code>+ Add ⌄</code>, <code>History ⌄</code>); <code>surface-selected</code> inside the border while its menu is open.</li><li>Settings, Workspace settings and the machine screens (SwiftUI) draw the same button, <code>KitButton</code>.</li><li><b>row</b> — <code>+ New workspace</code> under the sidebar's rows (32) and <code>+ Add file or folder</code> at the end of a list (28, the list's row height): left-aligned across its width, icon 14, 10 to the title 13 <code>accent-text</code>, no fill or border.</li><li>A button that names an agent draws its mark in the agent's colour (<code>Ask ✻ claude to set up</code>, <code>Ask ✻ claude to resolve</code>): <code>ChromeButton.accentsAgentMark</code>, <code>KitButton(accentsAgentMark:)</code>; on a disabled or filled button the mark takes the text's colour.</li><li>Split: <code>⌄</code> opens its menu from itself, right edges aligned; <code>⌄</code> stays lit while its menu is open: on the primary split it darkens, on the bordered one (Review footer, 32) it gets the <code>surface-selected</code> fill inside the border.</li></ul>
+    <ul class="kb-note"><li>Height 30, radius 6.</li><li><b>primary</b> — the one main action: <code>accent</code> fill, <code>on-accent</code> text, 600.</li><li><b>secondary</b> — <code>border-control</code> border.</li><li><b>plain</b> — Cancel.</li><li><b>destructive</b> — border and red text (Delete, Stop).</li><li><b>danger</b> — red fill: deleting a workspace or a connection, Rollback; every other delete is destructive.</li><li>Disabled — never by transparency: <code>fill-disabled</code> fill or <code>text-disabled</code> text.</li><li>Shortcuts go in the tooltip and the key hint line, never in the button.</li><li>A secondary button that opens a menu: an icon 14 before the title, a chevron 10 <code>text-muted</code> 6 after it (<code>+ Add ⌄</code>, <code>History ⌄</code>); <code>surface-selected</code> inside the border while its menu is open.</li><li>Settings, Workspace settings and the machine screens (SwiftUI) draw the same button, <code>KitButton</code>.</li><li><b>row</b> — <code>+ New workspace</code> under the sidebar's rows (32) and <code>+ Add file or folder</code> at the end of a list (28, the list's row height): left-aligned across its width, icon 14, 10 to the title 13 <code>accent-text</code>, no fill or border.</li><li>A button that names an agent draws its mark in the agent's colour (<code>Ask ✻ claude to set up</code>, <code>Ask ✻ claude to resolve</code>): <code>ChromeButton.accentsAgentMark</code>, <code>KitButton(accentsAgentMark:)</code>; on a disabled or filled button the mark takes the text's colour.</li><li>Split: <code>⌄</code> opens its menu from itself, right edges aligned; <code>⌄</code> stays lit while its menu is open: on the primary split it darkens, on the bordered one (Review footer, 32) it gets the <code>surface-selected</code> fill inside the border.</li><li><b>small</b> — an action in a list row (<code>Install in terminal</code> in Settings › Languages): height 24, padding 10, <code>text-small</code>, <code>border-control</code>; no fill under the pointer, <code>surface-pressed</code> while its note is shown. <code>KitButton(size: .small)</code>.</li><li>Icon button with a solid mark (▶ after a sound in Settings › Notifications): the icon 11 filled <code>text-muted</code> in the 26 square, muted under the pointer too. <code>SettingsIconButton(isSolid:)</code>.</li></ul>
     <div class="spec">
 <!-- KIT: buttons -->
 <div class="k" style="display: flex; flex-direction: column; gap: 18px">
@@ -695,6 +742,9 @@
     <figure class="v"><button class="btn danger">Rollback</button><figcaption>danger</figcaption></figure>
     <figure class="v"><button class="btn link">Show all</button><figcaption>link</figcaption></figure>
     <figure class="v"><button class="btn outline"><svg class="ic ic-14"><use href="#i-plus"/></svg>Add connection</button><figcaption>outline</figcaption></figure>
+    <figure class="v"><button class="btn small">Install in terminal</button><figcaption>small</figcaption></figure>
+    <figure class="v"><button class="btn small on">Install in terminal</button><figcaption>small, lit</figcaption></figure>
+    <figure class="v"><button class="btn small" disabled title="Open a project first">Install in terminal</button><figcaption>small, off</figcaption></figure>
     <figure class="v"><button class="btn secondary"><svg class="ic ic-14"><use href="#i-plus"/></svg>Add<svg class="ic ic-10" style="color: var(--text-muted)"><use href="#i-chevron-down"/></svg></button><figcaption>menu</figcaption></figure>
     <figure class="v"><button class="btn secondary" style="background: var(--surface-selected)">History<svg class="ic ic-10" style="color: var(--text-muted)"><use href="#i-chevron-down"/></svg></button><figcaption>menu, open</figcaption></figure>
     <figure class="v"><button class="btn secondary">Ask<svg class="claude"><use href="#i-claude"/></svg>claude to set up</button><figcaption>secondary, agent mark</figcaption></figure>
@@ -722,7 +772,7 @@
   <!-- ═══════════════════════════════════════════════════════════════ -->
   <section class="kb" id="fields">
     <div class="kb-label"><h2>Fields</h2><span class="id">KIT: fields</span></div>
-    <ul class="kb-note"><li>Form field 34: <code>surface-terminal</code> fill, <code>border-control</code> border; <code>accent</code> with the keyboard; an error — <code>status-error</code> and a red line under it.</li><li>Names, branches, commands — mono.</li><li>Label above a field — small <code>text-muted</code>.</li><li>A search field opened by ⌘F shows <code>⌘F</code> inside on the right.</li><li>A secret (value, passphrase) is dots with an eye at the right end: icon 16, <code>text-muted</code>, in a 20 button 6 from the border, the text stops 8 before it; a press shows the value as plain text with eye-off and hides it again, the keyboard staying in the field.</li><li>Checkbox 14, radius 4 — <code>accent</code> fill with a dark tick; unchecked has no fill; its label 12.5 <code>text-body</code> 8 after. Held (on, but its set is off) — <code>fill-disabled</code> with a <code>text-muted</code> tick; disabled — the label <code>text-disabled</code>, the reason in the tooltip (<code>Allow it first</code>). SwiftUI draws the same box (<code>KitCheckbox</code>).</li><li>Segments — one <code>SegmentedControl</code> (SwiftUI: <code>KitSegmented</code>) in three heights, the chosen one on <code>surface-pressed</code> with <code>text-primary</code>: large 34 for forms (radius 8, segment 6, <code>border-control</code>, 12.5); medium 30 for Review's header and Add to Backlog (<code>.review</code>: radius 8, segment 6, <code>border-divider</code>, inset 2, 12), the key in mono <code>text-muted</code> after the label, a segment may carry its own colour (Backlog labels, mono 11.5) or a chevron; small 26 for panels (<code>.panel</code>: radius 6, segment 5, <code>border-divider</code>, inset 1, padding 7, 11.5), in Settings with labels 12.5 and padding 10 (<code>.panel.in-settings</code>); row 18 for a choice inside a list's row (<code>.row</code>, <code>copy | sync</code> of Workspace settings: segments 18, radius 6, segment 4, <code>border-divider</code>, inset 1, no fill, padding 7, 11, the unchosen <code>text-muted</code>). A choice that can't be picked is <code>text-disabled</code> and says why in its tooltip.</li><li>Dropdown — 28 tall, 260 wide, chevron 10 on the right, <code>accent</code> border while open; its list looks like a menu.</li><li>Switch 28×16: on — <code>accent</code> with a light knob; its sentence 10 after.</li></ul>
+    <ul class="kb-note"><li>Form field 34: <code>surface-terminal</code> fill, <code>border-control</code> border; <code>accent</code> with the keyboard; an error — <code>status-error</code> and a red line under it.</li><li>Names, branches, commands — mono.</li><li>Label above a field — small <code>text-muted</code>.</li><li>A search field opened by ⌘F shows <code>⌘F</code> inside on the right.</li><li>A secret (value, passphrase) is dots with an eye at the right end: icon 16, <code>text-muted</code>, in a 20 button 6 from the border, the text stops 8 before it; a press shows the value as plain text with eye-off and hides it again, the keyboard staying in the field.</li><li>Checkbox 14, radius 4 — <code>accent</code> fill with a dark tick; unchecked has no fill; its label 12.5 <code>text-body</code> 8 after. Held (on, but its set is off) — <code>fill-disabled</code> with a <code>text-muted</code> tick; disabled — the label <code>text-disabled</code>, the reason in the tooltip (<code>Allow it first</code>). SwiftUI draws the same box (<code>KitCheckbox</code>).</li><li>Segments — one <code>SegmentedControl</code> (SwiftUI: <code>KitSegmented</code>) in three heights, the chosen one on <code>surface-pressed</code> with <code>text-primary</code>: large 34 for forms (radius 8, segment 6, <code>border-control</code>, 12.5); medium 30 for Review's header and Add to Backlog (<code>.review</code>: radius 8, segment 6, <code>border-divider</code>, inset 2, 12), the key in mono <code>text-muted</code> after the label, a segment may carry its own colour (Backlog labels, mono 11.5) or a chevron; small 26 for panels (<code>.panel</code>: radius 6, segment 5, <code>border-divider</code>, inset 1, padding 7, 11.5), in Settings with labels 12.5 and padding 10 (<code>.panel.in-settings</code>); row 18 for a choice inside a list's row (<code>.row</code>, <code>copy | sync</code> of Workspace settings: segments 18, radius 6, segment 4, <code>border-divider</code>, inset 1, no fill, padding 7, 11, the unchosen <code>text-muted</code>). A choice that can't be picked is <code>text-disabled</code> and says why in its tooltip.</li><li>Floating group over a file (<code>.float</code>, <code>SegmentedControl.Size.floating</code>): Markdown's Editor | Split | Preview and the picture zoom — track 28 on <code>surface-chrome</code> with a <code>border-control</code> border, radius 8, inset 2; segments 22, radius 6, 2 apart, 11.5 <code>text-muted</code>, an icon segment 26 wide with icon 14 (<code>Segment(icon:named:)</code>); <code>surface-selected</code> under the pointer, the chosen one on <code>surface-pressed</code>, both <code>text-primary</code>. The zoom's percent is mono-small <code>text-body</code> 46 wide, its divider 1×14 <code>border-divider</code> 2 off its neighbours.</li><li>Radio 14 — a ring 1 <code>border-control</code>; chosen — the ring <code>accent</code> and a dot 6 <code>accent</code> (<code>KitRadio</code> in SwiftUI, <code>RadioRing</code> in AppKit, sizes in <code>RadioMetrics</code>). The thick ring (4 <code>accent</code>, no dot; <code>KitRadio(look: .thickRing)</code>) is Add to machine only, pending a decision: don't use it in a draft.</li><li>Dropdown — 28 tall, 260 wide, chevron 10 on the right, <code>accent</code> border while open; its list looks like a menu.</li><li>Switch 28×16: on — <code>accent</code> with a light knob; its sentence 10 after.</li></ul>
     <div class="spec">
 <!-- KIT: fields -->
 <div class="k" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 20px 24px; max-width: 900px">
@@ -745,6 +795,13 @@
     <div class="seg panel"><button class="on">MCP server</button><button>SSH</button><button>Secret</button></div>
     <div class="seg panel in-settings"><button class="on">Bar</button><button>Block</button><button>Underline</button></div>
     <div class="seg row"><button class="on" title="Each workspace gets its own copy">copy</button><button title="One folder shared by every workspace">sync</button></div>
+    <div class="seg float"><button class="icon on" title="Editor"><svg class="ic"><use href="#i-markdown-editor"/></svg></button><button class="icon" title="Split"><svg class="ic"><use href="#i-split-right"/></svg></button><button class="icon" title="Preview"><svg class="ic"><use href="#i-preview"/></svg></button></div>
+    <div class="seg float"><button class="icon" title="Zoom out"><svg class="ic"><use href="#i-minus"/></svg></button><span class="pct">100%</span><button class="icon" title="Zoom in"><svg class="ic"><use href="#i-plus"/></svg></button><span class="bar"></span><button>Fit</button><button class="on">1:1</button></div>
+  </div>
+  <div style="display: flex; flex-direction: column; gap: 10px">
+    <span class="radio on"><i></i>Claude account</span>
+    <span class="radio"><i></i>Token from this Mac</span>
+    <span class="radio thick on" title="Add to machine only; pending a decision"><i></i>Clone from origin</span>
   </div>
   <div style="display: flex; flex-direction: column; gap: 10px; align-items: flex-start">
     <button class="select">No project<svg class="ic ic-10"><use href="#i-chevron-down"/></svg></button>
@@ -771,7 +828,7 @@
     <button class="fchev" title="Replace (⌘R)"><svg class="ic ic-10"><use href="#i-chevron-right"/></svg></button>
     <div class="fbox hit"><svg class="ic"><use href="#i-search"/></svg><input value="reconnect" aria-label="Find"><button class="fopt" title="Match case (⌥C)">Aa</button><button class="fopt" title="Whole words (⌥W)">W</button><button class="fopt" title="Regex: the query is a regular expression (⌥X)">.*</button></div>
     <span class="fcount">2 of 5</span>
-    <span class="farrows"><button title="Previous match (⇧⌘G)"><svg class="ic" viewBox="0 0 24 24"><path d="m6 15 6-6 6 6" stroke-width="2.4"/></svg></button><button title="Next match (⌘G)"><svg class="ic"><use href="#i-chevron-down"/></svg></button></span>
+    <span class="farrows"><button title="Previous match (⇧⌘G)"><svg class="ic"><use href="#i-chevron-up"/></svg></button><button title="Next match (⌘G)"><svg class="ic"><use href="#i-chevron-down"/></svg></button></span>
     <button class="x" title="Close find (Esc)"><svg class="ic ic-12"><use href="#i-close"/></svg></button>
   </div>
   <figcaption>editor: ⌄ Replace closed, matches</figcaption></figure>
@@ -780,7 +837,7 @@
     <button class="fchev" title="Replace (⌘R)"><svg class="ic ic-10"><use href="#i-chevron-down"/></svg></button>
     <div class="fbox hit"><svg class="ic"><use href="#i-search"/></svg><input value="reconnect" aria-label="Find"><button class="fopt" title="Match case (⌥C)">Aa</button><button class="fopt" title="Whole words (⌥W)">W</button><button class="fopt" title="Regex: the query is a regular expression (⌥X)">.*</button></div>
     <span class="fcount">2 of 5</span>
-    <span class="farrows"><button title="Previous match (⇧⌘G)"><svg class="ic" viewBox="0 0 24 24"><path d="m6 15 6-6 6 6" stroke-width="2.4"/></svg></button><button title="Next match (⌘G)"><svg class="ic"><use href="#i-chevron-down"/></svg></button></span>
+    <span class="farrows"><button title="Previous match (⇧⌘G)"><svg class="ic"><use href="#i-chevron-up"/></svg></button><button title="Next match (⌘G)"><svg class="ic"><use href="#i-chevron-down"/></svg></button></span>
     <button class="x" title="Close find (Esc)"><svg class="ic ic-12"><use href="#i-close"/></svg></button>
     <div class="fbox frepl"><svg class="ic" viewBox="0 0 24 24"><path d="M4 7h11a4 4 0 0 1 0 8H8M11 12l-3 3 3 3"/></svg><input placeholder="Replace with" aria-label="Replace with"></div>
     <div class="frepl acts"><button class="btn secondary">Replace</button><button class="btn secondary">Replace all</button></div>
@@ -790,7 +847,7 @@
   <div class="findbar" role="search" aria-label="Find in file">
     <div class="fbox hit"><svg class="ic"><use href="#i-search"/></svg><input value="daemon" aria-label="Find"><button class="fopt" title="Match case (⌥C)">Aa</button><button class="fopt" title="Whole words (⌥W)">W</button><button class="fopt" title="Regex: the query is a regular expression (⌥X)">.*</button></div>
     <span class="fcount">2 of 7</span>
-    <span class="farrows"><button title="Previous match (⇧⌘G)"><svg class="ic" viewBox="0 0 24 24"><path d="m6 15 6-6 6 6" stroke-width="2.4"/></svg></button><button title="Next match (⌘G)"><svg class="ic"><use href="#i-chevron-down"/></svg></button></span>
+    <span class="farrows"><button title="Previous match (⇧⌘G)"><svg class="ic"><use href="#i-chevron-up"/></svg></button><button title="Next match (⌘G)"><svg class="ic"><use href="#i-chevron-down"/></svg></button></span>
     <button class="x" title="Close find (Esc)"><svg class="ic ic-12"><use href="#i-close"/></svg></button>
   </div>
   <figcaption>Review: no Replace, the field at the left</figcaption></figure>
@@ -798,7 +855,7 @@
   <div class="findbar" role="search" aria-label="Find in file">
     <div class="fbox miss"><svg class="ic"><use href="#i-search"/></svg><input value="reconnect_once" aria-label="Find"><button class="fopt" title="Match case (⌥C)">Aa</button><button class="fopt" title="Whole words (⌥W)">W</button><button class="fopt" title="Regex: the query is a regular expression (⌥X)">.*</button></div>
     <span class="fcount miss">No matches</span>
-    <span class="farrows"><button title="Previous match (⇧⌘G)" disabled><svg class="ic" viewBox="0 0 24 24"><path d="m6 15 6-6 6 6" stroke-width="2.4"/></svg></button><button title="Next match (⌘G)" disabled><svg class="ic"><use href="#i-chevron-down"/></svg></button></span>
+    <span class="farrows"><button title="Previous match (⇧⌘G)" disabled><svg class="ic"><use href="#i-chevron-up"/></svg></button><button title="Next match (⌘G)" disabled><svg class="ic"><use href="#i-chevron-down"/></svg></button></span>
     <button class="x" title="Close find (Esc)"><svg class="ic ic-12"><use href="#i-close"/></svg></button>
   </div>
   <figcaption>no matches</figcaption></figure>
@@ -807,7 +864,7 @@
     <button class="fchev" title="Replace (⌘R)"><svg class="ic ic-10"><use href="#i-chevron-right"/></svg></button>
     <div class="fbox miss"><svg class="ic"><use href="#i-search"/></svg><input value="conn(ect" aria-label="Find"><button class="fopt" title="Match case (⌥C)">Aa</button><button class="fopt" title="Whole words (⌥W)">W</button><button class="fopt on" title="Regex: the query is a regular expression (⌥X)">.*</button></div>
     <span class="fcount miss">Bad regex</span>
-    <span class="farrows"><button title="Previous match (⇧⌘G)" disabled><svg class="ic" viewBox="0 0 24 24"><path d="m6 15 6-6 6 6" stroke-width="2.4"/></svg></button><button title="Next match (⌘G)" disabled><svg class="ic"><use href="#i-chevron-down"/></svg></button></span>
+    <span class="farrows"><button title="Previous match (⇧⌘G)" disabled><svg class="ic"><use href="#i-chevron-up"/></svg></button><button title="Next match (⌘G)" disabled><svg class="ic"><use href="#i-chevron-down"/></svg></button></span>
     <span class="fhint">turn off .* to search the text as typed</span>
     <button class="x" title="Close find (Esc)"><svg class="ic ic-12"><use href="#i-close"/></svg></button>
   </div>
@@ -820,7 +877,7 @@
   <!-- ═══════════════════════════════════════════════════════════════ -->
   <section class="kb" id="menu">
     <div class="kb-label"><h2>Menu and popover</h2><span class="id">KIT: menu</span></div>
-    <ul class="kb-note"><li><code>surface-chrome</code> fill, <code>border-control</code> border, radius 10, shadow <code>shadow-menu</code>, padding 6.</li><li>Rows 28, radius 6, the row under the pointer on <code>surface-selected</code>; a menu of actions opens with no row lit, only a choice lights the value it holds.</li><li>Columns: <code>✓</code> 16 (caption <code>text-body</code>, empty on other rows; the same ✓ in every menu and list — Settings dropdowns, the project picker, Review's target menu, whose sidebar rows move right by the column — <code>MenuTick</code>), icon 16 (14, <code>text-muted</code>), on the right a shortcut in mono-small or <code>›</code>.</li><li>Header in caps.</li><li>Unavailable — <code>text-disabled</code>, the reason on the right in mono (<code>Commit first</code>).</li><li>Delete goes last, after a separator, red text and icon.</li><li><code>…</code> only on an item that opens a dialog.</li><li>A hint line at the bottom only when keys do different things.</li><li>Ask: <code>Ask about lines N–M</code> <code>⇧⌘A</code> (one line — <code>Ask about line N</code>; no selection in the editor — <code>Ask about file</code>) with the Ask icon (none in the editor, whose rows have no icons), after <code>Add note…</code> in the diff and after Cut/Copy/Paste in the editor; <code>Ask about file</code> on a CHANGED FILES row and in the Files tree; the menu bar — View › Ask <code>⇧⌘A</code> after Files.</li></ul>
+    <ul class="kb-note"><li><code>surface-chrome</code> fill, <code>border-control</code> border, radius 10, shadow <code>shadow-menu</code>, padding 6.</li><li>Rows 28, radius 6, the row under the pointer on <code>surface-selected</code>; a menu of actions opens with no row lit, only a choice lights the value it holds.</li><li>Columns: <code>✓</code> 16 (caption <code>text-body</code>, empty on other rows; the same ✓ in every menu and list — Settings dropdowns, the project picker, Review's target menu, whose sidebar rows move right by the column — <code>MenuTick</code>), icon 16 (14, <code>text-muted</code>), on the right a shortcut in mono-small or <code>›</code>.</li><li>A row that shows its own content across its width (a sidebar row in Review's target menu) is still the menu's row: the <code>✓</code> column, the fill under the pointer and the height stay (<code>MenuItem.makeContent</code>).</li><li>Header in caps.</li><li>Unavailable — <code>text-disabled</code>, the reason on the right in mono (<code>Commit first</code>).</li><li>Delete goes last, after a separator, red text and icon.</li><li><code>…</code> only on an item that opens a dialog.</li><li>A hint line at the bottom only when keys do different things.</li><li>Ask: <code>Ask about lines N–M</code> <code>⇧⌘A</code> (one line — <code>Ask about line N</code>; no selection in the editor — <code>Ask about file</code>) with the Ask icon (none in the editor, whose rows have no icons), after <code>Add note…</code> in the diff and after Cut/Copy/Paste in the editor; <code>Ask about file</code> on a CHANGED FILES row and in the Files tree; the menu bar — View › Ask <code>⇧⌘A</code> after Files.</li></ul>
     <div class="spec">
 <!-- KIT: menu -->
 <div class="k" style="display: flex; flex-wrap: wrap; align-items: flex-start; gap: 32px">
@@ -1068,6 +1125,52 @@
   <span style="display: flex; align-items: center; gap: 10px"><span class="dot d7 working"></span><span class="dot d6 working"></span>7 · 6</span>
 </div>
 <!-- /KIT: status -->
+    </div>
+  </section>
+
+  <!-- ═══════════════════════════════════════════════════════════════ -->
+  <section class="kb" id="spinner">
+    <div class="kb-label"><h2>Spinner</h2><span class="id">KIT: spinner</span></div>
+    <ul class="kb-note"><li>Something is on its way and there is no share to show: a ring 12 with a line 1.5 in <code>border-control</code> and a quarter of it brighter, going round; it stands where a status dot or a step's mark would, centred on the text's line.</li><li>The machine screens and Settings (<code>Spinner</code>, SwiftUI): the arc <code>status-working</code> with round ends, a turn a second.</li><li>The window (<code>SpinnerView(diameter:line:arc:)</code>, AppKit): the arc with flat ends, a turn in 0.8 s, still under Reduce motion; 12 <code>status-working</code> in a machine's banner and loading line, 11 <code>text-muted</code> in the footer of Open file and Find in files, 11 <code>text-body</code> in the file name dialog.</li><li>The words beside it end in <code>…</code> and say what is awaited (<code>Loading sessions from dev-1…</code>).</li></ul>
+    <div class="spec">
+<!-- KIT: spinner -->
+<div class="k" style="display: flex; flex-wrap: wrap; align-items: flex-end; gap: 24px">
+  <figure class="v"><span style="display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--text-body)"><svg class="spinner" viewBox="0 0 12 12"><circle cx="6" cy="6" r="5.25"/><path class="arc" d="M11.25 6A5.25 5.25 0 0 1 6 11.25"/></svg>Checking the proxy…</span><figcaption>Spinner</figcaption></figure>
+  <figure class="v"><span style="display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-muted)"><svg class="spinner flat" viewBox="0 0 12 12"><circle cx="6" cy="6" r="5.25"/><path class="arc" d="M9.712 2.288A5.25 5.25 0 0 0 2.288 2.288"/></svg>Loading sessions from dev-1…</span><figcaption>SpinnerView, 12</figcaption></figure>
+  <figure class="v"><span style="display: flex; align-items: center; gap: 6px; font: 400 11px/16px var(--font-mono); color: var(--text-muted)"><svg class="spinner flat s11 muted" viewBox="0 0 12 12"><circle cx="6" cy="6" r="5.25"/><path class="arc" d="M9.712 2.288A5.25 5.25 0 0 0 2.288 2.288"/></svg>Reading files…</span><figcaption>SpinnerView, 11 muted</figcaption></figure>
+</div>
+<!-- /KIT: spinner -->
+    </div>
+  </section>
+
+  <!-- ═══════════════════════════════════════════════════════════════ -->
+  <section class="kb" id="context-meter">
+    <div class="kb-label"><h2>Context meter</h2><span class="id">KIT: context-meter</span></div>
+    <ul class="kb-note"><li>How full the agent's context is, on a sidebar row (<code>ContextMeterView</code>): a bar 24×4, fully round, <code>surface-pressed</code>, filled from the left by the share; 5 after it the share in caption (<code>81%</code>).</li><li>Nothing under 50%; <code>status-waiting</code> from 50%, <code>status-error</code> from 75% — bar and number alike.</li><li>Centred on the row's height, right-aligned 8 before the chip; a workspace row shows its fullest agent, a row per tab its own.</li><li>Short of room the bar goes first, then the number; a hidden share moves to the row's tooltip. Tooltip: <code>Context 81% full</code>.</li></ul>
+    <div class="spec">
+<!-- KIT: context-meter -->
+<div class="k" style="display: flex; flex-wrap: wrap; align-items: flex-end; gap: 32px">
+  <figure class="v"><span class="ctx" style="--share: 62%" title="Context 62% full"><i></i>62%</span><figcaption>from 50%</figcaption></figure>
+  <figure class="v"><span class="ctx critical" style="--share: 81%" title="Context 81% full"><i></i>81%</span><figcaption>from 75%</figcaption></figure>
+  <figure class="v"><span class="ctx critical" title="Context 81% full">81%</span><figcaption>narrow row</figcaption></figure>
+  <figure class="v"><div class="sidebar" style="width: 280px; height: auto"><div class="wsrow sel"><span class="col"><span class="dot working"></span></span><span class="grow"><div class="name">ring-buffer</div><div class="note">working</div></span><span class="ctx critical" style="--share: 81%; margin-right: 8px" title="Context 81% full"><i></i>81%</span><span class="chip"><span class="add">+62</span></span></div></div><figcaption>on a workspace row</figcaption></figure>
+</div>
+<!-- /KIT: context-meter -->
+    </div>
+  </section>
+
+  <!-- ═══════════════════════════════════════════════════════════════ -->
+  <section class="kb" id="scroller">
+    <div class="kb-label"><h2>Scroller</h2><span class="id">KIT: scroller</span></div>
+    <ul class="kb-note"><li>One scroller for every list, panel, editor and terminal (<code>ChromeScroller</code>; in SwiftUI <code>chromeScrollers()</code>): it lies over the content in a strip 12 at the edge and takes no width — text and controls stay 12 clear of that edge.</li><li>At rest — nothing. While the user scrolls and 1 s after — the knob alone: 6 wide, 2 from the edge, fully round, <code>scroller-knob</code>, at least 20 long; fades in 0.2 s. Content that moves by itself does not show it.</li><li>Under the pointer or dragged — the knob 8 <code>scroller-knob-hover</code> on a track 9 <code>scroller-slot</code>, both 2 from the edge and from the ends.</li><li>With macOS «Show scroll bars: Always» the thin knob stays at rest.</li><li>The horizontal one is the same along the bottom; where the two meet, each stops short of the corner.</li><li>No spring at the ends.</li></ul>
+    <div class="spec">
+<!-- KIT: scroller -->
+<div class="k" style="display: flex; flex-wrap: wrap; align-items: flex-end; gap: 24px">
+  <figure class="v"><div style="position: relative; width: 200px; height: 140px; background: var(--surface-sidebar)"><div class="scroller"><i style="top: 30px; height: 48px"></i></div></div><figcaption>while scrolling</figcaption></figure>
+  <figure class="v"><div style="position: relative; width: 200px; height: 140px; background: var(--surface-sidebar)"><div class="scroller wide"><i style="top: 30px; height: 48px"></i></div></div><figcaption>under the pointer</figcaption></figure>
+  <figure class="v"><div style="position: relative; width: 200px; height: 140px; background: var(--surface-terminal); border: 1px solid var(--border-divider)"><div class="scroller across"><i style="left: 40px; width: 70px"></i></div></div><figcaption>sideways</figcaption></figure>
+</div>
+<!-- /KIT: scroller -->
     </div>
   </section>
 
