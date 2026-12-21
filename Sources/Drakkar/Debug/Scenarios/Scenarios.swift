@@ -545,8 +545,8 @@ enum FakeClaude {
     static func program(at file: URL, variables: [String: String]) throws -> String {
         let fakeClaude = ProcessInfo.processInfo.environment["DRAKKAR_FAKE_CLAUDE"] ?? ""
         let assignments = variables.sorted { $0.key < $1.key }.map { "\($0.key)=\(ShellQuote.quoted($0.value))" }
-        let script =
-            "#!/bin/sh\nexec /usr/bin/env \(assignments.joined(separator: " ")) \(ShellQuote.quoted(fakeClaude))\"$@\"\n"
+        let program = ShellQuote.quoted(fakeClaude)
+        let script = "#!/bin/sh\nexec /usr/bin/env \(assignments.joined(separator: " ")) \(program) \"$@\"\n"
         try Data(script.utf8).write(to: file)
         let path = file.path(percentEncoded: false)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: path)
