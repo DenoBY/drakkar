@@ -7,8 +7,10 @@ import DrakkarProtocol
     import Foundation
 #endif
 
-/// The flow tools of the machine's agents, read over the engine's copy of the Mac's flows: an agent of a project reaches
-/// only its project's own flow, the agent of this Mac's Scratch every flow. A change is checked as the Mac checks it.
+/// The flow tools of the machine's agents, read over the engine's copy of the Mac's flows.
+///
+/// An agent of a project reaches only its project's own flow, the agent of this Mac's Scratch every flow. A change is
+/// checked as the Mac checks it.
 /// For this Mac's window, which tells what only it knows (`PaneToolFacts.flow`, `ScratchToolFacts.flow`), the answer
 /// carries the change, which the window applies as its agent's and answers with what it did. An agent's own call to
 /// `/mcp`, on a machine with no Mac of its own, only proposes it (`EngineFlows.propose`): the Mac takes it as its

@@ -7,9 +7,11 @@ import DrakkarProtocol
     import Foundation
 #endif
 
-/// The flows of a machine's agents: the copy of the Mac's flows the engine keeps (`flows.sync`), the plugins built
-/// from it (`flows.plugins`), their Always rules at a session's start, and the changes the agents ask for, which wait
-/// for a client of the Mac (`flows.proposals`). All of it works with no client connected.
+/// The flows of a machine's agents.
+///
+/// The copy of the Mac's flows the engine keeps (`flows.sync`), the plugins built from it (`flows.plugins`), their
+/// Always rules at a session's start, and the changes the agents ask for, which wait for a client of the Mac
+/// (`flows.proposals`). All of it works with no client connected.
 ///
 /// It lives on its engine's actor: what reads or changes it takes that engine.
 final class EngineFlows {
