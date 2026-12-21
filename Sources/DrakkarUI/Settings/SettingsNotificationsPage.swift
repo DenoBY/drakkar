@@ -114,7 +114,7 @@ struct NotificationsPage: View {
                 )
             ) { id in pickSound(id, for: category) }
             .accessibilityLabel("\(category.settingsTitle): Sound")
-            SoundPlayButton(isEnabled: shown && settings.sound != .none) { model.playSound?(settings.sound) }
+            SoundPlayButton(isEnabled: shown && settings.sound != .none) { model.play(settings.sound) }
                 .accessibilityLabel("\(category.settingsTitle): Play")
         }
         .padding(.top, NoticeTableMetrics.soundTop)

@@ -96,9 +96,9 @@ struct NotificationsPageTests {
             app: app,
             updates: AppUpdates(updater: NoUpdates(), currentVersion: "0.1.0", app: app),
             languages: LanguageServersStore(scanner: NoLanguageServers()),
-            settingsPath: "~/settings.json"
+            settingsPath: "~/settings.json",
+            actions: .quiet { played.sounds.append($0) }
         )
-        model.playSound = { played.sounds.append($0) }
         let view = NSHostingView(rootView: NotificationsPage(model: model))
         view.frame = NSRect(x: 0, y: 0, width: 760, height: 720)
         let window = OffscreenWindow(size: view.frame.size, styleMask: [.borderless])

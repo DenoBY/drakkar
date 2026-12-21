@@ -161,7 +161,7 @@ struct LanguagesPage: View {
             .font(fonts.small)
             .foregroundStyle(Theme.Color.textMuted.color)
             .fixedSize(horizontal: false, vertical: true)
-            SettingsLink(title: "See the pane") { model.showInstallPane?() }
+            SettingsLink(title: "See the pane") { model.showInstallPane() }
                 .fixedSize()
         }
         .padding(.leading, LanguagesMetrics.noteIndent)

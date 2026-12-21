@@ -25,7 +25,8 @@ struct AppScreensTests {
             app: app,
             updates: AppUpdates(updater: NoUpdates(), currentVersion: "0.1.0", app: app),
             languages: LanguageServersStore(scanner: NoLanguageServers()),
-            settingsPath: settingsPath
+            settingsPath: settingsPath,
+            actions: .quiet()
         )
     }
 

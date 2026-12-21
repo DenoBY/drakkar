@@ -67,6 +67,26 @@ package enum SettingsPage: String, CaseIterable, Sendable, Identifiable {
     }
 }
 
+package struct SettingsAppActions {
+    /// Install in terminal: types a command in the frontmost project window and returns that
+    /// project's name; `nil` when no project is open.
+    package var installInTerminal: (String) -> String?
+    /// Brings the pane of the last Install in terminal to the front.
+    package var showInstallPane: () -> Void
+    /// Plays a notification sound once, as Settings › Notifications does when one is picked.
+    package var playSound: (NotificationSound) -> Void
+
+    package init(
+        installInTerminal: @escaping (String) -> String?,
+        showInstallPane: @escaping () -> Void,
+        playSound: @escaping (NotificationSound) -> Void
+    ) {
+        self.installInTerminal = installInTerminal
+        self.showInstallPane = showInstallPane
+        self.playSound = playSound
+    }
+}
+
 /// State of the Settings window: page, search, open dropdown, the shortcut being recorded.
 @Observable
 package final class SettingsModel {
@@ -130,11 +150,7 @@ package final class SettingsModel {
     @ObservationIgnored let loginShell: String
     /// Settings › Languages.
     @ObservationIgnored package let languages: LanguageServersStore
-    /// Install in terminal: types a command in the frontmost project window and returns that
-    /// project's name; `nil` when no project is open.
-    @ObservationIgnored package var installInTerminal: ((String) -> String?)?
-    /// Brings the pane of the last Install in terminal to the front.
-    @ObservationIgnored package var showInstallPane: (() -> Void)?
+    @ObservationIgnored private let actions: SettingsAppActions
     /// The `flows/` folder, for Reveal in Finder on Settings › Flows.
     @ObservationIgnored package var flowsFolder: URL?
     /// The `automations/` folder, for the status bar of Settings › Automations.
@@ -144,8 +160,6 @@ package final class SettingsModel {
         /// it as is.
         @ObservationIgnored package var shownPath: ((String) -> String)?
     #endif
-    /// Plays a notification sound once, as Settings › Notifications does when one is picked.
-    @ObservationIgnored package var playSound: ((NotificationSound) -> Void)?
     /// What Settings › Flows shows: the flow, the open line, the dialogs.
     package let flowsPage: FlowsPageState
     /// What Settings › Connections shows: the connection picked, what was typed, the dialogs.
@@ -164,8 +178,16 @@ package final class SettingsModel {
     ///   - updates: The app's updates, for Settings › General.
     ///   - languages: The language servers, for Settings › Languages.
     ///   - settingsPath: The settings file, shown at the bottom.
-    package init(app: AppStore, updates: AppUpdates, languages: LanguageServersStore, settingsPath: String) {
+    ///   - actions: What the window asks of the rest of the app.
+    package init(
+        app: AppStore,
+        updates: AppUpdates,
+        languages: LanguageServersStore,
+        settingsPath: String,
+        actions: SettingsAppActions
+    ) {
         self.app = app
+        self.actions = actions
         agentProxy = app.agentProxy
         flowsPage = FlowsPageState(reservedNames: app.flows.reservedNames, dialect: app.flows.dialect)
         catalog = SettingsCatalog.entries(flows: app.flows.dialect)
@@ -229,7 +251,11 @@ package final class SettingsModel {
     /// Gives notifications of `category` the sound and plays it once, so the user hears what they picked.
     func useSound(_ sound: NotificationSound, for category: NoticeCategory) {
         update { $0.notifications[category].sound = sound }
-        playSound?(sound)
+        play(sound)
+    }
+
+    func play(_ sound: NotificationSound) {
+        actions.playSound(sound)
     }
 
     /// Adds the user's sound file to the choices of every category and gives it to `category`.
@@ -240,7 +266,7 @@ package final class SettingsModel {
             if !settings.notifications.soundFiles.contains(path) { settings.notifications.soundFiles.append(path) }
             settings.notifications[category].sound = sound
         }
-        playSound?(sound)
+        play(sound)
     }
 
     // MARK: - Search
@@ -322,8 +348,12 @@ package final class SettingsModel {
 
     /// Types the install command of a missing server in the frontmost project, not run.
     func installInTerminal(_ listing: LanguageServerListing) {
-        guard let command = listing.installCommand, let project = installInTerminal?(command) else { return }
+        guard let command = listing.installCommand, let project = actions.installInTerminal(command) else { return }
         languages.installing = LanguageServersStore.InstallNote(language: listing.language, project: project)
+    }
+
+    func showInstallPane() {
+        actions.showInstallPane()
     }
 
     /// Opens the user's `lsp.json` in the default editor, creating it with an empty list first; a file that could

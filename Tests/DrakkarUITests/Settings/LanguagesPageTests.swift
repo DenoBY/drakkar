@@ -33,7 +33,8 @@ struct LanguagesPageTests {
             app: app,
             updates: AppUpdates(updater: NoUpdates(), currentVersion: "0.1.0", app: app),
             languages: LanguageServersStore(scanner: UnwritableUserConfig()),
-            settingsPath: "~/settings.json"
+            settingsPath: "~/settings.json",
+            actions: .quiet()
         )
         let window = OffscreenWindow(size: NSSize(width: 900, height: 700))
         window.contentView = FlippedView(frame: NSRect(x: 0, y: 0, width: 900, height: 700))

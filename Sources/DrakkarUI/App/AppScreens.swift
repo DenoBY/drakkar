@@ -37,6 +37,7 @@ package final class AppScreens {
     ///   - terminalApp: Gets the terminal settings whenever they change.
     ///   - languages: The language servers, for Settings › Languages.
     ///   - settingsPath: The settings file as shown in the Settings window.
+    ///   - settingsActions: What the Settings window asks of the rest of the app.
     ///   - version: The app version.
     package init(
         store: AppStore,
@@ -44,6 +45,7 @@ package final class AppScreens {
         terminalApp: TerminalApp,
         languages: LanguageServersStore,
         settingsPath: String,
+        settingsActions: SettingsAppActions,
         version: String
     ) {
         self.store = store
@@ -55,7 +57,8 @@ package final class AppScreens {
             app: store,
             updates: updates,
             languages: languages,
-            settingsPath: settingsPath
+            settingsPath: settingsPath,
+            actions: settingsActions
         )
         updateWindow.openGeneralSettings = { [weak self] in self?.openSettings(page: SettingsPage.general.rawValue) }
     }
