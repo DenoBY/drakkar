@@ -169,7 +169,7 @@ package actor FlowPluginBuilder {
         let folder = projectFolder(forProject: root)
         var kept: Set<String> = [ClaudeFlowPlugin.pluginName]
         for plugin in plugins {
-            let path = plugin.folder.standardizedFileURL.path(percentEncoded: false)
+            let path = PathKey.standard(plugin.folder)
             guard PathKey.isStrictlyInside(path, importedRoot) else { continue }
             guard FlowSlug.isValid(plugin.name, reserved: ClaudeFlowPlugin.reservedNames),
                 kept.insert(plugin.name).inserted

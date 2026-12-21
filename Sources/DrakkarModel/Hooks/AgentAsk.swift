@@ -188,6 +188,8 @@ extension AgentAsk {
     /// links into it, as `root` and `home` come without it.
     package static func shownPath(_ path: String, root: String, home: String) -> String {
         guard path.hasPrefix("/") else { return path }
+        // Shown as the agent wrote it, its trailing slash too, so not a key.
+        // swiftlint:disable:next path_key_by_hand
         let standard = PathKey.withoutPrivate(URL(filePath: path).standardized.path(percentEncoded: false))
         if let inner = PathKey.relative(standard, to: root), !inner.isEmpty { return inner }
         return PathKey.tilde(standard, home: home)

@@ -499,11 +499,11 @@ extension WorkspaceMover {
     static func entry(of folder: URL, in common: URL) -> URL? {
         let worktrees = common.appending(path: "worktrees", directoryHint: .isDirectory)
         let names = (try? FileManager.default.contentsOfDirectory(atPath: worktrees.path(percentEncoded: false))) ?? []
-        let expected = folder.appending(path: ".git").standardizedFileURL.path(percentEncoded: false)
+        let expected = PathKey.standard(folder.appending(path: ".git"))
         return names.map { worktrees.appending(path: $0, directoryHint: .isDirectory) }.first { entry in
             guard let data = try? Data(contentsOf: entry.appending(path: "gitdir")) else { return false }
             let named = (String(bytes: data, encoding: .utf8) ?? "").trimming(.whitespacesAndNewlines)
-            return URL(filePath: named).standardizedFileURL.path(percentEncoded: false) == expected
+            return PathKey.standard(named) == expected
         }
     }
 

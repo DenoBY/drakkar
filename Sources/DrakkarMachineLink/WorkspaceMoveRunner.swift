@@ -595,12 +595,7 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
             setup: setup == .passed ? model.facts.setup : nil
         )
         // The target's path as its host spells it: this Mac's disk is not asked.
-        let spelled = { (url: URL) in
-            var spelled = url.standardizedFileURL.path(percentEncoded: false)
-            while spelled.count > 1, spelled.hasSuffix("/") { spelled.removeLast() }
-            return spelled
-        }
-        let tab = target.tabs.first { spelled($0.workspacePath) == spelled(path) }
+        let tab = target.tabs.first { PathKey.lexical($0.workspacePath) == PathKey.lexical(path) }
         app.appNotices.post(.moved(moved), showing: tab, of: target)
     }
 

@@ -131,7 +131,7 @@ package final class TrashTeardownLedger: Sendable {
     }
 
     private static func key(_ record: TrashedWorktree) -> String {
-        record.recordFile.standardizedFileURL.path(percentEncoded: false)
+        PathKey.standard(record.recordFile)
     }
 
     private static func digest(_ record: TrashedWorktree, teardown: TrashedWorktree.Teardown) -> String? {
@@ -139,6 +139,8 @@ package final class TrashTeardownLedger: Sendable {
         encoder.outputFormatting = [.sortedKeys]
         let fingerprinted = Fingerprinted(
             recordFile: key(record),
+            // The digests on disk were taken with the folder's trailing slash: PathKey.standard would refuse them all.
+            // swiftlint:disable:next path_key_by_hand
             trashedFolder: record.trashedFolder.standardizedFileURL.path(percentEncoded: false),
             projectRoot: record.projectRoot,
             teardown: teardown

@@ -540,7 +540,7 @@ package final class ScratchStore {
     /// - Returns: `nil` for the default folder, which the settings do not name.
     package func folderSetting(naming folder: URL) -> String? {
         guard PathKey.normalized(folder) != PathKey.normalized(defaultFolder) else { return nil }
-        return folder.standardizedFileURL.path(percentEncoded: false)
+        return PathKey.standard(folder)
     }
 
     /// A new session in the folder the settings name now.
