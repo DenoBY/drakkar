@@ -18,8 +18,8 @@ import Synchronization
 /// stdout and stderr are read on threads of their own while the program runs; a cancel, a stop or a timeout sends
 /// SIGTERM, then SIGKILL after the request's grace, to the program or its whole group.
 package struct SpawnRunner: ProcessRunner {
-    /// How long after the program's exit its output may still come: a quiet grandchild that holds the pipes
-    /// does not hold the run.
+    /// How long after the program's exit its output may still come: a grandchild that holds the pipes, quiet or
+    /// not, does not hold the run.
     static let drainWait: Duration = .seconds(5)
     /// How long a read waits before it looks whether to stop.
     static let readWait: Duration = .milliseconds(200)
@@ -144,8 +144,8 @@ package struct SpawnRunner: ProcessRunner {
         }
     }
 
-    /// Reads a pipe to its end, or until the program exited and nothing came for ``drainWait``; while the caller
-    /// has ``ProcessOutput/limit`` bytes to read, the pipe is not read, and the program waits on it.
+    /// Reads a pipe to its end, or for ``drainWait`` after the program exited; while the caller has
+    /// ``ProcessOutput/limit`` bytes to read, the pipe is not read, and the program waits on it.
     private static func read(
         _ descriptor: Int32,
         until exited: ExitFlag,
@@ -153,17 +153,16 @@ package struct SpawnRunner: ProcessRunner {
         as event: @Sendable ([UInt8]) -> ProcessEvent
     ) async {
         let lane = BlockingLane()
-        var quietSince: ContinuousClock.Instant?
-        reading: while true {
-            switch await lane.run({ POSIX.readAvailable(descriptor, waitingAtMost: readWait) }) ?? .closed {
+        var drainedFor = Duration.zero
+        reading: while drainedFor <= drainWait {
+            let hasExited = exited.isRaised
+            let started = ContinuousClock.now
+            let read = await lane.run({ POSIX.readAvailable(descriptor, waitingAtMost: readWait) }) ?? .closed
+            if hasExited { drainedFor += ContinuousClock.now - started }
+            switch read {
             case .bytes(let bytes):
                 output.yield(event(bytes))
-                quietSince = nil
                 if !output.hasRoom { await output.waitForRoom() }
-            case .idle where exited.isRaised:
-                let since = quietSince ?? .now
-                quietSince = since
-                if ContinuousClock.now - since > drainWait { break reading }
             case .idle:
                 continue
             case .closed:

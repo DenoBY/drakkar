@@ -65,4 +65,22 @@ struct SpawnRunnerStopTests {
         if !killed { kill(child, SIGKILL) }
         #expect(killed)
     }
+
+    @Test("A child that left the group and writes without end does not hold the run")
+    func noisyChildDoesNotHoldTheRun() async throws {
+        let folder = try TempFolder()
+        let pidFile = folder.url.appending(path: "child").path(percentEncoded: false)
+        let script = #"setsid sh -c 'echo $$ > "$0"; while :; do echo noise; sleep 0.05; done' "$0" & exit 0"#
+        let request = ProcessRequest(executable: "/bin/sh", arguments: ["-c", script, pidFile])
+
+        let result = try await SpawnRunner().run(request)
+
+        #expect(result.succeeded)
+        let child = try #require(
+            await eventuallyRead {
+                Int32(String(contentsOfFile: pidFile, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines))
+            }
+        )
+        kill(child, SIGKILL)
+    }
 }
