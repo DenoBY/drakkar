@@ -577,7 +577,8 @@ package struct SSHConnectionRunner: Sendable {
     private func writeKey(of server: SSHServer, pasted: String?) throws(SSHExecError) -> URL {
         switch (server.key, pasted) {
         case (.file(let path), nil):
-            return URL(filePath: (path as NSString).expandingTildeInPath, directoryHint: .notDirectory)
+            let full = PathKey.expandingTilde(path, localHome: NSHomeDirectory())
+            return URL(filePath: full, directoryHint: .notDirectory)
         case (_, let pasted?):
             var key = pasted
             if !key.hasSuffix("\n") { key += "\n" }
