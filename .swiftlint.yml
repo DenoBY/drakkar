@@ -254,7 +254,7 @@ custom_rules:
   path_key_by_hand:
     included: "Sources/.*\\.swift"
     excluded: "Sources/DrakkarModel/Worktrees/PathKey\\.swift"
-    regex: "\\.standardized(FileURL)?\\s*\\.path\\b"
+    regex: "\\.standardized(FileURL)?\\s*\\.path\\b|\\bstandardizingPath\\b"
     excluded_match_kinds:
       - comment
       - doccomment
@@ -263,7 +263,7 @@ custom_rules:
   path_key_of_url:
     included: "Sources/.*\\.swift"
     excluded: "Sources/DrakkarModel/Worktrees/PathKey\\.swift"
-    regex: "PathKey\\.(normalized|local|standard|real)\\(\\s*URL\\(filePath:"
+    regex: "PathKey\\.(normalized|local|standard|real|lexical|plain)\\(\\s*URL\\((filePath|fileURLWithPath):"
     excluded_match_kinds:
       - comment
       - doccomment
@@ -460,19 +460,22 @@ custom_rules:
   shell_quote_by_hand:
     included: "(Sources|Tests)/.*\\.swift"
     excluded: "Sources/DrakkarModel/Agents/HookAddress\\.swift"
-    regex: "\\.replacing\\(\"'\", with: (#\"'\\\\''\"#|\"'\\\\\\\\''\")\\)"
+    regex: "\\.replacing(Occurrences)?\\((of: )?\"'\", with: (#\"'\\\\''\"#|\"'\\\\\\\\''\")\\)"
     message: "A word in single quotes for a shell is ShellQuote.quoted, a word quoted only when it needs it ShellQuote.word"
     severity: error
   numbered_name_by_hand:
     included: "Sources/.*\\.swift"
     excluded: "Sources/DrakkarModel/Text/NumberedName\\.swift"
-    regex: "var number = 2\\s+while "
+    regex: "var number = 2\\s+while |\\bwhile [^\\n]*\\\\\\([^()\\n]+\\)[- ]\\\\\\(\\w+\\)\""
     message: "A name made free by a number (dev-2, New group 2) is NumberedName.free(_:separator:isTaken:)"
     severity: error
   json_quote_by_hand:
     included: "Sources/.*\\.swift"
-    excluded: "Sources/DrakkarModel/Text/JSONText\\.swift"
-    regex: "\\.outputFormatting = \\.withoutEscapingSlashes\\b"
+    excluded:
+      - "Sources/DrakkarModel/Text/JSONText\\.swift"
+      # The protocol's encoder writes whole messages, not one string.
+      - "Sources/DrakkarProtocol/RPC/JSONRPC\\.swift"
+    regex: "\\.outputFormatting = (\\.withoutEscapingSlashes\\b|\\[\\.withoutEscapingSlashes\\])"
     message: "A string in JSON quotes is JSONText.quoted"
     severity: error
   glob_escape_by_hand:
@@ -564,7 +567,7 @@ custom_rules:
       - "Sources/DrakkarUI/Scratch/ScratchWindowController\\.swift"
       - "Sources/DrakkarUI/Settings/SettingsAutomationRuns\\.swift"
       - "Sources/DrakkarUI/Workspaces/WorkspacesSidebar\\+Worktrees\\.swift"
-    regex: "\\?\\?\\s*(AgentKind)?\\.defaultAgent\\b|:\\s*AgentKind\\s*=\\s*\\.defaultAgent\\s*[,)]"
+    regex: "\\?\\?\\s*(AgentKind)?\\.defaultAgent\\b|:\\s*AgentKind\\s*=\\s*(AgentKind)?\\.defaultAgent\\s*[,)]"
     excluded_match_kinds: [comment, doccomment, string]
     message: "The agent of a pane, a call, a turn or a file is the one it names (turns.kind(of:), pane.kind, automation.agent); .defaultAgent is only for a place nothing chose the agent in, and is passed by the caller, not as a fallback or a default argument"
     severity: error
