@@ -55,7 +55,7 @@ final class SessionsHarness {
         let trash = FileFlowStore.trash(into: base.appending(path: "Trash", directoryHint: .isDirectory))
         let claude =
             realRoot == nil
-            ? ClaudeFolders(root: homes.claude.root)
+            ? homes.claude
             : ClaudeFolders(environment: environment, home: NSHomeDirectory())
         let (thisMac, thisMacHooks) = AppDelegate.makeThisMacEngine(
             trash: { _ = try trash($0) },

@@ -177,9 +177,9 @@ struct ConnectionImporterTests {
 
     @Test func theDefaultFileIsUnderTheGivenHome() {
         let home = URL(filePath: "/tmp/home", directoryHint: .isDirectory)
-        let file = ClaudeHome.userSettingsFile(environment: [:], home: home)
+        let file = ClaudeFolders.userSettingsFile(environment: [:], home: home)
         #expect(file.path(percentEncoded: false) == "/tmp/home/.claude.json")
-        let moved = ClaudeHome.userSettingsFile(environment: ["CLAUDE_CONFIG_DIR": "/tmp/config"], home: home)
+        let moved = ClaudeFolders.userSettingsFile(environment: ["CLAUDE_CONFIG_DIR": "/tmp/config"], home: home)
         #expect(moved.path(percentEncoded: false) == "/tmp/config/.claude.json")
     }
 }

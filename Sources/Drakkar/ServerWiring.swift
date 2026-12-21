@@ -68,7 +68,7 @@ struct ServerWiring {
                 proxy: store?.agentProxy?.macProxy
             )
         }
-        let claude = environment.claudeHome
+        let claude = environment.claudeFolders
         let places = PlaceSheets(app: store) {
             switch NSApp.keyWindow?.windowController {
             case is SettingsWindowController: .settings

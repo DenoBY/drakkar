@@ -123,16 +123,10 @@ struct LaunchEnvironment {
         homes?.home ?? FileManager.default.homeDirectoryForCurrentUser
     }
 
-    /// Claude Code's folder, `~/.claude`.
-    var claudeHome: ClaudeHome {
-        homes?.claude ?? ClaudeHome()
-    }
-
     /// Claude Code's folder as this Mac's host finds it: the sandbox's, else by `CLAUDE_CONFIG_DIR` as a server's
     /// host does.
     var claudeFolders: ClaudeFolders {
-        homes.map { ClaudeFolders(root: $0.claude.root) }
-            ?? ClaudeFolders(environment: ProcessInfo.processInfo.environment, home: NSHomeDirectory())
+        homes?.claude ?? ClaudeFolders(environment: ProcessInfo.processInfo.environment, home: NSHomeDirectory())
     }
 
     /// The worktree manager, whose `~/` is ``home``.

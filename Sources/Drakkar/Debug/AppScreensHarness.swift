@@ -125,7 +125,7 @@ final class AppScreensHarness {
         let (thisMac, thisMacHooks) = AppDelegate.makeThisMacEngine(
             trash: { _ = try trash($0) },
             storage: ThisMacHost.storage(in: folder),
-            claude: ClaudeFolders(root: homes.claude.root),
+            claude: homes.claude,
             home: homes.home,
             languageServers: AppDelegate.languageServerSetup(languageServers),
             connections: book

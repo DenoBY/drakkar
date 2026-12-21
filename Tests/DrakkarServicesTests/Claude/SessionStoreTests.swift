@@ -11,14 +11,14 @@ private typealias Lines = TranscriptLines
 /// A fake `~/.claude` with a project, its worktree and an unrelated project.
 private struct Fixture {
     let temp: TempFolder
-    let home: ClaudeHome
+    let home: ClaudeFolders
     let root: URL
     let worktree: URL
     let watcher = FakeFileWatcher()
 
     init() throws {
         temp = try TempFolder()
-        home = ClaudeHome(root: try temp.folder("claude"))
+        home = ClaudeFolders(root: try temp.folder("claude"))
         root = try temp.folder("work/sundial")
         worktree = try temp.folder("work/sundial/.worktrees/ws-1")
     }
@@ -71,32 +71,6 @@ private actor ReadGate {
 
 @Suite("Claude session store", .hangGuard)
 struct SessionStoreTests {
-    @Test("ClaudeHome honours CLAUDE_CONFIG_DIR and falls back to ~/.claude")
-    func claudeHome() {
-        let home = URL(filePath: "/Users/dev", directoryHint: .isDirectory)
-        #expect(ClaudeHome(environment: [:], home: home).root.path(percentEncoded: false) == "/Users/dev/.claude/")
-        let custom = ClaudeHome(environment: ["CLAUDE_CONFIG_DIR": "/Volumes/x/claude"], home: home)
-        #expect(custom.projects.path(percentEncoded: false) == "/Volumes/x/claude/projects/")
-        #expect(
-            ClaudeHome(environment: ["CLAUDE_CONFIG_DIR": "relative"], home: home).root
-                == home.appending(path: ".claude", directoryHint: .isDirectory)
-        )
-        // As the hosts' ClaudeFolders reads it: `~/` is the home.
-        let tilde = ClaudeHome(environment: ["CLAUDE_CONFIG_DIR": "~/agents"], home: home)
-        #expect(tilde.root.path(percentEncoded: false) == "/Users/dev/agents/")
-        let file = ClaudeHome.userSettingsFile(environment: ["CLAUDE_CONFIG_DIR": "~/agents"], home: home)
-        #expect(file.path(percentEncoded: false) == "/Users/dev/agents/.claude.json")
-    }
-
-    @Test("Project folders cover the real path and the path as given")
-    func projectFolders() throws {
-        let home = ClaudeHome(root: URL(filePath: "/c", directoryHint: .isDirectory))
-        let folders = home.projectFolders(for: URL(filePath: "/tmp/", directoryHint: .isDirectory))
-        #expect(folders.map(\.lastPathComponent) == ["-private-tmp", "-tmp"])
-        let plain = home.projectFolders(for: URL(filePath: "/nonexistent/a_b", directoryHint: .isDirectory))
-        #expect(plain.map(\.lastPathComponent) == ["-nonexistent-a-b"])
-    }
-
     @Test("Sessions of the root and its worktrees are listed newest first; others are not")
     func index() async throws {
         let fixture = try Fixture()

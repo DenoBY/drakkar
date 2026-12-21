@@ -10,12 +10,12 @@ package struct SandboxHomes: Sendable {
     /// Stands for the user's home folder: a Location starting with `~/` resolves under it.
     package let home: URL
     /// Stands for `~/.claude`.
-    package let claude: ClaudeHome
+    package let claude: ClaudeFolders
 
     /// Homes inside `root`, a folder the harness owns; nothing is created until something writes there.
     package init(root: URL) {
         home = root
-        claude = ClaudeHome(root: root.appending(path: "claude", directoryHint: .isDirectory))
+        claude = ClaudeFolders(root: root.appending(path: "claude", directoryHint: .isDirectory))
     }
 
     /// A worktree manager whose `~/` is ``home``.

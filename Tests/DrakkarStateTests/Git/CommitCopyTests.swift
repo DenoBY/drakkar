@@ -57,7 +57,7 @@ private final class DiskRepository {
         client = CLIGitClient(runner: runner)
         // Everything under `base`: the trash sweep and the inventory would otherwise reach the
         // user's own ~/.drakkar and ~/.claude.
-        let claudeHome = ClaudeHome(root: base.appending(path: "claude", directoryHint: .isDirectory))
+        let claudeHome = ClaudeFolders(root: base.appending(path: "claude", directoryHint: .isDirectory))
         app = AppStore(
             services: StoreServices(
                 git: MachineGit(git: client, workspaceSettings: WorkspaceSettingsDisk(log: DrakkarLog.silent)),
