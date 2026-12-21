@@ -229,19 +229,22 @@ struct SettingsFieldBackground: ViewModifier {
     var waits = false
     /// `status-error` around a field whose text can't be used, before the keyboard's accent.
     var problem = false
+    var matchesSearch = false
 
     func body(content: Content) -> some View {
         content
-            .background(
-                RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
-                    .fill((highlighted ? Theme.Color.surfaceSelected : Theme.Color.surfaceTerminal).color)
-            )
+            .background(RoundedRectangle(cornerRadius: DesignTokens.Radius.sm).fill(fill.color))
             .overlay(
                 RoundedRectangle(cornerRadius: DesignTokens.Radius.sm).strokeBorder(
                     border.color,
                     lineWidth: Metrics.borderWidth
                 )
             )
+    }
+
+    private var fill: RGBA {
+        if highlighted { return Theme.Color.surfaceSelected }
+        return matchesSearch ? Theme.Color.searchMatch : Theme.Color.surfaceTerminal
     }
 
     private var border: RGBA {
@@ -456,6 +459,11 @@ struct SettingsSelect: View {
     var isEnabled = true
     /// The closed field's label in `text-muted`, for a choice of nothing, such as an environment's `None`.
     var mutesLabel = false
+    var fieldLabel: AnyView?
+    var fieldSpacing: CGFloat = DesignTokens.Space.s8
+    var matchesSearch = false
+    var voiceOverName: String?
+    var voiceOverValue: String?
     @Binding var isOpen: Bool
     /// Opens a menu of the caller's under the field, the view it hangs from given, in place of the list: a menu with a
     /// filter, such as ``ProjectChoiceMenu``. `isOpen` then only lights the field.
@@ -495,17 +503,22 @@ struct SettingsSelect: View {
                 isOpen.toggle()
             }
         } label: {
-            HStack(spacing: DesignTokens.Space.s8) {
+            HStack(spacing: fieldSpacing) {
                 if let icon = current?.icon { optionIcon(icon, isEnabled: isEnabled) }
-                Text(current?.label ?? "")
-                    .font(mutesLabel ? (compact ? fonts.field : fonts.body) : labelFont)
-                    .foregroundStyle(
-                        (isEnabled
-                            ? mutesLabel ? Theme.Color.textMuted : Theme.Color.textPrimary : Theme.Color.textDisabled)
-                            .color
-                    )
-                    .lineLimit(1)
-                    .truncationMode(hugsLabel ? .middle : .tail)
+                if let fieldLabel {
+                    fieldLabel
+                } else {
+                    Text(current?.label ?? "")
+                        .font(mutesLabel ? (compact ? fonts.field : fonts.body) : labelFont)
+                        .foregroundStyle(
+                            (isEnabled
+                                ? mutesLabel ? Theme.Color.textMuted : Theme.Color.textPrimary
+                                : Theme.Color.textDisabled)
+                                .color
+                        )
+                        .lineLimit(1)
+                        .truncationMode(hugsLabel ? .middle : .tail)
+                }
                 if let fieldNote {
                     Text(fieldNote)
                         .font(fonts.monoSmall)
@@ -531,11 +544,12 @@ struct SettingsSelect: View {
             .padding(.horizontal, DesignTokens.Space.s10)
             .frame(width: hugsLabel ? nil : width, height: height)
             .frame(maxWidth: hugsLabel ? .infinity : nil)
-            .modifier(SettingsFieldBackground(highlighted: isOpen && isEnabled))
+            .modifier(SettingsFieldBackground(highlighted: isOpen && isEnabled, matchesSearch: matchesSearch))
             .contentShape(Rectangle())
         }
         .settingsButtonStyle(enabled: isEnabled)
         .disabled(!isEnabled)
+        .modifier(VoiceOverName(name: voiceOverName, value: voiceOverValue))
         .background {
             if opensMenu != nil { MenuAnchor(box: anchor) }
         }
@@ -693,6 +707,19 @@ struct SettingsSelect: View {
     private static func rowHeight(_ option: SettingsOption, wraps: Bool = false) -> CGFloat {
         guard option.detail != nil else { return Metrics.menuRowHeight }
         return wraps ? Metrics.menuRowHeight : SettingsMetrics.menuDetailRowHeight
+    }
+}
+
+private struct VoiceOverName: ViewModifier {
+    var name: String?
+    var value: String?
+
+    func body(content: Content) -> some View {
+        if let name {
+            content.accessibilityLabel(name).accessibilityValue(value ?? "")
+        } else {
+            content
+        }
     }
 }
 

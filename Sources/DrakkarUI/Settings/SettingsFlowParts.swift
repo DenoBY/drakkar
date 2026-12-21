@@ -178,18 +178,6 @@ extension KitCheckbox {
     }
 }
 
-/// The ▾ of a menu button or select.
-struct FlowChevronDown: View {
-    var body: some View {
-        SettingsIcon(.chevronDown)
-            .icon(
-                size: FlowsSettingsMetrics.chevron,
-                color: Theme.Color.textMuted.color,
-                lineWidth: Icon.chevronDown.strokeWidth
-            )
-    }
-}
-
 /// A red text action of a footer: Delete, Delete set, Remove.
 struct FlowDeleteButton: View {
     var title: String

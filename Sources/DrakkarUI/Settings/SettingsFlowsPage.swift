@@ -396,42 +396,19 @@ private struct FlowsPageHead: View {
     private var isDefault: Bool { flow?.slug == flows.defaultFlow?.slug }
 
     private var flowSelect: some View {
-        Button {
-            toggle(FlowMenu.flow)
-        } label: {
-            HStack(spacing: DesignTokens.Space.s6) {
-                Text(flow?.name ?? "No flow")
-                    .font(fonts.field)
-                    .foregroundStyle(Theme.Color.textPrimary.color)
-                    .lineLimit(1)
-                    .layoutPriority(1)
-                if isDefault {
-                    Text("★").font(fonts.font(DesignTokens.Text.caption)).foregroundStyle(Theme.Color.accentText.color)
-                }
-                if let flow {
-                    Text("· " + listNote(of: flow))
-                        .font(fonts.small)
-                        .foregroundStyle(Theme.Color.textMuted.color)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                }
-                Spacer(minLength: 0)
-                FlowChevronDown()
-            }
-            .padding(.horizontal, DesignTokens.Space.s10)
-            .frame(width: FlowsSettingsMetrics.flowSelectWidth, height: DesignTokens.Size.control)
-            .background(
-                RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
-                    .fill(selectFill.color)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: DesignTokens.Radius.sm).strokeBorder(Theme.Color.borderControl.color)
-            )
-            .contentShape(Rectangle())
-        }
-        .settingsButtonStyle()
-        .accessibilityLabel(SettingsKey.flowList.label)
-        .accessibilityValue(flow?.name ?? "")
+        SettingsSelect(
+            options: [],
+            selected: "",
+            width: FlowsSettingsMetrics.flowSelectWidth,
+            fieldLabel: AnyView(flowLabel),
+            fieldSpacing: DesignTokens.Space.s6,
+            matchesSearch: model.isHighlighted(.flowList) || model.isHighlighted(.flowProjects),
+            voiceOverName: SettingsKey.flowList.label,
+            voiceOverValue: flow?.name ?? "",
+            isOpen: .constant(isOpen(FlowMenu.flow)),
+            opensMenu: { _ in toggle(FlowMenu.flow) },
+            pick: { _ in }
+        )
         .settingsMenu(isOpen: isOpen(FlowMenu.flow), alignment: .topTrailing, below: DesignTokens.Size.control) {
             SettingsMenu(
                 items: flowItems,
@@ -461,10 +438,22 @@ private struct FlowsPageHead: View {
         .background(Color.clear.id(SettingsKey.flowProjects.rawValue))
     }
 
-    private var selectFill: RGBA {
-        if isOpen(FlowMenu.flow) { return Theme.Color.surfaceSelected }
-        return model.isHighlighted(.flowList) || model.isHighlighted(.flowProjects)
-            ? Theme.Color.searchMatch : Theme.Color.surfaceTerminal
+    @ViewBuilder private var flowLabel: some View {
+        Text(flow?.name ?? "No flow")
+            .font(fonts.field)
+            .foregroundStyle(Theme.Color.textPrimary.color)
+            .lineLimit(1)
+            .layoutPriority(1)
+        if isDefault {
+            Text("★").font(fonts.font(DesignTokens.Text.caption)).foregroundStyle(Theme.Color.accentText.color)
+        }
+        if let flow {
+            Text("· " + listNote(of: flow))
+                .font(fonts.small)
+                .foregroundStyle(Theme.Color.textMuted.color)
+                .lineLimit(1)
+                .truncationMode(.tail)
+        }
     }
 
     private func isOpen(_ menu: String) -> Bool { model.openMenu == menu }

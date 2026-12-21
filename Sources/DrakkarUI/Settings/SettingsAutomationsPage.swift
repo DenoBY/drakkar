@@ -402,35 +402,22 @@ private struct AutomationsPageHead: View {
     }
 
     private var modeSelect: some View {
-        Button {
-            ui.contextMenu = nil
-            model.openMenu = isOpen ? nil : AutomationsPageUI.modeMenuID
-        } label: {
-            HStack(spacing: DesignTokens.Space.s4) {
-                Text(SettingsKey.automationMode.label)
-                    .font(fonts.field)
-                    .foregroundStyle(Theme.Color.textMuted.color)
-                    .lineLimit(1)
-                    .fixedSize()
-                Text(automations.mode.title)
-                    .font(fonts.field)
-                    .foregroundStyle(Theme.Color.textPrimary.color)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                Spacer(minLength: 0)
-                FlowChevronDown()
-            }
-            .padding(.horizontal, DesignTokens.Space.s10)
-            .frame(width: AutomationsMetrics.modeSelectWidth, height: DesignTokens.Size.control)
-            .background(RoundedRectangle(cornerRadius: DesignTokens.Radius.sm).fill(selectFill.color))
-            .overlay(
-                RoundedRectangle(cornerRadius: DesignTokens.Radius.sm).strokeBorder(Theme.Color.borderControl.color)
-            )
-            .contentShape(Rectangle())
-        }
-        .settingsButtonStyle()
-        .accessibilityLabel(SettingsKey.automationMode.label)
-        .accessibilityValue(automations.mode.title)
+        SettingsSelect(
+            options: [],
+            selected: "",
+            width: AutomationsMetrics.modeSelectWidth,
+            fieldLabel: AnyView(modeLabel),
+            fieldSpacing: DesignTokens.Space.s4,
+            matchesSearch: model.isHighlighted(.automationMode),
+            voiceOverName: SettingsKey.automationMode.label,
+            voiceOverValue: automations.mode.title,
+            isOpen: .constant(isOpen),
+            opensMenu: { _ in
+                ui.contextMenu = nil
+                model.openMenu = isOpen ? nil : AutomationsPageUI.modeMenuID
+            },
+            pick: { _ in }
+        )
         .settingsMenu(isOpen: isOpen, alignment: .topTrailing, below: DesignTokens.Size.control) {
             SettingsMenu(items: modeItems, width: AutomationsMetrics.modeSelectWidth, leadingSlot: true) { id in
                 model.openMenu = nil
@@ -441,9 +428,17 @@ private struct AutomationsPageHead: View {
         .id(SettingsKey.automationMode.rawValue)
     }
 
-    private var selectFill: RGBA {
-        if isOpen { return Theme.Color.surfaceSelected }
-        return model.isHighlighted(.automationMode) ? Theme.Color.searchMatch : Theme.Color.surfaceTerminal
+    @ViewBuilder private var modeLabel: some View {
+        Text(SettingsKey.automationMode.label)
+            .font(fonts.field)
+            .foregroundStyle(Theme.Color.textMuted.color)
+            .lineLimit(1)
+            .fixedSize()
+        Text(automations.mode.title)
+            .font(fonts.field)
+            .foregroundStyle(Theme.Color.textPrimary.color)
+            .lineLimit(1)
+            .truncationMode(.tail)
     }
 
     private var modeItems: [SettingsMenuItem] {
