@@ -131,6 +131,47 @@ struct BackgroundWorkTurnTests {
         #expect(agent.turn.displayStatus.isBusy)
     }
 
+    @Test("A Stop with only an endless shell left is done, on this turn and the next; another shell still holds")
+    func endlessShell() throws {
+        let awake = Hook.shell("b1", "caffeinate -d -i -s")
+        var agent = Session()
+        try agent.post(Hook.prompt())
+        try agent.post(Hook.backgroundShell("b1", command: "caffeinate -d -i -s"))
+        try agent.post(Hook.stop([awake]))
+        #expect(agent.turn.status == .done)
+        #expect(!agent.turn.displayStatus.isBusy)
+
+        try agent.post(Hook.prompt())
+        try agent.post(Hook.stop([awake, Hook.shell("b2", "swift test")]))
+        #expect(agent.turn.status == .waiting(agents: 0, tasks: BackgroundTaskCounts(shells: 1)))
+        try agent.post(Hook.prompt())
+        try agent.post(Hook.stop([awake]))
+        #expect(agent.turn.status == .done)
+    }
+
+    @Test("An endless shell of a background agent holds until that agent hands back its result")
+    func endlessShellOfSubagent() throws {
+        let awake = Hook.shell("b1", "tail -f app.log")
+        var agent = Session()
+        try agent.post(Hook.prompt())
+        try agent.post(Hook.launched("a1"))
+        try agent.post(Hook.subagentStart("a1"))
+        try agent.post(Hook.backgroundShell("b1", by: "a1", command: "tail -f app.log"))
+        try agent.post(Hook.subagentStop("a1", tasks: [Hook.subagent("a1"), awake]))
+        try agent.post(Hook.stop([awake]))
+        #expect(agent.turn.status == .waiting(agents: 1))
+    }
+
+    @Test("An endless shell of the agent's own holds nothing; a monitor of the same command does")
+    func endlessWorkHolds() {
+        func work(_ kind: BackgroundTaskKind, owner: String? = nil) -> BackgroundWork {
+            BackgroundWork(tasks: ["b1": RunningTask(kind: kind, command: "tail -f app.log", owner: owner)])
+        }
+        #expect(!work(.shell).holds)
+        #expect(work(.shell, owner: "a1").holds)
+        #expect(work(.monitor).holds)
+    }
+
     @Test("A background agent waiting on its own shell holds the agent, though that shell listens like a server")
     func subagentShellThatListens() throws {
         var agent = Session()

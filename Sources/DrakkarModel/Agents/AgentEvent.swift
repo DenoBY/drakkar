@@ -260,11 +260,12 @@ package struct BackgroundWork: Sendable, Hashable, Codable {
     }
 
     /// True while the work keeps the agent's turn going: a subagent or task in flight, or a task that just ended
-    /// and wakes the agent; a subagent that gave its final result holds nothing, nor does what it left running.
+    /// and wakes the agent; a subagent that gave its final result holds nothing, nor does what it left running, nor a
+    /// shell of the agent's own that never ends.
     package var holds: Bool {
         let delivered = delivered ?? []
         return wakeExpected || !agentsInFlight.subtracting(delivered).isEmpty
-            || tasks.values.contains { $0.owner.map { !delivered.contains($0) } ?? true }
+            || tasks.values.contains { $0.owner.map { !delivered.contains($0) } ?? !$0.neverEnds }
     }
 }
 
@@ -286,6 +287,11 @@ package struct RunningTask: Sendable, Hashable, Codable {
         self.command = command
         self.owner = owner
         self.deadline = deadline
+    }
+
+    /// True for a shell whose command never ends on its own, such as `caffeinate -di`: it wakes nobody.
+    package var neverEnds: Bool {
+        kind == .shell && command.map(EndlessCommand.matches) == true
     }
 }
 

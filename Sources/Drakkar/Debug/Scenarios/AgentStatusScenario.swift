@@ -399,9 +399,19 @@ enum AgentStatusScenario {
         ) {
             try startServer(for: claudes[1], in: repo, s: s)
         }
-        try await s.prepare("The claude of tab 2 works and stops with the server running (UserPromptSubmit, Stop)") {
+        try await s.prepare(
+            "The claude of tab 2 works and stops with the server and an endless caffeinate running (UserPromptSubmit, "
+                + "Stop)"
+        ) {
             send(.userPromptSubmit, from: claudes[1], s: s)
-            send(.stop, running: [], tasks: ["b1": .shell], commands: ["b1": server], from: claudes[1], s: s)
+            send(
+                .stop,
+                running: [],
+                tasks: ["b1": .shell, "b2": .shell],
+                commands: ["b1": server, "b2": "caffeinate -d -i -s"],
+                from: claudes[1],
+                s: s
+            )
         }
         var sawServerFinished = false
         try await s.step("Look at the notice and tab 2 once the server listens", within: .seconds(30)) {
@@ -422,7 +432,7 @@ enum AgentStatusScenario {
                 "the event of tab 2"
             )
             let waiting = tabRowLabels("1 shell", in: window, s: s)
-            try s.check(waiting.isEmpty, "nothing waits for the server", got: "\(waiting.count) labels")
+            try s.check(waiting.isEmpty, "nothing waits for the server or caffeinate", got: "\(waiting.count) labels")
         }
         await s.shot("server-done", of: window)
 
