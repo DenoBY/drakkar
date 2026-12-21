@@ -50,9 +50,9 @@ struct NotificationsPage: View {
     private var header: some View {
         HStack(alignment: .bottom, spacing: 0) {
             Spacer(minLength: 0)
-            caps("IN WINDOW").frame(width: NoticeTableMetrics.switchColumn)
-            caps("MACOS").frame(width: NoticeTableMetrics.switchColumn)
-            caps("SOUND")
+            caps(SettingsWords.inWindow.uppercased()).frame(width: NoticeTableMetrics.switchColumn)
+            caps(SettingsWords.macOS.uppercased()).frame(width: NoticeTableMetrics.switchColumn)
+            caps(SettingsWords.sound.uppercased())
                 .padding(.leading, NoticeTableMetrics.soundLeading)
                 .frame(width: NoticeTableMetrics.soundColumn, alignment: .leading)
         }
@@ -87,8 +87,8 @@ struct NotificationsPage: View {
             .padding(.vertical, NoticeTableMetrics.rowPadding)
             .padding(.trailing, DesignTokens.Space.s16)
             .frame(maxWidth: .infinity, alignment: .leading)
-            toggle(category, "In window", isOn: settings.inWindow) { $0.inWindow.toggle() }
-            toggle(category, "macOS", isOn: settings.macOS) { $0.macOS.toggle() }
+            toggle(category, SettingsWords.inWindow, isOn: settings.inWindow) { $0.inWindow.toggle() }
+            toggle(category, SettingsWords.macOS, isOn: settings.macOS) { $0.macOS.toggle() }
             sound(category, settings: settings, opensAbove: opensAbove)
         }
         .id(key.rawValue)
@@ -113,7 +113,7 @@ struct NotificationsPage: View {
                     set: { model.openMenu = $0 ? Self.soundMenu(category) : nil }
                 )
             ) { id in pickSound(id, for: category) }
-            .accessibilityLabel("\(category.settingsTitle): Sound")
+            .accessibilityLabel("\(category.settingsTitle): \(SettingsWords.sound)")
             SoundPlayButton(isEnabled: shown && settings.sound != .none) { model.play(settings.sound) }
                 .accessibilityLabel("\(category.settingsTitle): Play")
         }
@@ -164,7 +164,7 @@ struct NotificationsPage: View {
         options += files.map {
             SettingsOption(id: NotificationSound.file($0).stored, label: ($0 as NSString).lastPathComponent)
         }
-        options.append(SettingsOption(id: Self.chooseFileID, label: "Choose file…"))
+        options.append(SettingsOption(id: Self.chooseFileID, label: SettingsWords.chooseFile))
         return options
     }
 
@@ -197,7 +197,7 @@ struct NotificationsPage: View {
     private var dockBadge: some View {
         VStack(alignment: .leading, spacing: DesignTokens.Space.s4) {
             SettingsSwitch(
-                text: "Count agents that need you on the Dock icon",
+                text: SettingsKey.dock.switchSentence,
                 isOn: model.settings.dockBadge,
                 highlighted: model.isHighlighted(.dock)
             ) {

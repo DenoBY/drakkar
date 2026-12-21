@@ -42,14 +42,14 @@ struct FilesPage: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: DesignTokens.Space.s24) {
-            SettingsGroup(title: "IN EVERY PROJECT") {
+            SettingsGroup(heading: .everyProject) {
                 VStack(alignment: .leading, spacing: DesignTokens.Space.s8) {
                     everyProject
                     hint
                 }
             }
             .id(SettingsKey.excludedFolders.rawValue)
-            SettingsGroup(title: "IN ONE PROJECT") {
+            SettingsGroup(heading: .oneProject) {
                 oneProject
             }
         }

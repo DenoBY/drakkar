@@ -18,7 +18,7 @@ struct KeymapPage: View {
     var body: some View {
         VStack(alignment: .leading, spacing: DesignTokens.Space.s24) {
             HStack(alignment: .top, spacing: DesignTokens.Space.s16) {
-                Text(SettingsKey.layout.entry.label)
+                Text(SettingsKey.layout.label)
                     .font(fonts.body)
                     .foregroundStyle(Theme.Color.textBody.color)
                     .background(model.isHighlighted(.layout) ? Theme.Color.searchMatch.color : Color.clear)
@@ -26,7 +26,7 @@ struct KeymapPage: View {
                     .frame(width: SettingsMetrics.labelWidth, alignment: .leading)
                 VStack(alignment: .leading, spacing: DesignTokens.Space.s6) {
                     SettingsSwitch(
-                        text: "Shortcuts follow the key, not the letter",
+                        text: SettingsKey.layout.switchSentence,
                         isOn: model.settings.shortcutsFollowKeyPosition
                     ) {
                         let follow = !model.settings.shortcutsFollowKeyPosition

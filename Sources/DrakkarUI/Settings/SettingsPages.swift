@@ -147,7 +147,7 @@ private struct NoMatchNote: View {
 
 /// A caps heading and its rows.
 struct SettingsGroup<Content: View>: View {
-    var title: String?
+    var heading: SettingsHeading?
     /// Between the heading and the rows: 12 on most pages, 6 over the lines of a flow.
     var spacing: CGFloat = DesignTokens.Space.s12
     @ViewBuilder var content: Content
@@ -155,8 +155,8 @@ struct SettingsGroup<Content: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: spacing) {
-            if let title {
-                Text(title)
+            if let heading {
+                Text(heading.rawValue)
                     .font(fonts.caps)
                     .tracking(DesignTokens.Text.labelCaps.kern)
                     .foregroundStyle(Theme.Color.textMuted.color)
@@ -200,7 +200,7 @@ private struct SettingsRow<Control: View>: View {
         HStack(alignment: .top, spacing: DesignTokens.Space.s16) {
             HStack(spacing: DesignTokens.Space.s6) {
                 if let mark { Text.agentMark(mark, font: fonts.nsFont(DesignTokens.Text.body)) }
-                Text(label ?? key.entry.label)
+                Text(label ?? key.label)
                     .foregroundStyle(Theme.Color.textBody.color)
                     .background(highlighted ? Theme.Color.searchMatch.color : Color.clear)
             }
@@ -311,14 +311,18 @@ struct SettingsPageView: View {
 
     private func switchRow(
         _ key: SettingsKey,
-        text: String,
+        sentence: String? = nil,
         hint: String? = nil,
         value: Bool,
         set: @escaping (inout DrakkarCore.Settings, Bool) -> Void
     ) -> some View {
         SettingsRow(key, hint: hint, hintIndent: SettingsMetrics.switchHintIndent, highlighted: lit(key)) {
             // A row without a label shows the match on its sentence.
-            SettingsSwitch(text: text, isOn: value, highlighted: lit(key) && key.entry.label.isEmpty) {
+            SettingsSwitch(
+                text: sentence ?? key.switchSentence,
+                isOn: value,
+                highlighted: lit(key) && key.label.isEmpty
+            ) {
                 model.update { set(&$0, !value) }
             }
         }
@@ -332,7 +336,7 @@ struct SettingsPageView: View {
 
     private var general: some View {
         VStack(alignment: .leading, spacing: DesignTokens.Space.s24) {
-            SettingsGroup(title: "STARTUP") {
+            SettingsGroup(heading: .startup) {
                 SettingsRow(
                     .start,
                     hint: settings.onStart == .reopen
@@ -340,32 +344,19 @@ struct SettingsPageView: View {
                         : "Each project still opens with the tabs it had when you closed it.",
                     highlighted: lit(.start)
                 ) {
-                    KitSegmented(
-                        options: [
-                            SettingsSegment(
-                                id: DrakkarCore.Settings.StartBehavior.reopen.rawValue,
-                                label: "Reopen projects and tabs"
-                            ),
-                            SettingsSegment(
-                                id: DrakkarCore.Settings.StartBehavior.welcome.rawValue,
-                                label: "Show Welcome"
-                            ),
-                        ],
-                        selected: settings.onStart.rawValue
-                    ) { id in model.update { $0.onStart = DrakkarCore.Settings.StartBehavior(rawValue: id) ?? .reopen }
+                    KitSegmented(options: SettingsWords.onStart, selected: settings.onStart.rawValue) { id in
+                        model.update { $0.onStart = DrakkarCore.Settings.StartBehavior(rawValue: id) ?? .reopen }
                     }
                 }
             }
-            SettingsGroup(title: "CLOSING") {
+            SettingsGroup(heading: .closing) {
                 switchRow(
                     .quit,
-                    text: "Ask before quitting while agents are working",
                     hint: "Lists the live agents. They stop when Drakkar quits.",
                     value: settings.askBeforeQuitWhileWorking
                 ) { $0.askBeforeQuitWhileWorking = $1 }
                 switchRow(
                     .pane,
-                    text: "Ask before closing a pane or tab with a running program",
                     hint:
                         "Names the program. \(Keymap.keys(ofCommand: "closep", in: settings.keymap) ?? "Close pane"), "
                         + "the tab’s ×, Close tab and Close other tabs ask; "
@@ -374,19 +365,18 @@ struct SettingsPageView: View {
                 ) { $0.askBeforeClosingRunningPane = $1 }
                 switchRow(
                     .tab,
-                    text: "Ask before closing a tab with a working agent",
                     hint:
                         "Keep running in the background, Stop, or Cancel. "
                         + "Off: the tab closes and its agent keeps running.",
                     value: settings.askBeforeClosingWorkingAgent
                 ) { $0.askBeforeClosingWorkingAgent = $1 }
             }
-            SettingsGroup(title: "SLEEP") {
+            SettingsGroup(heading: .sleep) {
                 // The switch counts only this Mac's work; the line under it tells why the Mac is kept awake now.
                 SettingsRow(.sleep, highlighted: lit(.sleep)) {
                     VStack(alignment: .leading, spacing: DesignTokens.Space.s6) {
                         SettingsSwitch(
-                            text: "Keep this Mac awake while its agents work",
+                            text: SettingsKey.sleep.switchSentence,
                             isOn: settings.keepAwakeWhileWorking
                         ) {
                             let enable = !settings.keepAwakeWhileWorking
@@ -403,11 +393,11 @@ struct SettingsPageView: View {
                     }
                 }
             }
-            SettingsGroup(title: "UPDATES") {
+            SettingsGroup(heading: .updates) {
                 SettingsRow(.updates, highlighted: lit(.updates)) {
                     // The updater follows the setting by itself; a build from source has no updater.
                     SettingsSwitch(
-                        text: "Check for updates automatically",
+                        text: SettingsKey.updates.switchSentence,
                         isOn: settings.checkForUpdates,
                         isEnabled: !model.updates.isLocalBuild
                     ) {
@@ -424,15 +414,15 @@ struct SettingsPageView: View {
 
     private var appearance: some View {
         VStack(alignment: .leading, spacing: DesignTokens.Space.s24) {
-            SettingsGroup(title: "THEME") {
+            SettingsGroup(heading: .theme) {
                 SettingsRow(
                     .theme,
                     hint: "Darcula is the only theme for now. It colours the interface and the terminal.",
                     highlighted: lit(.theme)
                 ) {
                     SettingsSelect(
-                        options: [SettingsOption(id: "darcula", label: "Darcula", note: "dark")],
-                        selected: "darcula",
+                        options: SettingsWords.themes,
+                        selected: SettingsWords.themes[0].id,
                         footnote: "More themes later",
                         isOpen: menuBinding("theme")
                     ) { _ in }
@@ -440,7 +430,7 @@ struct SettingsPageView: View {
                 .zIndex(model.openMenu == "theme" ? 1 : 0)
             }
             .zIndex(model.openMenu == "theme" ? 1 : 0)
-            SettingsGroup(title: "FONTS") {
+            SettingsGroup(heading: .fonts) {
                 SettingsRow(
                     .uiSize,
                     hint: "Applies to the whole window after Drakkar restarts.",
@@ -487,7 +477,7 @@ struct SettingsPageView: View {
                 highlighted: lit(.shell)
             ) {
                 SettingsSelect(
-                    options: [SettingsOption(id: "", label: "Login shell", note: model.loginShell)]
+                    options: [SettingsOption(id: "", label: SettingsWords.loginShell, note: model.loginShell)]
                         + model.shells.map { SettingsOption(id: $0, label: $0) },
                     selected: settings.shell ?? "",
                     isOpen: menuBinding("shell")
@@ -504,7 +494,7 @@ struct SettingsPageView: View {
                         guard let lines = Int(text.trimmingCharacters(in: .whitespaces)), lines >= 0 else { return }
                         model.update { $0.scrollbackLines = lines }
                     }
-                    Text("lines per pane").font(fonts.small).foregroundStyle(Theme.Color.textMuted.color)
+                    Text(SettingsWords.scrollbackUnit).font(fonts.small).foregroundStyle(Theme.Color.textMuted.color)
                 }
             }
             SettingsRow(
@@ -513,31 +503,16 @@ struct SettingsPageView: View {
                     + "Block and Underline apply everywhere.",
                 highlighted: lit(.cursor)
             ) {
-                KitSegmented(
-                    options: [
-                        SettingsSegment(id: "bar", label: "Bar"), SettingsSegment(id: "block", label: "Block"),
-                        SettingsSegment(id: "underline", label: "Underline"),
-                    ],
-                    selected: settings.cursor.rawValue
-                ) { id in model.update { $0.cursor = DrakkarCore.Settings.CursorStyle(rawValue: id) ?? .block } }
+                KitSegmented(options: SettingsWords.cursor, selected: settings.cursor.rawValue) { id in
+                    model.update { $0.cursor = DrakkarCore.Settings.CursorStyle(rawValue: id) ?? .block }
+                }
             }
             SettingsRow(.option, hint: optionHint, highlighted: lit(.option)) {
-                KitSegmented(
-                    options: [
-                        SettingsSegment(id: DrakkarCore.Settings.OptionKey.symbols.rawValue, label: "Types symbols"),
-                        SettingsSegment(id: DrakkarCore.Settings.OptionKey.leftMeta.rawValue, label: "Left ⌥ is Meta"),
-                        SettingsSegment(id: DrakkarCore.Settings.OptionKey.bothMeta.rawValue, label: "Both are Meta"),
-                    ],
-                    selected: settings.optionKey.rawValue
-                ) { id in model.update { $0.optionKey = DrakkarCore.Settings.OptionKey(rawValue: id) ?? .symbols } }
+                KitSegmented(options: SettingsWords.optionKey, selected: settings.optionKey.rawValue) { id in
+                    model.update { $0.optionKey = DrakkarCore.Settings.OptionKey(rawValue: id) ?? .symbols }
+                }
             }
-            switchRow(
-                .copy,
-                text: "Copy selected text to the clipboard",
-                value: settings.copyOnSelect
-            ) {
-                $0.copyOnSelect = $1
-            }
+            switchRow(.copy, value: settings.copyOnSelect) { $0.copyOnSelect = $1 }
         }
     }
 
@@ -553,7 +528,7 @@ struct SettingsPageView: View {
 
     private var agents: some View {
         VStack(alignment: .leading, spacing: DesignTokens.Space.s24) {
-            SettingsGroup(title: "PROGRAMS") {
+            SettingsGroup(heading: .programs) {
                 ForEach(AgentKind.agents, id: \.self) { agent in
                     SettingsRow(
                         .agentPath,
@@ -565,7 +540,7 @@ struct SettingsPageView: View {
                     }
                 }
             }
-            SettingsGroup(title: "STATUS BAR") {
+            SettingsGroup(heading: .statusBar) {
                 SettingsRow(.statusBarShow, hint: "For the agent pane in focus.", highlighted: lit(.statusBarShow)) {
                     StatusBarShowControl(model: model)
                 }
@@ -598,7 +573,7 @@ struct SettingsPageView: View {
 
     private var git: some View {
         VStack(alignment: .leading, spacing: DesignTokens.Space.s24) {
-            SettingsGroup(title: "WORKSPACES") {
+            SettingsGroup(heading: .workspaces) {
                 SettingsRow(
                     .worktrees,
                     hint: "Each project gets its own folder there: backend → "
@@ -614,8 +589,8 @@ struct SettingsPageView: View {
                             width: nil,
                             commit: saveWorktreesFolder
                         )
-                        KitButton(title: "Choose…") { chooseWorktreesFolder() }
-                        KitButton(title: "Reset") {
+                        KitButton(title: SettingsWords.choose) { chooseWorktreesFolder() }
+                        KitButton(title: SettingsWords.reset) {
                             model.update { $0.worktreesFolder = WorktreeLocation.defaultRoot }
                         }
                     }
@@ -634,16 +609,14 @@ struct SettingsPageView: View {
                 }
                 switchRow(
                     .deleteBranch,
-                    text: "Delete its branch when it is merged",
                     hint: "An unmerged branch stays; the confirmation offers to delete it and names the commits "
                         + "that would be lost.",
                     value: settings.deleteBranchWhenMerged
                 ) { $0.deleteBranchWhenMerged = $1 }
             }
-            SettingsGroup(title: "AGENT WORKSPACES") {
+            SettingsGroup(heading: .agentWorkspaces) {
                 switchRow(
                     .agentWorkspaces,
-                    text: "Agents can create workspaces",
                     hint: settings.agentsCanCreateWorkspaces
                         ? "Agents split a task into workspaces and see how they are doing; branch types above are "
                             + "offered to them. They merge or delete a workspace only when you ask, and never push."
@@ -652,16 +625,16 @@ struct SettingsPageView: View {
                     value: settings.agentsCanCreateWorkspaces
                 ) { $0.agentsCanCreateWorkspaces = $1 }
             }
-            SettingsGroup(title: "GIT") {
+            SettingsGroup(heading: .git) {
                 switchRow(
                     .fetch,
-                    text: "Fetch from remotes every \(fetchMinutes) minutes",
+                    sentence: SettingsWords.fetch(everyMinutes: fetchMinutes),
                     hint: "Keeps ↑ ↓ in the branch widget current, also when a window comes to the front. "
                         + "Never pulls or merges.",
                     value: settings.fetchIntervalMinutes > 0
                 ) { settings, on in settings.fetchIntervalMinutes = on ? Self.defaultFetchMinutes : 0 }
             }
-            SettingsGroup(title: "REVIEW") {
+            SettingsGroup(heading: .review) {
                 SettingsRow(
                     .review,
                     hint: settings.reviewOpenMode == .diff
@@ -670,13 +643,7 @@ struct SettingsPageView: View {
                     highlighted: lit(.review)
                 ) {
                     KitSegmented(
-                        options: [
-                            SettingsSegment(id: DrakkarCore.Settings.ReviewOpenMode.diff.rawValue, label: "Diff"),
-                            SettingsSegment(
-                                id: DrakkarCore.Settings.ReviewOpenMode.final.rawValue,
-                                label: "Final code"
-                            ),
-                        ],
+                        options: SettingsWords.reviewOpenMode,
                         selected: settings.reviewOpenMode.rawValue
                     ) { id in
                         model.update { $0.reviewOpenMode = DrakkarCore.Settings.ReviewOpenMode(rawValue: id) ?? .diff }
@@ -761,7 +728,7 @@ private struct UpdateStatus: View {
     private var link: (title: String, action: () -> Void)? {
         guard !updates.isLocalBuild else { return nil }
         return switch updates.phase {
-        case .idle, .upToDate: ("Check now", updates.checkForUpdates)
+        case .idle, .upToDate: (SettingsWords.checkNow, updates.checkForUpdates)
         case .checkFailed: ("Try again", updates.checkForUpdates)
         case .ready: ("Restart…", updates.showWindow)
         case .available: ("Install…", updates.showWindow)
@@ -780,7 +747,7 @@ private struct AgentPathField: View {
         VStack(alignment: .leading, spacing: DesignTokens.Space.s6) {
             HStack(spacing: DesignTokens.Space.s8) {
                 SettingsMonoLine(text: shownPath)
-                KitButton(title: "Choose…") { choose() }
+                KitButton(title: SettingsWords.choose) { choose() }
             }
             .frame(maxWidth: SettingsMetrics.pathWidth)
             status

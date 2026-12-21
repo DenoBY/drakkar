@@ -33,7 +33,7 @@ struct LanguagesPage: View {
                     shortcut: nil,
                     focus: $searchFocused
                 )
-                KitButton(title: "Check again") { store.check(onRequest: true) }
+                KitButton(title: SettingsWords.checkAgain) { store.check(onRequest: true) }
             }
             .id(SettingsKey.languageServers.rawValue)
             HStack(spacing: DesignTokens.Space.s12) {
@@ -125,7 +125,7 @@ struct LanguagesPage: View {
             Button {
                 model.installInTerminal(listing)
             } label: {
-                Text("Install in terminal")
+                Text(SettingsWords.installInTerminal)
                     .font(fonts.small)
                     .foregroundStyle((enabled ? Theme.Color.textBody : Theme.Color.textDisabled).color)
                     .padding(.horizontal, DesignTokens.Space.s10)

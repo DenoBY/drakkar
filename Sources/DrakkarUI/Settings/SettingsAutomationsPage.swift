@@ -407,7 +407,7 @@ private struct AutomationsPageHead: View {
             model.openMenu = isOpen ? nil : AutomationsPageUI.modeMenuID
         } label: {
             HStack(spacing: DesignTokens.Space.s4) {
-                Text("Run automations")
+                Text(SettingsKey.automationMode.label)
                     .font(fonts.field)
                     .foregroundStyle(Theme.Color.textMuted.color)
                     .lineLimit(1)
@@ -429,7 +429,7 @@ private struct AutomationsPageHead: View {
             .contentShape(Rectangle())
         }
         .settingsButtonStyle()
-        .accessibilityLabel("Run automations")
+        .accessibilityLabel(SettingsKey.automationMode.label)
         .accessibilityValue(automations.mode.title)
         .settingsMenu(isOpen: isOpen, alignment: .topTrailing, below: DesignTokens.Size.control) {
             SettingsMenu(items: modeItems, width: AutomationsMetrics.modeSelectWidth, leadingSlot: true) { id in

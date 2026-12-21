@@ -36,7 +36,11 @@ struct AutomationTreeView: View {
                 }
             }
             FlowFooter {
-                KitButton(title: "Add", icon: .plus, highlighted: model.isHighlighted(.automationList)) {
+                KitButton(
+                    title: SettingsKey.automationList.label,
+                    icon: .plus,
+                    highlighted: model.isHighlighted(.automationList)
+                ) {
                     model.openMenu = nil
                     ui.actions.add()
                 }

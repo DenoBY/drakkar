@@ -69,9 +69,9 @@ struct ScratchFolderControl: View {
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .help(model.scratchFolderText)
-            SettingsLink(title: "Change…", hovers: true) { choose() }.fixedSize()
+            SettingsLink(title: SettingsWords.change, hovers: true) { choose() }.fixedSize()
             if !model.usesDefaultScratchFolder {
-                SettingsLink(title: "Use default", hovers: true) { model.useScratchFolder(nil) }.fixedSize()
+                SettingsLink(title: SettingsWords.useDefault, hovers: true) { model.useScratchFolder(nil) }.fixedSize()
             }
         }
         .frame(minHeight: DesignTokens.Size.control)
@@ -101,7 +101,7 @@ struct ScratchModeControl: View {
             SettingsOption(
                 id: mode.rawValue,
                 label: mode.label,
-                note: mode.isUnsafe ? "unsafe" : nil,
+                note: mode.isUnsafe ? SettingsWords.unsafeMode : nil,
                 noteColor: mode.isUnsafe ? Theme.Color.statusWaiting : nil,
                 isSeparated: mode == safe.last
             )

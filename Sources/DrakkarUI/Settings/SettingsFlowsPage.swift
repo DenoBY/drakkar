@@ -430,7 +430,7 @@ private struct FlowsPageHead: View {
             .contentShape(Rectangle())
         }
         .settingsButtonStyle()
-        .accessibilityLabel("Flow")
+        .accessibilityLabel(SettingsKey.flowList.label)
         .accessibilityValue(flow?.name ?? "")
         .settingsMenu(isOpen: isOpen(FlowMenu.flow), alignment: .topTrailing, below: DesignTokens.Size.control) {
             SettingsMenu(
@@ -507,7 +507,12 @@ private struct FlowsPageHead: View {
         guard let flow else { return items }
         items += [
             SettingsMenuItem(id: "head", label: flow.name, startsSection: true, isHeader: true),
-            SettingsMenuItem(id: "projects", label: "Projects…", note: listNote(of: flow), icon: Icon.folder.pathData),
+            SettingsMenuItem(
+                id: "projects",
+                label: SettingsKey.flowProjects.label,
+                note: listNote(of: flow),
+                icon: Icon.folder.pathData
+            ),
             SettingsMenuItem(id: "duplicate", label: "Duplicate", icon: Icon.copy.pathData),
             SettingsMenuItem(id: "rename", label: "Rename…", icon: Icon.pencil.pathData),
             SettingsMenuItem(

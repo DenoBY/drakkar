@@ -121,7 +121,7 @@ struct FlowTreeView: View {
 
     private var addButton: some View {
         KitButton(
-            title: "Add",
+            title: SettingsKey.flowLines.label,
             icon: .plus,
             opensMenu: true,
             isOpen: model.openMenu == FlowMenu.add,
@@ -130,7 +130,7 @@ struct FlowTreeView: View {
             ui.endEditing()
             model.openMenu = model.openMenu == FlowMenu.add ? nil : FlowMenu.add
         }
-        .accessibilityLabel("Add")
+        .accessibilityLabel(SettingsKey.flowLines.label)
         .settingsMenu(
             isOpen: model.openMenu == FlowMenu.add,
             alignment: .bottomLeading,
