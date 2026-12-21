@@ -11,7 +11,6 @@ enum UpdateWindowMetrics {
     static let progressLine = CGFloat(DesignTokens.Text.monoSmall.lineHeight)
     static let boxNoteIndent = Metrics.checkboxSize + DesignTokens.Space.s8
     static let boxNoteGap: CGFloat = DesignTokens.Space.s2
-    static let spinner: CGFloat = 12
 }
 
 /// Drakkar's update window, one dialog for every state of an update: checking, the update found with its notes,
@@ -384,7 +383,7 @@ final class SpinnerLine: FlippedView {
 
     override func layout() {
         super.layout()
-        let side = UpdateWindowMetrics.spinner
+        let side = SpinnerMetrics.diameter
         spinner.frame = NSRect(x: 0, y: (bounds.height - side) / 2, width: side, height: side)
         let x = side + DesignTokens.Space.s8
         place(label, x: x, height: bounds.height, width: max(0, bounds.width - x))

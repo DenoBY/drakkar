@@ -2,6 +2,11 @@ import AppKit
 import DrakkarCore
 import QuartzCore
 
+enum SpinnerMetrics {
+    static let diameter: CGFloat = 12
+    static let line: CGFloat = 1.5
+}
+
 /// A ring with a brighter arc going round it, still when the user asked for less motion.
 final class SpinnerView: NSView {
     private static let period = 0.8

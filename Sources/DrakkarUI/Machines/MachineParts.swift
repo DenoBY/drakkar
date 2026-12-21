@@ -25,8 +25,6 @@ enum MachineMetrics {
     static let blockGap = DesignTokens.Space.s16
     /// Between a caps label and the block it names.
     static let labelGap = DesignTokens.Space.s6
-    static let spinner: CGFloat = 12
-    static let spinnerLine: CGFloat = 1.5
     /// Between the spinner of a loading line and its words.
     static let loadingGap = DesignTokens.Space.s8
     /// A tick or a cross in a status column.
