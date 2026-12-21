@@ -13,7 +13,7 @@ import DrakkarModel
 /// `DRAKKAR_AGENT_WORKTREES` on `drakkar/<name>` from the workspace HEAD and leaves a marker with
 /// `createdBy: subagent` in its gitdir, so the inventory shows it under its workspace. It then posts the
 /// copy's path, and whether it reused it, to Drakkar's `POST /copy` (``LocalHookServer``) with the token on
-/// a curl config, never in the argument list, and waits a little longer than `HookServerTiming.copyDeadline`:
+/// a curl config, never in the argument list, and waits a little longer than ``HookLimits/copy``:
 /// Drakkar links the project's synced files of the checkout it is made from (``AgentFileLinks``), so the
 /// subagent's edits of them land there, and gives a new copy the copied files, answering 202 if it is still
 /// copying at its deadline. When Drakkar does not answer that it did (no Drakkar, busy, an unknown pane,

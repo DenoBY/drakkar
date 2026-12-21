@@ -149,15 +149,16 @@ extension HostEngine {
 
     // MARK: - `/mcp`
 
-    /// Answers a POST to the hook listener's `/mcp`: Drakkar's MCP server for the agents of a server.
-    ///
-    /// - Returns: The HTTP answer: 202 for a notification, 400 for a body that is no request, else the JSON-RPC reply.
+    package nonisolated func ownTools(for agent: AgentKind) -> any MCPToolHandler {
+        EngineMCPTools(engine: self, agent: agent)
+    }
+
     nonisolated func mcpAnswer(_ request: HookRequest) async -> HookAnswer {
-        let answer = await MCPHTTPResponder(serverVersion: identity.build).answer(
+        let answer = await MCPHTTPResponder(serverVersion: identity.version).answer(
             to: Data(request.body),
             agentID: request.agentID,
             agent: request.agent,
-            handler: EngineMCPTools(engine: self, agent: request.agent)
+            tools: role.windowAnswersTools ? window.tools : MCPToolSource(ownTools(for: request.agent))
         )
         switch answer {
         case .accepted: return .accepted

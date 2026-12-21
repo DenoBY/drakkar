@@ -211,7 +211,7 @@ struct ToolServer {
         dataFolder: URL?,
         machine: Machine
     ) -> HostEngine {
-        HostEngine(
+        let engine = HostEngine(
             role: machine.role,
             identity: HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: "test-build"),
             platform: platform,
@@ -230,6 +230,8 @@ struct ToolServer {
             automations: machine.automations,
             settingsFiles: machine.settingsFiles
         )
+        EngineWindow.open(on: engine)
+        return engine
     }
 
     /// Calls `create_workspaces` as the main checkout's agent does, through `/mcp`.

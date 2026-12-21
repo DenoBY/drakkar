@@ -129,11 +129,6 @@ extension HostEngine {
         return output.map { .json([UInt8]($0)) } ?? .empty
     }
 
-    /// Runs the check of the flow line `request` names until it is cancelled, for a hook server that keeps the line's
-    /// deadline itself, such as this Mac's.
-    ///
-    /// - Returns: The agent's JSON output, `nil` for an empty answer: the line does not apply, may not run, or has
-    ///   nothing to say.
     package nonisolated func flowCheckReply(_ request: HookRequest) async -> Data? {
         guard let call = request.flow, let dialect = adapters[request.agent]?.agent.flowDialect else { return nil }
         return await flowChecks.reply(to: Data(request.body), dialect: dialect) {

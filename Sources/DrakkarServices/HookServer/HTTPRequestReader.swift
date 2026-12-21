@@ -34,21 +34,14 @@ extension HookStatus {
         let allow = self.allow.map { "Allow: \($0)\r\n" } ?? ""
         return Data("HTTP/1.1 \(code) \(reason)\r\n\(allow)Content-Length: 0\r\nConnection: close\r\n\r\n".utf8)
     }
+}
 
-    /// The response with a plain UTF-8 text body.
-    func response(text: String) -> Data {
-        let body = Data(text.utf8)
+extension HookAnswer {
+    var response: Data {
+        let reason = HookStatus(rawValue: status)?.reason ?? ""
+        let type = body.isEmpty ? "" : "Content-Type: \(contentType)\r\n"
         let head =
-            "HTTP/1.1 \(code) \(reason)\r\nContent-Type: text/plain; charset=utf-8\r\n"
-            + "Content-Length: \(body.count)\r\nConnection: close\r\n\r\n"
-        return Data(head.utf8) + body
-    }
-
-    /// The response with a JSON body.
-    func response(json body: Data) -> Data {
-        let head =
-            "HTTP/1.1 \(code) \(reason)\r\nContent-Type: application/json\r\n"
-            + "Content-Length: \(body.count)\r\nConnection: close\r\n\r\n"
+            "HTTP/1.1 \(status) \(reason)\r\n\(type)Content-Length: \(body.count)\r\nConnection: close\r\n\r\n"
         return Data(head.utf8) + body
     }
 }

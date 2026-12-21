@@ -103,6 +103,7 @@ package protocol HostPlatform: Sendable {
     /// Tells which background shells of an agent serve, `nil` for a machine that cannot tell: an agent there waits for
     /// a shell that serves until it wakes or the user prompts it.
     var serverProbe: (any ServerProbe)? { get }
+    var loopbackPeers: any LoopbackPeers { get }
     /// Whether the commands of the machine's automations can run in Claude Code's sandbox, looked at now; `nil` for a
     /// machine whose sandbox needs nothing it may lack, as a Mac.
     func sandboxCheck() async -> SandboxCheck?
@@ -160,6 +161,7 @@ extension HostPlatform {
     package var lid: (any LidState)? { nil }
     /// Cannot tell which shells serve.
     package var serverProbe: (any ServerProbe)? { nil }
+    package var loopbackPeers: any LoopbackPeers { UnknownLoopbackPeers() }
     /// A Mac's sandbox is the system's own.
     package func sandboxCheck() async -> SandboxCheck? { nil }
 

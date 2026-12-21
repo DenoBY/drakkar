@@ -867,7 +867,7 @@ struct WorktreeHooksTests {
 
     @Test("Drakkar answers a long copy at its own deadline, before curl's: the hook links nothing")
     func drakkarAnswersBeforeCurl() async throws {
-        #expect(WorktreeHooks.copyTimeout >= HookServerTiming().copyDeadline.components.seconds + 2)
+        #expect(WorktreeHooks.copyTimeout >= HookLimits.standard.copy.components.seconds + 2)
         let setup = try await Setup()
         try await Self.ignoreClaudeFiles(in: setup)
         // curl and the copy wait past the hang guard: only Drakkar's own deadline lets the hook end.
@@ -877,12 +877,8 @@ struct WorktreeHooksTests {
         #expect(text.contains(deadline))
         try text.replacingOccurrences(of: deadline, with: "-m 3600 ")
             .write(toFile: script, atomically: true, encoding: .utf8)
-        let receiver = RecordingHookReceiver()
-        let server = LocalHookServer(
-            receiver: receiver,
-            token: "t0k",
-            timing: HookServerTiming(copyDeadline: .seconds(1))
-        )
+        let receiver = RecordingHookReceiver(limits: HookLimits(copy: .seconds(1)))
+        let server = LocalHookServer(receiver: receiver, token: "t0k")
         let endpoint = try await server.start()
         let stopped = Mutex(false)
         receiver.fill.withLock {

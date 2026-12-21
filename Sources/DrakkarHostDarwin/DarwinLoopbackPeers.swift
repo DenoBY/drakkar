@@ -1,5 +1,10 @@
 import Darwin
+import DrakkarHost
 import DrakkarModel
+
+extension DarwinPlatform {
+    package var loopbackPeers: any LoopbackPeers { DarwinLoopbackPeers() }
+}
 
 /// ``LoopbackPeers`` from the kernel's file tables through libproc, the way `lsof` reads them: macOS tells the
 /// process of a peer only for a Unix socket (`LOCAL_PEERPID`), not for TCP.

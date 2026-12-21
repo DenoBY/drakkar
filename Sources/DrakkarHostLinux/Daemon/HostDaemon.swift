@@ -216,7 +216,11 @@ package actor HostDaemon: HostDaemonControl {
         let traced = getenv("DRAKKAR_HOST_HOOK_TRACE") != nil
         let hookLog = log
         do {
-            hooks = await HookListener.start(keptIn: try folder.machineStateFolder() + "/hooks.json", log: log) {
+            hooks = await HookListener.start(
+                keptIn: try folder.machineStateFolder() + "/hooks.json",
+                log: log,
+                routes: engine.hookRoutes
+            ) {
                 let pending = engine.queueHook($0)
                 if traced { hookLog.info("hook queued: \($0.route) \($0.body.count) bytes") }
                 return pending

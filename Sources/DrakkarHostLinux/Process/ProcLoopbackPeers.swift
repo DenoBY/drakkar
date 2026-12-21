@@ -7,6 +7,10 @@ import DrakkarModel
     import Glibc
 #endif
 
+extension LinuxPlatform {
+    package var loopbackPeers: any LoopbackPeers { ProcLoopbackPeers() }
+}
+
 /// ``LoopbackPeers`` from `/proc`: the inode of the connection's client end in `net/tcp` and `net/tcp6`, then the
 /// processes of the session whose `fd` links to that socket. `SO_PEERCRED` tells the peer of a Unix socket only.
 package struct ProcLoopbackPeers: LoopbackPeers {

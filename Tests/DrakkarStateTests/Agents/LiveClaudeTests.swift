@@ -29,12 +29,7 @@ final class RecordingHookServer: HookServer {
     init() {
         let (stream, continuation) = AsyncStream.makeStream(of: AgentEvent.self)
         events = stream
-        let relay = relay
-        server = LocalHookServer(
-            receiver: relay,
-            workspaceReports: { await relay.waitForReports(ofAgent: $0) },
-            flowChecks: { await relay.flowCheck($0) }
-        )
+        server = LocalHookServer(receiver: relay)
         let source = relay.events
         let received = received
         forwarding = Task {

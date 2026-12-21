@@ -10,43 +10,47 @@ import DrakkarProtocol
 // The intake of the agents' hooks: what the engine reads, it reads in the order the hooks' listener queued them
 // (``HookOrder``).
 extension HostEngine {
-    /// Queues a request of an agent on this machine to its host's hook listener, at once as the listener read it
-    /// whole: a hook or a status line is read, and its news told to the subscribers of `agents`, after every request
-    /// queued before it (``HookOrder``); a copy into an agent's copy (``fillAgentCopy(_:)``), a wait for reports and the
-    /// check of a flow line (``flowCheckAnswer(_:)``) wait on none.
+    package nonisolated var hookRoutes: Set<HookRoute> { role.hookRoutes }
+
+    /// Decides what becomes of each route on every machine, whose hook server only reads requests and writes answers.
     ///
-    /// - Parameters:
-    ///   - request: The request, its token checked.
-    ///   - copyDeadline: How long a copy into an agent's copy may take before the answer is 202 and the copy stops.
-    /// - Returns: The answer to the agent: 400 for a body that is not the route's; for a copy 200 once it is
-    ///   filled, 404 when the engine did nothing for it, so its hook links the agent's files itself; for a flow check
-    ///   the agent's JSON output, empty once the line's budget passed; for `/env` 404, as only the Mac's hook server
-    ///   gives the shim's secrets.
-    package nonisolated func queueHook(_ request: HookRequest, copyDeadline: Duration = AgentCopyPost.deadline)
+    /// Called as the request is read whole, before any task starts: hooks and status lines are read in that order
+    /// (``HookOrder``), the other routes wait on none.
+    package nonisolated func queueHook(_ request: HookRequest, limits: HookLimits = .standard)
         -> HookOrder.Pending<HookAnswer>
     {
+        guard hookRoutes.contains(request.route) else { return .now { .notFound } }
         switch request.route {
         case .copy:
-            return .now { await self.copy(request, within: copyDeadline) }
+            return .now { await self.copyAnswer(to: request, within: limits.copy) }
         case .reports:
-            return .now { await self.reportsAnswer(to: request) }
+            return .now {
+                await self.reportsAnswer(to: request, within: limits.reportWait)
+            } givenTooLate: {
+                $0.settle?(false)
+            }
         case .flow:
             return .now { await self.flowCheckAnswer(request) }
         case .mcp:
             return .now { await self.mcpAnswer(request) }
         case .env:
-            return .now { .notFound }
+            return .now { await self.window.environments.answer(request) }
         case .hook, .statusLine:
             let read = queueRead(request)
             return .now { await read.value(or: HookReceipt(answer: .empty)).answer }
         }
     }
 
-    /// Queues a request as ``queueHook(_:copyDeadline:)`` does and waits for its answer.
-    package func receiveHook(_ request: HookRequest, copyDeadline: Duration = AgentCopyPost.deadline) async
-        -> HookAnswer
-    {
-        await queueHook(request, copyDeadline: copyDeadline).value(or: .empty)
+    package func receiveHook(_ request: HookRequest, limits: HookLimits = .standard) async -> HookAnswer {
+        await queueHook(request, limits: limits).value(or: .empty)
+    }
+
+    package nonisolated func provideMCPTools(_ handler: any MCPToolHandler) {
+        window.tools.set(handler)
+    }
+
+    package nonisolated func provideAgentEnvironment(_ provider: AgentEnvironmentProvider) {
+        window.environments.set(provider)
     }
 
     /// Queues forgetting the session `session` after every request queued before (``forgetAgentSession(_:)``).
@@ -60,8 +64,7 @@ extension HostEngine {
         _ = hookOrder.enqueue { await self.agentGone(agentID) }
     }
 
-    /// Fills the agent's copy `request` names within `deadline` (``HookWaits/copy(_:within:fill:)``).
-    private nonisolated func copy(_ request: HookRequest, within deadline: Duration) async -> HookAnswer {
+    private nonisolated func copyAnswer(to request: HookRequest, within deadline: Duration) async -> HookAnswer {
         let status = await HookWaits.copy(request.body, within: deadline) { await self.fillAgentCopy($0) }
         return HookAnswer(status: status.code, body: [])
     }

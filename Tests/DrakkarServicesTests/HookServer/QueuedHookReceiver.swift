@@ -9,20 +9,22 @@ import Foundation
 protocol QueuedHookReceiver: HookReceiver {
     /// The order its reads run in.
     var order: HookOrder { get }
-    func receiveHook(_ body: Data, of agent: AgentKind, agentID: String?) async -> AgentHookReading?
-    func receiveStatusLine(_ body: Data, of agent: AgentKind, agentID: String?) async
+    func receiveHook(_ request: HookRequest) async -> HookAnswer
+    func receiveStatusLine(_ request: HookRequest) async -> HookAnswer
+    /// Answers a request that waits on no hook.
+    func answer(_ request: HookRequest) async -> HookAnswer
     func forget(session: String) async
 }
 
 extension QueuedHookReceiver {
-    func queueHook(_ body: Data, of agent: AgentKind, agentID: String?) -> @Sendable () async -> AgentHookReading? {
-        let read = order.enqueue { await self.receiveHook(body, of: agent, agentID: agentID) }
-        return { await read.value(or: AgentHookReading(events: [])) }
-    }
+    var routes: Set<HookRoute> { HookRoute.withShim }
 
-    func queueStatusLine(_ body: Data, of agent: AgentKind, agentID: String?) -> @Sendable () async -> Void {
-        let read = order.enqueue { await self.receiveStatusLine(body, of: agent, agentID: agentID) }
-        return { await read.value(or: ()) }
+    func queueHook(_ request: HookRequest) -> HookOrder.Pending<HookAnswer> {
+        switch request.route {
+        case .hook: order.enqueue { await self.receiveHook(request) }
+        case .statusLine: order.enqueue { await self.receiveStatusLine(request) }
+        case .mcp, .flow, .copy, .reports, .env: .now { await self.answer(request) }
+        }
     }
 
     func queueForget(session: String) {

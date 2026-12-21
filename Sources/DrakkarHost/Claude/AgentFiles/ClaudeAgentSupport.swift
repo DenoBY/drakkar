@@ -226,8 +226,7 @@ package enum ClaudeAgentSupport {
     ) throws(AgentFileFailure) -> Written {
         let own = (try? StoredFile.read(user.settings)).flatMap { $0 }.flatMap(Self.statusLineCommand(in:))
         // A server's files hold no token: its agents get it from their environment, which the host launches them with.
-        let mcpURL = String(hookURL.dropLast(HookRoute.hook.rawValue.count)) + HookRoute.mcp.rawValue
-        let address = HookAddress(hookURL: hookURL, mcpURL: mcpURL, token: "")
+        let address = HookAddress(hookURL: hookURL, mcpURL: HookRoute.mcp.url(besideHookURL: hookURL), token: "")
         return try write(for: address, profile: .server(own: own, env: env), in: support)
     }
 

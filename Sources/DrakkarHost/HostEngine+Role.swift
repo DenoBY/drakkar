@@ -25,6 +25,16 @@ extension HostEngine {
         /// server's outlive every client.
         var keepsChildStarts: Bool { self == .server }
 
+        var hookRoutes: Set<HookRoute> {
+            switch self {
+            case .userMac: HookRoute.withShim
+            case .server: HookRoute.withoutShim
+            case .scheduler: []
+            }
+        }
+
+        var windowAnswersTools: Bool { self != .server }
+
         /// Whether the index of the sessions names them by workspace, as a server's agents start in its workspaces.
         var indexesSessionsByWorkspace: Bool { self == .server }
 

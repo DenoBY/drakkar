@@ -196,6 +196,7 @@ struct InProcessHost: HostUnderTest {
             liveSessions: liveSessions,
             deleteParts: deleteParts
         )
+        EngineWindow.open(on: engine)
     }
 
     var identity: HostEngine.Identity { engine.identity }

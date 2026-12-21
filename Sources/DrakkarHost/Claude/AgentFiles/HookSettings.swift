@@ -120,7 +120,7 @@ package enum HookSettings {
     static let reportsCommand = [
         #"[ -n "${\#(DrakkarEnvironment.hookURL)}" ] || exit 0"#,
         #"reports=$(curl -s -f -m \#(reportWaitSeconds + 30) -X POST -H 'Content-Type: application/json' -K /dev/fd/3"#
-            + #" --data-binary @- "${\#(DrakkarEnvironment.hookURL)%/hook}/reports" 2>/dev/null 3<<DRAKKAR_HEADERS"#,
+            + #" --data-binary @- "${\#(DrakkarEnvironment.hookURL)%\#(HookRoute.hook.rawValue)}\#(HookRoute.reports.rawValue)" 2>/dev/null 3<<DRAKKAR_HEADERS"#,
         #"header = "\#(HookHeader.token): \#(HookGate.unexpandedToken)""#,
         #"header = "\#(HookHeader.agent): ${\#(DrakkarEnvironment.agentID)}""#,
         "DRAKKAR_HEADERS",

@@ -1,3 +1,4 @@
+import DrakkarHost
 import DrakkarModel
 import DrakkarTestSupport
 import Foundation
@@ -30,6 +31,11 @@ struct FlowCheckServerTests {
     private let body = Data(#"{"hook_event_name":"Stop","session_id":"\#(testSession)","stop_hook_active":false}"#.utf8)
     private let decision = Data(#"{"decision":"block","reason":"Tests fail."}"#.utf8)
 
+    private func flowURL(of endpoint: HookEndpoint, line: String, check: String, limit: Duration) throws -> URL {
+        let hookURL = endpoint.url.absoluteString
+        return try #require(URL(string: FlowHooks.flowURL(hookURL: hookURL, line: line, check: check, limit: limit)))
+    }
+
     private func post(
         _ url: URL,
         token: String?,
@@ -54,14 +60,10 @@ struct FlowCheckServerTests {
         // Long enough for a loaded machine to send the request in full: a shorter one cut the connection
         // before the request was read (NSURLErrorDomain -1005). The line's minute keeps the check's own deadline
         // out of the way.
-        let receiver = RecordingHookReceiver()
-        let seen = Mutex<[FlowCheckRequest]>([])
+        let seen = Mutex<[HookRequest]>([])
         let serverPort = Mutex<Int?>(nil)
         let decision = decision
-        let server = LocalHookServer(
-            receiver: receiver,
-            token: "t0k",
-            limits: HookLimits(requestTimeout: .seconds(5)),
+        let receiver = RecordingHookReceiver(
             flowChecks: { request in
                 seen.withLock { $0.append(request) }
                 // An idle connection opened now times out after the check's: once the server cuts it, the
@@ -73,17 +75,21 @@ struct FlowCheckServerTests {
                 return decision
             }
         )
+        let server = LocalHookServer(
+            receiver: receiver,
+            token: "t0k",
+            limits: HookLimits(requestTimeout: .seconds(5))
+        )
         let endpoint = try await server.start()
         serverPort.withLock { $0 = endpoint.url.port }
-        let url = endpoint.flowURL(line: "tests", check: "c0ffee", limit: .seconds(60))
+        let url = try flowURL(of: endpoint, line: "tests", check: "c0ffee", limit: .seconds(60))
         let (status, reply) = try await post(url, token: "t0k")
         #expect(status == 200)
         #expect(reply == decision)
-        #expect(
-            seen.withLock { $0 } == [
-                FlowCheckRequest(agent: .claude, agentID: "pane-1", line: "tests", check: "c0ffee", body: body)
-            ]
-        )
+        let checked = seen.withLock { $0 }
+        #expect(checked.map(\.flow) == [FlowCheckCall(line: "tests", check: "c0ffee", limit: .seconds(60))])
+        #expect(checked.map(\.agentID) == ["pane-1"] && checked.map(\.agent) == [.claude])
+        #expect(checked.map(\.body) == [[UInt8](body)])
 
         // A real hook after it is the first event: the check never reached the stream.
         _ = try await post(endpoint.url, token: "t0k")
@@ -94,19 +100,20 @@ struct FlowCheckServerTests {
 
     @Test("A busy check pool refuses more checks with 503, while /hook still answers")
     func separatePool() async throws {
-        let receiver = RecordingHookReceiver()
         let gate = Gate()
-        let server = LocalHookServer(
-            receiver: receiver,
-            token: "t0k",
-            limits: HookLimits(generalConnections: 4, longRequests: 2),
+        let receiver = RecordingHookReceiver(
             flowChecks: { _ in
                 await gate.wait()
                 return nil
             }
         )
+        let server = LocalHookServer(
+            receiver: receiver,
+            token: "t0k",
+            limits: HookLimits(generalConnections: 4, longRequests: 2)
+        )
         let endpoint = try await server.start()
-        let url = endpoint.flowURL(line: "tests", check: "c0ffee", limit: .seconds(60))
+        let url = try flowURL(of: endpoint, line: "tests", check: "c0ffee", limit: .seconds(60))
         let first = Task { try await post(url, token: "t0k") }
         let second = Task { try await post(url, token: "t0k") }
         #expect(await eventually { server.openLongRequests == 2 })
@@ -146,7 +153,7 @@ struct FlowCheckServerTests {
         #expect(await eventually { server.openLongRequests == 1 })
         #expect(await eventually { server.openConnections == 0 })
 
-        let check = endpoint.flowURL(line: "tests", check: "c0ffee", limit: .seconds(1))
+        let check = try flowURL(of: endpoint, line: "tests", check: "c0ffee", limit: .seconds(1))
         #expect(try await post(check, token: "t0k").0 == 503)
         #expect(try await post(endpoint.url, token: "t0k").0 == 200)
 
@@ -161,20 +168,18 @@ struct FlowCheckServerTests {
         // The default request timeout, 10 s, does not cut the request before it is read, as 200 ms did
         // under load; once it is read, only the check's deadline, 1 s plus FlowCheckCall.margin, ends it. The check and
         // the caller wait longer than the hang guard: no other end comes first.
-        let receiver = RecordingHookReceiver()
         let (ends, ended) = AsyncStream.makeStream(of: Bool.self)
-        let server = LocalHookServer(
-            receiver: receiver,
-            token: "t0k",
+        let receiver = RecordingHookReceiver(
             flowChecks: { _ in
                 try? await Task.sleep(for: .seconds(3600))
                 ended.yield(Task.isCancelled)
                 return nil
             }
         )
+        let server = LocalHookServer(receiver: receiver, token: "t0k")
         let endpoint = try await server.start()
         let started = ContinuousClock.now
-        let url = endpoint.flowURL(line: "tests", check: "c0ffee", limit: .seconds(1))
+        let url = try flowURL(of: endpoint, line: "tests", check: "c0ffee", limit: .seconds(1))
         let (status, reply) = try await post(url, token: "t0k", timeout: 3600)
         #expect(status == 200 && reply.isEmpty)
         // Not before the deadline; a loaded machine only makes the wait longer.
@@ -187,25 +192,22 @@ struct FlowCheckServerTests {
 
     @Test("A check without a line is 400, without the token 403; neither reaches the provider")
     func refused() async throws {
-        let receiver = RecordingHookReceiver()
         let asked = Mutex(0)
-        let server = LocalHookServer(
-            receiver: receiver,
-            token: "t0k",
+        let receiver = RecordingHookReceiver(
             flowChecks: { _ in
                 asked.withLock { $0 += 1 }
                 return nil
             }
         )
+        let server = LocalHookServer(receiver: receiver, token: "t0k")
         let endpoint = try await server.start()
         let base = endpoint.url.deletingLastPathComponent().appending(path: "flow")
         #expect(
             try await post(base.appending(queryItems: [URLQueryItem(name: "flow", value: "w")]), token: "t0k").0 == 400
         )
-        #expect(
-            try await post(endpoint.flowURL(line: "l", check: "c0ffee", limit: .seconds(1)), token: "wrong").0 == 403
-        )
-        #expect(try await post(endpoint.flowURL(line: "l", check: "c0ffee", limit: .seconds(1)), token: "t0k").0 == 200)
+        let check = try flowURL(of: endpoint, line: "l", check: "c0ffee", limit: .seconds(1))
+        #expect(try await post(check, token: "wrong").0 == 403)
+        #expect(try await post(check, token: "t0k").0 == 200)
         #expect(asked.withLock { $0 } == 1)
         await server.stop()
     }
