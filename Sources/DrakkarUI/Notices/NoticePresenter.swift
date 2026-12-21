@@ -54,7 +54,7 @@ package final class NoticePresenter {
         case .hookServerLost(let agent):
             var face = NoticeFace(
                 mark: .dot(.error),
-                title: Self.lostTitle(agent),
+                title: NoticeContent.hookServer(.lost(agent: agent)).words(from: .app).title,
                 text: "Statuses and flow checks pause."
             )
             face.tab = "Hook server"
@@ -90,7 +90,7 @@ package final class NoticePresenter {
     /// `docs/ changed on this Mac and HardBox` with Choose…, which asks which version every machine keeps over the
     /// project's Workspace settings, as Choose beside the line there does.
     func sharedFilesFace(_ conflict: SharedFilesConflict, of notice: Notice, inHistory: Bool) -> NoticeFace {
-        var face = NoticeFace(mark: .dot(.waiting), title: conflict.title, text: conflict.detail)
+        var face = NoticeFace(mark: .dot(.waiting), notice.words)
         face.links = links([chooseLink(conflict, of: notice)], of: notice, inHistory)
         if face.project == nil, notice.source.projectName == nil { face.project = conflict.projectName }
         return face
@@ -129,8 +129,7 @@ package final class NoticePresenter {
 
     /// Undo puts the tasks back last deleted first: each index holds with the ones deleted before it gone.
     private func deletedTasksFace(_ items: [BacklogNotice.Item], of notice: Notice, inHistory: Bool) -> NoticeFace {
-        let words = notice.content.bannerWords
-        var face = NoticeFace(mark: .dot(.done), title: words.title, text: words.detail)
+        var face = NoticeFace(mark: .dot(.done), notice.words)
         let root = notice.source.project
         let undo = action("Undo", .undo, of: notice, undone: true) { [store] in
             guard let root else { return }
@@ -144,8 +143,7 @@ package final class NoticePresenter {
 
     /// What automations, connections and the Inbox tell: `Show` leads to the thing, `Undo` brings it back.
     private func automationFace(_ told: AutomationNotice, of notice: Notice, inHistory: Bool) -> NoticeFace {
-        let words = told.words
-        var face = NoticeFace(mark: Self.mark(of: Self.tone(of: told)), title: words.title, text: words.detail)
+        var face = NoticeFace(mark: Self.mark(of: Self.tone(of: told)), notice.words)
         let action: NoticeAction
         switch told {
         case .changed, .inboxItem, .callFailed, .signInExpired:
@@ -234,7 +232,7 @@ package final class NoticePresenter {
 
     /// A project's excluded folders changed by the user, with Undo.
     private func excludedFoldersFace(_ change: ExcludedFolderUndo, of notice: Notice, inHistory: Bool) -> NoticeFace {
-        var face = NoticeFace(mark: .dot(.done), title: change.title, text: nil)
+        var face = NoticeFace(mark: .dot(.done), notice.words)
         let undo = action("Undo", .undo, of: notice, undone: true) { [store] in
             store.preferences.undoExcludedFolders(change)
         }
@@ -244,19 +242,18 @@ package final class NoticePresenter {
 
     /// The notices of Drakkar itself and the replies to the user's own actions.
     private func appFace(of notice: Notice, inHistory: Bool) -> NoticeFace {
+        let words = notice.words
         switch notice.content {
-        case .welcome(let message):
-            return NoticeFace(mark: .dot(.error), title: message, text: "Remove it from the list or open its new place")
+        case .welcome:
+            return NoticeFace(mark: .dot(.error), words)
         case .update(let update):
             return updateFace(update, of: notice, inHistory: inHistory)
-        case .copied(let title, let detail):
-            return NoticeFace(mark: .dot(.done), title: title, text: detail)
-        case .terminal(let title, let body):
-            var face = NoticeFace(mark: .terminal, title: title, text: body)
+        case .terminal:
+            var face = NoticeFace(mark: .terminal, words)
             face.links = links(goToTab(of: notice, inHistory: inHistory), of: notice, inHistory)
             return face
         case .flowDeleted(let deletion):
-            var face = NoticeFace(mark: .dot(.done), title: deletion.title, text: deletion.detail)
+            var face = NoticeFace(mark: .dot(.done), words)
             face.tab = "Settings › Flows"
             let undo = action("Undo", .undo, of: notice, undone: true) { [store] in
                 Task { _ = try? await store.flows.deletions.undo(deletion.id) }
@@ -270,38 +267,35 @@ package final class NoticePresenter {
         case .automation(let told):
             return automationFace(told, of: notice, inHistory: inHistory)
         case .message(let message):
-            var face = NoticeFace(mark: Self.mark(of: message.tone), title: message.title, text: message.detail)
-            face.alert = message.alert
-            return face
+            return NoticeFace(mark: Self.mark(of: message.tone), words)
+        case .copied:
+            return NoticeFace(mark: .dot(.done), words)
         default:
-            return NoticeFace(mark: .dot(.done), title: notice.content.bannerWords.title)
+            return NoticeFace(mark: .dot(.done), title: words.title)
         }
     }
 
     /// A place taken from a server, or a project's row taken off the list, with Undo that puts it back; what the
     /// purge of a project left, with Show in Finder on this Mac.
     private func removalFace(of notice: Notice, inHistory: Bool) -> NoticeFace {
+        let words = notice.words
         switch notice.content {
         case .placeRemoved(let removed):
-            var face = NoticeFace(mark: .dot(.done), title: removed.title)
+            var face = NoticeFace(mark: .dot(.done), words)
             let undo = action("Undo", .undo, of: notice, undone: true) { [store] in
                 Task { await store.placeRemovals.undoPlaceRemovalTellingFailure(removed) }
             }
             face.links = links([undo], of: notice, inHistory)
             return face
         case .projectRemoved(let removed):
-            var face = NoticeFace(
-                mark: .dot(.done),
-                title: removed.title,
-                text: removed.detail.isEmpty ? nil : removed.detail
-            )
+            var face = NoticeFace(mark: .dot(.done), words)
             let undo = action("Undo", .undo, of: notice, undone: true) { [store] in
                 store.projectTrash.undoProjectRemoval(removed)
             }
             face.links = links([undo], of: notice, inHistory)
             return face
         case .purgeLeftover(let leftover):
-            var face = NoticeFace(mark: .dot(.error), title: leftover.title, text: leftover.detail)
+            var face = NoticeFace(mark: .dot(.error), words)
             if let folder = leftover.folder {
                 let show = open("Show in Finder", of: notice) {
                     NSWorkspace.shared.activateFileViewerSelecting([FinderPaths.nearestItem(to: folder)])
@@ -310,7 +304,7 @@ package final class NoticePresenter {
             }
             return face
         default:
-            return NoticeFace(mark: .dot(.done), title: notice.content.bannerWords.title)
+            return NoticeFace(mark: .dot(.done), title: words.title)
         }
     }
 
@@ -335,43 +329,18 @@ package final class NoticePresenter {
         return marks.machine(of: .workspace(project.workspace(of: tab).path.path))
     }
 
-    private func agentName(of notice: Notice) -> String {
-        (notice.source.agent ?? .defaultAgent).name
-    }
-
     /// `claude asks to run · swift test`, `claude finished`, `claude created 3 workspaces`, with Go to tab.
     private func agentFace(_ state: AgentStateNotice, of notice: Notice, inHistory: Bool) -> NoticeFace {
-        let name = agentName(of: notice)
-        var face: NoticeFace
-        switch state.kind {
-        case .needsYou:
-            if let ask = state.ask {
-                let verb = ask.verb.rawValue
-                let asks = verb.prefix(1).lowercased() + verb.dropFirst()
-                face = NoticeFace(mark: .dot(.waiting), title: "\(name) \(asks)")
-                face.text = ask.summary
-                face.textIsCode = ask.isCode
-            } else {
-                face = NoticeFace(mark: .dot(.waiting), title: "\(name) needs you", text: state.body)
+        let mark: NoticeMark =
+            switch state.kind {
+            case .needsYou: .dot(.waiting)
+            case .finished: .dot(.done)
+            case .failed: .dot(.error)
+            case .limit: .dot(.limit)
+            case .workspacesCreated: .agent(notice.source.agent ?? .defaultAgent)
             }
-        case .finished:
-            face = NoticeFace(mark: .dot(.done), title: "\(name) finished")
-        case .failed:
-            // The body is `Failed · server error`: the title says it failed, the text why.
-            let reason = state.body.split(separator: " · ", maxSplits: 1).dropFirst().first.map(String.init)
-            face = NoticeFace(mark: .dot(.error), title: "\(name) failed", text: reason)
-        case .limit:
-            // The body is `Usage limit · resets at 20:20`, or `Usage limit` when the time is not known.
-            let reset = state.body.split(separator: " · ", maxSplits: 1).dropFirst().first.map(String.init)
-            face = NoticeFace(mark: .dot(.limit), title: "\(name) hit the usage limit", text: reset)
-        case .workspacesCreated:
-            let parts = state.body.split(separator: " · ", maxSplits: 1).map(String.init)
-            face = NoticeFace(
-                mark: .agent(notice.source.agent ?? .defaultAgent),
-                title: parts.first ?? state.body,
-                text: parts.count > 1 ? parts[1] : nil
-            )
-        }
+        var face = NoticeFace(mark: mark, notice.words)
+        if state.kind == .needsYou, let ask = state.ask { face.textIsCode = ask.isCode }
         let title = state.kind == .workspacesCreated ? "Show" : "Go to tab"
         face.links = links(goToTab(of: notice, inHistory: inHistory, title: title), of: notice, inHistory)
         return face
@@ -382,18 +351,18 @@ package final class NoticePresenter {
     /// history, where the bell's row of it stands; a lost link and a failed update with Open Machines, a workspace
     /// gone there with Go to tab.
     private func machineFace(_ news: MachineNotice, of notice: Notice, inHistory: Bool) -> NoticeFace {
-        let words = news.words
+        let words = notice.words
         var face: NoticeFace
         var actions: [NoticeAction] = []
         switch news {
         case .moved, .restarted:
-            face = NoticeFace(mark: .dot(news.isMoved ? .done : .error), title: words.title, text: words.detail)
+            face = NoticeFace(mark: .dot(news.isMoved ? .done : .error), words)
             actions = goToTab(of: notice, inHistory: inHistory, title: "Show")
         case .signInExpired(let machine, _):
-            face = NoticeFace(mark: .dot(.error), title: words.title, text: words.detail)
+            face = NoticeFace(mark: .dot(.error), words)
             actions = [open("Sign in…", of: notice) { [weak self] in self?.perform(.signIn(machine), on: machine) }]
         case .attention(let concern):
-            face = NoticeFace(mark: .dot(.waiting), title: words.title, text: words.detail)
+            face = NoticeFace(mark: .dot(.waiting), words)
             let request: MachineAction? =
                 switch concern.fix {
                 case .signIn: .signIn(concern.machine)
@@ -403,17 +372,17 @@ package final class NoticePresenter {
             actions = [open(concern.link, of: notice) { [weak self] in self?.perform(request, on: concern.machine) }]
         case .away(let summary):
             let mark = NoticeMark.dot(summary.waiting > 0 ? .waiting : .done)
-            face = NoticeFace(mark: mark, title: summary.title, text: summary.text)
+            face = NoticeFace(mark: mark, words)
             let show = open("Show", of: notice) { [store] in store.showHistory(of: notice) }
             face.onClick = show.run
             actions = [show]
         case .linkLost(let machine, _), .updateFailed(let machine, _):
-            face = NoticeFace(mark: .dot(.error), title: words.title, text: words.detail)
+            face = NoticeFace(mark: .dot(.error), words)
             actions = [open("Open Machines", of: notice) { [weak self] in self?.perform(nil, on: machine) }]
         case .backOnline:
-            face = NoticeFace(mark: .dot(.done), title: words.title, text: words.detail)
+            face = NoticeFace(mark: .dot(.done), words)
         case .workspaceLost:
-            face = NoticeFace(mark: .dot(.error), title: words.title, text: words.detail)
+            face = NoticeFace(mark: .dot(.error), words)
             actions = goToTab(of: notice, inHistory: inHistory)
         }
         // A machine's news is Drakkar's own: no project or tab line.
@@ -446,11 +415,7 @@ package final class NoticePresenter {
 
     /// `Task added`, `Tasks done ×3` with Show, which a click does too; `Task deleted` with Undo.
     private func backlogFace(_ changes: BacklogNotice, of notice: Notice, inHistory: Bool) -> NoticeFace {
-        var face = NoticeFace(
-            mark: .agent(notice.source.agent ?? .defaultAgent),
-            title: Self.backlogWords(changes.change, plural: changes.items.count > 1),
-            text: changes.items.map(\.task.title).joined(separator: ", ")
-        )
+        var face = NoticeFace(mark: .agent(notice.source.agent ?? .defaultAgent), notice.words)
         let show = open("Show", of: notice) { [store] in store.backlogs.showBacklog(of: changes) }
         if changes.change == .deleted {
             let undo = action("Undo", .undo, of: notice, undone: true) { [store] in
@@ -467,22 +432,13 @@ package final class NoticePresenter {
         return face
     }
 
-    /// `Task added`, `Tasks added`: the count goes after the title as ×N.
-    static func backlogWords(_ change: BacklogNotice.Change, plural: Bool) -> String {
-        switch change {
-        case .added: plural ? "Tasks added" : "Task added"
-        case .done: plural ? "Tasks done" : "Task done"
-        case .deleted: plural ? "Tasks deleted" : "Task deleted"
-        }
-    }
-
     /// `✻ claude added a check · swift test` with Allow, Show and Undo.
     private func flowFace(_ changes: [FlowNotice], of notice: Notice, inHistory: Bool) -> NoticeFace {
         guard let last = changes.last else { return NoticeFace(mark: .agent(.defaultAgent), title: "") }
-        // The place line already names the agent's project and tab; a follow-up says what to do.
-        var face = NoticeFace(mark: .agent(last.agent), title: last.title, text: last.isProblem ? last.detail : nil)
+        let words = notice.words
+        var face = NoticeFace(mark: .agent(last.agent), words)
         // A server's agent has no tab in the window: its place is the agent and its machine, `claude on dev-1`.
-        if last.machine != nil, !last.isProblem { face.tab = last.detail }
+        if last.machine != nil { face.tab = words.author }
         var actions: [NoticeAction] = []
         // Allow approves the command the title shows, so the title must show it uncut: the view also leaves Allow out
         // when ×N, the server's label or a history row's time take the room it needs.
@@ -519,7 +475,7 @@ package final class NoticePresenter {
         var face: NoticeFace
         switch shown.kind {
         case .agentSaved:
-            face = NoticeFace(mark: agentMark, title: shown.title, text: shown.detail)
+            face = NoticeFace(mark: agentMark, notice.words)
             face.toolTip = "Setup and teardown wait for Allow in Workspace settings"
             if let settings { actions.append(settings) }
             actions.append(
@@ -527,9 +483,8 @@ package final class NoticePresenter {
                     Task { await store.appNotices.undoWorkspaceSettings(shown) }
                 }
             )
-        case .notSetUp(let notCopied):
-            let detail = notCopied.isEmpty ? shown.detail : "Not copied: \(notCopied.listed)"
-            face = NoticeFace(mark: .dot(.waiting), title: shown.title, text: detail)
+        case .notSetUp:
+            face = NoticeFace(mark: .dot(.waiting), notice.words)
             if let project {
                 let ask = open("Ask \(AgentKind.defaultAgent.name)", of: notice) { SetupAssistant.ask(in: project) }
                 actions.append(ask)
@@ -542,7 +497,7 @@ package final class NoticePresenter {
             }
         case .undoFailed:
             // A follow-up keeps the agent's mark, as the flow notices' do.
-            face = NoticeFace(mark: agentMark, title: shown.title, text: shown.detail)
+            face = NoticeFace(mark: agentMark, notice.words)
             if let settings { actions.append(settings) }
         }
         face.links = links(actions, of: notice, inHistory)
@@ -555,12 +510,12 @@ package final class NoticePresenter {
         var face: NoticeFace
         switch shown.kind {
         case .failed:
-            face = NoticeFace(mark: .dot(.waiting), title: shown.title, text: shown.detail)
+            face = NoticeFace(mark: .dot(.waiting), notice.words)
             face.links = links(teardownLinks(shown.entry, of: notice), of: notice, inHistory)
         case .erased:
-            face = NoticeFace(mark: .dot(.done), title: shown.title, text: shown.detail)
+            face = NoticeFace(mark: .dot(.done), notice.words)
         case .leftover:
-            face = NoticeFace(mark: .dot(.error), title: shown.title, text: shown.detail)
+            face = NoticeFace(mark: .dot(.error), notice.words)
         }
         if face.project == nil, notice.source.projectName == nil { face.project = shown.project.lastPathComponent }
         return face
@@ -590,32 +545,16 @@ package final class NoticePresenter {
     /// The hook server lost its port, listens again, or agents lost Drakkar's tools.
     private func hookFace(_ kind: HookServerNotice.Kind, of notice: Notice, inHistory: Bool) -> NoticeFace {
         switch kind {
-        case .lost(let agent):
-            var face = NoticeFace(
-                mark: .dot(.error),
-                title: Self.lostTitle(agent),
-                text: "The hook server stopped; statuses and flow checks pause."
-            )
+        case .lost:
+            var face = NoticeFace(mark: .dot(.error), notice.words)
             face.links = links([restartListening(of: notice)], of: notice, inHistory)
             return face
         case .listeningAgain:
-            return NoticeFace(
-                mark: .dot(.waiting),
-                title: "Listening again",
-                text: "Agents started earlier still use the old address: restart them to see their status."
-            )
-        case .toolsUnreachable(let agent, let version):
+            return NoticeFace(mark: .dot(.waiting), notice.words)
+        case .toolsUnreachable:
             // No link: the only way out is a Drakkar update.
-            return NoticeFace(
-                mark: .dot(.error),
-                title: "\(agent.name) can’t use Drakkar’s tools",
-                text: Self.toolsUnreachableDetail(agent: agent, version: version)
-            )
+            return NoticeFace(mark: .dot(.error), notice.words)
         }
-    }
-
-    private static func lostTitle(_ agent: AgentKind?) -> String {
-        "Drakkar lost touch with \(agent?.name ?? "agents")"
     }
 
     private func restartListening(of notice: Notice? = nil, closes: Bool = true) -> NoticeAction {
@@ -625,29 +564,9 @@ package final class NoticePresenter {
         }
     }
 
-    /// The text of "… can’t use Drakkar’s tools", with the version of the agent's program when known.
-    static func toolsUnreachableDetail(agent: AgentKind, version: String?) -> String {
-        let program = version.map { "\(agent.productName) \($0)" } ?? "This \(agent.productName)"
-        return "\(program) stopped filling in Drakkar’s settings for its tools. "
-            + "Agents can’t create or merge workspaces until Drakkar is updated."
-    }
-
     /// `claude made changes ×6` with the kinds and their ×N; Show opens the history, where each is a row.
     private func burstFace(_ burst: NoticeBurst, of notice: Notice, inHistory: Bool) -> NoticeFace {
-        let agent = notice.source.agent ?? .defaultAgent
-        let kinds = burst.members.map { member in
-            let words: String =
-                switch member.content {
-                case .backlog(let changes): Self.backlogWords(changes.change, plural: member.count > 1)
-                default: member.content.bannerWords.title
-                }
-            return member.count > 1 ? "\(words) ×\(member.count)" : words
-        }
-        var face = NoticeFace(
-            mark: .agent(agent),
-            title: "\(agent.name) made changes",
-            text: kinds.joined(separator: " · ")
-        )
+        var face = NoticeFace(mark: .agent(notice.source.agent ?? .defaultAgent), notice.words)
         let show = open("Show", of: notice) { [store] in store.showHistory(of: notice) }
         face.links = links([show], of: notice, inHistory)
         return face
@@ -657,16 +576,12 @@ package final class NoticePresenter {
     /// `gopls stopped` with why.
     private func serverFace(_ server: LanguageServerNotice, of notice: Notice, inHistory: Bool) -> NoticeFace {
         switch server {
-        case .stopped(let name, let reason):
-            return NoticeFace(mark: .dot(.error), title: "\(name) stopped", text: reason)
-        case .notInstalled(let name, let message):
-            var face = NoticeFace(mark: .dot(.waiting), title: "\(name) is not installed")
+        case .stopped:
+            return NoticeFace(mark: .dot(.error), notice.words)
+        case .notInstalled(_, let message):
+            var face = NoticeFace(mark: .dot(.waiting), notice.words)
             guard let install = LanguageServerInstall(notInstalledMessage: message) else { return face }
             let command = install.instruction
-            face.text =
-                install == .xcode
-                ? "It ships with Xcode. Install the command line tools with \(command)"
-                : "Install it with \(command)"
             var actions: [NoticeAction] = []
             if let project = project(of: notice), hooks?.app != nil {
                 let install = open("Install in terminal", of: notice) { [weak hooks] in

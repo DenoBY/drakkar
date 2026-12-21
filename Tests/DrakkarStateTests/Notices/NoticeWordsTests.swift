@@ -1,0 +1,193 @@
+import DrakkarModel
+import Foundation
+import Testing
+
+@testable import DrakkarState
+
+@MainActor
+@Suite("What a notice says, for its card and its banner")
+struct NoticeWordsTests {
+    private static let project = NoticeSource(
+        project: URL(filePath: "/tmp/shop", directoryHint: .isDirectory),
+        projectName: "shop"
+    )
+
+    private func notice(_ content: NoticeContent, from source: NoticeSource = .app) -> Notice {
+        let now = ContinuousClock.now
+        return Notice(
+            id: UUID(),
+            category: nil,
+            source: source,
+            content: content,
+            count: content.weight,
+            postedAt: now,
+            updatedAt: now,
+            lifetime: .standard
+        )
+    }
+
+    private func task(_ title: String) -> BacklogNotice.Item {
+        BacklogNotice.Item(task: BacklogTask(number: 1, title: title, createdAt: Date()))
+    }
+
+    @Test("A banner under the project's name says the card's title and text, joined")
+    func bannerSaysTheCardsWords() {
+        let told = notice(.project(.gitInitialized(branch: "main")), from: Self.project)
+        #expect(told.words == NoticeWords("Initialized git in shop", "Branch main · nothing committed yet"))
+        #expect(told.bannerLines.title == "shop")
+        #expect(told.bannerLines.body == "Initialized git in shop · Branch main · nothing committed yet")
+
+        let pushed = notice(.review(.pushed(remoteBranch: "fix", localBranch: "ws-2")), from: Self.project)
+        #expect(pushed.words.text == "from ws-2 · upstream set")
+        #expect(pushed.bannerLines.body == "Pushed fix to origin · from ws-2 · upstream set")
+
+        let changed = notice(.review(.changedOnDisk(path: "a.swift")), from: Self.project)
+        #expect(changed.bannerLines.body == "File changed on disk — diff refreshed · nothing rolled back · a.swift")
+    }
+
+    @Test("A banner of Drakkar itself has the title and the text as its two lines")
+    func bannerOfTheApp() {
+        let lost = notice(.hookServer(.lost(agent: nil)))
+        #expect(lost.bannerLines.title == "Drakkar lost touch with agents")
+        #expect(lost.bannerLines.body == "The hook server stopped; statuses and flow checks pause.")
+        #expect(notice(.hookServer(.lost(agent: .claude))).words.title == "Drakkar lost touch with claude")
+
+        let welcome = notice(.welcome("shop is gone"))
+        #expect(welcome.bannerLines.body == "Remove it from the list or open its new place")
+    }
+
+    @Test("claude can’t use Drakkar’s tools names the Claude Code version, or this Claude Code without one")
+    func toolsUnreachable() {
+        let versioned = notice(.hookServer(.toolsUnreachable(agent: .claude, version: "2.1.310"))).words
+        #expect(versioned.title == "claude can’t use Drakkar’s tools")
+        #expect(
+            versioned.text
+                == "Claude Code 2.1.310 stopped filling in Drakkar’s settings for its tools. "
+                + "Agents can’t create or merge workspaces until Drakkar is updated."
+        )
+        #expect(
+            notice(.hookServer(.toolsUnreachable(agent: .claude, version: nil))).words.text
+                == "This Claude Code stopped filling in Drakkar’s settings for its tools. "
+                + "Agents can’t create or merge workspaces until Drakkar is updated."
+        )
+    }
+
+    @Test("A banner puts a command before the text and the red lines under them")
+    func bannerOfCodeAndAlert() {
+        let failed = SetupFailedNotice(
+            workspace: "fix-login",
+            path: URL(filePath: "/tmp/shop/fix-login"),
+            host: HostID(rawValue: "mac"),
+            command: "npm ci",
+            code: 1,
+            error: "npm ERR! ERESOLVE"
+        )
+        let told = notice(.setupFailed(failed))
+        #expect(
+            told.words
+                == NoticeWords("Setup failed in fix-login", "exited with 1", code: "npm ci", alert: "npm ERR! ERESOLVE")
+        )
+        #expect(told.bannerLines.body == "npm ci exited with 1\nnpm ERR! ERESOLVE")
+
+        let fetch = notice(.project(.fetchFailed(lines: ["Couldn’t fetch origin: no route"])), from: Self.project)
+        #expect(fetch.words == NoticeWords("Fetch failed", alert: "Couldn’t fetch origin: no route"))
+        #expect(fetch.bannerLines.body == "Fetch failed · Couldn’t fetch origin: no route")
+    }
+
+    @Test("A banner names who changed a flow in words; a card leaves that to the agent's mark and the place line")
+    func flowAuthor() {
+        let change = FlowNotice(
+            windowID: UUID(),
+            agent: .claude,
+            title: "claude added a check",
+            detail: "claude in shop · main",
+            flow: "mine"
+        )
+        let told = notice(.flow([change]), from: Self.project)
+        #expect(told.words.text == nil)
+        #expect(told.words.author == "claude in shop · main")
+        #expect(told.bannerLines.body == "claude added a check · claude in shop · main")
+
+        let problem = FlowNotice(
+            windowID: UUID(),
+            agent: .claude,
+            title: "Couldn’t allow: it changed since it was shown",
+            detail: "look at it again",
+            flow: "mine",
+            isProblem: true
+        )
+        #expect(notice(.flow([problem])).words == NoticeWords(problem.title, "look at it again"))
+    }
+
+    @Test("An agent's state and its backlog changes keep the banner's own two lines")
+    func bannersOfTheirOwn() {
+        let source = NoticeSource(projectName: "shop", tab: UUID(), tabTitle: "main", agent: .claude)
+        let state = AgentStateNotice(kind: .limit, place: "shop · main", body: "Usage limit · resets at 20:20")
+        let limit = notice(.agent(state), from: source)
+        #expect(limit.words == NoticeWords("claude hit the usage limit", "resets at 20:20"))
+        #expect(limit.bannerLines.title == "shop · main")
+        #expect(limit.bannerLines.body == "Usage limit · resets at 20:20")
+
+        let added = BacklogNotice(
+            change: .added,
+            tabID: UUID(),
+            projectRoot: URL(filePath: "/tmp/shop"),
+            place: "main",
+            items: [task("First"), task("Second")],
+            changedAt: .now
+        )
+        let backlog = notice(.backlog(added), from: source)
+        #expect(backlog.words == NoticeWords("Tasks added", "First, Second"))
+        #expect(backlog.bannerLines.body == "Tasks added: 2 · First, Second")
+    }
+
+    @Test("A burst names the kinds folded in, each with its ×N")
+    func burst() {
+        let source = NoticeSource(projectName: "shop", tab: UUID(), tabTitle: "main", agent: .claude)
+        let added = BacklogNotice(
+            change: .added,
+            tabID: UUID(),
+            projectRoot: URL(filePath: "/tmp/shop"),
+            place: "main",
+            items: [task("First"), task("Second")],
+            changedAt: .now
+        )
+        let members = [notice(.backlog(added), from: source), notice(.message(NoticeMessage(.done, title: "Saved")))]
+        let told = notice(.burst(NoticeBurst(members: members)), from: source)
+        #expect(told.words == NoticeWords("claude made changes", "Tasks added ×2 · Saved"))
+    }
+
+    @Test("A merge says what it took, what became of the workspace and the synced files it updated")
+    func merged() {
+        let deleted = ReviewNotice.merged(
+            name: "ws-2",
+            target: "main",
+            commits: 2,
+            files: 1,
+            workspaceDeleted: true,
+            stash: "0123456789",
+            agentFiles: 3
+        )
+        #expect(
+            notice(.review(deleted)).words
+                == NoticeWords(
+                    "Merged ws-2 into main",
+                    "2 commits, 1 file · workspace deleted · your changes stay in stash 0123456 "
+                        + "· synced files updated: 3"
+                )
+        )
+        let later = ReviewNotice.merged(
+            name: "ws-2",
+            target: "main",
+            commits: 1,
+            files: 2,
+            workspaceDeleted: false,
+            stash: nil,
+            deletesAfterTurn: true
+        )
+        #expect(later.mergedText() == "1 commit, 2 files · deleted when claude’s turn ends")
+        #expect(later.mergedText(removedSince: true) == "1 commit, 2 files · workspace deleted")
+        #expect(later.mergedText(removedSince: false) == "1 commit, 2 files")
+        #expect(ReviewNotice.changedOnDisk(path: "a.swift").mergedText() == nil)
+    }
+}

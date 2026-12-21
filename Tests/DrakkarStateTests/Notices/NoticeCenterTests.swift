@@ -355,12 +355,10 @@ struct NoticeCenterTests {
             BacklogNotice.Item(task: BacklogTask(number: index + 1, title: title, createdAt: Date()), index: index)
         }
         let several = NoticeContent.tasksDeleted(items)
-        #expect(several.bannerWords.title == "Tasks deleted: 3")
-        #expect(several.bannerWords.detail == "First, Second, Third")
+        #expect(several.words(from: .app) == NoticeWords("Tasks deleted: 3", "First, Second, Third"))
         #expect(several.isBacklogDeletion)
         let one = NoticeContent.tasksDeleted(Array(items.prefix(1)))
-        #expect(one.bannerWords.title == "Task deleted")
-        #expect(one.bannerWords.detail == "First")
+        #expect(one.words(from: .app) == NoticeWords("Task deleted", "First"))
     }
 
     // MARK: - History

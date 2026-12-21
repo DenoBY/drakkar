@@ -273,7 +273,7 @@ struct ConnectionFolderProjectTests {
             Issue.record("No notice of the binding: \(notice.content)")
             return
         }
-        #expect(notice.content.bannerWords.title == "Bound shared to \(name)")
+        #expect(notice.words.title == "Bound shared to \(name)")
         #expect(change.was == ConnectionBinding(projects: [Self.other]))
         try await store.bind(folder: "shared", to: change.was, notifying: false)
         #expect(store.stopReason(of: morning) == nil)

@@ -32,7 +32,6 @@ package enum MachineNotice: Sendable, Hashable {
         if case .moved = self { true } else { false }
     }
 
-    /// What it tells in words, for a macOS banner and the history: its title and a detail.
     package var words: (title: String, detail: String?) {
         switch self {
         case .moved(let moved): ("\(moved.workspace) moved to \(moved.machine)", moved.detail)
@@ -40,7 +39,7 @@ package enum MachineNotice: Sendable, Hashable {
         case .signInExpired(let machine, let agents):
             ("Sign in to \(AgentKind.serverAgent.displayName) on \(machine)", Self.waiting(agents))
         case .attention(let concern): (concern.title, concern.text)
-        case .away(let summary): (summary.systemNotification.title, summary.systemNotification.body)
+        case .away(let summary): (summary.title, summary.text)
         case .linkLost(let machine, let reconnecting):
             (
                 "Lost connection to \(machine)",

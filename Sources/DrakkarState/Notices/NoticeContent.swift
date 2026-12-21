@@ -95,7 +95,7 @@ package struct NoticeBurst: Sendable, Hashable {
 
 /// What a notice tells, kind by kind, with the data its actions need.
 ///
-/// It holds values only: the UI turns it into words and runs its actions.
+/// It holds values only: ``NoticeWords`` says them, the UI gives them a look and runs their actions.
 package enum NoticeContent: Sendable, Hashable {
     /// An agent needs the user, finished, failed, or created workspaces.
     case agent(AgentStateNotice)
