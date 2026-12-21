@@ -107,6 +107,7 @@ struct AgentTurnsTests {
         let host = InProcessHost()
         await hook("UserPromptSubmit", #","prompt":"split it""#, on: host)
         await hook("Stop", #","last_assistant_message":"Created.""#, on: host)
+        await host.engine.waitForQueued()
         // The engine's own count, which finds no such workspace, waits until the snapshot is read.
         let (gate, open) = AsyncStream.makeStream(of: Void.self)
         defer { open.finish() }
