@@ -33,13 +33,13 @@ package enum HostCommands {
         return RemoteCommand(["/bin/sh", "-c", RemoteCommand.oneLine(removeScript), "sh", String(wait), build])
     }
 
+    private static let markFolders = HostMarks.folders.map { #""$root/\#($0)""# }.joined(separator: " ")
+    private static let ownMarks = HostMarks.folders.map { #""$root"/\#($0)/*@"$key""# }.joined(separator: " ")
+
     // As `HostInstaller.installScript`: one line through any login shell, no backslash or single quote. A process runs
     // from the folder when its program is there: the daemon, a session, an automation's run, Drakkar's Claude Code.
     // `others` counts the keys of other machines; without the server's own key it counts that one too, so a server
     // whose key is not known deletes nothing of a folder that holds any machine's part.
-    private static let markFolders = HostMarks.folders.map { #""$root/\#($0)""# }.joined(separator: " ")
-    private static let ownMarks = HostMarks.folders.map { #""$root"/\#($0)/*@"$key""# }.joined(separator: " ")
-
     static let removeScript = """
         n=$1 build=$2 root=$HOME/.drakkar-host
         busy() { for p in /proc/[0-9]*; do case $(readlink "$p/exe" 2>/dev/null) in "$root"/*) return 0 ;; esac; done; return 1; }
