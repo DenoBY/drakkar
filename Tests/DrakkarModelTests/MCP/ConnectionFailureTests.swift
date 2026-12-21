@@ -138,11 +138,12 @@ struct ConnectionFailureTests {
     @Test("Who called reads as the box names them")
     func callers() {
         #expect(
-            ConnectionCaller.agent(.project("/Users/dev/radar-reports")).label(agent: "claude")
+            ConnectionCaller.agent(.project("/Users/dev/radar-reports"), kind: .claude).label
                 == "claude in radar-reports"
         )
-        #expect(ConnectionCaller.agent(.scratch).label(agent: "claude") == "claude in Scratch")
-        #expect(ConnectionCaller.automation(tools: []).label(agent: "claude") == "an automation")
+        #expect(ConnectionCaller.agent(.scratch, kind: .claude).label == "claude in Scratch")
+        #expect(ConnectionCaller.agent(.scratch).label == "an agent in Scratch")
+        #expect(ConnectionCaller.automation(tools: []).label == "an automation")
     }
 
     @Test("A connection out of reach names nothing of whose it is; for Scratch, which reaches all, it is not there")

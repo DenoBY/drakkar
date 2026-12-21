@@ -209,7 +209,8 @@ extension HostSuites.HostConformanceTests {
     func postReports(agent: String, to host: any HostUnderTest) async throws -> String {
         switch host {
         case let local as InProcessHost:
-            let answer = await local.engine.receiveHook(HookRequest(route: .reports, agentID: agent, body: []))
+            let reports = HookRequest(route: .reports, agent: .claude, agentID: agent, body: [])
+            let answer = await local.engine.receiveHook(reports)
             answer.settle?(true)
             #expect(answer.status == 200)
             return String(bytes: answer.body, encoding: .utf8) ?? ""

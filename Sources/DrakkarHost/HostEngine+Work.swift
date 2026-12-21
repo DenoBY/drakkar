@@ -547,7 +547,7 @@ extension HostEngine {
             queueTake(.reportWakeLapsed(id), of: agentID)
             return
         }
-        let grace = workWaits.reportWakeGrace ?? wakeGrace(of: turns[agentID]?.kind ?? .defaultAgent)
+        let grace = workWaits.reportWakeGrace ?? wakeGrace(of: turns.kind(of: agentID))
         background.follow { [weak self] in
             guard (try? await Task.sleep(for: grace)) != nil else { return }
             self?.queueTake(.reportWakeLapsed(id), of: agentID)

@@ -281,6 +281,7 @@ extension HostSuites.HostConformanceTests {
             let answer = await local.engine.receiveHook(
                 HookRequest(
                     route: .flow,
+                    agent: .claude,
                     agentID: agent,
                     body: Array(body.utf8),
                     flow: FlowCheckCall(uri: "/flow?line=\(line.id)&check=\(check)&limit=\(limit)")

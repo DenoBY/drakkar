@@ -55,7 +55,7 @@ struct WindowMergeToolTests {
         {
             var arguments: [String: JSONValue] = agentID == "pane-main" ? ["workspace": .string(name)] : [:]
             if delete { arguments["delete"] = true }
-            return await server.engine.answerTool(
+            return await server.engine.answerClientTool(
                 AgentToolParams(
                     agentID: agentID,
                     tool: DrakkarMCPTools.mergeWorkspace,

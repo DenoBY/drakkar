@@ -10,8 +10,8 @@
 /// nothing.
 package enum ConnectionCaller: Sendable, Hashable {
     /// An agent of a project, by its root on the machine, which reaches what is bound to it, or of Scratch, which
-    /// reaches every connection; and the folder of its task.
-    case agent(ConnectionTarget, folder: String? = nil)
+    /// reaches every connection; the folder of its task; and its kind, `nil` when the caller did not tell it.
+    case agent(ConnectionTarget, folder: String? = nil, kind: AgentKind? = nil)
     /// The agent of an automation's run: the tools the automation turned on, each `<connection>.<tool>`; and the
     /// automation's `data/`.
     case automation(tools: Set<String>, folder: String? = nil)
@@ -19,7 +19,7 @@ package enum ConnectionCaller: Sendable, Hashable {
     /// The folder the file tools of an SSH connection copy in for it, beside the temporary ones; `nil` for none.
     package var localFolder: String? {
         switch self {
-        case .agent(_, let folder), .automation(_, let folder): folder
+        case .agent(_, let folder, _), .automation(_, let folder): folder
         }
     }
 }
@@ -156,8 +156,8 @@ package enum ConnectionCallTool {
     package static func notYours(_ connection: String, of caller: ConnectionCaller) -> ConnectionCallRefusal {
         let whose: String
         switch caller {
-        case .agent(.scratch, _): return ConnectionCallRefusal("There is no connection \(connection) here.")
-        case .agent(.project, _): whose = "one of this project's connections"
+        case .agent(.scratch, _, _): return ConnectionCallRefusal("There is no connection \(connection) here.")
+        case .agent(.project, _, _): whose = "one of this project's connections"
         case .automation: whose = "turned on for this automation"
         }
         return ConnectionCallRefusal(

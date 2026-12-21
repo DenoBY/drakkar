@@ -40,9 +40,7 @@ extension HostEngine {
     ///   agents' own, a connection tool only with ``PaneToolFacts/connection``, and a flow tool only with
     ///   ``PaneToolFacts/flow``: the window applies the change itself. A client's report of what it applied is
     ///   answered even once the pane went, as a trial's after its call was answered.
-    func answerTool(_ params: AgentToolParams, origin: String? = nil, agent: AgentKind = .defaultAgent) async
-        -> AgentToolAnswer
-    {
+    func answerTool(_ params: AgentToolParams, origin: String? = nil, agent: AgentKind) async -> AgentToolAnswer {
         if let origin, let answer = await answerWindowCall(params, origin: origin, agent: agent) { return answer }
         guard let place = toolPlace(of: params.agentID) else {
             guard let folder = scratchAgents[params.agentID] else {
@@ -59,6 +57,10 @@ extension HostEngine {
             return AgentToolAnswer(text: DrakkarMCPTools.noTool(params.tool), isError: true)
         }
         return await family.answer(AgentToolCall(params: params, place: place, origin: origin, agent: agent))
+    }
+
+    func answerClientTool(_ params: AgentToolParams, origin: String) async -> AgentToolAnswer {
+        await answerTool(params, origin: origin, agent: turns.kind(of: params.agentID))
     }
 
     /// Answers a client's report of what it applied, and a call the engine places no pane for: an automation, flow,

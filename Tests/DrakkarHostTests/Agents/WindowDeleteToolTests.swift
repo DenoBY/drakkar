@@ -55,7 +55,7 @@ struct WindowDeleteToolTests {
             as agentID: String = "pane-main",
             rows: WorkspaceRowsFacts = WorkspaceRowsFacts(rows: [], creating: [])
         ) async -> AgentToolAnswer {
-            await server.engine.answerTool(
+            await server.engine.answerClientTool(
                 AgentToolParams(
                     agentID: agentID,
                     tool: DrakkarMCPTools.deleteWorkspace,
@@ -151,7 +151,7 @@ struct WindowDeleteToolTests {
     @Test("Without the window's facts the engine refuses: its Review is not ready")
     func noFacts() async throws {
         let fixture = try await fixture()
-        let answer = await fixture.server.engine.answerTool(
+        let answer = await fixture.server.engine.answerClientTool(
             AgentToolParams(
                 agentID: "pane-main",
                 tool: DrakkarMCPTools.deleteWorkspace,

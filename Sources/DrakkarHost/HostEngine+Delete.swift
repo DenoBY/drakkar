@@ -254,7 +254,7 @@ extension HostEngine {
     ///   - agentID: The agent's pane.
     ///   - tells: Tells the clients the workspace stays, with why; false when its pane closed.
     func dropDeferredDelete(of agentID: String, tells: Bool) {
-        let agent = turns[agentID]?.kind ?? .defaultAgent
+        let agent = turns.kind(of: agentID)
         let ended = DeleteRefusal(reason: RemovalSnapshot.turnEndedUnfinished(agent: agent))
         if let group = deletes.deferredGroups.removeValue(forKey: agentID), tells {
             tellEnd(of: group.request, group.group, GroupDeleteDone(outcome: .kept(ended)), delete: nil)

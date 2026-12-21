@@ -346,15 +346,12 @@ extension ConnectionFailure: CustomStringConvertible, LogKindNaming {
 
 extension ConnectionCaller {
     /// Who calls, as the box of a failed call names them: `claude in radar-reports`, `an automation`.
-    ///
-    /// - Parameter agent: The agent's name, for a caller that is an agent.
-    /// - Returns: The words.
-    package func label(agent: String) -> String {
+    package var label: String {
         switch self {
-        case .agent(.project(let root), _):
+        case .agent(.project(let root), _, let kind):
             let name = root.split(separator: "/").last.map(String.init) ?? root
-            return "\(agent) in \(name)"
-        case .agent(.scratch, _): return "\(agent) in Scratch"
+            return "\(kind?.name ?? "an agent") in \(name)"
+        case .agent(.scratch, _, let kind): return "\(kind?.name ?? "an agent") in Scratch"
         case .automation: return "an automation"
         }
     }

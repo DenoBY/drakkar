@@ -323,7 +323,7 @@ final class RemoteScreensHarness {
         facts.needsPlace = stage == "noplace"
         facts.agentUpdate =
             ["progress", "lost", "clauderr"].contains(stage)
-            ? VersionChange(from: "2.1.94", to: "2.1.96") : nil
+            ? VersionChange(agent: .claude, from: "2.1.94", to: "2.1.96") : nil
         if stage == "nospace" { facts.blocker = .noSpace(free: "80 MB", needed: "1.2 GB") }
         let model = MoveWorkspaceModel(facts: facts, mover: quiet) {}
         held.append(model)

@@ -119,7 +119,7 @@ struct AgentService: CallService {
         switch call.method {
         case RPCMethod.agentTool.name:
             let params = try call.params(AgentToolParams.self)
-            return .streamed(await (try link.engine()).answerTool(params, origin: call.origin))
+            return .streamed(await (try link.engine()).answerClientTool(params, origin: call.origin))
         case RPCMethod.agentToolList.name:
             let params = try call.params(AgentToolListParams.self)
             return .streamed(await (try link.engine()).toolList(params))
