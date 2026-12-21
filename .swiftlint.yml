@@ -427,6 +427,70 @@ custom_rules:
     excluded_match_kinds: [comment, doccomment]
     message: "A switch of a settings page takes its sentence from the catalog (SettingsKey.x.switchSentence), so the search finds it"
     severity: error
+  icon_path_literal:
+    included: "Sources/(DrakkarUI|Drakkar)/.*\\.swift"
+    # Icon holds the interface icons; the others are pictures of their own: the agents' marks, the file types' icons
+    # and the app's own mark.
+    excluded: "Sources/DrakkarUI/(Components/(Icon|AgentMark)\\.swift|Components/FileIcons/.*|App/AppChrome\\.swift)"
+    regex: "\"[Mm] ?-?[0-9.]+[ ,]-?[0-9.]+[^\"]*[A-Za-z][^\"]*\"|\\bSVGPath\\.path\\("
+    excluded_match_kinds: [comment, doccomment]
+    message: "An icon's path lives in Components/Icon.swift as a case of Icon; a view takes the Icon (IconView, PathIconView, PathButton, SettingsIcon), not path data"
+    severity: error
+  icon_path_data:
+    included: "Sources/(DrakkarUI|Drakkar)/.*\\.swift"
+    # Ask's page is HTML: its file icon is an <svg> with the path in text.
+    excluded: "Sources/DrakkarUI/(Components/Icon\\.swift|Ask/AskPage\\.swift)"
+    regex: "\\.pathData\\b"
+    excluded_match_kinds: [comment, doccomment]
+    message: "Pass the Icon itself: SettingsIcon(_:), PathIconView, PathButton and Icon.draw(in:) take it; path data as a string is only for a page's HTML"
+    severity: error
+  icon_painter_copy:
+    included: "Sources/(DrakkarUI|Drakkar)/.*\\.swift"
+    regex: "\\baddPath\\([^)]*\\b(icon|glyph)\\w*\\.path\\b"
+    excluded_match_kinds: [comment, doccomment]
+    message: "An Icon is stroked by Icon.draw(in:color:lineWidth:fill:) (IconView, PathIconView, PathButton): do not write another painter"
+    severity: error
+  font_weight_by_hand:
+    included: "Sources/DrakkarUI/.*\\.swift"
+    # Bold and italic of a font the user chose or the text brings (transcript, code, the words of a problem) have
+    # no style to name; the current item of a SwiftUI menu in mono is semibold, a face the app does not ship.
+    excluded: "Sources/DrakkarUI/(Transcript/TranscriptStyle|Files/SyntaxAttributes|Inbox/InboxProblemCard|Settings/SettingsControls)\\.swift"
+    regex: "(\\.fontWeight\\(|\\.bold\\(\\)|\\.weight\\(\\.[a-zA-Z]+\\)|\\.boldFontMask\\b)"
+    excluded_match_kinds: [comment, doccomment]
+    message: "A weight over a font is a text style in Design/tokens.json (row-bold, body-bold, mono-body-bold…): fonts.font(<style>) in SwiftUI, <style>.nsFont in AppKit"
+    severity: error
+  font_mixed_by_hand:
+    included: "Sources/(DrakkarUI|Drakkar|DrakkarTerminal)/.*\\.swift"
+    # Theme makes the fonts of the styles; Metrics gives a style's size digits of one width; AgentMark falls back to
+    # the system font for text that names none; Settings lists and shows the font the user picks for the terminal.
+    excluded: "Sources/DrakkarUI/(Theme/.*|Components/(Metrics|AgentMark)\\.swift|Settings/(SettingsPages|SettingsModel)\\.swift)"
+    regex: "(\\.withSize\\(|\\bNSFont\\((descriptor|name):|\\b(systemFont|monospacedSystemFont|monospacedDigitSystemFont)\\(ofSize:|\\bFont\\.system\\()"
+    excluded_match_kinds: [comment, doccomment]
+    message: "A font is a text style (DesignTokens.Text.<style>.nsFont, fonts.font(<style>)); a new size or weight is a new style in Design/tokens.json"
+    severity: error
+  alert_mark_by_hand:
+    included: "Sources/DrakkarUI/.*\\.swift"
+    excluded: "Sources/DrakkarUI/Components/KitAlertMark\\.swift"
+    regex: "\\bText\\(\"!\"\\)"
+    excluded_match_kinds: [comment, doccomment]
+    message: "The ! of a warning in SwiftUI is KitAlertMark (Components/KitAlertMark.swift)"
+    severity: error
+  pointer_by_hand:
+    included: "Sources/DrakkarUI/.*\\.swift"
+    # Where settingsButtonStyle and clickablePointer set it.
+    excluded: "Sources/DrakkarUI/Settings/SettingsControls\\.swift"
+    regex: "\\.pointerStyle\\([^)\\n]*\\.link\\b"
+    excluded_match_kinds: [comment, doccomment]
+    message: "The pointing hand in SwiftUI is settingsButtonStyle(enabled:) or clickablePointer(enabled:): they take it away under a disabled container"
+    severity: error
+  spinner_metrics_copy:
+    included: "Sources/DrakkarUI/.*\\.swift"
+    # The spinner of a Files footer is 11 across, a size of its own.
+    excluded: "Sources/DrakkarUI/Files/FilesMetrics\\.swift"
+    regex: "\\bstatic\\s+let\\s+spinner\\w*\\s*(:\\s*CGFloat)?\\s*=\\s*(Scale\\.length\\()?[0-9.]"
+    excluded_match_kinds: [comment, doccomment]
+    message: "A spinner's diameter and line are SpinnerMetrics (Components/SpinnerView.swift), in Files — FilesMetrics.footerSpinner and spinnerLine"
+    severity: error
   # The names are the view-side state there is: a pointer, an open menu, a key being recorded.
   view_observable:
     included: "Sources/DrakkarUI/.*\\.swift"
