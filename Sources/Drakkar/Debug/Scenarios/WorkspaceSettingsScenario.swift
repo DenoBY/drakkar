@@ -67,6 +67,7 @@ enum WorkspaceSettingsScenario {
             "Sources/DrakkarHost/Workspaces/",
             "Sources/DrakkarProtocol/Workspaces/",
             "Sources/DrakkarServices/Worktree/WorkspaceFileTools.swift",
+            "Sources/DrakkarModel/Worktrees/CopyListGit.swift",
             "Sources/Drakkar/Debug/Scenarios/WorkspaceSettingsScenario+Synced.swift",
             "Sources/Drakkar/Debug/Scenarios/WorkspaceSettingsScenario+Removed.swift",
             "Sources/Drakkar/Debug/Scenarios/WorkspaceSettingsScenario+TookOver.swift",

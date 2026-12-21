@@ -100,9 +100,12 @@ extension HostEngine {
         let presets = allPresets.map(\.path)
         let asked = lines.map(WorkspaceCopyList.normalizedPath) + presets
         let plain = project.isPlain
-        let ignored = plain ? Set(asked) : await ignoredPaths(asked, in: root)
+        let list = maker.copier.list
+        let log = platform.log
+        let ignored = plain ? Set(asked) : await list.ignoredPaths(asked, in: root, log: log)
         let visible = plain ? [] : await deleter.settings.visibleToGit(asked, in: root)
-        let copyVisible = plain || copied.isEmpty ? [:] : await visibleCopyPaths(copied, in: root) ?? [:]
+        let copyVisible =
+            plain || copied.isEmpty ? [:] : await list.visibleCopyPaths(copied, in: root, log: log) ?? [:]
         let found = await deleter.settings.copyMatches(presets, in: root)
         let pendingSync = marked.filter { $0.mode == .sync }.map(\.path)
         let pendingCopy = marked.filter { $0.mode == .copy }.map(\.path)
@@ -120,33 +123,6 @@ extension HostEngine {
             awaitingAllow: visible.intersection(pendingSync),
             copyAwaitingAllow: Set(pendingCopy.filter { copyVisible[$0] != nil })
         )
-    }
-
-    /// The paths of `paths` git ignores in `root`; none when git cannot tell.
-    private func ignoredPaths(_ paths: [String], in root: URL) async -> Set<String> {
-        let paths = Set(paths.filter { !$0.isEmpty })
-        guard !paths.isEmpty else { return [] }
-        do {
-            return try await maker.copier.ignored(paths.sorted(), in: root)
-        } catch {
-            platform.log.error("Cannot tell which paths git ignores", error: error)
-            return []
-        }
-    }
-
-    /// The files git sees that each of the copied lines `lines` brings into new workspaces, by the line as written;
-    /// `nil` when git cannot tell.
-    private func visibleCopyPaths(_ lines: [String], in root: URL) async -> [String: [String]]? {
-        let lines = lines.filter { !$0.isEmpty }
-        guard !lines.isEmpty else { return [:] }
-        do {
-            let copied = try await maker.copier.matchingUntracked(lines, in: root)
-            guard !copied.isEmpty else { return [:] }
-            return try await maker.copier.visibleUntracked(lines, among: copied, in: root)
-        } catch {
-            platform.log.error("Cannot tell what git sees of the copy list", error: error)
-            return nil
-        }
     }
 
     /// What the project's `.drakkar/workspace/` holds, and whether git tracks any of it.
