@@ -339,13 +339,14 @@ package enum FlowsPage {
             case .writeFailed(let path, _): URL(filePath: path)
             default: nil
             }
-        return FlowProblem(line: id, text: "Couldn’t \(action): \(ErrorText.of(error))", file: file)
+        let reason = (error as? FlowStoreError)?.phrase ?? ErrorText.of(error)
+        return FlowProblem(line: id, text: "Couldn’t \(action): \(reason)", file: file)
     }
 
     /// Why a file of a skill folder can't have the name it was given; `nil` for any other failure.
     static func fileNameProblem(_ error: FlowStoreError) -> String? {
         switch error {
-        case .invalidFilePath, .fileTaken: ErrorText.of(error)
+        case .invalidFilePath, .fileTaken: error.phrase
         default: nil
         }
     }

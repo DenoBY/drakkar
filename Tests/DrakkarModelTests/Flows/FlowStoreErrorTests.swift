@@ -4,7 +4,27 @@ import Testing
 @Suite("Words of a failed flow change")
 struct FlowStoreErrorTests {
     @Test(
-        "People read the reason after the action, through ErrorText",
+        "On its own the reason is a sentence, through ErrorText",
+        arguments: [
+            (FlowStoreError.noSuchFlow("review"), "The flow review is gone."),
+            (.noSuchLine(flow: "review", line: "lint"), "lint is no longer in the flow."),
+            (.invalidLineID("My Line"), "“My Line” cannot be a file name."),
+            (.emptyName, "The name is empty."),
+            (.brokenManifest(flow: "review"), "review/flow.json cannot be read; fix it first."),
+            (.writeFailed(path: "/f/review/lint.md", reason: "Permission denied"), "Permission denied."),
+            (.writeFailed(path: "/f/review/lint.md", reason: "Something went wrong."), "Something went wrong."),
+            (.changedSince(flow: "review", line: "lint"), "It changed since it was shown; look at it again."),
+            (.invalidFilePath("../x"), "“../x” cannot be a file of the skill."),
+            (.fileTaken("notes.md"), "The skill already has notes.md."),
+            (.noSuchFile(flow: "review", line: "lint", path: "notes.md"), "notes.md is no longer in the skill."),
+        ]
+    )
+    func sentence(error: FlowStoreError, words: String) {
+        #expect(ErrorText.of(error) == words)
+    }
+
+    @Test(
+        "People read the reason after the action",
         arguments: [
             (FlowStoreError.noSuchFlow("review"), "the flow review is gone"),
             (.noSuchLine(flow: "review", line: "lint"), "lint is no longer in the flow"),
@@ -19,7 +39,7 @@ struct FlowStoreErrorTests {
         ]
     )
     func people(error: FlowStoreError, words: String) {
-        #expect(ErrorText.of(error) == words)
+        #expect(error.phrase == words)
     }
 
     @Test(

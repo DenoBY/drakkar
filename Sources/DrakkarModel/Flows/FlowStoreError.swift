@@ -24,8 +24,18 @@ package enum FlowStoreError: Error, Sendable, Hashable {
 }
 
 extension FlowStoreError: UserFacingError {
-    /// The reason as it follows the failed action, `Couldn’t save: `; the agent reads ``toolAnswer`` instead.
     package var sentence: String {
+        switch self {
+        case .noSuchFlow, .emptyName, .changedSince, .fileTaken:
+            phrase.prefix(1).uppercased() + phrase.dropFirst() + "."
+        // A name of the user's opens these: it stays as written.
+        case .noSuchLine, .invalidLineID, .brokenManifest, .invalidFilePath, .noSuchFile: phrase + "."
+        case .writeFailed(_, let reason): reason.hasSuffix(".") ? reason : reason + "."
+        }
+    }
+
+    /// The reason as it follows the failed action, `Couldn’t save: `; the agent reads ``toolAnswer`` instead.
+    package var phrase: String {
         switch self {
         case .noSuchFlow(let flow): "the flow \(flow) is gone"
         case .noSuchLine(_, let line): "\(line) is no longer in the flow"
