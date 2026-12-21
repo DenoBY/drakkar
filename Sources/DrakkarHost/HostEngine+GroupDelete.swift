@@ -32,7 +32,7 @@ extension HostEngine {
         if let failure = delete.copy?.failure { return .failure(DeleteRefusal(reason: failure)) }
         let read = await deleter.groupRead(delete, agents: deleteAgents)
         if delete.copy != nil, case .success(let found) = read, found.removals.isEmpty {
-            return .failure(DeleteRefusal(reason: "No project's copy is listed in it."))
+            return .failure(DeleteRefusal(reason: DeleteWords.noCopyListed))
         }
         return read
     }
