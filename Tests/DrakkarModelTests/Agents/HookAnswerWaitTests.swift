@@ -23,6 +23,10 @@ struct HookAnswerWaitTests {
         #expect(wait(.mcp, call("connection_call")) == HookAnswerWait(limit: .seconds(1800), endsWithConnection: true))
     }
 
+    @Test func theGatewayEndsACallBeforeTheHookServerHangsUp() {
+        #expect(AutomationConnectionLimits.callLimit < wait(.mcp, call("connection_call")).limit)
+    }
+
     @Test func aListOfToolsEndsWithItsCaller() {
         let list = #"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#
         #expect(wait(.mcp, list) == HookAnswerWait(limit: .seconds(120), endsWithConnection: true))
