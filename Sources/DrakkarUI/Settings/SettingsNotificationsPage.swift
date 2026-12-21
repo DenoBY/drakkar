@@ -98,6 +98,7 @@ struct NotificationsPage: View {
     private func sound(_ category: NoticeCategory, settings: NoticeCategorySettings, opensAbove: Bool) -> some View {
         // A sound plays only with a notification shown somewhere.
         let shown = notifications.isShown(category)
+        let canPlay = shown && settings.sound != .none
         return HStack(alignment: .top, spacing: NoticeTableMetrics.playGap) {
             SettingsSelect(
                 options: soundOptions(selected: settings.sound),
@@ -114,8 +115,16 @@ struct NotificationsPage: View {
                 )
             ) { id in pickSound(id, for: category) }
             .accessibilityLabel("\(category.settingsTitle): \(SettingsWords.sound)")
-            SoundPlayButton(isEnabled: shown && settings.sound != .none) { model.play(settings.sound) }
-                .accessibilityLabel("\(category.settingsTitle): Play")
+            SettingsIconButton(
+                icon: .play,
+                name: "Play",
+                isEnabled: canPlay,
+                side: NoticeTableMetrics.play,
+                iconSize: NoticeTableMetrics.playIcon,
+                hasTooltip: canPlay,
+                isSolid: true
+            ) { model.play(settings.sound) }
+            .accessibilityLabel("\(category.settingsTitle): Play")
         }
         .padding(.top, NoticeTableMetrics.soundTop)
         .padding(.leading, NoticeTableMetrics.soundLeading)
@@ -234,31 +243,6 @@ private enum NoticeTableMetrics {
     static let rowPadding: CGFloat = DesignTokens.Space.s8
     static let switchTop = Scale.length(9)
     static let soundTop: CGFloat = DesignTokens.Space.s3
-}
-
-/// ▶ after a row's sound: borderless 26×26, the play mark muted, grey with a fill under the pointer, faint when off.
-private struct SoundPlayButton: View {
-    var isEnabled: Bool
-    var play: () -> Void
-    @State private var isHovered = false
-
-    var body: some View {
-        Button(action: play) {
-            SettingsIcon(data: Icon.play.pathData)
-                .fill((isEnabled ? Theme.Color.textMuted : Theme.Color.textFaint).color)
-                .frame(width: NoticeTableMetrics.playIcon, height: NoticeTableMetrics.playIcon)
-                .frame(width: NoticeTableMetrics.play, height: NoticeTableMetrics.play)
-                .background(
-                    RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
-                        .fill(isEnabled && isHovered ? Theme.Color.surfaceSelected.color : .clear)
-                )
-                .contentShape(Rectangle())
-        }
-        .settingsButtonStyle(enabled: isEnabled)
-        .disabled(!isEnabled)
-        .onHover { isHovered = $0 }
-        .help(isEnabled ? "Play" : "")
-    }
 }
 
 extension NoticeCategory {

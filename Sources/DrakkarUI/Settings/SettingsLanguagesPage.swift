@@ -8,7 +8,6 @@ private enum LanguagesMetrics {
     static let rowHeight: CGFloat = DesignTokens.Size.s44
     static let rowPadding: CGFloat = DesignTokens.Space.s5
     static let nameWidth = Scale.length(180)
-    static let installHeight: CGFloat = DesignTokens.Size.s24
     static let badgePadding: CGFloat = DesignTokens.Space.s5
     /// The note under a row starts under the command: row padding, name column, gap.
     static let noteIndent = Scale.length(206)
@@ -122,26 +121,9 @@ struct LanguagesPage: View {
     private func installActions(_ listing: LanguageServerListing, command: String, isInstalling: Bool) -> some View {
         let enabled = model.canInstallInTerminal
         return HStack(spacing: DesignTokens.Space.s12) {
-            Button {
+            KitButton(title: SettingsWords.installInTerminal, size: .small, isOpen: isInstalling, isEnabled: enabled) {
                 model.installInTerminal(listing)
-            } label: {
-                Text(SettingsWords.installInTerminal)
-                    .font(fonts.small)
-                    .foregroundStyle((enabled ? Theme.Color.textBody : Theme.Color.textDisabled).color)
-                    .padding(.horizontal, DesignTokens.Space.s10)
-                    .frame(height: LanguagesMetrics.installHeight)
-                    .background(
-                        RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
-                            .fill(isInstalling ? Theme.Color.surfacePressed.color : Color.clear)
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
-                            .strokeBorder(Theme.Color.borderControl.color)
-                    )
-                    .contentShape(Rectangle())
             }
-            .settingsButtonStyle(enabled: enabled)
-            .disabled(!enabled)
             .help(enabled ? "" : "Open a project first")
             SettingsLink(title: "Copy command") {
                 NSPasteboard.general.clearContents()

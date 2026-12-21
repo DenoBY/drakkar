@@ -24,8 +24,15 @@ struct KitButton: View {
         case row
     }
 
+    enum Size {
+        case regular
+        /// 24 tall in small text, in a row of a list: no fill under the pointer, the pressed surface while `isOpen`.
+        case small
+    }
+
     var title: String
     var style: Style = .secondary
+    var size: Size = .regular
     /// An icon before the title, such as the + of `+ Add`.
     var icon: Icon?
     /// Ends the button in a chevron: it opens a menu.
@@ -55,14 +62,20 @@ struct KitButton: View {
     fileprivate var isFilled: Bool { style == .primary || style == .danger }
 
     fileprivate var padding: CGFloat {
-        switch style {
+        if size == .small { return DesignTokens.Space.s10 }
+        return switch style {
         case .primary: ButtonMetrics.primaryPadding
         case .row: DesignTokens.Space.s10
         default: DesignTokens.Space.s12
         }
     }
 
+    fileprivate var height: CGFloat {
+        size == .small ? DesignTokens.Size.s24 : Metrics.dialogButtonHeight
+    }
+
     fileprivate var textStyle: TextStyle {
+        if size == .small { return DesignTokens.Text.small }
         if style == .row { return DesignTokens.Text.body }
         return isFilled && isEnabled ? DesignTokens.Text.button : DesignTokens.Text.row
     }
@@ -85,6 +98,7 @@ struct KitButton: View {
         case .plain: return pressing ? Theme.Color.surfaceSelected : nil
         case .row: return nil
         case .secondary, .destructive:
+            if size == .small { return isOpen ? Theme.Color.surfacePressed : nil }
             if isOpen || (isEnabled && (hovering || pressing)) { return Theme.Color.surfaceSelected }
             return highlighted ? Theme.Color.searchMatch : nil
         }
@@ -129,7 +143,7 @@ private struct KitButtonLabel: View {
         }
         .padding(.horizontal, button.padding)
         .frame(maxWidth: isRow ? .infinity : nil, maxHeight: isRow ? .infinity : nil, alignment: .leading)
-        .frame(height: isRow ? nil : Metrics.dialogButtonHeight)
+        .frame(height: isRow ? nil : button.height)
         .background(shape.fill(button.fill(hovering: hovering, pressing: pressing)?.color ?? .clear))
         .overlay(shape.strokeBorder(button.hasBorder ? Theme.Color.borderControl.color : .clear))
         .contentShape(shape)
