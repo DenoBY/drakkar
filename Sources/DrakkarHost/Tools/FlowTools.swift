@@ -7,13 +7,17 @@ import DrakkarProtocol
     import Foundation
 #endif
 
-// The flow tools of the machine's agents, read over the engine's copy of the Mac's flows: an agent of a project reaches
-// only its project's own flow, the agent of this Mac's Scratch every flow. A change is checked as the Mac checks it.
-// For this Mac's window, which tells what only it knows (`PaneToolFacts.flow`, `ScratchToolFacts.flow`), the answer
-// carries the change, which the window applies as its agent's and answers with what it did. An agent's own call to
-// `/mcp`, on a machine with no Mac of its own, only proposes it (`HostEngine.propose`): the Mac takes it as its agent's
-// change, so what runs something waits for Allow there. Nothing changes in the copy meanwhile.
-extension HostEngine {
+/// The flow tools of the machine's agents, read over the engine's copy of the Mac's flows: an agent of a project reaches
+/// only its project's own flow, the agent of this Mac's Scratch every flow. A change is checked as the Mac checks it.
+/// For this Mac's window, which tells what only it knows (`PaneToolFacts.flow`, `ScratchToolFacts.flow`), the answer
+/// carries the change, which the window applies as its agent's and answers with what it did. An agent's own call to
+/// `/mcp`, on a machine with no Mac of its own, only proposes it (`EngineFlows.propose`): the Mac takes it as its
+/// agent's change, so what runs something waits for Allow there. Nothing changes in the copy meanwhile.
+struct FlowTools: ToolService {
+    static var names: Set<String> { FlowMCPTools.names }
+
+    var names: Set<String> { Self.names }
+
     /// What a flow tool that changes the flows asks for: nothing, as the flow is that way already, or a change.
     private enum FlowAsk {
         /// The answer of a change that changes nothing.
@@ -22,41 +26,53 @@ extension HostEngine {
         case change(FlowProposalChange, [String: JSONValue])
     }
 
+    func answer(_ call: AgentToolCall, on engine: isolated HostEngine) async -> AgentToolAnswer {
+        let agentAsEngineSawIt = engine.agentKind(ofPane: call.params.agentID) ?? call.agent
+        return await answer(call.params, at: call.place, agent: agentAsEngineSawIt, on: engine)
+    }
+
     /// Runs flow tool `params.tool` for the agent `agent` placed in `place`, `nil` for the agent of the Scratch of
     /// this Mac's window.
-    func answerFlowTool(_ params: AgentToolParams, at place: AgentWorkspace?, agent: AgentKind) async
-        -> AgentToolAnswer
-    {
+    func answer(
+        _ params: AgentToolParams,
+        at place: AgentWorkspace?,
+        agent: AgentKind,
+        on engine: isolated HostEngine
+    ) async -> AgentToolAnswer {
         let assigned: String?
         if let place {
-            assigned = await preferences.entry(for: URL(filePath: place.project, directoryHint: .isDirectory)).flow
+            let project = URL(filePath: place.project, directoryHint: .isDirectory)
+            assigned = await engine.preferences.entry(for: project).flow
             // Re-check after await: the pane may have been forgotten or retired meanwhile, and a copy the Mac sent
             // meanwhile is the one to check by.
-            guard toolPlace(of: params.agentID) == place else {
-                return AgentToolAnswer(text: Self.unknownPane(params.agentID), isError: true)
+            guard engine.toolPlace(of: params.agentID) == place else {
+                return AgentToolAnswer(text: HostEngine.unknownPane(params.agentID), isError: true)
             }
         } else {
             assigned = nil
         }
-        guard let copy = flows.copy else { return AgentToolAnswer(text: FlowToolAnswers.noCopyYet, isError: true) }
+        guard let copy = engine.flows.copy else {
+            return AgentToolAnswer(text: FlowToolAnswers.noCopyYet, isError: true)
+        }
         let scratch: [String: [String]]? =
             if case .scratch(.flow(let chosenBy)) = params.context { chosenBy } else { nil }
         let answers = Self.flowToolAnswers(
             copy,
             assigned: assigned,
-            reserved: adapters.agents.reservedFlowNames,
+            reserved: engine.adapters.agents.reservedFlowNames,
             scratch: scratch,
-            fold: flowFold
+            fold: engine.flowFold
         )
-        return runFlowTool(params, by: answers, at: place, agent: agent)
+        return run(params, by: answers, at: place, agent: agent, on: engine)
     }
 
     /// Runs flow tool `params.tool` by `answers` for the agent `agent` placed in `place`.
-    private func runFlowTool(
+    private func run(
         _ params: AgentToolParams,
         by answers: FlowToolAnswers,
         at place: AgentWorkspace?,
-        agent: AgentKind
+        agent: AgentKind,
+        on engine: isolated HostEngine
     ) -> AgentToolAnswer {
         let arguments = params.arguments
         do throws(FlowToolArgumentError) {
@@ -73,21 +89,26 @@ extension HostEngine {
             case FlowMCPTools.flowSetSave: ask = try Self.setSave(arguments, answers)
             default: return AgentToolAnswer(text: DrakkarMCPTools.noTool(params.tool), isError: true)
             }
-            return answer(of: ask, params, agent: agent)
+            return answer(of: ask, params, agent: agent, on: engine)
         } catch {
             return AgentToolAnswer(text: error.message, isError: true)
         }
     }
 
     /// The answer of `ask`: for this Mac's window the change it applies, else the change proposed to the Mac.
-    private func answer(of ask: FlowAsk, _ params: AgentToolParams, agent: AgentKind) -> AgentToolAnswer {
+    private func answer(
+        of ask: FlowAsk,
+        _ params: AgentToolParams,
+        agent: AgentKind,
+        on engine: isolated HostEngine
+    ) -> AgentToolAnswer {
         switch ask {
         case .unchanged(let answer):
             return AgentToolAnswer(text: BacklogToolAnswers.text(of: answer))
         case .change(let change, let answer) where Self.windowApplies(params.context):
             return AgentToolAnswer(text: BacklogToolAnswers.text(of: .object(answer)), flow: change)
         case .change(let change, var answer):
-            propose(change, by: agent, agentID: params.agentID)
+            _ = engine.flows.propose(change, by: agent, agentID: params.agentID, on: engine)
             answer["waiting_for_mac"] = true
             answer["note"] = .string(FlowToolAnswers.waitsForMac)
             return AgentToolAnswer(text: BacklogToolAnswers.text(of: .object(answer)))

@@ -632,7 +632,7 @@ extension HostEngine {
         guard let place = places.workspace(of: agentID) else { return nil }
         let project = URL(filePath: place.project, directoryHint: .isDirectory)
         let group = await groupContext(of: place)
-        let rules = await flowRules(ofProject: project, agent: agent)
+        let rules = await flows.rules(ofProject: project, agent: agent, on: self)
         var reports: String?
         if let reason, reason.agentGoesOn {
             let keys = work.pending(for: agentID, among: openTurns, startingOn: session)

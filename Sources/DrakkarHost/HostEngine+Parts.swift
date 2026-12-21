@@ -42,7 +42,7 @@ extension HostEngine {
         let preferences: PreferencesStore
         let flows: FlowsKeeper
         let flowChecks: FlowChecks
-        let flowPlugins: EngineFlowPlugins
+        let flowPluginBuilder: FlowPluginBuilder?
         let places: AgentPlaces
         let childStarts: EngineChildStarts
         let agentCopies: AgentCopyFiller
@@ -88,9 +88,7 @@ extension HostEngine {
                 log: platform.log,
                 snapshotLimit: FlowLine.snapshotLimit
             )
-            flowPlugins = EngineFlowPlugins(
-                builder: given.flowPlugins.map { FlowPluginBuilder(setup: $0, platform: platform) }
-            )
+            flowPluginBuilder = given.flowPlugins.map { FlowPluginBuilder(setup: $0, platform: platform) }
             let places = AgentPlaces()
             self.places = places
             childStarts = .kept(

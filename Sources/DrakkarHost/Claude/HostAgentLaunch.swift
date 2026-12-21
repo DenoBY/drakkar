@@ -191,7 +191,7 @@ extension HostEngine {
                 }
             }
         } else if let project = params.placement.workspace?.project {
-            pluginFolder = await flowPluginFolders(of: [project]).first?.folder
+            pluginFolder = await flows.pluginFolders(of: [project], on: self).first?.folder
             bound = .project(project)
         }
         // The plain secrets bound to its project, every one for Scratch, under everything the launch sets itself.

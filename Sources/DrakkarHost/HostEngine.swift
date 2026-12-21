@@ -64,14 +64,11 @@ package actor HostEngine {
     nonisolated let places: AgentPlaces
     /// The projects' preferences: which flow each follows among them.
     let preferences: PreferencesStore
-    /// The copy of the Mac's flows and the changes the agents asked for (``FlowsKeeper``).
-    var flows: FlowsKeeper
+    let flows: EngineFlows
     /// A title lowercased and folded to Latin, for the id of a line or set a flow tool adds (`FlowToolAnswers.fold`).
     nonisolated let flowFold: @Sendable (String) -> String
     /// Runs the checks of the flows' lines (`/flow`).
     nonisolated let flowChecks: FlowChecks
-    /// The flows' plugins of the machine's agents and the projects linked to them (`HostEngine+FlowPlugins`).
-    var flowPlugins: EngineFlowPlugins
     /// Reads the agents' hooks in the order their listener queued them.
     nonisolated let hookOrder = HookOrder()
     nonisolated let window: WindowAnswers
@@ -279,10 +276,9 @@ package actor HostEngine {
         let machine = SessionParts(given, folders)
         let serving = ServiceParts(given, folders, machine)
         preferences = folders.preferences
-        flows = folders.flows
+        flows = EngineFlows(kept: folders.flows, builder: folders.flowPluginBuilder)
         self.flowFold = flowFold ?? { $0.lowercased() }
         flowChecks = folders.flowChecks
-        self.flowPlugins = folders.flowPlugins
         places = folders.places
         childStarts = folders.childStarts
         agentCopies = folders.agentCopies
@@ -304,6 +300,12 @@ package actor HostEngine {
 
     deinit {
         turnWaits.registry?.cancel()
+    }
+
+    /// Runs `work` on the engine's actor: how a task of one of the engine's parts, which live on that actor, comes
+    /// back to its part.
+    func isolated<Value: Sendable>(_ work: @Sendable (isolated HostEngine) async -> Value) async -> Value {
+        await work(self)
     }
 
     /// Events the journal keeps for a client that comes back: one that missed more gets a snapshot.
@@ -456,7 +458,7 @@ package actor HostEngine {
         case "events": answerEvents(id, method, incoming.message, from: key)
         case "notices": answerNotices(id, method, incoming.message, on: client.connection)
         case "power": answerPower(id, method, incoming.message, on: client.connection)
-        case "flows": answerFlows(id, method, incoming.message, on: client.connection)
+        case "flows": flows.answer(id, method, incoming.message, on: client.connection, of: self)
         default: run(id, method, incoming, of: client, from: key)
         }
     }
@@ -805,7 +807,7 @@ package actor HostEngine {
         case .agents: agentsSnapshot()
         case .notices: (try? JSONValue(encoding: notices.page(after: nil))) ?? .null
         case .machine: .object([AwakeStatus.eventKey: (try? JSONValue(encoding: awakeStatus)) ?? .null])
-        case .flows: flowsSnapshot()
+        case .flows: flows.snapshot
         case .agentStarts: agentStartsSnapshot()
         case .connections: connectionCallsSnapshot()
         case .connectionSignIns: connectionSignInsSnapshot()
@@ -823,7 +825,7 @@ package actor HostEngine {
     func publish(_ body: HostEventBody, key: String) {
         let topic = body.topic
         // A project's preferences name the flow its plugin folder points at; their key is the project's root.
-        if topic == .preferences { preferencesChanged(ofProject: key) }
+        if topic == .preferences { flows.preferencesChanged(ofProject: key, on: self) }
         guard let event = try? journal.append(key: key, body: body, at: Timestamp(Date())),
             let json = try? RPCCoding.encode(RPCNotification(method: RPCNotificationMethod.event.name, params: event))
         else { return }

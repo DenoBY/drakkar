@@ -54,7 +54,7 @@ struct AutomationTools: ToolService {
     }
 
     /// Runs one of the automation tools for the agent working at `call.place`.
-    nonisolated(nonsending) func answer(_ call: AgentToolCall) async -> AgentToolAnswer {
+    func answer(_ call: AgentToolCall, on engine: isolated HostEngine) async -> AgentToolAnswer {
         await answer(call.params, as: .project(call.place))
     }
 

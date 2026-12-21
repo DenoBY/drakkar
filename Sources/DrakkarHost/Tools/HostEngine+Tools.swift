@@ -56,7 +56,8 @@ extension HostEngine {
         else {
             return AgentToolAnswer(text: DrakkarMCPTools.noTool(params.tool), isError: true)
         }
-        return await family.answer(AgentToolCall(params: params, place: place, origin: origin, agent: agent))
+        let call = AgentToolCall(params: params, place: place, origin: origin, agent: agent)
+        return await family.answer(call, on: self)
     }
 
     func answerClientTool(_ params: AgentToolParams, origin: String) async -> AgentToolAnswer {
@@ -110,7 +111,7 @@ extension HostEngine {
             return await tools.backlog.answerScratch(params, facts: facts, origin: origin)
         case .flow:
             guard FlowMCPTools.names.contains(params.tool), role.servesScratchBacklogAndFlows else { return noTool }
-            return await answerFlowTool(params, at: nil, agent: agent)
+            return await tools.flows.answer(params, at: nil, agent: agent, on: self)
         case .connection(_, let told):
             guard AutomationMCPTools.connectionNames.contains(params.tool), role.servesWindowScratchConnections else {
                 return noTool
