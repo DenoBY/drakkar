@@ -1,8 +1,9 @@
 import DrakkarModel
+import DrakkarTestSupport
 import Foundation
 import Testing
 
-@Suite("How long a hook server waits for an answer")
+@Suite("How long a hook server waits for an answer", .hangGuard)
 struct HookAnswerWaitTests {
     private func wait(_ route: HookRoute, _ body: String = "{}", flow: FlowCheckCall? = nil) -> HookAnswerWait {
         HookLimits.standard.wait(for: HookRequest(route: route, agentID: "pane-1", body: Array(body.utf8), flow: flow))
@@ -32,6 +33,23 @@ struct HookAnswerWaitTests {
         #expect(wait(.flow, flow: check).limit > check.deadline)
         #expect(wait(.copy).limit > HookLimits.standard.copy)
         #expect(wait(.reports).limit > HookLimits.standard.reportWait)
+    }
+
+    @Test func whatComesAfterTheCallerLeftIsNotLost() async {
+        let finishes = Latch(endsOnCancellation: false)
+        let (late, tell) = AsyncStream.makeStream(of: Int.self)
+        let pending = HookOrder.Pending.now {
+            await finishes.wait()
+            return 7
+        } givenTooLate: {
+            tell.yield($0)
+        }
+        let caller = Task { await pending.value(or: 0) }
+        caller.cancel()
+        #expect(await caller.value == 0)
+        finishes.open()
+        var values = late.makeAsyncIterator()
+        #expect(await values.next() == 7)
     }
 
     @Test func onlyWhatNoOneElseNeedsEndsWithTheConnection() {

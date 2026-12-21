@@ -125,8 +125,7 @@ extension HostEngine {
     ///   budget; 400 for a request that names no line.
     nonisolated func flowCheckAnswer(_ request: HookRequest) async -> HookAnswer {
         guard let call = request.flow else { return .badRequest }
-        let output = await HookWaits.flow(within: call.deadline) { await self.flowCheckReply(request) }
-        return output.map { .json([UInt8]($0)) } ?? .empty
+        return HookAnswer(output: await HookWaits.flow(within: call.deadline) { await self.flowCheckReply(request) })
     }
 
     package nonisolated func flowCheckReply(_ request: HookRequest) async -> Data? {

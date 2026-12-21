@@ -464,10 +464,7 @@ extension HostEngine {
         let answer = await HookWaits.reports(of: request.agentID, within: limit) {
             await self.waitForReports(ofAgent: $0)
         }
-        guard let answer else { return .empty }
-        var reply = HookAnswer(status: 200, body: Array(answer.text.utf8))
-        reply.settle = answer.settle
-        return reply
+        return HookAnswer(answer)
     }
 
     /// Opens the wait `id` of the agent `agentID` for reports, which `delivery` answers.

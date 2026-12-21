@@ -65,8 +65,7 @@ extension HostEngine {
     }
 
     private nonisolated func copyAnswer(to request: HookRequest, within deadline: Duration) async -> HookAnswer {
-        let status = await HookWaits.copy(request.body, within: deadline) { await self.fillAgentCopy($0) }
-        return HookAnswer(status: status.code, body: [])
+        HookAnswer(await HookWaits.copy(request.body, within: deadline) { await self.fillAgentCopy($0) })
     }
 
     /// Queues a fact a client told about a pane's turn after every hook queued before it (``takeTold(_:)``), and lets

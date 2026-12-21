@@ -1,3 +1,9 @@
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
+
 package struct HookRequest: Sendable {
     package var route: HookRoute
     /// The agent that sends it, from `X-Drakkar-Agent-Kind`: the default agent when the header is missing.
@@ -90,4 +96,29 @@ package struct HookAnswer: Sendable, Hashable {
     package static let badRequest = HookAnswer(status: 400, body: [])
     package static let forbidden = HookAnswer(status: 403, body: [])
     package static let notFound = HookAnswer(status: 404, body: [])
+}
+
+extension HookAnswer {
+    package init(_ status: HookStatus) {
+        self.init(status: status.code, body: [])
+    }
+
+    package init(output: Data?) {
+        self = output.map { .json([UInt8]($0)) } ?? .empty
+    }
+
+    package init(_ reports: WorkspaceReportsAnswer?) {
+        self.init(status: HookStatus.ok.code, body: Array((reports?.text ?? "").utf8))
+        settle = reports?.settle
+    }
+
+    package init(_ message: MCPHTTPResponder.Answer) {
+        switch message {
+        case .accepted: self = .accepted
+        case .ok(let body): self = .json([UInt8](body))
+        case .badRequest(let body):
+            self = .json([UInt8](body))
+            status = HookStatus.badRequest.code
+        }
+    }
 }

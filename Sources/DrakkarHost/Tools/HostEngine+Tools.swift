@@ -160,11 +160,7 @@ extension HostEngine {
             agent: request.agent,
             tools: role.windowAnswersTools ? window.tools : MCPToolSource(ownTools(for: request.agent))
         )
-        switch answer {
-        case .accepted: return .accepted
-        case .ok(let body): return .json([UInt8](body))
-        case .badRequest(let body): return HookAnswer(status: 400, body: [UInt8](body), contentType: "application/json")
-        }
+        return HookAnswer(answer)
     }
 }
 

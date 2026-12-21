@@ -76,7 +76,7 @@ final class RecordingHookReceiver: QueuedHookReceiver, Sendable {
             case .empty: nil
             }
         }
-        return output.map { .json([UInt8]($0)) } ?? .empty
+        return HookAnswer(output: output)
     }
 
     func receiveStatusLine(_ request: HookRequest) async -> HookAnswer {
@@ -93,24 +93,18 @@ final class RecordingHookReceiver: QueuedHookReceiver, Sendable {
             return await window.environments.answer(request)
         case .flow:
             guard let call = request.flow else { return .badRequest }
-            let output = await HookWaits.flow(within: call.deadline) { await self.flowChecks(request) }
-            return output.map { .json([UInt8]($0)) } ?? .empty
+            return HookAnswer(output: await HookWaits.flow(within: call.deadline) { await self.flowChecks(request) })
         case .copy:
-            let status = await HookWaits.copy(request.body, within: limits.copy) { await self.fillAgentCopy($0) }
-            return HookAnswer(status: status.code, body: [])
+            return HookAnswer(
+                await HookWaits.copy(request.body, within: limits.copy) { await self.fillAgentCopy($0) }
+            )
         case .reports:
-            let answer = await HookWaits.reports(of: request.agentID, within: limits.reportWait, wait: reports)
-            var reply = HookAnswer(status: 200, body: Array((answer?.text ?? "").utf8))
-            reply.settle = answer?.settle
-            return reply
+            return HookAnswer(await HookWaits.reports(of: request.agentID, within: limits.reportWait, wait: reports))
         case .mcp:
-            let answer = await MCPHTTPResponder(serverVersion: "1.2.3")
-                .answer(to: Data(request.body), agentID: request.agentID, agent: request.agent, tools: window.tools)
-            return switch answer {
-            case .accepted: .accepted
-            case .ok(let body): .json([UInt8](body))
-            case .badRequest: .badRequest
-            }
+            return HookAnswer(
+                await MCPHTTPResponder(serverVersion: "1.2.3")
+                    .answer(to: Data(request.body), agentID: request.agentID, agent: request.agent, tools: window.tools)
+            )
         }
     }
 
