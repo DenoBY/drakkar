@@ -99,7 +99,7 @@ package struct MacAutomationConnections: AutomationConnectionSource {
 
     package func gateway(forRun run: UUID) -> any ConnectionGateway {
         let processes = SystemProcessRunner()
-        return MacConnectionGateway(
+        return MachineConnectionGateway.mac(
             config: connections,
             client: MCPClient(directory: folder.url),
             ssh: SSHConnectionRunner(
@@ -108,7 +108,7 @@ package struct MacAutomationConnections: AutomationConnectionSource {
                 processes: processes,
                 runLabel: run.uuidString.lowercased()
             ),
-            journal: ConnectionCallJournal(folder: folder),
+            journal: ConnectionServices.callJournal(of: folder),
             callLimit: AutomationConnectionLimits.callLimit
         )
     }

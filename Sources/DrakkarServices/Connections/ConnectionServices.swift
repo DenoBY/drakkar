@@ -1,3 +1,4 @@
+import DrakkarLocalFiles
 import DrakkarModel
 import Foundation
 
@@ -14,7 +15,7 @@ package struct ConnectionServices: Sendable {
     /// Signs in to SSH connections' hosts.
     package let sshRunner: SSHConnectionRunner
     /// Calls connections for the agents in panes.
-    package let gateway: MacConnectionGateway
+    package let gateway: MachineConnectionGateway
     /// The renames of connections the servers' sign-ins still have to follow.
     package let renameQueue: SignInRenameQueue
 
@@ -33,10 +34,20 @@ package struct ConnectionServices: Sendable {
     ) {
         config = ConnectionsConfig(folder: folder, keychain: keychain)
         self.client = client.signingIn(with: config.signIns)
-        callJournal = ConnectionCallJournal(folder: folder)
+        callJournal = Self.callJournal(of: folder)
         knownHosts = SSHKnownHosts(folder: folder, processes: processes)
         sshRunner = SSHConnectionRunner(folder: folder, connections: config, processes: processes)
-        gateway = MacConnectionGateway(config: config, client: client, ssh: sshRunner, journal: callJournal)
+        gateway = .mac(config: config, client: client, ssh: sshRunner, journal: callJournal)
         renameQueue = SignInRenameQueue(folder: folder)
+    }
+
+    /// The journal of how the last call of each connection went, kept in the data folder `folder`.
+    package static func callJournal(of folder: AppSupportFolder) -> ConnectionCallJournal {
+        ConnectionCallJournal(
+            file: folder.url.appending(path: "connection-calls.json", directoryHint: .notDirectory),
+            lock: folder.url.appending(path: "connection-calls.lock", directoryHint: .notDirectory),
+            dates: .iso8601,
+            log: DrakkarLog(.automations)
+        )
     }
 }

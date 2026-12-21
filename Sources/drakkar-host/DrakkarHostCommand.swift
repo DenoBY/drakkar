@@ -270,7 +270,7 @@ enum DrakkarHostCommand {
                 program: program,
                 log: platform.log,
                 processes: processes,
-                calls: ServerConnectionCalls(inMachineFolder: folder, log: platform.log.in(.automations))
+                machineFolder: folder
             ),
             processes: processes,
             loading: agent.adapter.agent.flowLoadCommands,

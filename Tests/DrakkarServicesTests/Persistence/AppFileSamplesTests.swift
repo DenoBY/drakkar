@@ -45,7 +45,7 @@ struct AppFileSamplesTests {
     @Test("The journal of connection calls reads as written, a note adds to it in one sorted line")
     func connectionCalls() async throws {
         let temp = try TempFolder()
-        let journal = ConnectionCallJournal(folder: AppSupportFolder(url: temp.url))
+        let journal = ConnectionServices.callJournal(of: AppSupportFolder(url: temp.url))
         let sample = #"{"shop\/db":{"at":"2026-05-07T08:53:20Z","caller":"claude in shop"}}"#
         try temp.write(sample, to: "connection-calls.json")
         let at = Date(timeIntervalSince1970: 1_778_144_000)

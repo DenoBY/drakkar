@@ -16,7 +16,7 @@ struct AppDataFileSamplesTests {
         .appending(path: "Fixtures/DataFiles", directoryHint: .isDirectory)
 
     private static let connectionSamples: [DataFileSamples] = [
-        .of("connection-calls.json") { ConnectionCallJournal(folder: AppSupportFolder(url: $0)).stored },
+        .of("connection-calls.json") { ConnectionServices.callJournal(of: AppSupportFolder(url: $0)).stored },
         .of("connections.json") { folder in
             let config = ConnectionsConfig(folder: AppSupportFolder(url: folder), keychain: FakeKeychain())
             return await config.storedFile(folder.appending(path: "connections.json"))

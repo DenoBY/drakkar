@@ -29,7 +29,7 @@ package struct ServerAutomationConnections: AutomationConnectionSource {
     /// Runs what a run's gateway starts; `nil` where nothing calls connections, which refuses every call.
     private let processes: (any ProcessRunner)?
     /// Where the gateway of a run keeps how each call went; `nil` keeps it nowhere.
-    private let calls: ServerConnectionCalls?
+    private let calls: ConnectionCallJournal?
 
     /// Creates the source.
     ///
@@ -38,19 +38,19 @@ package struct ServerAutomationConnections: AutomationConnectionSource {
     ///   - program: The path of `drakkar-host`, which a run's servers start from.
     ///   - log: Where a store that does not read is told.
     ///   - processes: Runs what the gateway of a run starts.
-    ///   - calls: Where the gateway of a run keeps how each call went.
+    ///   - machineFolder: The machine's own state folder, where the gateway of a run keeps how each call went.
     package init(
         store: ConnectionStore,
         program: String,
         log: DrakkarLog,
         processes: (any ProcessRunner)? = nil,
-        calls: ServerConnectionCalls? = nil
+        machineFolder: URL? = nil
     ) {
         self.processes = processes
         self.store = store
         self.program = program
         self.log = log
-        self.calls = calls
+        calls = machineFolder.map { ConnectionCallJournal(inMachineFolder: $0, log: log.in(.automations)) }
     }
 
     /// Why a run is refused when the server's connections do not read.
@@ -194,7 +194,7 @@ package struct ServerAutomationConnections: AutomationConnectionSource {
     }
 
     package func gateway(forRun run: UUID) -> any ConnectionGateway {
-        ServerConnectionGateway(
+        MachineConnectionGateway.server(
             connections: self,
             processes: processes ?? RefusingProcesses(),
             environment: ProcessInfo.processInfo.environment,
@@ -340,12 +340,7 @@ package struct ServerAutomationConnections: AutomationConnectionSource {
             return .failure(SSHExecFailure(Self.noKey(name, target).description))
         }
         guard !target.knownHosts.isEmpty else {
-            return .failure(
-                SSHExecFailure(
-                    "\(name)'s host key isn't trusted yet. Check it in Settings > Connections.",
-                    failure: .notTrusted
-                )
-            )
+            return .failure(.hostNotConfirmed(connection: name, host: target.host))
         }
         let folder = FileManager.default.temporaryDirectory
             .appending(path: "drakkar-ssh-\(UUID().uuidString.lowercased())", directoryHint: .isDirectory)
@@ -372,9 +367,9 @@ package struct ServerAutomationConnections: AutomationConnectionSource {
         do {
             return .success(try await processes.run(request))
         } catch ProcessError.timedOut {
-            return .failure(.timedOut(after: timeout, signInSeconds: SSHTarget.answerSeconds))
+            return .failure(.timedOut(after: timeout, signInSeconds: SSHExecTool.answerSeconds))
         } catch is CancellationError {
-            return .failure(SSHExecFailure("The call was stopped."))
+            return .failure(SSHExecFailure(ConnectionCallTool.stoppedWords))
         } catch {
             let failure = ConnectionFailure.sshNotStarted(error)
             return .failure(SSHExecFailure(failure.detail, failure: failure))
@@ -400,66 +395,8 @@ package struct ServerAutomationConnections: AutomationConnectionSource {
 
     package func removeLeftovers(olderThan moment: Date) {}
 
-    /// A connection as the gateway reaches it, its values filled in.
-    enum Reached: Sendable, Hashable {
-        case stdio(MCPStdioServer)
-        case http(MCPHTTPServer)
-        case ssh
-        case secret
-    }
-
-    /// A connection as ``reached(_:environment:)`` gives it: how it is reached, the values its words must not show,
-    /// and whether its config sends a key of its own (``MCPHTTPServer/sendsKey``), which only the config as written
-    /// tells.
-    struct Reaching: Sendable {
-        let kind: Reached
-        let values: [String]
-        let sendsKey: Bool
-    }
-
     /// The server's own sign-ins to the MCP servers of the connections.
     var signIns: ConnectionSignIns { store.signIns }
-
-    /// Who the kept connection `name` goes to; `nil` when there is none.
-    func binding(of name: String) async throws(AutomationConnectionRefusal) -> ConnectionBinding? {
-        try await kept()[name]?.binding
-    }
-
-    /// The kept connection `name` with its values filled in.
-    ///
-    /// - Parameters:
-    ///   - name: The connection.
-    ///   - environment: What a stdio server's environment starts from.
-    /// - Returns: How it is reached, its values, and whether it sends a key.
-    /// - Throws: ``AutomationConnectionRefusal`` when there is none or a value is missing.
-    func reached(
-        _ name: String,
-        environment: [String: String]
-    ) async throws(AutomationConnectionRefusal) -> Reaching {
-        guard let connection = try await kept()[name] else {
-            throw AutomationConnectionRefusal("There is no connection \(name). Add it in Settings > Connections.")
-        }
-        switch connection.kind {
-        case .mcpStdio:
-            let values = try await values(of: connection)
-            return Reaching(
-                kind: .stdio(try await launch(name, environment: environment)),
-                values: Array(values.values),
-                sendsKey: false
-            )
-        case .mcpHTTP(let server):
-            let values = try await values(of: connection)
-            return Reaching(
-                kind: .http(server.filled(with: values)),
-                values: Array(values.values),
-                sendsKey: server.sendsKey
-            )
-        case .ssh:
-            return Reaching(kind: .ssh, values: [], sendsKey: false)
-        case .secret:
-            return Reaching(kind: .secret, values: [], sendsKey: false)
-        }
-    }
 
     /// The plain secrets the agents of `target` start with, by variable: those bound to its project, every one
     /// ``ConnectionEnv/reachesScratch(_:)`` lets in for Scratch; none of two that clash.
@@ -500,6 +437,54 @@ package struct ServerAutomationConnections: AutomationConnectionSource {
         var filled = server.filled(with: try await values(of: connection))
         filled.env = filled.environment(over: environment, sessions: AgentDefinitions.known.sessionVariables)
         return filled
+    }
+}
+
+extension ServerAutomationConnections: GatewayConnections {
+    package func reaches(
+        _ connection: String,
+        as target: ConnectionTarget
+    ) async throws(ConnectionCallRefusal) -> Bool {
+        do throws(AutomationConnectionRefusal) {
+            return try await kept()[connection]?.binding.includes(target, by: SyncedConnection.rootKey) ?? false
+        } catch {
+            throw ConnectionCallRefusal(ErrorText.of(error))
+        }
+    }
+
+    package func connection(named name: String) async throws(ConnectionCallRefusal) -> Connection {
+        do throws(AutomationConnectionRefusal) {
+            return try await keptConnection(named: name).connection
+        } catch {
+            throw ConnectionCallRefusal(ErrorText.of(error))
+        }
+    }
+
+    package func resolved(named name: String) async throws(ConnectionCallRefusal) -> ResolvedConnection {
+        let kept: Kept
+        let values: [String: String]
+        do throws(AutomationConnectionRefusal) {
+            kept = try await keptConnection(named: name)
+            values = try await self.values(of: kept)
+        } catch {
+            throw ConnectionCallRefusal(ErrorText.of(error))
+        }
+        do throws(ConnectionConfigError) {
+            return ResolvedConnection(
+                connection: try kept.connection.resolving(secrets: values),
+                secrets: ConnectionSecretSet(values: values),
+                sendsKey: kept.connection.sendsKey
+            )
+        } catch {
+            throw ConnectionCallRefusal("\(name): \(ErrorText.of(error))")
+        }
+    }
+
+    private func keptConnection(named name: String) async throws(AutomationConnectionRefusal) -> Kept {
+        guard let connection = try await kept()[name] else {
+            throw AutomationConnectionRefusal("There is no connection \(name). Add it in Settings > Connections.")
+        }
+        return connection
     }
 }
 

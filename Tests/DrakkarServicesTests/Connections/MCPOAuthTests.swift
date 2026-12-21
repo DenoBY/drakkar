@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarLocalFiles
 import DrakkarModel
 import DrakkarTestSupport
 import Foundation
@@ -632,8 +633,8 @@ struct MCPOAuthTests {
         guard case .mcpHTTP(let filled) = resolved.connection.kind else { Issue.record("not HTTP"); return }
         _ = try await fixture.signIns().signIn("echo", server: filled, for: .thisMac, open: browser)
         let support = AppSupportFolder(url: fixture.temp.url)
-        let journal = ConnectionCallJournal(folder: support)
-        let gateway = MacConnectionGateway(
+        let journal = ConnectionServices.callJournal(of: support)
+        let gateway = MachineConnectionGateway.mac(
             config: fixture.config,
             client: MCPClient(timeout: .seconds(600)),
             ssh: SSHConnectionRunner(folder: support, connections: fixture.config, processes: FakeProcessRunner()),

@@ -1,13 +1,10 @@
+import DrakkarLocalFiles
 import DrakkarModel
 import Foundation
 import Synchronization
 
 /// `ProcessRunner` on Foundation's `Process`, reading stdout and stderr as they arrive.
 package struct SystemProcessRunner: ProcessRunner {
-    // Apps started from Finder get launchd's short PATH without Homebrew,
-    // where git usually lives.
-    private static let fallbackSearchPaths = ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"]
-
     /// How long after the exit a pipe may stay open with nothing to read before the run is cut.
     ///
     /// A grandchild that inherited stdout (ssh under git, a daemon from a setup
@@ -44,7 +41,7 @@ package struct SystemProcessRunner: ProcessRunner {
             !request.removedEnvironment.contains($0.key)
         }
         let runsScript = request.scriptIsProgram && request.script != nil
-        let resolved = runsScript ? nil : Self.resolve(request.executable, searchPath: environment["PATH"])
+        let resolved = runsScript ? nil : ProgramSearch.find(request.executable, searchPath: environment["PATH"])
         guard runsScript || resolved != nil else {
             request.streamedInput?.end()
             continuation.finish(throwing: ProcessError.executableNotFound(request.executable))
@@ -164,21 +161,6 @@ package struct SystemProcessRunner: ProcessRunner {
             return (resolved, request.arguments + (script.map { [$0.path(percentEncoded: false)] } ?? []))
         }
         return (script, request.arguments)
-    }
-
-    static func resolve(_ executable: String, searchPath: String?) -> URL? {
-        let fileManager = FileManager.default
-        if executable.contains("/") {
-            return fileManager.isExecutableFile(atPath: executable) ? URL(filePath: executable) : nil
-        }
-        let directories = (searchPath ?? "").split(separator: ":").map(String.init) + fallbackSearchPaths
-        for directory in directories where !directory.isEmpty {
-            let candidate = (directory as NSString).appendingPathComponent(executable)
-            if fileManager.isExecutableFile(atPath: candidate) {
-                return URL(filePath: candidate)
-            }
-        }
-        return nil
     }
 }
 

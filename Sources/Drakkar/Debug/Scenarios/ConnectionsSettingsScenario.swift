@@ -634,7 +634,7 @@ enum ConnectionsSettingsScenario {
         try await s.prepare("An agent's call of prod-logs timed out, as its gateway notes it") {
             s.app.store.appWindows.isSettingsInFront = true
             let support = AppSupportFolder(url: s.root.url.appending(path: "support", directoryHint: .isDirectory))
-            await ConnectionCallJournal(folder: support).note(
+            await ConnectionServices.callJournal(of: support).note(
                 "prod-logs",
                 failure: .timedOut(place, seconds: 15),
                 caller: "claude in shop",

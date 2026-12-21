@@ -1,9 +1,7 @@
-import DrakkarModel
+import DrakkarLocalFiles
 import DrakkarTestSupport
 import Foundation
 import Testing
-
-@testable import DrakkarServices
 
 @Suite(.hangGuard)
 struct ConnectionCallJournalTests {
@@ -13,8 +11,13 @@ struct ConnectionCallJournalTests {
 
     init() throws {
         temp = try TempFolder()
-        journal = ConnectionCallJournal(folder: AppSupportFolder(url: temp.url))
-        lock = temp.url.appending(path: "connection-calls.lock")
+        lock = temp.url.appending(path: "calls.lock")
+        journal = ConnectionCallJournal(
+            file: temp.url.appending(path: "calls.json"),
+            lock: lock,
+            dates: .iso8601,
+            log: .silent
+        )
     }
 
     /// Takes the journal's lock as another process of Drakkar does; closing the descriptor gives it back.

@@ -1,41 +1,54 @@
-import DrakkarLocalFiles
 import DrakkarModel
-import Foundation
 
-/// How the last call of each connection went, kept in the data folder: the app's gateway and the gateway of each
-/// automation run, a process of its own, write it, and Settings › Connections reads it.
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
+#if canImport(Darwin)
+    import Darwin
+#elseif canImport(Glibc)
+    import Glibc
+#elseif canImport(Musl)
+    import Musl
+#endif
+
+/// How the last call of each connection went on this machine: the gateway of its panes' agents and the gateway of each
+/// automation run, a process of its own, write it; the machine's connections read it for the user.
 ///
 /// A write holds a `flock` on a file beside it, so two processes that note calls at once do not drop one another's;
 /// one that waits for it holds no thread.
 package struct ConnectionCallJournal: Sendable {
-    /// The name of the file in the data folder.
-    package static let fileName = "connection-calls.json"
-    private static let lockName = "connection-calls.lock"
     /// Far longer than a write, which holds the lock for one read and one write of a small file.
-    static let waitLimit = Duration.seconds(10)
-    private static let log = DrakkarLog(.automations)
+    private static let waitLimit = Duration.seconds(10)
 
-    /// The file.
     package let file: URL
     private let lock: URL
+    private let dates: VersionedFileCoding.Dates
+    private let log: DrakkarLog
 
-    /// Takes the journal of the data folder `folder`.
-    package init(folder: AppSupportFolder) {
-        file = folder.url.appending(path: Self.fileName, directoryHint: .notDirectory)
-        lock = folder.url.appending(path: Self.lockName, directoryHint: .notDirectory)
+    /// Takes the journal kept in `file`, whose writes hold the `flock` of `lock`, its `dates` written as this machine's
+    /// always were.
+    package init(file: URL, lock: URL, dates: VersionedFileCoding.Dates, log: DrakkarLog) {
+        self.file = file
+        self.lock = lock
+        self.dates = dates
+        self.log = log
     }
 
     /// The last call of each connection, by name; empty when the file is missing or unreadable.
     package func records() -> [String: ConnectionCallRecord] {
         switch stored.read() {
-        case .missing, .unreadable:
+        case .missing:
             return [:]
         case .content(let records, _):
             return records
+        case .unreadable(let reason):
+            log.error("The journal of connection calls can't be read", detail: reason)
         case .newer(let version), .older(let version):
-            Self.log.error("The journal of connection calls is of version \(version), not 1; left as it is")
+            log.error("The journal of connection calls is of version \(version), not 1; left as it is")
         case .broken(let error):
-            Self.log.error("The journal of connection calls can't be read", error: error)
+            log.error("The journal of connection calls can't be read", error: error)
         }
         return [:]
     }
@@ -44,7 +57,7 @@ package struct ConnectionCallJournal: Sendable {
     ///
     /// - Parameters:
     ///   - connection: The connection's full name.
-    ///   - failure: Why it did not reach it, `nil` when it did.
+    ///   - failure: Why it did not reach it, `nil` when it did; its words hold no secret's value.
     ///   - caller: Who called, such as `claude in radar-reports`.
     ///   - at: When it ended.
     package func note(_ connection: String, failure: ConnectionFailure?, caller: String?, at: Date = Date()) async {
@@ -105,16 +118,17 @@ package struct ConnectionCallJournal: Sendable {
         let path = lock.path(percentEncoded: false)
         try? FileManager.default.createDirectory(
             at: file.deletingLastPathComponent(),
-            withIntermediateDirectories: true
+            withIntermediateDirectories: true,
+            attributes: [.posixPermissions: 0o700]
         )
         let descriptor = open(path, O_RDWR | O_CREAT | O_CLOEXEC, 0o600)
         guard descriptor >= 0 else {
-            Self.log.error("The journal of connection calls can't be locked", detail: String(cString: strerror(errno)))
+            log.error("The journal of connection calls can't be locked", detail: String(cString: strerror(errno)))
             return
         }
         defer { close(descriptor) }
         guard await Self.lock(descriptor) else {
-            Self.log.error("The journal of connection calls stayed locked, a call is not noted")
+            log.error("The journal of connection calls stayed locked, a call is not noted")
             return
         }
         defer { flock(descriptor, LOCK_UN) }
@@ -126,28 +140,28 @@ package struct ConnectionCallJournal: Sendable {
             guard records != before else { return }
             try stored.write(records)
         } catch {
-            Self.log.error("The journal of connection calls can't be written", error: error)
+            log.error("The journal of connection calls can't be written", error: error)
         }
     }
 
     /// Returns whether it took the lock before ``waitLimit`` or the task's cancellation.
     private static func lock(_ descriptor: Int32) async -> Bool {
         let deadline = ContinuousClock.now + waitLimit
-        while ContinuousClock.now < deadline, !Task.isCancelled {
-            if flock(descriptor, LOCK_EX | LOCK_NB) == 0 { return true }
+        while flock(descriptor, LOCK_EX | LOCK_NB) != 0 {
+            guard ContinuousClock.now < deadline, !Task.isCancelled else { return false }
             try? await Task.sleep(for: .milliseconds(20))
         }
-        return false
+        return true
     }
 
-    /// The file: version 1, which it does not state, owner only, on one line with keys sorted and ISO 8601 dates.
-    var stored: VersionedFile<[String: ConnectionCallRecord]> {
+    /// The file: version 1, which it does not state, owner only, on one line with keys sorted.
+    package var stored: VersionedFile<[String: ConnectionCallRecord]> {
         VersionedFile(
             url: file,
             versions: Versions.self,
             stamp: .implied,
             mode: 0o600,
-            coding: VersionedFileCoding(pretty: false, sortedKeys: true, escapesSlashes: true, dates: .iso8601)
+            coding: VersionedFileCoding(pretty: false, sortedKeys: true, escapesSlashes: true, dates: dates)
         )
     }
 
