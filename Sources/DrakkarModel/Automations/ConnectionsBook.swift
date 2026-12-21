@@ -171,7 +171,7 @@ package protocol ConnectionsBookEdits: Sendable {
     func noteCalls(_ calls: [String: ConnectionCallRecord], madeOn machine: String?) async
         -> [String: ConnectionCallRecord]
 
-    /// Deletes a connection from the files; its values stay, for ``restore(_:)``, until ``eraseValues(of:)``.
+    /// Deletes a connection from the files; its values stay, for ``restore(_:)``, until ``eraseValues(of:revoking:)``.
     ///
     /// - Returns: What puts it back.
     func remove(_ name: String) async throws(ConnectionsBookError) -> RemovedConnection
@@ -181,8 +181,9 @@ package protocol ConnectionsBookEdits: Sendable {
     /// - Throws: ``ConnectionsBookError``; a name taken meanwhile changes nothing.
     func restore(_ removed: RemovedConnection) async throws(ConnectionsBookError)
 
-    /// Erases the values of the deleted connection `name`.
-    func eraseValues(of name: String) async throws(ConnectionsBookError)
+    /// Erases the values of the deleted connection `name`; what it still asks of a server, such as revoking a
+    /// sign-in, follows in `background`, the caller's work that its stop waits for.
+    func eraseValues(of name: String, revoking background: TaskBag) async throws(ConnectionsBookError)
 
     /// Puts the values of renames a crash stopped halfway under the names the files hold, once a launch; a later call
     /// waits for that.

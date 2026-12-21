@@ -31,6 +31,7 @@ private final class FakeOAuthServer: Sendable {
         var accessLifetime = 3600
         var insecureTokenEndpoint = false
         var revocationFails = false
+        var forgotItsClients = false
         /// What a renewal's answer waits for.
         var refreshHold: Latch?
     }
@@ -175,6 +176,7 @@ private final class FakeOAuthServer: Sendable {
         state.withLock { state in
             switch form["grant_type"] {
             case "authorization_code":
+                guard !state.forgotItsClients else { return json(#"{"error":"invalid_client"}"#, status: 401) }
                 guard let code = form["code"], let grant = state.codes.removeValue(forKey: code),
                     grant.clientID == form["client_id"], grant.redirect == form["redirect_uri"],
                     grant.resource == "\(origin)/mcp", form["resource"] == grant.resource,
@@ -484,6 +486,28 @@ struct MCPOAuthTests {
         #expect(again.client == first.client)
         #expect(fixture.oauth.now.registrations == 1)
         #expect(try await fixture.record() == nil)
+    }
+
+    @Test func aServersClientItsAuthorizationServerForgotIsNotOfferedAgain() async throws {
+        let fixture = try await SignInFixture()
+        let signIns = fixture.config.signIns
+        let signIn = { (place: MCPSignInPlace) in
+            try await signIns.signIn("srv", server: fixture.server, for: place, open: browser)
+        }
+        let first = try await signIn(.server(name: "dev-1", previous: nil))
+        let withItsClient = MCPSignInPlace.server(name: "dev-1", previous: first.client)
+
+        fixture.oauth.change { $0.forgotItsClients = true }
+        let refusal = await signInError { try await signIn(withItsClient) }
+        guard case .refused = refusal else {
+            Issue.record("the sign-in was not refused")
+            return
+        }
+
+        fixture.oauth.change { $0.forgotItsClients = false }
+        let again = try await signIn(withItsClient)
+        #expect(again.client != first.client)
+        #expect(fixture.oauth.now.registrations == 2)
     }
 
     // MARK: - Tokens of calls

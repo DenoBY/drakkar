@@ -24,17 +24,39 @@ package final class SignInLocks: Sendable {
     package static let waitLimit = Duration.seconds(60)
     private static let poll = Duration.milliseconds(20)
 
-    package struct Held: Sendable {
-        fileprivate let locks: SignInLocks
-        fileprivate var names: [String] = []
-        fileprivate var descriptors: [Int32] = []
+    package final class Held: Sendable {
+        fileprivate struct Taken {
+            var names: [String] = []
+            var descriptors: [Int32] = []
+        }
 
+        private let locks: SignInLocks
+        private let taken = Mutex<Taken?>(Taken())
+
+        fileprivate init(locks: SignInLocks) {
+            self.locks = locks
+        }
+
+        fileprivate func add(name: String) {
+            taken.withLock { $0?.names.append(name) }
+        }
+
+        fileprivate func add(descriptor: Int32) {
+            taken.withLock { $0?.descriptors.append(descriptor) }
+        }
+
+        /// A second call does nothing: a closed descriptor's number may be another file's by then.
         package func release() {
-            for descriptor in descriptors {
+            let taken = taken.withLock { taken in
+                defer { taken = nil }
+                return taken
+            }
+            guard let taken else { return }
+            for descriptor in taken.descriptors {
                 flock(descriptor, LOCK_UN)
                 close(descriptor)
             }
-            locks.state.withLock { $0.heldInThisProcess.subtract(names) }
+            locks.state.withLock { $0.heldInThisProcess.subtract(taken.names) }
         }
     }
 
@@ -63,20 +85,20 @@ package final class SignInLocks: Sendable {
     ///
     /// - Returns: The locks, `nil` when the task was cancelled, one was not had in time or a name can have none.
     package func take(_ connections: [String]) async -> Held? {
-        var held = Held(locks: self)
+        let held = Held(locks: self)
         let deadline = ContinuousClock.now + waitLimit
         for connection in Set(connections).sorted() {
             guard SyncedConnection.isValidName(connection), await takeHere(connection, until: deadline) else {
                 held.release()
                 return nil
             }
-            held.names.append(connection)
+            held.add(name: connection)
             guard let folder else { continue }
             guard let descriptor = await takeFile(of: connection, in: folder, until: deadline) else {
                 held.release()
                 return nil
             }
-            held.descriptors.append(descriptor)
+            held.add(descriptor: descriptor)
         }
         guard !Task.isCancelled else {
             held.release()

@@ -285,7 +285,7 @@ package final class MemoryConnectionsBook: ConnectionsBook, ConnectionsBookEdits
         }
     }
 
-    package func eraseValues(of name: String) async throws(ConnectionsBookError) {
+    package func eraseValues(of name: String, revoking background: TaskBag) async throws(ConnectionsBookError) {
         state.withLock { state in
             state.values = state.values.filter { $0.connection != name }
             state.erased.append(name)

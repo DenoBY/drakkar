@@ -110,7 +110,8 @@ package struct MachineSignIns<Store: SignInStore>: Sendable {
         do throws(MCPOAuthError) {
             request = try read.refreshRequest()
         } catch {
-            log.error("A sign-in can't be renewed", error: error, context: connection)
+            let isToldOnce = wasRejected
+            if isToldOnce { log.error("A sign-in can't be renewed", error: error, context: connection) }
         }
         // Without a renewal only a new sign-in helps, once the server refuses the access token.
         guard let request else { return wasRejected ? read.expiring() : nil }

@@ -25,7 +25,12 @@ private struct MacSignInMachine: SignInCheckMachine {
         )
         let config = services.config
         let book = MacConnectionsBook(services: services, folder: support, removesLeftValues: false)
-        let signIns = ConnectionSignIns(secrets: config.secrets, folder: support, now: setup.now)
+        let signIns = ConnectionSignIns(
+            secrets: config.secrets,
+            folder: support,
+            lockWaitLimit: setup.lockWaitLimit,
+            now: setup.now
+        )
         let http = try await FakeHTTPServer { request in
             let ask = SignInSetup.Ask(path: request.path, body: String(bytes: request.body, encoding: .utf8) ?? "")
             let reply = setup.authorizationServer(ask)
@@ -42,14 +47,16 @@ private struct MacSignInMachine: SignInCheckMachine {
             },
             keep: { try await config.signIns.records.keep($0, of: $1, unlessRenamedSince: $2) },
             renames: { config.signIns.records.renames(of: $0) },
+            lock: { await config.signIns.records.lock($0) },
             record: { try await signIns.record(of: $0) },
             authorization: { try await signIns.records.authorization(for: $0, serverURL: url, rejected: $1) },
             signOut: { try await signIns.signOut($0) },
             rename: { try await config.rename($0, to: $1) },
             delete: { name in
                 _ = try await book.remove(name)
-                try await book.eraseValues(of: name)
-                await book.revocationsOfDeleted.ended()
+                let background = TaskBag()
+                try await book.eraseValues(of: name, revoking: background)
+                await background.ended()
             }
         )
     }

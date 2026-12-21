@@ -45,15 +45,25 @@ package actor ConnectionStore {
     /// - Parameters:
     ///   - folder: The folder.
     ///   - log: Where a file that does not read or write is told.
+    ///   - signInLockWaitLimit: How long a sign-in's lock is waited for.
     ///   - now: The clock the sign-ins are renewed by.
-    package init(folder: URL?, log: DrakkarLog, now: @escaping @Sendable () -> Date = { Date() }) {
+    package init(
+        folder: URL?,
+        log: DrakkarLog,
+        signInLockWaitLimit: Duration = SignInLocks.waitLimit,
+        now: @escaping @Sendable () -> Date = { Date() }
+    ) {
         self.folder = folder
         self.log = log
         (changes, changed) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
         self.now = now
         let signInFolder = folder?.appending(path: SignInFiles.folderName, directoryHint: .isDirectory)
         signIns = SignInFiles(folder: signInFolder, log: log, changed: changed)
-        signInLocks = SignInLocks(folder: signInFolder) { try? SignInFiles.makePrivateFolder($0) }
+        signInLocks = SignInLocks(
+            folder: signInFolder,
+            makeFolder: { try? SignInFiles.makePrivateFolder($0) },
+            waitLimit: signInLockWaitLimit
+        )
     }
 
     /// The connections kept, by name.

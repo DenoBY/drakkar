@@ -24,6 +24,7 @@ package struct SignInCheck: Sendable, CustomTestStringConvertible {
         SignInCheck("a Sign out during a renewal leaves the machine signed out", signOutDuringRenewal),
         SignInCheck("a sign-in begun before its connection was renamed is not kept", renamedMeanwhile),
         SignInCheck("a cancelled call renews nothing and keeps its token", cancelled),
+        SignInCheck("a change whose lock was not had in time writes nothing", lockNotHad),
     ]
 
     private init(_ name: String, _ body: @escaping @Sendable (any SignInCheckMachine) async throws -> Void) {
@@ -72,11 +73,16 @@ package struct SignInCheck: Sendable, CustomTestStringConvertible {
         let server = AuthorizationServer()
         let stand: SignInStand
 
-        init(_ machine: any SignInCheckMachine, signedInTo connection: String? = "srv") async throws {
+        init(
+            _ machine: any SignInCheckMachine,
+            signedInTo connection: String? = "srv",
+            lockWaitLimit: Duration = .seconds(600)
+        ) async throws {
             temp = try TempFolder()
             stand = try await machine.stand(
                 SignInSetup(
                     folder: try temp.folder("machine"),
+                    lockWaitLimit: lockWaitLimit,
                     now: { [clock] in clock.now },
                     authorizationServer: { [server] in server.answer($0) }
                 )
@@ -284,6 +290,22 @@ package struct SignInCheck: Sendable, CustomTestStringConvertible {
     }
 
     // MARK: - Cancellation
+
+    private static func lockNotHad(_ machine: any SignInCheckMachine) async throws {
+        let bench = try await Bench(machine, lockWaitLimit: .milliseconds(50))
+        let before = try await bench.stand.record("srv")
+        let held = try #require(await bench.stand.lockAsAnotherHolder(["srv"]))
+        bench.tokenNearlyExpires()
+        #expect(try await bench.authorization() == "Bearer access-1")
+        #expect(try await bench.authorization(rejected: "Bearer access-1") == nil)
+        await #expect(throws: (any Error).self) { try await bench.stand.signOut("srv") }
+        #expect(bench.server.renewals.isEmpty)
+        #expect(try await bench.stand.record("srv") == before)
+
+        held.release()
+        held.release()
+        #expect(try await bench.authorization() == "Bearer fresh")
+    }
 
     private static func cancelled(_ machine: any SignInCheckMachine) async throws {
         let bench = try await Bench(machine)

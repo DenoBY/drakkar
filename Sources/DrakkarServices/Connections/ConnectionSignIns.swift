@@ -2,6 +2,7 @@ import DrakkarCore
 import DrakkarLocalFiles
 import DrakkarModel
 import Foundation
+import Synchronization
 
 /// Which machine a sign-in is for: its tokens go to this Mac's Keychain, or back to the caller for a server.
 package enum MCPSignInPlace: Sendable, Hashable {
@@ -64,6 +65,7 @@ package struct ConnectionSignIns: Sendable {
     private static let log = DrakkarLog(.automations)
 
     package let records: MachineSignIns<ConnectionSecrets>
+    private let clientsServersForgot = ForgottenClients()
     private let http: MCPOAuthHTTP
     private let browserLimit: Duration
     private let now: @Sendable () -> Date
@@ -74,11 +76,13 @@ package struct ConnectionSignIns: Sendable {
     ///   - secrets: The values in Keychain.
     ///   - folder: Drakkar's Application Support folder, where the locks are.
     ///   - browserLimit: How long the browser has to come back.
+    ///   - lockWaitLimit: How long a record's lock is waited for.
     ///   - now: The time.
     package init(
         secrets: ConnectionSecrets,
         folder: AppSupportFolder,
         browserLimit: Duration = Self.browserLimit,
+        lockWaitLimit: Duration = SignInLocks.waitLimit,
         now: @escaping @Sendable () -> Date = { Date() }
     ) {
         let http = MCPOAuthHTTP()
@@ -86,7 +90,8 @@ package struct ConnectionSignIns: Sendable {
             store: secrets,
             locks: SignInLocks(
                 folder: folder.url.appending(path: Self.locksFolderName, directoryHint: .isDirectory),
-                makeFolder: { try? FileManager.default.createDirectory(at: $0, withIntermediateDirectories: true) }
+                makeFolder: { try? FileManager.default.createDirectory(at: $0, withIntermediateDirectories: true) },
+                waitLimit: lockWaitLimit
             ),
             poster: http,
             log: Self.log,
@@ -181,8 +186,12 @@ package struct ConnectionSignIns: Sendable {
                 at: now()
             )
         } catch {
-            if case .refused(let refusal) = error, refusal.meansClientUnknown, place == .thisMac {
-                await records.noteClientUnknown(of: connection)
+            if case .refused(let refusal) = error, refusal.meansClientUnknown {
+                if place == .thisMac {
+                    await records.noteClientUnknown(of: connection)
+                } else {
+                    clientsServersForgot.note(client)
+                }
             }
             throw Self.failure(error, host: host)
         }
@@ -219,7 +228,9 @@ package struct ConnectionSignIns: Sendable {
             }
         case .server(let name, let client):
             machine = name
-            previous = client.flatMap { $0.issuer == metadata.issuer ? $0 : nil }
+            previous = client.flatMap {
+                $0.issuer == metadata.issuer && !clientsServersForgot.holds($0) ? $0 : nil
+            }
         }
         if let previous,
             let listener = try? await MCPOAuthCallbackListener.start(port: previous.redirect.port, state: state)
@@ -362,6 +373,20 @@ package struct ConnectionSignIns: Sendable {
 }
 
 extension ConnectionSignIns: MCPSignInService {}
+
+/// The clients of servers' sign-ins their authorization servers no longer know: a server's record is its own, so the
+/// Mac, which signs in for it, remembers here not to offer such a client again.
+private final class ForgottenClients: Sendable {
+    private let clients = Mutex<Set<MCPOAuthClient>>([])
+
+    func note(_ client: MCPOAuthClient) {
+        clients.withLock { _ = $0.insert(client) }
+    }
+
+    func holds(_ client: MCPOAuthClient) -> Bool {
+        clients.withLock { $0.contains(client) }
+    }
+}
 
 extension ConnectionSecrets: SignInStore {
     package static var lockNotHad: KeychainError { .noAnswer }

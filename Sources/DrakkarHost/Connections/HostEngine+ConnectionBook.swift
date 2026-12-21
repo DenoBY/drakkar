@@ -278,7 +278,7 @@ extension HostEngine {
     private func eraseValues(of names: [String], edits: any ConnectionsBookEdits) async {
         for name in names {
             do throws(ConnectionsBookError) {
-                try await edits.eraseValues(of: name)
+                try await edits.eraseValues(of: name, revoking: background)
             } catch {
                 // The next start removes values no connection names.
                 platform.log.error("Values of a connection not added stayed", error: error)

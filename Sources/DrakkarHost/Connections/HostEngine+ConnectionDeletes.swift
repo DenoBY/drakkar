@@ -201,9 +201,9 @@ extension HostEngine {
 
     private func eraseValues(of name: String) {
         guard let edits = connectionEdits else { return }
-        connectionNews.deletes.erasures[name] = background.run { () -> ConnectionsBookError? in
+        connectionNews.deletes.erasures[name] = background.run { [background] () -> ConnectionsBookError? in
             do throws(ConnectionsBookError) {
-                try await edits.eraseValues(of: name)
+                try await edits.eraseValues(of: name, revoking: background)
                 return nil
             } catch {
                 return error

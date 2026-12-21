@@ -21,6 +21,7 @@ private struct ServerSignInMachine: SignInCheckMachine {
         let store = ConnectionStore(
             folder: setup.folder.appending(path: ConnectionStore.folderName, directoryHint: .isDirectory),
             log: .silent,
+            signInLockWaitLimit: setup.lockWaitLimit,
             now: setup.now
         )
         let curl = FakeCurl { request in
@@ -40,6 +41,7 @@ private struct ServerSignInMachine: SignInCheckMachine {
             },
             keep: { try await signIns.keep($0, of: $1, unlessRenamedSince: $2) },
             renames: { signIns.renames(of: $0) },
+            lock: { await signIns.lock($0) },
             record: { await store.signIns.signIn(of: $0) },
             authorization: { try await signIns.authorization(for: $0, serverURL: Self.url, rejected: $1) },
             signOut: { try await signIns.signOut($0) },

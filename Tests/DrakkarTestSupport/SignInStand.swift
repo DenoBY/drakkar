@@ -1,3 +1,4 @@
+import DrakkarLocalFiles
 import DrakkarModel
 import Foundation
 
@@ -7,6 +8,7 @@ package protocol SignInCheckMachine: Sendable {
 
 package struct SignInSetup: Sendable {
     package var folder: URL
+    package var lockWaitLimit: Duration
     package var now: @Sendable () -> Date
     package var authorizationServer: @Sendable (Ask) -> Reply
 
@@ -42,6 +44,7 @@ package struct SignInStand: Sendable {
     package let addConnectionToServerURL: @Sendable (String) async throws -> Void
     package let keep: Keep
     package let renames: @Sendable (String) -> Int
+    package let lockAsAnotherHolder: @Sendable ([String]) async -> SignInLocks.Held?
     package let record: @Sendable (String) async throws -> MCPSignIn?
     package let authorization: Authorization
     package let signOut: @Sendable (String) async throws -> Void
@@ -56,6 +59,7 @@ package struct SignInStand: Sendable {
         add: @escaping @Sendable (String) async throws -> Void,
         keep: @escaping Keep,
         renames: @escaping @Sendable (String) -> Int,
+        lock: @escaping @Sendable ([String]) async -> SignInLocks.Held?,
         record: @escaping @Sendable (String) async throws -> MCPSignIn?,
         authorization: @escaping Authorization,
         signOut: @escaping @Sendable (String) async throws -> Void,
@@ -68,6 +72,7 @@ package struct SignInStand: Sendable {
         addConnectionToServerURL = add
         self.keep = keep
         self.renames = renames
+        lockAsAnotherHolder = lock
         self.record = record
         self.authorization = authorization
         self.signOut = signOut
