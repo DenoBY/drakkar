@@ -747,6 +747,9 @@ package struct DeleteFacts {
     /// with `-D`, and only its own.
     package var isSquashedAtTip: Bool { snapshot.squashedAtTip }
 
+    /// True when the branch is in the main branch, or at the tip a squash merge took: it goes as Settings say.
+    package var isBranchMerged: Bool { removed.mergedIntoBase || isSquashedAtTip }
+
     /// What the removal needs before it can run with ``defaultChoice``.
     package var outcome: DeleteOutcome { outcome(for: defaultChoice) }
 

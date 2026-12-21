@@ -26,7 +26,7 @@ package struct GroupDeleteFacts {
     var hostKey: String?
 
     /// Every removal in the order it runs: the projects first, the root's own worktree last.
-    var removals: [ProjectRemoval] { members + (root.map { [$0] } ?? []) }
+    package var removals: [ProjectRemoval] { members + (root.map { [$0] } ?? []) }
 
     /// Every worktree the removals take, the copies inside them too.
     var removedFolders: [URL] { removals.flatMap(\.snapshot.members).map(\.path) }

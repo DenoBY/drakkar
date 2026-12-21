@@ -171,6 +171,27 @@ struct ReviewDeleteDialogTests {
         #expect(!teardownFailed)
     }
 
+    @Test("The dialog's ticks take a copy's work and the branches of the workspace and its copy")
+    func ticksTakeWorkAndBranches() async throws {
+        let opened = try await open(copy: true, commits: 2)
+        try opened.disk.write("wip.py", "wip\n", in: try #require(opened.copy))
+        await opened.review.finish.beginDelete(opened.workspace)
+        var consent = DeleteConsent(try opened.review.deleteDialog())
+        #expect(consent.needsWorkTick)
+        #expect(consent.branchTick?.scope == .worktree(copyBranches: 1))
+        #expect(consent.branchTick?.branch == opened.branch)
+        #expect(consent.branchTick?.commits == 2)
+        #expect(!consent.canDelete)
+        await opened.review.finish.runDelete(choice: consent.choice)
+        #expect(plans(opened).isEmpty)
+        consent.set(.work, to: true)
+        consent.set(.branch, to: true)
+        #expect(consent.canDelete)
+        await opened.review.finish.runDelete(choice: consent.choice)
+        #expect(removedFolders(opened) == ["agent-1", opened.workspace.path.lastPathComponent])
+        #expect(plans(opened).first?.contains(.deleteBranch(opened.branch, force: true)) == true)
+    }
+
     @Test("Work that appears after the dialog opened is not lost with a confirmation given before it")
     func recheckAfterAwait() async throws {
         let opened = try await open(copy: true)

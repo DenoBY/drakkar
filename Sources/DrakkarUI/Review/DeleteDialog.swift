@@ -5,39 +5,21 @@ import DrakkarState
 
 /// Delete of a workspace, an agent's copy or an external worktree: the removal plan in order, what is
 /// busy, the work lost with it and what happens to the branch.
-///
-/// Nothing that loses work goes without a tick: Delete stays off until "Delete this work too" is
-/// checked, and an unmerged branch goes only with "Delete the branch too and lose N commits", or "Delete the
-/// branches too: the workspace's and N agent copies'" with the branches of the agents' copies inside.
 @MainActor
 final class DeleteDialog {
     let view: DialogView
     private let facts: DeleteFacts
     private weak var store: ReviewStore?
-    /// What the removal needs with the dialog's defaults: the busy worktrees and the work it loses.
-    private let summary: RemovalSummary?
-    private let blocked: String?
-    private var losesWork = false
-    private var losesBranch = false
+    private var consent: DeleteConsent
     private let body = StackBody()
     private let run: FilledButton
 
     init(_ facts: DeleteFacts, store: ReviewStore) {
         self.facts = facts
         self.store = store
-        switch facts.outcome {
-        case .ready:
-            summary = nil
-            blocked = nil
-        case .needsConfirmation(let found):
-            summary = found
-            blocked = nil
-        case .blocked(let reason):
-            summary = nil
-            blocked = reason
-        }
+        consent = DeleteConsent(facts)
         let kind = Self.kind(of: facts.removed.kind)
-        let runTitle = summary?.isBusy == true ? "Delete anyway" : "Delete \(kind.noun)"
+        let runTitle = consent.summary?.isBusy == true ? "Delete anyway" : "Delete \(kind.noun)"
         run = FilledButton(runTitle, fill: Theme.Color.statusError)
         let cancel = DialogParts.cancel { store.closeDialog() }
         view = Self.card(
@@ -66,77 +48,6 @@ final class DeleteDialog {
         return view
     }
 
-    // MARK: - Choice
-
-    /// The work the user must agree to lose: uncommitted files and commits on no branch, in removal order.
-    private var lostEntries: [RemovalSummary.Entry] {
-        summary?.entries.filter { $0.uncommittedFiles > 0 || $0.lostCommits > 0 } ?? []
-    }
-
-    /// True when Delete loses work only "Delete this work too" agrees to: the lost entries, the
-    /// agent-file edits of any worktree it removes, which git does not see, or the edits in the editor not on disk.
-    private var needsWorkTick: Bool {
-        !lostEntries.isEmpty || !facts.lostAgentFiles.isEmpty || !facts.unsavedFiles.isEmpty
-    }
-
-    /// True when the branch is in the main branch, or at the tip a squash merge took: it goes as Settings say.
-    private var isBranchMerged: Bool {
-        facts.removed.mergedIntoBase || facts.isSquashedAtTip
-    }
-
-    private var offersBranchTick: Bool {
-        facts.removed.branch != nil && !isBranchMerged
-    }
-
-    /// The branches of the agents' copies inside that the branch tick deletes with the target's.
-    private var copyBranches: Int {
-        facts.children.filter { child in
-            guard case .agent = child.kind else { return false }
-            return child.branch != nil
-        }.count
-    }
-
-    /// The branch tick: `noun`'s branch alone, or with the `copyBranches` of the agents' copies inside, which
-    /// go with it.
-    static func branchTickTitle(of noun: String, commits: Int, copyBranches: Int) -> String {
-        if copyBranches > 0 {
-            return "Delete the branches too: the \(noun)'s and "
-                + plural(copyBranches, "agent copy's", "agent copies'")
-        }
-        return commits > 0
-            ? "Delete the branch too and lose " + plural(commits, "commit", "commits")
-            : "Delete the branch too"
-    }
-
-    /// Commits the branch tick loses.
-    private var lostWithBranches: Int {
-        facts.removed.branch != nil && !isBranchMerged ? facts.lostWithBranch : 0
-    }
-
-    /// The branch the tick names.
-    private var tickBranch: String? {
-        facts.removed.branch != nil && !isBranchMerged ? facts.removed.branch : nil
-    }
-
-    private func outcome(for choice: RemovalChoice) -> DeleteOutcome {
-        facts.outcome(for: choice)
-    }
-
-    private var choice: RemovalChoice {
-        var choice = facts.defaultChoice
-        if losesBranch { choice.deleteBranch = .force }
-        // The busy banner asks, and the button says Delete anyway.
-        choice.confirmedBusy = true
-        // The commits of the branch are agreed to with its own tick, the rest with "Delete this work too".
-        choice.confirmedLosingWork = !needsWorkTick || losesWork
-        return choice
-    }
-
-    private var canDelete: Bool {
-        guard blocked == nil, !needsWorkTick || losesWork else { return false }
-        return outcome(for: choice) == .ready
-    }
-
     // MARK: - Body
 
     private func update() {
@@ -144,7 +55,7 @@ final class DeleteDialog {
         func add(_ view: NSView, gap: CGFloat = DesignTokens.Space.s12, height: CGFloat? = nil, indent: CGFloat = 0) {
             items.append(.init(view: view, gapBefore: gap, indent: indent, height: height))
         }
-        if let blocked {
+        if let blocked = consent.blocked {
             add(DialogParts.note(blocked, color: Theme.Color.statusError))
         }
         if let banner = busyBanner() {
@@ -152,46 +63,11 @@ final class DeleteDialog {
         }
         let kind = Self.kind(of: facts.removed.kind)
         addPlan(kind, add)
-        add(box(targetRows()), gap: DesignTokens.Space.s6)
-        let lost = lostRows()
-        if !lost.isEmpty {
-            add(DialogParts.caps("LOST WITH IT"), height: ReviewMetrics.sectionTitleHeight)
-            let list = DialogBox(padding: NSEdgeInsets(top: 0, left: 0, bottom: 0, right: 0))
-            list.background = nil
-            list.border = nil
-            list.set(lost.map { ($0, ReviewMetrics.lostRow) })
-            add(list, gap: DesignTokens.Space.s6)
-        }
-        if needsWorkTick {
-            let tick = Checkbox("Delete this work too", isOn: losesWork, font: Typography.row)
-            tick.onChange = { [weak self] on in
-                self?.losesWork = on
-                self?.update()
-            }
-            add(tick, gap: DesignTokens.Space.s8, height: ReviewMetrics.checkboxRow)
-            add(
-                DialogParts.note("Without the tick nothing is deleted: Delete stays off."),
-                gap: DesignTokens.Space.s2,
-                indent: ReviewMetrics.checkboxHint
-            )
-        }
-        if offersBranchTick, let branch = tickBranch {
-            let commits = lostWithBranches
-            let title = Self.branchTickTitle(of: kind.noun, commits: commits, copyBranches: copyBranches)
-            let tick = Checkbox(title, note: branch, isOn: losesBranch, font: Typography.row)
-            tick.onChange = { [weak self] on in
-                self?.losesBranch = on
-                self?.update()
-            }
-            let hint =
-                !losesBranch
-                ? "Off: git branch -d only, which keeps a branch that is not merged."
-                : commits > 0
-                    ? "git branch -D: the " + plural(commits, "commit is", "commits are")
-                        + " on no other branch and not on origin."
-                    : "git branch -D: its commits stay on other branches or on origin."
-            add(tick, height: ReviewMetrics.checkboxRow)
-            add(DialogParts.note(hint), gap: DesignTokens.Space.s2, indent: ReviewMetrics.checkboxHint)
+        add(DeleteDialogParts.box(targetRows()), gap: DesignTokens.Space.s6)
+        items += DeleteDialogParts.lostList(lostRows())
+        items += DeleteDialogParts.ticks(of: consent, worktreeNoun: kind.noun) { [weak self] tick, isOn in
+            self?.consent.set(tick, to: isOn)
+            self?.update()
         }
         body.set(items)
         enableButtons()
@@ -199,12 +75,12 @@ final class DeleteDialog {
     }
 
     private func enableButtons() {
-        run.isEnabled = canDelete && store?.isRunning != true
+        run.isEnabled = consent.canDelete && store?.isRunning != true
     }
 
     /// Returns the yellow box over the plan when a worktree is in use, `nil` when none is.
     private func busyBanner() -> NSView? {
-        guard let summary, summary.isBusy else { return nil }
+        guard let summary = consent.summary, summary.isBusy else { return nil }
         let busy = summary.entries.filter { $0.busy.contains(where: \.needsConfirmation) }
         guard let first = busy.first else { return nil }
         let font = DesignTokens.Text.body.nsFont
@@ -317,24 +193,16 @@ final class DeleteDialog {
     }
 
     private func box(_ rows: [NSView]) -> DialogBox {
-        let box = DialogBox(padding: ReviewMetrics.removedBoxInsets)
-        box.set(rows.map { ($0, ReviewMetrics.boxRow) })
-        return box
+        DeleteDialogParts.box(rows)
     }
 
     private func row(_ icon: NSView, _ name: String, _ detail: String, color: RGBA) -> NSView {
-        let label = TextLabel(name, font: ReviewType.mono12, color: Theme.Color.textPrimary)
-        label.lineBreakMode = .byTruncatingMiddle
-        return BoxRow([
-            .init(view: icon, width: ReviewMetrics.iconColumn),
-            .init(view: label, stretches: true),
-            .init(view: TextLabel(detail, style: DesignTokens.Text.small, color: color)),
-        ])
+        DeleteDialogParts.row(icon, name, detail, color: color)
     }
 
     /// An agent's copy inside: `⑂ agent-7c02   +2 commits · unmerged`.
     private func childRow(_ child: RemovedWorktree) -> NSView {
-        let entry = summary?.entries.first { Self.same($0.worktree, child.path) }
+        let entry = consent.summary?.entries.first { Self.same($0.worktree, child.path) }
         let busy = (entry?.busy ?? child.busy).first(where: \.needsConfirmation)
         let detail: String
         let color: RGBA
@@ -365,30 +233,22 @@ final class DeleteDialog {
             if case .agent = child.kind {
                 PathIconView(PathIconView.fork, size: ReviewMetrics.forkIcon, color: Theme.Color.textMuted)
             } else {
-                IconView(.folder, size: ReviewMetrics.dialogIcon, color: Theme.Color.textMuted)
+                DeleteDialogParts.icon(.folder)
             }
         return row(icon, child.name, detail, color: color)
     }
 
     /// The worktree itself: what agents left running there, teardown, folder, branch, tab.
     private func targetRows() -> [NSView] {
-        var rows = facts.stoppedFirst.map(stoppedRow)
+        var rows = facts.stoppedFirst.map(DeleteDialogParts.stoppedRow)
         if let teardown = facts.teardown {
-            rows.append(
-                row(
-                    IconView(.terminal, size: ReviewMetrics.dialogIcon, color: Theme.Color.textMuted),
-                    teardown,
-                    "teardown runs when Undo is over",
-                    color: Theme.Color.textMuted
-                )
-            )
+            rows.append(DeleteDialogParts.teardownRow(teardown))
         }
         rows.append(
             row(
-                IconView(.folder, size: ReviewMetrics.dialogIcon, color: Theme.Color.textMuted),
+                DeleteDialogParts.icon(.folder),
                 shown(folder: facts.folder),
-                facts.removed.isMissing
-                    ? "already gone · git's entry" : "folder, all files in it",
+                facts.removed.isMissing ? DeleteDialogWords.missingFolder : "folder, all files in it",
                 color: Theme.Color.textMuted
             )
         )
@@ -431,31 +291,18 @@ final class DeleteDialog {
     /// A branch that stays under children that stay is no lost work: its commits are in theirs.
     private func branchState() -> (String, RGBA) {
         let kept = keptChildren
-        if !kept.isEmpty, !isBranchMerged, !losesBranch {
+        if !kept.isEmpty, !facts.isBranchMerged, !consent.losesBranch {
             return ("kept · in " + kept.map(\.name).joined(separator: ", "), Theme.Color.textMuted)
         }
-        return branchState(merged: isBranchMerged, base: facts.target)
-    }
-
-    /// What happens to a branch measured against `base`.
-    private func branchState(merged: Bool, base: String) -> (String, RGBA) {
-        if merged {
-            return facts.defaultChoice.deleteBranch == .keep
-                ? ("merged into \(base) · kept", Theme.Color.textMuted)
-                : ("merged into \(base) · deleted", Theme.Color.statusDone)
+        if facts.isBranchMerged {
+            let isKept = facts.defaultChoice.deleteBranch == .keep
+            return (
+                DeleteDialogWords.mergedBranch(into: facts.target, isKept: isKept),
+                isKept ? Theme.Color.textMuted : Theme.Color.statusDone
+            )
         }
-        if losesBranch { return ("deleted with its commits", Theme.Color.statusError) }
+        if consent.losesBranch { return (DeleteDialogWords.branchDeletedWithCommits, Theme.Color.statusError) }
         return ("not merged · kept", Theme.Color.statusWaiting)
-    }
-
-    /// A program an agent left running in a worktree removed: Delete stops it first, unasked.
-    private func stoppedRow(_ process: (pid: Int32, name: String)) -> NSView {
-        row(
-            IconView(.terminal, size: ReviewMetrics.dialogIcon, color: Theme.Color.textMuted),
-            process.name,
-            "left by an agent · stopped first (pid \(process.pid))",
-            color: Theme.Color.textMuted
-        )
     }
 
     /// `⚠ 3 uncommitted files in ws-4: app/Auth.php, …   Review`, unsent notes first, agent-file edits
@@ -465,14 +312,7 @@ final class DeleteDialog {
         let font = DesignTokens.Text.body.nsFont
         func row(_ text: RichText, review path: URL? = nil) -> NSView {
             var parts: [BoxRow.Part] = [
-                .init(
-                    view: PathIconView(
-                        PathIconView.warning,
-                        size: ReviewMetrics.dialogIcon,
-                        color: Theme.Color.statusWaiting
-                    ),
-                    width: ReviewMetrics.iconColumn
-                ),
+                DeleteDialogParts.warningPart(),
                 .init(view: text.label(), stretches: true),
             ]
             if let path, let copy = copy(at: path) {
@@ -497,14 +337,12 @@ final class DeleteDialog {
             )
         }
         rows += unsavedRows(font: font)
-        for entry in lostEntries {
-            let name = entry.worktree.lastPathComponent
+        for entry in consent.lostEntries {
             if entry.uncommittedFiles > 0 {
                 let files = removedWorktree(at: entry.worktree)?.uncommitted ?? []
                 let shown = files.prefix(2).joined(separator: ", ") + (files.count > 2 ? ", …" : "")
                 let text = RichText().add(
-                    plural(entry.uncommittedFiles, "uncommitted file", "uncommitted files")
-                        + " in \(name)" + (shown.isEmpty ? "" : ": "),
+                    DeleteDialogWords.uncommitted(in: entry) + (shown.isEmpty ? "" : ": "),
                     font,
                     Theme.Color.textBody
                 )
@@ -512,14 +350,9 @@ final class DeleteDialog {
                 rows.append(row(text, review: entry.worktree))
             }
             if entry.lostCommits > 0 {
-                let place = entry.branch == nil ? " — detached, on no branch" : " — on no other branch"
                 rows.append(
                     row(
-                        RichText().add(
-                            plural(entry.lostCommits, "commit", "commits") + " only in \(name)" + place,
-                            font,
-                            Theme.Color.textBody
-                        ),
+                        RichText().add(DeleteDialogWords.lostCommits(in: entry), font, Theme.Color.textBody),
                         review: entry.worktree
                     )
                 )
@@ -553,14 +386,7 @@ final class DeleteDialog {
             save.textFont = DesignTokens.Text.small.nsFont
             save.toolTip = "Write the files: they become uncommitted files, which Undo brings back"
             return BoxRow([
-                .init(
-                    view: PathIconView(
-                        PathIconView.warning,
-                        size: ReviewMetrics.dialogIcon,
-                        color: Theme.Color.statusWaiting
-                    ),
-                    width: ReviewMetrics.iconColumn
-                ),
+                DeleteDialogParts.warningPart(),
                 .init(view: text.label(), stretches: true),
                 .init(view: save),
             ])
@@ -602,9 +428,9 @@ final class DeleteDialog {
     }
 
     private func delete() {
-        guard let store, !store.isRunning, canDelete else { return }
+        guard let store, !store.isRunning, consent.canDelete else { return }
         run.isEnabled = false
-        let choice = choice
+        let choice = consent.choice
         Task { [weak self] in
             await store.finish.runDelete(choice: choice)
             // A refusal that leaves this dialog up, such as a Merge of it still running, gives Delete back;
