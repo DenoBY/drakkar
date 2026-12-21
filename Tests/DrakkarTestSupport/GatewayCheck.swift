@@ -28,7 +28,7 @@ package struct GatewayCheck: Sendable, CustomTestStringConvertible {
         GatewayCheck("a server starts again with a new value", newValue),
         GatewayCheck("a cancelled call tells nothing of the server", cancelledCall),
         GatewayCheck("a call cancelled in the queue leaves the server alone", cancelledWait),
-        GatewayCheck("a server that refuses a call is kept", refused),
+        GatewayCheck("a server that refuses a call is kept; only its own error is the connection's failure", refused),
         GatewayCheck("a stopped gateway starts nothing", stopped),
         GatewayCheck("a stop ends a server in its start", stoppedAtStart),
         GatewayCheck("a stop ends a server in a call", stoppedInACall),
@@ -305,7 +305,11 @@ package struct GatewayCheck: Sendable, CustomTestStringConvertible {
 
     private static func refused(_ machine: any GatewayMachine) async throws {
         let bench = try await Bench(machine)
+        #expect(await bench.call("broken") == .error("The server refused tools/call: down"))
+        #expect(bench.failure(of: "srv")?.detail == "The server refused tools/call: down")
         #expect(await bench.call("refuse") == .error("The server refused tools/call: bad"))
+        #expect(bench.stand.journal.records()["srv"] != nil)
+        #expect(bench.failure(of: "srv") == nil)
         #expect(!(await bench.call("echo")).isError)
         #expect(bench.script.pids.count == 1)
         await bench.gateway.stopAll()

@@ -111,6 +111,7 @@ struct GatewayServerScript {
                   while [ ! -e "$here/go" ]; do sleep 0.05; done
                   text "held by $$" ;;
                 *'"name":"refuse"'*) printf '{"jsonrpc":"2.0","id":%s,"error":{"code":-32602,"message":"bad"}}\n' "$id" ;;
+                *'"name":"broken"'*) printf '{"jsonrpc":"2.0","id":%s,"error":{"code":-32603,"message":"down"}}\n' "$id" ;;
                 *'"name":"mute"'*) echo mute >> "$here/calls" ;;
                 *'"name":"die"'*) printf 'lost\n%s\n' "$KEY" >&2; exit 3 ;;
               esac

@@ -81,6 +81,7 @@ package enum ConnectionCallTool {
     package static let name = AutomationMCPTools.connectionCall
     /// What is told of a call whose caller went away before it ended.
     package static let stoppedWords = "The call was stopped."
+    package static let mcpMethod = "tools/call"
 
     /// Returns the definition of `connection_call`.
     ///

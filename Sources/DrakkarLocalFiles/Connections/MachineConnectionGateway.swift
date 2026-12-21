@@ -308,7 +308,7 @@ package actor MachineConnectionGateway: ConnectionGateway {
             let result = try await withLimit { () throws(MCPClientError) in
                 try await channel.request(
                     id: id,
-                    method: "tools/call",
+                    method: ConnectionCallTool.mcpMethod,
                     params: ["name": .string(tool), "arguments": .object(arguments)]
                 )
             }
@@ -318,7 +318,11 @@ package actor MachineConnectionGateway: ConnectionGateway {
             // A server that broke, took too long or was left halfway is started anew by the next call.
             if case .refused = error { keep(connection) } else { await stop(connection) }
             // ``stopAll()`` ended it: no failure of the server's.
-            return CallAnswer((isStopped ? .cancelled : error).refusal(of: session.resolved))
+            let refusal = (isStopped ? .cancelled : error).refusal(of: session.resolved)
+            if case .refused(_, isWrongCall: true) = error, !isStopped {
+                return CallAnswer(.error(refusal.description), .reached)
+            }
+            return CallAnswer(refusal)
         }
     }
 

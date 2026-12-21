@@ -4,8 +4,9 @@ package enum MCPClientError: Error, Sendable, Hashable {
     /// A 401 the sign-in, if any, did not get past, with the challenge it came with.
     case needsSignIn(MCPOAuthChallenge?)
     case failed(String)
-    /// The server answered a request with an error of its own: the conversation goes on.
-    case refused(String)
+    /// The server answered a request with an error of its own: the conversation goes on. `isWrongCall` when it did not
+    /// take what the agent asked of a tool, such as a missing argument: the server works.
+    case refused(String, isWrongCall: Bool)
     /// A stdio server's program is not there.
     case notFound(program: String)
     /// A stdio server's program is there but did not start.
@@ -30,7 +31,9 @@ package enum MCPClientError: Error, Sendable, Hashable {
     /// A JSON-RPC error answer; its message is the server's, in which the caller hides values.
     package static func refused(_ method: String, _ error: RPCResponseError) -> MCPClientError {
         let failure = ConnectionFailure.refused(method: method, message: error.message)
-        return failure.cause == .notMCP ? .notMCP(failure.detail) : .refused(failure.detail)
+        if failure.cause == .notMCP { return .notMCP(failure.detail) }
+        let isWrongCall = method == ConnectionCallTool.mcpMethod && error.code == RPCResponseError.invalidParams
+        return .refused(failure.detail, isWrongCall: isWrongCall)
     }
 
     package func hiding(_ values: [String]) -> MCPClientError {
@@ -38,7 +41,8 @@ package enum MCPClientError: Error, Sendable, Hashable {
         let hidden = AutomationScriptSecrets(hidden: values)
         switch self {
         case .failed(let words): return .failed(hidden.hiding(in: words))
-        case .refused(let words): return .refused(hidden.hiding(in: words))
+        case .refused(let words, let isWrongCall):
+            return .refused(hidden.hiding(in: words), isWrongCall: isWrongCall)
         case .notMCP(let words): return .notMCP(hidden.hiding(in: words))
         case .exited(let code, let output): return .exited(code: code, output: hidden.hiding(in: output))
         case .notFound(let program): return .notFound(program: hidden.hiding(in: program))
@@ -54,7 +58,7 @@ package enum MCPClientError: Error, Sendable, Hashable {
     package var text: String {
         switch self {
         case .needsSignIn: ConnectionFailure.needsSignIn.detail
-        case .failed(let reason), .refused(let reason), .notMCP(let reason), .notTried(let reason): reason
+        case .failed(let reason), .refused(let reason, _), .notMCP(let reason), .notTried(let reason): reason
         case .notFound(let program): ConnectionFailure.programNotFound(program).detail
         case .couldNotStart(let program): ConnectionFailure.programDidNotStart(program).detail
         case .couldNotRun(let program, let reason): "\(program) could not run: \(reason)"
@@ -81,7 +85,7 @@ package enum MCPClientError: Error, Sendable, Hashable {
             return .noAnswer(seconds: seconds, fix: fix)
         case .notMCP(let words):
             return ConnectionFailure(.notMCP, detail: secrets.hiding(in: words), fix: fix)
-        case .failed(let words), .refused(let words), .notTried(let words):
+        case .failed(let words), .refused(let words, _), .notTried(let words):
             let hidden = secrets.hiding(in: words)
             return ConnectionFailure(.other(ConnectionFailure.firstWords(of: hidden)), detail: hidden, fix: fix)
         }
@@ -97,7 +101,7 @@ package enum MCPClientError: Error, Sendable, Hashable {
     /// calls keeps; none for a call that tells nothing of the server.
     package func refusal(of server: ResolvedConnection) -> ConnectionCallRefusal {
         switch self {
-        case .notTried:
+        case .notTried, .refused(_, isWrongCall: true):
             return ConnectionCallRefusal(server.secrets.hiding(in: text))
         case .needsSignIn:
             let words = server.sendsKey ? ConnectionFailure.keyNotAcceptedWords : ConnectionFailure.needsSignInWords
