@@ -110,7 +110,7 @@ struct HostDataFileSamplesTests {
             return try await some(store.file(of: SecretKey(connection: "shop-db", name: "TOKEN")))
         },
         .of("sign-ins--connection.json") { folder in
-            let signIns = ConnectionSignIns(folder: folder.appending(path: "sign-ins"), log: .silent)
+            let signIns = SignInFiles(folder: folder.appending(path: "sign-ins"), log: .silent)
             return try await some(signIns.file(of: "logs"))
         },
         .of("connection-calls--calls.json") { ConnectionCallJournal(inMachineFolder: $0, log: .silent).stored },

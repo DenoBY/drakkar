@@ -290,7 +290,9 @@ package struct MacConnectionsBook: ConnectionsBook, ConnectionsBookEdits {
         }
     }
 
-    package func eraseValues(of name: String) async throws(ConnectionsBookError) {
+    package func eraseValues(of name: String, revoking background: TaskBag) async throws(ConnectionsBookError) {
+        // The grant would outlive the tokens erased below; a sign-out that fails must not keep the values.
+        try? await config.signIns.records.signOutDeleted([name], revoking: background)
         do throws(ConnectionSecretError) {
             try await config.secrets.removeAll(of: name)
         } catch {

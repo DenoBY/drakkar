@@ -124,8 +124,7 @@ private struct MacSignIn: MCPSignInSource {
 
     func authorization(rejected: String?) async throws(MCPClientError) -> String? {
         do throws(KeychainError) {
-            guard let rejected else { return try await signIns.authorization(for: connection, serverURL: serverURL) }
-            return try await signIns.authorization(for: connection, serverURL: serverURL, rejected: rejected)
+            return try await signIns.records.authorization(for: connection, serverURL: serverURL, rejected: rejected)
         } catch {
             throw .failed("Keychain did not give the sign-in: \(ErrorText.of(error))")
         }

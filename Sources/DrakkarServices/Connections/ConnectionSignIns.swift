@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarLocalFiles
 import DrakkarModel
 import Foundation
 import Synchronization
@@ -53,22 +54,18 @@ package protocol MCPSignInService: Sendable {
     func signOut(_ connection: String) async throws(KeychainError)
 }
 
-/// The sign-ins of this Mac to MCP HTTP servers (OAuth 2.1, as MCP's authorization asks): signing in in the browser,
-/// the token of each call, renewal and Sign out.
-///
-/// A record is kept in Keychain beside the connection's secrets (``ConnectionSecrets/signIn(of:)``) and is changed only
-/// under its connection's lock (``MCPSignInLock``), which every process of Drakkar takes.
+/// Signing in to MCP HTTP servers in this Mac's browser (OAuth 2.1, as MCP's authorization asks), over the records
+/// every machine keeps by the same rules (``MachineSignIns``): this Mac's are in Keychain beside the connection's
+/// secrets (``ConnectionSecrets/signIn(of:)``).
 package struct ConnectionSignIns: Sendable {
     /// How long the browser has to come back.
     package static let browserLimit = Duration.seconds(300)
-    /// How long Sign out waits for the server to revoke the grant.
-    static let revocationLimit = Duration.seconds(10)
+    static let locksFolderName = "connection-sign-ins"
 
     private static let log = DrakkarLog(.automations)
 
-    private let secrets: ConnectionSecrets
-    private let lock: MCPSignInLock
-    private let renames = RenameCounts()
+    package let records: MachineSignIns<ConnectionSecrets>
+    private let clientsServersForgot = ForgottenClients()
     private let http: MCPOAuthHTTP
     private let browserLimit: Duration
     private let now: @Sendable () -> Date
@@ -79,16 +76,28 @@ package struct ConnectionSignIns: Sendable {
     ///   - secrets: The values in Keychain.
     ///   - folder: Drakkar's Application Support folder, where the locks are.
     ///   - browserLimit: How long the browser has to come back.
+    ///   - lockWaitLimit: How long a record's lock is waited for.
     ///   - now: The time.
     package init(
         secrets: ConnectionSecrets,
         folder: AppSupportFolder,
         browserLimit: Duration = Self.browserLimit,
+        lockWaitLimit: Duration = SignInLocks.waitLimit,
         now: @escaping @Sendable () -> Date = { Date() }
     ) {
-        self.secrets = secrets
-        lock = MCPSignInLock(folder: folder)
-        http = MCPOAuthHTTP()
+        let http = MCPOAuthHTTP()
+        records = MachineSignIns(
+            store: secrets,
+            locks: SignInLocks(
+                folder: folder.url.appending(path: Self.locksFolderName, directoryHint: .isDirectory),
+                makeFolder: { try? FileManager.default.createDirectory(at: $0, withIntermediateDirectories: true) },
+                waitLimit: lockWaitLimit
+            ),
+            poster: http,
+            log: Self.log,
+            now: now
+        )
+        self.http = http
         self.browserLimit = browserLimit
         self.now = now
     }
@@ -98,152 +107,12 @@ package struct ConnectionSignIns: Sendable {
         Host.current().localizedName ?? "Mac"
     }
 
-    // MARK: - State
-
-    /// Reads this Mac's record of the connection, `nil` when it never signed in.
-    ///
-    /// - Throws: `KeychainError`.
     package func record(of connection: String) async throws(KeychainError) -> MCPSignIn? {
-        try await secrets.signIn(of: connection)
+        try await records.record(of: connection)
     }
 
-    /// Reads where this Mac stands with the connection's server at `serverURL`.
-    ///
-    /// - Throws: `KeychainError`.
-    package func status(of connection: String, serverURL: String) async throws(KeychainError) -> MCPSignInStatus {
-        try await record(of: connection)?.status(serverURL: serverURL) ?? .signedOut
-    }
-
-    /// Takes the sign-in locks of `connections` for a change that moves their records, such as a rename; the caller
-    /// releases them. `nil` when the task was cancelled or a lock was not had in time.
-    ///
-    /// A name no lock file can have, as an older version may have saved, needs none: no renewal of it runs.
-    func lock(_ connections: [String]) async -> MCPSignInLock.Held? {
-        await lock.take(connections.filter(SyncedConnection.isValidName))
-    }
-
-    /// Notes that `connections` lost their names, under their locks: a sign-in to one that began before writes
-    /// nothing, as its record would stay under a name no connection has.
-    func noteRenamed(_ connections: [String]) {
-        renames.note(connections)
-    }
-
-    // MARK: - Calls
-
-    /// Returns the `Authorization` of a call to the connection's server, renewing the tokens first when they are about
-    /// to expire.
-    ///
-    /// - Parameters:
-    ///   - connection: The connection's full name.
-    ///   - serverURL: Its server's address, which the record must be for.
-    /// - Returns: The value, `nil` when this Mac is not signed in to that server.
-    /// - Throws: `KeychainError`.
-    package func authorization(for connection: String, serverURL: String) async throws(KeychainError) -> String? {
-        guard let record = try await secrets.signIn(of: connection),
-            case .signedIn = record.status(serverURL: serverURL)
-        else { return nil }
-        guard record.needsRefresh(at: now()) else { return record.authorization }
-        return try await renew(connection, serverURL: serverURL, rejected: nil)
-    }
-
-    /// Returns the `Authorization` of a call after the server refused `rejected`: the one another process renewed it
-    /// to meanwhile, or renewed now.
-    ///
-    /// - Returns: The value, `nil` when there is nothing to try again with.
-    /// - Throws: `KeychainError`.
-    func authorization(
-        for connection: String,
-        serverURL: String,
-        rejected: String
-    ) async throws(KeychainError) -> String? {
-        try await renew(connection, serverURL: serverURL, rejected: rejected)
-    }
-
-    /// Renews the tokens under the lock, unless another holder renewed them since; a server that will not take the
-    /// sign-in any more leaves it expired.
-    private func renew(_ connection: String, serverURL: String, rejected: String?) async throws(KeychainError)
-        -> String?
-    {
-        guard let held = await lock.take([connection]) else { return nil }
-        defer { held.release() }
-        guard let read = try await secrets.signIn(of: connection), case .signedIn = read.status(serverURL: serverURL)
-        else { return nil }
-        let isDue = rejected.map { read.authorization == $0 } ?? read.needsRefresh(at: now())
-        guard isDue else { return read.authorization }
-        // Without a refresh token only a new sign-in helps, once the server refuses the access token.
-        let keeping = rejected == nil ? read.authorization : nil
-        guard let request = try? read.refreshRequest() else {
-            guard rejected != nil else { return keeping }
-            return try await write(read.expiring(), over: read, of: connection, serverURL: serverURL)
-        }
-        let renewed: MCPSignIn
-        do throws(MCPSignInError) {
-            let reply = try await http.send(request)
-            do throws(MCPOAuthError) {
-                renewed = read.refreshed(
-                    with: try MCPOAuthTokenAnswer.parse(status: reply.status, body: reply.body),
-                    at: now()
-                )
-            } catch {
-                guard let after = read.afterFailedRefresh(error) else {
-                    Self.log.error("A sign-in could not be renewed", error: error, context: connection)
-                    return keeping
-                }
-                Self.log.info("A sign-in expired", detail: connection)
-                renewed = after
-            }
-        } catch {
-            Self.log.error("A sign-in could not be renewed", error: error, context: connection)
-            return keeping
-        }
-        return try await write(renewed, over: read, of: connection, serverURL: serverURL)
-    }
-
-    /// Saves `record` unless the one in Keychain changed since `read`, and returns the `Authorization` that holds now.
-    private func write(
-        _ record: MCPSignIn,
-        over read: MCPSignIn,
-        of connection: String,
-        serverURL: String
-    ) async throws(KeychainError) -> String? {
-        let current = try await secrets.signIn(of: connection)
-        guard MCPSignIn.mayReplace(current, readAs: read) else {
-            guard let current, case .signedIn = current.status(serverURL: serverURL) else { return nil }
-            return current.authorization
-        }
-        try await secrets.setSignIn(record, of: connection)
-        return record.authorization
-    }
-
-    // MARK: - Sign out
-
-    /// Signs this Mac out of the connection's server: the tokens go, the client stays for the next sign-in, and the
-    /// server is asked to revoke the grant; a revocation that fails does not keep the user signed in.
-    ///
-    /// - Parameter connection: The connection's full name.
-    /// - Throws: `KeychainError`, when the tokens could not go.
     package func signOut(_ connection: String) async throws(KeychainError) {
-        guard let held = await lock.take([connection]) else { throw .noAnswer }
-        let read: MCPSignIn
-        do throws(KeychainError) {
-            guard let record = try await secrets.signIn(of: connection), record.session != nil || record.expired else {
-                held.release()
-                return
-            }
-            read = record
-            try await secrets.setSignIn(record.signedOut(), of: connection)
-        } catch {
-            held.release()
-            throw error
-        }
-        held.release()
-        guard let revocation = try? read.revocationRequest() else { return }
-        let http = http
-        let revoked = await TimeLimit.run(within: Self.revocationLimit) { () async -> Bool in
-            guard let reply = try? await http.send(revocation) else { return false }
-            return (200...299).contains(reply.status)
-        }
-        if revoked != true { Self.log.info("A server did not revoke a sign-in", detail: connection) }
+        try await records.signOut(connection)
     }
 
     // MARK: - Sign in
@@ -266,7 +135,7 @@ package struct ConnectionSignIns: Sendable {
         open: @escaping @Sendable (URL) async -> Bool,
         progress: @escaping @Sendable (MCPSignInStep) -> Void = { _ in }
     ) async throws(MCPSignInError) -> MCPSignIn {
-        let renamesBefore = renames.count(of: connection)
+        let renamesBefore = records.renames(of: connection)
         progress(.discovering)
         let challenge = await http.challenge(of: server)
         let resource = try await resourceMetadata(of: server.url, challenge: challenge)
@@ -317,22 +186,23 @@ package struct ConnectionSignIns: Sendable {
                 at: now()
             )
         } catch {
-            if case .refused(let refusal) = error, refusal.meansClientUnknown, place == .thisMac {
-                await forgetClient(of: connection)
+            if case .refused(let refusal) = error, refusal.meansClientUnknown {
+                if place == .thisMac {
+                    await records.noteClientUnknown(of: connection)
+                } else {
+                    clientsServersForgot.note(client)
+                }
             }
             throw Self.failure(error, host: host)
         }
         guard place == .thisMac else { return signedIn }
-        guard let held = await lock.take([connection]) else {
-            throw Task.isCancelled ? .cancelled : .keychain(.noAnswer)
-        }
-        defer { held.release() }
-        guard renames.count(of: connection) == renamesBefore else { throw .cancelled }
+        let isKept: Bool
         do throws(KeychainError) {
-            try await secrets.setSignIn(signedIn, of: connection)
+            isKept = try await records.keep(signedIn, of: connection, unlessRenamedSince: renamesBefore)
         } catch {
-            throw .keychain(error)
+            throw Task.isCancelled ? .cancelled : .keychain(error)
         }
+        guard isKept else { throw .cancelled }
         return signedIn
     }
 
@@ -352,13 +222,15 @@ package struct ConnectionSignIns: Sendable {
         case .thisMac:
             machine = Self.thisMacName
             do throws(KeychainError) {
-                previous = try await secrets.signIn(of: connection)?.reusableClient(issuer: metadata.issuer)
+                previous = try await records.record(of: connection)?.reusableClient(issuer: metadata.issuer)
             } catch {
                 throw .keychain(error)
             }
         case .server(let name, let client):
             machine = name
-            previous = client.flatMap { $0.issuer == metadata.issuer ? $0 : nil }
+            previous = client.flatMap {
+                $0.issuer == metadata.issuer && !clientsServersForgot.holds($0) ? $0 : nil
+            }
         }
         if let previous,
             let listener = try? await MCPOAuthCallbackListener.start(port: previous.redirect.port, state: state)
@@ -435,15 +307,6 @@ package struct ConnectionSignIns: Sendable {
         }
     }
 
-    /// Marks this Mac's client as unknown to its server, so the next sign-in registers anew.
-    private func forgetClient(of connection: String) async {
-        guard let held = await lock.take([connection]) else { return }
-        defer { held.release() }
-        guard var record = try? await secrets.signIn(of: connection) else { return }
-        record.clientRejected = true
-        try? await secrets.setSignIn(record, of: connection)
-    }
-
     // MARK: - Metadata
 
     private func resourceMetadata(
@@ -511,17 +374,32 @@ package struct ConnectionSignIns: Sendable {
 
 extension ConnectionSignIns: MCPSignInService {}
 
-/// How many times each connection lost its name in this process, by the name it lost.
-private final class RenameCounts: Sendable {
-    private let counts = Mutex<[String: Int]>([:])
+/// The clients of servers' sign-ins their authorization servers no longer know: a server's record is its own, so the
+/// Mac, which signs in for it, remembers here not to offer such a client again.
+private final class ForgottenClients: Sendable {
+    private let clients = Mutex<Set<MCPOAuthClient>>([])
 
-    func count(of connection: String) -> Int {
-        counts.withLock { $0[connection, default: 0] }
+    func note(_ client: MCPOAuthClient) {
+        clients.withLock { _ = $0.insert(client) }
     }
 
-    func note(_ connections: [String]) {
-        counts.withLock { counts in
-            for connection in connections { counts[connection, default: 0] += 1 }
+    func holds(_ client: MCPOAuthClient) -> Bool {
+        clients.withLock { $0.contains(client) }
+    }
+}
+
+extension ConnectionSecrets: SignInStore {
+    package static var lockNotHad: KeychainError { .noAnswer }
+}
+
+extension MCPOAuthHTTP: SignInPoster {
+    func post(_ request: MCPOAuthRequest) async -> (status: Int, body: Data)? {
+        do throws(MCPSignInError) {
+            let reply = try await send(request)
+            return (reply.status, reply.body)
+        } catch {
+            DrakkarLog(.automations).notice("A sign-in's request did not reach its server", error: error)
+            return nil
         }
     }
 }

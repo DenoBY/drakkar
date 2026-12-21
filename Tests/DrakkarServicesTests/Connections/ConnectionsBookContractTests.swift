@@ -238,7 +238,7 @@ struct ConnectionsBookContractTests {
         await #expect(throws: ConnectionsBookError.self) { try await fixture.edits.restore(removed) }
 
         _ = try await fixture.edits.remove("OWN")
-        try await fixture.edits.eraseValues(of: "OWN")
+        try await fixture.edits.eraseValues(of: "OWN", revoking: TaskBag())
         #expect(await fixture.book.secretsSet(of: [own]) == ["OWN": ["OWN": false]])
     }
 
