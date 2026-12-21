@@ -75,10 +75,11 @@ package enum MCPProtocol {
         case callTool(id: RPCRequestID, name: String, arguments: [String: JSONValue])
     }
 
-    /// Whether `body` is a `tools/call` of the tool `name`, as a transport tells a long call before it is answered.
-    package static func isCall(of name: String, in body: Data) -> Bool {
-        guard let json = try? JSONDecoder().decode(JSONValue.self, from: body) else { return false }
-        return json["method"]?.stringValue == "tools/call" && json["params"]?["name"]?.stringValue == name
+    package static func calledTool(in body: Data) -> String? {
+        guard let json = try? JSONDecoder().decode(JSONValue.self, from: body),
+            json["method"]?.stringValue == "tools/call"
+        else { return nil }
+        return json["params"]?["name"]?.stringValue
     }
 
     /// Reads a POSTed body.

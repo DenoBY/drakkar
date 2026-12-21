@@ -1,5 +1,6 @@
 import DrakkarHost
 import DrakkarModel
+import DrakkarProtocol
 import DrakkarTestSupport
 import Foundation
 import Glibc
@@ -28,6 +29,11 @@ struct HookListenerTests {
         let ran = Mutex<[String]>([])
     }
 
+    private final class HeldCalls: Sendable {
+        let started = Mutex(0)
+        let (ended, end) = AsyncStream.makeStream(of: String.self)
+    }
+
     @Test func aHookIsQueuedWhenReadWholeNotWhenItBegins() async throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: "hooks-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -44,7 +50,9 @@ struct HookListenerTests {
             }
         }
         let file = folder.appending(path: "hooks.json").path
-        let listener = try #require(await HookListener.start(keptIn: file, log: DrakkarLog.silent, serve: serve))
+        let listener = try #require(
+            await HookListener.start(keptIn: file, log: DrakkarLog.silent, routes: HookRoute.withoutShim, serve: serve)
+        )
         let endpoint = listener.endpoint
 
         // A large `PostToolUse` whose last bytes are still on their way, and a small hook sent whole after it began.
@@ -77,7 +85,9 @@ struct HookListenerTests {
             return order.enqueue { HookAnswer.empty }
         }
         let file = folder.appending(path: "hooks.json").path
-        let listener = try #require(await HookListener.start(keptIn: file, log: DrakkarLog.silent, serve: serve))
+        let listener = try #require(
+            await HookListener.start(keptIn: file, log: DrakkarLog.silent, routes: HookRoute.withoutShim, serve: serve)
+        )
         let endpoint = listener.endpoint
 
         // A body that never comes whole: the refusal does not wait for it.
@@ -101,7 +111,9 @@ struct HookListenerTests {
             return order.enqueue { HookAnswer.empty }
         }
         let file = folder.appending(path: "hooks.json").path
-        let listener = try #require(await HookListener.start(keptIn: file, log: DrakkarLog.silent, serve: serve))
+        let listener = try #require(
+            await HookListener.start(keptIn: file, log: DrakkarLog.silent, routes: HookRoute.withoutShim, serve: serve)
+        )
         let endpoint = listener.endpoint
         func answer(_ bytes: [UInt8]) throws -> String {
             let connection = try RawConnection(port: endpoint.port)
@@ -141,6 +153,7 @@ struct HookListenerTests {
             await HookListener.start(
                 keptIn: folder.appending(path: "hooks.json").path,
                 log: DrakkarLog.silent,
+                routes: HookRoute.withoutShim,
                 limits: HookLimits(requestTimeout: .seconds(1))
             ) { _ in
                 served.withLock { $0 += 1 }
@@ -179,7 +192,13 @@ struct HookListenerTests {
         let file = folder.appending(path: "hooks.json").path
         let limits = HookLimits(generalConnections: 4, toolCalls: 3)
         let listener = try #require(
-            await HookListener.start(keptIn: file, log: DrakkarLog.silent, limits: limits, serve: serve)
+            await HookListener.start(
+                keptIn: file,
+                log: DrakkarLog.silent,
+                routes: HookRoute.withoutShim,
+                limits: limits,
+                serve: serve
+            )
         )
         let endpoint = listener.endpoint
         let route = HookRoute.mcp.rawValue
@@ -202,6 +221,93 @@ struct HookListenerTests {
 
         open.finish()
         for call in calls { #expect(call.response().hasPrefix("HTTP/1.1 200")) }
+        await listener.close()
+    }
+
+    private func holdingCalls(
+        in folder: URL,
+        limits: HookLimits = .standard
+    ) async throws -> (listener: HookListener, calls: HeldCalls) {
+        let calls = HeldCalls()
+        let listener = try #require(
+            await HookListener.start(
+                keptIn: folder.appending(path: "hooks.json").path,
+                log: DrakkarLog.silent,
+                routes: HookRoute.withoutShim,
+                limits: limits
+            ) { request in
+                .now {
+                    calls.started.withLock { $0 += 1 }
+                    try? await Task.sleep(for: .seconds(3600))
+                    calls.end.yield(request.agentID ?? "")
+                    return .empty
+                }
+            }
+        )
+        return (listener, calls)
+    }
+
+    private func call(_ tool: String, from agentID: String, at endpoint: HookEndpoint) throws -> RawConnection {
+        let body = #"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"\#(tool)","arguments":{}}}"#
+        let connection = try RawConnection(port: endpoint.port)
+        let head = Self.head(
+            agentID: agentID,
+            length: body.utf8.count,
+            token: endpoint.token,
+            path: HookRoute.mcp.rawValue
+        )
+        connection.send(head + Array(body.utf8))
+        return connection
+    }
+
+    @Test func aCallOfAConnectionStopsOnceItsAgentHangsUp() async throws {
+        let folder = try Self.folder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let (listener, calls) = try await holdingCalls(in: folder)
+        var ends = calls.ended.makeAsyncIterator()
+        do {
+            let caller = try call("connection_call", from: "gone", at: listener.endpoint)
+            #expect(await eventually { calls.started.withLock { $0 } == 1 })
+            withExtendedLifetime(caller) {}
+        }
+        #expect(await ends.next() == "gone")
+        await listener.close()
+    }
+
+    @Test func aToolCallPastItsTimeIsClosedWithoutAnAnswer() async throws {
+        let folder = try Self.folder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let limits = HookLimits(toolCall: .milliseconds(300), connectionCall: .seconds(3600))
+        let (listener, calls) = try await holdingCalls(in: folder, limits: limits)
+        let connection = try call("connection_call", from: "box", at: listener.endpoint)
+        #expect(await eventually { calls.started.withLock { $0 } == 1 })
+        #expect(try call("list_workspaces", from: "slow", at: listener.endpoint).response().isEmpty)
+        #expect(!connection.isClosedByPeer)
+        await listener.close()
+    }
+
+    @Test func everyRouteIsAnsweredAsOnEveryMachine() async throws {
+        let temp = try TempFolder()
+        let engine = HostEngine(
+            role: .server,
+            identity: HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: "test"),
+            platform: LinuxPlatform(logFile: nil, process: "test"),
+            storage: .inMemory,
+            adapters: HostAgentAdapters([ClaudeHostAdapter(folders: ClaudeFolders(root: temp.url))]),
+            home: temp.url
+        )
+        let listener = try #require(
+            await HookListener.start(
+                keptIn: temp.url.appending(path: "hooks.json").path,
+                log: DrakkarLog.silent,
+                routes: engine.hookRoutes
+            ) { engine.queueHook($0) }
+        )
+        for exchange in HookExchange.onEveryMachine {
+            let connection = try RawConnection(port: listener.endpoint.port)
+            connection.send(exchange.bytes(token: listener.endpoint.token))
+            #expect(exchange.mismatch(in: connection.response()) == nil, "\(exchange.testDescription)")
+        }
         await listener.close()
     }
 

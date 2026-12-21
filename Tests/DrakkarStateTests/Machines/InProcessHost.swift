@@ -179,17 +179,15 @@ final class EngineHookRelay: HookReceiver, Sendable {
         (events, continuation) = AsyncStream.makeStream(of: AgentEvent.self)
     }
 
-    func receiveHook(_ body: Data, of agent: AgentKind, agentID: String?) async -> AgentHookReading? {
-        guard let engine = engine.withLock({ $0 }) else { return AgentHookReading(events: []) }
+    var routes: Set<HookRoute> { HookRoute.withShim }
+
+    func receiveHook(_ body: Data, of agent: AgentKind, agentID: String?) async -> HookReceipt? {
+        guard let engine = engine.withLock({ $0 }) else { return HookReceipt(answer: .empty) }
         let request = HookRequest(route: .hook, agent: agent, agentID: agentID, body: [UInt8](body))
         let receipt = await engine.readHook(request)
         guard receipt.answer != .badRequest else { return nil }
         for event in receipt.events { continuation.yield(event) }
-        return AgentHookReading(
-            events: receipt.events,
-            reply: receipt.reply,
-            output: receipt.answer.body.isEmpty ? nil : Data(receipt.answer.body)
-        )
+        return receipt
     }
 
     func receiveStatusLine(_ body: Data, of agent: AgentKind, agentID: String?) async {
@@ -201,36 +199,28 @@ final class EngineHookRelay: HookReceiver, Sendable {
         await engine.withLock({ $0 })?.forgetAgentSession(session)
     }
 
-    func queueHook(_ body: Data, of agent: AgentKind, agentID: String?) -> @Sendable () async -> AgentHookReading? {
-        guard let engine = engine.withLock({ $0 }) else { return { AgentHookReading(events: []) } }
-        let read = engine.queueRead(HookRequest(route: .hook, agent: agent, agentID: agentID, body: [UInt8](body)))
+    func queueHook(_ request: HookRequest) -> HookOrder.Pending<HookAnswer> {
+        guard let engine = engine.withLock({ $0 }) else { return .now { .empty } }
+        guard request.route == .hook else { return engine.queueHook(request) }
+        let read = engine.queueRead(request)
         let continuation = continuation
-        return {
+        return .now {
             let receipt = await read.value(or: HookReceipt(answer: .empty))
-            guard receipt.answer != .badRequest else { return nil }
             for event in receipt.events { continuation.yield(event) }
-            return AgentHookReading(
-                events: receipt.events,
-                reply: receipt.reply,
-                output: receipt.answer.body.isEmpty ? nil : Data(receipt.answer.body)
-            )
+            return receipt.answer
         }
     }
 
-    func queueStatusLine(_ body: Data, of agent: AgentKind, agentID: String?) -> @Sendable () async -> Void {
-        guard let engine = engine.withLock({ $0 }) else { return {} }
-        let read = engine.queueRead(
-            HookRequest(route: .statusLine, agent: agent, agentID: agentID, body: [UInt8](body))
-        )
-        return { _ = await read.value(or: HookReceipt(answer: .empty)) }
+    func provideMCPTools(_ handler: any MCPToolHandler) {
+        engine.withLock({ $0 })?.provideMCPTools(handler)
+    }
+
+    func provideAgentEnvironment(_ provider: AgentEnvironmentProvider) {
+        engine.withLock({ $0 })?.provideAgentEnvironment(provider)
     }
 
     func queueForget(session: String) {
         engine.withLock({ $0 })?.queueForget(session: session)
-    }
-
-    func fillAgentCopy(_ post: AgentCopyPost) async -> Bool {
-        await engine.withLock({ $0 })?.fillAgentCopy(post) ?? false
     }
 
     /// Waits for the reports of the workspaces the agent in the pane `agentID` created, as the app's hook server has
@@ -240,17 +230,8 @@ final class EngineHookRelay: HookReceiver, Sendable {
     }
 
     /// Runs the check of the flow line a hook posted to `/flow`, as the app's hook server has the engine do.
-    func flowCheck(_ request: FlowCheckRequest) async -> Data? {
-        guard let engine = engine.withLock({ $0 }) else { return nil }
-        return await engine.flowCheckReply(
-            HookRequest(
-                route: .flow,
-                agent: request.agent,
-                agentID: request.agentID,
-                body: [UInt8](request.body),
-                flow: FlowCheckCall(line: request.line, check: request.check, limit: nil)
-            )
-        )
+    func flowCheck(_ request: HookRequest) async -> Data? {
+        await engine.withLock({ $0 })?.flowCheckReply(request)
     }
 
     /// Hands the engine what a test played straight into its store in place of an agent's hooks: its turns follow it

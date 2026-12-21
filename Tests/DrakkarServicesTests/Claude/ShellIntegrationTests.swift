@@ -57,7 +57,7 @@ struct ShellIntegrationTests {
 
     @Test("The shim gives a session the plain secrets Drakkar has for its pane, under the variables it sets itself")
     func secrets() async throws {
-        let server = LocalHookServer(receiver: RecordingHookReceiver(), token: "t0k", peers: EverySessionsPeers())
+        let server = LocalHookServer(receiver: RecordingHookReceiver(peers: EverySessionsPeers()), token: "t0k")
         let endpoint = try await server.start()
         await server.provideAgentEnvironment(
             AgentEnvironmentProvider(

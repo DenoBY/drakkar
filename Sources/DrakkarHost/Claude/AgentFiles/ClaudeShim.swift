@@ -151,7 +151,7 @@ package struct ClaudeShim: Sendable, Hashable {
             # The plain secrets bound to the pane's project, as `export NAME='value'` lines; the token stays off
             # the command line.
             answer=$(curl -s -m \(Self.environmentWaitSeconds) -d '' -w '\\n%{http_code}' -K /dev/fd/3 \\
-              "${\(DrakkarEnvironment.hookURL)%/hook}/env" 2>/dev/null 3<<DRAKKAR_HEADERS
+              "${\(DrakkarEnvironment.hookURL)%\(HookRoute.hook.rawValue)}\(HookRoute.env.rawValue)" 2>/dev/null 3<<DRAKKAR_HEADERS
             header = "\(HookHeader.token): $\(DrakkarEnvironment.token)"
             header = "\(HookHeader.agent): $\(DrakkarEnvironment.agentID)"
             DRAKKAR_HEADERS

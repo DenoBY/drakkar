@@ -19,30 +19,20 @@ package struct MCPHTTPResponder: Sendable {
 
     /// Drakkar's version for `serverInfo`.
     package let serverVersion: String
-    /// What `tools/list` gives when no pane is named or there is no handler yet.
-    package let toolsWithoutHandler: [MCPTool]
 
-    /// The error of a call from a pane while there is no handler yet.
     package static let notReady = "Drakkar is still starting. Try again in a few seconds."
 
-    package init(serverVersion: String, toolsWithoutHandler: [MCPTool] = []) {
+    package init(serverVersion: String) {
         self.serverVersion = serverVersion
-        self.toolsWithoutHandler = toolsWithoutHandler
     }
 
-    /// Answers one message.
-    ///
-    /// - Parameters:
-    ///   - body: The POSTed body.
-    ///   - agentID: The pane from `X-Drakkar-Agent`; empty counts as none.
-    ///   - agent: The agent that sends it, named in the error of a call without a pane.
-    ///   - handler: Who answers the tools; `nil` while it is not ready.
-    /// - Returns: What to send back over HTTP.
+    /// An agent reads the instructions and the list once, as it connects: `initialize` and `tools/list` wait for
+    /// `tools` rather than leave it without them.
     package func answer(
         to body: Data,
         agentID: String?,
         agent: AgentKind,
-        handler: (any MCPToolHandler)?
+        tools: MCPToolSource
     ) async -> Answer {
         let agentID = agentID.flatMap { $0.isEmpty ? nil : $0 }
         switch MCPProtocol.step(for: body) {
@@ -54,9 +44,7 @@ package struct MCPHTTPResponder: Sendable {
             return .badRequest(body)
         case .initialize(let id, let version):
             var instructions: String?
-            if let agentID, let handler {
-                instructions = await handler.instructions(forAgent: agentID)
-            }
+            if let agentID { instructions = await tools.readyUnlessCancelled()?.instructions(forAgent: agentID) }
             return .ok(
                 MCPProtocol.initializeResponse(
                     id: id,
@@ -66,12 +54,12 @@ package struct MCPHTTPResponder: Sendable {
                 )
             )
         case .listTools(let id):
-            var tools = toolsWithoutHandler
-            if let agentID, let handler { tools = await handler.tools(forAgent: agentID) }
-            return .ok(MCPProtocol.toolsResponse(id: id, tools: tools))
+            var listed: [MCPTool] = []
+            if let agentID { listed = await tools.readyUnlessCancelled()?.tools(forAgent: agentID) ?? [] }
+            return .ok(MCPProtocol.toolsResponse(id: id, tools: listed))
         case .callTool(let id, let name, let arguments):
             let result: MCPToolResult
-            if let agentID, let handler {
+            if let agentID, let handler = tools.current {
                 result = await handler.call(tool: name, arguments: arguments, agentID: agentID)
             } else if agentID == nil {
                 result = .error(MCPProtocol.noAgent(agent))

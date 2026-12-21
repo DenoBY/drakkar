@@ -226,6 +226,27 @@ extension HostSuites.HostConformanceTests {
         await family.client.disconnect()
     }
 
+    @Test func reportsNoOneTookInTimeWakeTheAgentAtItsNextWait() async throws {
+        let family = try await family()
+        let workspace = try await family.child().path(percentEncoded: false)
+        try await family.place("child", in: workspace, launchedOn: Self.secondSession)
+        await family.hook("UserPromptSubmit", agent: "child", session: Self.secondSession, #","prompt":"Add it""#)
+        await family.hook("Stop", agent: "creator", session: Self.firstSession, #","last_assistant_message":"Made""#)
+        let request = HookRequest(route: .reports, agentID: "creator", body: [])
+        let engine = family.host.engine
+        #expect(await engine.receiveHook(request, limits: HookLimits(reportWait: .milliseconds(200))) == .empty)
+        let hungUp = Task { await engine.receiveHook(request) }
+        hungUp.cancel()
+        #expect(await hungUp.value == .empty)
+
+        await family.hook("Stop", agent: "child", session: Self.secondSession, #","last_assistant_message":"Added""#)
+        let unwritten = await engine.receiveHook(request)
+        #expect(String(bytes: unwritten.body, encoding: .utf8)?.contains("Added") == true)
+        unwritten.settle?(false)
+        #expect(await eventually { await engine.receiveHook(request).body == unwritten.body })
+        await family.client.disconnect()
+    }
+
     @Test func projectsListTellsHowFarTheWorkOfItsAgentsWorkspacesIs() async throws {
         let family = try await family()
         let lists = HostWorktrees(client: family.client)

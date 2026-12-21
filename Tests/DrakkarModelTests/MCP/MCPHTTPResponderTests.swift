@@ -18,17 +18,14 @@ struct MCPHTTPResponderTests {
         }
     }
 
-    private let early = MCPTool(name: "early", description: "Before.", inputSchema: ["type": "object"])
-    private var responder: MCPHTTPResponder {
-        MCPHTTPResponder(serverVersion: "1.2.3", toolsWithoutHandler: [early])
-    }
+    private let responder = MCPHTTPResponder(serverVersion: "1.2.3")
 
     private func answer(
         _ body: String,
         agentID: String? = "pane-1",
         handler: (any MCPToolHandler)? = FakeTools()
     ) async -> MCPHTTPResponder.Answer {
-        await responder.answer(to: Data(body.utf8), agentID: agentID, agent: .claude, handler: handler)
+        await responder.answer(to: Data(body.utf8), agentID: agentID, agent: .claude, tools: MCPToolSource(handler))
     }
 
     @Test("A notification is accepted, a ping replied, a body that is no request rejected")
@@ -47,7 +44,7 @@ struct MCPHTTPResponderTests {
         #expect(await answer("nope") == .badRequest(error))
     }
 
-    @Test("initialize gives the handler's instructions for the pane, none without a pane or a handler")
+    @Test("initialize gives the handler's instructions for the pane, none without a pane")
     func initialize() async {
         let body = #"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}"#
         let expected = { (instructions: String?) in
@@ -63,17 +60,28 @@ struct MCPHTTPResponderTests {
         #expect(await answer(body) == expected("You are pane-1."))
         #expect(await answer(body, agentID: nil) == expected(nil))
         #expect(await answer(body, agentID: "") == expected(nil))
-        #expect(await answer(body, handler: nil) == expected(nil))
     }
 
-    @Test("tools/list gives the handler's tools for the pane, else the tools without a handler")
+    @Test("tools/list gives the handler's tools for the pane, none without a pane")
     func listTools() async {
         let body = #"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#
         let handlers = await FakeTools().tools(forAgent: "pane-1")
         #expect(await answer(body) == .ok(MCPProtocol.toolsResponse(id: .number(2), tools: handlers)))
-        let before = MCPHTTPResponder.Answer.ok(MCPProtocol.toolsResponse(id: .number(2), tools: [early]))
-        #expect(await answer(body, agentID: nil) == before)
-        #expect(await answer(body, handler: nil) == before)
+        #expect(await answer(body, agentID: nil) == .ok(MCPProtocol.toolsResponse(id: .number(2), tools: [])))
+    }
+
+    @Test("A list asked before anyone answers the tools waits for them; a caller that leaves waits no more")
+    func listBeforeTheTools() async {
+        let source = MCPToolSource()
+        let body = Data(#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#.utf8)
+        let responder = responder
+        let list = Task { await responder.answer(to: body, agentID: "pane-1", agent: .claude, tools: source) }
+        let left = Task { await source.readyUnlessCancelled() == nil }
+        left.cancel()
+        #expect(await left.value)
+        source.set(FakeTools())
+        let tools = await FakeTools().tools(forAgent: "pane-1")
+        #expect(await list.value == .ok(MCPProtocol.toolsResponse(id: .number(2), tools: tools)))
     }
 
     @Test("tools/call goes to the handler; without a pane it names the agent, without a handler it says to wait")

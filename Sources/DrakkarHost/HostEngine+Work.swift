@@ -458,16 +458,13 @@ extension HostEngine {
     }
 
     /// The reports of the workspaces the agent of a `/reports` request created as the hook's answer: its text once
-    /// they are in, empty when there are none, or by the hook's own time limit; the answer carries their settling,
-    /// for the listener once it wrote them or could not.
-    nonisolated func reportsAnswer(to request: HookRequest) async -> HookAnswer {
-        let answer = await HookWaits.reports(of: request.agentID, within: .seconds(HookAddress.reportWaitSeconds)) {
+    /// they are in, empty when there are none, or once `limit` passed; the answer carries their settling,
+    /// for the hook server once it wrote them or could not.
+    nonisolated func reportsAnswer(to request: HookRequest, within limit: Duration) async -> HookAnswer {
+        let answer = await HookWaits.reports(of: request.agentID, within: limit) {
             await self.waitForReports(ofAgent: $0)
         }
-        guard let answer else { return .empty }
-        var reply = HookAnswer(status: 200, body: Array(answer.text.utf8))
-        reply.settle = answer.settle
-        return reply
+        return HookAnswer(answer)
     }
 
     /// Opens the wait `id` of the agent `agentID` for reports, which `delivery` answers.

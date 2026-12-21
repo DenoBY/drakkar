@@ -67,13 +67,6 @@ package struct HookEndpoint: Codable, Hashable, Sendable {
 }
 
 /// The daemon's listener for the agents' hooks, HTTP/1 on 127.0.0.1.
-///
-/// A request reads its head through ``HookGate`` with ``HookRoute/withoutShim`` and holds a slot of ``HookSlots``;
-/// admitted, it goes to the engine (`HostEngine.receiveHook`) once read whole. A refusal is answered as soon as the
-/// head is read, and its connection closes. Any local process can connect, so a request not read whole within
-/// ``HookLimits/requestTimeout`` from the connection's start is closed, however steadily its bytes come. An answer that
-/// counts only once written, such as reports, is settled by its write; a wait for reports or a flow check whose
-/// connection closes first ends.
 package final class HookListener: Sendable {
     package let endpoint: HookEndpoint
     private let channel: any Channel
@@ -88,23 +81,18 @@ package final class HookListener: Sendable {
     /// A kept port another program holds by now is replaced by a new one, with the same token, and the change
     /// is kept and logged: agents started with the old port no longer reach the host.
     ///
-    /// - Parameters:
-    ///   - file: Where the endpoint is kept.
-    ///   - log: The daemon's log, which tells the requests refused for their token.
-    ///   - limits: The connections of each pool, the sizes of a request and the time it may take to arrive.
-    ///   - serve: Queues a request with the token on a route the listener serves, at once as it is read whole, and
-    ///     gives the wait for its answer: the engine reads the hooks in that order (``HookOrder``).
     /// - Returns: The listener, `nil` when no port could be had or the endpoint cannot be kept.
     package static func start(
         keptIn file: String,
         log: DrakkarLog,
+        routes: Set<HookRoute>,
         limits: HookLimits = .standard,
         serve: @escaping @Sendable (HookRequest) -> HookOrder.Pending<HookAnswer>
     ) async -> HookListener? {
         let kept = HookEndpoint.kept(in: file)
         let token = kept?.token ?? HookGate.makeToken()
         let settings = Settings(
-            gate: HookGate(token: token, routes: HookRoute.withoutShim),
+            gate: HookGate(token: token, routes: routes),
             limits: limits,
             log: log
         )
@@ -197,22 +185,18 @@ private final class HookRequests: ChannelInboundHandler {
     private let serve: @Sendable (HookRequest) -> HookOrder.Pending<HookAnswer>
     /// The connection's slot, moved to its route's pool once the head is admitted; the channel's close gives it back.
     private let slot: HookSlot
-    /// The wait for the engine's answer to a request for reports or a flow check, which a closed connection cancels.
-    private var answerTask: Task<Void, Never>?
-    /// The end of the time the request has to arrive whole.
+    private var answerEndingWithConnection: Task<Void, Never>?
     private var deadline: Scheduled<Void>?
     /// The request in progress, which the engine is to answer, while its body is read.
     private var reading: Reading?
     private var body: [UInt8] = []
     /// True once the request is answered with a status of its own or handed on: nothing more is read.
     private var done = false
-    /// True once the request is read whole and handed on, until its answer is written.
-    private var answering = false
 
     /// A request the gate admitted.
     private struct Reading {
         let admission: HookAdmission
-        let flow: FlowCheckCall?
+        let targetWithQuery: String
     }
 
     init(
@@ -226,23 +210,18 @@ private final class HookRequests: ChannelInboundHandler {
     }
 
     func channelActive(context: ChannelHandlerContext) {
-        // A request is read whole within the time however steadily its bytes come, so that a slow sender does not
-        // keep the slots of the agents' hooks; a request read whole waits for its answer, which a copy into an
-        // agent's copy takes minutes to give.
-        let bound = NIOLoopBound((self, context), eventLoop: context.eventLoop)
+        let bound = NIOLoopBound(context, eventLoop: context.eventLoop)
         deadline = context.eventLoop.scheduleTask(in: TimeAmount(settings.limits.requestTimeout)) {
-            let (handler, context) = bound.value
-            if !handler.answering { context.close(promise: nil) }
+            bound.value.close(promise: nil)
         }
         context.fireChannelActive()
     }
 
     func channelInactive(context: ChannelHandlerContext) {
-        // The agent's hook went away: its wait for reports ends, and reports given meanwhile stay pending.
         deadline?.cancel()
         deadline = nil
-        answerTask?.cancel()
-        answerTask = nil
+        answerEndingWithConnection?.cancel()
+        answerEndingWithConnection = nil
         context.fireChannelInactive()
     }
 
@@ -265,11 +244,13 @@ private final class HookRequests: ChannelInboundHandler {
                 return
             }
             let request = HookRequest(
-                route: reading.admission.route,
-                agent: reading.admission.agent,
-                agentID: reading.admission.agentID,
+                admission: reading.admission,
+                targetWithQuery: reading.targetWithQuery,
                 body: body,
-                flow: reading.flow
+                connection: HookConnectionPorts(
+                    caller: context.remoteAddress?.port.flatMap(UInt16.init(exactly:)),
+                    server: context.localAddress?.port.flatMap(UInt16.init(exactly:))
+                )
             )
             self.reading = nil
             body = []
@@ -303,8 +284,7 @@ private final class HookRequests: ChannelInboundHandler {
                 refuse(.serviceUnavailable, context: context)
                 return nil
             }
-            let flow = admission.route == .flow ? FlowCheckCall(uri: head.uri) : nil
-            return Reading(admission: admission, flow: flow)
+            return Reading(admission: admission, targetWithQuery: head.uri)
         }
     }
 
@@ -325,11 +305,13 @@ private final class HookRequests: ChannelInboundHandler {
 
     /// Hands `request`, read whole, to the engine and writes its answer once it comes, settling it by the write.
     private func answer(_ request: HookRequest, context: ChannelHandlerContext) {
-        answering = true
         // Queued here, before any task starts: a later request read whole after it is read after it.
         let pending = serve(request)
         let bound = NIOLoopBound((self, context), eventLoop: context.eventLoop)
         let loop = context.eventLoop
+        let wait = settings.limits.wait(for: request)
+        deadline?.cancel()
+        deadline = loop.scheduleTask(in: TimeAmount(wait.limit)) { bound.value.1.close(promise: nil) }
         let task = Task {
             let answer = await pending.value(or: .empty)
             loop.execute {
@@ -347,7 +329,7 @@ private final class HookRequests: ChannelInboundHandler {
                 )
             }
         }
-        if request.route == .reports || request.route == .flow { answerTask = task }
+        if wait.endsWithConnection { answerEndingWithConnection = task }
     }
 
     private func respond(

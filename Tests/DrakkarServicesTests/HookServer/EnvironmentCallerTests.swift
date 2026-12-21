@@ -16,7 +16,7 @@ struct EnvironmentCallerTests {
         let folder = FileManager.default.temporaryDirectory.appending(path: "drakkar-env-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
-        let server = LocalHookServer(receiver: RecordingHookReceiver(), token: "t0k", peers: DarwinLoopbackPeers())
+        let server = LocalHookServer(receiver: RecordingHookReceiver(peers: DarwinLoopbackPeers()), token: "t0k")
         let endpoint = try await server.start()
         let paneSession = Mutex<Int32?>(nil)
         let asked = Mutex(0)

@@ -24,10 +24,13 @@ package actor HostEngine {
         package var hostId: HostID
         /// The build the host runs: a Mac's client asks for its own build exactly.
         package var build: String
+        /// What Drakkar's MCP server names itself to the agents, the build unless given.
+        package var version: String
 
-        package init(hostId: HostID, build: String) {
+        package init(hostId: HostID, build: String, version: String? = nil) {
             self.hostId = hostId
             self.build = build
+            self.version = version ?? build
         }
     }
 
@@ -71,6 +74,7 @@ package actor HostEngine {
     var flowPlugins: EngineFlowPlugins
     /// Reads the agents' hooks in the order their listener queued them.
     nonisolated let hookOrder = HookOrder()
+    nonisolated let window: WindowAnswers
     /// Gives the agents' copies the files of their workspaces.
     private nonisolated let agentCopies: AgentCopyFiller
     /// The projects' lists of workspaces, which the engine follows for the clients that listed them.
@@ -229,6 +233,12 @@ package actor HostEngine {
         homeFolder = PathKey.plain(home)
         journal = EventJournal(hostId: identity.hostId, runId: runId, capacity: Self.journalCapacity)
         self.platform = platform
+        window = WindowAnswers(
+            environments: ShellEnvironments(
+                callers: HookCallerCheck(peers: platform.loopbackPeers),
+                log: platform.log
+            )
+        )
         self.daemon = daemon
         self.configuration = configuration
         self.turnTimings = turnTimings
@@ -639,10 +649,6 @@ package actor HostEngine {
 
     // MARK: - Agents
 
-    /// Queues a hook or a status line for a hook server that answers it itself, such as this Mac's: it is read after
-    /// every request queued before it.
-    ///
-    /// - Returns: What reading it gave: its answer, the events it told and what a reply may hold.
     package nonisolated func queueRead(_ request: HookRequest) -> HookOrder.Pending<HookReceipt> {
         let receivedAt = turnTimings.now()
         let read = hookOrder.enqueue { await self.readInOrder(request, receivedAt: receivedAt) }
@@ -671,13 +677,7 @@ package actor HostEngine {
         }
     }
 
-    /// Reads a hook of an agent on this machine, tells the subscribers of `agents` what it changed, and returns
-    /// the events it told, for a hook server that answers the hook itself, such as this Mac's.
-    ///
     /// The body is parsed before the engine's actor takes it: a large hook holds up nothing else.
-    ///
-    /// - Returns: The answer, a refusal of an edit outside the agent's scope among them, the events and what a reply
-    ///   may hold: 400 and none for a body that is not the route's.
     package nonisolated func readHook(_ request: HookRequest) async -> HookReceipt {
         await answer(await readInOrder(request, receivedAt: turnTimings.now()), to: request)
     }
@@ -685,11 +685,14 @@ package actor HostEngine {
     /// Reads a hook or a status line as ``readHook(_:)`` does, without its answer to an edit, as of `receivedAt`, when
     /// it came.
     private nonisolated func readInOrder(_ request: HookRequest, receivedAt: Date) async -> HookReceipt {
-        guard let input = HostAgents.parse(request, in: adapters) else { return HookReceipt(answer: .badRequest) }
+        guard let input = HostAgents.parse(request, in: adapters) else {
+            if request.route == .hook { platform.log.error("Unreadable hook event") }
+            return HookReceipt(answer: .badRequest)
+        }
         var receipt = await read(input, of: request, receivedAt: receivedAt)
         receipt.edit = input.edit
         if let context = await startContext(of: receipt, request) { receipt.answer = .json(context) }
-        if let note = moveNote(of: receipt) {
+        if request.agentID != nil, let note = moveNote(of: receipt) {
             receipt.answer = .json(HostAgents.contextOutput(note, at: .prompt, of: request.agent, in: adapters))
             receipt.reply = .context
         }

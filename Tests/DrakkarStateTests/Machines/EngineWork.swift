@@ -60,9 +60,8 @@ extension EngineHookRelay {
     /// The context the engine answers a hook of the pane `agentID` with, read as the hook server hands it over: `hook`
     /// is its body; `nil` when the answer adds none.
     func context(answering hook: String, ofAgent agentID: String) async -> String? {
-        guard let reading = await receiveHook(Data(hook.utf8), of: .claude, agentID: agentID),
-            let output = reading.output,
-            let json = try? JSONSerialization.jsonObject(with: output) as? [String: Any],
+        guard let receipt = await receiveHook(Data(hook.utf8), of: .claude, agentID: agentID),
+            let json = try? JSONSerialization.jsonObject(with: Data(receipt.answer.body)) as? [String: Any],
             let specific = json["hookSpecificOutput"] as? [String: Any]
         else { return nil }
         return specific["additionalContext"] as? String

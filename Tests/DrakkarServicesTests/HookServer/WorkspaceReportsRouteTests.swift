@@ -63,14 +63,13 @@ struct WorkspaceReportsRouteTests {
     @Test("Reports come back as text; an agent with none, or a request without a pane, gets an empty reply")
     func immediateAnswers() async throws {
         let held = HeldReports()
-        let server = LocalHookServer(
-            receiver: RecordingHookReceiver(),
-            token: "t0k",
-            workspaceReports: { agentID in
+        let receiver = RecordingHookReceiver(
+            reports: { agentID in
                 held.asked.withLock { $0.append(agentID) }
                 return agentID == "pane-1" ? held.answer() : nil
             }
         )
+        let server = LocalHookServer(receiver: receiver, token: "t0k")
         let endpoint = try await server.start()
         #expect(try await post(to: endpoint) == (200, "Workspace cart finished:\nDone."))
         #expect(await eventually { held.settled.withLock { $0 } == [true] })
@@ -83,11 +82,11 @@ struct WorkspaceReportsRouteTests {
     @Test("A held wait answers once its reports are in, and takes no slot that hooks or flow checks need")
     func heldWait() async throws {
         let held = HeldReports()
+        let receiver = RecordingHookReceiver(reports: { await held.wait($0) })
         let server = LocalHookServer(
-            receiver: RecordingHookReceiver(),
+            receiver: receiver,
             token: "t0k",
-            limits: HookLimits(generalConnections: 2, longRequests: 1, reportWaits: 2),
-            workspaceReports: { await held.wait($0) }
+            limits: HookLimits(generalConnections: 2, longRequests: 1, reportWaits: 2)
         )
         let endpoint = try await server.start()
         let first = Task { try await post(to: endpoint) }
@@ -110,11 +109,8 @@ struct WorkspaceReportsRouteTests {
     @Test("A caller that hangs up ends its wait")
     func hangUp() async throws {
         let held = HeldReports()
-        let server = LocalHookServer(
-            receiver: RecordingHookReceiver(),
-            token: "t0k",
-            workspaceReports: { await held.wait($0) }
-        )
+        let receiver = RecordingHookReceiver(reports: { await held.wait($0) })
+        let server = LocalHookServer(receiver: receiver, token: "t0k")
         let endpoint = try await server.start()
         let session = URLSession(configuration: .ephemeral)
         let request = Task { try await post(to: endpoint, session: session) }
@@ -130,16 +126,15 @@ struct WorkspaceReportsRouteTests {
     func deadline() async throws {
         let held = HeldReports()
         let answersLate = Mutex(false)
-        let server = LocalHookServer(
-            receiver: RecordingHookReceiver(),
-            token: "t0k",
-            timing: HookServerTiming(reportWait: .milliseconds(300)),
-            workspaceReports: { agentID in
+        let receiver = RecordingHookReceiver(
+            limits: HookLimits(reportWait: .milliseconds(300)),
+            reports: { agentID in
                 guard answersLate.withLock({ $0 }) else { return await held.wait(agentID) }
                 await pauseThroughCancellation(for: .milliseconds(600))
                 return held.answer()
             }
         )
+        let server = LocalHookServer(receiver: receiver, token: "t0k")
         let endpoint = try await server.start()
         #expect(try await post(to: endpoint) == (200, ""))
         #expect(await eventually { held.cancelled.withLock { $0 } == 1 })
@@ -153,13 +148,12 @@ struct WorkspaceReportsRouteTests {
     @Test("The Stop command wakes the agent with the reports on stderr and exit 2; with none it exits 0 silently")
     func stopCommand() async throws {
         let held = HeldReports()
-        let server = LocalHookServer(
-            receiver: RecordingHookReceiver(),
-            token: "t0k",
-            workspaceReports: { agentID in
+        let receiver = RecordingHookReceiver(
+            reports: { agentID in
                 agentID == "pane-1" ? held.answer() : nil
             }
         )
+        let server = LocalHookServer(receiver: receiver, token: "t0k")
         let endpoint = try await server.start()
         func run(agent: String, url: String = endpoint.url.absoluteString) async throws -> ProcessResult {
             try await SystemProcessRunner(environment: TestEnvironment.inherited).run(

@@ -13,7 +13,7 @@ struct HookServerRelistenTests {
         let server = LocalHookServer(
             receiver: RecordingHookReceiver(),
             token: "t0k",
-            timing: HookServerTiming(relistenDelays: [.milliseconds(20)])
+            relistenDelays: [.milliseconds(20)]
         )
         let endpoint = try await server.start()
         let failed = try #require(await server.listenerID)
@@ -36,7 +36,7 @@ struct HookServerRelistenTests {
         let server = LocalHookServer(
             receiver: RecordingHookReceiver(),
             token: "t0k",
-            timing: HookServerTiming(relistenDelays: [])
+            relistenDelays: []
         )
         _ = try await server.start()
         var outages = server.outages.makeAsyncIterator()

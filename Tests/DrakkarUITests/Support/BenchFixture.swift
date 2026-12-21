@@ -320,15 +320,10 @@ struct SilentNotifier: Notifier {
 
 /// Hooks nobody reads: the benchmarks start no agent.
 private struct UnheardHooks: HookReceiver {
-    func queueHook(_ body: Data, of agent: AgentKind, agentID: String?) -> @Sendable () async -> AgentHookReading? {
-        { AgentHookReading(events: []) }
-    }
+    let routes: Set<HookRoute> = []
 
-    func queueStatusLine(_ body: Data, of agent: AgentKind, agentID: String?) -> @Sendable () async -> Void {
-        {}
-    }
-
+    func queueHook(_ request: HookRequest) -> HookOrder.Pending<HookAnswer> { .now { .empty } }
     func queueForget(session: String) {}
-
-    func fillAgentCopy(_ post: AgentCopyPost) async -> Bool { false }
+    func provideMCPTools(_ handler: any MCPToolHandler) {}
+    func provideAgentEnvironment(_ provider: AgentEnvironmentProvider) {}
 }

@@ -125,15 +125,9 @@ extension HostEngine {
     ///   budget; 400 for a request that names no line.
     nonisolated func flowCheckAnswer(_ request: HookRequest) async -> HookAnswer {
         guard let call = request.flow else { return .badRequest }
-        let output = await HookWaits.flow(within: call.deadline) { await self.flowCheckReply(request) }
-        return output.map { .json([UInt8]($0)) } ?? .empty
+        return HookAnswer(output: await HookWaits.flow(within: call.deadline) { await self.flowCheckReply(request) })
     }
 
-    /// Runs the check of the flow line `request` names until it is cancelled, for a hook server that keeps the line's
-    /// deadline itself, such as this Mac's.
-    ///
-    /// - Returns: The agent's JSON output, `nil` for an empty answer: the line does not apply, may not run, or has
-    ///   nothing to say.
     package nonisolated func flowCheckReply(_ request: HookRequest) async -> Data? {
         guard let call = request.flow, let dialect = adapters[request.agent]?.agent.flowDialect else { return nil }
         return await flowChecks.reply(to: Data(request.body), dialect: dialect) {

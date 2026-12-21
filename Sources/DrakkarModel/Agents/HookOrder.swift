@@ -12,10 +12,14 @@ package final class HookOrder: Sendable {
         /// Starts `work` at once, outside the order, for a request that waits on nothing before it.
         ///
         /// A caller cancelled while it waits cancels `work`, such as a wait for reports whose hook went away.
-        package static func now(_ work: @escaping @Sendable () async -> Value) -> Pending {
+        package static func now(
+            _ work: @escaping @Sendable () async -> Value,
+            givenTooLate: @escaping @Sendable (Value) -> Void = { _ in }
+        ) -> Pending {
             let (stream, done) = AsyncStream.makeStream(of: Value.self)
             let task = Task {
-                done.yield(await work())
+                let value = await work()
+                if case .terminated = done.yield(value) { givenTooLate(value) }
                 done.finish()
             }
             done.onTermination = { termination in

@@ -873,14 +873,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 remover: HostWorkspaceMaker(client: client)
             ),
             adapters: adapters,
-            hookServer: LocalHookServer(
-                receiver: hooks,
-                version: version,
-                agents: adapters.agents,
-                workspaceReports: { await hooks.waitForReports(ofAgent: $0) },
-                flowChecks: { await hooks.flowCheck($0) },
-                peers: DarwinLoopbackPeers()
-            ),
+            hookServer: LocalHookServer(receiver: hooks),
             sessions: HostSessionStore(client: client, failed: ThisMacHost.failed),
             settings: settings,
             appState: appState,
@@ -991,7 +984,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         automations: AutomationRunnerParts? = nil,
         ask: AskParts? = nil
     ) -> (host: LocalHost, hooks: EngineHooks) {
-        let identity = HostEngine.Identity(hostId: hostId, build: build)
+        let identity = HostEngine.Identity(hostId: hostId, build: build, version: version)
         let platform = DarwinPlatform(processes: SystemProcessRunner(), trash: trash, lid: MacLidState())
         let agent = ClaudeHostAdapter(folders: claude)
         let engine = HostEngine.userMac(

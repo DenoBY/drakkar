@@ -75,8 +75,8 @@ package enum FlowHooks {
     ///   - limit: The line's budget; the server waits that long plus a margin for the check.
     /// - Returns: `http://127.0.0.1:<port>/flow?line=<id>&check=<fingerprint>&limit=<seconds>`.
     package static func flowURL(hookURL: String, line: String, check: String, limit: Duration) -> String {
-        let base = hookURL.lastIndex(of: "/").map { String(hookURL[...$0]) } ?? hookURL + "/"
-        return base + "flow?line=\(escaped(line))&check=\(escaped(check))&limit=\(limit.components.seconds)"
+        HookRoute.flow.url(besideHookURL: hookURL)
+            + "?line=\(escaped(line))&check=\(escaped(check))&limit=\(limit.components.seconds)"
     }
 
     /// `value` with every byte but the unreserved characters of a URL percent-encoded.

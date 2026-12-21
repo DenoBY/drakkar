@@ -50,7 +50,7 @@ struct MCPServerTests {
     private func started(
         receiver: RecordingHookReceiver = RecordingHookReceiver()
     ) async throws -> (LocalHookServer, HookEndpoint) {
-        let server = LocalHookServer(receiver: receiver, token: "t0k", version: "1.2.3")
+        let server = LocalHookServer(receiver: receiver, token: "t0k")
         await server.provideMCPTools(FakeTools())
         return (server, try await server.start())
     }
@@ -82,24 +82,44 @@ struct MCPServerTests {
         await server.stop()
     }
 
-    @Test(
-        "Before the store is ready, or without a pane, the list has no tools of workspaces, for an agent that has none"
-    )
-    func listForAnyone() async throws {
-        let receiver = RecordingHookReceiver()
-        let waiting = LocalHookServer(receiver: receiver, token: "t0k", version: "1.2.3")
-        let early = try await waiting.start()
-        let (ready, endpoint) = try await started()
-        let list = #"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#
-        for reply in [
-            try await post(list, to: early.mcpURL), try await post(list, to: endpoint.mcpURL, agent: nil),
-        ] {
-            let tools = try #require(reply.json?["result"]?["tools"]?.arrayValue)
-            let names = Set(tools.compactMap { $0["name"]?.stringValue })
-            #expect(names == FlowMCPTools.names.union(BacklogMCPTools.names).union(AutomationMCPTools.names))
+    @Test("An agent that connects before the tools are there gets its instructions and list once they are")
+    func earlyAgentWaits() async throws {
+        let server = LocalHookServer(receiver: RecordingHookReceiver(), token: "t0k")
+        let endpoint = try await server.start()
+        let initialize = Task {
+            try await post(#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}"#, to: endpoint.mcpURL)
         }
-        await waiting.stop()
-        await ready.stop()
+        let list = Task { try await post(#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#, to: endpoint.mcpURL) }
+        #expect(await eventually { server.openToolCalls == 2 })
+        let call = #"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"workspace_info"}}"#
+        #expect(try await post(call, to: endpoint.mcpURL).json?["result"]?["isError"] == true)
+
+        await server.provideMCPTools(FakeTools())
+        #expect(try await initialize.value.json?["result"]?["instructions"] == "You are pane-1.")
+        #expect(try await list.value.json?["result"]?["tools"]?.arrayValue?.count == DrakkarMCPTools.names.count)
+        await server.stop()
+    }
+
+    @Test("A tool call past the time it has is closed without an answer; one of a connection has its own time")
+    func toolCallDeadline() async throws {
+        let server = LocalHookServer(
+            receiver: RecordingHookReceiver(),
+            token: "t0k",
+            limits: HookLimits(toolCall: .milliseconds(300), connectionCall: .seconds(3600))
+        )
+        let gated = GatedCalls()
+        await server.provideMCPTools(gated)
+        let endpoint = try await server.start()
+        func call(_ tool: String) -> String {
+            #"{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"\#(tool)","arguments":{}}}"#
+        }
+        let connection = Task { try await post(call("connection_call"), to: endpoint.mcpURL) }
+        #expect(await eventually { gated.started.withLock { $0 } == 1 })
+        await #expect(throws: URLError.self) { try await post(call("list_workspaces"), to: endpoint.mcpURL) }
+        #expect(server.openToolCalls == 1)
+        gated.release()
+        #expect(try await connection.value.status == 200)
+        await server.stop()
     }
 
     @Test("A notification gets 202 without a body")

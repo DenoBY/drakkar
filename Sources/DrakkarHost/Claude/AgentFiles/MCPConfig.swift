@@ -25,7 +25,7 @@ package enum MCPConfig {
     /// Its default, checked with 2.1.318: `CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT` or a server's `timeout` change it,
     /// `MCP_TOOL_TIMEOUT` does not. An HTTP server's default is 5 minutes (2.1.325), so Drakkar's server names this
     /// one as its `timeout`: a `connection_call` of a command over SSH runs for many minutes with nothing sent.
-    package static let toolIdleLimit = Duration.seconds(1800)
+    package static let toolIdleLimit = HookLimits.standard.connectionCall
 
     /// The config JSON for `address`.
     package static func json(for address: HookAddress) -> Data {

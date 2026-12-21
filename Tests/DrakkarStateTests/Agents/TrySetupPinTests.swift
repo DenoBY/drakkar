@@ -46,6 +46,8 @@ struct TrySetupPinTests {
     /// git, which under load outlasts a minute; a hang is the hang guard's to catch.
     private static let outcomeLimit = Duration.seconds(3600)
 
+    private static let undoLongerThanTheMacSleeps = Duration.seconds(86_400)
+
     private func fixture(
         repositories: [String] = ["repo"],
         folder: String = "repo",
@@ -65,6 +67,7 @@ struct TrySetupPinTests {
         )
         let fixture = Fixture(disk: disk, project: project, tools: DrakkarTools(app: disk.app), agent: pane.agentID)
         try await fixture.answerWithin(Self.outcomeLimit)
+        disk.app.trashUndoWindow = Self.undoLongerThanTheMacSleeps
         return fixture
     }
 

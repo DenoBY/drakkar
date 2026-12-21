@@ -7,79 +7,11 @@ import DrakkarProtocol
     import Foundation
 #endif
 
-/// A request to the host's hook listener from an agent on its machine, the token checked.
-package struct HookRequest: Sendable {
-    package var route: HookRoute
-    /// The agent that sends it, from `X-Drakkar-Agent-Kind`: the default agent when the header is missing.
-    package var agent: AgentKind
-    /// The agent's pane, from `X-Drakkar-Agent`.
-    package var agentID: String?
-    package var body: [UInt8]
-    /// The line a ``HookRoute/flow`` request asks the check of, from its URL; `nil` for another route, or a request
-    /// that names no line.
-    package var flow: FlowCheckCall?
-
-    package init(
-        route: HookRoute,
-        agent: AgentKind = .defaultAgent,
-        agentID: String?,
-        body: [UInt8],
-        flow: FlowCheckCall? = nil
-    ) {
-        self.route = route
-        self.agent = agent
-        self.agentID = agentID
-        self.body = body
-        self.flow = flow
-    }
-}
-
-/// The host's answer to a hook request.
-package struct HookAnswer: Sendable, Hashable {
-    /// The HTTP status.
-    package var status: Int
-    package var body: [UInt8]
-    /// What the body is, such as the agent's JSON output refusing an edit.
-    package var contentType: String
-    /// Called once with whether the answer was written to the agent, for an answer that counts only then, such as
-    /// reports of workspaces; not part of what the answer is.
-    package var settle: (@Sendable (_ written: Bool) -> Void)?
-
-    package static func == (lhs: HookAnswer, rhs: HookAnswer) -> Bool {
-        lhs.status == rhs.status && lhs.body == rhs.body && lhs.contentType == rhs.contentType
-    }
-
-    package func hash(into hasher: inout Hasher) {
-        hasher.combine(status)
-        hasher.combine(body)
-        hasher.combine(contentType)
-    }
-
-    package init(status: Int, body: [UInt8], contentType: String = "text/plain; charset=utf-8") {
-        self.status = status
-        self.body = body
-        self.contentType = contentType
-    }
-
-    /// The agent's JSON output to a hook, such as a refusal of a file edit.
-    package static func json(_ body: [UInt8]) -> HookAnswer {
-        HookAnswer(status: 200, body: body, contentType: "application/json")
-    }
-
-    package static let empty = HookAnswer(status: 200, body: [])
-    /// Work that goes on past its deadline, such as a copy into an agent's copy.
-    package static let accepted = HookAnswer(status: 202, body: [])
-    package static let badRequest = HookAnswer(status: 400, body: [])
-    package static let notFound = HookAnswer(status: 404, body: [])
-}
-
-/// What reading a hook told: the answer to the agent, the events published and what a hook server's reply may hold.
 package struct HookReceipt: Sendable {
     /// The answer, a refusal of a file edit outside the agent's scope among them.
     package var answer: HookAnswer
     /// The agents' events, in the order they were told; none for a status line.
     package var events: [AgentEvent]
-    /// What the reply to the hook may hold where a hook server answers it, such as this Mac's.
     package var reply: AgentHookReply
     /// The file the hook edits, which the answer checks against the agent's scope once the hook is read.
     var edit: EditedFile?
@@ -152,7 +84,6 @@ struct HostAgents {
         /// What to tell subscribers, empty when it changed nothing they see.
         var notices: [AgentNotice]
         var answer: HookAnswer
-        /// What the reply to a hook may hold where a hook server answers it.
         var reply: AgentHookReply = .empty
         /// What to write to the host's log.
         var log: AgentHookLog?

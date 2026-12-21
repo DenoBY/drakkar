@@ -25,6 +25,11 @@ package enum HookRoute: String, Sendable, Hashable, CaseIterable {
         self.init(rawValue: String(target.prefix { $0 != "?" }))
     }
 
+    package func url(besideHookURL hookURL: String) -> String {
+        let hook = Self.hook.rawValue
+        return (hookURL.hasSuffix(hook) ? String(hookURL.dropLast(hook.count)) : hookURL) + rawValue
+    }
+
     /// The pool a request on this route holds a slot of once its head is admitted.
     package var pool: HookPool {
         switch self {

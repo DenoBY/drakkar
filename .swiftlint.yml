@@ -131,6 +131,26 @@ custom_rules:
     match_kinds: [string]
     message: "The refusal of a tool Drakkar does not offer is DrakkarMCPTools.noTool(_:): one text on every machine"
     severity: error
+  hook_route_literal:
+    included: "Sources/.*\\.swift"
+    excluded:
+      - "Sources/DrakkarModel/Agents/HookRoute\\.swift"
+      - "Sources/Drakkar/Debug/"
+    regex: "(?:\"|%|\\}|\\)|127\\.0\\.0\\.1:\\d+)/(?:hook|statusline|mcp|flow|copy|reports|env)(?![\\w/.-])|path: \"(?:hook|statusline|mcp|flow|reports)\""
+    excluded_match_kinds:
+      - comment
+      - doccomment
+    message: "ARCH-21: a route of the hook server is HookRoute.*.rawValue: a path written out stays behind when the route changes"
+    severity: error
+  tool_definitions_outside_catalog:
+    included: "Sources/.*\\.swift"
+    excluded: "Sources/DrakkarHost/Tools/AgentToolCatalog\\.swift"
+    regex: "\\b(?:Drakkar|Flow|Backlog|Automation|WorkspaceSettings)MCPTools\\.definitions\\b"
+    excluded_match_kinds:
+      - comment
+      - doccomment
+    message: "ARCH-20: the tools an agent is listed come from AgentToolCatalog alone"
+    severity: error
   git_outside_client:
     included: "Sources/.*\\.swift"
     excluded: "Sources/DrakkarHost/Git/"

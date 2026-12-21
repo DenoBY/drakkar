@@ -89,9 +89,9 @@ struct HookServerTests {
     }
 
     @Test(
-        "Hooks are answered with what the receiver gives, and status lines read in the dialect the server is given"
+        "Hooks and status lines are answered with what the receiver gives"
     )
-    func injectedDialect() async throws {
+    func answersOfTheReceiver() async throws {
         let receiver = RecordingHookReceiver { body, agentID in
             guard !body.isEmpty else { return nil }
             let session = String(bytes: body, encoding: .utf8) ?? ""
@@ -103,11 +103,7 @@ struct HookServerTests {
             )
             return (event, .context)
         }
-        let server = LocalHookServer(
-            receiver: receiver,
-            token: "t0k",
-            agents: AgentDefinitions([PlainAgent()])
-        )
+        let server = LocalHookServer(receiver: receiver, token: "t0k")
         receiver.contextAnswers.withLock { $0["pane-1"] = Data("context: ctx".utf8) }
         let endpoint = try await server.start()
 
@@ -129,7 +125,7 @@ struct HookServerTests {
 
     @Test("/env gives the secrets of the pane X-Drakkar-Agent names; no pane, no token or a wrong one gets none")
     func environmentOfCaller() async throws {
-        let server = LocalHookServer(receiver: RecordingHookReceiver(), token: "t0k", peers: EverySessionsPeers())
+        let server = LocalHookServer(receiver: RecordingHookReceiver(peers: EverySessionsPeers()), token: "t0k")
         let endpoint = try await server.start()
         let asked = Mutex<[String]>([])
         await server.provideAgentEnvironment(
@@ -354,12 +350,8 @@ struct HookServerTests {
 
     @Test("A copy still going at the deadline is stopped and answered 202: Drakkar was on it, the hook leaves it")
     func agentCopyPastDeadline() async throws {
-        let receiver = RecordingHookReceiver()
-        let server = LocalHookServer(
-            receiver: receiver,
-            token: "t0k",
-            timing: HookServerTiming(copyDeadline: .milliseconds(300))
-        )
+        let receiver = RecordingHookReceiver(limits: HookLimits(copy: .milliseconds(300)))
+        let server = LocalHookServer(receiver: receiver, token: "t0k")
         let endpoint = try await server.start()
         let stopped = Mutex(false)
         // The copy outlasts the hang guard: only the server's own deadline answers the request.
@@ -519,31 +511,6 @@ struct HookServerTests {
     }
 }
 
-/// Claude Code with a status line whose body is the model.
-private struct PlainAgent: AgentDefinition {
-    private let base = ClaudeAgent()
-
-    var kind: AgentKind { base.kind }
-    var profile: AgentProfile { base.profile }
-    var displayName: String { base.displayName }
-    var productName: String { base.productName }
-    var mark: String { base.mark }
-    var installGuide: URL? { base.installGuide }
-    var signInCommand: String { base.signInCommand }
-    var instructionFiles: String { base.instructionFiles }
-    var sessionVariables: SessionVariables { base.sessionVariables }
-    var flowDialect: (any FlowDialect)? { base.flowDialect }
-    var timings: AgentTimings { base.timings }
-
-    func usage(statusLine body: Data) throws -> AgentUsage {
-        AgentUsage(model: String(bytes: body, encoding: .utf8))
-    }
-
-    func ownsVariable(_ name: String) -> Bool { base.ownsVariable(name) }
-
-    func command(for request: AgentCommandRequest) -> AgentCommand { base.command(for: request) }
-}
-
 @Suite("HTTP request reader")
 struct HTTPRequestReaderTests {
     private let standard = HookLimits.standard
@@ -682,26 +649,32 @@ private final class SlowToolEnds: QueuedHookReceiver, Sendable {
     let forgottenAfterHook = Mutex(false)
     private let heldDone = Mutex(false)
 
-    func receiveHook(_ body: Data, of agent: AgentKind, agentID: String?) async -> AgentHookReading? {
-        if String(bytes: body.prefix(64), encoding: .utf8)?.contains("PostToolUse") == true {
+    func receiveHook(_ request: HookRequest) async -> HookAnswer {
+        if String(bytes: request.body.prefix(64), encoding: .utf8)?.contains("PostToolUse") == true {
             await entered.fire()
             try? await Task.sleep(for: .milliseconds(300))
             defer { heldDone.withLock { $0 = true } }
-            return await recording.receiveHook(body, of: agent, agentID: agentID)
+            return await recording.receiveHook(request)
         }
-        return await recording.receiveHook(body, of: agent, agentID: agentID)
+        return await recording.receiveHook(request)
     }
 
-    func receiveStatusLine(_ body: Data, of agent: AgentKind, agentID: String?) async {
-        await recording.receiveStatusLine(body, of: agent, agentID: agentID)
+    func receiveStatusLine(_ request: HookRequest) async -> HookAnswer {
+        await recording.receiveStatusLine(request)
     }
+
+    func answer(_ request: HookRequest) async -> HookAnswer {
+        await recording.answer(request)
+    }
+
+    func provideMCPTools(_ handler: any MCPToolHandler) {}
+
+    func provideAgentEnvironment(_ provider: AgentEnvironmentProvider) {}
 
     func forget(session: String) async {
         forgottenAfterHook.withLock { $0 = heldDone.withLock { $0 } }
         await recording.forget(session: session)
     }
-
-    func fillAgentCopy(_ post: AgentCopyPost) async -> Bool { false }
 }
 
 /// Fires once; a waiter before or after the fire goes on.

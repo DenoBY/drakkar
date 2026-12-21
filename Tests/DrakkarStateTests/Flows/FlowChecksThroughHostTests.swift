@@ -125,12 +125,11 @@ struct FlowChecksThroughHostTests {
             let body = try JSONSerialization.data(withJSONObject: input)
             let current = harness.store.flows.flow(forProject: project.project.root)?.line(line)
             let check = (written ?? current)?.checkFingerprint
-            let request = FlowCheckRequest(
-                agent: .claude,
+            let request = HookRequest(
+                route: .flow,
                 agentID: agent ?? self.agent,
-                line: line,
-                check: check,
-                body: body
+                body: [UInt8](body),
+                flow: FlowCheckCall(line: line, check: check, limit: nil)
             )
             guard let data = await harness.hooks.flowCheck(request) else { return nil }
             return try JSONSerialization.jsonObject(with: data) as? [String: Any]
@@ -280,7 +279,12 @@ struct FlowChecksThroughHostTests {
         setup.runner.script(.exit(1, "denied"))
         #expect(try await setup.reply("no-commit", ["hook_event_name": "PreToolUse", "tool_name": "Edit"]) == nil)
         let body = try JSONSerialization.data(withJSONObject: ["hook_event_name": "PreToolUse", "tool_name": "Bash"])
-        let old = FlowCheckRequest(agent: .claude, agentID: setup.agent, line: "no-commit", check: nil, body: body)
+        let old = HookRequest(
+            route: .flow,
+            agentID: setup.agent,
+            body: [UInt8](body),
+            flow: FlowCheckCall(line: "no-commit", check: nil, limit: nil)
+        )
         #expect(await setup.harness.hooks.flowCheck(old) == nil)
         #expect(setup.runner.requests.withLock { $0.isEmpty })
     }
@@ -486,12 +490,11 @@ struct FlowChecksThroughHostTests {
             let body = try JSONSerialization.data(withJSONObject: input)
             _ = await harness.store.flows.preparePluginFolder(forProject: project.project.root)
             return await harness.hooks.flowCheck(
-                FlowCheckRequest(
-                    agent: .claude,
+                HookRequest(
+                    route: .flow,
                     agentID: pane.agentID,
-                    line: "plan",
-                    check: plan.checkFingerprint,
-                    body: body
+                    body: [UInt8](body),
+                    flow: FlowCheckCall(line: "plan", check: plan.checkFingerprint, limit: nil)
                 )
             )
         }
