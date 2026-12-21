@@ -355,7 +355,7 @@ package struct VersionedFile<Content: Codable & Sendable>: Sendable {
         do {
             return try encoder.encode(Stamped(content: content, version: statesVersion ? version : nil))
         } catch {
-            throw .encodeFailed(reason: String(describing: error))
+            throw .encodeFailed(reason: ErrorText.of(error))
         }
     }
 

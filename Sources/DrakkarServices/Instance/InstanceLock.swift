@@ -1,3 +1,4 @@
+import DrakkarModel
 import Foundation
 
 /// Why the data folder could not be held or reached.
@@ -48,7 +49,7 @@ package final class InstanceLock: Sendable {
         do {
             try FileManager.default.createDirectory(at: folder.url, withIntermediateDirectories: true)
         } catch {
-            throw .lockFailed(path: path, reason: String(describing: error))
+            throw .lockFailed(path: path, reason: ErrorText.of(error))
         }
         // Close-on-exec: a terminal or claude started by this process must not keep the folder held
         // after Drakkar is gone.

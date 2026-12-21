@@ -70,6 +70,13 @@ struct LSPJSONRPCTests {
         #expect(throws: RPCFrameError.badContentLength("99999999999")) { try decoder.nextBody() }
     }
 
+    @Test("A broken frame says what is wrong with it in words, not its case")
+    func frameErrorWords() {
+        #expect(ErrorText.of(RPCFrameError.missingContentLength) == "a message without a Content-Length header")
+        #expect(ErrorText.of(RPCFrameError.badContentLength("x")) == "a message with the Content-Length x")
+        #expect(ErrorText.of(RPCFrameError.malformedBody("bad")) == "a message that does not read: bad")
+    }
+
     @Test("A malformed body is reported and the next frame still decodes")
     func malformedBody() throws {
         var decoder = RPCFrameDecoder()

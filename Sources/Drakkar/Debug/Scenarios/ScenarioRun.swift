@@ -371,6 +371,8 @@ enum ScenarioOutput {
 
     /// `error` as a report message.
     nonisolated static func describe(_ error: any Error) -> String {
+        // A harness report is read by a developer: an error of any type names itself by its type and case.
+        // swiftlint:disable:next error_text_direct
         (error as? ScenarioSetupError)?.message ?? String(describing: error)
     }
 }

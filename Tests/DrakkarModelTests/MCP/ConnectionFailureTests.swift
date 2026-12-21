@@ -43,7 +43,8 @@ struct ConnectionFailureTests {
         #expect(missing.short == "Didn't start: ssh not found")
         let refused = ConnectionFailure.sshNotStarted(ProcessError.launchFailed(executable: "ssh", reason: "EPERM"))
         #expect(refused.short == "ssh didn't start")
-        #expect(refused.detail.hasPrefix("ssh could not run: "))
+        #expect(refused.detail == "ssh could not run: ssh did not start: EPERM")
+        #expect(missing.detail == "ssh could not run: ssh was not found or can't run.")
     }
 
     @Test("A command stopped at a limit past ssh's sign-in had reached its host; one within it tells nothing")

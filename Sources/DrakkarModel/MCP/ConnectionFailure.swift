@@ -178,7 +178,7 @@ extension ConnectionFailure {
 
     /// Returns why `ssh` did not start on the machine that runs it, from what starting it threw.
     package static func sshNotStarted(_ error: any Error) -> ConnectionFailure {
-        let detail = "ssh could not run: \(error)"
+        let detail = "ssh could not run: \(ErrorText.of(error))"
         if case .executableNotFound? = error as? ProcessError {
             return ConnectionFailure(.notFound(program: "ssh"), detail: detail, fix: "Install OpenSSH's ssh.")
         }

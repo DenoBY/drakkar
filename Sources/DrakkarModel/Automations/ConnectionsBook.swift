@@ -235,6 +235,6 @@ package struct ConnectionsBookError: Error, Sendable, Hashable, Codable, UserFac
 
     /// Why a deleted connection's name can't be used yet: its values stayed.
     package static func deletedValuesStayed(_ name: String, _ failure: ConnectionsBookError) -> Self {
-        Self("The values of the deleted \(name) are still in Keychain: \(failure.sentence)")
+        Self("The values of the deleted \(name) are still in Keychain: \(ErrorText.of(failure))")
     }
 }

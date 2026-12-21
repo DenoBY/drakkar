@@ -72,7 +72,7 @@ nonisolated struct ScenarioRoot: Sendable {
         } catch let error as ScenarioSetupError {
             throw error
         } catch {
-            throw .rootNotPrepared(String(describing: error))
+            throw .rootNotPrepared(ErrorText.of(error))
         }
     }
 

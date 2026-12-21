@@ -184,7 +184,7 @@ extension WorktreeError: UserFacingError {
         case .fileOperationFailed(let path, let reason): path.isEmpty ? reason : "\(path): \(reason)"
         case .needsWorkspaceRoot:
             "Workspaces of several projects go in the workspace Location, which is inside the repository now."
-        case .git(let error): error.sentence
+        case .git(let error): ErrorText.of(error)
         case .unanswered(let mayHaveRun):
             mayHaveRun ? "Its machine did not say how it went." : "Not connected to its machine."
         }
@@ -635,5 +635,5 @@ extension WorkspaceMaker {
 }
 
 extension GroupCreationError: UserFacingError {
-    package var sentence: String { error.sentence }
+    package var sentence: String { ErrorText.of(error) }
 }

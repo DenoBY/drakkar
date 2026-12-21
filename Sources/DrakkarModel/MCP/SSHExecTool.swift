@@ -88,11 +88,11 @@ package enum SSHExecTool {
             instructions: { nil },
             call: { _, arguments in
                 switch command(in: arguments, most: most) {
-                case .failure(let refusal): return .error(refusal.description)
+                case .failure(let refusal): return .error(ErrorText.of(refusal))
                 case .success(let asked):
                     switch await exec(asked.command, asked.timeout) {
                     case .success(let result): return answer(to: result)
-                    case .failure(let failure): return .error(failure.description)
+                    case .failure(let failure): return .error(ErrorText.of(failure))
                     }
                 }
             }
