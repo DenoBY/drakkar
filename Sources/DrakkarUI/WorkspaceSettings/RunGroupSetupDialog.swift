@@ -23,63 +23,33 @@ extension RunSetupDialog {
     /// all.
     static func make(group approval: GroupSetupApproval, project: ProjectStore) -> DialogView {
         let workspace = project.workspace(at: approval.workspace)?.name ?? approval.workspace.lastPathComponent
-        let accessory = TextLabel(
-            "\(project.project.name) · \(workspace)",
-            font: CodeFont.field,
-            color: Theme.Color.textBody
-        )
-        let intro = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textBody).wraps()
+        let intro = introLabel()
         intro.attributedStringValue = groupIntroText(for: approval, workspace: workspace)
         let boxes: [NSView] = approval.projects.map(GroupSetupBox.init)
-        let remembered = TextLabel(
-            "Remembered for each project. Ask again when the commands or the files in .drakkar/workspace/ change.",
-            style: DesignTokens.Text.small,
-            color: Theme.Color.textMuted
+        return question(
+            accessory: accessoryLabel("\(project.project.name) · \(workspace)"),
+            body: SetupDialogBody([intro] + boxes + [rememberedNote(for: "each project")]),
+            onRun: { [weak project] in
+                guard let project else { return }
+                Task { await project.setups.approveGroupSetup(approval) }
+            },
+            onSkip: { [weak project] in
+                guard let project else { return }
+                Task { await project.setups.skipGroupSetup(approval) }
+            }
         )
-        .wraps()
-        let skip = ChromeButton("Skip", style: .plain)
-        let run = ChromeButton("Run", style: .primary)
-        run.toolTip = "Runs them now and next time without asking"
-        let dialog = DialogView(
-            title: "Run this setup?",
-            accessory: accessory,
-            width: RunSetupMetrics.width,
-            body: SetupDialogBody([intro] + boxes + [remembered]),
-            hint: [.confirm("run"), .keys("Esc", "skip")],
-            buttons: [skip, run],
-            sizeKey: .runSetup
-        )
-        let approve = { [weak project] in
-            guard let project else { return }
-            Task { await project.setups.approveGroupSetup(approval) }
-        }
-        let skipAll = { [weak project] in
-            guard let project else { return }
-            Task { await project.setups.skipGroupSetup(approval) }
-        }
-        run.onPress = approve
-        dialog.onDefault = approve
-        skip.onPress = skipAll
-        dialog.onCancel = skipAll
-        return dialog
     }
 
     /// The intro: where the commands come from, naming the file only when every project's are read from
     /// it, then when each runs in `workspace`.
     static func groupIntroText(for approval: GroupSetupApproval, workspace: String) -> NSAttributedString {
-        let hasFull = approval.projects.contains { nonEmpty($0.commands.fullSetup) != nil }
         let agent = AgentKind.defaultAgent.name
-        let full = hasFull ? " the full setup only when you or \(agent) ask," : ""
+        let full = RunSetupWords.fullSetupOnRequest(approval.hasFullSetup)
         let runs =
-            " Drakkar runs each in its project's folder of \(workspace) before \(agent) starts,\(full) and the "
-            + "teardown before Delete."
-        let fromFiles = approval.projects.allSatisfy { $0.origin == .repository }
-        guard fromFiles else { return introText("Check these commands before they run." + runs) }
-        return introText(
-            "These commands come from ",
-            WorkspaceConfig.relativePath,
-            " in these projects, not from you." + runs
-        )
+            " Drakkar runs each in its project's folder of \(workspace) before \(agent) starts,\(full) and "
+            + RunSetupWords.teardown
+        guard approval.comesFromRepositoryFiles else { return introText(RunSetupWords.check + runs) }
+        return introText(fromFileOf: "these projects", runs: runs)
     }
 
     /// The file a project's commands come from, `xyz-backend/.drakkar/workspace/workspace.json`; `nil` when Drakkar
@@ -101,24 +71,9 @@ private final class GroupSetupBox: Surface, DialogBody {
         file = RunSetupDialog.file(of: project).map {
             TextLabel($0, style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
         }
-        var parts: [NSView] = [
-            ("Setup", project.commands.setup), ("Full setup", project.commands.fullSetup),
-            ("Teardown", project.commands.teardown),
-        ]
-        .compactMap { label, code in
-            RunSetupDialog.nonEmpty(code).map { LabeledCode(label: label, code: $0, labelColor: Theme.Color.textBody) }
-        }
-        if !project.changedFiles.isEmpty {
-            parts.append(
-                TextLabel(
-                    WorkspaceSettingsForm.changedScriptsNote(project.changedFiles),
-                    style: DesignTokens.Text.monoSmall,
-                    color: Theme.Color.statusWaiting
-                )
-                .wraps()
-            )
-        }
-        self.parts = parts
+        parts =
+            RunSetupDialog.codes(project.shownCommands, labelColor: Theme.Color.textBody)
+            + RunSetupDialog.changedNotes(project.changedFiles)
         super.init(
             background: Theme.Color.surfaceSidebar,
             border: Theme.Color.borderDivider,
