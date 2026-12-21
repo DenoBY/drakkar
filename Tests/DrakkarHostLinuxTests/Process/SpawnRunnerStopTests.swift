@@ -78,7 +78,8 @@ struct SpawnRunnerStopTests {
         #expect(result.succeeded)
         let child = try #require(
             await eventuallyRead {
-                Int32(String(contentsOfFile: pidFile, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines))
+                let text = try String(contentsOfFile: pidFile, encoding: .utf8)
+                return Int32(text.trimmingCharacters(in: .whitespacesAndNewlines))
             }
         )
         kill(child, SIGKILL)
