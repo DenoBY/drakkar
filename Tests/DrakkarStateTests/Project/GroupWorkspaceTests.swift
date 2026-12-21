@@ -132,7 +132,7 @@ struct GroupWorkspaceTests {
             Issue.record("expected a notice")
             return
         }
-        #expect(detail == "Taken in web: branch feature/login exists")
+        #expect(detail == "A branch named feature/login exists already in web")
         #expect(disk.app.workspaceGroups.all.isEmpty)
         #expect(try await disk.listedWorktrees(in: disk.repo("ivroshe/api")).count == 1)
     }
@@ -657,7 +657,7 @@ struct GroupWorkspaceTests {
         #expect(!disk.app.workspaceGroups.all.contains { $0.member(of: docs) != nil })
         let worktree = WorkspaceGroup.memberFolder(of: docs, root: group.root, in: group.folder)
         #expect(disk.exists(worktree))
-        let marker = try await WorktreeMarkerStore(git: disk.client).read(in: worktree)
+        let marker = try await TestMarkers(git: disk.client).read(in: worktree)
         #expect(marker != nil)
         #expect(marker?.groupID == nil)
     }

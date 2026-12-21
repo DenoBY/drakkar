@@ -451,7 +451,7 @@ package final class FileLanguageServers {
     func stopLanguageServers(in copy: URL) -> Task<Void, Never>? {
         guard let languageServers else { return nil }
         let folder = copy.path(percentEncoded: false)
-        let root = (folder as NSString).standardizingPath
+        let root = PathKey.standard(folder)
         endServerStarts { key in PathKey.isWithin(key.root, root) }
         return Task { await languageServers.stopServers(in: folder) }
     }

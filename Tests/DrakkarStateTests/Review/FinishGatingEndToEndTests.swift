@@ -41,7 +41,7 @@ struct FinishGatingEndToEndTests {
 
     /// Makes `child` a child of `parent` as a person made it, the way its marker says so.
     private func adopt(_ child: WorkspaceModel, by parent: WorkspaceModel, disk: DiskWorkspaces) async throws {
-        let markers = WorktreeMarkerStore(git: disk.client)
+        let markers = TestMarkers(git: disk.client)
         var marker = try #require(try await markers.read(in: child.path))
         marker.parent = parent.path.path(percentEncoded: false)
         marker.parentBranch = parent.branch

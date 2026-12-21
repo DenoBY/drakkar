@@ -351,7 +351,8 @@ package struct ClaudeHeadlessRunner: AgentHeadlessRunning, AgentAskRunning {
     ///
     /// - Returns: The variables; empty when the file is missing, unreadable or not a settings object.
     private static func settingsVariables(environment: [String: String]) -> [String: String] {
-        let settings = ClaudeFolders(root: claudeRoot(environment: environment, home: home(of: environment))).settings
+        let settings = ClaudeFolders(root: claudeRoot(environment: environment, home: home(of: environment)))
+            .settingsFile
         guard let data = try? StoredFile.read(settings) else { return [:] }
         return ClaudeSettingsEnvironment.variables(fromSettings: data)
     }
@@ -364,7 +365,8 @@ package struct ClaudeHeadlessRunner: AgentHeadlessRunning, AgentAskRunning {
     /// Claude Code's folder with `environment`: `CLAUDE_CONFIG_DIR` when it is an absolute path once `~` is the
     /// home of this process, else `.claude` in `home`.
     private static func claudeRoot(environment: [String: String], home: String) -> URL {
-        if let configured = environment["CLAUDE_CONFIG_DIR"].map(expandingTilde), configured.hasPrefix("/") {
+        let configured = environment["CLAUDE_CONFIG_DIR"].map { PathKey.expandingTilde($0, localHome: processHome) }
+        if let configured, configured.hasPrefix("/") {
             return URL(filePath: configured, directoryHint: .isDirectory)
         }
         return URL(filePath: home, directoryHint: .isDirectory).appending(path: ".claude", directoryHint: .isDirectory)
@@ -373,17 +375,5 @@ package struct ClaudeHeadlessRunner: AgentHeadlessRunning, AgentAskRunning {
     /// The home folder of this process, without a trailing slash.
     private static var processHome: String {
         PathKey.plain(FileManager.default.homeDirectoryForCurrentUser)
-    }
-
-    /// `path` with a leading `~` made the home of this process and `~name` the home of that user; a user that is
-    /// not known leaves it as it is.
-    private static func expandingTilde(_ path: String) -> String {
-        guard path.hasPrefix("~") else { return path }
-        let rest = path.dropFirst()
-        let user = rest.prefix { $0 != "/" }
-        let tail = rest.dropFirst(user.count)
-        if user.isEmpty { return processHome + tail }
-        guard let entry = getpwnam(String(user)), let directory = entry.pointee.pw_dir else { return path }
-        return String(cString: directory) + tail
     }
 }

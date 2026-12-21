@@ -127,6 +127,7 @@ struct FlowChecksThroughHostTests {
             let check = (written ?? current)?.checkFingerprint
             let request = HookRequest(
                 route: .flow,
+                agent: .claude,
                 agentID: agent ?? self.agent,
                 body: [UInt8](body),
                 flow: FlowCheckCall(line: line, check: check, limit: nil)
@@ -281,6 +282,7 @@ struct FlowChecksThroughHostTests {
         let body = try JSONSerialization.data(withJSONObject: ["hook_event_name": "PreToolUse", "tool_name": "Bash"])
         let old = HookRequest(
             route: .flow,
+            agent: .claude,
             agentID: setup.agent,
             body: [UInt8](body),
             flow: FlowCheckCall(line: "no-commit", check: nil, limit: nil)
@@ -492,6 +494,7 @@ struct FlowChecksThroughHostTests {
             return await harness.hooks.flowCheck(
                 HookRequest(
                     route: .flow,
+                    agent: .claude,
                     agentID: pane.agentID,
                     body: [UInt8](body),
                     flow: FlowCheckCall(line: "plan", check: plan.checkFingerprint, limit: nil)

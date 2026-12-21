@@ -97,10 +97,12 @@ package struct MoveFacts: Hashable, Sendable {
 
 /// A version brought up to another: `2.1.94 → 2.1.96`.
 package struct VersionChange: Hashable, Sendable {
+    package var agent: AgentKind
     package var from: String
     package var to: String
 
-    package init(from: String, to: String) {
+    package init(agent: AgentKind, from: String, to: String) {
+        self.agent = agent
         self.from = from
         self.to = to
     }
@@ -405,7 +407,7 @@ package final class MoveWorkspaceModel: MoveSheetModel {
             case .clone: InstallItem("Clone \(facts.project) to \(to)", detail: "from origin")
             case .updateAgent:
                 InstallItem(
-                    "Update \(AgentKind.defaultAgent.productName) on \(to)",
+                    "Update \(facts.agentUpdate?.agent.productName ?? "the agent") on \(to)",
                     detail: facts.agentUpdate.map { "\($0.from) → \($0.to)" } ?? ""
                 )
             case .send: InstallItem("Send to \(to)", detail: facts.size)

@@ -155,7 +155,7 @@ struct MachineSheetsTests {
     @Test func theStepsGoInOrderAndOnlyThoseItNeeds() {
         let recorder = Recorder()
         let model = MoveWorkspaceModel(
-            facts: facts { $0.agentUpdate = VersionChange(from: "2.1.94", to: "2.1.96") },
+            facts: facts { $0.agentUpdate = VersionChange(agent: .claude, from: "2.1.94", to: "2.1.96") },
             mover: recorder
         ) {}
         model.press(.toggleCheck)

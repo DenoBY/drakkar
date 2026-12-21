@@ -19,4 +19,21 @@ struct BranchNameTests {
             #expect(!BranchName.isValid(name), "\(name)")
         }
     }
+
+    @Test("A name git rejects is refused before one that is taken; a free one is not refused")
+    func refusal() {
+        #expect(BranchName.refusal(of: "a b", existing: ["a b"]) == .invalid("a b"))
+        #expect(BranchName.refusal(of: "feature/x", existing: ["feature/x"]) == .taken("feature/x"))
+        #expect(BranchName.refusal(of: "feature/y", existing: ["feature/x"]) == nil)
+    }
+
+    @Test("A refusal reads the same under a form's field and as a sentence, which ends with a full stop")
+    func refusalWords() {
+        #expect(BranchNameRefusal.invalid("a b").phrase == "a b is not a usable branch name")
+        #expect(BranchNameRefusal.invalid("a b").sentence == "a b is not a usable branch name.")
+        #expect(BranchNameRefusal.taken("feature/x").sentence == "A branch named feature/x exists already.")
+        #expect(BranchNameRefusal.taken("x", in: "web").phrase == "A branch named x exists already in web")
+        #expect(ErrorText.of(WorktreeError.invalidBranch("a b")) == BranchNameRefusal.invalid("a b").sentence)
+        #expect(ErrorText.of(WorktreeError.branchTaken("x")) == BranchNameRefusal.taken("x").sentence)
+    }
 }

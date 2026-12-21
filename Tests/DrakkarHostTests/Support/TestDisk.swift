@@ -128,7 +128,7 @@ struct MachineDisk: TestDisk {
 
     /// `text` as one word of a shell command line.
     static func quoted(_ text: String) -> String {
-        "'" + text.replacing("'", with: #"'\''"#) + "'"
+        ShellQuote.quoted(text)
     }
 
     private static func quoted(_ item: URL) -> String {

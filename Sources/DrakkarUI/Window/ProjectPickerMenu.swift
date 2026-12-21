@@ -73,8 +73,7 @@ final class ProjectPickerMenu: Surface, OverlayMenu {
     private let sticky = StickyHeader()
     /// Section headers in the list, by their top in the list.
     private var headers: [(title: String, top: CGFloat)] = []
-    /// The project rows, by normalized root.
-    private var rows: [String: PickerRowView] = [:]
+    private var rows: [URL: PickerRowView] = [:]
     /// Rows the arrow keys move through, Open folder… first.
     private var targets: [(row: any PickerHighlightable, pick: () -> Void)] = []
     private var highlighted: Int?
@@ -296,7 +295,7 @@ final class ProjectPickerMenu: Surface, OverlayMenu {
             guard let row else { return }
             self?.showMenu(of: root, row: row, at: event.locationInWindow)
         }
-        rows[PathKey.normalized(root)] = row
+        rows[root] = row
         return top + PickerMetrics.rowHeight
     }
 
@@ -320,7 +319,7 @@ final class ProjectPickerMenu: Surface, OverlayMenu {
 
     /// Turns the name of the row of `root` into a field: ↵ saves the name, Esc keeps the old one.
     func beginRename(_ root: URL) {
-        guard let row = rows[PathKey.normalized(root)] else { return }
+        guard let row = rows[root] else { return }
         row.beginRename { [weak self] name in
             guard let self else { return }
             if let name { onRename?(root, name) }

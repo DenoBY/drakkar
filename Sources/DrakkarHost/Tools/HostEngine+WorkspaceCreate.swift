@@ -197,7 +197,7 @@ extension HostEngine {
             }) {
                 status = "waiting_for_setup_approval"
             } else if childStarts.started.values.contains(where: {
-                PathKey.normalized(URL(filePath: $0.workspace.folder)) == key
+                PathKey.normalized($0.workspace.folder) == key
             }) {
                 status = "created"
             } else if runningSetups()[key] != nil {
@@ -412,7 +412,7 @@ extension HostEngine {
             let renamed =
                 names[PathKey.normalized(folder)] ?? names[PathKey.normalized(folder.deletingLastPathComponent())]
             let name = WorkspaceTitle.shown(renamed: renamed, branch: branch, folderName: entry.record.name)
-            let project = PathKey.normalized(URL(filePath: entry.record.projectRoot, directoryHint: .isDirectory))
+            let project = PathKey.normalized(entry.record.projectRoot)
             holders[project + "\n" + branch] = TrashedBranchHolder(workspace: name, undoLeft: entry.undoLeft)
         }
         return holders
@@ -445,7 +445,7 @@ extension HostEngine {
     func setupGate(of commands: WorkspaceCommands?, for project: URL, preferences: ProjectPreferences) -> SetupGate {
         let key = PathKey.normalized(project)
         let asked = childStarts.waiting.values.filter {
-            PathKey.normalized(URL(filePath: $0.wait.project, directoryHint: .isDirectory)) == key
+            PathKey.normalized($0.wait.project) == key
         }
         return preferences.setupGate(for: commands, asked: asked.map(\.wait.commands))
     }
@@ -591,7 +591,7 @@ extension HostEngine {
             ports: prepared.ports,
             markerID: markerID,
             task: plan.task,
-            agent: turns[creation.requester]?.kind ?? .defaultAgent,
+            agent: turns.kind(of: creation.requester),
             requester: creation.requester
         )
         await setUp(start)
@@ -724,7 +724,7 @@ extension HostEngine {
     func forgetWaitingSetup(at folder: URL) {
         let key = PathKey.normalized(folder)
         let started = childStarts.started.values.filter {
-            PathKey.normalized(URL(filePath: $0.workspace.folder)) == key
+            PathKey.normalized($0.workspace.folder) == key
         }
         for agent in started { forgetStartedAgent(agent.agentID) }
         // The projects of a workspace of several repositories wait by their worktrees.

@@ -2,6 +2,7 @@ import DrakkarCore
 import DrakkarHost
 import DrakkarModel
 import DrakkarServices
+import DrakkarTestSupport
 import Foundation
 import Synchronization
 import Testing
@@ -34,7 +35,7 @@ struct WorkspacePortsEndToEndTests {
     }
 
     private func marker(_ workspace: URL, _ disk: DiskWorkspaces) async throws -> DrakkarWorktreeMarker? {
-        try await WorktreeMarkerStore(git: disk.client).read(in: workspace)
+        try await TestMarkers(git: disk.client).read(in: workspace)
     }
 
     /// The variables a new shell pane in `folder` starts with.
@@ -314,7 +315,7 @@ struct WorkspacePortsEndToEndTests {
     // MARK: - Helpers
 
     private func stripPorts(of workspace: URL, _ disk: DiskWorkspaces) async throws {
-        let store = WorktreeMarkerStore(git: disk.client)
+        let store = TestMarkers(git: disk.client)
         var marker = try #require(try await store.read(in: workspace))
         marker.ports = nil
         try await store.write(marker, in: workspace)

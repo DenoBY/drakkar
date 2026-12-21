@@ -164,10 +164,7 @@ extension ReviewFinish {
         if let change = approval.change {
             notice = .failure(title: "\(workspace.name) not deleted: it changed", detail: change)
         } else {
-            notice = .failure(
-                title: "\(workspace.name) not deleted",
-                detail: "Confirm the work that would be lost and the worktrees in use first."
-            )
+            notice = .failure(title: "\(workspace.name) not deleted", detail: DeleteWords.confirmFirst)
         }
     }
 

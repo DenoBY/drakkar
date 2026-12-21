@@ -890,7 +890,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             occupancy: HostWorktrees(client: client),
             flowStore: FileFlowStore(folder: folder, watcher: watcher, trash: environment.flowTrash),
             flowPlugins: ClaudeFlowPlugins(folder: folder) { await hooks.engine.useFlowHookURL($0) },
-            flowImports: FlowPluginImporter(folder: folder, git: git, claudeHome: environment.claudeHome.root),
+            flowImports: FlowPluginImporter(folder: folder, git: git, claudeHome: environment.claudeFolders.root),
             backlog: HostBacklogStorage(client: client, failed: ThisMacHost.failed),
             preferences: HostProjectPreferences(client: client, failed: ThisMacHost.failed),
             commandLines: DarwinProcessTable(),
@@ -903,7 +903,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             automations: automations
         )
         services.connectionsSource = KeychainConnectionsSource(config: connections.config)
-        let claudeHome = environment.claudeHome
+        let claudeHome = environment.claudeFolders
         services.agentProxy = AgentProxyServices(
             keychain: environment.proxyKeychain,
             claudeFolder: claudeHome.root,

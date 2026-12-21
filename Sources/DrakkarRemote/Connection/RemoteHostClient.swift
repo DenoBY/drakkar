@@ -670,11 +670,17 @@ package actor RemoteHostClient {
         case .reconnecting: Self.log.notice("Server \(machine): reconnecting")
         case .offline: Self.log.notice("Server \(machine): offline")
         case .updating: Self.log.notice("Server \(machine): installing this build's host")
-        case .needsAttention(let problem):
-            Self.log.error(
-                "Server \(machine): needs the user, \(Self.kind(of: problem))",
-                detail: Self.words(of: problem)
-            )
+        case .needsAttention(let problem): logProblem(problem)
+        }
+    }
+
+    private func logProblem(_ problem: Problem) {
+        let needs = "Server \(machine): needs the user"
+        switch problem {
+        case .ssh(let failure): Self.log.error("\(needs), ssh", error: failure)
+        case .refused(let error): Self.log.error("\(needs), refused", error: error)
+        case .wrongHost(let host): Self.log.error("\(needs), another host answered", detail: Self.words(of: host.id))
+        case .install(let failure): Self.log.error("\(needs), install", error: failure)
         }
     }
 
@@ -686,26 +692,6 @@ package actor RemoteHostClient {
             Self.log.notice("Server \(machine): the connection dropped, the host stopped answering")
             return
         }
-        Self.log.notice("Server \(machine): the connection dropped, \(LogErrorKind.of(reason))", detail: "\(reason)")
-    }
-
-    /// The problem's kind, logged in the clear.
-    private static func kind(of problem: Problem) -> String {
-        switch problem {
-        case .ssh(let failure): "ssh \(LogErrorKind.of(failure))"
-        case .refused(let error): "refused \(LogErrorKind.of(error))"
-        case .wrongHost: "another host answered"
-        case .install(let failure): "install \(LogErrorKind.of(failure))"
-        }
-    }
-
-    /// What the problem carries, such as ssh's last lines.
-    private static func words(of problem: Problem) -> String {
-        switch problem {
-        case .ssh(let failure): String(describing: failure)
-        case .refused(let error): String(describing: error)
-        case .wrongHost(let host): words(of: host.id)
-        case .install(let failure): String(describing: failure)
-        }
+        Self.log.notice("Server \(machine): the connection dropped", error: reason)
     }
 }

@@ -21,7 +21,7 @@ extension Inventory {
         let workspace = { (key: String) in
             self.entries.first { $0.kind.isWorkspace && PathKey.normalized($0.worktree.path) == key }?.worktree.path
         }
-        if let marked = entry.marker?.root.map({ PathKey.normalized(URL(filePath: $0, directoryHint: .isDirectory)) }) {
+        if let marked = entry.marker?.root.map({ PathKey.normalized($0) }) {
             if mainKeys.contains(marked) { return nil }
             if workspaces.contains(marked), let found = workspace(marked) { return found }
         }

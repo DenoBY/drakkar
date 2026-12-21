@@ -61,7 +61,7 @@ extension ReviewGroupFinish {
     package func freshGroupCopyDeleteFacts(of row: WorkspaceModel) async -> GroupDeleteFacts? {
         do {
             guard let facts = try await groupCopyDeleteFacts(of: row) else {
-                notice = .failure(title: "\(row.name) not deleted", detail: "No project's copy is listed in it.")
+                notice = .failure(title: "\(row.name) not deleted", detail: DeleteWords.noCopyListed)
                 return nil
             }
             return facts

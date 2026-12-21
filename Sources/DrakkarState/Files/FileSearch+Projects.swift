@@ -101,4 +101,10 @@ extension FileSearch {
         inner.folder = rest.isEmpty ? nil : String(rest.dropLast())
         return inner
     }
+
+    /// The folder on this Mac `url` names relative to the copy at `root`, without a trailing `/`: empty for the root
+    /// itself, `nil` outside it.
+    package nonisolated static func folder(_ url: URL, in root: URL) -> String? {
+        PathKey.relative(PathKey.normalized(url), to: PathKey.normalized(root))
+    }
 }

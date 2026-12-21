@@ -2,7 +2,7 @@ import CryptoKit
 import DrakkarModel
 import Foundation
 
-extension ClaudeHome {
+extension ClaudeFolders {
     /// The user's instructions in the folder (`ClaudeInstructions`), with their bytes, which Drakkar syncs to the
     /// user's servers.
     ///

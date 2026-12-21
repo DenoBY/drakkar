@@ -137,8 +137,10 @@ extension AgentRuns {
                 }
             }
         case .snapshot(let records): adoptAgentRecords(records)
-        case .trouble(let trouble, let detail):
-            Self.hookLog.error("An agent's hooks are in trouble", detail: detail.map { "\(trouble): \($0)" } ?? trouble)
+        case .trouble(let trouble, let error?):
+            Self.hookLog.error("An agent's hooks are in trouble", logged: error, context: trouble)
+        case .trouble(let trouble, nil):
+            Self.hookLog.error("An agent's hooks are in trouble", detail: trouble)
         }
     }
 

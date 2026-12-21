@@ -29,9 +29,8 @@ nonisolated struct ScenarioRoot: Sendable {
     /// whatever the app's environment says; this puts the scenario's home back before anything else runs.
     func shellStartup() -> String {
         let path = url.appending(path: "home", directoryHint: .notDirectory).path(percentEncoded: false)
-        let quoted = "'" + path.replacingOccurrences(of: "'", with: #"'\''"#) + "'"
         return "# Written by the scenario run: the shell's home is the scenario's, not the user's.\n"
-            + "export HOME=\(quoted)\n"
+            + "export HOME=\(ShellQuote.quoted(path))\n"
     }
 
     /// Prepares the root at `path`: empties it for a run's first launch, only a folder that is empty or carries
@@ -72,7 +71,7 @@ nonisolated struct ScenarioRoot: Sendable {
         } catch let error as ScenarioSetupError {
             throw error
         } catch {
-            throw .rootNotPrepared(String(describing: error))
+            throw .rootNotPrepared(ScenarioOutput.describe(error))
         }
     }
 

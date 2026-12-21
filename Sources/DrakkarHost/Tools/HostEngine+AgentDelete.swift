@@ -42,7 +42,7 @@ extension HostEngine {
     /// - Returns: The answer, with what the Delete did for the window to show.
     func agentDelete(_ target: AgentDeleteTarget, _ ask: AgentDeleteAsk) async -> AgentToolAnswer {
         if let group = target.group { return await agentGroupDelete(target, record: group, ask) }
-        let own = places.workspace(of: ask.agentID).map { PathKey.normalized(URL(filePath: $0.folder)) } == target.key
+        let own = places.workspace(of: ask.agentID).map { PathKey.normalized($0.folder) } == target.key
         var report = AgentDelete(outcome: .refused(""), workspace: target.name)
         let refuse = { (refusal: DeleteRefusal) -> AgentToolAnswer in
             report.outcome = .refused(refusal.reason)

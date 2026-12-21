@@ -47,7 +47,7 @@ struct WorkspaceToolApplyTests {
         ) async -> AgentToolAnswer {
             let rows = rows ?? row()
             let settings = SettingsToolFacts(projects: [PathKey.normalized(server.repository): .init()])
-            return await server.engine.answerTool(
+            return await server.engine.answerClientTool(
                 AgentToolParams(
                     agentID: "main",
                     tool: WorkspaceSettingsMCPTools.runWorkspaceSetup,
@@ -75,7 +75,7 @@ struct WorkspaceToolApplyTests {
             rows: [],
             creating: [WorkspaceRowsFacts.Creating(name: "setup-trial-1", createdBy: .user, copiedFiles: nil)]
         )
-        return await fixture.server.engine.answerTool(
+        return await fixture.server.engine.answerClientTool(
             AgentToolParams(
                 agentID: "main",
                 tool: WorkspaceSettingsMCPTools.tryWorkspaceSetup,
@@ -294,7 +294,7 @@ struct WorkspaceToolApplyTests {
         #expect(!created.isError, "\(created.text)")
         let group = try #require(await server.engine.groups.load().first)
         let add = { (arguments: [String: JSONValue], applied: WorkspaceToolApplied?) in
-            await server.engine.answerTool(
+            await server.engine.answerClientTool(
                 AgentToolParams(
                     agentID: "main",
                     tool: DrakkarMCPTools.addWorkspaceProject,
@@ -448,7 +448,7 @@ struct WorkspaceToolApplyTests {
         await engine.setSetupAnswerLimit(.milliseconds(100))
         await engine.setApplyLifetime(.milliseconds(300))
         let first = try #require(await Self.trial(fixture).apply)
-        let shown = await fixture.server.engine.answerTool(
+        let shown = await fixture.server.engine.answerClientTool(
             AgentToolParams(
                 agentID: "main",
                 tool: WorkspaceSettingsMCPTools.tryWorkspaceSetup,
@@ -522,7 +522,7 @@ struct WorkspaceToolApplyTests {
             creating: [WorkspaceRowsFacts.Creating(name: "draft", createdBy: .user, copiedFiles: nil)]
         )
         let creation = CreationToolFacts(canCreate: true, branchTypes: ["feature", "fix"], names: [])
-        return await fixture.server.engine.answerTool(
+        return await fixture.server.engine.answerClientTool(
             AgentToolParams(
                 agentID: "main",
                 tool: DrakkarMCPTools.createWorkspaces,
@@ -703,7 +703,7 @@ struct WorkspaceToolApplyTests {
         let asked = try await window.agentTool(params)
         let apply = try #require(asked.apply, "\(asked.text)")
         let origin = try #require(await engine.applies.pending[apply.id]?.origin)
-        let joined = Task { await engine.answerTool(params, origin: origin) }
+        let joined = Task { await engine.answerClientTool(params, origin: origin) }
         try await Task.sleep(for: .milliseconds(50))
         #expect(await engine.childStarts.calls.values.contains { $0.origin == origin })
         await window.disconnect()
@@ -725,7 +725,7 @@ struct WorkspaceToolApplyTests {
             ["task": "Do cart", "name": "cart", "base": "main", "type": "chore"],
             ["task": "Do list", "name": "list", "base": "feature/fix-it"],
         ]
-        let asked = await engine.answerTool(
+        let asked = await engine.answerClientTool(
             AgentToolParams(
                 agentID: "main",
                 tool: DrakkarMCPTools.createWorkspaces,
@@ -753,7 +753,7 @@ struct WorkspaceToolApplyTests {
                 WorkspaceTaskArguments(task: "Do cart", name: "cart", type: "feature", base: .main),
             ]
         )
-        let off = await engine.answerTool(
+        let off = await engine.answerClientTool(
             AgentToolParams(
                 agentID: "main",
                 tool: DrakkarMCPTools.createWorkspaces,

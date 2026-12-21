@@ -39,7 +39,7 @@ final class AgentWorkspacesHarness {
         let thisMac = AppDelegate.makeThisMac(
             trash: { _ = try trash($0) },
             storage: .inMemory,
-            claude: ClaudeFolders(root: homes.claude.root),
+            claude: homes.claude,
             home: homes.home
         )
         let git = HostGitClient(client: thisMac.client)

@@ -1,4 +1,5 @@
 import AppKit
+import DrakkarModel
 
 /// What Finder can show of a path: Finder is this Mac's, and so is the disk it is looked for on.
 @MainActor
@@ -46,7 +47,8 @@ package enum FinderPaths {
 
     private static func url(of path: String?, directoryHint: URL.DirectoryHint) -> URL? {
         let path = path?.trimmingCharacters(in: .whitespaces) ?? ""
-        return path.isEmpty ? nil : URL(filePath: (path as NSString).expandingTildeInPath, directoryHint: directoryHint)
+        guard !path.isEmpty else { return nil }
+        return URL(filePath: PathKey.expandingTilde(path, localHome: NSHomeDirectory()), directoryHint: directoryHint)
     }
 
     private static func nearest(to url: URL, where isThere: (URL) -> Bool) -> URL {

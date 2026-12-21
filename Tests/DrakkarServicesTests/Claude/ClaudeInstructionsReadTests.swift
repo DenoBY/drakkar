@@ -27,7 +27,7 @@ struct ClaudeInstructionsReadTests {
         )
         try Data(#"{"model":"opus","hooks":{}}"#.utf8).write(to: root.appending(path: "settings.json"))
 
-        let home = ClaudeHome(root: root)
+        let home = ClaudeFolders(root: root)
         let read = try await home.instructionFiles()
         #expect(
             read.map(\.path) == [
@@ -39,7 +39,7 @@ struct ClaudeInstructionsReadTests {
         // `printf 'Be brief.' | shasum -a 256`
         #expect(read.first?.sha256 == "213c22ed7234eb11116e1e88f314c73cb3a019b5c87fe224b6ce5665bd9ec50e")
         #expect(try await home.settings()?.objectValue?["model"] == .string("opus"))
-        #expect(try await ClaudeHome(root: root.appending(path: "none")).settings() == nil)
-        #expect(try await ClaudeHome(root: root.appending(path: "none")).instructionFiles().isEmpty)
+        #expect(try await ClaudeFolders(root: root.appending(path: "none")).settings() == nil)
+        #expect(try await ClaudeFolders(root: root.appending(path: "none")).instructionFiles().isEmpty)
     }
 }

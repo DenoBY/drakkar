@@ -16,6 +16,7 @@ enum ServerRemoveSharedScenario {
         block: .machines,
         covers: ScenarioPaths(
             "Sources/DrakkarRemote/Install/HostCommands.swift",
+            "Sources/DrakkarModel/Hosts/HostMarks.swift",
             "Sources/DrakkarUI/Settings/SettingsMachinesPage.swift",
             "Sources/DrakkarMachineLink/ServerMachines+Actions.swift",
             "Sources/DrakkarHostLinux/Folder/HostFolder.swift",

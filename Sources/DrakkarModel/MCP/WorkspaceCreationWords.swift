@@ -174,7 +174,8 @@ package enum ChildNameConflict: Sendable, Equatable {
         case .numbered:
             "\(name) is the kind of name Drakkar gives a workspace made without one. Pick a name that says what "
                 + "the task is."
-        case .branch(let branch, let project): "Branch \(branch) already exists in \(project). Pick another name."
+        case .branch(let branch, let project):
+            "\(BranchNameRefusal.taken(branch, in: project).sentence) Pick another name."
         case .trashedBranch(let branch, let project, let holder):
             "Branch \(branch) in \(project) belongs to workspace \(holder.workspace), deleted moments ago"
                 + holder.waitWords(name: name)
@@ -332,9 +333,9 @@ package struct CreationFailureWords: Sendable, Hashable {
         case .nameTaken?:
             explanation = "A workspace with this name exists. Nothing was created."
         case .branchTaken(let branch)?:
-            explanation = "A branch named \(branch) exists. Nothing was created."
+            explanation = "\(BranchNameRefusal.taken(branch).sentence) Nothing was created."
         case .invalidBranch(let branch)?:
-            explanation = "\(branch) is not a usable branch name. Nothing was created."
+            explanation = "\(BranchNameRefusal.invalid(branch).sentence) Nothing was created."
         case .unanswered(let mayHaveRun)?:
             explanation =
                 mayHaveRun

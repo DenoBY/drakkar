@@ -71,9 +71,7 @@ package struct ExcludedFolders: Codable, Sendable, Hashable {
 
     /// The form two lines are compared in: lowercased, without a trailing `/`.
     package static func key(_ pattern: String) -> String {
-        var line = pattern.trimming(.whitespaces).lowercased()
-        while line.count > 1, line.hasSuffix("/") { line.removeLast() }
-        return line
+        PathKey.plain(pattern.trimming(.whitespaces).lowercased())
     }
 
     /// The line a folder of the tree is marked with: `/docker` at the root, `storage/app` deeper.

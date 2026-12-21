@@ -232,8 +232,8 @@ struct CreateWorkspacesPinTests {
         let errors = [
             "A workspace named login-redirect already exists in repo, and Drakkar's tools tell workspaces apart by name. "
                 + "Pick another name.",
-            "Branch feature/cart already exists in repo. Pick another name.",
-            "Branch fix/token-refresh already exists in repo. Pick another name.",
+            "A branch named feature/cart exists already in repo. Pick another name.",
+            "A branch named fix/token-refresh exists already in repo. Pick another name.",
             "Branch feature/blocks in repo belongs to workspace blocks, deleted moments ago and kept in the trash for "
                 + "the user's Undo for … more seconds; create blocks again after that, or pick another name. Leave "
                 + "the branch to Drakkar: deleting it yourself would take away the user's Undo.",

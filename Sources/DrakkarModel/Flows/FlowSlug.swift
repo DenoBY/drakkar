@@ -62,12 +62,7 @@ package enum FlowSlug {
         if slug.isEmpty {
             slug = fallback
         }
-        guard taken.contains(slug) else { return slug }
-        var number = 2
-        while taken.contains("\(slug)-\(number)") {
-            number += 1
-        }
-        return "\(slug)-\(number)"
+        return NumberedName.free(slug) { taken.contains($0) }
     }
 
     private static func trimmed(_ slug: String) -> String {

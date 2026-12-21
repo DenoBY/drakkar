@@ -271,8 +271,8 @@ struct WorkspaceMover: Sendable {
             return
         }
         // The folder went to the trash: its entry in git goes as `git worktree prune` would take it, and only it.
-        let worktrees = common.appending(path: "worktrees", directoryHint: .isDirectory).path(percentEncoded: false)
-        if gitDir.standardizedFileURL.path(percentEncoded: false).hasPrefix(worktrees) {
+        let worktrees = PathKey.standard(common.appending(path: "worktrees", directoryHint: .isDirectory))
+        if PathKey.isStrictlyInside(PathKey.standard(gitDir), worktrees) {
             do {
                 try FileManager.default.removeItem(at: gitDir)
             } catch {

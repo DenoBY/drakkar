@@ -35,9 +35,9 @@ package enum ListedProjects {
     ///   - projects: The window's list, in its order.
     /// - Returns: Where the project is on the list, or the refusal to give the agent.
     package static func find(_ reference: String, among projects: [ListedProject]) -> Result<Int, ToolProjectRefusal> {
-        let folder = reference.hasPrefix("/") ? PathKey.normalized(URL(filePath: reference)) : nil
+        let folder = reference.hasPrefix("/") ? PathKey.normalized(reference) : nil
         let named = projects.indices.filter { index in
-            projects[index].name.equalsIgnoringCase(reference) || key(projects[index].root) == folder
+            projects[index].name.equalsIgnoringCase(reference) || PathKey.normalized(projects[index].root) == folder
         }
         guard named.count == 1 else {
             guard named.isEmpty else {
@@ -58,11 +58,7 @@ package enum ListedProjects {
 
     /// The name the tools give the folder `path`: its project's on the list, else the folder's own.
     package static func name(of path: String, among projects: [ListedProject]) -> String {
-        let folder = key(path)
-        return projects.first { key($0.root) == folder }?.name ?? URL(filePath: path).lastPathComponent
-    }
-
-    private static func key(_ path: String) -> String {
-        PathKey.normalized(URL(filePath: path, directoryHint: .isDirectory))
+        let folder = PathKey.normalized(path)
+        return projects.first { PathKey.normalized($0.root) == folder }?.name ?? URL(filePath: path).lastPathComponent
     }
 }

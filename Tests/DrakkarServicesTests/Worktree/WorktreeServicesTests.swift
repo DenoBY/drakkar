@@ -9,7 +9,7 @@ import Testing
 
 @Suite("Worktree marker, occupancy and admin", .enabled(if: TempRepository.gitAvailable, "git is not installed"))
 struct WorktreeServicesTests {
-    let store = WorktreeMarkerStore(git: TempRepository.client)
+    let store = TestMarkers(git: TempRepository.client)
 
     @Test("The marker survives a write and a read; absent or corrupt reads as nil")
     func markerRoundtrip() async throws {
@@ -26,7 +26,7 @@ struct WorktreeServicesTests {
         )
         try await store.write(marker, in: fixture.workspace)
         #expect(try await store.read(in: fixture.workspace) == marker)
-        #expect(WorktreeMarkerStore.read(gitdir: try await fixture.gitdir(of: fixture.workspace)) == marker)
+        #expect(TestMarkers.read(gitdir: try await fixture.gitdir(of: fixture.workspace)) == marker)
 
         let file = try await TempRepository.client.gitPath("drakkar.json", in: fixture.workspace)
         try Data("{not json".utf8).write(to: file)

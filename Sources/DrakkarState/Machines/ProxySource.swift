@@ -181,7 +181,7 @@ package enum ProxyWords {
     /// The note under This Mac's mode the first time the page shows the proxy imported from the settings of the agent
     /// whose proxy This Mac followed.
     package static var imported: String {
-        guard let file = AgentKind.defaultAgent.definition?.profile.program?.settingsFile else {
+        guard let file = AgentKind.serverAgent.definition?.profile.program?.settingsFile else {
             return "Imported from the agent's settings"
         }
         return "Imported from `\(file)`"

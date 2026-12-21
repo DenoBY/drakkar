@@ -1,3 +1,5 @@
+import DrakkarModel
+
 /// The commands Settings › Machines runs on a server over its ssh, beside the host's own connection: the removal of
 /// the host's folder; Restart host is `RemoteCommand.hostRestart(build:)`.
 package enum HostCommands {
@@ -31,6 +33,9 @@ package enum HostCommands {
         return RemoteCommand(["/bin/sh", "-c", RemoteCommand.oneLine(removeScript), "sh", String(wait), build])
     }
 
+    private static let markFolders = HostMarks.folders.map { #""$root/\#($0)""# }.joined(separator: " ")
+    private static let ownMarks = HostMarks.folders.map { #""$root"/\#($0)/*@"$key""# }.joined(separator: " ")
+
     // As `HostInstaller.installScript`: one line through any login shell, no backslash or single quote. A process runs
     // from the folder when its program is there: the daemon, a session, an automation's run, Drakkar's Claude Code.
     // `others` counts the keys of other machines; without the server's own key it counts that one too, so a server
@@ -42,9 +47,9 @@ package enum HostCommands {
         while busy; do i=$((i + 1)); if [ "$i" -gt "$n" ]; then echo "\(busyLine)"; exit 3; fi; sleep 1; done
         key=$("$root/bin/$build/drakkar-host" machine-key 2>/dev/null)
         case $key in *[/.]*) key= ;; esac
-        keys() { ls "$root/machines" 2>/dev/null; find "$root/marks" "$root/claude/marks" -type f -name "*@?*" -mmin -1440 2>/dev/null | sed "s/.*@//"; }
+        keys() { ls "$root/machines" 2>/dev/null; find \(markFolders) -type f -name "*@?*" -mmin -1440 2>/dev/null | sed "s/.*@//"; }
         others=$(keys | sort -u | grep -v -x -F -e "$key" | grep -c .)
-        if [ -n "$key" ] && [ "$others" -gt 0 ]; then rm -rf "$root/machines/$key" || exit 3; rm -f "$root"/marks/*@"$key" "$root"/claude/marks/*@"$key"; echo "\(removedLine)"; exit 0; fi
+        if [ -n "$key" ] && [ "$others" -gt 0 ]; then rm -rf "$root/machines/$key" || exit 3; rm -f \(ownMarks); echo "\(removedLine)"; exit 0; fi
         if [ -z "$key" ] && [ "$others" -gt 0 ]; then echo "\(sharedLine)"; exit 3; fi
         rm -rf "$root" || exit 3
         u=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user

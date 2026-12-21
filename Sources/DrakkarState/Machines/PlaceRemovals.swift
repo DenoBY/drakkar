@@ -173,7 +173,7 @@ extension PlaceRemovals {
             placeRemovalLog.error("A removed place was not put back", error: error)
             let why =
                 error == .place(.unknown)
-                ? "Undo lasts 2 minutes; the folder is erased for good." : "\(removed.machine): \(ErrorText.of(error))"
+                ? DeleteWords.undoOver : "\(removed.machine): \(ErrorText.of(error))"
             noticeCenter.post(
                 .message(
                     NoticeMessage(.error, title: "\(removed.project) not restored on \(removed.machine)", detail: why)

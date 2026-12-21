@@ -35,7 +35,7 @@ struct ChildNameConflictTests {
         )
         #expect(
             ChildNameConflict.branch("feature/blocks", project: "api").message(for: "blocks")
-                == "Branch feature/blocks already exists in api. Pick another name."
+                == "A branch named feature/blocks exists already in api. Pick another name."
         )
     }
 

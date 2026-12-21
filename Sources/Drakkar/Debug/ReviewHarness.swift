@@ -80,7 +80,7 @@ final class ReviewHarness {
         let thisMac = AppDelegate.makeThisMac(
             trash: { _ = try trash($0) },
             storage: .inMemory,
-            claude: ClaudeFolders(root: homes.claude.root),
+            claude: homes.claude,
             home: homes.home,
             ask: AskHarnessSample.parts
         )

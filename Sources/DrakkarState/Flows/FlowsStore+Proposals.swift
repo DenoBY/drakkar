@@ -39,7 +39,11 @@ extension FlowsStore {
             let author = FlowChangeAuthor(agent: proposal.agent, agentID: proposal.agentID, host: host)
             try await applyAgentChange(proposal.change, by: author, scope: scope)
         } catch {
-            Self.proposalLog.error("A proposal of a flow change was refused", detail: error.reason)
+            if let failure = error.failure {
+                Self.proposalLog.error("A proposal of a flow change was refused", error: failure, context: error.reason)
+            } else {
+                Self.proposalLog.error("A proposal of a flow change was refused", detail: error.reason)
+            }
         }
     }
 
@@ -235,7 +239,7 @@ extension FlowsStore {
         do {
             return try await change()
         } catch {
-            throw FlowProposalRefusal(String(describing: error), failure: error)
+            throw FlowProposalRefusal("the flows refused the change", failure: error)
         }
     }
 

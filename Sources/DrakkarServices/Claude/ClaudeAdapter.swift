@@ -76,6 +76,6 @@ package struct ClaudeAdapter: AgentAdapter {
     }
 
     package func connectionsFile(environment: [String: String], home: URL) -> URL? {
-        ClaudeHome.userSettingsFile(environment: environment, home: home)
+        ClaudeFolders.userSettingsFile(environment: environment, home: home)
     }
 }

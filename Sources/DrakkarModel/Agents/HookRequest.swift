@@ -18,7 +18,7 @@ package struct HookRequest: Sendable {
 
     package init(
         route: HookRoute,
-        agent: AgentKind = .defaultAgent,
+        agent: AgentKind,
         agentID: String?,
         body: [UInt8],
         flow: FlowCheckCall? = nil,

@@ -42,7 +42,8 @@ package final class MoveSheetRelay {
         case .checking: break
         case .updatingAgent(let version):
             // The step shows only on a move that needs it, with the versions it goes between.
-            change { $0.agentUpdate = VersionChange(from: self.targetVersion ?? "", to: version.description) }
+            let update = VersionChange(agent: agent, from: targetVersion ?? "", to: version.description)
+            change { $0.agentUpdate = update }
             start(.updateAgent)
         case .packing: start(.send)
         case .sending(.workspace, let done, let total):

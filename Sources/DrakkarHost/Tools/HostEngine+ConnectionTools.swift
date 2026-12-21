@@ -172,7 +172,7 @@ extension HostEngine {
                 request.connection,
                 tool: request.tool,
                 arguments: request.arguments,
-                for: .agent(caller.target, folder: caller.folder)
+                for: .agent(caller.target, folder: caller.folder, kind: caller.agent)
             )
             // The clients hear of it now, not after the journal's watch: a machine may have none.
             tellConnectionCalls()

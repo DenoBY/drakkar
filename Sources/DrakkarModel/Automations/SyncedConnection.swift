@@ -77,7 +77,7 @@ package struct SyncedConnection: Codable, Hashable, Sendable {
 
     /// Returns a root as a machine compares the roots of bindings: two spellings of one folder alike.
     package static func rootKey(_ root: String) -> String? {
-        root.isEmpty ? nil : PathKey.normalized(URL(filePath: root, directoryHint: .isDirectory))
+        root.isEmpty ? nil : PathKey.normalized(root)
     }
 
     /// The fields of a definition that only the Mac reads: the Mac's key file and each machine's key path.

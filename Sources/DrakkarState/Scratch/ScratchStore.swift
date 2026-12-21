@@ -540,6 +540,7 @@ package final class ScratchStore {
     /// - Returns: `nil` for the default folder, which the settings do not name.
     package func folderSetting(naming folder: URL) -> String? {
         guard PathKey.normalized(folder) != PathKey.normalized(defaultFolder) else { return nil }
+        // swiftlint:disable:next path_key_by_hand - the saved setting keeps its trailing slash: not a key
         return folder.standardizedFileURL.path(percentEncoded: false)
     }
 

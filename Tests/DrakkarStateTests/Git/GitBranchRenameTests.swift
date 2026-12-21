@@ -387,7 +387,7 @@ struct GitBranchRenameTests {
         _ = try #require(await store.rename())
         #expect(workspace.branch == "feature/login-2")
         #expect(try await disk.git("branch", "--show-current", in: workspace.path) == "feature/login-2")
-        let marker = try await WorktreeMarkerStore(git: disk.client).read(in: workspace.path)
+        let marker = try await TestMarkers(git: disk.client).read(in: workspace.path)
         #expect(marker?.branch == "feature/login-2")
         withExtendedLifetime(disk) {}
     }

@@ -13,6 +13,10 @@ private func hook(_ name: String, _ extra: String = "") -> [UInt8] {
     Array(#"{"session_id":"\#(session)","cwd":"/p","hook_event_name":"\#(name)"\#(extra)}"#.utf8)
 }
 
+private func hookRequest(_ route: HookRoute, agentID: String?, body: [UInt8]) -> HookRequest {
+    HookRequest(route: route, agent: .claude, agentID: agentID, body: body)
+}
+
 @Suite("The agents of a server as their hooks tell")
 struct HostAgentsTests {
     private static let adapters = HostAgentAdapters([ClaudeHostAdapter(folders: InProcessHost.noClaude)])
@@ -22,7 +26,7 @@ struct HostAgentsTests {
         var agents = HostAgents(adapters: Self.adapters)
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         let read = agents.read(
-            HookRequest(route: .hook, agentID: "pane-1", body: hook("UserPromptSubmit", #","prompt":"hi""#)),
+            hookRequest(.hook, agentID: "pane-1", body: hook("UserPromptSubmit", #","prompt":"hi""#)),
             at: now
         )
         let prompt = try #require(read)
@@ -33,25 +37,25 @@ struct HostAgentsTests {
         }
         #expect(event.paneID == "pane-1" && event.sessionID == session && event.status == .working)
         #expect(agents.snapshot.map(\.status) == [.working])
-        _ = agents.read(HookRequest(route: .hook, agentID: "pane-1", body: hook("Stop")), at: now)
+        _ = agents.read(hookRequest(.hook, agentID: "pane-1", body: hook("Stop")), at: now)
         #expect(agents.snapshot.map(\.status) == [.done])
         _ = agents.read(
-            HookRequest(route: .hook, agentID: "pane-1", body: hook("SessionEnd", #","reason":"exit""#)),
+            hookRequest(.hook, agentID: "pane-1", body: hook("SessionEnd", #","reason":"exit""#)),
             at: now
         )
         #expect(agents.snapshot.isEmpty)
-        #expect(agents.read(HookRequest(route: .hook, agentID: nil, body: Array("{}".utf8)), at: now) == nil)
+        #expect(agents.read(hookRequest(.hook, agentID: nil, body: Array("{}".utf8)), at: now) == nil)
     }
 
     @Test("A status line's input is the agent's usage, told once a change, and answered empty: the bar shows it")
     func statusLine() throws {
         var agents = HostAgents(adapters: Self.adapters)
         let input = Array(#"{"session_id":"\#(session)","model":{"display_name":"Opus"}}"#.utf8)
-        let firstRead = agents.read(HookRequest(route: .statusLine, agentID: "pane-1", body: input), at: Date())
+        let firstRead = agents.read(hookRequest(.statusLine, agentID: "pane-1", body: input), at: Date())
         let first = try #require(firstRead)
         #expect(first.notices.count == 1)
         #expect(first.answer == .empty)
-        let againRead = agents.read(HookRequest(route: .statusLine, agentID: "pane-1", body: input), at: Date())
+        let againRead = agents.read(hookRequest(.statusLine, agentID: "pane-1", body: input), at: Date())
         let again = try #require(againRead)
         #expect(again.notices.isEmpty)
         #expect(agents.snapshot.first?.usage?.model == "Opus")
@@ -63,7 +67,7 @@ struct HostAgentsTests {
         defer { try? FileManager.default.removeItem(at: claude) }
         let host = InProcessHost(claude: ClaudeFolders(root: claude))
         let answer = await host.engine.receiveHook(
-            HookRequest(route: .hook, agentID: "pane-1", body: hook("UserPromptSubmit", #","prompt":"hi""#))
+            hookRequest(.hook, agentID: "pane-1", body: hook("UserPromptSubmit", #","prompt":"hi""#))
         )
         #expect(answer == .empty)
         let client = HostClient(
@@ -82,7 +86,7 @@ struct HostAgentsTests {
         let records = try #require(snapshots.first?.payload).decode([AgentRecord].self)
         #expect(records.map(\.agentID) == ["pane-1"])
         #expect(records.first?.status == .working)
-        _ = await host.engine.receiveHook(HookRequest(route: .hook, agentID: "pane-1", body: hook("Stop")))
+        _ = await host.engine.receiveHook(hookRequest(.hook, agentID: "pane-1", body: hook("Stop")))
         guard case .event(let event) = try await deliveries.next() else {
             Issue.record("No event of the hook")
             return
@@ -102,28 +106,28 @@ struct HostAgentsTests {
         defer { try? FileManager.default.removeItem(at: claude) }
         let host = InProcessHost(claude: ClaudeFolders(root: claude))
         let receipt = await host.engine.readHook(
-            HookRequest(route: .hook, agentID: "pane-1", body: hook("UserPromptSubmit", #","prompt":"hi""#))
+            hookRequest(.hook, agentID: "pane-1", body: hook("UserPromptSubmit", #","prompt":"hi""#))
         )
         #expect(receipt.answer == .empty)
         #expect(receipt.events.map(\.status) == [.working])
         #expect(receipt.reply == .empty)
         let start = await host.engine.readHook(
-            HookRequest(route: .hook, agentID: "pane-1", body: hook("SessionStart", #","source":"startup""#))
+            hookRequest(.hook, agentID: "pane-1", body: hook("SessionStart", #","source":"startup""#))
         )
         #expect(start.reply == .context)
         let edit = await host.engine.readHook(
-            HookRequest(
-                route: .hook,
+            hookRequest(
+                .hook,
                 agentID: "pane-1",
                 body: hook("PreToolUse", #","tool_name":"Edit","tool_input":{"file_path":"/p/a"}"#)
             )
         )
         #expect(edit.reply == .editCheck)
         #expect(
-            await host.engine.readHook(HookRequest(route: .hook, agentID: nil, body: Array("{}".utf8))).events == []
+            await host.engine.readHook(hookRequest(.hook, agentID: nil, body: Array("{}".utf8))).events == []
         )
         var agents = HostAgents(adapters: Self.adapters)
-        _ = agents.read(HookRequest(route: .hook, agentID: "pane-1", body: hook("Stop")), at: Date())
+        _ = agents.read(hookRequest(.hook, agentID: "pane-1", body: hook("Stop")), at: Date())
         agents.forget(session: session)
         #expect(agents.snapshot.isEmpty)
         #expect(try await Self.records(of: host).map(\.agentID) == ["pane-1"])
@@ -136,20 +140,20 @@ struct HostAgentsTests {
         var agents = HostAgents(adapters: Self.adapters)
         let bare = Array(#"{"model":{"display_name":"Opus"}}"#.utf8)
         for _ in 0..<2 {
-            let read = agents.read(HookRequest(route: .statusLine, agentID: "pane-1", body: bare), at: Date())
+            let read = agents.read(hookRequest(.statusLine, agentID: "pane-1", body: bare), at: Date())
             #expect(read?.notices == [.usage(agentID: "pane-1", AgentUsage(model: "Opus"))])
         }
         #expect(agents.snapshot.isEmpty)
 
         let input = Array(#"{"session_id":"\#(session)","model":{"display_name":"Opus"}}"#.utf8)
         func told() -> Int? {
-            agents.read(HookRequest(route: .statusLine, agentID: "pane-1", body: input), at: Date())?.notices.count
+            agents.read(hookRequest(.statusLine, agentID: "pane-1", body: input), at: Date())?.notices.count
         }
         #expect(told() == 1)
         #expect(told() == 0)
         // claude started again in the pane without ending the last.
         _ = agents.read(
-            HookRequest(route: .hook, agentID: "pane-1", body: hook("SessionStart", #","source":"startup""#)),
+            hookRequest(.hook, agentID: "pane-1", body: hook("SessionStart", #","source":"startup""#)),
             at: Date()
         )
         #expect(told() == 1)
@@ -177,11 +181,11 @@ struct HostAgentsTests {
         defer { try? FileManager.default.removeItem(at: claude) }
         let host = InProcessHost(claude: ClaudeFolders(root: claude))
         for bad in [#"{"copy":"relative"}"#, "{}", "{not json"] {
-            let answer = await host.engine.receiveHook(HookRequest(route: .copy, agentID: nil, body: Array(bad.utf8)))
+            let answer = await host.engine.receiveHook(hookRequest(.copy, agentID: nil, body: Array(bad.utf8)))
             #expect(answer == .badRequest, "\(bad)")
         }
         let body = Array(#"{"copy":"\#(claude.path(percentEncoded: false))","reused":false}"#.utf8)
-        #expect(await host.engine.receiveHook(HookRequest(route: .copy, agentID: "pane-1", body: body)) == .notFound)
+        #expect(await host.engine.receiveHook(hookRequest(.copy, agentID: "pane-1", body: body)) == .notFound)
     }
 }
 
@@ -239,8 +243,8 @@ func hooksReadInOrder() async throws {
         #"{"session_id":"\#(session)","cwd":"/p","hook_event_name":"PermissionRequest","tool_name":"Bash","tool_input":{"command":"ls"}}"#
             .utf8
     )
-    let first = host.engine.queueHook(HookRequest(route: .hook, agentID: "pane-1", body: toolEnd))
-    let second = host.engine.queueHook(HookRequest(route: .hook, agentID: "pane-1", body: permission))
+    let first = host.engine.queueHook(hookRequest(.hook, agentID: "pane-1", body: toolEnd))
+    let second = host.engine.queueHook(hookRequest(.hook, agentID: "pane-1", body: permission))
     #expect(await second.value(or: .badRequest) == .empty)
     #expect(await first.value(or: .badRequest) == .empty)
     let client = HostClient(

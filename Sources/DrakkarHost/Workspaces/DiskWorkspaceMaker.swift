@@ -82,7 +82,7 @@ package struct DiskWorkspaceMaker: WorkspaceMaker {
         self.ports = ports
         self.trash = trash
         self.teardowns = teardowns ?? TrashTeardownLedger(file: nil, log: platform.log)
-        copier = WorkspaceFileCopier(git: git, agents: agents, platform: platform)
+        copier = WorkspaceFileCopier(list: CopyListGit(git: git), agents: agents, platform: platform)
         markers = WorktreeMarkers(log: platform.log)
         numbers = WorkspaceNumbers(log: platform.log)
         self.languageServerIndexes = languageServerIndexes
@@ -242,9 +242,8 @@ package struct DiskWorkspaceMaker: WorkspaceMaker {
     /// The path of `url` with links resolved, named as the machine's apps name it, its trailing `/` kept: as
     /// markers name checkouts and layouts hash common dirs.
     func resolvedPath(_ url: URL) -> String {
-        let path = url.standardizedFileURL.path(percentEncoded: false)
-        var resolved = platform.folderName(ofRealPath: PathKey.real(path))
-        if path.hasSuffix("/"), !resolved.hasSuffix("/") { resolved += "/" }
+        var resolved = platform.folderName(ofRealPath: PathKey.real(standardizing: url))
+        if url.standardizedFileURL.hasDirectoryPath, !resolved.hasSuffix("/") { resolved += "/" }
         return resolved
     }
 

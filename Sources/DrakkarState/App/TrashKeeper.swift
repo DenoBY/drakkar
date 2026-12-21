@@ -164,7 +164,7 @@ final class TrashKeeper {
     /// Returns true while a Delete of the workspace at the normalized `path` is kept here, its Undo running or not.
     func keepsWorkspace(at path: String) -> Bool {
         let held = { (record: TrashedWorktree) in
-            PathKey.normalized(URL(filePath: record.originalPath, directoryHint: .isDirectory)) == path
+            PathKey.normalized(record.originalPath) == path
         }
         return batches.values.contains { kept in
             kept.group.map { PathKey.normalized($0.folder) == path } == true || kept.records.contains(where: held)
@@ -186,7 +186,7 @@ final class TrashKeeper {
         for kept in batches.values {
             let held = kept.records.first { record in
                 record.branch == branch
-                    && PathKey.normalized(URL(filePath: record.projectRoot, directoryHint: .isDirectory)) == key
+                    && PathKey.normalized(record.projectRoot) == key
             }
             guard let held else { continue }
             let undoLeft = kept.isBusy ? nil : kept.undoEnds.map { max(.zero, $0 - .now) }
@@ -199,7 +199,7 @@ final class TrashKeeper {
     func offersUndo(of path: URL) -> Bool {
         let key = PathKey.normalized(path)
         return batches.values.flatMap(\.records).contains {
-            PathKey.normalized(URL(filePath: $0.originalPath)) == key
+            PathKey.normalized($0.originalPath) == key
         }
     }
 

@@ -6,7 +6,9 @@ import Testing
 @Suite("How long a hook server waits for an answer", .hangGuard)
 struct HookAnswerWaitTests {
     private func wait(_ route: HookRoute, _ body: String = "{}", flow: FlowCheckCall? = nil) -> HookAnswerWait {
-        HookLimits.standard.wait(for: HookRequest(route: route, agentID: "pane-1", body: Array(body.utf8), flow: flow))
+        HookLimits.standard.wait(
+            for: HookRequest(route: route, agent: .claude, agentID: "pane-1", body: Array(body.utf8), flow: flow)
+        )
     }
 
     private func call(_ tool: String) -> String {

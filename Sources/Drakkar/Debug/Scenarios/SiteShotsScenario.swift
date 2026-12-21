@@ -537,6 +537,7 @@ enum SiteShotsScenario {
             "Scripts/replay-claude.py",
             "Scripts/replay/site.py",
             "Sources/Drakkar/Debug/Scenarios/DemoFolders.swift",
+            "Sources/Drakkar/Debug/Scenarios/ReplayClaude.swift",
             "Sources/Drakkar/Debug/Scenarios/SiteShotsScenario+Ask.swift",
             "Sources/Drakkar/Debug/Scenarios/SiteShotsScenario+Docs.swift",
             "Sources/Drakkar/Debug/Scenarios/SiteShotsScenario+DocsPages.swift",

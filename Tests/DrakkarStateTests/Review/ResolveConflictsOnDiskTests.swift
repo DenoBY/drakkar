@@ -80,7 +80,7 @@ struct ResolveConflictsOnDiskTests {
         let child = try await disk.newWorkspace(in: project, type: "feature", name: "child", base: "feature/parent")
         try disk.write("child.txt", "c\n", in: child.path)
         try await disk.commitAll("child work", in: child.path)
-        let markers = WorktreeMarkerStore(git: disk.client)
+        let markers = TestMarkers(git: disk.client)
         var marker = try #require(try await markers.read(in: child.path))
         marker.parent = parent.path.path(percentEncoded: false)
         marker.parentBranch = parent.branch

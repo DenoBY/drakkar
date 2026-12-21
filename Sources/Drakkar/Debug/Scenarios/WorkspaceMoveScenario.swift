@@ -459,8 +459,8 @@ enum WorkspaceMoveScenario {
     }
 
     /// This Mac's Claude Code of the scenario, whose folder of projects holds the sessions.
-    private static func claude(_ s: ScenarioContext) -> ClaudeHome {
-        ClaudeHome(root: s.root.home.appending(path: "claude", directoryHint: .isDirectory))
+    private static func claude(_ s: ScenarioContext) -> ClaudeFolders {
+        ClaudeFolders(root: s.root.home.appending(path: "claude", directoryHint: .isDirectory))
     }
 
     /// The transcripts of `session` this Mac's Claude Code has, in any project's folder.

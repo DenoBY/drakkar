@@ -256,8 +256,8 @@ extension InboxStore {
             let projects = taskProjects(on: machine.server)
             let listed = { (path: String) in
                 projects.first {
-                    PathKey.normalized(URL(filePath: $0.path, directoryHint: .isDirectory))
-                        == PathKey.normalized(URL(filePath: path, directoryHint: .isDirectory))
+                    PathKey.normalized($0.path)
+                        == PathKey.normalized(path)
                 }?.path
             }
             // On a server only a place of a project this Mac knows can hold the task's workspace.

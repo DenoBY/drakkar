@@ -57,7 +57,10 @@ extension AgentAdapter {
     package func writeSessionFiles(_ session: AgentSessionRequest) async throws(AgentHeadlessRefusal)
         -> AgentSessionFiles
     {
-        throw AgentHeadlessRefusal(cause: .filesNotWritten, description: "\(kind.name) can't go on in a terminal.")
+        throw AgentHeadlessRefusal(
+            cause: .filesNotWritten,
+            description: InboxResumeRefusal.noAdapter(agent: kind.name).sentence
+        )
     }
 
     /// An agent that keeps no servers of the user's has nothing to import.

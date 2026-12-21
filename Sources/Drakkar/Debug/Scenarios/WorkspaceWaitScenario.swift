@@ -159,7 +159,8 @@ enum WorkspaceWaitScenario {
         try await s.step("Look at cart's marker and the creator's row") {
         } expect: {
             let gitDir = try await s.disk.git(["rev-parse", "--path-format=absolute", "--git-dir"], in: cart.path)
-            let marker = WorktreeMarkerStore.read(gitdir: URL(filePath: gitDir, directoryHint: .isDirectory))
+            let gitFolder = URL(filePath: gitDir, directoryHint: .isDirectory)
+            let marker = WorktreeMarkers.read(gitdir: gitFolder, log: .silent)
             try ScenarioCheckFailure.requireEqual(marker?.sessionID, cleared, "the session in cart's marker")
             try ScenarioCheckFailure.requireEqual(marker?.paneID, creator.agentID, "the pane in cart's marker")
             try s.check(

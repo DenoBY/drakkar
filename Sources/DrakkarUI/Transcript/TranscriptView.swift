@@ -80,7 +80,7 @@ package final class TranscriptView: NSView {
     package var projectRoot: URL? {
         didSet {
             guard projectRoot != oldValue else { return }
-            document.builder.root = projectRoot?.standardizedFileURL.path
+            document.builder.root = projectRoot.map(PathKey.standard)
             canvas.invalidateAllRows()
             resizeCanvas()
             // Rebuilt lines drop their matches.

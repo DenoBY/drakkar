@@ -440,7 +440,7 @@ extension HostEngine {
         if let branch = workspace.branch { object["branch"] = .string(branch) }
         // Only a pane at a workspace's own folder gets its key, as its variables.
         if !workspace.isMain, workspace.isWorkspace,
-            PathKey.normalized(URL(filePath: place.folder, directoryHint: .isDirectory)) == workspace.key,
+            PathKey.normalized(place.folder) == workspace.key,
             let key = WorkspaceEnvironment.variables(for: workspace.path)[WorkspaceEnvironment.key]
         {
             object["workspace_key"] = .string(key)
@@ -790,7 +790,7 @@ extension HostEngine {
         let root = PathKey.normalized(project.root)
         let placed = places.all().sorted { $0.key < $1.key }.compactMap { agentID, place -> AgentTurn? in
             let folder = URL(filePath: place.folder, directoryHint: .isDirectory)
-            guard PathKey.normalized(URL(filePath: place.project, directoryHint: .isDirectory)) == root,
+            guard PathKey.normalized(place.project) == root,
                 project.workspace(holding: folder).key == workspace.key, let entry = turns[agentID], entry.isAgentPane
             else { return nil }
             return entry.turn

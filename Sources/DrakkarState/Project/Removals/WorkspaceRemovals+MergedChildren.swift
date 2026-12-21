@@ -217,7 +217,7 @@ extension WorkspaceRemovals {
         guard let failures = await app.undoDelete(undo.batch) else {
             delegate?.notice = .failure(
                 title: "\(undo.name) not restored",
-                detail: "Undo lasts 2 minutes; the folder is erased for good."
+                detail: DeleteWords.undoOver
             )
             return
         }

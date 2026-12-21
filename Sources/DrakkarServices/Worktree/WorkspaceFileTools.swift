@@ -62,27 +62,20 @@ package protocol WorkspaceFileTools: Sendable {
 package struct LocalWorkspaceFileTools: WorkspaceFileTools {
     private static let log = DrakkarLog(.workspaces)
 
-    private let copier: WorkspaceCopier
+    private let copier: CopyListGit
     private let git: any GitClient
     /// The files of the projects' workspace settings on their machine: `info/exclude`, `.drakkar/workspace/` and what
     /// the main checkout holds that git sees or new workspaces miss.
     private let settings: any WorkspaceSettingsStore
 
     package init(git: any GitClient, settings: any WorkspaceSettingsStore) {
-        copier = WorkspaceCopier(git: git)
+        copier = CopyListGit(git: git)
         self.git = git
         self.settings = settings
     }
 
     package func ignoredPaths(_ paths: [String], in project: URL) async -> Set<String> {
-        let paths = Set(paths.filter { !$0.isEmpty })
-        guard !paths.isEmpty else { return [] }
-        do {
-            return try await copier.ignored(paths.sorted(), in: project)
-        } catch {
-            Self.log.error("Cannot tell which paths git ignores", error: error)
-            return []
-        }
+        await copier.ignoredPaths(paths, in: project, log: Self.log)
     }
 
     package func visibleToGit(_ paths: [String], in project: URL) async -> Set<String> {
@@ -96,16 +89,7 @@ package struct LocalWorkspaceFileTools: WorkspaceFileTools {
 
     @concurrent
     package func visibleCopyPaths(_ lines: [String], in project: URL) async -> [String: [String]]? {
-        let lines = lines.filter { !$0.isEmpty }
-        guard !lines.isEmpty else { return [:] }
-        do {
-            let copied = try await copier.matchingUntracked(lines, in: project)
-            guard !copied.isEmpty else { return [:] }
-            return try await copier.visibleUntracked(lines, among: copied, in: project)
-        } catch {
-            Self.log.error("Cannot tell what git sees of the copy list", error: error)
-            return nil
-        }
+        await copier.visibleCopyPaths(lines, in: project, log: Self.log)
     }
 
     package func trackedPaths(_ paths: [String], in project: URL) async -> Set<String>? {

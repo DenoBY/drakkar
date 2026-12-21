@@ -177,14 +177,14 @@ extension WorktreeError: UserFacingError {
         switch self {
         case .needsFirstCommit: "The repository has no commits yet."
         case .nameTaken(let name): "A workspace named \(name) exists already."
-        case .invalidBranch(let branch): "\(branch) is not a usable branch name."
-        case .branchTaken(let branch): "A branch named \(branch) exists already."
+        case .invalidBranch(let branch): BranchNameRefusal.invalid(branch).sentence
+        case .branchTaken(let branch): BranchNameRefusal.taken(branch).sentence
         case .notAWorkspace(let folder): "\(folder.lastPathComponent) is not a workspace of this project."
         case .syncedFilesNotLinked(let folder): "The synced files were not linked into \(folder.lastPathComponent)."
         case .fileOperationFailed(let path, let reason): path.isEmpty ? reason : "\(path): \(reason)"
         case .needsWorkspaceRoot:
             "Workspaces of several projects go in the workspace Location, which is inside the repository now."
-        case .git(let error): error.sentence
+        case .git(let error): ErrorText.of(error)
         case .unanswered(let mayHaveRun):
             mayHaveRun ? "Its machine did not say how it went." : "Not connected to its machine."
         }
@@ -635,5 +635,5 @@ extension WorkspaceMaker {
 }
 
 extension GroupCreationError: UserFacingError {
-    package var sentence: String { error.sentence }
+    package var sentence: String { ErrorText.of(error) }
 }

@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarModel
 import Foundation
 import UniformTypeIdentifiers
 
@@ -17,7 +18,7 @@ struct TerminalLink {
             if let web = Self.webURL(for: link) { return web }
             return url.scheme?.lowercased() == "file" ? files.existing(atPath: url.path) : nil
         }
-        var path = (link as NSString).expandingTildeInPath
+        var path = PathKey.expandingTilde(link, localHome: NSHomeDirectory())
         if !path.hasPrefix("/") { path = directory.appendingPathComponent(path).path }
         let trimmed = String(path.reversed().drop(while: { ".;!?".contains($0) }).reversed())
         // A loop, not `.lazy.compactMap(_:).first`: that reads the disk twice, and a file gone in between crashes.

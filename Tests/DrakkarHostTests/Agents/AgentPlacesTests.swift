@@ -58,7 +58,8 @@ struct AgentPlacesTests {
             return
         }
         #expect(host.engine.workspace(ofAgent: "pane-1") == Self.workspace)
-        _ = await host.engine.receiveHook(HookRequest(route: .hook, agentID: "pane-1", body: Self.hook("Stop")))
+        let stop = HookRequest(route: .hook, agent: .claude, agentID: "pane-1", body: Self.hook("Stop"))
+        _ = await host.engine.receiveHook(stop)
         #expect(try await Self.records(from: client).map(\.workspace) == [Self.workspace])
         await client.disconnect()
     }

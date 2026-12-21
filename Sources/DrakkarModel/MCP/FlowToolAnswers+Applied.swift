@@ -114,3 +114,22 @@ extension FlowToolAnswers {
         "Skill \(line) has no file \(path)."
     }
 }
+
+extension FlowStoreError {
+    /// The failure in the words of the flow tools, for the agent whose change it refused.
+    package var toolAnswer: String {
+        switch self {
+        case .noSuchFlow(let flow): FlowToolAnswers.noFlow(flow)
+        case .noSuchLine(let flow, let line): FlowToolAnswers.noLine(flow: flow, line: line)
+        case .invalidLineID(let id): FlowToolAnswers.invalidLineID(id)
+        case .emptyName: FlowToolAnswers.emptyName
+        case .brokenManifest(let flow): FlowToolAnswers.brokenManifest(flow: flow)
+        case .writeFailed(let path, let reason): FlowToolAnswers.writeFailed(path: path, reason: reason)
+        case .changedSince(let flow, _): FlowToolAnswers.changedSince(flow: flow)
+        // The flow tools never change the files of a skill folder.
+        case .invalidFilePath(let path): FlowToolAnswers.invalidFilePath(path)
+        case .fileTaken(let path): FlowToolAnswers.fileTaken(path)
+        case .noSuchFile(_, let line, let path): FlowToolAnswers.noSuchFile(line: line, path: path)
+        }
+    }
+}

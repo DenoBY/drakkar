@@ -1,5 +1,6 @@
 import DrakkarModel
 import DrakkarServices
+import DrakkarTestSupport
 import Foundation
 import Testing
 
@@ -30,7 +31,7 @@ struct MergeIntoParentTests {
         try disk.write("child.txt", "c\n", in: child.path)
         try await disk.commitAll("child work", in: child.path)
         // The marker as a child workspace gets it when it is made.
-        let markers = WorktreeMarkerStore(git: disk.client)
+        let markers = TestMarkers(git: disk.client)
         var marker = try #require(try await markers.read(in: child.path))
         marker.parent = parent.path.path(percentEncoded: false)
         marker.parentBranch = parent.branch

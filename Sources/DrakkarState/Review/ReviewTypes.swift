@@ -875,7 +875,7 @@ package nonisolated enum PushNameCheck: Sendable, Hashable {
     package func problem(for name: String) -> String? {
         switch self {
         case .free: nil
-        case .invalid: "Git does not accept \(name) as a branch name."
+        case .invalid: BranchNameRefusal.invalid(name).sentence
         case .mainBranch: "\(name) is the main branch."
         case .takenLocally(_, let project): "A local branch \(name) exists already\(Self.place(project))."
         case .takenOnOrigin(_, let project): "origin already has a branch \(name)\(Self.place(project))."

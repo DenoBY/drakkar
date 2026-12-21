@@ -140,11 +140,7 @@ struct AutomationTools: ToolService {
     private static func reaches(_ entry: AutomationEntry, _ caller: AutomationCaller) -> Bool {
         guard let project = caller.project else { return true }
         guard let path = entry.automation?.projectPath else { return false }
-        return pathKey(path) == pathKey(project)
-    }
-
-    private static func pathKey(_ path: String) -> String {
-        PathKey.normalized(URL(filePath: path, directoryHint: .isDirectory))
+        return PathKey.normalized(path) == PathKey.normalized(project)
     }
 
     /// The name the tools give the project at `path`: by the window's list, else by the caller's place.
@@ -267,7 +263,7 @@ struct AutomationTools: ToolService {
             place = AgentChangeAuthor.scratch
         }
         let now = parts?.now() ?? Date()
-        let agent = await (try? link.engine())?.agentKind(ofPane: agentID) ?? .defaultAgent
+        let agent = AgentTurns.changeAuthor(seenInPane: await (try? link.engine())?.agentKind(ofPane: agentID))
         return AgentChangeAuthor(agent: agent, place: place, savedAt: now)
     }
 

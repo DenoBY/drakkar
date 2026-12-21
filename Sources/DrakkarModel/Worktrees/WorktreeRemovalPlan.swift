@@ -262,7 +262,7 @@ package enum WorktreeRemovalPlan: Sendable, Hashable {
             guard isWorkspace(worktree), let parent = worktree.marker?.parent else { return false }
             let own = path(worktree)
             return !PathKey.isWithin(own, targetPath)
-                && PathKey.standard(URL(filePath: parent)) == targetPath
+                && PathKey.standard(parent) == targetPath
         }
     }
 

@@ -96,7 +96,7 @@ enum WorkspaceNumbersScenario {
             let path = PathKey.normalized(second.path)
             let folders = plan.flatMap { [$0.taken, $0.released?.taken] }.compactMap { $0?.workspacePath }
             try s.check(
-                !folders.contains { PathKey.normalized(URL(filePath: $0, directoryHint: .isDirectory)) == path },
+                !folders.contains { PathKey.normalized($0) == path },
                 "no point of the report in ws-2",
                 got: "\(plan.map(\.taken))"
             )

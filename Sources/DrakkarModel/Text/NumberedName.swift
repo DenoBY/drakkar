@@ -4,12 +4,13 @@ package enum NumberedName {
     ///
     /// - Parameters:
     ///   - name: The name wanted.
+    ///   - separator: What stands between the name and its number: `-` in a name of one word, a space in a title.
     ///   - isTaken: Whether a name is in use.
     /// - Returns: The free name.
-    package static func free(_ name: String, isTaken: (String) -> Bool) -> String {
+    package static func free(_ name: String, separator: String = "-", isTaken: (String) -> Bool) -> String {
         guard isTaken(name) else { return name }
         var number = 2
-        while isTaken("\(name)-\(number)") { number += 1 }
-        return "\(name)-\(number)"
+        while isTaken("\(name)\(separator)\(number)") { number += 1 }
+        return "\(name)\(separator)\(number)"
     }
 }

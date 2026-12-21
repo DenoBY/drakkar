@@ -383,7 +383,7 @@ extension HostEngine {
             ports: prepared.ports,
             markerID: await maker.markerID(of: folder),
             task: plan.task,
-            agent: turns[creation.requester]?.kind ?? .defaultAgent,
+            agent: turns.kind(of: creation.requester),
             requester: creation.requester,
             group: ChildGroup(
                 id: group.id,
@@ -597,7 +597,7 @@ extension HostEngine {
     /// clients.
     private func waitGroup(_ start: ChildStart, for waits: [HostSetupWait]) {
         for wait in waits {
-            childStarts.waiting[PathKey.normalized(URL(filePath: wait.workspace))] = WaitingChild(
+            childStarts.waiting[PathKey.normalized(wait.workspace)] = WaitingChild(
                 wait: wait,
                 start: start
             )

@@ -637,7 +637,7 @@ package final class SharedFilesRunner {
 
     /// The key of the project of `tab`: its root.
     package static func key(of tab: ProjectStore) -> String {
-        tab.project.root.standardizedFileURL.path(percentEncoded: false)
+        PathKey.standard(tab.project.root)
     }
 
     /// `this Mac and HardBox`, `this Mac, HardBox and dev-1`.

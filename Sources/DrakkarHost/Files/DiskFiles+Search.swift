@@ -117,7 +117,7 @@ extension DiskFiles {
             let path = isFolder ? String(entry.dropLast()) : entry
             if let mask = request.mask {
                 if isFolder {
-                    pathspecs.append(":(top,glob)\(escapingGlob(path))/**/\(mask)")
+                    pathspecs.append(":(top,glob)\(ExcludedFolders.escapingGlob(path))/**/\(mask)")
                 } else if matches(path, mask: mask) {
                     pathspecs.append(":(top,literal)\(path)")
                 }
@@ -148,7 +148,7 @@ extension DiskFiles {
         case (nil, nil): return []
         case (let folder?, nil): return [":(top,literal)\(folder)"]
         case (nil, let mask?): return [":(top,glob)**/\(mask)"]
-        case (let folder?, let mask?): return [":(top,glob)\(escapingGlob(folder))/**/\(mask)"]
+        case (let folder?, let mask?): return [":(top,glob)\(ExcludedFolders.escapingGlob(folder))/**/\(mask)"]
         }
     }
 
@@ -160,18 +160,8 @@ extension DiskFiles {
 
     /// Pathspecs that leave the generated and service files of ``SearchFileTable`` out, in any folder.
     static let fileExclusions: [String] =
-        (SearchFileTable.generatedGlobs + SearchFileTable.lockFiles.sorted().map(escapingGlob))
+        (SearchFileTable.generatedGlobs + SearchFileTable.lockFiles.sorted().map(ExcludedFolders.escapingGlob))
         .map { ":(exclude,top,glob)**/\($0)" }
-
-    /// A folder name inside a glob pathspec: `*`, `?`, `[` and `\` match themselves.
-    static func escapingGlob(_ text: String) -> String {
-        var escaped = ""
-        for character in text {
-            if "*?[]\\".contains(character) { escaped.append("\\") }
-            escaped.append(character)
-        }
-        return escaped
-    }
 
     /// Runs `git grep` and stops reading once `limit` lines arrived: ending the stream
     /// terminates git, so a search for `e` in a large repository does not read it all.

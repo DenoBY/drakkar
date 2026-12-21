@@ -127,7 +127,7 @@ struct WorkspaceFileToolsTests {
         try repo.write("notes/b.md", "b\n")
         let found = await tools.visibleCopyPaths(["docs/", "notes/", "notes/a.md"], in: repo.url)
         #expect(found == ["docs/": ["docs/draft.md"], "notes/": ["notes/"], "notes/a.md": ["notes/a.md"]])
-        #expect(WorkspaceCopier.shared(["notes/"], with: ["notes/a.md", "other"]) == ["notes/a.md"])
+        #expect(CopyListGit.shared(["notes/"], with: ["notes/a.md", "other"]) == ["notes/a.md"])
     }
 
     @Test("Files of .drakkar/ outside workspace/, tracked or not, are no facts of the folder")
