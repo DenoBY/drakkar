@@ -319,7 +319,8 @@ struct ProjectRemovalTests {
         #expect(
             leftovers(in: store) == [
                 ProjectPurgeLeftover(
-                    title: "Primrose not moved to the Trash",
+                    project: "Primrose",
+                    outcome: "not moved to the Trash",
                     detail: "Its folder stayed at \(path).",
                     folder: harness.root
                 )

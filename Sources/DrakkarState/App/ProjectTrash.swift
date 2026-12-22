@@ -92,12 +92,14 @@ package protocol ProjectPurgeDelegate: AnyObject {
 
 /// What a purge left of a project moved to the Trash, for its notice: what stayed and where.
 package struct ProjectPurgeLeftover: Sendable, Hashable {
-    /// The title, such as `Primrose not moved to the Trash`.
-    package var title: String
+    package var project: String
+    package var outcome: String
     /// What stayed and where, such as `Its workspace login-form stayed at ~/…, and its folder with it.`.
     package var detail: String
     /// What Show in Finder shows; `nil` for what stayed on a server.
     package var folder: URL?
+
+    package var title: String { "\(project) \(outcome)" }
 }
 
 /// What a purge left that its notice tells of.
@@ -749,13 +751,13 @@ extension ProjectTrash {
     private func tell(_ part: PurgeLeftoverPart, at path: URL, of record: TrashedProjectRecord) {
         let name = record.project.name
         let shown: String
-        let title: String
+        let outcome: String
         if let machine = record.machine {
             let server = machines.serverName(of: machine) ?? "its server"
-            title = "\(name) not deleted on \(server)"
+            outcome = "not deleted on \(server)"
             shown = PathKey.plain(path) + " on \(server)"
         } else {
-            title = "\(name) not moved to the Trash"
+            outcome = "not moved to the Trash"
             shown = machines.shownPath(path, on: nil)
         }
         let detail =
@@ -765,7 +767,12 @@ extension ProjectTrash {
             }
         noticeCenter.post(
             .purgeLeftover(
-                ProjectPurgeLeftover(title: title, detail: detail, folder: record.machine == nil ? path : nil)
+                ProjectPurgeLeftover(
+                    project: name,
+                    outcome: outcome,
+                    detail: detail,
+                    folder: record.machine == nil ? path : nil
+                )
             ),
             category: .app,
             from: NoticeSource(projectName: name),

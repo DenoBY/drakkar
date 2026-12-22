@@ -30,12 +30,12 @@ struct NoticeWordsTests {
         BacklogNotice.Item(task: BacklogTask(number: 1, title: title, createdAt: Date()))
     }
 
-    @Test("A banner under the project's name says the card's title and text, joined")
+    @Test("A banner under the project's name says the card's title and text, joined, without that name")
     func bannerSaysTheCardsWords() {
         let told = notice(.project(.gitInitialized(branch: "main")), from: Self.project)
         #expect(told.words == NoticeWords("Initialized git in shop", "Branch main · nothing committed yet"))
         #expect(told.bannerLines.title == "shop")
-        #expect(told.bannerLines.body == "Initialized git in shop · Branch main · nothing committed yet")
+        #expect(told.bannerLines.body == "Initialized git · Branch main · nothing committed yet")
 
         let pushed = notice(.review(.pushed(remoteBranch: "fix", localBranch: "ws-2")), from: Self.project)
         #expect(pushed.words.text == "from ws-2 · upstream set")
@@ -94,7 +94,7 @@ struct NoticeWordsTests {
         #expect(fetch.bannerLines.body == "Fetch failed · Couldn’t fetch origin: no route")
     }
 
-    @Test("A banner names who changed a flow in words; a card leaves that to the agent's mark and the place line")
+    @Test("A banner names where a flow was changed only when its title does not; a card leaves that to the place line")
     func flowAuthor() {
         let change = FlowNotice(
             windowID: UUID(),
@@ -106,7 +106,8 @@ struct NoticeWordsTests {
         let told = notice(.flow([change]), from: Self.project)
         #expect(told.words.text == nil)
         #expect(told.words.author == "claude in shop · main")
-        #expect(told.bannerLines.body == "claude added a check · claude in shop · main")
+        #expect(told.bannerLines.body == "claude added a check")
+        #expect(notice(.flow([change])).bannerLines.body == "claude in shop · main")
 
         let problem = FlowNotice(
             windowID: UUID(),
@@ -117,6 +118,49 @@ struct NoticeWordsTests {
             isProblem: true
         )
         #expect(notice(.flow([problem])).words == NoticeWords(problem.title, "look at it again"))
+    }
+
+    private func workspaceNotice(_ kind: WorkspaceNotice.Kind, of project: String) -> WorkspaceNotice {
+        let saved = if case .agentSaved = kind { true } else { false }
+        return WorkspaceNotice(
+            windowID: UUID(),
+            project: URL(filePath: "/tmp/\(project)", directoryHint: .isDirectory),
+            agent: .claude,
+            kind: kind,
+            title: saved ? "Workspaces set up · \(project)" : "Workspaces of \(project) aren’t set up",
+            detail: saved ? "\(project) · main" : "fix was made without setup."
+        )
+    }
+
+    @Test("The name of the project a banner's title says is in no banner's text; its card keeps it")
+    func projectNamedOnce() {
+        let own: [(NoticeContent, String)] = [
+            (.project(.gitInitialized(branch: "main")), "Initialized git · Branch main · nothing committed yet"),
+            (.workspace(workspaceNotice(.agentSaved(change: UUID()), of: "shop")), "Workspaces set up"),
+            (
+                .workspace(workspaceNotice(.notSetUp(notCopied: []), of: "shop")),
+                "Workspaces aren’t set up · fix was made without setup."
+            ),
+            (
+                .purgeLeftover(
+                    ProjectPurgeLeftover(project: "shop", outcome: "not deleted on dev-3", detail: "Its folder stayed.")
+                ),
+                "Not deleted on dev-3 · Its folder stayed."
+            ),
+        ]
+        for (content, body) in own {
+            let told = notice(content, from: Self.project)
+            #expect(told.bannerLines.title == "shop")
+            #expect(told.bannerLines.body == body)
+            #expect(told.words.title.contains("shop"))
+        }
+    }
+
+    @Test("A project of a folder of several repositories keeps its name in the banner titled by the folder")
+    func memberProjectNamed() {
+        let told = notice(.workspace(workspaceNotice(.notSetUp(notCopied: []), of: "api")), from: Self.project)
+        #expect(told.bannerLines.title == "shop")
+        #expect(told.bannerLines.body == "Workspaces of api aren’t set up · fix was made without setup.")
     }
 
     @Test("An agent's state and its backlog changes keep the banner's own two lines")
