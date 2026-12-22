@@ -581,8 +581,8 @@ custom_rules:
   numbered_name_by_hand:
     included: "Sources/.*\\.swift"
     excluded: "Sources/DrakkarModel/Text/NumberedName\\.swift"
-    regex: "var number = 2\\s+while |\\bwhile [^\\n]*\\\\\\([^()\\n]+\\)[- ]\\\\\\(\\w+\\)\""
-    message: "A name made free by a number (dev-2, New group 2) is NumberedName.free(_:separator:isTaken:)"
+    regex: "\\bvar number = [0-9]+\\s+while |\\bvar (\\w+) = [^\\n]+\\s+while [^{]*\\\\\\(\\1\\)|\\bwhile [^\\n]*\\\\\\([^()\\n]+\\)[- ]\\\\\\(\\w+\\)\""
+    message: "A name made free by a number (dev-2, New group 2) is NumberedName.free(_:separator:isTaken:), one that always carries it (setup-trial-1) NumberedName.numbered(_:from:)"
     severity: error
   json_quote_by_hand:
     included: "Sources/.*\\.swift"
