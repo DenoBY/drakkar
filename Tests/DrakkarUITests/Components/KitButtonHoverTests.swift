@@ -13,7 +13,10 @@ struct KitButtonHoverTests {
         return button.fill(hovering: hovering, pressing: false)
     }
 
-    @Test("At rest it has no fill, under the pointer the selected surface", arguments: [KitButton.Size.regular, .small])
+    @Test(
+        "At rest it has no fill, under the pointer the selected surface",
+        arguments: [KitButton.Size.regular, .small]
+    )
     func lights(size: KitButton.Size) {
         #expect(fill(size, hovering: false) == nil)
         #expect(fill(size, hovering: true) == Theme.Color.surfaceSelected)
