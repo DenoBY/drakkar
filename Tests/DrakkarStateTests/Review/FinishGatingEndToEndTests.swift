@@ -26,7 +26,7 @@ struct FinishGatingEndToEndTests {
     private func watched(_ repositories: [String] = ["repo"]) async throws -> Watched {
         let disk = try await DiskWorkspaces(
             repositories: repositories,
-            fileWatcher: SystemFileWatcher(folders: FSEventsWatcher())
+            fileWatcher: SystemFileWatcher(folders: FSEventsWatcher.counted)
         )
         await disk.app.start(launchDirectory: nil)
         var projects: [ProjectStore] = []

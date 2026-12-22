@@ -311,6 +311,7 @@ struct AutomationsFixture {
     let base: URL
     let support: AppSupportFolder
     let harness: Harness
+    private let engineStopper: EngineStopper?
     let processes = RecordingProcesses()
     let control = FakeJobControl()
     let keychain = MemoryKeychain()
@@ -369,7 +370,7 @@ struct AutomationsFixture {
         self.base = base
         self.support = support
         // This Mac's host answers the agents' automation tools on the same folder, as the app's one host does; it watches
-        // nothing there, as the host of the services: a test reads again by hand, and each watch would outlive its test.
+        // nothing there, as the host of the services: a test reads again by hand.
         var hostAutomations = AutomationRunnerParts.serving(support) { _ in throw CocoaError(.featureUnsupported) }
         hostAutomations.watcher = UnchangingFolders()
         hostAutomations.connections = MacAutomationConnections(
@@ -387,6 +388,7 @@ struct AutomationsFixture {
             connectionBook: MacConnectionsBook(services: connections, folder: support, removesLeftValues: ownsJob),
             hostWatchesFolders: watchesConnections
         )
+        engineStopper = watchesConnections ? EngineStopper(harness.hooks) : nil
     }
 
     /// Automation services over the data folder `support`, with a job that is only pretended.

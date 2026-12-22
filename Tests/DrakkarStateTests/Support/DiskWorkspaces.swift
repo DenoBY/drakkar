@@ -60,6 +60,7 @@ final class DiskWorkspaces {
     private(set) var app: AppStore
     /// Hands what a test plays into the app, and a hook server's hooks, to this Mac's in-process host.
     private(set) var played: EngineHookRelay
+    private var relaunched: [EngineHookRelay] = []
     private(set) var center: ReviewCenter
     /// The agents' terminals as Review reaches them; none until a test says.
     let terminals = AgentTerminals()
@@ -259,6 +260,7 @@ final class DiskWorkspaces {
     }
 
     deinit {
+        for hooks in relaunched + [played] { hooks.stopEngine() }
         for pid in processes { kill(pid, SIGTERM) }
         try? FileManager.default.removeItem(at: base)
     }
@@ -382,6 +384,7 @@ final class DiskWorkspaces {
             runner: serviceRunner,
             home: base
         )
+        relaunched.append(played)
         let played = EngineHookRelay()
         self.played = played
         let registry: @Sendable () -> AsyncStream<[AgentPresence]> = { [sessions = claude.sessions] in

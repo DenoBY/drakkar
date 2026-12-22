@@ -136,6 +136,13 @@ actor WorkspaceLists {
         }
     }
 
+    func unfollowAll() {
+        for key in projects.keys {
+            projects[key]?.followers = []
+            stopIfUnfollowed(key)
+        }
+    }
+
     /// Stops the watches of a project nobody follows any more; its next list starts afresh.
     private func stopIfUnfollowed(_ key: String) {
         guard let project = projects[key], project.followers.isEmpty else { return }

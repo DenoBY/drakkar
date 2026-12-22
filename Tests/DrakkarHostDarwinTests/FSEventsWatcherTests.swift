@@ -44,10 +44,12 @@ struct FSEventsWatcherTests {
         defer { try? FileManager.default.removeItem(at: folder) }
         let asked = Mutex(0)
         let watcher = FSEventsWatcher(firstRetry: .milliseconds(20)) {
-            asked.withLock { asked in
+            let isRefused = asked.withLock { asked in
                 asked += 1
-                return asked > 2
+                return asked <= 2
             }
+            if isRefused { return nil }
+            return {}
         }
         let changes = watcher.changes(under: folder, latency: .milliseconds(50))
         try Data("x".utf8).write(to: folder.appending(path: "while-refused.txt", directoryHint: .notDirectory))
@@ -58,5 +60,17 @@ struct FSEventsWatcherTests {
         }
         #expect(found)
         #expect(asked.withLock { $0 } == 3)
+    }
+
+    @Test("A stream stops once nobody follows its changes, as whoever counts them hears")
+    func stopIsTold() async throws {
+        let folder = try temporaryFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let running = LiveWatches(limit: 1)
+        let watcher = FSEventsWatcher { running.start() }
+        let follower = Task { for await _ in watcher.changes(under: folder, latency: .milliseconds(50)) {} }
+        #expect(await eventually { running.count == 1 })
+        follower.cancel()
+        #expect(await eventually { running.isEmpty })
     }
 }

@@ -46,6 +46,17 @@ struct HostEngineStopTests {
         #expect(server.pid == nil)
     }
 
+    @Test("An engine that goes without a stop ends its work that follows a stream, such as its folder watches")
+    func goneEngineFollowsNothing() async throws {
+        let temp = try TempFolder()
+        let store = ConnectionStore(folder: temp.url, log: DrakkarLog.silent)
+        var host: InProcessHost? = InProcessHost(role: .server, connections: store)
+        let background = try #require(host?.engine.background)
+        #expect(!background.isEmpty)
+        host = nil
+        #expect(await eventually { background.isEmpty })
+    }
+
     @Test("A server still starting when the engine stops is gone once it stopped")
     func stopEndsAServerInItsStart() async throws {
         let temp = try TempFolder()

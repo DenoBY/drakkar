@@ -59,7 +59,12 @@ extension LocalHost {
         sleepHold: any SleepHold = FakeSleepHold()
     ) -> LocalHost {
         let identity = HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: "test")
-        let darwin = DarwinPlatform(processes: processes, trash: trash, sleepHold: sleepHold)
+        let darwin = DarwinPlatform(
+            processes: processes,
+            trash: trash,
+            watcher: FSEventsWatcher.counted,
+            sleepHold: sleepHold
+        )
         let platform: any HostPlatform =
             if terminals == nil, serverProbe == nil, watchesFolders {
                 darwin
@@ -121,6 +126,22 @@ extension LocalHost {
             build: identity.build,
             connect: { await engine.connectInMemory() }
         )
+    }
+}
+
+extension FSEventsWatcher {
+    nonisolated static var counted: FSEventsWatcher { FSEventsWatcher { LiveWatches.ofProcess.start() } }
+}
+
+final class EngineStopper: Sendable {
+    private let hooks: EngineHookRelay
+
+    init(_ hooks: EngineHookRelay) {
+        self.hooks = hooks
+    }
+
+    deinit {
+        hooks.stopEngine()
     }
 }
 
@@ -189,6 +210,13 @@ final class EngineHookRelay: HookReceiver, Sendable {
     }
 
     var routes: Set<HookRoute> { HookRoute.withShim }
+
+    /// Stops the engine for a fixture that goes: a store that started keeps its host, and so the host's folder watches,
+    /// for the life of the process.
+    func stopEngine() {
+        guard let engine = engine.withLock({ $0 }) else { return }
+        Task { await engine.stop() }
+    }
 
     func receiveHook(_ body: Data, of agent: AgentKind, agentID: String?) async -> HookReceipt? {
         guard let engine = engine.withLock({ $0 }) else { return HookReceipt(answer: .empty) }
