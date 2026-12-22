@@ -137,11 +137,11 @@ struct BranchMenuLayoutTests {
     @Test("A branch in a folder has its icon under the folder's name")
     func folderBranchUnderName() throws {
         var folder = MenuItem("feature", icon: .folder)
-        folder.isCollapsible = true
-        folder.showsDisclosure = true
-        folder.indent = BranchMenu.indent(depth: 1)
+        folder.nesting.isCollapsible = true
+        folder.nesting.showsDisclosure = true
+        folder.nesting.indent = BranchMenu.indent(depth: 1)
         var branch = MenuItem("escape-fields", icon: .branch)
-        branch.indent = BranchMenu.indent(depth: 3)
+        branch.nesting.indent = BranchMenu.indent(depth: 3)
         let rows = [MenuRowView(item: folder, entryIndex: 0), MenuRowView(item: branch, entryIndex: 1)]
         for row in rows {
             row.frame = NSRect(x: 0, y: 0, width: 300, height: 28)
