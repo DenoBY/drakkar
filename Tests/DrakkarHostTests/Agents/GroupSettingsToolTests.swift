@@ -51,7 +51,9 @@ struct GroupSettingsToolTests {
         try await Self.tellApproved(server)
         let made = await server.create(#"[{"task":"T.","name":"endpoint","projects":["api"]}]"#)
         #expect(!made.isError, "\(made.text)")
-        _ = try #require(await eventuallyRead { await server.engine.childStarts.started.values.first })
+        _ = try #require(
+            await eventuallyRead { await server.engine.isolated { $0.creations.starts.started.values.first } }
+        )
 
         let api = await server.call(WorkspaceSettingsMCPTools.workspaceSettings, #"{"project":"api"}"#)
         let web = await server.call(WorkspaceSettingsMCPTools.workspaceSettings, #"{"project":"web"}"#)
@@ -68,7 +70,9 @@ struct GroupSettingsToolTests {
         try await Self.tellApproved(server)
         let made = await server.create(#"[{"task":"T.","name":"endpoint","projects":["api"]}]"#)
         #expect(!made.isError, "\(made.text)")
-        _ = try #require(await eventuallyRead { await server.engine.childStarts.started.values.first })
+        _ = try #require(
+            await eventuallyRead { await server.engine.isolated { $0.creations.starts.started.values.first } }
+        )
         let group = try #require(await server.engine.groups.load().first)
         let ran = group.members[0].worktree.appending(path: "setup-ran.txt")
 

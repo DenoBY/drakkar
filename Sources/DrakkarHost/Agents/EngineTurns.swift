@@ -145,10 +145,10 @@ final class EngineTurns {
     func followTurn(of event: AgentEvent, on engine: isolated HostEngine) -> AgentStatus? {
         guard let agentID = event.paneID else { return nil }
         if event.subagentID == nil, let entry = kept[agentID], entry.turn.owns(event) {
-            engine.childWork.followAnswer(event, of: agentID, hold: entry.turn.hold)
+            engine.work.followAnswer(event, of: agentID, hold: entry.turn.hold)
         }
         // Its turn goes on or another starts: the next end of turn waits for reports again.
-        if event.subagentID == nil, event.isPrompt { engine.childWork.endReportWait(of: agentID, on: engine) }
+        if event.subagentID == nil, event.isPrompt { engine.work.endReportWait(of: agentID, on: engine) }
         let wasBusy = kept[agentID]?.turn.displayStatus.isBusy == true
         // What the hook tells, such as when the usage limit it ran into starts over, is as of when it came: read later,
         // under load, a limit that started over meanwhile would have no time left to end on.
@@ -160,7 +160,7 @@ final class EngineTurns {
             outcome = ended.outcome
         }
         startWaits(of: agentID, change, startsSession: event.startsSession, on: engine)
-        if Self.changesCount(from: change.before, to: change.after) { engine.childWork.scheduleCount(on: engine) }
+        if Self.changesCount(from: change.before, to: change.after) { engine.work.scheduleCount(on: engine) }
         if Self.goesIdle(from: change.before, to: change.after) {
             engine.removals.scheduleMergedChildren(after: agentID, on: engine)
         }
@@ -258,7 +258,7 @@ final class EngineTurns {
         // A launch makes its pane an agent pane, which the count reads too.
         let launch = if case .launched = fact { true } else { false }
         if launch || Self.changesCount(from: change.before, to: change.after) {
-            engine.childWork.scheduleCount(on: engine)
+            engine.work.scheduleCount(on: engine)
         }
         if Self.goesIdle(from: change.before, to: change.after) {
             engine.removals.scheduleMergedChildren(after: agentID, on: engine)

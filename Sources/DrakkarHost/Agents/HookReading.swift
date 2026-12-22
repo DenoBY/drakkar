@@ -71,7 +71,7 @@ struct HookReading: Sendable {
         var receipt = await engine.isolated { $0.turns.read(input, of: request, receivedAt: receivedAt, on: $0) }
         receipt.edit = input.edit
         let read = receipt
-        if let context = await engine.isolated({ await $0.childWork.startContext(of: read, request, on: $0) }) {
+        if let context = await engine.isolated({ await $0.work.startContext(of: read, request, on: $0) }) {
             receipt.answer = .json(context)
         }
         if request.agentID != nil, let note = moveNote(of: receipt) {

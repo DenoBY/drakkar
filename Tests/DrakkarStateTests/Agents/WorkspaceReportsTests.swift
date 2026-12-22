@@ -476,7 +476,7 @@ struct WorkspaceReportsTests {
         #expect(await eventually { creator.pane.statusWord == "waiting · 1 workspace" })
         // The creator shows the hold from before its wake until the next count: the host counts the child at work
         // again before its Stop, as the child's turn gives it the time in life.
-        #expect(await eventually { await engine.workWaits.count.children.contains(where: \.isBusy) })
+        #expect(await eventually { await engine.isolated { $0.work.waits.count.children.contains(where: \.isBusy) } })
         creator.send(.stop, message: "Form built.", to: child.pane)
         #expect(creator.sent(await next.value) == report("Workspace \(child.name) finished:\nForm built."))
     }
@@ -559,7 +559,7 @@ struct WorkspaceReportsTests {
         #expect(await eventually { creator.pane.holdingWorkspaces == 1 })
         // A count reads the creations, then the list, which holds it; the creation ends meanwhile.
         creator.harness.inventory.slowRead.holdNext()
-        await engine.scheduleCount()
+        await engine.isolated { $0.work.scheduleCount(on: $0) }
         #expect(await eventually { creator.harness.inventory.slowRead.isHolding })
         made.open()
         #expect(await eventually { !engine.editScopes.creationsMade().values.contains { !$0.isOver } })

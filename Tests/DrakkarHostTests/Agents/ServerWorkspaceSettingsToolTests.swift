@@ -75,7 +75,7 @@ struct ServerWorkspaceSettingsToolTests {
         #expect(before.text.contains(WorkspaceSettingsWords.Commands.notAllowedYet.text), "\(before.text)")
         try await Self.approve(on: server)
         _ = await server.create(#"[{"task":"Fix it.","name":"fix-it"}]"#)
-        #expect(await eventually { await !server.engine.childStarts.started.isEmpty })
+        #expect(await eventually { await !server.engine.isolated { $0.creations.starts.started.isEmpty } })
         #expect(await Self.listed("fix-it", on: server))
         let after = await server.call(WorkspaceSettingsMCPTools.workspaceSettings)
         #expect(after.text.contains(WorkspaceSettingsWords.Commands.allowed.text), "\(after.text)")
@@ -91,7 +91,9 @@ struct ServerWorkspaceSettingsToolTests {
         let server = try await ToolServer(setupFile: Self.setup, ignored: ["*.txt"])
         try await Self.approve(on: server)
         _ = await server.create(#"[{"task":"Fix it.","name":"fix-it"}]"#)
-        let started = try #require(await eventuallyRead { await server.engine.childStarts.started.values.first })
+        let started = try #require(
+            await eventuallyRead { await server.engine.isolated { $0.creations.starts.started.values.first } }
+        )
         let folder = URL(filePath: started.workspace.folder)
         #expect(await Self.listed("fix-it", on: server))
         let again = await server.call(WorkspaceSettingsMCPTools.runWorkspaceSetup, #"{"workspace":"fix-it"}"#)
@@ -127,7 +129,9 @@ struct ServerWorkspaceSettingsToolTests {
         let server = try await ToolServer(setupFile: Self.setup, ignored: ["*.txt"])
         try await Self.approve(on: server)
         _ = await server.create(#"[{"task":"Fix it.","name":"fix-it"}]"#)
-        let started = try #require(await eventuallyRead { await server.engine.childStarts.started.values.first })
+        let started = try #require(
+            await eventuallyRead { await server.engine.isolated { $0.creations.starts.started.values.first } }
+        )
         let folder = URL(filePath: started.workspace.folder, directoryHint: .isDirectory)
         let client = server.client
         let told = AsyncStream<Bool>.makeStream()

@@ -78,7 +78,7 @@ package actor HostEngine {
     /// Keeps the machine awake while its work goes on (`power.*`).
     let awake: AwakeKeeper
     let turns: EngineTurns
-    let childWork = EngineWork()
+    let work = EngineWork()
     /// Checks and runs the Deletes the machine's agents ask for of their own workspaces.
     let deleter: WorkspaceDeleter
     let removals: EngineRemovals
@@ -329,7 +329,7 @@ package actor HostEngine {
         from key: ObjectIdentifier
     ) {
         if method == RPCMethod.agentReport.name {
-            childWork.answerReport(id, incoming.message, on: client.connection, of: self)
+            work.answerReport(id, incoming.message, on: client.connection, of: self)
             return
         }
         let answered = removals.answersDeleteWord(

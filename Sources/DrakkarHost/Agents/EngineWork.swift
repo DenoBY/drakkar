@@ -107,7 +107,7 @@ final class EngineWork {
         }
         engine.background.follow { [weak engine] in
             for await _ in creations {
-                await engine?.isolated { $0.childWork.scheduleCount(on: $0) }
+                await engine?.isolated { $0.work.scheduleCount(on: $0) }
             }
         }
     }
@@ -157,7 +157,7 @@ final class EngineWork {
     func scheduleCount(on engine: isolated HostEngine) {
         guard !waits.countQueued else { return }
         waits.countQueued = true
-        _ = engine.hooks.order.enqueue { await engine.isolated { await $0.childWork.countWork(on: $0) } }
+        _ = engine.hooks.order.enqueue { await engine.isolated { await $0.work.countWork(on: $0) } }
     }
 
     /// Counts the work again after what was queued before, and returns once that count ran.
@@ -490,10 +490,10 @@ extension EngineWork {
         let id = UUID()
         let delivery = ReportDelivery { [weak engine] in
             // swiftlint:disable:next unowned_task - a hop into the actor
-            Task { await engine?.isolated { $0.childWork.endReportWait(of: agentID, id: id, on: $0) } }
+            Task { await engine?.isolated { $0.work.endReportWait(of: agentID, id: id, on: $0) } }
         }
         _ = engine.hooks.order.enqueue {
-            await engine.isolated { $0.childWork.openReportWait(of: agentID, id: id, delivery, on: $0) }
+            await engine.isolated { $0.work.openReportWait(of: agentID, id: id, delivery, on: $0) }
         }
         let answer = await delivery.take()
         guard Task.isCancelled, let answer else { return answer }
@@ -586,7 +586,7 @@ extension EngineWork {
             }
             guard first else { return }
             // swiftlint:disable:next unowned_task - a hop into the actor
-            Task { await engine?.isolated { $0.childWork.settleReports(id, sent: sent, of: agentID, on: $0) } }
+            Task { await engine?.isolated { $0.work.settleReports(id, sent: sent, of: agentID, on: $0) } }
         }
     }
 

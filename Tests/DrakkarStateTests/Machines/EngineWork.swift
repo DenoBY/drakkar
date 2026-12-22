@@ -11,7 +11,7 @@ extension EngineHookRelay {
     func reports() async -> [String: WorkspaceWork.Report] {
         guard let engine = engine.withLock({ $0 }) else { return [:] }
         await engine.waitForQueued()
-        return await engine.work.reports
+        return await engine.isolated { $0.work.kept.reports }
     }
 
     /// True while the engine holds a wait for reports of the end of turn of the pane `agentID`, after the hooks queued
@@ -19,7 +19,7 @@ extension EngineHookRelay {
     func waitsForReports(ofAgent agentID: String) async -> Bool {
         guard let engine = engine.withLock({ $0 }) else { return false }
         await engine.waitForQueued()
-        return await engine.workWaits.reports[agentID] != nil
+        return await engine.isolated { $0.work.waits.reports[agentID] != nil }
     }
 
     /// Tells the engine of the creations of a fake repository, as its own creations do: the workspace a creation makes
@@ -46,7 +46,7 @@ extension EngineHookRelay {
     func counted() async -> [WorkspaceWork.Child] {
         guard let engine = engine.withLock({ $0 }) else { return [] }
         await engine.waitForQueued()
-        return await engine.workWaits.count.children.map(\.child)
+        return await engine.isolated { $0.work.waits.count.children.map(\.child) }
     }
 
     /// The context a session of the pane `agentID` starting on `session` for `reason` gets, as its `SessionStart`
@@ -54,7 +54,15 @@ extension EngineHookRelay {
     func sessionStartContext(ofAgent agentID: String, session: String, reason: SessionStartReason?) async -> String? {
         guard let engine = engine.withLock({ $0 }) else { return nil }
         await engine.waitForQueued()
-        return await engine.sessionStartContext(ofAgent: agentID, agent: .claude, session: session, reason: reason)
+        return await engine.isolated {
+            await $0.work.sessionStartContext(
+                ofAgent: agentID,
+                agent: .claude,
+                session: session,
+                reason: reason,
+                on: $0
+            )
+        }
     }
 
     /// The context the engine answers a hook of the pane `agentID` with, read as the hook server hands it over: `hook`

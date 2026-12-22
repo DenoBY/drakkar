@@ -17,7 +17,9 @@ struct RunningNowTests {
         let server = try await ToolServer()
         try await server.tell()
         _ = await server.create(#"[{"task":"Fix it.","name":"fix-it"}]"#)
-        let started = try #require(await eventuallyRead { await server.engine.childStarts.started.values.first })
+        let started = try #require(
+            await eventuallyRead { await server.engine.isolated { $0.creations.starts.started.values.first } }
+        )
         let folder = URL(filePath: started.workspace.folder, directoryHint: .isDirectory)
         let key = PathKey.normalized(folder)
         #expect(
@@ -58,7 +60,9 @@ struct RunningNowTests {
         let server = try await ToolServer()
         try await server.tell()
         _ = await server.create(#"[{"task":"Fix it.","name":"fix-it"}]"#)
-        let started = try #require(await eventuallyRead { await server.engine.childStarts.started.values.first })
+        let started = try #require(
+            await eventuallyRead { await server.engine.isolated { $0.creations.starts.started.values.first } }
+        )
         let folder = URL(filePath: started.workspace.folder, directoryHint: .isDirectory)
         #expect(
             await eventually {
