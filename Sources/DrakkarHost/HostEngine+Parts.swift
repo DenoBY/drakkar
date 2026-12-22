@@ -235,8 +235,7 @@ extension HostEngine {
                     files: machine.backlogFiles,
                     link: engineLink
                 ),
-                automations: AutomationTools(parts: given.automations, machine: given.role.machine, link: engineLink),
-                link: engineLink
+                automations: AutomationTools(parts: given.automations, machine: given.role.machine, link: engineLink)
             )
             let workspaceSettings = WorkspaceSettingsDisk(log: platform.log, git: git)
             self.workspaceSettings = workspaceSettings

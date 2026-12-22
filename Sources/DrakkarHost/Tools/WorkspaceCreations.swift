@@ -68,8 +68,6 @@ enum ChildEntry {
 ///
 /// It lives on its engine's actor: what reads or changes it takes that engine.
 final class WorkspaceCreations {
-    typealias WorkspaceRefusal = WorkspaceToolRefusal
-
     var starts: EngineChildStarts
 
     init(kept: EngineChildStarts) {

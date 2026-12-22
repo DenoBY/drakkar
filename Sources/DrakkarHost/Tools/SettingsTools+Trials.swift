@@ -205,7 +205,9 @@ extension SettingsTools {
         let command = await engine.maker.settings(of: project.root, preferences: preferences).setup ?? ""
         let ran = await startSetup(.setup, command, in: trial, of: project, preferences, on: engine).value
         var object: [String: JSONValue] = ["workspace": .string(name), "setup": WorkspaceSettingsWords.trialRun(ran)]
-        object["deleted"] = .string(await engine.deleteTrial(trial, in: project, agentID: agentID))
+        object["deleted"] = .string(
+            await engine.tools.workspaces.deleteTrial(trial, in: project, agentID: agentID, on: engine)
+        )
         return AgentToolAnswer(text: BacklogToolAnswers.text(of: .object(object)))
     }
 
@@ -430,10 +432,10 @@ extension SettingsTools {
             agentID: words.agentID,
             origin: words.origin
         )
-        let answer = await engine.agentDelete(target, ask)
+        let answer = await engine.tools.workspaces.agentDelete(target, ask, on: engine)
         switch answer.change {
-        case .deleted(let done)?: return (HostEngine.trialDeleted(done, named: name), answer.change)
-        case .groupDeleted(let done)?: return (HostEngine.trialDeleted(done, named: name), answer.change)
+        case .deleted(let done)?: return (WorkspaceTools.trialDeleted(done, named: name), answer.change)
+        case .groupDeleted(let done)?: return (WorkspaceTools.trialDeleted(done, named: name), answer.change)
         default: return (answer.text, answer.change)
         }
     }
@@ -442,7 +444,7 @@ extension SettingsTools {
     /// and branch.
     private func isTrial(_ folder: URL, _ words: TrialWords, on engine: isolated HostEngine) async -> Bool {
         let place = AgentWorkspace(project: words.root.path, folder: folder.path)
-        let project = await engine.toolProject(of: place, holding: folder)
+        let project = await ToolProject.read(of: place, holding: folder, on: engine)
         let key = PathKey.normalized(folder)
         guard let workspace = project.workspaces.first(where: { $0.key == key }) else { return false }
         return workspace.isWorkspace && workspace.name.lowercased() == words.name.lowercased()

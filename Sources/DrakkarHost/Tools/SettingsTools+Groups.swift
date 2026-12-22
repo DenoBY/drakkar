@@ -216,7 +216,7 @@ extension SettingsTools {
         told: ToldSettings,
         window: WindowCall?,
         on engine: isolated HostEngine
-    ) async -> Result<[GroupRunTarget], WorkspaceRefusal> {
+    ) async -> Result<[GroupRunTarget], WorkspaceToolRefusal> {
         let command = full ? "full setup" : "setup"
         let roots = project.rootProjects ?? []
         let members = roots.filter { PathKey.normalized($0.path) != project.key && group.member(of: $0.path) != nil }
@@ -224,7 +224,7 @@ extension SettingsTools {
         if let name {
             guard let root = roots.first(where: { $0.name.lowercased() == name.lowercased() }) else {
                 return .failure(
-                    WorkspaceRefusal(
+                    WorkspaceToolRefusal(
                         message: WorkspaceSettingsWords.unknownProject(
                             name,
                             in: project.name,
@@ -236,7 +236,7 @@ extension SettingsTools {
             let names = members.map(\.name)
             if PathKey.normalized(root.path) == project.key {
                 return .failure(
-                    WorkspaceRefusal(
+                    WorkspaceToolRefusal(
                         message: WorkspaceSettingsWords.folderItselfRuns(
                             root.name,
                             in: id,
@@ -248,7 +248,7 @@ extension SettingsTools {
             }
             guard group.member(of: root.path) != nil else {
                 return .failure(
-                    WorkspaceRefusal(message: WorkspaceSettingsWords.notInWorkspace(root.name, of: id, projects: names))
+                    WorkspaceToolRefusal(message: WorkspaceSettingsWords.notInWorkspace(root.name, of: id, projects: names))
                 )
             }
             chosen = [root]
@@ -262,7 +262,7 @@ extension SettingsTools {
                     window == nil
                     ? WorkspaceCreationWords.projectSettingsNotTold(root.name)
                     : WorkspaceSettingsWords.stillReading(root.name, in: id)
-                return .failure(WorkspaceRefusal(message: refusal))
+                return .failure(WorkspaceToolRefusal(message: refusal))
             }
             let settings = await engine.maker.settings(of: root.path, preferences: preferences)
             // Without a name, a project with nothing to run is left out; named, its refusal says so.
@@ -278,7 +278,7 @@ extension SettingsTools {
             )
         }
         guard !targets.isEmpty else {
-            return .failure(WorkspaceRefusal(message: WorkspaceSettingsWords.nothingToRunInGroup(id, command: command)))
+            return .failure(WorkspaceToolRefusal(message: WorkspaceSettingsWords.nothingToRunInGroup(id, command: command)))
         }
         return .success(targets)
     }
@@ -458,13 +458,13 @@ extension SettingsTools {
         in project: ToolProject,
         told: ToldSettings,
         on engine: isolated HostEngine
-    ) async -> Result<[GroupRunTarget], WorkspaceRefusal> {
+    ) async -> Result<[GroupRunTarget], WorkspaceToolRefusal> {
         let roots = project.rootProjects ?? []
         var chosen: [GroupRunTarget] = []
         for root in roots where PathKey.normalized(root.path) != project.key {
             if let name, root.name.lowercased() != name.lowercased() { continue }
             guard let preferences = told.preferences(of: root.path) else {
-                return .failure(WorkspaceRefusal(message: told.notKnown(root.name)))
+                return .failure(WorkspaceToolRefusal(message: told.notKnown(root.name)))
             }
             let settings = await engine.maker.settings(of: root.path, preferences: preferences)
             // Without a name a project with no setup stays out; named, its refusal says so.
@@ -484,7 +484,7 @@ extension SettingsTools {
                 PathKey.normalized($0.path) == project.key && $0.name.lowercased() == name.lowercased()
             }
             return .failure(
-                WorkspaceRefusal(
+                WorkspaceToolRefusal(
                     message: isRoot
                         ? WorkspaceSettingsWords.trialOfFolderItself(name)
                         : WorkspaceSettingsWords.unknownProject(name, in: project.name, projects: roots.map(\.name))
@@ -492,14 +492,14 @@ extension SettingsTools {
             )
         }
         guard !chosen.isEmpty else {
-            return .failure(WorkspaceRefusal(message: WorkspaceSettingsWords.nothingToTryInFolder(project.name)))
+            return .failure(WorkspaceToolRefusal(message: WorkspaceSettingsWords.nothingToTryInFolder(project.name)))
         }
         let refusals = chosen.compactMap { target -> String? in
             guard target.settings.setup != nil else { return WorkspaceSettingsWords.nothingToTry(target.name) }
             let commands = WorkspaceSettingsWords.Commands(settings: target.settings, preferences: target.preferences)
             return commands.runsWithoutAsking ? nil : WorkspaceSettingsWords.notTried(target.name, commands)
         }
-        guard refusals.isEmpty else { return .failure(WorkspaceRefusal(message: refusals.joined(separator: " "))) }
+        guard refusals.isEmpty else { return .failure(WorkspaceToolRefusal(message: refusals.joined(separator: " "))) }
         return .success(chosen)
     }
 
@@ -598,7 +598,9 @@ extension SettingsTools {
                     ["project": .string(entry.name), "setup": WorkspaceSettingsWords.trialRun(entry.run)]
                 }
             ),
-            "deleted": .string(await engine.deleteTrialGroup(record, named: name, agentID: agentID)),
+            "deleted": .string(
+                await engine.tools.workspaces.deleteTrialGroup(record, named: name, agentID: agentID, on: engine)
+            ),
         ]
         return AgentToolAnswer(text: BacklogToolAnswers.text(of: .object(object)))
     }

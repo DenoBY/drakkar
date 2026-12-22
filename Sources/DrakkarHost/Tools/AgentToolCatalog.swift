@@ -161,11 +161,11 @@ extension HostEngine {
     ) async -> AgentToolList {
         let catalog = toolCatalog
         let folder = URL(filePath: place.folder, directoryHint: .isDirectory)
-        let project = await toolProject(of: place, holding: folder)
+        let project = await ToolProject.read(of: place, holding: folder, on: self)
         let workspace = project.workspace(holding: folder)
         var facts = WorkspaceToolInstructions(
             project: project.name,
-            workspace: Self.instructionsPlace(of: workspace),
+            workspace: WorkspaceTools.instructionsPlace(of: workspace),
             folder: workspace.path,
             presetExamples: catalog.agents.presetExamples,
             ports: workspace.ports
@@ -175,8 +175,8 @@ extension HostEngine {
         if workspace.isMain {
             facts.mainProjects = project.rootProjects
         } else {
-            facts.parent = Self.instructionsPlace(of: project.parent(of: workspace))
-            if let group = workspace.group { facts.group = Self.instructionsGroup(group, in: project) }
+            facts.parent = WorkspaceTools.instructionsPlace(of: project.parent(of: workspace))
+            if let group = workspace.group { facts.group = WorkspaceTools.instructionsGroup(group, in: project) }
             let runs = await runLog.load()
             // A workspace of several repositories runs the full setup of each of its projects: there is no one line.
             if workspace.group == nil, let full = await allowedFullSetup(of: project, preferences: preferences) {

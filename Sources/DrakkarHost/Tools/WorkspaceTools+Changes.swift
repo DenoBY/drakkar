@@ -9,18 +9,21 @@ import DrakkarProtocol
 
 // `merge_workspace` and `delete_workspace`: the engine's own Merge and Delete, told by this Mac's window
 // (`WorkspaceChangeFacts`) or, for a server's agent, from what the engine keeps (names, preferences, the branch as
-// Settings say by default), with the checks an agent's Merge and Delete go by (`HostEngine+AgentMerge`,
-// `HostEngine+AgentDelete`) and one wording (`AgentMerge`, `AgentDelete`, `GroupMergeResult`, `AgentGroupDelete`). A
+// Settings say by default), with the checks an agent's Merge and Delete go by (`WorkspaceTools+Merge`,
+// `WorkspaceTools+Delete`) and one wording (`AgentMerge`, `AgentDelete`, `GroupMergeResult`, `AgentGroupDelete`). A
 // workspace of several repositories is merged and deleted as one.
-extension HostEngine {
+extension WorkspaceTools {
     /// The Delete of `workspace` as the engine tells it with no client: its name, the project's preferences.
-    private func deleteRequest(of workspace: ToolWorkspace, in project: ToolProject, caller: String) async
-        -> WorkspaceDeleteRequest?
-    {
+    private func deleteRequest(
+        of workspace: ToolWorkspace,
+        in project: ToolProject,
+        caller: String,
+        on engine: isolated HostEngine
+    ) async -> WorkspaceDeleteRequest? {
         guard let layout = project.layout else { return nil }
-        var told = Self.told(name: workspace.name, preferences: await preferences.entry(for: project.root))
+        var told = Self.told(name: workspace.name, preferences: await engine.preferences.entry(for: project.root))
         // The setups the engine and its clients run count as the window's would: the Delete refuses, naming them.
-        let running = tools.settings.runningSetups()
+        let running = engine.tools.settings.runningSetups()
         told.runningSetups = running.mapValues(\.command)
         told.runningFullSetups = running.filter(\.value.isFull).map(\.key)
         return WorkspaceDeleteRequest(
@@ -45,12 +48,12 @@ extension HostEngine {
     /// For this Mac's window the Merge goes as the window tells it (``PaneToolFacts/change(_:rows:)``), and the answer carries
     /// what it did for the window to show.
     func mergeWorkspace(
-        _ params: AgentToolParams,
+        _ call: AgentToolCall,
         from caller: ToolWorkspace,
         in project: ToolProject,
-        at place: AgentWorkspace,
-        origin: String?
+        on engine: isolated HostEngine
     ) async -> AgentToolAnswer {
+        let (params, place, origin) = (call.params, call.place, call.origin)
         let agentID = params.agentID
         let workspace: ToolWorkspace
         switch WorkspaceToolAction.merge.target(of: params.arguments, from: caller, in: project.places) {
@@ -79,10 +82,10 @@ extension HostEngine {
         )
         let deleteAfter = params.arguments["delete"]?.boolValue ?? false
         guard let origin, let facts = change else {
-            let facts = await mergeFacts(of: workspace, in: project, caller: agentID)
+            let facts = await mergeFacts(of: workspace, in: project, caller: agentID, on: engine)
             // Re-check after await: the pane may have been forgotten, retired or moved meanwhile.
-            guard toolPlace(of: agentID) == place else {
-                return AgentToolAnswer(text: Self.unknownPane(agentID), isError: true)
+            guard engine.toolPlace(of: agentID) == place else {
+                return AgentToolAnswer(text: HostEngine.unknownPane(agentID), isError: true)
             }
             let ask = AgentMergeAsk(
                 facts: facts,
@@ -92,7 +95,7 @@ extension HostEngine {
                 title: title,
                 deleteAfter: deleteAfter
             )
-            return await agentMerge(target, ask)
+            return await agentMerge(target, ask, on: engine)
         }
         let ask = AgentMergeAsk(
             facts: facts,
@@ -102,16 +105,19 @@ extension HostEngine {
             title: title,
             deleteAfter: deleteAfter
         )
-        return await agentMerge(target, ask)
+        return await agentMerge(target, ask, on: engine)
     }
 
     /// The Merge of `workspace` the agent `caller` asks for, as the engine tells it with no client.
-    private func mergeFacts(of workspace: ToolWorkspace, in project: ToolProject, caller: String) async
-        -> WorkspaceChangeFacts
-    {
+    private func mergeFacts(
+        of workspace: ToolWorkspace,
+        in project: ToolProject,
+        caller: String,
+        on engine: isolated HostEngine
+    ) async -> WorkspaceChangeFacts {
         var facts = WorkspaceChangeFacts(workspace: workspace.key)
         if let group = workspace.group {
-            let told = await removals.groupDeleteTold(of: group, on: self).group
+            let told = await engine.removals.groupDeleteTold(of: group, on: engine).group
             // A refusal names a folder a target is checked out in by its folder's name.
             let request = GroupMergeRequest(
                 delete: GroupDeleteRequest(group: group.id, caller: caller, told: told),
@@ -120,7 +126,9 @@ extension HostEngine {
                 }
             )
             facts.merge = WorkspaceChangeFacts.Merge(request: .group(request), delete: UUID())
-        } else if workspace.isWorkspace, let delete = await deleteRequest(of: workspace, in: project, caller: caller) {
+        } else if workspace.isWorkspace,
+            let delete = await deleteRequest(of: workspace, in: project, caller: caller, on: engine)
+        {
             let parent = project.parent(of: workspace)
             let request = MergeRequest(
                 project: delete.project,
@@ -145,12 +153,12 @@ extension HostEngine {
     /// For this Mac's window the Delete goes as the window tells it (``PaneToolFacts/change(_:rows:)``), and the answer
     /// carries what it did for the window to show.
     func deleteWorkspace(
-        _ params: AgentToolParams,
+        _ call: AgentToolCall,
         from caller: ToolWorkspace,
         in project: ToolProject,
-        at place: AgentWorkspace,
-        origin: String?
+        on engine: isolated HostEngine
     ) async -> AgentToolAnswer {
+        let (params, place, origin) = (call.params, call.place, call.origin)
         let agentID = params.agentID
         let workspace: ToolWorkspace
         switch WorkspaceToolAction.delete.target(of: params.arguments, from: caller, in: project.places) {
@@ -164,10 +172,10 @@ extension HostEngine {
             isWorkspace: workspace.isWorkspace
         )
         guard let origin else {
-            let facts = await deleteFacts(of: workspace, in: project, caller: agentID)
+            let facts = await deleteFacts(of: workspace, in: project, caller: agentID, on: engine)
             // Re-check after await: the pane may have been forgotten, retired or moved meanwhile.
-            guard toolPlace(of: agentID) == place else {
-                return AgentToolAnswer(text: Self.unknownPane(agentID), isError: true)
+            guard engine.toolPlace(of: agentID) == place else {
+                return AgentToolAnswer(text: HostEngine.unknownPane(agentID), isError: true)
             }
             let ask = AgentDeleteAsk(
                 facts: facts,
@@ -176,7 +184,7 @@ extension HostEngine {
                 agentID: agentID,
                 origin: ""
             )
-            return await agentDelete(target, ask)
+            return await agentDelete(target, ask, on: engine)
         }
         guard case .pane(.change(let facts, let rows)) = params.context else {
             return AgentToolAnswer(text: AgentDelete.reviewNotReady, isError: true)
@@ -188,19 +196,24 @@ extension HostEngine {
             agentID: agentID,
             origin: origin
         )
-        return await agentDelete(target, ask)
+        return await agentDelete(target, ask, on: engine)
     }
 
     /// The Delete of `workspace` the agent `caller` asks for, as the engine tells it with no client.
-    private func deleteFacts(of workspace: ToolWorkspace, in project: ToolProject, caller: String) async
-        -> WorkspaceChangeFacts
-    {
+    private func deleteFacts(
+        of workspace: ToolWorkspace,
+        in project: ToolProject,
+        caller: String,
+        on engine: isolated HostEngine
+    ) async -> WorkspaceChangeFacts {
         var facts = WorkspaceChangeFacts(workspace: workspace.key)
         if let group = workspace.group {
-            let told = await removals.groupDeleteTold(of: group, on: self).group
+            let told = await engine.removals.groupDeleteTold(of: group, on: engine).group
             let request = GroupDeleteRequest(group: group.id, caller: caller, told: told)
             facts.delete = .group(GroupDeleteParams(request: request, id: UUID()))
-        } else if workspace.isWorkspace, let request = await deleteRequest(of: workspace, in: project, caller: caller) {
+        } else if workspace.isWorkspace,
+            let request = await deleteRequest(of: workspace, in: project, caller: caller, on: engine)
+        {
             facts.delete = .workspace(WorkspaceDeleteParams(request: request, id: UUID()))
         }
         return facts
@@ -223,11 +236,16 @@ extension HostEngine {
 
     /// Deletes the trial workspace of several repositories of `try_workspace_setup` as an agent's Delete of another
     /// workspace does; what came of it, for the answer.
-    func deleteTrialGroup(_ record: WorkspaceGroup, named name: String, agentID: String) async -> String {
-        let told = await removals.groupDeleteTold(of: record, on: self).group
+    func deleteTrialGroup(
+        _ record: WorkspaceGroup,
+        named name: String,
+        agentID: String,
+        on engine: isolated HostEngine
+    ) async -> String {
+        let told = await engine.removals.groupDeleteTold(of: record, on: engine).group
         let request = GroupDeleteRequest(group: record.id, caller: agentID, told: told)
         let params = GroupDeleteParams(request: request, id: UUID())
-        let done = await removals.groupDelete(params, origin: "", on: self)
+        let done = await engine.removals.groupDelete(params, origin: "", on: engine)
         return Self.trialDeleted(done, named: name)
     }
 
@@ -251,13 +269,18 @@ extension HostEngine {
 
     /// Deletes the trial workspace of `try_workspace_setup` as an agent's Delete of another workspace does; what came of
     /// it, for the answer.
-    func deleteTrial(_ trial: ToolWorkspace, in project: ToolProject, agentID: String) async -> String {
-        guard let request = await deleteRequest(of: trial, in: project, caller: agentID) else {
+    func deleteTrial(
+        _ trial: ToolWorkspace,
+        in project: ToolProject,
+        agentID: String,
+        on engine: isolated HostEngine
+    ) async -> String {
+        guard let request = await deleteRequest(of: trial, in: project, caller: agentID, on: engine) else {
             let report = AgentDelete(outcome: .refused(Self.notLaidOut(project)), workspace: trial.name)
             return report.answer(undo: EngineTrash.undoWindow)
         }
         let params = WorkspaceDeleteParams(request: request, id: UUID())
-        let done = await removals.deleteNow(params, origin: "", on: self)
+        let done = await engine.removals.deleteNow(params, origin: "", on: engine)
         return Self.trialDeleted(done, named: trial.name)
     }
 

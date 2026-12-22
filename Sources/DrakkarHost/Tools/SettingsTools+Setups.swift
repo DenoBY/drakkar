@@ -251,11 +251,11 @@ extension SettingsTools {
     }
 
     /// Whether the arguments of `run_workspace_setup` ask for the full setup, or what is wrong with them.
-    private static func runsFull(_ arguments: [String: JSONValue]) -> Result<Bool, WorkspaceRefusal> {
+    private static func runsFull(_ arguments: [String: JSONValue]) -> Result<Bool, WorkspaceToolRefusal> {
         let known: Set = ["workspace", "full", "project"]
         if let unknown = arguments.keys.sorted().first(where: { !known.contains($0) }) {
             return .failure(
-                WorkspaceRefusal(
+                WorkspaceToolRefusal(
                     message: "`\(unknown)` is not an argument: pass workspace, or nothing for your own workspace, "
                         + "full and project."
                 )
@@ -263,7 +263,7 @@ extension SettingsTools {
         }
         if let value = arguments["workspace"], !value.isNull, value.stringValue == nil {
             return .failure(
-                WorkspaceRefusal(
+                WorkspaceToolRefusal(
                     message: "`workspace` must be a string: a workspace's name as list_workspaces gives it."
                 )
             )
@@ -271,7 +271,7 @@ extension SettingsTools {
         guard let value = arguments["full"], !value.isNull else { return .success(false) }
         guard case .bool(let full) = value else {
             return .failure(
-                WorkspaceRefusal(message: "`full` must be true or false: true runs the project's full setup.")
+                WorkspaceToolRefusal(message: "`full` must be true or false: true runs the project's full setup.")
             )
         }
         return .success(full)
@@ -294,10 +294,10 @@ extension SettingsTools {
         from caller: ToolWorkspace,
         in project: ToolProject,
         creating: (String) -> Bool
-    ) -> Result<ToolWorkspace, WorkspaceRefusal> {
+    ) -> Result<ToolWorkspace, WorkspaceToolRefusal> {
         guard caller.isMain || caller.entry?.kind.isWorkspace == true || caller.group != nil else {
             return .failure(
-                WorkspaceRefusal(
+                WorkspaceToolRefusal(
                     message: WorkspaceSettingsWords.unlisted(
                         caller.path,
                         of: project.name,
@@ -310,7 +310,7 @@ extension SettingsTools {
         let target: ToolWorkspace
         if name.isEmpty {
             guard !caller.isMain else {
-                return .failure(WorkspaceRefusal(message: WorkspaceSettingsWords.workspaceRequired))
+                return .failure(WorkspaceToolRefusal(message: WorkspaceSettingsWords.workspaceRequired))
             }
             target = caller
         } else {
@@ -319,17 +319,17 @@ extension SettingsTools {
             case .failure(let refusal):
                 guard project.workspaces(named: name).isEmpty else { return .failure(refusal) }
                 if Self.isAgentCopy(named: name, in: project) {
-                    return .failure(WorkspaceRefusal(message: WorkspaceSettingsWords.agentCopy(name)))
+                    return .failure(WorkspaceToolRefusal(message: WorkspaceSettingsWords.agentCopy(name)))
                 }
                 if creating(name) {
-                    return .failure(WorkspaceRefusal(message: WorkspaceSettingsWords.stillCreating(name)))
+                    return .failure(WorkspaceToolRefusal(message: WorkspaceSettingsWords.stillCreating(name)))
                 }
                 return .failure(refusal)
             }
         }
-        guard !target.isMain else { return .failure(WorkspaceRefusal(message: WorkspaceSettingsWords.mainRunsNoSetup)) }
+        guard !target.isMain else { return .failure(WorkspaceToolRefusal(message: WorkspaceSettingsWords.mainRunsNoSetup)) }
         guard caller.isMain || target.key == caller.key else {
-            return .failure(WorkspaceRefusal(message: WorkspaceSettingsWords.onlyOwn(caller.name)))
+            return .failure(WorkspaceToolRefusal(message: WorkspaceSettingsWords.onlyOwn(caller.name)))
         }
         return .success(target)
     }

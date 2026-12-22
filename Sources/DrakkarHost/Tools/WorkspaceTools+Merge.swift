@@ -43,13 +43,15 @@ struct AgentMergeAsk: Sendable {
 // tells what only it knows (`WorkspaceChangeFacts`): whether it holds the workspace, and the Merge as Review asks for it
 // under the id it follows the Delete after it by; it shows what the engine did as its own Merge
 // (`AgentToolAnswer.change`).
-extension HostEngine {
+extension WorkspaceTools {
     /// Runs the Merge of `target` an agent asks for as `ask` tells it, by merge commit, with the Delete after it when
     /// asked; what keeps the workspace refuses first.
     ///
     /// - Returns: The answer, with what the Merge did for the window to show.
-    func agentMerge(_ target: AgentMergeTarget, _ ask: AgentMergeAsk) async -> AgentToolAnswer {
-        if let group = target.group { return await agentGroupMerge(target, record: group, ask) }
+    func agentMerge(_ target: AgentMergeTarget, _ ask: AgentMergeAsk, on engine: isolated HostEngine) async
+        -> AgentToolAnswer
+    {
+        if let group = target.group { return await agentGroupMerge(target, record: group, ask, on: engine) }
         var report = AgentMerge(
             outcome: .refused(""),
             workspace: target.name,
@@ -65,7 +67,7 @@ extension HostEngine {
             )
         }
         guard target.isWorkspace else { return refuse(DeleteRefusal(reason: AgentMerge.notWorkspace(target.name))) }
-        if let refusal = stop(target, folders: [target.key], ask) { return refuse(refusal) }
+        if let refusal = stop(target, folders: [target.key], ask, on: engine) { return refuse(refusal) }
         guard ask.facts.workspace == target.key, let merge = ask.facts.merge,
             case .workspace(let request) = merge.request,
             PathKey.normalized(request.workspace) == target.key, request.caller == ask.agentID
@@ -78,7 +80,7 @@ extension HostEngine {
             delete: merge.delete,
             undoSeconds: merge.undoSeconds
         )
-        let done = await removals.merge(params, origin: ask.origin, on: self)
+        let done = await engine.removals.merge(params, origin: ask.origin, on: engine)
         if let facts = done.facts { report.target = facts.into.branch }
         Self.take(done, into: &report)
         report.deletesByItself = AgentMerge.deletesByItself(
@@ -97,9 +99,12 @@ extension HostEngine {
 
     /// The Merge of the workspace of several repositories `record` an agent asks for: every project with commits into
     /// its own target by merge commits, all of them or none, with the Delete after it when asked.
-    private func agentGroupMerge(_ target: AgentMergeTarget, record: WorkspaceGroup, _ ask: AgentMergeAsk) async
-        -> AgentToolAnswer
-    {
+    private func agentGroupMerge(
+        _ target: AgentMergeTarget,
+        record: WorkspaceGroup,
+        _ ask: AgentMergeAsk,
+        on engine: isolated HostEngine
+    ) async -> AgentToolAnswer {
         let refuse = { (refusal: DeleteRefusal) -> AgentToolAnswer in
             let result = GroupMergeResult(workspace: target.name, refusal: refusal.reason)
             return AgentToolAnswer(
@@ -108,7 +113,9 @@ extension HostEngine {
                 change: .groupMerged(GroupMergeDone(refusal: refusal.reason, hold: refusal.hold))
             )
         }
-        if let refusal = stop(target, folders: EngineRemovals.folders(of: record), ask) { return refuse(refusal) }
+        if let refusal = stop(target, folders: EngineRemovals.folders(of: record), ask, on: engine) {
+            return refuse(refusal)
+        }
         guard ask.facts.workspace == target.key, let merge = ask.facts.merge,
             case .group(let request) = merge.request,
             request.delete.group == record.id, request.delete.caller == ask.agentID, request.delete.copy == nil
@@ -121,7 +128,7 @@ extension HostEngine {
             delete: merge.delete,
             undoSeconds: merge.undoSeconds
         )
-        let done = await removals.groupMerge(params, origin: ask.origin, on: self)
+        let done = await engine.removals.groupMerge(params, origin: ask.origin, on: engine)
         var result = GroupMergeResult(
             workspace: target.name,
             projects: done.projects,
@@ -140,7 +147,7 @@ extension HostEngine {
             createdBy: target.createdBy,
             merged: result.isMerged,
             deleted: result.deleted,
-            cameBackFromTrash: await cameBackFromTrash(record)
+            cameBackFromTrash: await cameBackFromTrash(record, on: engine)
         )
         return AgentToolAnswer(
             text: result.answer(undo: EngineTrash.undoWindow),
@@ -150,10 +157,10 @@ extension HostEngine {
     }
 
     /// True when a project's worktree of `record` came back from the trash: it is not deleted by itself once merged.
-    private func cameBackFromTrash(_ record: WorkspaceGroup) async -> Bool {
+    private func cameBackFromTrash(_ record: WorkspaceGroup, on engine: isolated HostEngine) async -> Bool {
         for member in record.members {
             let key = PathKey.normalized(member.worktree)
-            let entries = await lists.current(of: member.project)?.entries ?? []
+            let entries = await engine.lists.current(of: member.project)?.entries ?? []
             if entries.contains(where: {
                 PathKey.normalized($0.worktree.path) == key && $0.marker?.cameBackFromTrash == true
             }) {
@@ -170,10 +177,18 @@ extension HostEngine {
     ///   - target: The workspace.
     ///   - folders: Its folder, with its projects' worktrees for a workspace of several repositories.
     ///   - ask: How the agent asks; its own turn keeps nothing.
+    ///   - engine: The engine that answers.
     /// - Returns: The refusal, in the agent's words.
-    private func stop(_ target: AgentMergeTarget, folders: Set<String>, _ ask: AgentMergeAsk) -> DeleteRefusal? {
-        if let open = removals.dialog(at: target.key) { return DeleteRefusal(.openDialog(open), of: target.name) }
-        let busy = busyStatuses(in: folders, besides: ask.agentID)
+    private func stop(
+        _ target: AgentMergeTarget,
+        folders: Set<String>,
+        _ ask: AgentMergeAsk,
+        on engine: isolated HostEngine
+    ) -> DeleteRefusal? {
+        if let open = engine.removals.dialog(at: target.key) {
+            return DeleteRefusal(.openDialog(open), of: target.name)
+        }
+        let busy = engine.busyStatuses(in: folders, besides: ask.agentID)
         if !busy.isEmpty { return DeleteRefusal(.busy(busy), of: target.name) }
         return ask.facts.hold?.refusal(of: target.name)
     }

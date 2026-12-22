@@ -5,6 +5,7 @@ import DrakkarProtocol
 struct EngineTools {
     let backlog: BacklogTools
     let automations: AutomationTools
+    let workspaces = WorkspaceTools()
     let settings = SettingsTools()
     let flows = FlowTools()
     let connections = ConnectionTools()
@@ -12,12 +13,10 @@ struct EngineTools {
     let applies = ToolApplies()
     private let families: [String: any ToolService]
 
-    init(backlog: BacklogTools, automations: AutomationTools, link: EngineLink) {
+    init(backlog: BacklogTools, automations: AutomationTools) {
         self.backlog = backlog
         self.automations = automations
-        let families: [any ToolService] = [
-            backlog, automations, WorkspaceTools(link: link), settings, flows, connections,
-        ]
+        let families: [any ToolService] = [backlog, automations, workspaces, settings, flows, connections]
         self.families = Dictionary(
             uniqueKeysWithValues: families.flatMap { family in family.names.map { ($0, family) } }
         )
@@ -26,18 +25,5 @@ struct EngineTools {
     /// The family of `tool`, `nil` for a tool the engine does not answer.
     func family(of tool: String) -> (any ToolService)? {
         families[tool]
-    }
-}
-
-/// The workspace tools (`HostEngine+WorkspaceTools`).
-struct WorkspaceTools: ToolService {
-    static var names: Set<String> { HostEngine.workspaceToolNames }
-
-    let link: EngineLink
-
-    var names: Set<String> { Self.names }
-
-    func answer(_ call: AgentToolCall, on engine: isolated HostEngine) async -> AgentToolAnswer {
-        await engine.answerWorkspaceTool(call.params, at: call.place, origin: call.origin)
     }
 }

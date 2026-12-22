@@ -21,7 +21,9 @@ enum MergeToolScenario {
         covers: ScenarioPaths(
             "Sources/DrakkarState/Agents/AgentWorkspaceBroker.swift",
             "Sources/DrakkarState/Agents/AgentWorkspaceBroker+Merge.swift",
-            "Sources/DrakkarHost/Tools/HostEngine+WorkspaceTools.swift",
+            "Sources/DrakkarHost/Tools/WorkspaceTools.swift",
+            "Sources/DrakkarHost/Tools/WorkspaceTools+Facts.swift",
+            "Sources/DrakkarHost/Tools/ToolProject.swift",
             "Sources/DrakkarState/Agents/AgentWorkspaceBroker+Create.swift",
             "Sources/DrakkarState/Agents/ProjectStore+ToolNames.swift",
             "Sources/DrakkarState/Review/Finish/ReviewFinish+AgentMerge.swift",

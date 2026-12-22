@@ -754,9 +754,9 @@ extension WorkspaceCreations {
         named name: String,
         in project: ToolProject,
         on engine: isolated HostEngine
-    ) async -> Result<AddedGroupProject, WorkspaceRefusal> {
+    ) async -> Result<AddedGroupProject, WorkspaceToolRefusal> {
         let refuse = { (text: String) in
-            Result<AddedGroupProject, WorkspaceRefusal>.failure(WorkspaceRefusal(message: text))
+            Result<AddedGroupProject, WorkspaceToolRefusal>.failure(WorkspaceToolRefusal(message: text))
         }
         guard let settings = engine.flows.macSettings else { return refuse(WorkspaceCreationWords.settingsNotTold) }
         guard let folderLayout = project.layout else { return refuse(Self.notLaidOutForCreation(project)) }

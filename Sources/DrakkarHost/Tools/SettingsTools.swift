@@ -88,8 +88,6 @@ struct SettingsSaveAsk {
 //
 // It lives on its engine's actor: what reads or changes it takes that engine.
 final class SettingsTools: ToolService {
-    typealias WorkspaceRefusal = WorkspaceToolRefusal
-
     /// The workspace settings tools the engine answers.
     static var names: Set<String> { WorkspaceSettingsMCPTools.names }
 
@@ -106,11 +104,12 @@ final class SettingsTools: ToolService {
         let (params, place, origin) = (call.params, call.place, call.origin)
         let refuse = { (text: String) in AgentToolAnswer(text: text, isError: true) }
         let folder = URL(filePath: place.folder, directoryHint: .isDirectory)
-        let project = await engine.toolProject(
+        let project = await ToolProject.read(
             of: place,
             holding: folder,
             rows: params.context.rows,
-            names: HostEngine.workspaceNamed(in: params.arguments)
+            names: WorkspaceTools.workspaceNamed(in: params.arguments),
+            on: engine
         )
         let settings = Self.settingsFacts(of: params.context)
         let kept = await keptPreferences(of: settings, on: engine)
@@ -189,16 +188,16 @@ final class SettingsTools: ToolService {
         _ arguments: [String: JSONValue],
         of project: ToolProject,
         told: ToldSettings
-    ) -> Result<(ProjectPreferences, String?), WorkspaceRefusal> {
+    ) -> Result<(ProjectPreferences, String?), WorkspaceToolRefusal> {
         if told.window == nil, told.mac == nil {
-            return .failure(WorkspaceRefusal(message: WorkspaceCreationWords.settingsNotTold))
+            return .failure(WorkspaceToolRefusal(message: WorkspaceCreationWords.settingsNotTold))
         }
         guard let preferences = told.preferences(of: project.root) else {
-            return .failure(WorkspaceRefusal(message: told.notKnown(project.name)))
+            return .failure(WorkspaceToolRefusal(message: told.notKnown(project.name)))
         }
         switch WorkspaceSettingsArguments.project(arguments["project"]) {
         case .success(let name): return .success((preferences, name))
-        case .failure(let error): return .failure(WorkspaceRefusal(message: error.message))
+        case .failure(let error): return .failure(WorkspaceToolRefusal(message: error.message))
         }
     }
 
@@ -224,7 +223,7 @@ final class SettingsTools: ToolService {
         in project: ToolProject,
         _ preferences: ProjectPreferences,
         told: ToldSettings
-    ) -> Result<SettingsProject, WorkspaceRefusal> {
+    ) -> Result<SettingsProject, WorkspaceToolRefusal> {
         let own = SettingsProject(
             root: project.root,
             name: project.name,
@@ -234,20 +233,20 @@ final class SettingsTools: ToolService {
         guard let named else { return .success(own) }
         guard let roots = project.rootProjects else {
             guard named.lowercased() == project.name.lowercased() else {
-                return .failure(WorkspaceRefusal(message: WorkspaceSettingsWords.onlyForFolders(project.name)))
+                return .failure(WorkspaceToolRefusal(message: WorkspaceSettingsWords.onlyForFolders(project.name)))
             }
             return .success(own)
         }
         guard let found = roots.first(where: { $0.name.lowercased() == named.lowercased() }) else {
             return .failure(
-                WorkspaceRefusal(
+                WorkspaceToolRefusal(
                     message: WorkspaceSettingsWords.unknownProject(named, in: project.name, projects: roots.map(\.name))
                 )
             )
         }
         if PathKey.normalized(found.path) == project.key { return .success(own) }
         guard let member = told.preferences(of: found.path) else {
-            return .failure(WorkspaceRefusal(message: told.notKnown(found.name)))
+            return .failure(WorkspaceToolRefusal(message: told.notKnown(found.name)))
         }
         return .success(SettingsProject(root: found.path, name: found.name, preferences: member, isPlain: false))
     }
@@ -312,12 +311,13 @@ final class SettingsTools: ToolService {
         let isMember = target.root != project.root
         let listed =
             isMember
-            ? await engine.toolProject(
+            ? await ToolProject.read(
                 of: AgentWorkspace(
                     project: target.root.path(percentEncoded: false),
                     folder: target.root.path(percentEncoded: false),
                     projectName: target.name
-                )
+                ),
+                on: engine
             ) : project
         var shown = listed.workspaces.map { (name: $0.name, key: $0.key) }
         if isMember {
