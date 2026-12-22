@@ -15,10 +15,10 @@ struct QuitConfirmationTests {
         return quit
     }
 
-    private func workPastTheThreshold(in harness: Harness) -> ActivityHandle {
+    private func workPastTheThreshold(in harness: Harness) async -> ActivityHandle {
         let activities = harness.store.activities
         let handle = activities.begin("Copying", on: .thisMac, by: .user, afterQuit: .startsOver)
-        for activity in activities.activities { activities.update(activity.id) { $0.isDue = true } }
+        #expect(await eventually { !activities.running.isEmpty })
         return handle
     }
 
@@ -35,7 +35,7 @@ struct QuitConfirmationTests {
         let harness = Harness()
         let dialogs = Dialogs()
         let quit = confirmation(harness, dialogs)
-        let handle = workPastTheThreshold(in: harness)
+        let handle = await workPastTheThreshold(in: harness)
         defer { handle.end() }
         var answers: [Bool] = []
         #expect(quit.confirm(asking: []) { answers.append($0) } == .asking)
@@ -58,7 +58,7 @@ struct QuitConfirmationTests {
         let harness = Harness()
         let dialogs = Dialogs()
         let quit = confirmation(harness, dialogs)
-        let handle = workPastTheThreshold(in: harness)
+        let handle = await workPastTheThreshold(in: harness)
         defer { handle.end() }
         var answers: [Bool] = []
         #expect(quit.confirm(asking: [{ false }]) { answers.append($0) } == .asking)
