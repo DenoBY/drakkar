@@ -226,6 +226,7 @@ struct AutomationRecordsTests {
             let run = AutomationRun(
                 id: Self.runID,
                 automationID: Self.automationID,
+                agent: .claude,
                 status: status,
                 startedAt: Self.when,
                 finishedAt: Self.later,
@@ -238,6 +239,13 @@ struct AutomationRecordsTests {
             )
             #expect(try AutomationRun.parse(try run.encoded()) == run)
         }
+    }
+
+    @Test("A run an older host tells of without an agent reads, its agent unknown")
+    func runOfOlderHost() throws {
+        let run = AutomationRun(id: Self.runID, automationID: Self.automationID, status: .done, startedAt: Self.when)
+        #expect(try JSONDecoder().decode(JSONValue.self, from: run.encoded())["agent"] == nil)
+        #expect(try AutomationRun.parse(try run.encoded()).agent == nil)
     }
 
     @Test("A run that is still going keeps its empty fields empty")

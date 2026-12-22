@@ -206,6 +206,7 @@ final class AutomationRunnerFixture: Sendable {
     private let awakeStart: ContinuousClock.Instant
     let wake = FakeWakeState()
     let agent = FakeHeadlessAgent()
+    let otherAgent = FakeHeadlessAgent()
     let banners = FakeBanners()
     let hold = RecordingSleepHold()
     /// The engines of the runners, which live as long as the fixture.
@@ -271,7 +272,7 @@ final class AutomationRunnerFixture: Sendable {
         let program = "/Applications/Drakkar.app/Contents/MacOS/Drakkar"
         return AutomationRunnerParts(
             folder: support.url,
-            agents: [.claude: agent ?? self.agent],
+            agents: [.claude: agent ?? self.agent, .shell: otherAgent],
             sessions: AgentDefinitions.known.sessionVariables,
             connections: MacAutomationConnections(folder: support, connections: connections, program: program),
             processes: SystemProcessRunner(),

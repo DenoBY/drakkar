@@ -28,13 +28,22 @@ package struct AutomationRunStore: Sendable {
 
     enum RunVersions: Int, DataFileVersions {
         case v1 = 1
+        case v2 = 2
 
         static let kind = DataFileKind.userData
 
         func upgraded(_ file: JSONValue) -> JSONValue? {
             switch self {
-            case .v1: nil
+            case .v1: Self.namingAgent(file)
+            case .v2: nil
             }
+        }
+
+        private static func namingAgent(_ file: JSONValue) -> JSONValue? {
+            guard case .object(var run) = file else { return nil }
+            let onlyAgentOfVersion1 = "claude"
+            run["agent"] = .string(onlyAgentOfVersion1)
+            return .object(run)
         }
     }
 
@@ -376,6 +385,12 @@ package struct InboxFolder: Sendable {
 
 /// Keeps what runs leave behind within its limits.
 struct AutomationStorageCleaner: Sendable {
+    struct GoneSession: Hashable {
+        var id: String
+        /// The agent of its run; `nil` when no record of the run is left.
+        var agent: AgentKind?
+    }
+
     let runs: AutomationRunStore
     let inbox: InboxFolder
 
@@ -383,7 +398,7 @@ struct AutomationStorageCleaner: Sendable {
     ///
     /// - Parameter automation: The automation.
     /// - Returns: The sessions no record or item names any more, for the agent to forget.
-    func prune(_ automation: UUID) -> Set<String> {
+    func prune(_ automation: UUID) -> [GoneSession] {
         let allRuns = runs.runs(of: automation)
         let keptRuns = allRuns.prefix(AutomationRunStore.keptRuns)
         let goneRuns = allRuns.dropFirst(AutomationRunStore.keptRuns).filter { $0.status != .running }
@@ -398,8 +413,12 @@ struct AutomationStorageCleaner: Sendable {
         let goneIDs = Set(goneItems.map(\.id))
         var named = Set(keptRuns.compactMap(\.sessionID))
         named.formUnion(items.filter { !goneIDs.contains($0.id) }.compactMap(\.sessionID))
+        let agents = Dictionary(
+            allRuns.compactMap { run in run.sessionID.map { ($0, run.agent) } },
+            uniquingKeysWith: { newer, older in newer ?? older }
+        )
         let candidates = goneRuns.compactMap(\.sessionID) + goneItems.compactMap(\.sessionID)
-        return Set(candidates).subtracting(named)
+        return Set(candidates).subtracting(named).map { GoneSession(id: $0, agent: agents[$0] ?? nil) }
     }
 
     /// The order archived items go in beyond the limit: run failures first, as every good run archives them and they
