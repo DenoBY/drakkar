@@ -27,10 +27,10 @@ enum ControlMetrics {
     /// Labels in segments sit a little left of the padding.
     static let segmentPull: CGFloat = DesignTokens.Space.s2
     static let segmentTrim: CGFloat = DesignTokens.Space.s4
-    static let floatingSegmentsInset: CGFloat = 2
-    static let floatingSegmentHeight: CGFloat = 22
-    static let floatingSegmentPadding: CGFloat = 7
-    static let iconSegmentWidth: CGFloat = 26
+    static let floatingSegmentsInset: CGFloat = DesignTokens.Space.s2
+    static let floatingSegmentHeight: CGFloat = DesignTokens.Size.s22
+    static let floatingSegmentPadding: CGFloat = DesignTokens.Space.s7
+    static let iconSegmentWidth: CGFloat = DesignTokens.Size.s26
     static let iconSegmentIcon: CGFloat = 14
     /// Filter chip: `padding: 0 6px`, 18 points tall, × 16 points.
     static let chipPadding: CGFloat = DesignTokens.Space.s6
@@ -509,7 +509,7 @@ package class SegmentedControl: SegmentTrack {
         /// settings): `border-divider`, radius 6, segments 4, no fill of its own, the unchosen labels `text-muted`.
         case row
         /// 22-point segments in a 2-point inset track, for a group floating over a file (Markdown's modes, the picture
-        /// zoom): `surface-chrome`, `border-control`, radius 8, the unchosen `text-muted`, lit under the pointer.
+        /// zoom): `surface-chrome`, `border-control`, radius 8, the unchosen `text-muted`.
         case floating
 
         /// Space between the track's border and the segments.
@@ -571,8 +571,10 @@ package class SegmentedControl: SegmentTrack {
             self == .row || self == .floating ? Theme.Color.textMuted : Theme.Color.textBody
         }
 
-        /// The fill of a segment under the pointer; `nil` for a size that does not light.
-        package var hoverFill: RGBA? { self == .floating ? Theme.Color.surfaceSelected : nil }
+        /// The fill of a segment not chosen under the pointer: one step over the track, well under the chosen one's.
+        package var hoverFill: RGBA {
+            self == .floating ? Theme.Color.surfaceSelectedInactive : Theme.Color.surfaceChrome
+        }
 
         package var segmentPadding: CGFloat {
             switch self {

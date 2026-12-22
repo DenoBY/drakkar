@@ -662,12 +662,13 @@ struct SettingsSegment: Identifiable {
 ///
 /// Small, 26 tall, by default: the chosen segment `surface-pressed` in a `surface-terminal` track with a
 /// `border-divider` border, labels as large as the Settings fields'. A row's (`copy | sync`) is the control's own
-/// size 18 with its labels. A choice that can't be picked is grey and still says on hover why.
+/// size 18 with its labels. One not chosen lights quietly under the pointer. A choice that can't be picked is grey and still says on hover why.
 struct KitSegmented: View {
     var options: [SettingsSegment]
     var selected: String
     var size: SegmentedControl.Size = .small
     var pick: (String) -> Void
+    @State private var hoveredOption: String?
     @Environment(\.settingsFonts) private var fonts
 
     /// Settings' small segments take the fields' labels and padding; every other size keeps its own.
@@ -679,6 +680,7 @@ struct KitSegmented: View {
         HStack(spacing: size.gap) {
             ForEach(options) { option in
                 let isOn = option.id == selected
+                let isLit = option.isEnabled && option.id == hoveredOption
                 Button {
                     if option.isEnabled { pick(option.id) }
                 } label: {
@@ -690,7 +692,7 @@ struct KitSegmented: View {
                         Text(option.label)
                             .foregroundStyle(
                                 (option.isEnabled
-                                    ? (isOn ? Theme.Color.textPrimary : size.unchosenText)
+                                    ? (isOn || isLit ? Theme.Color.textPrimary : size.unchosenText)
                                     : Theme.Color.textDisabled)
                                     .color
                             )
@@ -712,9 +714,12 @@ struct KitSegmented: View {
                     .frame(height: size.segmentHeight)
                     .background(
                         RoundedRectangle(cornerRadius: size.segmentRadius)
-                            .fill(isOn ? Theme.Color.surfacePressed.color : Color.clear)
+                            .fill(isOn ? Theme.Color.surfacePressed.color : isLit ? size.hoverFill.color : Color.clear)
                     )
                     .contentShape(Rectangle())
+                }
+                .onHover { inside in
+                    if inside { hoveredOption = option.id } else if isLit { hoveredOption = nil }
                 }
                 // Not `.disabled`: a grey choice still says on hover why it is.
                 .settingsButtonStyle(enabled: option.isEnabled)
