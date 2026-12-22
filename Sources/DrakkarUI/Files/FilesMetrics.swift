@@ -171,7 +171,6 @@ enum FilesMetrics {
     /// The branch icon of the bars over a conflicted file and its comparison of HEAD and incoming:
     /// 13 points.
     static let conflictBarIcon: CGFloat = 13
-    /// Chevrons are stroked 2.4 on the 24 grid.
     /// Left inset of the panels' rows: `padding: 0 9px 0 14px`.
     static let panelInset: CGFloat = DesignTokens.Space.s14
     /// Status bar: `gap: 18px`.

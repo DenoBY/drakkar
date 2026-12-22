@@ -27,7 +27,6 @@ enum LogTableMetrics {
     static let chipIconGap: CGFloat = DesignTokens.Space.s4
     static let chipTwinOffset: CGFloat = 6
     static let chipGap: CGFloat = DesignTokens.Space.s8
-    /// The tag icon on its 24-point grid: the outline that parts a twin's icons and the hole.
     static let tagHole = CGRect(x: 5.9, y: 5.9, width: 3.2, height: 3.2)
     /// Least name width a chip shortens to; shorter forms say nothing.
     static let chipMinimumText: CGFloat = DesignTokens.Size.s30

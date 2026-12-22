@@ -597,7 +597,7 @@ struct SettingsSelect: View {
                                 SettingsTick(isOn: isOn).frame(width: MenuTick.column)
                                 if let icon = option.icon { optionIcon(icon, isEnabled: option.isEnabled) }
                                 VStack(alignment: .leading, spacing: SettingsMetrics.menuDetailGap) {
-                                    Text(option.label).font(isOn && boldsCurrent && !monoLabels ? currentLabelFont : labelFont)
+                                    Text(option.label).font(isOn ? currentLabelFont : labelFont)
                                         .foregroundStyle(
                                             (option.isEnabled ? Theme.Color.textPrimary : Theme.Color.textDisabled)
                                                 .color
@@ -683,7 +683,8 @@ struct SettingsSelect: View {
     }
 
     private var currentLabelFont: Font {
-        fonts.font(compact ? DesignTokens.Text.button : DesignTokens.Text.bodySemibold)
+        guard boldsCurrent, !monoLabels else { return labelFont }
+        return fonts.font(compact ? DesignTokens.Text.button : DesignTokens.Text.bodySemibold)
     }
 
     private func optionIcon(_ icon: Icon, isEnabled: Bool) -> some View {
