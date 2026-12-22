@@ -44,7 +44,7 @@ struct SessionsOverHostTests {
             root = try temp.folder("work/sundial")
             workspaces = try temp.folder("work/sundial/.worktrees")
             let platform = WatchedPlatform(watcher: hostWatcher, follower: hostWatcher)
-            engine = HostEngine(
+            engine = HostEngine.userMacForTests(
                 identity: HostEngine.Identity(hostId: HostID(rawValue: "mac"), build: "test"),
                 platform: platform,
                 storage: .inMemory,

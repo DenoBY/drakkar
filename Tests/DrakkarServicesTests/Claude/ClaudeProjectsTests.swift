@@ -104,7 +104,7 @@ struct ClaudeProjectsTests {
         try transcript(folder, "b", cwd: path(copy), age: 5)
         let home = ClaudeFolders(root: folder.url.appending(path: "claude", directoryHint: .isDirectory))
         let root = folder.url.appending(path: "elsewhere/worktrees", directoryHint: .isDirectory)
-        let engine = HostEngine(
+        let engine = HostEngine.userMacForTests(
             identity: HostEngine.Identity(hostId: HostID(rawValue: "mac"), build: "test"),
             platform: ProjectsPlatform(),
             storage: .inMemory,

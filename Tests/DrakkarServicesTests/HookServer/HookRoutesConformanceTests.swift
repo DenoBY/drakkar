@@ -23,8 +23,7 @@ struct HookRoutesConformanceTests {
 
     private func served(_ body: (LocalHookServer, HookEndpoint) async throws -> Void) async throws {
         let temp = try TempFolder()
-        let engine = HostEngine(
-            role: .userMac,
+        let engine = HostEngine.userMacForTests(
             identity: HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: "test"),
             platform: DarwinPlatform(
                 processes: SystemProcessRunner(),

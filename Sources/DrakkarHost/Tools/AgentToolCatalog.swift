@@ -79,9 +79,9 @@ extension HostEngine {
         AgentToolCatalog(
             machine: role.machine,
             agents: deleter.agents,
-            hasAutomations: tools.automations.parts != nil,
-            hasConnections: connectionsBook != nil,
-            editsConnections: role.editsConnections && connectionsBook != nil,
+            hasAutomations: tools.automations.servesAutomations,
+            hasConnections: servesConnections,
+            editsConnections: editsConnections,
             scratchHasProjectTools: role.servesScratchBacklogAndFlows,
             scratchHasAutomationTools: role.scratchHasAutomationTools
         )

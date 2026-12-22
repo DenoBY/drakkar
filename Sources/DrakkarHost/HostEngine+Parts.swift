@@ -10,30 +10,6 @@ import DrakkarProtocol
 // The engine's init builds its parts in these steps, each in the order of the last: what a part starts as it is made
 // starts in the same order every time.
 extension HostEngine {
-    /// What the engine's init was given that its parts are made of.
-    struct Given {
-        let role: Role
-        let identity: Identity
-        let platform: any HostPlatform
-        let storage: HostStorage
-        let adapters: HostAgentAdapters
-        let home: URL
-        let gitAccess: GitAccess?
-        let languageServers: LanguageServerSetup?
-        let connections: (any ConnectionsBook)?
-        /// The copy of the Mac's connections, a server's only.
-        let replica: ConnectionStore?
-        let automations: AutomationRunnerParts?
-        let ask: AskParts?
-        let flowCommands: (any ProcessRunner)?
-        let flowPlugins: FlowPluginSetup?
-        let listInventory: (any WorktreeInventory)?
-        let deleteParts: DeleteParts
-        let settingsFiles: (any WorkspaceSettingsReading)?
-        let liveSessions: (@Sendable () -> AsyncStream<[AgentPresence]>)?
-        let background: TaskBag
-    }
-
     /// The machine's git, files, flows and lists of workspaces.
     struct WorkspaceParts {
         let git: CLIGitClient
@@ -84,7 +60,7 @@ extension HostEngine {
             flows = FlowsKeeper(folder: given.role.keepsFlows ? given.storage.folder : nil, log: platform.log)
             flowChecks = FlowChecks(
                 tree: { try await git.worktreeTree(in: $0) },
-                commands: given.flowCommands ?? platform.processes,
+                commands: given.seams.flowCommands ?? platform.processes,
                 log: platform.log,
                 snapshotLimit: FlowLine.snapshotLimit
             )
@@ -110,7 +86,7 @@ extension HostEngine {
             self.listNews = listNews
             (forgottenPanes, forgotten) = AsyncStream.makeStream(of: String.self)
             let lists = WorkspaceLists(
-                inventory: given.listInventory ?? inventory,
+                inventory: given.seams.listInventory ?? inventory,
                 git: git,
                 watcher: platform.watcher,
                 agents: agents,
@@ -167,7 +143,7 @@ extension HostEngine {
                 teardowns: TrashTeardownLedger(folder: storage.folder, log: platform.log),
                 languageServerIndexes: indexes,
                 worktreesChanged: { [lists = folders.lists] in await lists.readAgain($0) },
-                settingsFiles: given.settingsFiles
+                settingsFiles: given.seams.settingsFiles
             )
             self.maker = maker
             let moves = MoveFolders(
@@ -198,7 +174,7 @@ extension HostEngine {
                 home: PathKey.plain(given.home)
             )
             let sessionStore = sessions.store
-            liveSessionUpdates = given.liveSessions ?? { sessionStore.liveSessionUpdates() }
+            liveSessionUpdates = given.seams.liveSessions ?? { sessionStore.liveSessionUpdates() }
             (toldTurns, turnTold) = AsyncStream.makeStream(of: ToldTurnFact.self)
             (toldWork, workTold) = AsyncStream.makeStream(of: ToldWork.self)
             workSource = WorkspaceWorkSource()
@@ -243,7 +219,7 @@ extension HostEngine {
             self.agentFiles = agentFiles
             let processes = MachineProcesses(table: platform.processTable, probes: folders.probes)
             self.processes = processes
-            let deleteParts = given.deleteParts
+            let deleteParts = given.seams.deleteParts
             let maker = machine.maker
             let remover = deleteParts.remover ?? maker
             // The engine's own maker runs a purge's teardowns as parts of its job, which a stop reaches.

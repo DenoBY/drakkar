@@ -23,7 +23,7 @@ extension LocalHost {
         connections: (any ConnectionsBook)? = nil
     ) -> LocalHost {
         let identity = HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: "test")
-        let engine = HostEngine(
+        let engine = HostEngine.userMacForTests(
             identity: identity,
             // Never the Mac's power state: the windows turn Keep awake on.
             platform: DarwinPlatform(processes: processes, trash: trash, sleepHold: NoSleepHold()),

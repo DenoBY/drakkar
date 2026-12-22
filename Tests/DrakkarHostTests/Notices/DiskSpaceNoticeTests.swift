@@ -10,7 +10,7 @@ struct DiskSpaceNoticeTests {
     private let gib: Int64 = 1 << 30
 
     private func engine() -> HostEngine {
-        HostEngine(
+        HostEngine.userMacForTests(
             identity: HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: "test-build"),
             platform: InProcessHost.systemPlatform,
             storage: .inMemory,

@@ -42,8 +42,7 @@ struct AgentRunTests {
             let platformName = try #require(setup.installer.platformName)
             program = setup.folders.root.appending(path: "versions/2.1.319/\(platformName)/claude")
             try ProcessStarts.writeProgram("#!/bin/sh\n", to: program)
-            engine = HostEngine(
-                role: .server,
+            engine = HostEngine.serverForTests(
                 identity: HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: "test-build"),
                 platform: platform,
                 storage: .inMemory,

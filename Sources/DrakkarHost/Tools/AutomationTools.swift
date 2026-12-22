@@ -19,6 +19,7 @@ struct AutomationTools: ToolService {
 
     /// The machine's automations, `nil` for a host without them.
     let parts: AutomationRunnerParts?
+    var servesAutomations: Bool { parts != nil }
     /// The machine as the guide and a save's answer name it.
     let machine: AutomationToolMachine
     /// The engine, which knows the panes and their agents.

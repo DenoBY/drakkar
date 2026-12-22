@@ -23,7 +23,7 @@ struct WorktreesOverHostTests {
 
     /// The engine, which the test keeps while it calls, and its worktrees through a connected client.
     private static func connected(home: URL) async throws -> (engine: HostEngine, worktrees: HostWorktrees) {
-        let engine = HostEngine(
+        let engine = HostEngine.userMacForTests(
             identity: HostEngine.Identity(hostId: HostID(rawValue: "mac"), build: "test"),
             platform: DarwinPlatform(processes: TempRepository.appRunner),
             storage: .inMemory,

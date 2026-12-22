@@ -32,7 +32,7 @@
         func pmsetSeesTheHold() async throws {
             let hold = PowerAssertionHold()
             defer { hold.release() }
-            let engine = HostEngine(
+            let engine = HostEngine.userMacForTests(
                 identity: HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: "test-build"),
                 platform: HoldingPlatform(sleepHold: hold),
                 storage: .inMemory,
@@ -41,7 +41,7 @@
                     registry: AgentRegistry([])
                 ),
                 keepAwake: true,
-                awakeReleaseDelay: .zero
+                seams: HostEngine.TestSeams(awakeReleaseDelay: .zero)
             )
             let session = "55555555-5555-4555-8555-555555555555"
             #expect(try !assertions().contains("Drakkar"))

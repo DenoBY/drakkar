@@ -97,98 +97,26 @@ package actor HostEngine {
     let tools: EngineTools
     /// The machine's connections, which its agents' connection tools reach; `nil` for a host without them.
     nonisolated let connectionsBook: (any ConnectionsBook)?
+    nonisolated var servesConnections: Bool { connectionsBook != nil }
     /// What changes the machine's connections: the user's Mac's book (``Role/editsConnections``), `nil` elsewhere.
     nonisolated let connectionEdits: (any ConnectionsBookEdits)?
+    nonisolated var editsConnections: Bool { connectionEdits != nil }
     /// The deletes, the staged values and what the clients were last told of the machine's connections.
     let connections: EngineConnections
 
     /// How long a daemon that gave way waits for its caller to hang up on the answer before it ends anyway.
     static let hangUpWait: Duration = .seconds(10)
 
-    /// Creates the engine of a host; the app, the daemon and the background program make theirs with the factory of
-    /// their ``Role``: `userMac`, `server`, `scheduler`.
-    ///
-    /// - Parameters:
-    ///   - role: The machine it serves.
-    ///   - identity: Who the host is in the handshake.
-    ///   - platform: The machine it runs on.
-    ///   - storage: Where it keeps the backlogs, Review's notes and the projects' preferences, the index of the
-    ///     sessions and the workspace run log.
-    ///   - adapters: The agents it runs: whose hooks it reads, whose sessions it reads, whose files its workspaces
-    ///     sync and whose copy folders git leaves out; their setups, where the host installs and signs them in for its
-    ///     agents, are what `agentSetup.*` serves and `agent.run` launches.
-    ///   - home: The user's home folder, for the agents' rules of where their copies live.
-    ///   - gitAccess: The server's own way to its projects' remotes, which `gitAccess.*` serves; `nil` where git is
-    ///     the user's own, as on a Mac.
-    ///   - languageServers: Where the editors' language servers, which `lsp.*` runs, find their programs; `nil` for a
-    ///     host that runs none, as in a test of something else.
-    ///   - connections: The machine's connections, which its agents' connection tools reach: the user's Mac's own,
-    ///     which `connectionBook.*` changes, or the copy of them a server keeps (``ServerConnectionsBook``); `nil` for a
-    ///     host without them, as in a test of something else.
-    ///   - connectionReplica: The copy of the Mac's connections a server keeps, which `connection.*` serves to the Mac's
-    ///     sync and whose sign-ins the `connectionSignIns` topic tells; only a server's.
-    ///   - automations: The machine's automations, which `automation.*` and `inbox.*` serve and the topics
-    ///     `automations`, `runs`, `inbox` and `automationRequests` follow; `nil` for a host without them, as in a test
-    ///     of something else.
-    ///   - ask: What answers questions about the code of the machine's copies, which `ask.*` serves; `nil` for a host
-    ///     without them, as in a test of something else.
-    ///   - daemon: The daemon the engine runs in, `nil` inside the app.
-    ///   - flowCommands: Runs the commands of the flows' checks in place of the platform's programs, such as a test's
-    ///     script; `nil` runs them as the platform runs any program.
-    ///   - flowPlugins: Where the engine builds its agents' flow plugins; `nil` builds none.
-    ///   - flowFold: Folds a title for the id of a line or set a flow tool adds, as the Mac's flows name them: the
-    ///     app's on this Mac. `nil` only lowercases it, as a server's build lacks the transliteration of full
-    ///     Foundation, so the id of a title in another script may differ from the Mac's.
-    ///   - keepAwake: The user's setting: keep the machine awake while its agents and automations work.
-    ///   - awakeReleaseDelay: How long nothing has to work before the machine may sleep again.
-    ///   - configuration: The timings of its connections.
-    ///   - turnTimings: How long it waits, and how often it checks, for the turns of its agents.
-    ///   - retireWait: How long a Delete waits for the clients to retire the tabs of its folders.
-    ///   - connectionUndoWindow: How long the Undo of a deleted connection works.
-    ///   - liveSessions: What the agents' session registry tells of their processes, each time it changes; `nil` for
-    ///     the registry the default agent's adapter reads.
-    ///   - listInventory: Reads the projects' lists of workspaces in place of the disk, such as a client's fake
-    ///     repository in a test, whose projects ``layOut(_:as:)`` gives; `nil` reads the disk.
-    ///   - deleteParts: What the engine's own Deletes remove with, check processes with and time their wait for the
-    ///     clients with, in place of its own, such as a test's spies over the same disk.
-    ///   - settingsFiles: Reads the projects' workspace settings for the engine's maker in place of the disk, such as
-    ///     a test's gate over it; `nil` reads the disk.
-    package init(
-        role: Role = .userMac,
-        identity: Identity,
-        platform: any HostPlatform,
-        storage: HostStorage,
-        adapters: HostAgentAdapters,
-        home: URL = FileManager.default.homeDirectoryForCurrentUser,
-        gitAccess: GitAccess? = nil,
-        languageServers: LanguageServerSetup? = nil,
-        connections: (any ConnectionsBook)? = nil,
-        connectionReplica: ConnectionStore? = nil,
-        automations: AutomationRunnerParts? = nil,
-        ask: AskParts? = nil,
-        daemon: (any HostDaemonControl)? = nil,
-        flowCommands: (any ProcessRunner)? = nil,
-        flowPlugins: FlowPluginSetup? = nil,
-        flowFold: (@Sendable (String) -> String)? = nil,
-        keepAwake: Bool = false,
-        awakeReleaseDelay: Duration = HostEngine.awakeReleaseDelay,
-        configuration: FrameConnection.Configuration = FrameConnection.Configuration(),
-        turnTimings: AgentTurnTimings = AgentTurnTimings(),
-        retireWait: Duration = HostEngine.retireWait,
-        connectionUndoWindow: Duration = RemovedConnection.undoWindow,
-        liveSessions: (@Sendable () -> AsyncStream<[AgentPresence]>)? = nil,
-        listInventory: (any WorktreeInventory)? = nil,
-        deleteParts: DeleteParts = DeleteParts(),
-        settingsFiles: (any WorkspaceSettingsReading)? = nil
-    ) {
+    init(_ given: Given) {
+        let (role, identity, platform, adapters) = (given.role, given.identity, given.platform, given.adapters)
+        let (storage, seams) = (given.storage, given.seams)
         self.identity = identity
-        let background = TaskBag()
-        self.background = background
+        background = given.background
         notices = NoticeBook(folder: role.keepsNotices ? storage.folder : nil, log: platform.log)
-        awake = AwakeKeeper(hold: platform.sleepHold, enabled: keepAwake, releaseDelay: awakeReleaseDelay)
+        awake = AwakeKeeper(hold: platform.sleepHold, enabled: given.keepAwake, releaseDelay: seams.awakeReleaseDelay)
         let runId = UUID()
         self.runId = runId
-        homeFolder = PathKey.plain(home)
+        homeFolder = PathKey.plain(given.home)
         journal = EventJournal(hostId: identity.hostId, runId: runId, capacity: Self.journalCapacity)
         self.platform = platform
         window = WindowAnswers(
@@ -197,40 +125,18 @@ package actor HostEngine {
                 log: platform.log
             )
         )
-        self.daemon = daemon
-        self.configuration = configuration
+        daemon = given.daemon
+        configuration = given.configuration
         removals = EngineRemovals(
-            retireWait: RetireWait(duration: retireWait, after: deleteParts.afterRetireWait)
+            retireWait: RetireWait(duration: given.retireWait, after: seams.deleteParts.afterRetireWait)
         )
-        connectionsBook = connections
-        assert(connectionReplica == nil || role == .server, "Only a server keeps a copy of the Mac's connections")
-        assert(!role.editsConnections || connections == nil || connections?.edits != nil, "The Mac's book changes")
-        connectionEdits = role.editsConnections ? connections?.edits : nil
-        self.connections = EngineConnections(undoWindow: connectionUndoWindow)
+        connectionsBook = given.connections
+        connectionEdits = given.connectionEdits
+        connections = EngineConnections(undoWindow: seams.connectionUndoWindow)
         self.role = role
         launchFiles = AgentLaunchFileKeeper(log: platform.log)
         self.adapters = adapters
-        let given = Given(
-            role: role,
-            identity: identity,
-            platform: platform,
-            storage: storage,
-            adapters: adapters,
-            home: home,
-            gitAccess: gitAccess,
-            languageServers: languageServers,
-            connections: connections,
-            replica: role == .server ? connectionReplica : nil,
-            automations: automations,
-            ask: ask,
-            flowCommands: flowCommands,
-            flowPlugins: flowPlugins,
-            listInventory: listInventory,
-            deleteParts: deleteParts,
-            settingsFiles: settingsFiles,
-            liveSessions: liveSessions,
-            background: background
-        )
+        let turnTimings = seams.turnTimings
         let folders = WorkspaceParts(given)
         let machine = SessionParts(given, folders)
         let serving = ServiceParts(given, folders, machine)
@@ -238,7 +144,7 @@ package actor HostEngine {
         flows = EngineFlows(
             kept: folders.flows,
             builder: folders.flowPluginBuilder,
-            fold: flowFold ?? { $0.lowercased() }
+            fold: given.flowFold
         )
         flowChecks = folders.flowChecks
         places = folders.places
