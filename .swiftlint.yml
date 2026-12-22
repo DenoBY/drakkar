@@ -455,7 +455,7 @@ custom_rules:
       - "Sources/DrakkarUI/(Components|Theme)/.*"
       # The title in the middle of a window's title bar.
       - "Sources/DrakkarUI/App/AppChrome\\.swift"
-    regex: "\\.multilineTextAlignment\\(\\.center\\)|\\b\\w*[tT]itle\\??\\.alignment = \\.center\\b|\\b(IconView|MachineIcon|SettingsIcon)\\([^\\n]*\\b\\w*[eE]mpty\\w*|\\bEmptyStateMetrics\\."
+    regex: "\\.multilineTextAlignment\\(\\.center\\)|\\b(\\w*[tT]itle|empty\\w*)\\??\\.alignment = \\.center\\b|\\b(IconView|MachineIcon|SettingsIcon)\\([^\\n]*\\b\\w*[eE]mpty\\w*|\\bEmptyStateMetrics\\."
     excluded_match_kinds: [comment, doccomment]
     message: "An empty area says so with EmptyStateView (KitEmptyState in SwiftUI): icon, title, muted text and buttons in the middle; do not lay it out again"
     severity: error
@@ -612,7 +612,7 @@ custom_rules:
   # part the composition root forgets does not compile.
   window_hooks_wiring:
     included: "Sources/DrakkarUI/Window/Window(Hooks|Parts)\\.swift"
-    regex: "class\\s+WindowHooks\\s*\\{(?:(?!\\n\\})[\\s\\S])*?\\n    ((package|internal|weak)\\s+)*var\\s+(?!activatesApp\\b)\\w+\\s*:[^{\\n]*$|struct\\s+WindowParts\\s*\\{(?:(?!\\n\\})[\\s\\S])*?\\binit\\((?:[^()=]|\\([^()]*\\))*=\\s"
+    regex: "class\\s+WindowHooks\\s*\\{(?:(?!\\n\\})[\\s\\S])*?\\n    (@\\w+\\s+)*((package|internal|weak|public|private(?=\\(set\\)))(\\(set\\))?\\s+)*var\\s+(?!activatesApp\\b)\\w+\\s*(=|:[^{\\n]*($|\\{\\s*(didSet|willSet)))|struct\\s+WindowParts\\s*\\{(?:(?!\\n\\})[\\s\\S])*?\\bvar\\s+(\\w+)\\s*:(?![\\s\\S]*\\bself\\.\\8 = )[^{\\n]*\\n|struct\\s+WindowParts\\s*\\{(?:(?!\\n\\})[\\s\\S])*?\\binit\\((?:[^()=]|\\([^()]*\\))*=\\s"
     message: "ARCH-6: a part of the window is a field of WindowParts, required by its init and given to WindowHooks.install: one set on its own, or with a default, is silently missing when the wiring is forgotten"
     severity: error
   branch_name_rules:
