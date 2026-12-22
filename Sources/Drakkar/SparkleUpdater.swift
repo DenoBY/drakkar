@@ -57,6 +57,13 @@ final class SparkleUpdater: NSObject, AppUpdater {
 
     private static let log = DrakkarLog(.system)
 
+    /// Creates an updater that tells `onEvent` without ``start(automatic:onEvent:)``, for a test that calls it as
+    /// Sparkle does.
+    convenience init(onEvent: @escaping (AppUpdaterEvent) -> Void) {
+        self.init()
+        self.onEvent = onEvent
+    }
+
     func start(automatic: Bool, onEvent: @escaping (AppUpdaterEvent) -> Void) {
         guard updater == nil else { return }
         self.onEvent = onEvent

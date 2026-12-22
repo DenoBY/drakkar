@@ -154,6 +154,12 @@ enum Scenarios {
         ("server-automations", ServerAutomationsScenario.scenario),
     ])
 
+    /// Code no scenario can reach, held by unit tests: a changed file here calls for no scenario.
+    static let unitTested = ScenarioPaths(
+        // Scenarios play the updates (``PlayedUpdater``); DrakkarTests call it as Sparkle does.
+        "Sources/Drakkar/SparkleUpdater.swift"
+    )
+
     /// Code every scenario goes through: a change here runs them all on `--changed`.
     static let shared = ScenarioPaths(
         "Package.swift",
@@ -463,7 +469,14 @@ enum Scenarios {
         let changed = input.components(separatedBy: "\n").filter { !$0.isEmpty }
         let gone = Set(changed.filter { !FileManager.default.fileExists(atPath: $0) })
         let toolPaths = tools.names.compactMap { tools[$0]?.covers }
-        let plan = ScenarioPlan(changed: changed, scenarios: scenarios, shared: shared, gone: gone, manual: toolPaths)
+        let plan = ScenarioPlan(
+            changed: changed,
+            scenarios: scenarios,
+            shared: shared,
+            gone: gone,
+            manual: toolPaths,
+            unitTested: unitTested
+        )
         ScenarioOutput.line(plan.lines.joined(separator: "\n"))
         return 0
     }
@@ -493,7 +506,8 @@ enum Scenarios {
     /// Covered paths missing from the current folder: a folder entry must be a folder, a file entry a file.
     private static var missingPaths: [String] {
         let owners =
-            [("shared", shared)] + catalog.names.compactMap { name in catalog[name].map { (name, $0.covers) } }
+            [("shared", shared), ("unitTested", unitTested)]
+            + catalog.names.compactMap { name in catalog[name].map { (name, $0.covers) } }
         return owners.flatMap { owner, paths in
             paths.entries.compactMap { entry in
                 var isFolder: ObjCBool = false
