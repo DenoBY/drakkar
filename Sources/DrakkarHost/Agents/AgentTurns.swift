@@ -41,6 +41,7 @@ struct AgentTurns {
 
     /// The one place the host falls back to the default agent: nothing told it the agent of the pane or the call.
     private static func kind(told kind: AgentKind?) -> AgentKind { kind ?? .defaultAgent }
+    // swiftlint:disable:previous default_agent_fallback - nothing told the host the agent of the pane or the call
 
     static func changeAuthor(seenInPane kind: AgentKind?) -> AgentKind { self.kind(told: kind) }
 

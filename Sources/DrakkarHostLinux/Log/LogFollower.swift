@@ -105,6 +105,7 @@ package enum LogFollower {
     /// - Returns: The offset at a moment given in seconds since 1970.
     package static func utcOffset(zone: String?, fallback: Int?) -> (Int64) -> Int {
         if let zone, hasRules(of: zone) {
+            // swiftlint:disable:next process_environment - `log --follow` runs in its own process, without libghostty
             setenv("TZ", zone, 1)
             tzset()
             return localOffset
