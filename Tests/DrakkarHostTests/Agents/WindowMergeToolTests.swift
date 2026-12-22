@@ -170,7 +170,7 @@ struct WindowMergeToolTests {
             return
         }
         #expect(went.deferred == .deferred(keptBranch: nil))
-        #expect(await fixture.server.engine.deletes.deferred["pane-ws"] != nil)
+        #expect(await fixture.server.engine.isolated { $0.removals.deferred["pane-ws"] != nil })
         await fixture.server.finish()
     }
 

@@ -15,7 +15,7 @@ import DrakkarProtocol
 extension HostEngine {
     /// The tools the engine answers only for an agent's own call to `/mcp`: the workspace settings tool that saves the
     /// settings, which the Mac owns.
-    static let agentOnlyToolNames = workspaceToolNames.union(settingsToolNames).subtracting(clientToolNames)
+    static let agentOnlyToolNames = WorkspaceTools.names.union(SettingsTools.names).subtracting(clientToolNames)
 
     /// The workspace and workspace settings tools the engine answers for the Mac's window too: what only the window
     /// knows comes as ``PaneToolFacts``, and what only it can do it applies
@@ -43,20 +43,21 @@ extension HostEngine {
     func answerTool(_ params: AgentToolParams, origin: String? = nil, agent: AgentKind) async -> AgentToolAnswer {
         if let origin, let answer = await answerWindowCall(params, origin: origin, agent: agent) { return answer }
         guard let place = toolPlace(of: params.agentID) else {
-            guard let folder = scratchAgents[params.agentID] else {
+            guard let folder = turns.scratchFolders[params.agentID] else {
                 return AgentToolAnswer(text: Self.unknownPane(params.agentID), isError: true)
             }
-            guard Self.scratchToolNames.contains(params.tool) else {
+            guard ConnectionTools.scratchNames.contains(params.tool) else {
                 return AgentToolAnswer(text: DrakkarMCPTools.scratchRefusal(params.tool), isError: true)
             }
-            return await answerScratchConnectionTool(params, folder: folder, agent: agent)
+            return await tools.connections.answerScratch(params, folder: folder, agent: agent, on: self)
         }
         guard let family = tools.family(of: params.tool),
             origin == nil || !Self.agentOnlyToolNames.contains(params.tool)
         else {
             return AgentToolAnswer(text: DrakkarMCPTools.noTool(params.tool), isError: true)
         }
-        return await family.answer(AgentToolCall(params: params, place: place, origin: origin, agent: agent))
+        let call = AgentToolCall(params: params, place: place, origin: origin, agent: agent)
+        return await family.answer(call, on: self)
     }
 
     func answerClientTool(_ params: AgentToolParams, origin: String) async -> AgentToolAnswer {
@@ -79,7 +80,7 @@ extension HostEngine {
         let noTool = AgentToolAnswer(text: DrakkarMCPTools.noTool(params.tool), isError: true)
         switch params.context {
         case .applied(let applied, let rows):
-            return await answerApplied(applied, origin: origin, agentID: params.agentID, rows: rows)
+            return await tools.applies.answer(applied, origin: origin, agentID: params.agentID, rows: rows, on: self)
         case .scratch(let facts):
             return await answerScratchCall(params, facts: facts, origin: origin, agent: agent)
         case .pane(.flow), .pane(.connection):
@@ -110,13 +111,13 @@ extension HostEngine {
             return await tools.backlog.answerScratch(params, facts: facts, origin: origin)
         case .flow:
             guard FlowMCPTools.names.contains(params.tool), role.servesScratchBacklogAndFlows else { return noTool }
-            return await answerFlowTool(params, at: nil, agent: agent)
+            return await tools.flows.answer(params, at: nil, agent: agent, on: self)
         case .connection(_, let told):
             guard AutomationMCPTools.connectionNames.contains(params.tool), role.servesWindowScratchConnections else {
                 return noTool
             }
             let folder = SSHLocalFolders.scratchFolder(told, home: homeFolder, canonical: PathKey.realIfPresent)
-            return await answerScratchConnectionTool(params, folder: folder, agent: agent)
+            return await tools.connections.answerScratch(params, folder: folder, agent: agent, on: self)
         }
     }
 

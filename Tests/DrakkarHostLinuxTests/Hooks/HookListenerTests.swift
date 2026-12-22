@@ -288,8 +288,7 @@ struct HookListenerTests {
 
     @Test func everyRouteIsAnsweredAsOnEveryMachine() async throws {
         let temp = try TempFolder()
-        let engine = HostEngine(
-            role: .server,
+        let engine = HostEngine.serverForTests(
             identity: HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: "test"),
             platform: LinuxPlatform(logFile: nil, process: "test"),
             storage: .inMemory,

@@ -83,7 +83,9 @@ struct ConnectionsSyncTests {
                     == ConnectionBinding(projects: ["/home/dev/projects/pay"])
             }
         )
-        #expect(try await server.holds([SecretKey(connection: "pay.STRIPE_KEY", name: "STRIPE_KEY"): Self.changed]))
+        // A sync sends the connections, then their values: the value follows its connection.
+        let payKey = SecretKey(connection: "pay.STRIPE_KEY", name: "STRIPE_KEY")
+        #expect(await eventually { try await server.holds([payKey: Self.changed]) })
 
         try await store.delete("box")
         #expect(await eventually { try await server.kept().map(\.name) == ["pay.STRIPE_KEY"] })

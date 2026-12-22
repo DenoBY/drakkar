@@ -79,32 +79,41 @@ extension LocalHost {
                     root: FileManager.default.temporaryDirectory.appending(path: "no-claude-\(UUID().uuidString)")
                 )
             )
-        let engine = HostEngine(
-            role: setup == nil && connections == nil ? .userMac : .server,
-            identity: identity,
-            platform: platform,
-            storage: storage,
-            adapters: HostAgentAdapters([agent]),
-            connections: connectionBook
-                ?? connections.map {
-                    ServerConnectionsBook(
-                        store: $0,
-                        machineFolder: automations?.folder,
-                        processes: platform.processes,
-                        log: platform.log
-                    )
-                },
-            connectionReplica: connections,
-            automations: automations,
-            ask: ask,
+        let seams = HostEngine.TestSeams(
             flowCommands: flowCommands,
-            flowPlugins: flowPlugins?.setup,
-            flowFold: FlowSlug.folded,
             turnTimings: turnTimings,
             liveSessions: liveSessions,
             listInventory: listInventory,
             deleteParts: deleteParts
         )
+        let engine =
+            if setup == nil, connections == nil {
+                HostEngine.userMacForTests(
+                    identity: identity,
+                    platform: platform,
+                    storage: storage,
+                    adapters: HostAgentAdapters([agent]),
+                    connections: connectionBook,
+                    automations: automations,
+                    ask: ask,
+                    flowPlugins: flowPlugins?.setup,
+                    flowFold: FlowSlug.folded,
+                    seams: seams
+                )
+            } else {
+                HostEngine.serverForTests(
+                    identity: identity,
+                    platform: platform,
+                    storage: storage,
+                    adapters: HostAgentAdapters([agent]),
+                    connections: connections,
+                    book: connectionBook,
+                    automations: automations,
+                    ask: ask,
+                    flowPlugins: flowPlugins?.setup,
+                    seams: seams
+                )
+            }
         hooks?.engine.withLock { $0 = engine }
         flowPlugins?.engine.withLock { $0 = engine }
         return LocalHost(

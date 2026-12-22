@@ -301,11 +301,9 @@ final class AutomationRunnerFixture: Sendable {
         allPIDs: Set<Int32> = [],
         agent: (any AgentHeadlessRunning)? = nil
     ) -> AutomationRunner {
-        let engine = HostEngine(
-            role: .scheduler,
+        let engine = HostEngine.schedulerForTests(
             identity: HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: "test-build"),
             platform: DarwinPlatform(processes: SystemProcessRunner(), sleepHold: hold),
-            storage: .inMemory,
             adapters: HostAgentAdapters(
                 [
                     ClaudeHostAdapter(
@@ -315,7 +313,7 @@ final class AutomationRunnerFixture: Sendable {
                 registry: AgentRegistry([])
             ),
             keepAwake: settingsValue.withLock { $0.keepAwakeWhileWorking },
-            awakeReleaseDelay: .zero
+            seams: HostEngine.TestSeams(awakeReleaseDelay: .zero)
         )
         engines.withLock { $0.append(engine) }
         return AutomationRunner(

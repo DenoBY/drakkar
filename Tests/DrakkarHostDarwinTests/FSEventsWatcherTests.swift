@@ -2,6 +2,7 @@ import DrakkarHostDarwin
 import DrakkarModel
 import DrakkarTestSupport
 import Foundation
+import Synchronization
 import Testing
 
 @Suite("FSEventsWatcher", .hangGuard)
@@ -35,5 +36,27 @@ struct FSEventsWatcherTests {
         #expect(event.flags.isSubset(of: [.created, .modified]))
         #expect(!event.flags.contains(.isDirectory))
         #expect(found?.allSatisfy { !$0.path.isEmpty } == true)
+    }
+
+    @Test("A watch FSEvents refused to start starts once it may, and tells what changed since it was asked for")
+    func refusedStartIsTriedAgain() async throws {
+        let folder = try temporaryFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let asked = Mutex(0)
+        let watcher = FSEventsWatcher(firstRetry: .milliseconds(20)) {
+            asked.withLock { asked in
+                asked += 1
+                return asked > 2
+            }
+        }
+        let changes = watcher.changes(under: folder, latency: .milliseconds(50))
+        try Data("x".utf8).write(to: folder.appending(path: "while-refused.txt", directoryHint: .notDirectory))
+        var found = false
+        for await batch in changes where batch.contains(where: { $0.path.hasSuffix("/while-refused.txt") }) {
+            found = true
+            break
+        }
+        #expect(found)
+        #expect(asked.withLock { $0 } == 3)
     }
 }

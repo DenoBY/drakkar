@@ -72,7 +72,7 @@ struct WorkspaceWorkBenchmarks {
             #expect(await host.engine.turn(ofAgent: "creator")?.hold.workspaces == target)
             let counts = 200
             let countTime = await ContinuousClock().measure {
-                for _ in 0..<counts { await host.engine.countWork() }
+                for _ in 0..<counts { await host.engine.isolated { await $0.childWork.countWork(on: $0) } }
             }
             let hookTime = await ContinuousClock().measure {
                 for _ in 0..<counts {

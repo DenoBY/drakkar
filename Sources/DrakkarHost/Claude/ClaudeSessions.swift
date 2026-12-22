@@ -83,6 +83,7 @@ package actor ClaudeSessions: SessionStore {
         indexFile = index
         indexWriter = index.map { SessionIndexWriter(file: $0, log: log) }
         // Read while the host starts, before the first call lists the transcripts.
+        // swiftlint:disable:next unowned_task - its handle is kept in `indexLoad`
         indexLoad = index.map { file in Task { file.load(log: log) } }
         self.isRunning = isRunning
         self.byWorkspaceID = byWorkspaceID

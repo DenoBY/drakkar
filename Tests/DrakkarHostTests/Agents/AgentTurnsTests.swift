@@ -111,10 +111,10 @@ struct AgentTurnsTests {
         // The engine's own count, which finds no such workspace, waits until the snapshot is read.
         let (gate, open) = AsyncStream.makeStream(of: Void.self)
         defer { open.finish() }
-        _ = host.engine.hookOrder.enqueue { for await _ in gate {} }
+        _ = host.engine.hooks.order.enqueue { for await _ in gate {} }
         let children = ChildHolds(workspaces: 1, names: ["ws-1"], holding: ["ws-1"])
-        await host.engine.take(.children(children), of: "pane-1", origin: nil)
-        #expect(await host.engine.turns["pane-1"]?.turn.displayStatus == .waiting(agents: 0, workspaces: 1))
+        await host.engine.isolated { _ = $0.turns.take(.children(children), of: "pane-1", origin: nil, on: $0) }
+        #expect(await host.engine.turn(ofAgent: "pane-1")?.displayStatus == .waiting(agents: 0, workspaces: 1))
         let record = try #require(try await snapshotRecord(of: host))
         #expect(record.status == .done)
         #expect(record.hold?.workspaces == 1)
@@ -210,7 +210,7 @@ struct AgentTurnsTests {
         host.engine.queuePlayed(.usage(agentID: "pane-1", usage))
         // The engine reads the hook only after the limit started over, as a loaded machine may.
         let (gate, open) = AsyncStream.makeStream(of: Void.self)
-        _ = host.engine.hookOrder.enqueue { for await _ in gate {} }
+        _ = host.engine.hooks.order.enqueue { for await _ in gate {} }
         let limit = TestHooks.request(
             "StopFailure",
             agent: "pane-1",
@@ -251,14 +251,16 @@ struct AgentTurnsTests {
         let host = InProcessHost(liveSessions: { registry })
         await hook("SessionStart", #","source":"startup""#, on: host)
         // The window's launch came late, by its own queue: the pane starts again until its next event.
-        await host.engine.take(.launched(withPrompt: false, session: Self.session), of: "pane-1", origin: nil)
-        #expect(await host.engine.turns["pane-1"]?.turn.isStarting == true)
+        await host.engine.isolated {
+            _ = $0.turns.take(.launched(withPrompt: false, session: Self.session), of: "pane-1", origin: nil, on: $0)
+        }
+        #expect(await host.engine.turn(ofAgent: "pane-1")?.isStarting == true)
         list.yield([AgentPresence(pid: 4242, sessionID: Self.session)])
         await host.engine.waitForQueued()
-        #expect(await eventually { await host.engine.turnWaits.live != nil })
-        #expect(await host.engine.turns["pane-1"]?.processID == nil)
+        #expect(await eventually { await host.engine.isolated { $0.turns.waits.live != nil } })
+        #expect(await host.engine.isolated { $0.turns["pane-1"]?.processID } == nil)
         await hook("UserPromptSubmit", #","prompt":"hi""#, on: host)
-        #expect(await host.engine.turns["pane-1"]?.processID == 4242)
+        #expect(await host.engine.isolated { $0.turns["pane-1"]?.processID } == 4242)
     }
 
     @Test("A pane's turn takes only its own session's events; a closed pane's turn is gone")
@@ -268,9 +270,9 @@ struct AgentTurnsTests {
         _ = await host.engine.receiveHook(
             TestHooks.request("Stop", agent: "pane-1", session: "66666666-6666-4666-8666-666666666666")
         )
-        #expect(await host.engine.turns["pane-1"]?.turn.status == .working)
+        #expect(await host.engine.turn(ofAgent: "pane-1")?.status == .working)
         await host.engine.agentGone("pane-1")
-        #expect(await host.engine.turns["pane-1"] == nil)
+        #expect(await host.engine.turn(ofAgent: "pane-1") == nil)
     }
 }
 

@@ -40,13 +40,13 @@ struct MacBookEngine {
             processes: TestProcesses()
         )
         macBook = MacConnectionsBook(services: services, folder: folder, removesLeftValues: false)
-        engine = HostEngine(
+        engine = HostEngine.userMacForTests(
             identity: HostEngine.Identity(hostId: HostID(rawValue: "mac"), build: "test"),
             platform: DarwinPlatform(processes: TestProcesses(), watcher: watcher),
             storage: .inMemory,
             adapters: Self.adapters,
             connections: macBook,
-            connectionUndoWindow: undoWindow
+            seams: HostEngine.TestSeams(connectionUndoWindow: undoWindow)
         )
         client = HostClient(
             identity: HostClient.Identity(
@@ -365,13 +365,12 @@ struct ConnectionBookCallTests {
 
     @Test("A server's copy of the Mac's connections serves no connectionBook")
     func notOnACopy() async throws {
-        let engine = HostEngine(
-            role: .server,
+        let engine = HostEngine.serverForTests(
             identity: HostEngine.Identity(hostId: HostID(rawValue: "server"), build: "test"),
             platform: DarwinPlatform(processes: TestProcesses()),
             storage: .inMemory,
             adapters: MacBookEngine.adapters,
-            connections: MemoryConnectionsBook(changes: false)
+            book: MemoryConnectionsBook(changes: false)
         )
         let client = HostClient(
             identity: HostClient.Identity(

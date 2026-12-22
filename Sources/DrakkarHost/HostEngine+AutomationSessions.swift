@@ -55,7 +55,7 @@ extension HostEngine {
         start: AgentSessionStart,
         agentID: String
     ) async throws(HostError) -> AutomationSessionLaunch {
-        guard let parts = automationParts else { throw .refused(.notOnThisMachine) }
+        guard let parts = tools.automations.parts else { throw .refused(.notOnThisMachine) }
         // The agent's id names a folder: only an id, never a path.
         guard let agent = UUID(uuidString: agentID) else {
             throw Self.sessionRefusal(.unusableID)
@@ -115,8 +115,8 @@ extension HostEngine {
 
     /// Removes the files of sessions of Inbox items older than ``automationSessionFilesLifetime``: a daemon that
     /// restarted no longer knows the panes whose `agent.forget` would remove them.
-    nonisolated func removeLeftAutomationSessionFiles(now: Date = Date()) {
-        guard let parts = automationParts else { return }
+    nonisolated func removeLeftAutomationSessionFiles(of parts: AutomationRunnerParts?, now: Date = Date()) {
+        guard let parts else { return }
         let root = parts.folder.appending(path: "automation-sessions", directoryHint: .isDirectory)
         let manager = FileManager.default
         for name in (try? manager.contentsOfDirectory(atPath: root.path(percentEncoded: false))) ?? [] {
@@ -130,8 +130,8 @@ extension HostEngine {
     }
 
     /// Removes the files of the session of an Inbox item the pane of `agentID` had, once the client forgot it.
-    nonisolated func removeAutomationSessionFiles(ofAgent agentID: String) {
-        guard let parts = automationParts, let agent = UUID(uuidString: agentID) else { return }
+    nonisolated func removeAutomationSessionFiles(ofAgent agentID: String, of parts: AutomationRunnerParts?) {
+        guard let parts, let agent = UUID(uuidString: agentID) else { return }
         try? FileManager.default.removeItem(at: Self.automationSessionFiles(in: parts, agent: agent))
     }
 

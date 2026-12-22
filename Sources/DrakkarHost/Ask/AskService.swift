@@ -42,6 +42,7 @@ struct AskService: CallService {
                 await withTaskCancellationHandler {
                     _ = await run.task.value
                 } onCancel: {
+                    // swiftlint:disable:next unowned_task - a hop into the actor
                     Task { _ = await runs.stop(id) }
                 }
                 await runs.remove(id, run.task)

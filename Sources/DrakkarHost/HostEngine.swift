@@ -58,179 +58,66 @@ package actor HostEngine {
     private var journal: EventJournal
     /// The agents the host runs, by kind.
     package nonisolated let adapters: HostAgentAdapters
-    /// The agents of the machine as their hooks tell, for the `agents` topic.
-    private var agents: HostAgents
     /// The workspace of each agent pane, as the clients placed it.
     nonisolated let places: AgentPlaces
     /// The projects' preferences: which flow each follows among them.
     let preferences: PreferencesStore
-    /// The copy of the Mac's flows and the changes the agents asked for (``FlowsKeeper``).
-    var flows: FlowsKeeper
-    /// A title lowercased and folded to Latin, for the id of a line or set a flow tool adds (`FlowToolAnswers.fold`).
-    nonisolated let flowFold: @Sendable (String) -> String
+    let flows: EngineFlows
     /// Runs the checks of the flows' lines (`/flow`).
     nonisolated let flowChecks: FlowChecks
-    /// The flows' plugins of the machine's agents and the projects linked to them (`HostEngine+FlowPlugins`).
-    var flowPlugins: EngineFlowPlugins
-    /// Reads the agents' hooks in the order their listener queued them.
-    nonisolated let hookOrder = HookOrder()
+    nonisolated let hooks: HookReading
     nonisolated let window: WindowAnswers
-    /// Gives the agents' copies the files of their workspaces.
-    private nonisolated let agentCopies: AgentCopyFiller
     /// The projects' lists of workspaces, which the engine follows for the clients that listed them.
     nonisolated let lists: WorkspaceLists
     /// Where each agent may edit files.
     nonisolated let editScopes: EditScopes
     /// The workspaces of several repositories the machine keeps.
     nonisolated let groups: WorkspaceGroupStore
-    /// The folders an agent writes in its normal work, writable from any workspace: the agents' own and the temporary.
-    private nonisolated let alwaysWritable: [URL]
-    /// The notes of moves that the agents of moved sessions read with their next prompt here.
-    private nonisolated let moveNotes: MoveNotes
     /// The journal of notices for clients that were away (`notices.*`).
     let notices: NoticeBook
     /// Keeps the machine awake while its work goes on (`power.*`).
     let awake: AwakeKeeper
-    /// The turn of each agent pane of the machine (``AgentTurns``).
-    var turns = AgentTurns()
-    /// The waits and checks under way for the agents' turns.
-    var turnWaits = AgentTurnWaits()
-    /// The work of the workspaces the machine's agents created: what holds each agent, and their reports.
-    var work = WorkspaceWork()
-    var workWaits = WorkspaceWorkWaits()
+    let turns: EngineTurns
+    let childWork = EngineWork()
     /// Checks and runs the Deletes the machine's agents ask for of their own workspaces.
     let deleter: WorkspaceDeleter
-    /// The Deletes waiting for the end of their agents' turns, and what clients told of them.
-    var deletes = EngineDeletes()
-    /// The engine's checks of the agents' merged children (``mergedChildren(_:)``).
-    var mergeChecks = EngineMergedChildren()
+    let removals: EngineRemovals
     /// Makes the workspaces of the machine's projects.
     let maker: DiskWorkspaceMaker
-    /// The workspaces the agents create and the agents the engine starts in them (`HostEngine+WorkspaceCreate`).
-    var childStarts: EngineChildStarts
-    /// The setups, trials and saves of the agents' workspace settings tools (`HostEngine+SettingsTools`).
-    var settingsRuns = EngineSettingsRuns()
-    /// What clients' windows apply for their agents' tools, and the answers to their reports (`HostEngine+ToolApply`).
-    var applies = EngineApplies()
+    let creations: WorkspaceCreations
     /// The merges whose askers no longer wait for them.
     nonisolated let mergeStops = MergeStops()
     /// The last runs of the projects' setup and teardown.
     let runLog: WorkspaceRunFile
-    /// The projects' backlogs, which `backlog.*` and the agents' backlog tools change.
-    let backlogFiles: ProjectFileStore<BacklogFile>
-    /// How long the engine waits, and how often it checks, for the agents' turns.
-    let turnTimings: AgentTurnTimings
-    /// The wait of a Delete for the clients to retire the tabs of its folders, by default ``HostEngine/retireWait``.
-    let retireWait: RetireWait
     /// The machine the engine serves (``Role``).
     let role: Role
     /// The files each agent starts with when `agent.run` launches it, from the daemon once its hooks listen.
     let launchFiles: AgentLaunchFileKeeper
-    /// Tells which background shells of an agent serve, `nil` on a machine that cannot.
-    let serverProbe: (any ServerProbe)?
-    /// The machine's automations, which its agents' automation tools reach; `nil` for a host without them.
-    let automationParts: AutomationRunnerParts?
     /// The families of the tools the engine answers for its agents (`HostEngine+Tools`).
     let tools: EngineTools
     /// The machine's connections, which its agents' connection tools reach; `nil` for a host without them.
-    nonisolated let connections: (any ConnectionsBook)?
-    /// What changes the machine's connections: the user's Mac's book (``Role/editsConnections``), `nil` elsewhere.
+    nonisolated let connectionsBook: (any ConnectionsBook)?
+    nonisolated var servesConnections: Bool { connectionsBook != nil }
+    /// What changes the machine's connections: the user's Mac's book, which Settings › Connections and its agents
+    /// change; `nil` elsewhere, as a server keeps a copy that only the Mac's sync changes.
     nonisolated let connectionEdits: (any ConnectionsBookEdits)?
+    nonisolated var editsConnections: Bool { connectionEdits != nil }
     /// The deletes, the staged values and what the clients were last told of the machine's connections.
-    var connectionNews: EngineConnectionNews
-    /// The panes of the agents of Scratch this host launched, each with the folder it started in: no project, every
-    /// connection this host keeps.
-    var scratchAgents: [String: String] = [:]
-    /// What the agents' session registry tells of their processes, each time it changes.
-    let liveSessionUpdates: @Sendable () -> AsyncStream<[AgentPresence]>
+    let connections: EngineConnections
 
     /// How long a daemon that gave way waits for its caller to hang up on the answer before it ends anyway.
     static let hangUpWait: Duration = .seconds(10)
 
-    /// Creates the engine of a host; the app, the daemon and the background program make theirs with the factory of
-    /// their ``Role``: `userMac`, `server`, `scheduler`.
-    ///
-    /// - Parameters:
-    ///   - role: The machine it serves.
-    ///   - identity: Who the host is in the handshake.
-    ///   - platform: The machine it runs on.
-    ///   - storage: Where it keeps the backlogs, Review's notes and the projects' preferences, the index of the
-    ///     sessions and the workspace run log.
-    ///   - adapters: The agents it runs: whose hooks it reads, whose sessions it reads, whose files its workspaces
-    ///     sync and whose copy folders git leaves out; their setups, where the host installs and signs them in for its
-    ///     agents, are what `agentSetup.*` serves and `agent.run` launches.
-    ///   - home: The user's home folder, for the agents' rules of where their copies live.
-    ///   - gitAccess: The server's own way to its projects' remotes, which `gitAccess.*` serves; `nil` where git is
-    ///     the user's own, as on a Mac.
-    ///   - languageServers: Where the editors' language servers, which `lsp.*` runs, find their programs; `nil` for a
-    ///     host that runs none, as in a test of something else.
-    ///   - connections: The machine's connections, which its agents' connection tools reach: the user's Mac's own,
-    ///     which `connectionBook.*` changes, or the copy of them a server keeps (``ServerConnectionsBook``); `nil` for a
-    ///     host without them, as in a test of something else.
-    ///   - connectionReplica: The copy of the Mac's connections a server keeps, which `connection.*` serves to the Mac's
-    ///     sync and whose sign-ins the `connectionSignIns` topic tells; only a server's.
-    ///   - automations: The machine's automations, which `automation.*` and `inbox.*` serve and the topics
-    ///     `automations`, `runs`, `inbox` and `automationRequests` follow; `nil` for a host without them, as in a test
-    ///     of something else.
-    ///   - ask: What answers questions about the code of the machine's copies, which `ask.*` serves; `nil` for a host
-    ///     without them, as in a test of something else.
-    ///   - daemon: The daemon the engine runs in, `nil` inside the app.
-    ///   - flowCommands: Runs the commands of the flows' checks in place of the platform's programs, such as a test's
-    ///     script; `nil` runs them as the platform runs any program.
-    ///   - flowPlugins: Where the engine builds its agents' flow plugins; `nil` builds none.
-    ///   - flowFold: Folds a title for the id of a line or set a flow tool adds, as the Mac's flows name them: the
-    ///     app's on this Mac. `nil` only lowercases it, as a server's build lacks the transliteration of full
-    ///     Foundation, so the id of a title in another script may differ from the Mac's.
-    ///   - keepAwake: The user's setting: keep the machine awake while its agents and automations work.
-    ///   - awakeReleaseDelay: How long nothing has to work before the machine may sleep again.
-    ///   - configuration: The timings of its connections.
-    ///   - turnTimings: How long it waits, and how often it checks, for the turns of its agents.
-    ///   - retireWait: How long a Delete waits for the clients to retire the tabs of its folders.
-    ///   - connectionUndoWindow: How long the Undo of a deleted connection works.
-    ///   - liveSessions: What the agents' session registry tells of their processes, each time it changes; `nil` for
-    ///     the registry the default agent's adapter reads.
-    ///   - listInventory: Reads the projects' lists of workspaces in place of the disk, such as a client's fake
-    ///     repository in a test, whose projects ``layOut(_:as:)`` gives; `nil` reads the disk.
-    ///   - deleteParts: What the engine's own Deletes remove with, check processes with and time their wait for the
-    ///     clients with, in place of its own, such as a test's spies over the same disk.
-    ///   - settingsFiles: Reads the projects' workspace settings for the engine's maker in place of the disk, such as
-    ///     a test's gate over it; `nil` reads the disk.
-    package init(
-        role: Role = .userMac,
-        identity: Identity,
-        platform: any HostPlatform,
-        storage: HostStorage,
-        adapters: HostAgentAdapters,
-        home: URL = FileManager.default.homeDirectoryForCurrentUser,
-        gitAccess: GitAccess? = nil,
-        languageServers: LanguageServerSetup? = nil,
-        connections: (any ConnectionsBook)? = nil,
-        connectionReplica: ConnectionStore? = nil,
-        automations: AutomationRunnerParts? = nil,
-        ask: AskParts? = nil,
-        daemon: (any HostDaemonControl)? = nil,
-        flowCommands: (any ProcessRunner)? = nil,
-        flowPlugins: FlowPluginSetup? = nil,
-        flowFold: (@Sendable (String) -> String)? = nil,
-        keepAwake: Bool = false,
-        awakeReleaseDelay: Duration = HostEngine.awakeReleaseDelay,
-        configuration: FrameConnection.Configuration = FrameConnection.Configuration(),
-        turnTimings: AgentTurnTimings = AgentTurnTimings(),
-        retireWait: Duration = HostEngine.retireWait,
-        connectionUndoWindow: Duration = RemovedConnection.undoWindow,
-        liveSessions: (@Sendable () -> AsyncStream<[AgentPresence]>)? = nil,
-        listInventory: (any WorktreeInventory)? = nil,
-        deleteParts: DeleteParts = DeleteParts(),
-        settingsFiles: (any WorkspaceSettingsReading)? = nil
-    ) {
+    init(_ given: Given) {
+        let (role, identity, platform, adapters) = (given.role, given.identity, given.platform, given.adapters)
+        let (storage, seams) = (given.storage, given.seams)
         self.identity = identity
-        let background = TaskBag()
-        self.background = background
+        background = given.background
         notices = NoticeBook(folder: role.keepsNotices ? storage.folder : nil, log: platform.log)
-        awake = AwakeKeeper(hold: platform.sleepHold, enabled: keepAwake, releaseDelay: awakeReleaseDelay)
+        awake = AwakeKeeper(hold: platform.sleepHold, enabled: given.keepAwake, releaseDelay: seams.awakeReleaseDelay)
         let runId = UUID()
         self.runId = runId
-        homeFolder = PathKey.plain(home)
+        homeFolder = PathKey.plain(given.home)
         journal = EventJournal(hostId: identity.hostId, runId: runId, capacity: Self.journalCapacity)
         self.platform = platform
         window = WindowAnswers(
@@ -239,71 +126,63 @@ package actor HostEngine {
                 log: platform.log
             )
         )
-        self.daemon = daemon
-        self.configuration = configuration
-        self.turnTimings = turnTimings
-        self.retireWait = RetireWait(duration: retireWait, after: deleteParts.afterRetireWait)
-        automationParts = automations
-        self.connections = connections
-        assert(connectionReplica == nil || role == .server, "Only a server keeps a copy of the Mac's connections")
-        assert(!role.editsConnections || connections == nil || connections?.edits != nil, "The Mac's book changes")
-        connectionEdits = role.editsConnections ? connections?.edits : nil
-        connectionNews = EngineConnectionNews(undoWindow: connectionUndoWindow)
+        daemon = given.daemon
+        configuration = given.configuration
+        removals = EngineRemovals(
+            retireWait: RetireWait(duration: given.retireWait, after: seams.deleteParts.afterRetireWait)
+        )
+        connectionsBook = given.connections
+        connectionEdits = given.connectionEdits
+        connections = EngineConnections(undoWindow: seams.connectionUndoWindow)
         self.role = role
         launchFiles = AgentLaunchFileKeeper(log: platform.log)
         self.adapters = adapters
-        agents = HostAgents(adapters: adapters)
-        serverProbe = platform.serverProbe
-        let given = Given(
-            role: role,
-            identity: identity,
-            platform: platform,
-            storage: storage,
-            adapters: adapters,
-            home: home,
-            gitAccess: gitAccess,
-            languageServers: languageServers,
-            connections: connections,
-            replica: role == .server ? connectionReplica : nil,
-            automations: automations,
-            ask: ask,
-            flowCommands: flowCommands,
-            flowPlugins: flowPlugins,
-            listInventory: listInventory,
-            deleteParts: deleteParts,
-            settingsFiles: settingsFiles,
-            liveSessions: liveSessions,
-            background: background
-        )
+        let turnTimings = seams.turnTimings
         let folders = WorkspaceParts(given)
         let machine = SessionParts(given, folders)
         let serving = ServiceParts(given, folders, machine)
         preferences = folders.preferences
-        flows = folders.flows
-        self.flowFold = flowFold ?? { $0.lowercased() }
+        flows = EngineFlows(
+            kept: folders.flows,
+            builder: folders.flowPluginBuilder,
+            fold: given.flowFold
+        )
         flowChecks = folders.flowChecks
-        self.flowPlugins = folders.flowPlugins
         places = folders.places
-        childStarts = folders.childStarts
-        agentCopies = folders.agentCopies
+        creations = WorkspaceCreations(kept: folders.childStarts)
         lists = folders.lists
         groups = folders.groups
         editScopes = folders.scopes
-        alwaysWritable = adapters.all.flatMap(\.alwaysWritable) + EditScopeCheck.temporaryFolders
+        hooks = HookReading(
+            adapters: adapters,
+            places: folders.places,
+            editScopes: folders.scopes,
+            agentCopies: folders.agentCopies,
+            alwaysWritable: adapters.all.flatMap(\.alwaysWritable) + EditScopeCheck.temporaryFolders,
+            moveNotes: machine.moveNotes,
+            log: platform.log,
+            now: turnTimings.now
+        )
         maker = machine.maker
-        moveNotes = machine.moveNotes
         sessionIndex = machine.sessions.store
-        liveSessionUpdates = machine.liveSessionUpdates
+        turns = EngineTurns(
+            adapters: adapters,
+            places: folders.places,
+            timings: turnTimings,
+            serverProbe: platform.serverProbe,
+            liveSessionUpdates: machine.liveSessionUpdates
+        )
         runLog = machine.runLog
-        backlogFiles = machine.backlogFiles
         tools = serving.tools
         deleter = serving.deleter
         services = Self.services(given, folders, machine, serving)
         startFollowing(given, folders, machine)
     }
 
-    deinit {
-        turnWaits.registry?.cancel()
+    /// Runs `work` on the engine's actor: how a task of one of the engine's parts, which live on that actor, comes
+    /// back to its part.
+    func isolated<Value: Sendable>(_ work: @Sendable (isolated HostEngine) async -> Value) async -> Value {
+        await work(self)
     }
 
     /// Events the journal keeps for a client that comes back: one that missed more gets a snapshot.
@@ -340,11 +219,13 @@ package actor HostEngine {
         clients[key] = Client(connection: connection)
         await connection.start()
         // The connection's own: they end with it, and the engine's stop closes it.
+        // swiftlint:disable:next unowned_task - the connection's own work
         Task { [weak self] in
             for await stream in connection.laggingStreams {
                 await self?.lagged(stream, from: key)
             }
         }
+        // swiftlint:disable:next unowned_task - the connection's own work
         Task { [weak self] in
             for await message in connection.rpcMessages {
                 await self?.received(Incoming.read(message), from: key)
@@ -448,15 +329,23 @@ package actor HostEngine {
         from key: ObjectIdentifier
     ) {
         if method == RPCMethod.agentReport.name {
-            answerReport(id, incoming.message, on: client.connection)
+            childWork.answerReport(id, incoming.message, on: client.connection, of: self)
             return
         }
-        if answersDeleteWord(id, method, incoming.message, of: client.origin, on: client.connection) { return }
+        let answered = removals.answersDeleteWord(
+            id,
+            method,
+            incoming.message,
+            of: client.origin,
+            connection: client.connection,
+            on: self
+        )
+        if answered { return }
         switch method.prefix(while: { $0 != "." }) {
         case "events": answerEvents(id, method, incoming.message, from: key)
         case "notices": answerNotices(id, method, incoming.message, on: client.connection)
         case "power": answerPower(id, method, incoming.message, on: client.connection)
-        case "flows": answerFlows(id, method, incoming.message, on: client.connection)
+        case "flows": flows.answer(id, method, incoming.message, on: client.connection, of: self)
         default: run(id, method, incoming, of: client, from: key)
         }
     }
@@ -483,7 +372,7 @@ package actor HostEngine {
             send(RPCFailure(id: id, error: error), on: client.connection)
             return
         }
-        noteScriptRun(method, incoming.message)
+        tools.settings.noteScriptRun(method, incoming.message)
         let call = HostCall(
             method: method,
             message: incoming.message,
@@ -523,6 +412,7 @@ package actor HostEngine {
         guard case .success(let fields) = incoming.fields, let upload = fields.paramsUpload,
             let connection = clients[key]?.connection
         else { return false }
+        // swiftlint:disable:next unowned_task - the call's own work
         Task {
             let call = HostCall(method: method, message: incoming.message, connection: connection, origin: "")
             // The connection ended first: nobody is left to answer.
@@ -570,6 +460,7 @@ package actor HostEngine {
             client.nextStream += 1
             clients[key] = client
             reply(id, StreamedAnswer(streamId: stream), on: connection)
+            // swiftlint:disable:next unowned_task - the call's own work
             Task {
                 for chunk in StreamedAnswer.chunks(of: bytes, on: stream) {
                     // The connection ended: nobody is left to read the rest.
@@ -647,169 +538,18 @@ package actor HostEngine {
         }
     }
 
-    // MARK: - Agents
-
-    package nonisolated func queueRead(_ request: HookRequest) -> HookOrder.Pending<HookReceipt> {
-        let receivedAt = turnTimings.now()
-        let read = hookOrder.enqueue { await self.readInOrder(request, receivedAt: receivedAt) }
-        // The answer to an edit waits for nothing queued after it.
-        return .now { await self.answer(read.value(or: HookReceipt(answer: .empty)), to: request) }
-    }
-
-    /// Gives an agent's copy the synced and copied files of the workspace it was made from.
-    ///
-    /// The agent's `worktree-create` hook just made or reused the copy; the lists are its project's on this machine.
-    /// What is not copied goes to the log, and the copy goes on without it.
-    ///
-    /// - Returns: False, nothing done, for a folder that is not such a copy, or synced files that could not be
-    ///   linked: the hook then links the agent's own files itself.
-    package nonisolated func fillAgentCopy(_ post: AgentCopyPost) async -> Bool {
-        let log = platform.log
-        do {
-            let result = try await agentCopies.fill(post.copy, reused: post.reused)
-            for failure in result.failures {
-                log.error("Not copied into an agent's copy", detail: "\(failure.path): \(failure.reason)")
-            }
-            return true
-        } catch {
-            log.error("Nothing given to an agent's copy", error: error)
-            return false
-        }
-    }
-
-    /// The body is parsed before the engine's actor takes it: a large hook holds up nothing else.
-    package nonisolated func readHook(_ request: HookRequest) async -> HookReceipt {
-        await answer(await readInOrder(request, receivedAt: turnTimings.now()), to: request)
-    }
-
-    /// Reads a hook or a status line as ``readHook(_:)`` does, without its answer to an edit, as of `receivedAt`, when
-    /// it came.
-    private nonisolated func readInOrder(_ request: HookRequest, receivedAt: Date) async -> HookReceipt {
-        guard let input = HostAgents.parse(request, in: adapters) else {
-            if request.route == .hook { platform.log.error("Unreadable hook event") }
-            return HookReceipt(answer: .badRequest)
-        }
-        var receipt = await read(input, of: request, receivedAt: receivedAt)
-        receipt.edit = input.edit
-        if let context = await startContext(of: receipt, request) { receipt.answer = .json(context) }
-        if request.agentID != nil, let note = moveNote(of: receipt) {
-            receipt.answer = .json(HostAgents.contextOutput(note, at: .prompt, of: request.agent, in: adapters))
-            receipt.reply = .context
-        }
-        return receipt
-    }
-
-    /// The note of the move a session's agent reads with its first prompt here, the prompt the hook just read told:
-    /// the session came from another machine and its conversation names that machine's paths (``MoveNotes``); `nil`
-    /// for any other hook, and for a session that did not move here or read its note already.
-    private nonisolated func moveNote(of receipt: HookReceipt) -> String? {
-        guard let prompt = receipt.events.first(where: { $0.isPrompt && $0.subagentID == nil }) else { return nil }
-        return moveNotes.take(prompt.sessionID, log: platform.log)
-    }
-
-    /// The agent's output that adds context to the session that the hook just read starts, in its turn: what it missed
-    /// counts as given then (``sessionStartContext(ofAgent:agent:session:reason:)``); `nil` for any other hook.
-    private func startContext(of receipt: HookReceipt, _ request: HookRequest) async -> [UInt8]? {
-        guard receipt.reply == .context, let agentID = request.agentID,
-            let event = receipt.events.first(where: { $0.contextMoment == .sessionStart }),
-            case .sessionStarted(let reason, _) = event.kind,
-            let context = await sessionStartContext(
-                ofAgent: agentID,
-                agent: request.agent,
-                session: event.sessionID,
-                reason: reason
-            )
-        else { return nil }
-        return HostAgents.contextOutput(context, at: .sessionStart, of: request.agent, in: adapters)
-    }
-
-    /// The receipt of a read hook with its answer: the agent's refusal of a file edit outside the scope of the pane's
-    /// place, as it is now (``EditScopes``); the receipt as it was for any other hook, and an agent placed nowhere.
-    private nonisolated func answer(_ receipt: HookReceipt, to request: HookRequest) async -> HookReceipt {
-        guard let edit = receipt.edit, let workspace = request.agentID.flatMap(places.workspace(of:)),
-            let scope = await editScopes.scope(of: workspace),
-            let reason = EditScopeCheck.refusal(
-                ofEditing: edit.path,
-                cwd: edit.cwd,
-                scope: scope,
-                writable: alwaysWritable
-            )
-        else { return receipt }
-        var answered = receipt
-        answered.answer = .json(HostAgents.editRefusal(reason, of: request.agent, in: adapters))
-        return answered
-    }
-
-    /// Reads a parsed hook or status line, as of `receivedAt`, when it came, and tells the subscribers of `agents` what
-    /// it changed.
-    private func read(_ input: HostAgents.Input, of request: HookRequest, receivedAt: Date) -> HookReceipt {
-        let reading = agents.read(input, agentID: request.agentID, at: receivedAt)
-        if let log = reading.log { platform.log.info(log.message, detail: log.detail) }
-        for notice in reading.notices {
-            var before: AgentStatus?
-            switch notice {
-            case .event(let event):
-                followWork(of: event)
-                before = followTurn(of: event)
-            case .usage(let agentID, let usage):
-                turns.noteUsage(usage, of: agentID)
-            case .turn:
-                break
-            }
-            publish(.agentNotice(notice, source: request.route.rawValue), key: Self.key(of: notice))
-            // After the event: a client's pane has taken it when its notice comes.
-            if case .event(let event) = notice { notify(of: event, from: before) }
-        }
-        let events = reading.notices.compactMap { notice -> AgentEvent? in
-            if case .event(let event) = notice { event } else { nil }
-        }
-        return HookReceipt(answer: reading.answer, events: events, reply: reading.reply)
-    }
-
-    /// The key of an `agents` event: the agent's pane, else its session.
-    private static func key(of notice: AgentNotice) -> String {
-        switch notice {
-        case .event(let event): event.paneID ?? event.sessionID
-        case .usage(let agentID, let usage): agentID ?? usage.sessionID ?? ""
-        case .turn(let agentID, _, _): agentID
-        }
-    }
-
-    /// Forgets what the hooks told of the session `session`, whose process is gone without telling, such as one of
-    /// a pane that closed: it no longer keeps the machine awake either.
-    package func forgetAgentSession(_ session: String) {
-        let gone = agents.records.values.filter { $0.sessionID == session }.map(\.key)
-        agents.forget(session: session)
-        for key in Set(gone + [session]) { agentGone(key) }
-    }
-
-    /// The last of each agent, the `agents` topic's snapshot: each with the workspace its pane was placed in.
-    private func agentsSnapshot() -> JSONValue {
-        let records = agents.snapshot.map { record in
-            var placed = record
-            placed.workspace = record.agentID.flatMap(places.workspace(of:))
-            // The turn the engine follows knows what the last event does not: a wake that lapsed, a deadline.
-            if let turn = record.agentID.flatMap({ turns[$0]?.turn }), turn.sessionID == record.sessionID {
-                placed.status = turn.status
-                placed.hold = turn.hold
-            }
-            return placed
-        }
-        return (try? JSONValue(encoding: records)) ?? .array([])
-    }
-
     /// The state of a topic for a client that missed its events: `null` for a topic without state of its own, which
     /// says only that the client knows nothing older.
     private func snapshot(of topic: EventTopic) -> JSONValue {
         switch topic {
-        case .agents: agentsSnapshot()
+        case .agents: turns.snapshot
         case .notices: (try? JSONValue(encoding: notices.page(after: nil))) ?? .null
         case .machine: .object([AwakeStatus.eventKey: (try? JSONValue(encoding: awakeStatus)) ?? .null])
-        case .flows: flowsSnapshot()
-        case .agentStarts: agentStartsSnapshot()
-        case .connections: connectionCallsSnapshot()
-        case .connectionSignIns: connectionSignInsSnapshot()
-        case .connectionBook: connectionBookSnapshot()
+        case .flows: flows.snapshot
+        case .agentStarts: creations.agentStartsSnapshot(on: self)
+        case .connections: connections.callsSnapshot(on: self)
+        case .connectionSignIns: connections.signInsSnapshot
+        case .connectionBook: connections.bookSnapshot
         default: .null
         }
     }
@@ -823,7 +563,7 @@ package actor HostEngine {
     func publish(_ body: HostEventBody, key: String) {
         let topic = body.topic
         // A project's preferences name the flow its plugin folder points at; their key is the project's root.
-        if topic == .preferences { preferencesChanged(ofProject: key) }
+        if topic == .preferences { flows.preferencesChanged(ofProject: key, on: self) }
         guard let event = try? journal.append(key: key, body: body, at: Timestamp(Date())),
             let json = try? RPCCoding.encode(RPCNotification(method: RPCNotificationMethod.event.name, params: event))
         else { return }
@@ -868,6 +608,7 @@ package actor HostEngine {
             return
         }
         // Not the engine's background work: the daemon's end, which it ends in, waits for the engine's stop.
+        // swiftlint:disable:next unowned_task - the call's own work
         Task {
             do throws(HostError) {
                 try await body(daemon, params)
@@ -941,7 +682,7 @@ package actor HostEngine {
 
     /// What the engine's stop ends, in order.
     private func stopServices() -> ServiceGroup {
-        let (background, hookOrder, sessionIndex, scripts) = (background, hookOrder, sessionIndex, maker.scripts)
+        let (background, hookOrder, sessionIndex, scripts) = (background, hooks.order, sessionIndex, maker.scripts)
         let stop = ServiceGroup.Wait.ownWork
         let processStop = ServiceGroup.Wait.processes
         return ServiceGroup(
@@ -952,7 +693,7 @@ package actor HostEngine {
                     await scripts.stopAll()
                 },
                 ServiceGroup.Entry("the connections' servers", waits: processStop) {
-                    await self.connections?.gateway.stopAll()
+                    await self.connectionsBook?.gateway.stopAll()
                 },
                 ServiceGroup.Entry("the engine's work", waits: processStop) { await background.ended() },
                 ServiceGroup.Entry("the session index", waits: .toEnd) { await sessionIndex.saveIndex() },
@@ -964,7 +705,7 @@ package actor HostEngine {
 
     private func cancelFollowUps() {
         background.cancelFollowing()
-        turnWaits.registry?.cancel()
+        turns.stopFollowingRegistry()
     }
 
     /// Closes the clients' connections and waits for what ran on them, the live streams of language servers and
@@ -982,9 +723,9 @@ package actor HostEngine {
         // Its dialogs are gone, and a Delete waits for its answer no more, once no other connection of it is left: the
         // end of one it replaced may come after the next one's handshake.
         if !clients.values.contains(where: { $0.origin == client.origin }) {
-            deleteClientGone(client.origin)
-            settingsClientGone(client.origin)
-            appliesClientGone(client.origin)
+            removals.deleteClientGone(client.origin)
+            tools.settings.clientGone(client.origin, on: self)
+            tools.applies.clientGone(client.origin, on: self)
         }
         for task in client.running.values {
             task.cancel()

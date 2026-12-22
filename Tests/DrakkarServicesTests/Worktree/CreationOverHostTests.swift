@@ -29,7 +29,7 @@ struct CreationOverHostTests {
         home: URL,
         watcher: any FolderWatcher = FSEventsWatcher()
     ) async throws -> Connection {
-        let engine = HostEngine(
+        let engine = HostEngine.userMacForTests(
             identity: HostEngine.Identity(hostId: HostID(rawValue: "mac"), build: "test"),
             platform: DarwinPlatform(processes: TempRepository.appRunner, watcher: watcher, shell: "/bin/sh"),
             storage: .inMemory,

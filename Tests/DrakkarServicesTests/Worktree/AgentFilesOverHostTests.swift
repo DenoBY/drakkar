@@ -13,7 +13,7 @@ import Testing
 struct AgentFilesOverHostTests {
     @Test("Synced files are carried on the host as the app carried them, and their versions and choices go whole")
     func syncedFilesAreCarriedOnTheHost() async throws {
-        let engine = HostEngine(
+        let engine = HostEngine.userMacForTests(
             identity: HostEngine.Identity(hostId: HostID(rawValue: "mac"), build: "test"),
             platform: DarwinPlatform(processes: TempRepository.appRunner),
             storage: .inMemory,

@@ -120,7 +120,7 @@ struct ChildSetupAnswerTests {
         let key = PathKey.normalized(project)
         return { read in
             guard PathKey.normalized(read) == key, await !engine.childStarts.made.isEmpty else { return false }
-            return await engine.runningSetups().isEmpty != running
+            return await engine.isolated { $0.tools.settings.runningSetups() }.isEmpty != running
         }
     }
 

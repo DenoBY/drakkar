@@ -106,15 +106,14 @@ struct BacklogTools: ToolService {
 
     /// Runs backlog tool `call.params.tool` for the agent placed in `call.place`, as the client `call.origin` asks
     /// (`nil` for the agent's own call to `/mcp`).
-    nonisolated(nonsending) func answer(_ call: AgentToolCall) async -> AgentToolAnswer {
+    func answer(_ call: AgentToolCall, on engine: isolated HostEngine) async -> AgentToolAnswer {
         let params = call.params
         guard params.arguments[BacklogMCPTools.backlogOfKey] == nil else {
             return AgentToolAnswer(text: BacklogToolAnswers.ownBacklogOnly, isError: true)
         }
-        guard let engine = try? link.engine() else { return call.unknownPane }
         var caller = await backlogToolCaller(params.agentID, at: call.place, of: engine)
         // Re-check after await: the pane may have been forgotten or retired meanwhile.
-        guard await engine.toolPlace(of: params.agentID) == call.place else { return call.unknownPane }
+        guard engine.toolPlace(of: params.agentID) == call.place else { return call.unknownPane }
         caller.origin = call.origin
         return await answer(params.tool, params.arguments, for: caller)
     }

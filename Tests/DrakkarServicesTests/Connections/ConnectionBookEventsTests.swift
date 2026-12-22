@@ -30,7 +30,7 @@ struct ConnectionBookEventsTests {
             _ = try await services.config.saveFromForm(Connection(name: name, kind: .secret), replacing: nil)
             try await services.config.secrets.set(Self.value + name, for: name, in: name)
         }
-        let engine = HostEngine(
+        let engine = HostEngine.userMacForTests(
             identity: HostEngine.Identity(hostId: HostID(rawValue: "mac"), build: "test"),
             platform: DarwinPlatform(processes: TestProcesses()),
             storage: .inMemory,
@@ -42,7 +42,7 @@ struct ConnectionBookEventsTests {
                 )
             ]),
             connections: MacConnectionsBook(services: services, folder: folder, removesLeftValues: true),
-            connectionUndoWindow: .milliseconds(300)
+            seams: HostEngine.TestSeams(connectionUndoWindow: .milliseconds(300))
         )
         let client = HostClient(
             identity: HostClient.Identity(

@@ -118,11 +118,10 @@ extension HostSuites.HostConformanceTests {
         let made = try await mergedWorkspace(on: host, with: client)
         let (request, merged, fixture) = (made.request, made.merged, made.fixture)
         let deleteAfter = { (merge: AfterMerge) in
-            await host.engine.deleteAfterMerge(
-                WorkspaceDeleteParams(request: request, id: UUID(), undoSeconds: 60),
-                merge,
-                origin: ""
-            )
+            let params = WorkspaceDeleteParams(request: request, id: UUID(), undoSeconds: 60)
+            return await host.engine.isolated {
+                await $0.removals.deleteAfterMerge(params, merge, origin: "", on: $0)
+            }
         }
         // The agent writes a file once its merge went in: it has no say over losing it.
         let late = request.workspace.appending(path: "late.txt")
@@ -154,11 +153,10 @@ extension HostSuites.HostConformanceTests {
         let made = try await mergedWorkspace(on: host, with: client, squash: true)
         let (request, merged, fixture) = (made.request, made.merged, made.fixture)
         let deleteAfter = {
-            await host.engine.deleteAfterMerge(
-                WorkspaceDeleteParams(request: request, id: UUID(), undoSeconds: 60),
-                merged,
-                origin: ""
-            )
+            let params = WorkspaceDeleteParams(request: request, id: UUID(), undoSeconds: 60)
+            return await host.engine.isolated {
+                await $0.removals.deleteAfterMerge(params, merged, origin: "", on: $0)
+            }
         }
         // A commit since the squash is not in main.
         let identity = ["-c", "user.name=t", "-c", "user.email=t@t"]

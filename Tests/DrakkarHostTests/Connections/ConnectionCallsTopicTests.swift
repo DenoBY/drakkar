@@ -52,7 +52,7 @@ struct ConnectionCallsTopicTests {
 
         // As the daemon's gateway notes it: told at once.
         await journal.note("tracker", failure: nil, caller: "claude in shop")
-        await host.engine.tellConnectionCalls()
+        await host.engine.isolated { $0.connections.tellCalls(on: $0) }
         let reached = try #require(await calls.next())
         #expect(reached.map(\.connection) == ["tracker"])
         #expect(reached.first?.failure == nil)
