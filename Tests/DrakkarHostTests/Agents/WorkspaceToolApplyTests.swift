@@ -122,7 +122,7 @@ struct WorkspaceToolApplyTests {
         }
         #expect(!asked.isError && run.workspace == fixture.key && !run.full && run.projects == nil)
         #expect(run.wait == .seconds(100))
-        #expect(await fixture.server.engine.runningSetups().isEmpty)
+        #expect(await fixture.server.engine.isolated { $0.tools.settings.runningSetups() }.isEmpty)
         #expect(!FileManager.default.fileExists(atPath: fixture.folder.appending(path: "setup-ran.txt").path()))
 
         let answer = await fixture.run(
@@ -187,9 +187,9 @@ struct WorkspaceToolApplyTests {
             )
         )
         let apply = try #require(asked.apply, "\(asked.text)")
-        let origin = try #require(await fixture.server.engine.applies.pending[apply.id]?.origin)
+        let origin = try #require(await fixture.server.engine.isolated { $0.tools.applies.pending[apply.id]?.origin })
         await window.disconnect()
-        #expect(await eventually { await fixture.server.engine.applies.pending.isEmpty })
+        #expect(await eventually { await fixture.server.engine.isolated { $0.tools.applies.pending.isEmpty } })
         let answer = await fixture.run(
             [:],
             applied: WorkspaceToolApplied(id: apply.id, outcome: .stillRuns),
@@ -246,10 +246,10 @@ struct WorkspaceToolApplyTests {
                 wait: .seconds(1),
                 onRow: false
             )
-            let onServer = await fixture.server.engine.runSetupAnswer(
-                words,
-                .setupRan(Self.ran("", result: .notApproved))
-            )
+            let ran = Self.ran("", result: .notApproved)
+            let onServer = await fixture.server.engine.isolated {
+                await $0.tools.settings.runSetupAnswer(words, .setupRan(ran), on: $0)
+            }
             #expect(onServer == refused)
         }
         await fixture.server.finish()
@@ -268,13 +268,13 @@ struct WorkspaceToolApplyTests {
                 wait: .seconds(1),
                 onRow: !full
             )
-            let answer = await fixture.server.engine.runSetupAnswer(
-                words,
-                .groupRan([
-                    WorkspaceToolApplied.ProjectRun(project: "api", run: Self.ran("", result: .notApproved)),
-                    WorkspaceToolApplied.ProjectRun(project: "web", run: Self.ran("done")),
-                ])
-            )
+            let ran = [
+                WorkspaceToolApplied.ProjectRun(project: "api", run: Self.ran("", result: .notApproved)),
+                WorkspaceToolApplied.ProjectRun(project: "web", run: Self.ran("done")),
+            ]
+            let answer = await fixture.server.engine.isolated {
+                await $0.tools.settings.runSetupAnswer(words, .groupRan(ran), on: $0)
+            }
             let reply = try JSONDecoder().decode(JSONValue.self, from: Data(answer.text.utf8))
             let projects = reply.objectValue?["projects"]?.arrayValue
             #expect(!answer.isError)
@@ -387,10 +387,10 @@ struct WorkspaceToolApplyTests {
                 == #"{"deleted":"Not deleted: setup-trial-2 is open in Review's Delete dialog.","setup":"no run recorded","#
                 + #""workspace":"setup-trial-2"}"#
         )
-        #expect(await engine.settingsRuns.trials.count == 1)
+        #expect(await engine.isolated { $0.tools.settings.runs.trials.count } == 1)
         let told = await Self.trial(fixture)
         #expect(told.text == made.text && told.apply == nil)
-        #expect(await engine.settingsRuns.trials.isEmpty)
+        #expect(await engine.isolated { $0.tools.settings.runs.trials.isEmpty })
 
         let next = try #require(await Self.trial(fixture).apply)
         let failed = await Self.trial(
@@ -398,7 +398,7 @@ struct WorkspaceToolApplyTests {
             applied: WorkspaceToolApplied(id: next.id, outcome: .trialFailed("busy"))
         )
         #expect(failed.isError && failed.text == WorkspaceSettingsWords.trialNotMade("setup-trial-2", "busy"))
-        #expect(await engine.settingsRuns.trials.isEmpty)
+        #expect(await engine.isolated { $0.tools.settings.runs.trials.isEmpty })
         await fixture.server.finish()
     }
 
@@ -499,9 +499,9 @@ struct WorkspaceToolApplyTests {
             )
         )
         #expect(asked.apply != nil, "\(asked.text)")
-        #expect(await fixture.server.engine.settingsRuns.trials.count == 1)
+        #expect(await fixture.server.engine.isolated { $0.tools.settings.runs.trials.count } == 1)
         await window.disconnect()
-        #expect(await eventually { await fixture.server.engine.settingsRuns.trials.isEmpty })
+        #expect(await eventually { await fixture.server.engine.isolated { $0.tools.settings.runs.trials.isEmpty } })
         #expect(await Self.trial(fixture).apply != nil)
         await fixture.server.finish()
     }
@@ -702,7 +702,7 @@ struct WorkspaceToolApplyTests {
         let engine = fixture.server.engine
         let asked = try await window.agentTool(params)
         let apply = try #require(asked.apply, "\(asked.text)")
-        let origin = try #require(await engine.applies.pending[apply.id]?.origin)
+        let origin = try #require(await engine.isolated { $0.tools.applies.pending[apply.id]?.origin })
         let joined = Task { await engine.answerClientTool(params, origin: origin) }
         try await Task.sleep(for: .milliseconds(50))
         #expect(await engine.childStarts.calls.values.contains { $0.origin == origin })

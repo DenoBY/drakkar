@@ -35,15 +35,11 @@ extension HostEngine {
     ///   - before: The status the agent showed before the change.
     ///   - event: The event that changed it, `nil` for a fact the engine found.
     func notifyTurn(of agentID: String, from before: AgentStatus, event: AgentEvent?) {
-        var marks = AgentNotices.Marks(
-            answersUser: workWaits.answeringUser.contains(agentID),
-            wokenByReports: workWaits.wokenByReports.contains(agentID)
-        )
+        var marks = childWork.answerMarks(of: agentID)
         let told = turns.update(agentID) { entry in
             (AgentNotices.told(from: before, to: &entry.turn, marks: &marks), entry.kind, entry.turn)
         }
-        if !marks.answersUser { workWaits.answeringUser.remove(agentID) }
-        if !marks.wokenByReports { workWaits.wokenByReports.remove(agentID) }
+        childWork.keepAnswerMarks(marks, of: agentID)
         guard let (told, kind, turn) = told else { return }
         apply(AgentNotices.outcome(of: told, agent: (agentID, kind), turn: turn, event: event, at: Date()))
     }
@@ -54,24 +50,6 @@ extension HostEngine {
         }
         for notice in outcome.posted {
             for change in notices.post(notice) { publish(change) }
-        }
-    }
-
-    /// Keeps whose turn the agent in the pane `agentID` answers before its turn takes `event`, its own: a prompt the
-    /// reports of its workspaces woke it with, or the user's while they held it, which `hold` tells.
-    func followAnswer(_ event: AgentEvent, of agentID: String, hold: AgentHold) {
-        if event.endsSession || event.isUserPrompt {
-            if event.isUserPrompt, hold.workspaces > 0 {
-                workWaits.answeringUser.insert(agentID)
-            } else {
-                workWaits.answeringUser.remove(agentID)
-            }
-        }
-        guard event.isPrompt else { return }
-        if event.isUserPrompt {
-            workWaits.wokenByReports.remove(agentID)
-        } else if hold.awaitedWake != nil {
-            workWaits.wokenByReports.insert(agentID)
         }
     }
 

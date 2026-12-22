@@ -33,7 +33,7 @@ enum MergeManyScenario {
             "Sources/DrakkarState/Review/ReviewStore.swift",
             "Sources/DrakkarState/Review/ReviewStore+Finish.swift",
             "Sources/DrakkarState/Review/Finish/ReviewFinish+Merge.swift",
-            "Sources/DrakkarHost/HostEngine+Merge.swift",
+            "Sources/DrakkarHost/Workspaces/EngineRemovals+Merge.swift",
             "Sources/DrakkarHost/Workspaces/WorkspaceMerger.swift",
             "Sources/DrakkarHost/Workspaces/WorkspaceMerger+Checks.swift",
             "Sources/DrakkarHost/Workspaces/WorkspaceMerger+Run.swift",

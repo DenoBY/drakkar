@@ -295,15 +295,15 @@ struct TurnNoticesTests {
     }
 
     private func engine(in folder: URL, keepsNotices: Bool) -> HostEngine {
-        HostEngine(
-            role: keepsNotices ? .userMac : .scheduler,
-            identity: HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: "test-build"),
-            platform: InProcessHost.systemPlatform,
-            storage: .inFolder(folder, log: DrakkarLog.silent),
-            adapters: HostAgentAdapters(
-                [ClaudeHostAdapter(folders: InProcessHost.noClaude)],
-                registry: AgentRegistry([])
-            )
+        let identity = HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: "test-build")
+        let platform = InProcessHost.systemPlatform
+        let storage = HostStorage.inFolder(folder, log: DrakkarLog.silent)
+        let adapters = HostAgentAdapters(
+            [ClaudeHostAdapter(folders: InProcessHost.noClaude)],
+            registry: AgentRegistry([])
         )
+        return keepsNotices
+            ? HostEngine.userMacForTests(identity: identity, platform: platform, storage: storage, adapters: adapters)
+            : HostEngine.schedulerForTests(identity: identity, platform: platform, adapters: adapters, storage: storage)
     }
 }

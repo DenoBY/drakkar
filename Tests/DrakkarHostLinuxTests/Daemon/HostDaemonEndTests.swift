@@ -21,20 +21,13 @@ struct HostDaemonEndTests {
         let store = ConnectionStore(folder: nil, log: DrakkarLog.silent)
         try await store.put(server.connection)
         let platform = LinuxPlatform(logFile: nil, process: "test")
-        let engine = HostEngine(
-            role: .server,
+        let engine = HostEngine.serverForTests(
             identity: HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: "test-build"),
             platform: platform,
             storage: .inMemory,
             adapters: HostAgentAdapters([ClaudeHostAdapter(folders: ClaudeFolders(root: temp.url))]),
             home: temp.url,
-            connections: ServerConnectionsBook(
-                store: store,
-                machineFolder: nil,
-                processes: platform.processes,
-                log: DrakkarLog.silent
-            ),
-            connectionReplica: store
+            connections: store
         )
         let (ends, end) = AsyncStream.makeStream(of: (status: Int32, serverGone: Bool).self)
         let daemon = HostDaemon(
@@ -46,7 +39,7 @@ struct HostDaemonEndTests {
             end.yield((status, gone == true))
         }
         await daemon.serve(DaemonEngine(engine))
-        let gateway = try #require(engine.connections?.gateway)
+        let gateway = try #require(engine.connectionsBook?.gateway)
         let answer = await gateway.call(RecordedServer.name, tool: "echo", arguments: [:], for: .agent(.scratch))
         #expect(answer.text == "done")
         let pid = try #require(server.pid)

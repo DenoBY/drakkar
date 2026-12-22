@@ -247,9 +247,9 @@ struct WorkspaceCreateToolTests {
             inRepositoryFolder: ".worktrees",
             isRepository: true
         )
-        await restarted.countWork()
+        await restarted.isolated { await $0.childWork.countWork(on: $0) }
         let folder = PathKey.normalized(URL(filePath: waiting.wait.workspace, directoryHint: .isDirectory))
-        let child = await restarted.workWaits.count.children.first { $0.child.folder == folder }
+        let child = await restarted.isolated { $0.childWork.waits.count.children.first { $0.child.folder == folder } }
         #expect(child?.child.isPreparing == true)
         _ = try await client.call(
             .agentSettings,
@@ -286,10 +286,13 @@ struct WorkspaceCreateToolTests {
         let wait = try #require(await eventuallyRead { await server.engine.childStarts.waiting.values.first?.wait })
         var skipped = ProjectPreferences(root: server.repository)
         skipped.skippedCommands = [wait.commands]
-        let gate = await server.engine.setupGate(of: wait.commands, for: server.repository, preferences: skipped)
-        #expect(gate == .waits)
-        let other = server.root.appending(path: "other", directoryHint: .isDirectory)
-        #expect(await server.engine.setupGate(of: wait.commands, for: other, preferences: skipped) == .skips)
+        let gate = { [skipped] (project: URL) in
+            await server.engine.isolated {
+                $0.creations.setupGate(of: wait.commands, for: project, preferences: skipped)
+            }
+        }
+        #expect(await gate(server.repository) == .waits)
+        #expect(await gate(server.root.appending(path: "other", directoryHint: .isDirectory)) == .skips)
         await server.finish()
     }
 
@@ -320,4 +323,8 @@ struct WorkspaceCreateToolTests {
         #expect(await server.engine.childStarts.waiting.isEmpty)
         await server.finish()
     }
+}
+
+extension HostEngine {
+    var childStarts: EngineChildStarts { creations.starts }
 }

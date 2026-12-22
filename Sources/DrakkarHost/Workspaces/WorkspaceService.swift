@@ -87,7 +87,8 @@ struct WorkspaceService: CallService {
         case .mergeFacts, .merge, .mergeStop, .groupMergeFacts, .groupMerge, .mergedChildren:
             return try await merge(request, call: call)
         case .deleteRetired, .dialogs:
-            // The engine answers them itself as their frames come (``HostEngine/answersDeleteWord(_:_:_:of:on:)``).
+            // The engine answers them itself as their frames come
+            // (``EngineRemovals/answersDeleteWord(_:_:_:of:connection:on:)``).
             throw RPCErrorObject(code: RPCErrorObject.invalidParams, message: "answered by the engine")
         case .keepTrashed(let params):
             let undo = params.undoSeconds.map(EngineTrash.clientUndo(seconds:))
@@ -353,7 +354,7 @@ struct WorkspaceService: CallService {
         case .runScript(let script):
             let engine = try? link.engine()
             return run(script.id) { job in
-                // The engine counted the run as its call came (``HostEngine/noteScriptRun(_:_:)``).
+                // The engine counted the run as its call came (``SettingsTools/noteScriptRun(_:_:)``).
                 await Self.runClientScript(script, maker: maker, engine: engine) {
                     job.keep(.event(.started(command: $0)))
                 }

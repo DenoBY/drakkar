@@ -40,7 +40,7 @@ enum MergedChildScenario {
             "Sources/DrakkarState/Review/Finish/ReviewFinish+AgentMerge.swift",
             "Sources/DrakkarState/Review/ReviewStore+Finish.swift",
             "Sources/DrakkarState/Review/Finish/ReviewFinish+Merge.swift",
-            "Sources/DrakkarHost/HostEngine+Merge.swift",
+            "Sources/DrakkarHost/Workspaces/EngineRemovals+Merge.swift",
             "Sources/DrakkarHost/Workspaces/WorkspaceMerger.swift",
             "Sources/DrakkarHost/Workspaces/WorkspaceMerger+Checks.swift",
             "Sources/DrakkarHost/Workspaces/WorkspaceMerger+Run.swift",

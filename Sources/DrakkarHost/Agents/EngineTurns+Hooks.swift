@@ -1,0 +1,84 @@
+import DrakkarModel
+import DrakkarProtocol
+
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
+
+extension EngineTurns {
+    /// Reads a parsed hook or status line, as of `receivedAt`, when it came, and tells the subscribers of `agents` what
+    /// it changed.
+    func read(
+        _ input: HostAgents.Input,
+        of request: HookRequest,
+        receivedAt: Date,
+        on engine: isolated HostEngine
+    ) -> HookReceipt {
+        let reading = agents.read(input, agentID: request.agentID, at: receivedAt)
+        if let log = reading.log { engine.platform.log.info(log.message, detail: log.detail) }
+        for notice in reading.notices {
+            var before: AgentStatus?
+            switch notice {
+            case .event(let event):
+                engine.followWork(of: event)
+                before = followTurn(of: event, on: engine)
+            case .usage(let agentID, let usage):
+                kept.noteUsage(usage, of: agentID)
+            case .turn:
+                break
+            }
+            engine.publish(.agentNotice(notice, source: request.route.rawValue), key: Self.key(of: notice))
+            // After the event: a client's pane has taken it when its notice comes.
+            if case .event(let event) = notice { engine.notify(of: event, from: before) }
+        }
+        let events = reading.notices.compactMap { notice -> AgentEvent? in
+            if case .event(let event) = notice { event } else { nil }
+        }
+        return HookReceipt(answer: reading.answer, events: events, reply: reading.reply)
+    }
+
+    /// The key of an `agents` event: the agent's pane, else its session.
+    private static func key(of notice: AgentNotice) -> String {
+        switch notice {
+        case .event(let event): event.paneID ?? event.sessionID
+        case .usage(let agentID, let usage): agentID ?? usage.sessionID ?? ""
+        case .turn(let agentID, _, _): agentID
+        }
+    }
+
+    func takePlayed(_ notice: AgentNotice, on engine: isolated HostEngine) {
+        switch notice {
+        case .event(let event):
+            engine.followWork(of: event)
+            // The client has the event, not its notice.
+            engine.notify(of: event, from: followTurn(of: event, on: engine))
+        case .usage(let agentID, let usage): kept.noteUsage(usage, of: agentID)
+        case .turn: break
+        }
+    }
+
+    /// Forgets what the hooks told of the session `session`, whose process is gone without telling, such as one of
+    /// a pane that closed: it no longer keeps the machine awake either.
+    func forgetSession(_ session: String, on engine: isolated HostEngine) {
+        let gone = agents.records.values.filter { $0.sessionID == session }.map(\.key)
+        agents.forget(session: session)
+        for key in Set(gone + [session]) { engine.agentGone(key) }
+    }
+
+    /// The last of each agent, the `agents` topic's snapshot: each with the workspace its pane was placed in.
+    var snapshot: JSONValue {
+        let records = agents.snapshot.map { record in
+            var placed = record
+            placed.workspace = record.agentID.flatMap(places.workspace(of:))
+            // The turn the engine follows knows what the last event does not: a wake that lapsed, a deadline.
+            if let turn = record.agentID.flatMap({ kept[$0]?.turn }), turn.sessionID == record.sessionID {
+                placed.status = turn.status
+                placed.hold = turn.hold
+            }
+            return placed
+        }
+        return (try? JSONValue(encoding: records)) ?? .array([])
+    }
+}

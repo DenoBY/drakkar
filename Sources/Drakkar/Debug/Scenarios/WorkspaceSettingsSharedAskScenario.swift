@@ -20,7 +20,7 @@ enum WorkspaceSettingsSharedAskScenario {
         covers: ScenarioPaths(
             "Sources/DrakkarState/Agents/WorkspaceSettingsToolBroker.swift",
             "Sources/DrakkarState/Agents/WorkspaceSettingsToolBroker+Facts.swift",
-            "Sources/DrakkarHost/Tools/HostEngine+SettingsTools.swift",
+            "Sources/DrakkarHost/Tools/SettingsTools.swift",
             "Sources/DrakkarModel/MCP/WorkspaceSettingsMCPTools.swift",
             "Sources/DrakkarModel/MCP/WorkspaceSettingsWords+Shared.swift",
             "Sources/DrakkarState/Project/WorkspaceSettings/WorkspaceSettingsForm.swift",

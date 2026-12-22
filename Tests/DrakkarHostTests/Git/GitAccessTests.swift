@@ -27,7 +27,7 @@ struct GitAccessTests {
             hostEnvironment: [:],
             log: InProcessHost.systemPlatform.log
         )
-        engine = HostEngine(
+        engine = HostEngine.serverForTests(
             identity: HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: "test-build"),
             platform: InProcessHost.systemPlatform,
             storage: .inMemory,

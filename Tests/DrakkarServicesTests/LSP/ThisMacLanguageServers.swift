@@ -20,7 +20,7 @@ final class ThisMacLanguageServers: Sendable {
             processes: SystemProcessRunner(),
             trash: { _ in throw CocoaError(.featureUnsupported) }
         )
-        engine = HostEngine(
+        engine = HostEngine.userMacForTests(
             identity: HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: "test"),
             platform: platform,
             storage: .inMemory,

@@ -171,31 +171,52 @@ struct InProcessHost: HostUnderTest {
         deleteParts: DeleteParts = DeleteParts()
     ) {
         self.flowPlugins = flowPlugins
-        engine = HostEngine(
-            role: role,
-            identity: HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: "test-build"),
-            platform: platform,
-            storage: storage,
-            adapters: HostAgentAdapters([ClaudeHostAdapter(folders: claude)], registry: agents),
-            languageServers: languageServers,
-            connections: book
-                ?? connections.map {
-                    ServerConnectionsBook(
-                        store: $0,
-                        machineFolder: automations?.folder,
-                        processes: platform.processes,
-                        log: platform.log
-                    )
-                },
-            connectionReplica: connections,
-            automations: automations,
-            ask: ask,
-            flowPlugins: flowPlugins.map { FlowPluginSetup(root: $0) },
+        let identity = HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: "test-build")
+        let adapters = HostAgentAdapters([ClaudeHostAdapter(folders: claude)], registry: agents)
+        let seams = HostEngine.TestSeams(
             turnTimings: turnTimings,
             connectionUndoWindow: connectionUndoWindow,
             liveSessions: liveSessions,
             deleteParts: deleteParts
         )
+        assert(connections == nil || role == .server, "Only a server keeps a copy of the Mac's connections")
+        switch role {
+        case .userMac:
+            engine = HostEngine.userMacForTests(
+                identity: identity,
+                platform: platform,
+                storage: storage,
+                adapters: adapters,
+                languageServers: languageServers,
+                connections: book,
+                automations: automations,
+                ask: ask,
+                flowPlugins: flowPlugins.map { FlowPluginSetup(root: $0) },
+                seams: seams
+            )
+        case .server:
+            engine = HostEngine.serverForTests(
+                identity: identity,
+                platform: platform,
+                storage: storage,
+                adapters: adapters,
+                languageServers: languageServers,
+                connections: connections,
+                book: book,
+                automations: automations,
+                ask: ask,
+                flowPlugins: flowPlugins.map { FlowPluginSetup(root: $0) },
+                seams: seams
+            )
+        case .scheduler:
+            engine = HostEngine.schedulerForTests(
+                identity: identity,
+                platform: platform,
+                adapters: adapters,
+                storage: storage,
+                seams: seams
+            )
+        }
         EngineWindow.open(on: engine)
     }
 

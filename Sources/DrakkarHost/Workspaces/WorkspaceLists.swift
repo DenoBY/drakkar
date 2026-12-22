@@ -254,6 +254,7 @@ actor WorkspaceLists {
         }
         // A change that landed after the read and before a new watch began, such as a first worktree in the folder
         // that made git's worktrees folder, reaches no stream: the list is read once more, after this read's turn.
+        // swiftlint:disable:next unowned_task - a hop into the actor
         if started { Task { await self.reread(key) } }
     }
 

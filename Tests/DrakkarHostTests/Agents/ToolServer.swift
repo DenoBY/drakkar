@@ -211,25 +211,43 @@ struct ToolServer {
         dataFolder: URL?,
         machine: Machine
     ) -> HostEngine {
-        let engine = HostEngine(
-            role: machine.role,
-            identity: HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: "test-build"),
-            platform: platform,
-            storage: dataFolder.map { HostStorage.inFolder($0, log: platform.log) } ?? .inMemory,
-            adapters: HostAgentAdapters([ClaudeHostAdapter(setup: setup)]),
-            connections: machine.book
-                ?? machine.connections.map {
-                    ServerConnectionsBook(
-                        store: $0,
-                        machineFolder: nil,
-                        processes: platform.processes,
-                        log: platform.log
-                    )
-                },
-            connectionReplica: machine.connections,
-            automations: machine.automations,
-            settingsFiles: machine.settingsFiles
-        )
+        let identity = HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: "test-build")
+        let storage = dataFolder.map { HostStorage.inFolder($0, log: platform.log) } ?? .inMemory
+        let adapters = HostAgentAdapters([ClaudeHostAdapter(setup: setup)])
+        let seams = HostEngine.TestSeams(settingsFiles: machine.settingsFiles)
+        assert(machine.connections == nil || machine.role == .server, "Only a server keeps a copy of the connections")
+        let engine =
+            switch machine.role {
+            case .userMac:
+                HostEngine.userMacForTests(
+                    identity: identity,
+                    platform: platform,
+                    storage: storage,
+                    adapters: adapters,
+                    connections: machine.book,
+                    automations: machine.automations,
+                    seams: seams
+                )
+            case .server:
+                HostEngine.serverForTests(
+                    identity: identity,
+                    platform: platform,
+                    storage: storage,
+                    adapters: adapters,
+                    connections: machine.connections,
+                    book: machine.book,
+                    automations: machine.automations,
+                    seams: seams
+                )
+            case .scheduler:
+                HostEngine.schedulerForTests(
+                    identity: identity,
+                    platform: platform,
+                    adapters: adapters,
+                    storage: storage,
+                    seams: seams
+                )
+            }
         EngineWindow.open(on: engine)
         return engine
     }

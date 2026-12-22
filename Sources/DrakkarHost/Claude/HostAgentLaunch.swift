@@ -191,12 +191,12 @@ extension HostEngine {
                 }
             }
         } else if let project = params.placement.workspace?.project {
-            pluginFolder = await flowPluginFolders(of: [project]).first?.folder
+            pluginFolder = await flows.pluginFolders(of: [project], on: self).first?.folder
             bound = .project(project)
         }
         // The plain secrets bound to its project, every one for Scratch, under everything the launch sets itself.
         var secrets: [String: String] = [:]
-        if let bound { secrets = await connectionEnvironment(for: bound) }
+        if let bound { secrets = await tools.connections.environment(for: bound, on: self) }
         let terminal = try HostAgentLaunch.terminal(
             for: params,
             parts: HostAgentLaunch.Parts(
@@ -209,7 +209,7 @@ extension HostEngine {
                 sessionByWorkspaceID: Self.liesByWorkspaceID(params, setup: setup)
             )
         )
-        if let scratchFolder { scratchAgents[params.placement.agentID] = scratchFolder }
+        if let scratchFolder { turns.startedInScratch(params.placement.agentID, folder: scratchFolder) }
         return terminal
     }
 

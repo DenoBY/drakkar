@@ -79,9 +79,9 @@ extension HostEngine {
         AgentToolCatalog(
             machine: role.machine,
             agents: deleter.agents,
-            hasAutomations: automationParts != nil,
-            hasConnections: connections != nil,
-            editsConnections: role.editsConnections && connections != nil,
+            hasAutomations: tools.automations.servesAutomations,
+            hasConnections: servesConnections,
+            editsConnections: editsConnections,
             scratchHasProjectTools: role.servesScratchBacklogAndFlows,
             scratchHasAutomationTools: role.scratchHasAutomationTools
         )
@@ -100,7 +100,7 @@ extension HostEngine {
                 preferences: { settings?.preferences(of: $0) }
             )
         }
-        guard scratchAgents[agentID] != nil else { return .none }
+        guard turns.scratchFolders[agentID] != nil else { return .none }
         return await scratchToolList(agent: turns[agentID]?.kind ?? agent, projects: nil)
     }
 
@@ -137,7 +137,7 @@ extension HostEngine {
             tools: catalog.scratchTools(agent: agent),
             instructions: catalog.scratchInstructions(
                 projects: projects,
-                connections: await connectionCatalog(for: .scratch)
+                connections: await tools.connections.catalog(for: .scratch, on: self)
             )
         )
     }
@@ -161,22 +161,22 @@ extension HostEngine {
     ) async -> AgentToolList {
         let catalog = toolCatalog
         let folder = URL(filePath: place.folder, directoryHint: .isDirectory)
-        let project = await toolProject(of: place, holding: folder)
+        let project = await ToolProject.read(of: place, holding: folder, on: self)
         let workspace = project.workspace(holding: folder)
         var facts = WorkspaceToolInstructions(
             project: project.name,
-            workspace: Self.instructionsPlace(of: workspace),
+            workspace: WorkspaceTools.instructionsPlace(of: workspace),
             folder: workspace.path,
             presetExamples: catalog.agents.presetExamples,
             ports: workspace.ports
         )
         facts.hasAutomationTools = catalog.hasAutomations
-        facts.connections = await connectionCatalog(for: .project(place.project))
+        facts.connections = await tools.connections.catalog(for: .project(place.project), on: self)
         if workspace.isMain {
             facts.mainProjects = project.rootProjects
         } else {
-            facts.parent = Self.instructionsPlace(of: project.parent(of: workspace))
-            if let group = workspace.group { facts.group = Self.instructionsGroup(group, in: project) }
+            facts.parent = WorkspaceTools.instructionsPlace(of: project.parent(of: workspace))
+            if let group = workspace.group { facts.group = WorkspaceTools.instructionsGroup(group, in: project) }
             let runs = await runLog.load()
             // A workspace of several repositories runs the full setup of each of its projects: there is no one line.
             if workspace.group == nil, let full = await allowedFullSetup(of: project, preferences: preferences) {

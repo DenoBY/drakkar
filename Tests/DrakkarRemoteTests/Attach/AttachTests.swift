@@ -22,7 +22,7 @@ struct AttachTests {
 
     init() throws {
         folder = try ShortDirectory()
-        engine = HostEngine(
+        engine = HostEngine.userMacForTests(
             identity: HostEngine.Identity(hostId: HostID(rawValue: "attach"), build: "attach"),
             platform: PlayedPlatform(terminals: terminals),
             storage: .inMemory,
@@ -145,7 +145,7 @@ struct AttachTests {
         #expect(await broker.waitAttached("pane", within: .seconds(30)))
         await client.disconnect()
         // The machine answers with a host of another build until Drakkar updates it.
-        let outdated = HostEngine(
+        let outdated = HostEngine.userMacForTests(
             identity: HostEngine.Identity(hostId: HostID(rawValue: "attach"), build: "older"),
             platform: PlayedPlatform(terminals: PlayedTerminals()),
             storage: .inMemory,
@@ -198,7 +198,7 @@ struct AttachTests {
         #expect(await broker.waitAttached("pane", within: .seconds(30)))
         await client.disconnect()
         // The machine restarted: a host of a new run, which knows no session.
-        let restarted = HostEngine(
+        let restarted = HostEngine.userMacForTests(
             identity: HostEngine.Identity(hostId: HostID(rawValue: "attach"), build: "attach"),
             platform: PlayedPlatform(terminals: PlayedTerminals(gone: true)),
             storage: .inMemory,
@@ -257,7 +257,7 @@ struct AttachTests {
     @Test
     func resizeSentWhileTheAttachIsOnItsWayIsTheSessionsSize() async throws {
         let terminals = PlayedTerminals(holdsAttach: true)
-        let engine = HostEngine(
+        let engine = HostEngine.userMacForTests(
             identity: HostEngine.Identity(hostId: HostID(rawValue: "attach"), build: "attach"),
             platform: PlayedPlatform(terminals: terminals),
             storage: .inMemory,

@@ -2,8 +2,11 @@ import DrakkarProtocol
 import Foundation
 import Synchronization
 
-/// Holds the app's `workspace.merge` calls back from its host until a call of `workspace.merge.stop` went past them, or
-/// `window` passed: the host takes a merge as its asker stops it, whatever the run's load.
+/// Holds the app's `workspace.merge` calls back from its host until a call of `workspace.merge.stop` went past them:
+/// the host takes a merge as its asker stops it, whatever the run's load.
+///
+/// No clock lets them go: a loaded run's stop comes later than any window, and a merge that went first is another
+/// test.
 nonisolated final class HeldMerge: Sendable {
     private struct State {
         var held: [Frame] = []
@@ -11,11 +14,6 @@ nonisolated final class HeldMerge: Sendable {
     }
 
     private let state = Mutex(State())
-    private let window: Duration
-
-    init(window: Duration = .seconds(2)) {
-        self.window = window
-    }
 
     /// How many stops of a merge went out.
     var stopsSent: Int { state.withLock { $0.stopsSent } }
@@ -28,7 +26,7 @@ nonisolated final class HeldMerge: Sendable {
         HeldMergeTransport(base: transport, hold: self)
     }
 
-    /// What to do with a frame the app sends: false for a merge, held until a stop went out or `window` passed.
+    /// What to do with a frame the app sends: false for a merge, held until a stop went out.
     fileprivate func pass(_ frame: Frame, base: any HostTransport) -> Bool {
         guard case .rpc(let json) = frame,
             let object = try? JSONSerialization.jsonObject(with: Data(json)) as? [String: Any],
@@ -37,10 +35,6 @@ nonisolated final class HeldMerge: Sendable {
         switch method {
         case "workspace.merge":
             state.withLock { $0.held.append(frame) }
-            Task {
-                try? await Task.sleep(for: window)
-                await release(to: base)
-            }
             return false
         case "workspace.merge.stop":
             state.withLock { $0.stopsSent += 1 }

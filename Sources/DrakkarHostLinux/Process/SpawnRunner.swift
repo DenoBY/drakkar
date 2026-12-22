@@ -216,16 +216,11 @@ package struct SpawnRunner: ProcessRunner {
     /// - Returns: The file's path, `nil` when it cannot be written.
     private static func writeScript(_ script: String, mode: mode_t) -> String? {
         let folder = ProcessInfo.processInfo.environment["TMPDIR"].flatMap { $0.hasPrefix("/") ? $0 : nil } ?? "/tmp"
-        var template = Array((folder + "/drakkar-script-XXXXXX").utf8CString)
-        let descriptor = template.withUnsafeMutableBufferPointer { buffer in
-            buffer.baseAddress.map { mkstemp($0) } ?? -1
-        }
+        let path = folder + "/drakkar-script-" + UUID().uuidString.lowercased()
+        // Closed on exec from its first moment, which `mkstemp` cannot do: a program another thread starts meanwhile
+        // would keep the file open for writing, and the kernel refuses to run a script so held (ETXTBSY).
+        let descriptor = open(path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
         guard descriptor >= 0 else { return nil }
-        let name = template.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }
-        guard let path = String(validating: name, as: UTF8.self) else {
-            POSIX.closeDescriptor(descriptor)
-            return nil
-        }
         let written = fchmod(descriptor, mode) == 0 && POSIX.writeAll(descriptor, Array(script.utf8))
         POSIX.closeDescriptor(descriptor)
         guard written else {

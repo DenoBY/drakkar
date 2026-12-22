@@ -10,30 +10,6 @@ import DrakkarProtocol
 // The engine's init builds its parts in these steps, each in the order of the last: what a part starts as it is made
 // starts in the same order every time.
 extension HostEngine {
-    /// What the engine's init was given that its parts are made of.
-    struct Given {
-        let role: Role
-        let identity: Identity
-        let platform: any HostPlatform
-        let storage: HostStorage
-        let adapters: HostAgentAdapters
-        let home: URL
-        let gitAccess: GitAccess?
-        let languageServers: LanguageServerSetup?
-        let connections: (any ConnectionsBook)?
-        /// The copy of the Mac's connections, a server's only.
-        let replica: ConnectionStore?
-        let automations: AutomationRunnerParts?
-        let ask: AskParts?
-        let flowCommands: (any ProcessRunner)?
-        let flowPlugins: FlowPluginSetup?
-        let listInventory: (any WorktreeInventory)?
-        let deleteParts: DeleteParts
-        let settingsFiles: (any WorkspaceSettingsReading)?
-        let liveSessions: (@Sendable () -> AsyncStream<[AgentPresence]>)?
-        let background: TaskBag
-    }
-
     /// The machine's git, files, flows and lists of workspaces.
     struct WorkspaceParts {
         let git: CLIGitClient
@@ -42,7 +18,7 @@ extension HostEngine {
         let preferences: PreferencesStore
         let flows: FlowsKeeper
         let flowChecks: FlowChecks
-        let flowPlugins: EngineFlowPlugins
+        let flowPluginBuilder: FlowPluginBuilder?
         let places: AgentPlaces
         let childStarts: EngineChildStarts
         let agentCopies: AgentCopyFiller
@@ -84,13 +60,11 @@ extension HostEngine {
             flows = FlowsKeeper(folder: given.role.keepsFlows ? given.storage.folder : nil, log: platform.log)
             flowChecks = FlowChecks(
                 tree: { try await git.worktreeTree(in: $0) },
-                commands: given.flowCommands ?? platform.processes,
+                commands: given.seams.flowCommands ?? platform.processes,
                 log: platform.log,
                 snapshotLimit: FlowLine.snapshotLimit
             )
-            flowPlugins = EngineFlowPlugins(
-                builder: given.flowPlugins.map { FlowPluginBuilder(setup: $0, platform: platform) }
-            )
+            flowPluginBuilder = given.flowPlugins.map { FlowPluginBuilder(setup: $0, platform: platform) }
             let places = AgentPlaces()
             self.places = places
             childStarts = .kept(
@@ -112,7 +86,7 @@ extension HostEngine {
             self.listNews = listNews
             (forgottenPanes, forgotten) = AsyncStream.makeStream(of: String.self)
             let lists = WorkspaceLists(
-                inventory: given.listInventory ?? inventory,
+                inventory: given.seams.listInventory ?? inventory,
                 git: git,
                 watcher: platform.watcher,
                 agents: agents,
@@ -169,7 +143,7 @@ extension HostEngine {
                 teardowns: TrashTeardownLedger(folder: storage.folder, log: platform.log),
                 languageServerIndexes: indexes,
                 worktreesChanged: { [lists = folders.lists] in await lists.readAgain($0) },
-                settingsFiles: given.settingsFiles
+                settingsFiles: given.seams.settingsFiles
             )
             self.maker = maker
             let moves = MoveFolders(
@@ -200,7 +174,7 @@ extension HostEngine {
                 home: PathKey.plain(given.home)
             )
             let sessionStore = sessions.store
-            liveSessionUpdates = given.liveSessions ?? { sessionStore.liveSessionUpdates() }
+            liveSessionUpdates = given.seams.liveSessions ?? { sessionStore.liveSessionUpdates() }
             (toldTurns, turnTold) = AsyncStream.makeStream(of: ToldTurnFact.self)
             (toldWork, workTold) = AsyncStream.makeStream(of: ToldWork.self)
             workSource = WorkspaceWorkSource()
@@ -237,8 +211,7 @@ extension HostEngine {
                     files: machine.backlogFiles,
                     link: engineLink
                 ),
-                automations: AutomationTools(parts: given.automations, machine: given.role.machine, link: engineLink),
-                link: engineLink
+                automations: AutomationTools(parts: given.automations, machine: given.role.machine, link: engineLink)
             )
             let workspaceSettings = WorkspaceSettingsDisk(log: platform.log, git: git)
             self.workspaceSettings = workspaceSettings
@@ -246,7 +219,7 @@ extension HostEngine {
             self.agentFiles = agentFiles
             let processes = MachineProcesses(table: platform.processTable, probes: folders.probes)
             self.processes = processes
-            let deleteParts = given.deleteParts
+            let deleteParts = given.seams.deleteParts
             let maker = machine.maker
             let remover = deleteParts.remover ?? maker
             // The engine's own maker runs a purge's teardowns as parts of its job, which a stop reaches.
@@ -362,7 +335,7 @@ extension HostEngine {
             services += AgentSetupCall.groups.map { AgentSetupGroup(group: $0, setups: setups) }
         }
         if let gitAccess = given.gitAccess { services.append(GitAccessService(access: gitAccess)) }
-        services += connectionServices(
+        services += EngineConnections.services(
             for: given.role,
             book: given.connections,
             replica: given.replica,
@@ -411,23 +384,24 @@ extension HostEngine {
     nonisolated func startFollowing(_ given: Given, _ folders: WorkspaceParts, _ machine: SessionParts) {
         let watcher = given.platform.watcher
         if let automations = given.automations, let watcher { followAutomationFiles(automations, watcher: watcher) }
-        followConnectionCalls(watcher: watcher)
-        followConnectionsFile(watcher: watcher)
-        followSignIns(of: given.replica, watcher: watcher)
-        removeLeftConnectionValues()
+        EngineConnections.followCalls(for: self, watcher: watcher)
+        EngineConnections.followFile(for: self, watcher: watcher)
+        EngineConnections.followSignIns(of: given.replica, for: self, watcher: watcher)
+        EngineConnections.removeLeftValues(for: self)
         let (listNews, forgottenPanes, toldTurns) = (folders.listNews, folders.forgottenPanes, machine.toldTurns)
         background.follow { [weak self] in
             for await news in listNews {
                 await self?.publish(news)
             }
         }
+        let automations = given.automations
         background.follow { [weak self] in
             // Sessions of Inbox items an earlier daemon started and nobody forgot: their files go after a day.
-            self?.removeLeftAutomationSessionFiles()
+            self?.removeLeftAutomationSessionFiles(of: automations)
             for await agentID in forgottenPanes {
                 self?.queueForget(agent: agentID)
-                self?.removeAutomationSessionFiles(ofAgent: agentID)
-                await self?.forgetStartedAgent(agentID)
+                self?.removeAutomationSessionFiles(ofAgent: agentID, of: automations)
+                await self?.isolated { $0.creations.forgetStartedAgent(agentID, on: $0) }
             }
         }
         background.follow { [weak self] in
@@ -439,8 +413,10 @@ extension HostEngine {
                 queueTold(told)
             }
         }
-        followWork(told: machine.toldWork, creations: folders.creationNews)
-        machine.workSource.follow { [weak self] project in await self?.workStatus(ofProject: project) ?? [] }
+        EngineWork.follow(told: machine.toldWork, creations: folders.creationNews, for: self)
+        machine.workSource.follow { [weak self] project in
+            await self?.isolated { $0.childWork.status(ofProject: project) } ?? []
+        }
         machine.engineLink.follow { [weak self] in self }
     }
 
@@ -448,10 +424,10 @@ extension HostEngine {
     private func publish(_ news: WorkspaceLists.News) {
         // A workspace that came or went may be a child that holds its agent.
         if news.kind == .removed {
-            forgetSetup(of: news.event.workspace)
-            forgetWaitingSetup(at: news.event.workspace)
+            childWork.forgetSetup(of: news.event.workspace)
+            creations.forgetWaitingSetup(at: news.event.workspace, on: self)
         }
-        scheduleCount()
+        childWork.scheduleCount(on: self)
         let key = news.event.workspace.path(percentEncoded: false)
         publish(.workspaceListed(news.kind, news.event), key: key)
     }

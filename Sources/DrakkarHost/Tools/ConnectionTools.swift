@@ -1,0 +1,404 @@
+import DrakkarModel
+import DrakkarProtocol
+
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
+
+// The connection tools, the one answer of every machine to its agents (`ConnectionToolRules`): through `/mcp` on a
+// server, and through `agent.tool` for this Mac's window, which tells what only it knows (`ConnectionToolFacts`). An
+// agent of a project reaches what is bound to its project, the agent of Scratch every connection; what an agent saves
+// waits for the user's Allow, and a machine that keeps only the Mac's copy changes nothing. Plain secrets go in the
+// agents' environment as they start.
+struct ConnectionTools: ToolService {
+    static var names: Set<String> { AutomationMCPTools.connectionNames }
+
+    /// The tools the agent of a server's Scratch calls the engine for.
+    static let scratchNames = AutomationMCPTools.connectionNames
+
+    var names: Set<String> { Self.names }
+
+    /// Who calls a connection tool, as the engine and the window know it.
+    struct Caller {
+        /// The pane of the agent.
+        var agentID: String
+        /// Its project, by its root here, or Scratch.
+        var target: ConnectionTarget
+        /// Where the engine placed its pane, `nil` in Scratch: a pane retired meanwhile changes nothing.
+        var place: AgentWorkspace?
+        /// The folder of its task, where an SSH connection's file tools copy to and from; `nil` for none.
+        var folder: String?
+        /// The agent, which the yellow block of what it saves names.
+        var agent: AgentKind
+        /// The automations that use the connection the call names, `nil` when no one told them.
+        var users: [ConnectionUser]?
+
+        /// How the yellow block names where it runs.
+        var placeName: String {
+            guard let place else { return AgentChangeAuthor.scratch }
+            return place.projectName ?? URL(filePath: place.project, directoryHint: .isDirectory).lastPathComponent
+        }
+    }
+
+    /// The plain secrets the agents of `target` start with, by variable.
+    func environment(for target: ConnectionTarget, on engine: isolated HostEngine) async -> [String: String] {
+        await engine.connectionsBook?.environment(for: target) ?? [:]
+    }
+
+    /// The machine's connections the agents of `target` have, for their instructions: names and kinds only.
+    func catalog(for target: ConnectionTarget, on engine: isolated HostEngine) async -> [ConnectionCatalog.Entry] {
+        guard let rules = try? await rules(for: target, on: engine) else { return [] }
+        return rules.snapshot.catalog(for: rules.caller)
+    }
+
+    func answer(_ call: AgentToolCall, on engine: isolated HostEngine) async -> AgentToolAnswer {
+        let params = call.params
+        let caller = Caller(
+            agentID: params.agentID,
+            target: .project(call.place.project),
+            place: call.place,
+            folder: call.place.folder,
+            agent: engine.turns[params.agentID]?.kind ?? call.agent,
+            users: Self.facts(of: params)?.users
+        )
+        return await answer(params, as: caller, on: engine)
+    }
+
+    /// Answers a connection tool for an agent of Scratch, which works in `folder`; `nil` for one whose folder the file
+    /// tools do not take.
+    func answerScratch(_ params: AgentToolParams, folder: String?, agent: AgentKind, on engine: isolated HostEngine)
+        async -> AgentToolAnswer
+    {
+        let caller = Caller(
+            agentID: params.agentID,
+            target: .scratch,
+            folder: folder,
+            agent: engine.turns[params.agentID]?.kind ?? agent,
+            users: Self.facts(of: params)?.users
+        )
+        return await answer(params, as: caller, on: engine)
+    }
+
+    /// What the window that asks tells of the call, `nil` for the agent's own call to `/mcp`.
+    private static func facts(of params: AgentToolParams) -> ConnectionToolFacts? {
+        switch params.context {
+        case .pane(.connection(let facts)), .scratch(.connection(let facts, _)): facts
+        default: nil
+        }
+    }
+
+    private func answer(_ params: AgentToolParams, as caller: Caller, on engine: isolated HostEngine) async
+        -> AgentToolAnswer
+    {
+        do throws(AutomationToolRefusal) {
+            let answer: JSONValue
+            switch params.tool {
+            case AutomationMCPTools.connectionCall:
+                return await call(params.arguments, as: caller, gateway: try book(on: engine).gateway, on: engine)
+            case AutomationMCPTools.connectionList:
+                answer = try await list(for: caller.target, in: try book(on: engine), on: engine)
+            case AutomationMCPTools.connectionSave:
+                answer = try await save(params, as: caller, edits: try edits(on: engine), on: engine)
+            case AutomationMCPTools.connectionDelete:
+                _ = try edits(on: engine)
+                answer = try await delete(params, as: caller, on: engine)
+            default:
+                throw AutomationToolRefusal(DrakkarMCPTools.noTool(params.tool))
+            }
+            return AgentToolAnswer(text: BacklogToolAnswers.text(of: answer), isError: false)
+        } catch {
+            return AgentToolAnswer(text: error.message, isError: true)
+        }
+    }
+
+    /// The machine's connections.
+    private func book(on engine: isolated HostEngine) throws(AutomationToolRefusal) -> any ConnectionsBook {
+        guard let book = engine.connectionsBook else {
+            throw AutomationToolRefusal("Drakkar keeps no connections on \(engine.role.machine.name).")
+        }
+        return book
+    }
+
+    /// What changes the machine's connections: none but the user's Mac's, as the Mac's sync would put a server's
+    /// change back.
+    private func edits(on engine: isolated HostEngine) throws(AutomationToolRefusal) -> any ConnectionsBookEdits {
+        guard let edits = engine.connectionEdits else { throw AutomationToolRefusal(ConnectionToolRules.onlyOnTheMac) }
+        return edits
+    }
+
+    /// The rules of the tools for an agent of `target` over the machine's connections as they are now.
+    private func rules(for target: ConnectionTarget, on engine: isolated HostEngine)
+        async throws(AutomationToolRefusal) -> ConnectionToolRules
+    {
+        let snapshot: ConnectionsSnapshot
+        do throws(ConnectionsBookError) {
+            snapshot = try await engine.connectionsBook?.snapshot() ?? ConnectionsSnapshot()
+        } catch {
+            throw AutomationToolRefusal(ErrorText.of(error))
+        }
+        return ConnectionToolRules(snapshot: snapshot, caller: target, folding: engine.flows.fold)
+    }
+
+    /// Refuses a change by an agent whose pane retired, or left its place, during the call: checked again after each
+    /// await, right before what it changes.
+    private func checkStillPlaced(_ caller: Caller, on engine: isolated HostEngine) throws(ConnectionsBookError) {
+        guard let place = caller.place, engine.toolPlace(of: caller.agentID) != place else { return }
+        throw ConnectionsBookError(HostEngine.unknownPane(caller.agentID))
+    }
+
+    /// ``checkStillPlaced(_:on:)`` in the words of a tool's refusal.
+    private func refuseUnlessStillPlaced(_ caller: Caller, on engine: isolated HostEngine)
+        throws(AutomationToolRefusal)
+    {
+        do throws(ConnectionsBookError) {
+            try checkStillPlaced(caller, on: engine)
+        } catch {
+            throw AutomationToolRefusal(ErrorText.of(error))
+        }
+    }
+
+    // MARK: - connection_call
+
+    /// Calls a tool of a connection the caller reaches, through the machine's gateway: one bound to its project, any
+    /// for Scratch.
+    private func call(
+        _ arguments: [String: JSONValue],
+        as caller: Caller,
+        gateway: any ConnectionGateway,
+        on engine: isolated HostEngine
+    ) async -> AgentToolAnswer {
+        switch ConnectionCallTool.request(from: arguments) {
+        case .failure(let refusal):
+            return AgentToolAnswer(text: ErrorText.of(refusal), isError: true)
+        case .success(let request):
+            let result = await gateway.call(
+                request.connection,
+                tool: request.tool,
+                arguments: request.arguments,
+                for: .agent(caller.target, folder: caller.folder, kind: caller.agent)
+            )
+            // The clients hear of it now, not after the journal's watch: a machine may have none.
+            engine.connections.tellCalls(on: engine)
+            return AgentToolAnswer(text: result.text, isError: result.isError)
+        }
+    }
+
+    // MARK: - connection_list
+
+    /// Lists what the caller looks after: for an agent of a project what is bound to its project, which it calls or
+    /// has in its environment, for Scratch every connection; each MCP server's tools with their arguments, its server
+    /// started if need be.
+    private func list(for target: ConnectionTarget, in book: any ConnectionsBook, on engine: isolated HostEngine)
+        async throws(AutomationToolRefusal) -> JSONValue
+    {
+        let rules = try await rules(for: target, on: engine)
+        let listed = rules.listed
+        let tools = await Self.tools(of: ConnectionToolRules.withTools(listed), gateway: book.gateway)
+        let secrets = await book.secretsSet(of: listed.compactMap(\.shown))
+        let items = listed.map { entry in
+            rules.json(of: entry, secretsSet: secrets[entry.name] ?? [:], tools: tools[entry.name])
+        }
+        return ["connections": .array(items)]
+    }
+
+    /// The tools of the connections `names`, read at once, each against the same limit, or why they can't be.
+    private static func tools(of names: [String], gateway: any ConnectionGateway) async
+        -> [String: Result<[MCPTool], ConnectionCallRefusal>]
+    {
+        guard !names.isEmpty else { return [:] }
+        let reads = names.map { name in
+            (
+                name,
+                // swiftlint:disable:next unowned_task - its handle is kept in `reads`
+                Task {
+                    await TimeLimit.run(within: ConnectionToolRules.listWait) {
+                        () async -> Result<[MCPTool], ConnectionCallRefusal> in
+                        do throws(ConnectionCallRefusal) {
+                            return .success(try await gateway.listedTools(of: name))
+                        } catch {
+                            return .failure(error)
+                        }
+                    }
+                }
+            )
+        }
+        return await withTaskCancellationHandler {
+            var tools: [String: Result<[MCPTool], ConnectionCallRefusal>] = [:]
+            for (name, read) in reads { tools[name] = await read.value ?? .failure(ConnectionToolRules.late) }
+            return tools
+        } onCancel: {
+            for (_, read) in reads { read.cancel() }
+        }
+    }
+
+    // MARK: - connection_save
+
+    private func save(
+        _ params: AgentToolParams,
+        as caller: Caller,
+        edits: any ConnectionsBookEdits,
+        on engine: isolated HostEngine
+    ) async throws(AutomationToolRefusal) -> JSONValue {
+        let request = try await rules(for: caller.target, on: engine).saveRequest(params.arguments)
+        // Values a rename moves are outside the files' names until it ends.
+        await edits.removeLeftValues()
+        try refuseUnlessStillPlaced(caller, on: engine)
+        var name = request.name
+        var renames: [ConnectionRename] = []
+        var changed = false
+        // Told even when a later part is refused: what was done stays done.
+        defer { if changed { engine.connections.tellChanged(renames: renames, origin: nil, on: engine) } }
+        if let from = request.renamedFrom {
+            try await rules(for: caller.target, on: engine).checkRenamable(from)
+            do throws(ConnectionsBookError) {
+                try checkStillPlaced(caller, on: engine)
+                let freeing = engine.connections.freeingDeletedNames(on: engine)
+                renames += try await edits.rename(from, to: name, freeing: freeing)
+                changed = true
+            } catch {
+                throw AutomationToolRefusal(ErrorText.of(error))
+            }
+        }
+        let waits: Bool
+        if let proposal = request.proposal {
+            waits = try await propose(proposal, of: request, as: caller, edits: edits, on: engine)
+            changed = true
+        } else {
+            waits = try await rules(for: caller.target, on: engine).snapshot.entry(named: name)?.change != nil
+        }
+        if let folder = request.folder {
+            let filed = try await file(name, in: folder, as: caller, edits: edits, on: engine)
+            renames += filed
+            changed = changed || !filed.isEmpty
+            name = filed.first { $0.from == name }?.to ?? name
+        }
+        if request.isNew { try await bindNew(name, as: caller, edits: edits, on: engine) }
+        let rules = try await rules(for: caller.target, on: engine)
+        let saved = request.proposal ?? rules.snapshot.entry(named: name)?.shown
+        var missing: [String] = []
+        if let saved, let book = engine.connectionsBook {
+            let set = await book.secretsSet(of: [saved])[saved.name] ?? [:]
+            missing = saved.secretNames.filter { set[$0] != true }
+        }
+        var json: [String: JSONValue] = [
+            "connection": .string(name),
+            "waits_for_allow": .bool(waits),
+            "secrets_not_set": .array(missing.map(JSONValue.string)),
+            "note": .string(
+                ConnectionToolRules.savedNote(
+                    renamedFrom: request.renamedFrom,
+                    waits: waits,
+                    proposed: request.proposal != nil,
+                    missing: missing
+                )
+            ),
+        ]
+        if let from = request.renamedFrom { json["renamed_from"] = .string(from) }
+        if let filed = rules.snapshot.folder(of: name) { json["folder"] = .string(filed) }
+        return .object(json)
+    }
+
+    /// Saves what the agent proposes, after a rename it asked for.
+    ///
+    /// - Returns: Whether it waits for the user's Allow.
+    private func propose(
+        _ proposal: Connection,
+        of request: ConnectionToolRules.SaveRequest,
+        as caller: Caller,
+        edits: any ConnectionsBookEdits,
+        on engine: isolated HostEngine
+    ) async throws(AutomationToolRefusal) -> Bool {
+        let isNamed = try await rules(for: caller.target, on: engine).snapshot.entry(named: proposal.name) != nil
+        do throws(ConnectionsBookError) {
+            try checkStillPlaced(caller, on: engine)
+            // A deleted connection's values must never reach what an agent wrote under its name, even once allowed.
+            if !isNamed { try await engine.connections.freeingDeletedNames(on: engine)([proposal.name]) }
+            try checkStillPlaced(caller, on: engine)
+            let author = author(of: caller, on: engine)
+            return try await edits.propose(proposal, by: author, asNew: request.isNew)?.change != nil
+        } catch {
+            let reason = ErrorText.of(error)
+            throw AutomationToolRefusal(request.renamedFrom == nil ? reason : ConnectionToolRules.renamedFirst(reason))
+        }
+    }
+
+    /// Files a connection as `connection_save` asked: a folder of that name in any case takes it, else a new one.
+    ///
+    /// - Returns: The new names.
+    private func file(
+        _ connection: String,
+        in folder: String,
+        as caller: Caller,
+        edits: any ConnectionsBookEdits,
+        on engine: isolated HostEngine
+    ) async throws(AutomationToolRefusal) -> [ConnectionRename] {
+        let rules = try await rules(for: caller.target, on: engine)
+        let current = rules.snapshot.folder(of: connection)
+        let freeing = engine.connections.freeingDeletedNames(on: engine)
+        do throws(ConnectionsBookError) {
+            try checkStillPlaced(caller, on: engine)
+            if folder.isEmpty {
+                return current == nil ? [] : try await edits.move(connection, toFolder: nil, freeing: freeing)
+            } else if let existing = rules.existingFolder(folder) {
+                return existing == current ? [] : try await edits.move(connection, toFolder: existing, freeing: freeing)
+            } else {
+                return try await edits.addFolder(folder, moving: connection, freeing: freeing)
+            }
+        } catch {
+            throw AutomationToolRefusal(ConnectionToolRules.notFiled(ErrorText.of(error)))
+        }
+    }
+
+    /// Binds the connection `name` an agent of a project added to that project, unless its folder gives it to it.
+    ///
+    /// Drakkar binds it as the user would: the binding is no part of the file the agent writes, which gives no access.
+    private func bindNew(
+        _ name: String,
+        as caller: Caller,
+        edits: any ConnectionsBookEdits,
+        on engine: isolated HostEngine
+    ) async throws(AutomationToolRefusal) {
+        guard let binding = try await rules(for: caller.target, on: engine).bindsNew(name) else { return }
+        do throws(ConnectionsBookError) {
+            try checkStillPlaced(caller, on: engine)
+            try await edits.bind(connection: name, to: binding)
+        } catch {
+            throw AutomationToolRefusal(ConnectionToolRules.notBound(ErrorText.of(error)))
+        }
+    }
+
+    // MARK: - connection_delete
+
+    /// Deletes a connection nothing uses: the agent's word alone may not stop the user's automations.
+    private func delete(_ params: AgentToolParams, as caller: Caller, on engine: isolated HostEngine)
+        async throws(AutomationToolRefusal) -> JSONValue
+    {
+        let rules = try await rules(for: caller.target, on: engine)
+        let name = try rules.deleted(params.arguments)
+        try rules.checkUnused(name, users: caller.users)
+        do throws(ConnectionsBookError) {
+            try checkStillPlaced(caller, on: engine)
+            try await engine.connections.delete(
+                name,
+                by: author(of: caller, on: engine),
+                origin: nil,
+                stillAsked: { () throws(ConnectionsBookError) in try checkStillPlaced(caller, on: engine) },
+                on: engine
+            )
+        } catch {
+            throw AutomationToolRefusal(ErrorText.of(error))
+        }
+        return ConnectionToolRules.deletedAnswer(name)
+    }
+
+    /// The agent of `caller` as the yellow block and the notice of its change name it.
+    private func author(of caller: Caller, on engine: isolated HostEngine) -> AgentChangeAuthor {
+        AgentChangeAuthor(
+            agent: caller.agent,
+            place: caller.placeName,
+            savedAt: engine.tools.automations.parts?.now() ?? Date()
+        )
+    }
+}

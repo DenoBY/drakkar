@@ -20,11 +20,11 @@ enum ServerConnectionCallScenario {
         block: .machines,
         covers: ScenarioPaths(
             "Sources/DrakkarHost/Connections/ServerConnectionGateway.swift",
-            "Sources/DrakkarHost/Tools/HostEngine+ConnectionTools.swift",
+            "Sources/DrakkarHost/Tools/ConnectionTools.swift",
             "Sources/DrakkarHost/Claude/HostAgentLaunch.swift",
             "Sources/DrakkarHost/Connections/MCPCurlTransport.swift",
             "Sources/DrakkarLocalFiles/Connections/",
-            "Sources/DrakkarHost/Tools/HostEngine+ConnectionCalls.swift",
+            "Sources/DrakkarHost/Connections/EngineConnections+Calls.swift",
             "Sources/DrakkarProtocol/Connections/ConnectionCallNews.swift",
             "Sources/DrakkarState/Automations/ServerConnectionCallFeeds.swift",
         ),

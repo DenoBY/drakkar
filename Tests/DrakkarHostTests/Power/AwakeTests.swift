@@ -53,7 +53,7 @@ struct AwakeTests {
         keepAwake: Bool = true,
         delay: Duration = .zero
     ) -> HostEngine {
-        HostEngine(
+        HostEngine.userMacForTests(
             identity: HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: "test-build"),
             platform: HoldingPlatform(sleepHold: hold),
             storage: .inMemory,
@@ -62,7 +62,7 @@ struct AwakeTests {
                 registry: AgentRegistry([])
             ),
             keepAwake: keepAwake,
-            awakeReleaseDelay: delay
+            seams: HostEngine.TestSeams(awakeReleaseDelay: delay)
         )
     }
 
@@ -312,7 +312,7 @@ struct AwakeTests {
     @Test("The status tells what closing the lid does, again as a display or power comes or goes")
     func lid() async throws {
         let lid = TestLid(.sleeps)
-        let engine = HostEngine(
+        let engine = HostEngine.userMacForTests(
             identity: HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: "test-build"),
             platform: HoldingPlatform(sleepHold: RecordingSleepHold(), lid: lid),
             storage: .inMemory,
