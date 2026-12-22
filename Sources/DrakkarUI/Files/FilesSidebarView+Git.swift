@@ -41,7 +41,7 @@ extension FilesSidebarView {
             item.hint = IgnoreWords.ignored(by: rule)
         }
         // Nothing is written on a place whose server does not answer.
-        if let offline = store.project.flatMap({ actions.offline($0) }) {
+        if let offline = project.flatMap({ actions.offline($0) }) {
             item.isEnabled = false
             item.hint = offline.refusal
         }

@@ -68,10 +68,11 @@ package final class ReviewStore {
     package internal(set) var targetMergeRefusal: MergeRefusal?
     /// The commit whose changes ``files`` hold: a reload while it is shown has nothing new to read.
     @ObservationIgnored var commitRead: String?
-    @ObservationIgnored package private(set) weak var project: ProjectStore?
+    @ObservationIgnored private(set) weak var project: (any ReviewStoreProject)?
+    package var reviewedProject: (any ReviewedProject)? { project }
     @ObservationIgnored weak var center: ReviewCenter?
     /// The app the project is open in, as its center tells.
-    @ObservationIgnored weak let app: AppStore?
+    @ObservationIgnored weak let app: (any ReviewStoreApp)?
     /// What Review keeps of each copy while Drakkar runs.
     let memory = ReviewCopyMemory()
     /// Notes on the lines of the copies and commits, and their drafts.
@@ -96,7 +97,7 @@ package final class ReviewStore {
     /// The remote whose default branch and branch copies are the found bases.
     static let remote = "origin"
 
-    init(project: ProjectStore, center: ReviewCenter) {
+    init(project: any ReviewProject, center: ReviewCenter) {
         self.project = project
         self.center = center
         app = center.app
@@ -139,7 +140,7 @@ package final class ReviewStore {
     /// The services of the place's machine, serving its project.
     var services: ReviewServices? {
         guard let project else { return center?.services }
-        return (project.placeScreens?.review ?? center?.services)?.serving(project: project.project.root)
+        return (project.services.screens?.review ?? center?.services)?.serving(project: project.project.root)
     }
 
     // MARK: - Derived
@@ -147,7 +148,7 @@ package final class ReviewStore {
     /// True while the place Review shows is on a server that does not answer.
     var isPlaceOffline: Bool {
         guard let project else { return false }
-        return project.isServerPlace && !project.places.isLive
+        return project.isServerPlace && !project.placeLink.isLive
     }
 
     /// The branch workspaces merge into: the main checkout's.
@@ -251,7 +252,7 @@ package final class ReviewStore {
     /// The running agents the target's notes can go to, in tab order, each by its title.
     package var sendAgents: [SendAgent] {
         guard let target, let project else { return [] }
-        return runningAgents(of: target).map { SendAgent(pane: $0, label: project.tabState.title(of: $0)) }
+        return runningAgents(of: target).map { SendAgent(pane: $0, label: project.reviewTabs.title(of: $0)) }
     }
 
     static func key(_ workspace: WorkspaceModel) -> String {
@@ -264,7 +265,7 @@ package final class ReviewStore {
     package func review(_ workspace: WorkspaceModel) {
         guard let project, project.repository.hasRepositories else { return }
         pick(workspace)
-        project.viewState.show(.review)
+        project.windowMode.show(.review)
     }
 
     /// Shows `file` of `workspace` in the Review mode; the requested file wins over the one the copy left selected.
@@ -281,7 +282,7 @@ package final class ReviewStore {
         pick(workspace)
         // Set after `pick`, which drops a file asked for in the copy it leaves.
         requestedFile = file
-        project.viewState.show(.review)
+        project.windowMode.show(.review)
     }
 
     /// Points the review at `workspace` without changing the mode: the target picker of the sidebar.
@@ -353,7 +354,7 @@ package final class ReviewStore {
     /// Does nothing once a target is set.
     package func resume() {
         guard let project, target == nil, project.repository.hasRepositories else { return }
-        let saved = project.viewState.reviewPosition
+        let saved = project.windowMode.reviewPosition
         guard let saved, let workspace = project.workspace(at: saved.target) else {
             pick(project.main)
             return
@@ -367,8 +368,8 @@ package final class ReviewStore {
     private func rememberPosition(file: String?) {
         guard let project, let target, comparison.commit == nil else { return }
         let position = ReviewPosition(target: target.path, file: file)
-        guard project.viewState.reviewPosition != position else { return }
-        project.viewState.reviewPosition = position
+        guard project.windowMode.reviewPosition != position else { return }
+        project.windowMode.reviewPosition = position
         app?.scheduleSave()
     }
 
@@ -461,11 +462,11 @@ package final class ReviewStore {
     package func openAgentTab() {
         guard let project, let target else { return }
         guard target.isMain, let pane = targetAgent, let tab = project.tab(of: pane) else {
-            project.tabState.open(target)
+            project.reviewTabs.open(target)
             return
         }
         tab.focusedPaneID = pane.id
-        project.tabState.activate(tab)
+        project.reviewTabs.activate(tab)
     }
 
     private func load(_ workspace: WorkspaceModel) async {
@@ -477,7 +478,7 @@ package final class ReviewStore {
         do {
             var facts = try await copyFacts(of: workspace, base: mainBranch)
             // Worktrees nested in the copy show up as untracked folders; they are not its work.
-            let nested = project.watch.nested(in: workspace.path)
+            let nested = project.nestedWorktrees(in: workspace.path)
             facts.status = facts.status.excluding(nested: nested)
             let base = await findBase(of: workspace, branch: facts.branch)
             let compared = memory.pickedBases[Self.branchKey(workspace)] ?? base?.name

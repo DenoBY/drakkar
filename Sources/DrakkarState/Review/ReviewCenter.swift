@@ -21,7 +21,7 @@ package protocol ReviewCenterDelegate: AnyObject {
 package final class ReviewCenter {
     @ObservationIgnored let services: ReviewServices
     /// The app the reviews belong to: their removals and merges reach its trash, stores and agents.
-    @ObservationIgnored weak let app: AppStore?
+    @ObservationIgnored weak let app: (any ReviewApp)?
     /// Types into the agents' terminals and shows the reviews' dialogs.
     @ObservationIgnored package weak var delegate: (any ReviewCenterDelegate)?
     @ObservationIgnored private var stores: [ObjectIdentifier: ReviewStore] = [:]

@@ -13,9 +13,9 @@ import Foundation
 /// the user what the agent did. Nothing else runs git (SEC-5).
 @MainActor
 final class BacklogToolBroker {
-    weak var app: AppStore?
+    weak var app: (any BacklogToolApp)?
 
-    init(app: AppStore) {
+    init(app: any BacklogToolApp) {
         self.app = app
     }
 
@@ -64,7 +64,7 @@ final class BacklogToolBroker {
         let backlog = root.map(app.backlogs.backlog(atRoot:))
         await backlog?.load()
         // Re-check after await: a new session may have replaced the pane meanwhile.
-        guard app.scratch.pane === pane else { return Self.unknown(pane.agentID) }
+        guard app.scratchPane === pane else { return Self.unknown(pane.agentID) }
         let facts = BacklogToolFacts(projects: app.toolProjects, open: root.flatMap(app.backlogs.backlogToolFacts(at:)))
         let answer = await app.runBacklogTool(
             tool,
@@ -85,7 +85,20 @@ final class BacklogToolBroker {
     }
 }
 
-extension AppStore {
+@MainActor
+protocol BacklogToolApp: ToolCallersApp, HostToolsApp {
+    func place(ofAgent agentID: String) -> AppStore.AgentPlace?
+    func listedProject(_ reference: String) -> Result<Project, ToolProjectRefusal>
+    var toolProjects: [ListedProject] { get }
+    var backlogs: Backlogs { get }
+    var scratchPane: PaneModel? { get }
+}
+
+extension AppStore: BacklogToolApp {
+    var scratchPane: PaneModel? { scratch.pane }
+}
+
+extension BacklogToolApp {
     /// Has this Mac's host run the tool, then reads `backlog` again after a change.
     ///
     /// - Returns: The host's answer, or the error the agent reads when it gave none.

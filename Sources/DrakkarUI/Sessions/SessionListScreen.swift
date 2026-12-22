@@ -6,6 +6,7 @@ import DrakkarState
 /// The Sessions list: filters row on top, sessions by day under it.
 final class SessionListScreen: Panel {
     private let store: SessionsStore
+    private let project: ProjectStore
     private let filters: SessionFiltersBar
     private let list: SessionListView
     private let empty: EmptyResult
@@ -21,8 +22,9 @@ final class SessionListScreen: Panel {
     /// The machines of the sessions; `nil` lists this Mac's without labels.
     private let machines: MachineMarks?
 
-    init(store: SessionsStore, machines: MachineMarks? = nil) {
+    init(store: SessionsStore, project: ProjectStore, machines: MachineMarks? = nil) {
         self.store = store
+        self.project = project
         self.machines = machines
         filters = SessionFiltersBar(store: store)
         filters.machines = machines
@@ -39,7 +41,7 @@ final class SessionListScreen: Panel {
             select: { [weak store] row in store?.select(row.id) },
             open: { [weak store] row in store?.open(row) },
             toggleFavourite: { [weak store] row in store?.toggleFavourite(row.id) },
-            mainName: { [weak store] in store?.project.mainName ?? "" },
+            mainName: { [weak project] in project?.mainName ?? "" },
             renameNote: { [weak store] in store?.renameNote ?? "" },
         )
         actions.machine = { [weak machines] row in machines?.machine(of: .session(row.id)) }
@@ -72,7 +74,6 @@ final class SessionListScreen: Panel {
     }
 
     private func render() {
-        let project = store.project
         // Read before the list is there too: a change of any of them draws the screen again.
         let isLoadingShown = store.isLoadingShown
         let filter = store.filter
@@ -98,7 +99,7 @@ final class SessionListScreen: Panel {
             )
         }
         list.show(groups, selectedID: selected?.id, renamingID: store.renamingID, query: filter.query)
-        let roots = store.project.placeGroup.map(\.project.root.path)
+        let roots = project.placeGroup.map(\.project.root.path)
         let loadingNames = (machines?.sessionsLoading(atPlaces: roots) ?? []).filter { picked == nil || picked == $0 }
             .sorted()
         let loading = picked.map { loadingNames.contains($0) } ?? false

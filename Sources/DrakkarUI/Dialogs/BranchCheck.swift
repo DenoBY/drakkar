@@ -3,8 +3,8 @@ import DrakkarState
 /// What the branch of a New workspace form is made of, and how its project answers for it.
 protocol BranchCheckInput {
     var name: String? { get }
-    func problem(in project: ProjectStore) async -> BranchNameProblem?
-    func freeName(_ name: String, in project: ProjectStore) async -> String?
+    func problem(in project: any NewWorkspaceProject) async -> BranchNameProblem?
+    func freeName(_ name: String, in project: any NewWorkspaceProject) async -> String?
 }
 
 /// The check of the branch in a New workspace form; an answer for fields that changed meanwhile is dropped.
@@ -19,7 +19,7 @@ final class BranchCheck<Input: BranchCheckInput & Equatable> {
 
     private static var delay: Duration { .milliseconds(250) }
 
-    private weak var project: ProjectStore?
+    private weak var project: (any NewWorkspaceProject)?
     /// What the fields hold now, `nil` once the form is gone.
     private let input: () -> Input?
     private let onFound: () -> Void
@@ -27,7 +27,7 @@ final class BranchCheck<Input: BranchCheckInput & Equatable> {
     private var found: Found?
     private var task: Task<Void, Never>?
 
-    init(project: ProjectStore?, input: @escaping () -> Input?, onFound: @escaping () -> Void) {
+    init(project: (any NewWorkspaceProject)?, input: @escaping () -> Input?, onFound: @escaping () -> Void) {
         self.project = project
         self.input = input
         self.onFound = onFound
@@ -79,7 +79,7 @@ final class BranchCheck<Input: BranchCheckInput & Equatable> {
         task = nil
     }
 
-    private static func check(_ input: Input, in project: ProjectStore) async -> Found {
+    private static func check(_ input: Input, in project: any NewWorkspaceProject) async -> Found {
         let problem = await input.problem(in: project)
         var suggestion: String?
         switch problem {

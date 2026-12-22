@@ -126,8 +126,9 @@ enum ServerReviewSendScenario {
             )
         }
         let review = try s.found(store.reviews?.store(for: place), "the place's review")
+        let sent = SentNote(review: review, place: place, pane: pane)
         try await writeNote(in: window, s: s)
-        try await send(review: review, pane: pane, server: server.name, in: window, s: s)
+        try await send(sent, server: server.name, in: window, s: s)
         await s.shot("notes-waiting", of: window)
         try await s.step("Click Cancel in the pane's strip") {
             try s.user.press(try cancelLink(in: window, s: s))
@@ -146,7 +147,7 @@ enum ServerReviewSendScenario {
         } expect: {
             _ = try sendButton(in: window, s: s)
         }
-        try await send(review: review, pane: pane, server: server.name, in: window, s: s)
+        try await send(sent, server: server.name, in: window, s: s)
 
         try await ServerLinkScenario.reconnect(server, in: window, s: s)
         try await s.step("Look at the agent's pane", within: .seconds(60)) {
@@ -188,15 +189,16 @@ enum ServerReviewSendScenario {
         }
     }
 
+    private struct SentNote {
+        let review: ReviewStore
+        let place: ProjectStore
+        let pane: PaneModel
+    }
+
     /// Clicks Send, whose tooltip says the note waits, and checks the note waits in the agent's pane.
-    private static func send(
-        review: ReviewStore,
-        pane: PaneModel,
-        server: String,
-        in window: NSWindow,
-        s: ScenarioContext
-    ) async throws {
-        let title = ProjectTabs.shortened(try s.found(review.project, "the place").tabState.title(of: pane))
+    private static func send(_ sent: SentNote, server: String, in window: NSWindow, s: ScenarioContext) async throws {
+        let (review, place, pane) = (sent.review, sent.place, sent.pane)
+        let title = ProjectTabs.shortened(place.tabState.title(of: pane))
         try await s.step("Click Send to \(AgentKind.claude.mark) \(title)") {
             let send = try sendButton(in: window, s: s)
             try ScenarioCheckFailure.requireEqual(send.main.title, "Send to \(AgentKind.claude.mark) \(title)", "Send")
@@ -207,7 +209,6 @@ enum ServerReviewSendScenario {
             )
             try s.user.press(send.main)
         } expect: {
-            let place = try s.found(review.project, "the place")
             try s.check(place.activeTab === place.tab(of: pane), "the agent's tab shown", got: "another")
             try s.check(review.notebook.notes.isEmpty, "no notes left in Review", got: "\(review.notebook.notes.count)")
             let shown = try ServerLinkScenario.paneTexts(in: window, s: s)

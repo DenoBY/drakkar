@@ -631,6 +631,7 @@ package final class TitleBarView: Surface {
         menu.onOpenRecent = openRecent
         let rows = ProjectRowMenu(
             welcome: projectList,
+            app: store,
             machines: machines,
             window: nsWindow,
             noticeWindow: .project(model.id)
@@ -656,7 +657,7 @@ package final class TitleBarView: Surface {
         rows.onDialog = { [weak menu] in menu?.close() }
         pickerRows = rows
         menu.rowMenu = { [weak rows] root in rows?.entries(for: root) ?? [] }
-        menu.onRename = { root, name in projectList.app.knownProjects.renameKnownProject(root, to: name) }
+        menu.onRename = { [store] root, name in store.knownProjects.renameKnownProject(root, to: name) }
         // The menu hangs from where the tabs end: 8 left of "+".
         let anchor = openButton.frame.insetBy(dx: -TitleBarMetrics.openGap, dy: 0)
         menu.show(in: nsWindow, anchor: convert(anchor, to: nil)) { [weak self] in

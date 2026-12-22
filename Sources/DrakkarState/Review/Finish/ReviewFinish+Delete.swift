@@ -3,6 +3,16 @@ import DrakkarModel
 import DrakkarServices
 import Foundation
 
+@MainActor
+protocol RemovalContextApp: AnyObject {
+    var settings: Settings { get }
+    var preferencesApp: any SavedPreferencesApp { get }
+    var agentTokens: Set<String> { get }
+    var windowsApp: any ProjectWindowsApp { get }
+}
+
+extension AppStore: RemovalContextApp {}
+
 /// The repository a removal reads, open in Drakkar or not: a project of a workspace of several repositories
 /// may be one no store reads.
 struct RemovalContext {
@@ -41,20 +51,20 @@ struct RemovalContext {
     }
 
     /// The context of a project that is not open: nothing is known yet and it has no tabs.
-    init(closedProjectAt root: URL, base: String, app: AppStore, services: StoreServices) {
+    init(closedProjectAt root: URL, base: String, app: any RemovalContextApp, services: StoreServices) {
         self.root = root
         self.services = services
         layout = nil
         settings = app.settings
-        preferences = app.preferences.preferences(for: root)
+        preferences = app.preferencesApp.preferences(for: root)
         tabPaths = []
         self.base = base
-        agentTokens = app.hookListening.agentTokens
+        agentTokens = app.agentTokens
     }
 
     /// Returns the context of the project at `root`: the open one, else one read from disk.
-    static func at(_ root: URL, base: String, app: AppStore, services: StoreServices) -> RemovalContext {
-        if let project = app.appWindows.project(at: root) {
+    static func at(_ root: URL, base: String, app: any RemovalContextApp, services: StoreServices) -> RemovalContext {
+        if let project = app.windowsApp.project(at: root) {
             return RemovalContext(project: project, base: base)
         }
         return RemovalContext(closedProjectAt: root, base: base, app: app, services: services)
@@ -107,7 +117,7 @@ extension ReviewFinish {
     package func beginDelete(_ workspace: WorkspaceModel) async {
         // A workspace of several repositories goes with all its projects:
         // ``ReviewGroupFinish/runGroupDelete(_:choice:)``.
-        guard !workspace.isMain, let project, project.groups.workspaceGroup(of: workspace) == nil else { return }
+        guard !workspace.isMain, let project, project.groupRecords.workspaceGroup(of: workspace) == nil else { return }
         await beginDeleteInHost(workspace)
     }
 
@@ -117,8 +127,8 @@ extension ReviewFinish {
     /// Everything is read again first. When the worktrees now hold work or are busy beyond what the
     /// dialog showed, nothing is removed and the dialog shows the new state.
     package func runDelete(choice: RemovalChoice) async {
-        guard case .delete(let facts) = dialog, !isRunning, project?.groups.workspaceGroup(of: facts.workspace) == nil,
-            let key = facts.hostKey
+        guard case .delete(let facts) = dialog, !isRunning,
+            project?.groupRecords.workspaceGroup(of: facts.workspace) == nil, let key = facts.hostKey
         else { return }
         await runDeleteInHost(facts, key: key, choice: choice)
     }
@@ -131,9 +141,7 @@ extension ReviewFinish {
             member.busy.contains { if case .setup = $0 { true } else { false } }
         }
         for member in running {
-            for store in app?.appWindows.allStores ?? [] {
-                await store.setups.stopSetup(at: member.path)
-            }
+            await app?.stopSetup(at: member.path)
         }
     }
 
@@ -157,7 +165,7 @@ extension ReviewFinish {
         let running = await app.services.leftBehind.stop(
             Set(found.map(\.pid)),
             carrying: DrakkarEnvironment.token,
-            oneOf: app.hookListening.agentTokens
+            oneOf: app.agentTokens
         )
         if !running.isEmpty {
             Self.log.error("\(running.count) processes left behind did not stop before Delete")

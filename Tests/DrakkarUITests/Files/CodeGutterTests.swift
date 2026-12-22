@@ -33,7 +33,7 @@ struct CodeGutterTests {
         )
         let document = files.open("hard-stop.ts", in: project.root)
         #expect(await eventually { document.content == .text })
-        let pane = EditorPane(document: document, store: files)
+        let pane = EditorPane(document: document, store: files, project: project.store)
         let window = Bench.window(with: pane, size: NSSize(width: 900, height: 500))
         defer { window.close() }
         Bench.settle(window)

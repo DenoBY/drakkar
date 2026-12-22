@@ -38,7 +38,7 @@ extension InboxStore {
     /// - Returns: The point as it follows its workspace now; `nil` frees it.
     private func followed(
         _ taken: InboxPlanPoint.Taken,
-        app: AppStore,
+        app: any InboxApp,
         present: [String: Bool]
     ) -> InboxPlanPoint.Taken? {
         if taken.isMerged { return taken }
@@ -65,7 +65,7 @@ extension InboxStore {
         }
         guard let pane = agentPane(of: taken, in: workspace, of: project) else {
             // Its tab closed with its folder, and the removal's Undo or stop may open it again.
-            if let id = taken.paneID, project.tabState.keepsRetiredPane(id) { return taken }
+            if let id = taken.paneID, project.tabsOfInbox.keepsRetiredPane(id) { return taken }
             return withoutPane(taken, in: workspace, of: project)
         }
         followed.paneID = pane.id
@@ -75,11 +75,10 @@ extension InboxStore {
     }
 
     /// True while a Delete of the workspace at `folder` runs or can be undone.
-    private func isBeingDeleted(_ folder: URL, root: URL?, app: AppStore) -> Bool {
+    private func isBeingDeleted(_ folder: URL, root: URL?, app: any InboxApp) -> Bool {
         let key = PathKey.normalized(folder)
-        if app.workspaceTrash.trash.keepsWorkspace(at: key) { return true }
-        return root.map { app.appWindows.stores(at: $0).contains { $0.removals.finishingByUser.contains(key) } }
-            ?? false
+        if app.trash.keepsWorkspace(at: key) { return true }
+        return root.map { app.isFinishingByUser(key, inProjectAt: $0) } ?? false
     }
 
     /// The pane that has the agent of `taken` now, `nil` when none does or its project is not open.
@@ -97,7 +96,7 @@ extension InboxStore {
     private func agentPane(
         of taken: InboxPlanPoint.Taken,
         in workspace: WorkspaceModel?,
-        of project: ProjectStore
+        of project: any InboxProject
     ) -> PaneModel? {
         let pane =
             taken.paneID == nil && taken.sessionID == nil
@@ -109,22 +108,22 @@ extension InboxStore {
 
     /// The open store of the project at `root`: its tab's, or that of its place on a server, where a point's workspace
     /// goes when it moves there.
-    private func takenStore(at root: URL, app: AppStore) -> ProjectStore? {
-        if let project = app.appWindows.project(at: root) { return project }
+    private func takenStore(at root: URL, app: any InboxApp) -> (any InboxProject)? {
+        if let project = app.windowsOfInbox.projectOfInbox(at: root) { return project }
         let key = PathKey.normalized(root)
-        return app.placeStores.first { PathKey.normalized($0.project.root) == key }
+        return app.placesOfInbox.first { PathKey.normalized($0.project.root) == key }
     }
 
     /// What `taken` becomes while no pane has its agent.
     private func withoutPane(
         _ taken: InboxPlanPoint.Taken,
         in workspace: WorkspaceModel?,
-        of project: ProjectStore
+        of project: any InboxProject
     ) -> InboxPlanPoint.Taken? {
         // Its tab may still come back.
-        guard !project.tabState.waitsForSavedTabs else { return taken }
+        guard !project.tabsOfInbox.waitsForSavedTabs else { return taken }
         // Merged is known only to a check after a restart, and a point freed before it ends can't be Done.
-        if workspace != nil, project.removals.mergeCheckTask != nil { return taken }
+        if workspace != nil, project.isCheckingMerges { return taken }
         var followed = taken
         // Its folder may be on a drive not mounted: the point stays with the row, until the user forgets it.
         if workspace?.availability == .missing {
@@ -132,19 +131,19 @@ extension InboxStore {
             return followed
         }
         if let workspace, taken.paneID == nil, taken.sessionID == nil {
-            if project.creations.agentStage(of: workspace) != .agentStarted {
+            if project.creationsOfInbox.agentStage(of: workspace) != .agentStarted {
                 followed.status = .needsYou
                 return followed
             }
             // No pane yet, which is no closed tab: the agent starts after the setup.
-            let waitsToStart = project.creations.agentTasks[PathKey.normalized(workspace.path)] != nil
-            if waitsToStart || project.setups.runningSetup(at: workspace.path) != nil { return taken }
+            let waitsToStart = project.creationsOfInbox.agentTasks[PathKey.normalized(workspace.path)] != nil
+            if waitsToStart || project.setupsOfInbox.runningSetup(at: workspace.path) != nil { return taken }
         }
         return taken.status == .finished ? taken : nil
     }
 }
 
-extension ProjectStore {
+extension InboxProject {
     /// The workspace at `folder`, or a copy listed under another workspace.
     fileprivate func workspaceOrCopy(at folder: URL) -> WorkspaceModel? {
         let key = PathKey.normalized(folder)

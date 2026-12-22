@@ -27,7 +27,7 @@ package final class InboxPanes: InboxSessions {
     /// The pane whose terminal has the keyboard.
     package private(set) var focusedPane: UUID?
 
-    @ObservationIgnored weak var app: AppStore?
+    @ObservationIgnored weak var app: (any InboxPanesApp)?
     @ObservationIgnored private let services: AutomationServices?
     @ObservationIgnored private let adapters: AgentAdapterSet
     /// Where each pane's agent starts, by pane.
@@ -158,7 +158,7 @@ package final class InboxPanes: InboxSessions {
             return nil
         }
         // The plain secrets turned on for the automation, as its run had them; read before the pane counts.
-        let secrets = await app.connections.automationEnvironment(of: automation)
+        let secrets = await app.connectionsOfInbox.automationEnvironment(of: automation)
         guard app.inbox.item(id) != nil else {
             folder.remove(ofItem: id)
             return nil
@@ -172,7 +172,10 @@ package final class InboxPanes: InboxSessions {
             additionalDirectories: automation.projectPath.map { [URL(filePath: $0, directoryHint: .isDirectory)] }
                 ?? [],
             profile: .automationSession(
-                tools: AutomationAgentServers.tools(of: automation, folders: app.connections.snapshot.folderNames),
+                tools: AutomationAgentServers.tools(
+                    of: automation,
+                    folders: app.connectionsOfInbox.snapshot.folderNames
+                ),
                 files: written,
                 model: automation.model
             ),
@@ -180,7 +183,7 @@ package final class InboxPanes: InboxSessions {
         )
         panes[id] = pane
         showingTerminal.insert(id)
-        app.agentRuns.launchAgent(in: pane, start: .resume(sessionID: session.sessionID))
+        app.agentRunsApp.launchAgent(in: pane, start: .resume(sessionID: session.sessionID))
         return nil
     }
 
@@ -202,7 +205,7 @@ package final class InboxPanes: InboxSessions {
         servers[pane.id] = InboxServerPane(pane: pane, host: server, client: client)
         panes[id] = pane
         showingTerminal.insert(id)
-        app.serverAgents.launchInboxServerAgent(
+        app.serverAgentsOfInbox.launchInboxServerAgent(
             in: pane,
             item: id,
             session: session.sessionID,
@@ -250,7 +253,7 @@ package final class InboxPanes: InboxSessions {
 
     package func end(ofItem id: UUID) {
         guard let pane = panes[id] else { return }
-        app?.agentRuns.agentsStopped([pane])
+        app?.agentRunsApp.agentsStopped([pane])
         remove(pane, ofItem: id)
     }
 
@@ -265,7 +268,7 @@ package final class InboxPanes: InboxSessions {
         places[pane.id] = nil
         folder?.remove(ofItem: id)
         // Its server forgets it, and with it the files of its session there.
-        if servers.removeValue(forKey: pane.id) != nil { app?.serverAgents.placeServerAgents() }
+        if servers.removeValue(forKey: pane.id) != nil { app?.serverAgentsOfInbox.placeServerAgents() }
     }
 
     /// Starts the session of an item over, after the program its agent needs was found or the terminal refused.
@@ -305,8 +308,8 @@ package final class InboxPanes: InboxSessions {
     package func paneExited(_ pane: PaneModel, code: Int32) {
         guard let id = item(of: pane), pane.command != nil, pane.exit == nil, let app else { return }
         let didNotStart = pane.isStarting
-        app.agentRuns.endSubagentSessions(of: [pane])
-        app.agentRuns.agentExited(pane, code: code)
+        app.agentRunsApp.endSubagentSessions(of: [pane])
+        app.agentRunsApp.agentExited(pane, code: code)
         let title = app.inbox.item(id)?.title
         remove(pane, ofItem: id)
         let message =
@@ -322,7 +325,7 @@ package final class InboxPanes: InboxSessions {
             return nil
         }
         let inSight =
-            app.appWindows.isActive && app.inbox.isScreenOpen && app.inbox.selectedID == id
+            app.windowsOfInbox.isActive && app.inbox.isScreenOpen && app.inbox.selectedID == id
             && !app.inbox.selection.isSeveral && showsTerminal(ofItem: id)
         guard !inSight else { return nil }
         let tone: NoticeMessage.Tone =

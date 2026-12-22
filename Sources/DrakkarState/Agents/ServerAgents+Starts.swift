@@ -26,7 +26,7 @@ struct FollowedStartsHost {
 }
 
 // A server's agent's `create_workspaces` runs on the server with no Mac: its host starts each child's agent itself
-// (`HostEngine+WorkspaceCreate`). The window shows them as it shows its own agents' children; a setup the user has not
+// (`WorkspaceCreations`). The window shows them as it shows its own agents' children; a setup the user has not
 // approved asks "Run this setup?" on the place's tab, and the server starts the agent once the answer reaches it with
 // the Mac's settings (``ServerAgents/followAgentSettings(of:client:)``).
 extension ServerAgents {

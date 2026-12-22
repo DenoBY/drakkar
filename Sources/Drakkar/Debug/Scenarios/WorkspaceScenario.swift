@@ -35,6 +35,7 @@ enum WorkspaceScenario {
             "Sources/DrakkarState/App/WelcomeStore.swift",
             "Sources/DrakkarState/App/AppStore+Welcome.swift",
             "Sources/DrakkarState/App/FoundProject.swift",
+            "Sources/DrakkarUI/Dialogs/BranchCheck.swift",
             "Sources/DrakkarUI/Dialogs/NewWorkspaceDialog.swift",
             "Sources/DrakkarUI/Dialogs/NewWorkspaceParts.swift",
             "Sources/DrakkarState/Project/Creation/WorkspaceCreation+Form.swift",

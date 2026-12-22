@@ -67,11 +67,11 @@ extension ReviewGroupFinish {
     /// - Returns: The facts, `nil` when the row is no such workspace.
     /// - Throws: Why the host could not read them.
     package func groupDeleteFacts(of workspace: WorkspaceModel) async throws -> GroupDeleteFacts? {
-        guard let project, let app, let group = project.groups.workspaceGroup(of: workspace) else {
+        guard let project, let app, let group = project.groupFinishRecords.workspaceGroup(of: workspace) else {
             return nil
         }
         let request = try await groupDeleteRequest(of: workspace, group: group, caller: "")
-        let answer = try await app.deletes.hostDeletes(of: project).groupFacts(request)
+        let answer = try await app.deletes.hostDeletes(on: project.services).groupFacts(request)
         // Re-check after await: the workspace may have gone meanwhile.
         guard isCurrent(workspace) else { return nil }
         switch answer {
@@ -116,12 +116,12 @@ extension ReviewGroupFinish {
     {
         guard let project, let app else { throw CancellationError() }
         // The host names a deleted workspace to its creator by the names it keeps: a rename a moment ago goes first.
-        await app.preferences.flushPreferences(of: project)
+        await project.flushPreferences(through: app.preferencesFlush)
         var members: [GroupDeleteTold.Member] = []
         for member in group.members {
             let store = groupStore(at: member.project)
             let context =
-                store.map { RemovalContext(project: $0, base: member.base) }
+                store.map { $0.removalContext(base: member.base) }
                 ?? RemovalContext.at(member.project, base: member.base, app: app, services: project.services)
             let layout: WorktreeLayout
             if let known = context.layout {
@@ -149,10 +149,10 @@ extension ReviewGroupFinish {
         let told = GroupDeleteTold(
             name: workspace.name,
             branchChoice: app.settings.defaultBranchChoice,
-            agentTokens: app.hookListening.agentTokens.sorted(),
+            agentTokens: app.agentTokens.sorted(),
             rootIsRepository: project.repository.isGit,
             rootProjects: project.repository.projects.map(\.path),
-            rootPreferences: app.preferences.preferences(for: group.root),
+            rootPreferences: app.preferencesApp.preferences(for: group.root),
             members: members
         )
         return GroupDeleteRequest(group: group.id, caller: caller, told: told)
@@ -177,21 +177,22 @@ extension ReviewGroupFinish {
         let workspace = facts.workspace
         let key = PathKey.normalized(workspace.path)
         guard let project, app != nil, !isRunning, let hostKey = facts.hostKey else { return }
-        guard project.removals.finishingByUser.insert(key).inserted else {
+        guard project.groupRemovals.finishingByUser.insert(key).inserted else {
             notice = ReviewFinish.busyNotice(workspace, "not deleted")
             return
         }
         isRunning = true
         defer {
             isRunning = false
-            project.removals.finishingByUser.remove(key)
+            project.groupRemovals.finishingByUser.remove(key)
         }
         // The Add would keep the record of a workspace gone; while Delete holds it, no Add starts.
-        if let hold = project.removals.removalHold(
+        if let hold = project.groupRemovals.removalHold(
             of: workspace,
             folders: facts.removedFolders,
             group: facts.group.id,
-            checking: .running
+            checking: .running,
+            agreedUnsaved: []
         ) {
             notice = .failure(title: "\(workspace.name) not deleted", detail: hold.notice)
             return
@@ -240,10 +241,10 @@ extension ReviewGroupFinish {
         notice = nil
         let ask: HostGroupDeleteRun =
             run ?? { request, id throws(HostError) in
-                try await app.deletes.hostDeletes(of: project).groupDelete(
+                try await app.deletes.hostDeletes(on: project.services).groupDelete(
                     request,
                     id: id,
-                    undo: app.workspaceTrash.trash.undo,
+                    undo: app.trash.undo,
                     confirmed: confirmed
                 )
             }
@@ -293,7 +294,7 @@ extension ReviewGroupFinish {
         let wasMerged = workspace.isMerged
         let firstProblem = report(removal, of: workspace, group: group)
         if !removal.folderStays {
-            let undo = app.workspaceTrash.trash.holds(batch) ? batch : nil
+            let undo = app.trash.holds(batch) ? batch : nil
             project.noteWorkspaceDeleted(at: PathKey.normalized(workspace.path), batch: undo, wasMerged: wasMerged)
             for copy in project.copies where keys.contains(PathKey.normalized(copy.path)) {
                 if target === copy { delegate?.pick(project.main) }
@@ -301,10 +302,10 @@ extension ReviewGroupFinish {
             }
         }
         // The host keeps the record of what stayed, or forgot it.
-        await app.workspaceGroups.reload()
+        await app.groupCopies.reload()
         // The members first: the root makes records from the markers they list.
-        for store in project.members + [project] { await store.refreshGit() }
-        await project.groups.syncGroupModels()
+        for store in project.memberProjects + [project] { await store.refreshGit() }
+        await project.groupFinishRecords.syncGroupModels(listed: nil)
         notice = notice ?? firstProblem ?? deletedNotice(removal, of: workspace, app: app)
         // A folder that stayed keeps its agents, stopped.
         await app.deletes.restoreRetiredTabs(batch: batch, in: worktrees)
@@ -330,7 +331,11 @@ extension ReviewGroupFinish {
 
     /// The notice of a Delete of a workspace of several repositories that went through, with Undo while the trash
     /// holds what it took.
-    private func deletedNotice(_ removal: GroupRemoval, of workspace: WorkspaceModel, app: AppStore) -> ReviewNotice {
+    private func deletedNotice(
+        _ removal: GroupRemoval,
+        of workspace: WorkspaceModel,
+        app: any ReviewGroupFinishApp
+    ) -> ReviewNotice {
         let name = workspace.name
         let batch = removal.batch
         return .deleted(
@@ -338,7 +343,7 @@ extension ReviewGroupFinish {
             detail: removal.keptFiles.isEmpty ? "" : "Not deleted: " + removal.keptFiles.joined(separator: ", "),
             teardownFailed: false,
             output: nil,
-            undo: app.workspaceTrash.trash.holds(batch) ? DeleteUndo(batch: batch, name: name) : nil
+            undo: app.trash.holds(batch) ? DeleteUndo(batch: batch, name: name) : nil
         )
     }
 
@@ -350,14 +355,14 @@ extension ReviewGroupFinish {
         guard let app else { return nil }
         var firstProblem: ReviewNotice?
         for part in removal.parts {
-            app.workspaceTrash.trash.keepElsewhere(
+            app.trash.keepElsewhere(
                 part.result.trashed,
                 batch: removal.batch,
-                undo: app.workspaceTrash.trash.undo,
+                undo: app.trash.undo,
                 group: group,
-                on: app.deletes.serverDeletes(of: project)
+                on: app.deletes.serverDeletes(on: project?.services)
             )
-            groupStore(at: part.projectRoot)?.removals.noteRemoval(part.result)
+            groupStore(at: part.projectRoot)?.groupRemovals.noteRemoval(part.result)
             notice = nil
             guard !part.isRoot else {
                 _ = finish.report(part.result, name: workspace.name, target: part.base, undo: nil)
@@ -392,10 +397,10 @@ extension ReviewGroupFinish {
     }
 
     /// The store that reads the repository at `root`: the folder's own or a member.
-    func groupStore(at root: URL) -> ProjectStore? {
+    func groupStore(at root: URL) -> (any ReviewGroupFinishProject)? {
         guard let project else { return nil }
         let key = PathKey.normalized(root)
-        return ([project] + project.members).first { PathKey.normalized($0.project.root) == key }
+        return ([project] + project.memberProjects).first { PathKey.normalized($0.project.root) == key }
     }
 
     /// The steps of every project, the root's own last; a confirmation `choice` lacks or a blocked project

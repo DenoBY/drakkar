@@ -76,20 +76,20 @@ extension ReviewStore {
             memory.openCommits[key] = nil
             pick(main)
         }
-        project.viewState.show(.review)
+        project.windowMode.show(.review)
     }
 
     /// The branch a copy is measured against by default: its parent's branch for a child workspace, else
     /// the main checkout's branch.
     package func baseBranch(of workspace: WorkspaceModel) -> String {
-        project?.worktrees.defaultBase(of: workspace) ?? mainBranch
+        project?.defaultBases.defaultBase(of: workspace) ?? mainBranch
     }
 
     /// Finds the base of a copy's branch from the default branch (`origin/HEAD`, else `main` or `master`) and
     /// the main checkout, in the order of ``ReviewBaseLookup/base(remote:)``.
     func findBase(of workspace: WorkspaceModel, branch: String?) async -> ReviewBase? {
         guard let project else { return nil }
-        let refs = await project.gitState.branchRefs()
+        let refs = await project.reviewGit.branchRefs()
         let defaultBranch = await readDefaultBranch(in: project.project.root, branch: branch)
         let lookup = ReviewBaseLookup(
             branch: branch,
@@ -158,7 +158,7 @@ extension ReviewStore {
     package func baseChoices() async -> [BaseBranch] {
         if let shown = shownSlice { return await baseChoices(inProject: shown.project.prefix) }
         guard let project, let target else { return [] }
-        let refs = await project.gitState.branchRefs()
+        let refs = await project.reviewGit.branchRefs()
         // Re-check after await: the review may have moved to another copy.
         guard self.target === target else { return [] }
         return Self.baseChoices(refs, branch: target.branch, found: foundBase?.name, busy: project.busyBranches)

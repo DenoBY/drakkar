@@ -37,7 +37,7 @@ package final class FlowsStore {
     /// The deletions made on Settings › Flows whose Undo still works.
     @ObservationIgnored package let deletions = FlowDeletions()
 
-    @ObservationIgnored weak var app: AppStore?
+    @ObservationIgnored weak var app: (any FlowsApp)?
     /// How the default agent runs flows: the words the page uses where no agent is known, and the name of
     /// the flow's own plugin.
     @ObservationIgnored package let dialect: any FlowDialect
@@ -107,7 +107,7 @@ package final class FlowsStore {
     /// The slug may name no flow (one deleted by hand): ``flow(forProject:)`` falls back to the default.
     package func assignedFlow(forProject root: URL) -> String? {
         _ = mappingRevision
-        return app?.preferences.preferences(for: root).flow
+        return app?.preferencesOfFlows.preferences(for: root).flow
     }
 
     /// The flow the agent follows in the project at `root`.
@@ -143,10 +143,10 @@ package final class FlowsStore {
     /// Makes the project at `root` follow `slug`, or the default flow for `nil`.
     package func setFlow(_ slug: String?, forProject root: URL) {
         guard let app else { return }
-        var preferences = app.preferences.preferences(for: root)
+        var preferences = app.preferencesOfFlows.preferences(for: root)
         guard preferences.flow != slug else { return }
         preferences.flow = slug
-        app.preferences.remember(preferences)
+        app.preferencesOfFlows.remember(preferences)
         mappingRevision += 1
         scheduleSync()
     }
@@ -156,7 +156,7 @@ package final class FlowsStore {
         guard let app, app.settings.defaultFlow != slug else { return }
         var settings = app.settings
         settings.defaultFlow = slug
-        await app.appSettings.save(settings)
+        await app.settingsOfFlows.save(settings)
         scheduleSync()
     }
 
@@ -367,7 +367,7 @@ package final class FlowsStore {
     /// - Throws: `FlowStoreError`.
     package func deleteFlow(_ flow: String) async throws(FlowStoreError) {
         try await files(flow).deleteFlow(flow)
-        for root in app?.preferences.projectRoots(namingFlow: flow) ?? [] {
+        for root in app?.preferencesOfFlows.projectRoots(namingFlow: flow) ?? [] {
             setFlow(nil, forProject: root)
         }
         await reload()
@@ -381,7 +381,7 @@ package final class FlowsStore {
     /// Slugs Settings and projects name: a new flow never takes one, so what a project follows
     /// after its flow was deleted by hand does not silently become a flow an agent just made.
     private var namedSlugs: Set<String> {
-        app?.preferences.namedFlowSlugs() ?? []
+        app?.preferencesOfFlows.namedFlowSlugs() ?? []
     }
 
     /// The flow store, or `noSuchFlow` without one: then there are no flows to change.
@@ -529,7 +529,9 @@ package final class FlowsStore {
     /// Every project Drakkar knows this run, by normalized path.
     private func rootsToLink() -> [String: URL] {
         var roots = askedRoots
-        for root in (app?.knownProjects.all.map(\.root) ?? []) + (app?.appWindows.projects.map(\.project.root) ?? []) {
+        let known = app?.knownProjectsList.all.map(\.root) ?? []
+        let open = app?.windowsApp.projects.map(\.project.root) ?? []
+        for root in known + open {
             roots[PathKey.normalized(root)] = root
         }
         return roots

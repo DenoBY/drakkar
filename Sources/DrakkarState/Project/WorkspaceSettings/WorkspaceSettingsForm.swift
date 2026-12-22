@@ -107,7 +107,9 @@ package final class CopyListEditClock {
 /// shows what a new folder gets, each line copied or synced (``copyRows``).
 @Observable
 package final class WorkspaceSettingsForm {
-    @ObservationIgnored package weak var project: ProjectStore?
+    @ObservationIgnored private weak var project: (any WorkspaceSettingsFormProject)?
+    package var settings: WorkspaceSettingsState? { project?.settings }
+    package var projectRoot: URL? { project?.project.root }
     private var draft: WorkspaceSettingsDraft
     /// What the main checkout says about the lines and the presets, as last read.
     package private(set) var disk: CopyListDisk
@@ -317,18 +319,18 @@ package final class WorkspaceSettingsForm {
     /// The deleted workspaces of the project whose teardown failed when the trash was purged, newest first:
     /// they stay in the trash until it runs.
     package var failedTeardowns: [TrashedWorktree] {
-        guard let project, let app = project.windowApp else { return [] }
-        return app.teardownsApp.failedTeardowns(of: project.project.root)
+        guard let project, let teardowns = project.teardownsOfSettings else { return [] }
+        return teardowns.failedTeardowns(of: project.project.root)
     }
 
     /// True while Run teardown again or Erase anyway works on `entry`.
     package func isRunningTeardown(_ entry: TrashedWorktree) -> Bool {
-        project?.windowApp?.teardownsApp.isRunningTeardown(entry) ?? false
+        project?.teardownsOfSettings?.isRunningTeardown(entry) ?? false
     }
 
     /// `running` while the teardown of `entry` runs again, `erasing` while Erase anyway erases it.
     package func workWord(_ entry: TrashedWorktree) -> String? {
-        switch project?.windowApp?.teardownsApp.trashEntryWork[entry.recordFile] {
+        switch project?.teardownsOfSettings?.trashEntryWork[entry.recordFile] {
         case .teardown: "running"
         case .erase: "erasing"
         case nil: nil
@@ -336,17 +338,17 @@ package final class WorkspaceSettingsForm {
     }
 
     package func runTeardownAgain(_ entry: TrashedWorktree) {
-        guard let app = project?.windowApp else { return }
-        Task { await app.teardownsApp.runTeardownAgain(entry) }
+        guard let teardowns = project?.teardownsOfSettings else { return }
+        Task { await teardowns.runTeardownAgain(entry) }
     }
 
     package func eraseWithoutTeardown(_ entry: TrashedWorktree) {
-        guard let app = project?.windowApp else { return }
-        Task { await app.teardownsApp.eraseWithoutTeardown(entry) }
+        guard let teardowns = project?.teardownsOfSettings else { return }
+        Task { await teardowns.eraseWithoutTeardown(entry) }
     }
 
     private func readFailedTeardowns() async {
-        await project?.windowApp?.teardownsApp.failedTeardowns()
+        await project?.teardownsOfSettings?.failedTeardowns()
     }
 
     private func load() async {
@@ -379,9 +381,10 @@ package final class WorkspaceSettingsForm {
         factsReads += 1
         let read = factsReads
         let agents = project.agents
+        let settings = project.settings
         let paths = copyLines
-        async let readFacts = project.settings.copyListFacts(for: paths, copied: draft.joinedList.copied)
-        async let readMatches = project.settings.copyMatches(paths + agents.presets.map(\.path))
+        async let readFacts = settings.copyListFacts(for: paths, copied: draft.joinedList.copied)
+        async let readMatches = settings.copyMatches(paths + agents.presets.map(\.path))
         let (facts, found) = await (readFacts, readMatches)
         // Re-check after await: a later read, for lines added meanwhile, has the last word.
         guard read == factsReads else { return nil }
@@ -989,4 +992,18 @@ package final class WorkspaceSettingsForm {
         if !edited.isEmpty { draft.allowSaved(edited, fresh: project.settings.snapshot()) }
         return allowed
     }
+}
+
+@MainActor
+protocol WorkspaceSettingsFormProject: AnyObject {
+    var project: Project { get }
+    var settings: WorkspaceSettingsState { get }
+    var agents: AgentRegistry { get }
+    var languageServersAllowed: Bool { get }
+    func revokeLanguageServers() async
+    var teardownsOfSettings: (any ProjectTeardownsApp)? { get }
+}
+
+extension ProjectStore: WorkspaceSettingsFormProject {
+    var teardownsOfSettings: (any ProjectTeardownsApp)? { windowApp?.teardownsApp }
 }

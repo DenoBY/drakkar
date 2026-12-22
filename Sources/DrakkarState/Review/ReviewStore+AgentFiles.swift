@@ -63,13 +63,13 @@ extension ReviewStore {
     func readAgentFiles(of workspace: WorkspaceModel) async -> AgentFilesRead? {
         guard let project else { return nil }
         let summary: AgentFilesSummary
-        switch await project.agentCopies.agentFilesSummary(of: workspace) {
+        switch await project.reviewAgentFiles.agentFilesSummary(of: workspace) {
         case .notSynced:
             return nil
         case .failed(let reason):
             let section = ReviewAgentFiles(
                 failure: reason,
-                baseName: project.agentCopies.agentFilesBaseName(of: workspace) ?? ""
+                baseName: project.reviewAgentFiles.agentFilesBaseName(of: workspace) ?? ""
             )
             return AgentFilesRead(section: section, diffs: [:])
         case .read(let read):
@@ -85,7 +85,9 @@ extension ReviewStore {
         for path in paths {
             // A newer read replaced this one.
             guard !Task.isCancelled else { return nil }
-            guard let versions = await project.agentCopies.agentFileVersions(of: path, in: workspace) else { continue }
+            guard let versions = await project.reviewAgentFiles.agentFileVersions(of: path, in: workspace) else {
+                continue
+            }
             let made = AgentFileDiff.make(
                 path: path,
                 agreed: versions.snapshot,
@@ -103,7 +105,7 @@ extension ReviewStore {
             files: ReviewTree.ordered(files),
             conflicts: conflicts,
             unreadable: unreadable,
-            baseName: project.agentCopies.agentFilesBaseName(of: workspace) ?? ""
+            baseName: project.reviewAgentFiles.agentFilesBaseName(of: workspace) ?? ""
         )
         return AgentFilesRead(section: section, diffs: diffs)
     }
@@ -119,7 +121,7 @@ extension ReviewStore {
     /// Drakkar cannot see; a file the base changed in the same lines stays a conflict.
     package func carryAgentFiles() async {
         guard let project, let target, !target.isMain else { return }
-        await project.agentCopies.carryAgentFiles(of: target, .toBase)
+        await project.reviewAgentFiles.carryAgentFiles(of: target, .toBase, byUser: true)
         reload()
     }
 
@@ -127,7 +129,7 @@ extension ReviewStore {
     /// target's copy, the lines both changed between conflict markers.
     package func bringBaseIntoAgentFile() async {
         guard let project, let target, let conflict = selectedAgentConflict else { return }
-        await project.agentCopies.joinAgentFileIntoCopy(conflict, in: target)
+        await project.reviewAgentFiles.joinAgentFileIntoCopy(conflict, in: target)
         reload()
     }
 }

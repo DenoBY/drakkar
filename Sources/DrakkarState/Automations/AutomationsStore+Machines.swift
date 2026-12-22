@@ -183,7 +183,7 @@ extension AutomationsStore {
         mergeMachines()
         if serverAuthors[host] != found { serverAuthors[host] = found }
         keep(read, of: host)
-        app?.inbox.noteAutomationsChanged()
+        app?.inboxOfAutomations.noteAutomationsChanged()
         await tellOfChanges(in: read, on: host, automations, isFirstRead: isFirstRead)
     }
 
@@ -211,7 +211,7 @@ extension AutomationsStore {
             app?.noticeCenter.post(
                 .automation(.changed(automation: id, name: entry.displayName)),
                 category: .needsYou,
-                in: app?.appWindows.isSettingsInFront == true ? .settings : app?.appNoticeWindow
+                in: app?.settingsOrAppNoticeWindow
             )
         }
     }
@@ -237,7 +237,7 @@ extension AutomationsStore {
         serverAutomations[host] = source
         mergeRuns()
         runsRevision += 1
-        app?.inbox.noteRunsChanged()
+        app?.inboxOfAutomations.noteRunsChanged()
     }
 
     /// Keeps what was read of a server's automations, for while it does not answer.
@@ -247,7 +247,7 @@ extension AutomationsStore {
         guard cache.automations != read else { return }
         cache.automations = read
         app.machines.caches[host] = cache
-        app.serverPlaces.keepCacheSoon(of: host)
+        app.keepCacheSoon(of: host)
     }
 
     /// Brings this Mac's rows and the servers' into one list: this Mac's first, then each server's by its name.

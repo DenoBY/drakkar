@@ -60,7 +60,7 @@ struct WorkspaceCreateToolTests {
             "\(answer.text)"
         )
         let started = try #require(
-            await eventuallyRead { await server.engine.childStarts.started.values.first }
+            await eventuallyRead { await server.engine.isolated { $0.creations.starts.started.values.first } }
         )
         #expect(started.workspace.folder.contains("/ws-1"))
         #expect(started.session == TerminalSessionID(rawValue: "session-1"))
@@ -78,7 +78,7 @@ struct WorkspaceCreateToolTests {
         #expect(again.isError && again.text.contains("Pick another name."), "\(again.text)")
         // A client that closes its pane lets the engine forget it.
         _ = try await server.client.call(.agentForget, AgentForgetParams(agentID: started.agentID))
-        #expect(await eventually { await server.engine.childStarts.started.isEmpty })
+        #expect(await eventually { await server.engine.isolated { $0.creations.starts.started.isEmpty } })
         await server.finish()
     }
 
@@ -123,18 +123,22 @@ struct WorkspaceCreateToolTests {
         try await server.tell()
         let answer = await server.create(#"[{"task":"Fix it.","name":"fix-it","type":"fix"}]"#)
         #expect(answer.text.contains(#""status":"waiting_for_setup_approval""#), "\(answer.text)")
-        let wait = try #require(await eventuallyRead { await server.engine.childStarts.waiting.values.first?.wait })
+        let wait = try #require(
+            await eventuallyRead { await server.engine.isolated { $0.creations.starts.waiting.values.first?.wait } }
+        )
         #expect(wait.commands.setup?.contains("echo ready") == true)
-        #expect(await server.engine.childStarts.started.isEmpty)
+        #expect(await server.engine.isolated { $0.creations.starts.started.isEmpty })
         let waiting = await server.call(DrakkarMCPTools.workspaceStatus, #"{"workspace":"fix-it"}"#)
         #expect(waiting.text.contains(#""setup":"waiting_for_approval""#), "\(waiting.text)")
         var preferences = ProjectPreferences(root: server.repository)
         preferences.approvedCommands = [wait.commands]
         try await server.tell(preferences: preferences)
-        let started = try #require(await eventuallyRead { await server.engine.childStarts.started.values.first })
+        let started = try #require(
+            await eventuallyRead { await server.engine.isolated { $0.creations.starts.started.values.first } }
+        )
         let ran = URL(filePath: started.workspace.folder).appending(path: "setup-ran.txt")
         #expect(FileManager.default.fileExists(atPath: ran.path(percentEncoded: false)))
-        #expect(await server.engine.childStarts.waiting.isEmpty)
+        #expect(await server.engine.isolated { $0.creations.starts.waiting.isEmpty })
         let ready = await server.call(DrakkarMCPTools.workspaceStatus, #"{"workspace":"fix-it"}"#)
         #expect(ready.text.contains(#""setup":"ok""#), "\(ready.text)")
         await server.finish()
@@ -166,12 +170,12 @@ struct WorkspaceCreateToolTests {
         let tasks = #"[{"task":"Fix it.","name":"fix-it"}]"#
         let first = await server.create(tasks)
         #expect(first.text.contains(#""status":"setting_up""#), "\(first.text)")
-        #expect(await eventually { await server.engine.childStarts.started.count == 1 })
+        #expect(await eventually { await server.engine.isolated { $0.creations.starts.started.count } == 1 })
         let again = await server.create(tasks)
         #expect(!again.isError && again.text.contains(#""workspace":"fix-it""#), "\(again.text)")
         #expect(again.text.contains(#""status":"created""#), "\(again.text)")
         #expect(!again.text.contains(WorkspaceCreationWords.inProgressNote), "\(again.text)")
-        #expect(await server.engine.childStarts.started.count == 1)
+        #expect(await server.engine.isolated { $0.creations.starts.started.count } == 1)
         // A call of other tasks is a call of its own: the name is taken.
         let other = await server.create(#"[{"task":"Fix it.","name":"fix-it","type":"fix"}]"#)
         #expect(other.isError, "\(other.text)")
@@ -184,7 +188,9 @@ struct WorkspaceCreateToolTests {
         try await server.tell()
         _ = try await server.engine.lists.list(server.repository, origin: "window")
         _ = await server.create(#"[{"task":"Fix it.","name":"fix-it"}]"#)
-        let started = try #require(await eventuallyRead { await server.engine.childStarts.started.values.first })
+        let started = try #require(
+            await eventuallyRead { await server.engine.isolated { $0.creations.starts.started.values.first } }
+        )
         let key = PathKey.normalized(URL(filePath: started.workspace.folder, directoryHint: .isDirectory))
         let marker = { () async -> DrakkarWorktreeMarker? in
             await server.engine.lists.current(of: server.repository)?.entries.first {
@@ -207,21 +213,27 @@ struct WorkspaceCreateToolTests {
         let server = try await ToolServer(setupFile: config, ignored: ["*.txt"], keepsState: true)
         try await server.tell()
         _ = await server.create(#"[{"task":"Fix it.","name":"fix-it"}]"#)
-        let wait = try #require(await eventuallyRead { await server.engine.childStarts.waiting.values.first?.wait })
+        let wait = try #require(
+            await eventuallyRead { await server.engine.isolated { $0.creations.starts.waiting.values.first?.wait } }
+        )
         var approved = ProjectPreferences(root: server.repository)
         approved.approvedCommands = [wait.commands]
         try await server.tell(preferences: approved)
-        let started = try #require(await eventuallyRead { await server.engine.childStarts.started.values.first })
+        let started = try #require(
+            await eventuallyRead { await server.engine.isolated { $0.creations.starts.started.values.first } }
+        )
         try await server.tell()
         _ = await server.create(#"[{"task":"Add a test.","name":"add-test"}]"#)
         let waiting = try #require(
-            await eventuallyRead { await server.engine.childStarts.waiting.values.first { $0.wait != wait } }
+            await eventuallyRead {
+                await server.engine.isolated { $0.creations.starts.waiting.values.first { $0.wait != wait } }
+            }
         )
         let restarted = server.restartedEngine()
-        #expect(await restarted.childStarts.started[started.agentID] == started)
+        #expect(await restarted.isolated { $0.creations.starts.started[started.agentID] } == started)
         // Its agent's tools find its place again.
         #expect(restarted.workspace(ofAgent: started.agentID)?.folder == started.workspace.folder)
-        #expect(await restarted.childStarts.waiting.values.map(\.wait) == [waiting.wait])
+        #expect(await restarted.isolated { $0.creations.starts.waiting.values.map(\.wait) } == [waiting.wait])
         // The Mac's answer that reaches the restarted engine starts the waiting child's agent.
         await restarted.useAgentFiles(
             AgentLaunchFiles(
@@ -247,16 +259,16 @@ struct WorkspaceCreateToolTests {
             inRepositoryFolder: ".worktrees",
             isRepository: true
         )
-        await restarted.isolated { await $0.childWork.countWork(on: $0) }
+        await restarted.isolated { await $0.work.countWork(on: $0) }
         let folder = PathKey.normalized(URL(filePath: waiting.wait.workspace, directoryHint: .isDirectory))
-        let child = await restarted.isolated { $0.childWork.waits.count.children.first { $0.child.folder == folder } }
+        let child = await restarted.isolated { $0.work.waits.count.children.first { $0.child.folder == folder } }
         #expect(child?.child.isPreparing == true)
         _ = try await client.call(
             .agentSettings,
             MacAgentSettings(canCreateWorkspaces: true, branchTypes: ["feature"], projects: [approved])
         )
-        #expect(await eventually { await restarted.childStarts.started.count == 2 })
-        #expect(await restarted.childStarts.waiting.isEmpty)
+        #expect(await eventually { await restarted.isolated { $0.creations.starts.started.count } == 2 })
+        #expect(await restarted.isolated { $0.creations.starts.waiting.isEmpty })
         await client.disconnect()
         await server.finish()
     }
@@ -267,11 +279,15 @@ struct WorkspaceCreateToolTests {
         let server = try await ToolServer(setupFile: config)
         try await server.tell()
         _ = await server.create(#"[{"task":"Fix it.","name":"fix-it"}]"#)
-        let wait = try #require(await eventuallyRead { await server.engine.childStarts.waiting.values.first?.wait })
+        let wait = try #require(
+            await eventuallyRead { await server.engine.isolated { $0.creations.starts.waiting.values.first?.wait } }
+        )
         var preferences = ProjectPreferences(root: server.repository)
         preferences.skippedCommands = [wait.commands]
         try await server.tell(preferences: preferences)
-        let started = try #require(await eventuallyRead { await server.engine.childStarts.started.values.first })
+        let started = try #require(
+            await eventuallyRead { await server.engine.isolated { $0.creations.starts.started.values.first } }
+        )
         let ran = URL(filePath: started.workspace.folder).appending(path: "setup-ran.txt")
         #expect(!FileManager.default.fileExists(atPath: ran.path(percentEncoded: false)))
         await server.finish()
@@ -283,7 +299,9 @@ struct WorkspaceCreateToolTests {
         let server = try await ToolServer(setupFile: config)
         try await server.tell()
         _ = await server.create(#"[{"task":"Fix it.","name":"fix-it"}]"#)
-        let wait = try #require(await eventuallyRead { await server.engine.childStarts.waiting.values.first?.wait })
+        let wait = try #require(
+            await eventuallyRead { await server.engine.isolated { $0.creations.starts.waiting.values.first?.wait } }
+        )
         var skipped = ProjectPreferences(root: server.repository)
         skipped.skippedCommands = [wait.commands]
         let gate = { [skipped] (project: URL) in
@@ -306,7 +324,9 @@ struct WorkspaceCreateToolTests {
         try await server.tell()
         let first = await server.create(#"[{"task":"Fix it.","name":"fix-it"}]"#)
         #expect(first.text.contains(#""status":"waiting_for_setup_approval""#), "\(first.text)")
-        let wait = try #require(await eventuallyRead { await server.engine.childStarts.waiting.values.first?.wait })
+        let wait = try #require(
+            await eventuallyRead { await server.engine.isolated { $0.creations.starts.waiting.values.first?.wait } }
+        )
         var preferences = ProjectPreferences(root: server.repository)
         if approved {
             preferences.approvedCommands = [wait.commands]
@@ -314,17 +334,13 @@ struct WorkspaceCreateToolTests {
             preferences.skippedCommands = [wait.commands]
         }
         try await server.tell(preferences: preferences)
-        #expect(await eventually { await server.engine.childStarts.waiting.isEmpty })
+        #expect(await eventually { await server.engine.isolated { $0.creations.starts.waiting.isEmpty } })
 
         let second = await server.create(#"[{"task":"Add a test.","name":"add-test"}]"#)
         #expect(!second.isError, "\(second.text)")
         #expect(second.text.contains(#""status":"setting_up""#), "\(second.text)")
-        #expect(await eventually { await server.engine.childStarts.started.count == 2 })
-        #expect(await server.engine.childStarts.waiting.isEmpty)
+        #expect(await eventually { await server.engine.isolated { $0.creations.starts.started.count } == 2 })
+        #expect(await server.engine.isolated { $0.creations.starts.waiting.isEmpty })
         await server.finish()
     }
-}
-
-extension HostEngine {
-    var childStarts: EngineChildStarts { creations.starts }
 }

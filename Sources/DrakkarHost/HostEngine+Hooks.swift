@@ -91,7 +91,7 @@ extension HostEngine {
 
     /// Takes what a client told of the workspaces its agents created, after the hooks read before it.
     nonisolated func queueWork(_ told: ToldWork) {
-        _ = hooks.order.enqueue { await self.isolated { $0.childWork.takeWork(told.change, on: $0) } }
+        _ = hooks.order.enqueue { await self.isolated { $0.work.takeWork(told.change, on: $0) } }
         told.queued()
     }
 

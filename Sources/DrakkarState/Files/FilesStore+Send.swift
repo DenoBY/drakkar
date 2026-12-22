@@ -146,7 +146,7 @@ extension FilesStore {
     /// The machines Send to lists for the tree's rows: the project's other places, none while it lives on one.
     package var sendTargets: [FileSendTarget] {
         guard let project else { return [] }
-        return project.placeGroup.filter { $0 !== project }.compactMap(Self.sendTarget(of:))
+        return project.filesPlaces.filter { $0 !== project }.compactMap(Self.sendTarget(of:))
     }
 
     /// Sends the file or folder `path` of the shown copy to the same path from the project's place on `target`.
@@ -157,7 +157,7 @@ extension FilesStore {
         guard let project, let from = Self.sendTarget(of: project) else { return }
         let item = FileSendItem(path: path, isFolder: isFolder)
         let source = FileSendSource(item: item, from: FileSendEnd(machine: from, store: project, root: copyPath))
-        let place = project.placeStore(on: target.hostId)
+        let place = project.sendPlace(on: target.hostId)
         let there = FileSendEnd(machine: target, store: place, root: place?.project.root ?? copyPath)
         await sender.send(source, to: [there], notifying: project)
     }
@@ -178,7 +178,7 @@ extension FilesStore {
     /// folders above it open, a folder open too.
     package func reveal(_ item: FileSendItem) {
         guard let project else { return }
-        if copyPath != project.main.path { showCopy(project.main.path) }
+        if copyPath != project.model.main.path { showCopy(project.model.main.path) }
         if filter == .changes { filter = .project }
         // The folder opens first: opening the folders above reads every folder shown, its own too.
         if item.isFolder { expanded[copyPath, default: []].insert(item.path) }
@@ -187,10 +187,10 @@ extension FilesStore {
     }
 
     /// The machine of a place as Send to lists it.
-    private static func sendTarget(of place: ProjectStore) -> FileSendTarget? {
-        guard let machines = place.app?.machinesApp.machines else { return nil }
+    private static func sendTarget(of place: any FilesPlace) -> FileSendTarget? {
+        guard let machines = place.filesMachines else { return nil }
         let hostId = place.place.hostId
-        guard place.isServerPlace else {
+        guard place.model.isServerPlace else {
             return FileSendTarget(
                 hostId: hostId,
                 name: machines.thisMac.client.clientInfo.name,

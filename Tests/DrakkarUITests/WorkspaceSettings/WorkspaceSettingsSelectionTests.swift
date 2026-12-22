@@ -62,7 +62,7 @@ struct WorkspaceSettingsSelectionTests {
         defer { fixture.remove() }
         let selection = fixture.selection(showing: fixture.backend)
         #expect(selection.selected == 1)
-        #expect(selection.form.project === fixture.backend)
+        #expect(selection.shownStore === fixture.backend)
         #expect(selection.form.place == .member(folder: "xyz"))
         #expect(selection.askTarget == "xyz-backend")
     }
@@ -75,7 +75,7 @@ struct WorkspaceSettingsSelectionTests {
         selection.startCounting()
         #expect(fixture.folder.settings.openCount == 1)
         selection.select(2)
-        #expect(selection.form.project === fixture.admin)
+        #expect(selection.shownStore === fixture.admin)
         #expect(fixture.folder.settings.openCount == 0)
         #expect(fixture.admin.settings.openCount == 1)
         selection.form.setup = "npm ci"
@@ -83,7 +83,7 @@ struct WorkspaceSettingsSelectionTests {
         #expect(selection.projectsWithSetup.map(\.name) == ["xyz-backend", "xyz-admin"])
         let admin = selection.form
         selection.select(fixture.backend)
-        #expect(selection.form.project === fixture.backend)
+        #expect(selection.shownStore === fixture.backend)
         #expect(fixture.admin.settings.openCount == 0)
         #expect(fixture.backend.settings.openCount == 1)
         selection.select(2)
@@ -118,7 +118,7 @@ struct WorkspaceSettingsSelectionTests {
         #expect(selection.selected == 0)
         selection.selectOnceRead(2)
         #expect(await eventually { selection.selected == 2 })
-        #expect(selection.form.project === fixture.admin)
+        #expect(selection.shownStore === fixture.admin)
         for form in selection.shownForms { await form.firstRead() }
         #expect(selection.selected == 2)
     }
@@ -133,7 +133,7 @@ struct WorkspaceSettingsSelectionTests {
         #expect(selection.askTarget == nil)
         #expect(selection.form.place == .project)
         selection.select(1)
-        #expect(selection.form.project === fixture.backend)
+        #expect(selection.shownStore === fixture.backend)
     }
 
     /// The agent's setup waiting for Allow in a project.

@@ -5,6 +5,7 @@ import DrakkarState
 /// The window shown while no project is open: the first run, or Welcome with the project list.
 package final class WelcomeWindowController: NSWindowController, NSWindowDelegate {
     private let welcome: WelcomeStore
+    private let app: AppStore
     private let root = WelcomeRootView()
     private let titleBar = AppTitleBar(title: "Welcome to Drakkar")
     private let sidebar: WelcomeSidebar
@@ -35,23 +36,26 @@ package final class WelcomeWindowController: NSWindowController, NSWindowDelegat
     ///
     /// - Parameters:
     ///   - welcome: The list and the folders the agent worked in.
+    ///   - app: The store whose notices, activities and known projects the window shows.
     ///   - version: The app version under the name.
     ///   - openFolder: Asks for a folder and opens it.
     ///   - openSettings: Opens the Settings window (⌘,).
     ///   - machines: This Mac and the servers, for the MACHINES group and the projects' machine labels.
     package init(
         welcome: WelcomeStore,
+        app: AppStore,
         version: String,
         openFolder: @escaping () -> Void,
         openSettings: @escaping () -> Void,
         machines: MachinesModel? = nil
     ) {
         self.welcome = welcome
+        self.app = app
         self.machines = machines
         sidebar = WelcomeSidebar(version: version)
         firstRun = FirstRunView(welcome: welcome)
         firstRun.machines = machines
-        list = WelcomeListView(welcome: welcome, machines: machines)
+        list = WelcomeListView(welcome: welcome, app: app, machines: machines)
         let window = AppWindow.make(
             size: WelcomeMetrics.windowSize,
             minSize: WelcomeMetrics.minimumSize,
@@ -66,13 +70,13 @@ package final class WelcomeWindowController: NSWindowController, NSWindowDelegat
         root.titleBar = titleBar
         root.sidebar = sidebar
         root.statusBar = statusBar
-        statusBar.showActivities(of: welcome.app.activities)
+        statusBar.showActivities(of: app.activities)
         root.onFind = { [weak self] in self?.list.focusSearch() }
         [firstRun, list, sidebar, statusBar, titleBar].forEach(root.addSubview)
         window.contentView = root
         OverlayHost.of(window)?.noticeBase = AppChromeMetrics.statusBarHeight + Metrics.noticeInset
-        let presenter = NoticePresenter(store: welcome.app, hooks: nil, window: window)
-        notices = NoticeStack(store: welcome.app, window: window, place: .welcome, presenter: presenter)
+        let presenter = NoticePresenter(store: app, hooks: nil, window: window)
+        notices = NoticeStack(store: app, window: window, place: .welcome, presenter: presenter)
         loop = ObservationLoop { [weak self] in self?.render() }
     }
 
@@ -94,8 +98,8 @@ package final class WelcomeWindowController: NSWindowController, NSWindowDelegat
         self.firstRun.isHidden = !firstRun
         list.isHidden = firstRun
         root.main = firstRun ? self.firstRun : list
-        sidebar.show(projectCount: welcome.app.knownProjects.all.count)
-        sidebar.show(machines: machines, roots: welcome.app.knownProjects.all.map(\.root))
+        sidebar.show(projectCount: app.knownProjects.all.count)
+        sidebar.show(machines: machines, roots: app.knownProjects.all.map(\.root))
         _ = machines.map { ($0.welcomeFilter, $0.servers, $0.places) }
         // No agent counts: Welcome shows only while no project window is open, so none run.
         statusBar.show(firstRun ? [AppStatusBar.item("No projects yet")] : [], trailing: "")
@@ -109,7 +113,7 @@ package final class WelcomeWindowController: NSWindowController, NSWindowDelegat
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
         panel.treatsFilePackagesAsDirectories = true
-        panel.directoryURL = FinderPaths.panelStart(besideFile: welcome.app.settings.agentPaths[welcome.agent])
+        panel.directoryURL = FinderPaths.panelStart(besideFile: app.settings.agentPaths[welcome.agent])
         panel.message = "Choose the \(welcome.agent.name) program"
         panel.prompt = "Use"
         panel.beginSheetModal(for: window) { [weak self] response in
@@ -135,7 +139,7 @@ package final class WelcomeWindowController: NSWindowController, NSWindowDelegat
     }
 
     package func windowWillClose(_ notification: Notification) {
-        welcome.app.noticeCenter.windowClosed(.welcome)
+        app.noticeCenter.windowClosed(.welcome)
     }
 }
 

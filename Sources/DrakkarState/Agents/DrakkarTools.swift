@@ -16,7 +16,7 @@ final class DrakkarTools: MCPToolHandler {
     let backlog: BacklogToolBroker
     let automations: AutomationToolBroker
 
-    private weak var app: AppStore?
+    private weak var app: (any DrakkarToolsApp)?
 
     init(app: AppStore) {
         self.app = app

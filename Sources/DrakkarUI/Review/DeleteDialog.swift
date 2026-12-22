@@ -159,13 +159,13 @@ final class DeleteDialog {
     /// The child workspaces of the one deleted: they stay and become top-level.
     private var keptChildren: [WorkspaceModel] {
         guard facts.workspace.isWorkspace else { return [] }
-        return store?.project?.children(of: facts.workspace) ?? []
+        return store?.reviewedProject?.children(of: facts.workspace) ?? []
     }
 
     /// THESE STAY: the child workspaces with their agents, each now merging into main.
     private func addKeptChildren(_ add: (NSView, CGFloat, CGFloat?, CGFloat) -> Void) {
         let kept = keptChildren
-        guard !kept.isEmpty, let project = store?.project else { return }
+        guard !kept.isEmpty, let project = store?.reviewedProject else { return }
         let main = project.main.branch ?? "main"
         let count = plural(kept.count, "child workspace", "child workspaces")
         let intro =
@@ -178,7 +178,7 @@ final class DeleteDialog {
         let rows: [NSView] = kept.map { child in
             let status = project.status(of: child)
             let dot = StatusDotView(
-                project.tabState.tab(for: child) == nil ? .idle : status.dotStyle,
+                project.tabs(for: child).isEmpty ? .idle : status.dotStyle,
                 diameter: Metrics.dotMedium
             )
             let detail = project.note(for: child) + " · merges into \(main)"
@@ -446,7 +446,7 @@ final class DeleteDialog {
     }
 
     private func copy(at path: URL) -> WorkspaceModel? {
-        guard let project = store?.project else { return nil }
+        guard let project = store?.reviewedProject else { return nil }
         if let found = project.workspace(at: path) { return found }
         return
             ([project.main] + project.workspaces + project.agentWorktrees.values.flatMap(\.self)
@@ -460,7 +460,7 @@ final class DeleteDialog {
 
     /// An absolute folder with the home folder of its machine as `~`.
     private func shown(folder: String) -> String {
-        folder.hasPrefix("/") ? PathKey.tilde(PathKey.plain(folder), home: store?.project?.machineHome) : folder
+        folder.hasPrefix("/") ? PathKey.tilde(PathKey.plain(folder), home: store?.reviewedProject?.machineHome) : folder
     }
 
     /// True when a busy process is an agent outside Drakkar's tabs, by the command it was started as.

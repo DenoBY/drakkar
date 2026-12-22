@@ -58,6 +58,16 @@ protocol FileSearchDelegate: AnyObject {
     func open(_ path: String, in copy: URL, at place: TextReveal.Place?, mode: FileOpenMode) -> EditorDocument
 }
 
+@MainActor
+protocol FileSearchProject: AnyObject {
+    var model: ProjectModel { get }
+    var workspaceGroups: [WorkspaceGroup] { get }
+}
+
+extension ProjectStore: FileSearchProject {
+    var workspaceGroups: [WorkspaceGroup] { groups.workspaceGroups }
+}
+
 /// Find in files (⇧⌘F): the query, where it looks and what it found, in the active copy.
 @Observable
 package final class FileSearch {
@@ -101,7 +111,7 @@ package final class FileSearch {
 
     @ObservationIgnored weak var delegate: (any FileSearchDelegate)?
     /// The project searched; the search does not keep it alive.
-    @ObservationIgnored private(set) weak var project: ProjectStore?
+    @ObservationIgnored private(set) weak var project: (any FileSearchProject)?
     @ObservationIgnored var files: any ProjectFiles
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var loadingTask: Task<Void, Never>?
@@ -111,7 +121,7 @@ package final class FileSearch {
     /// Lines git returns at most; a search past it is too broad to read anyway.
     static let lineLimit = 2000
 
-    init(files: any ProjectFiles, project: ProjectStore) {
+    init(files: any ProjectFiles, project: any FileSearchProject) {
         self.files = files
         self.project = project
     }

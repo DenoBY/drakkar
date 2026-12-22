@@ -27,7 +27,7 @@ package final class HostLogPanes {
     private var panes: [String: PaneModel] = [:]
     package let program: Program
 
-    @ObservationIgnored weak var app: AppStore?
+    @ObservationIgnored weak var app: (any HostLogPanesApp)?
 
     init(program: Program = .log) {
         self.program = program
@@ -173,6 +173,15 @@ package final class HostLogPanes {
     /// Closes the pane of `server`: its session there ends.
     package func close(_ server: String) {
         guard let pane = panes.removeValue(forKey: server) else { return }
-        app?.serverAgents.endServerSessions(of: [pane])
+        app?.serverAgentsApp.endServerSessions(of: [pane])
     }
 }
+
+@MainActor
+protocol HostLogPanesApp: AnyObject {
+    var machines: MachineStore { get }
+    var services: StoreServices { get }
+    var serverAgentsApp: any ProjectServerAgentsApp { get }
+}
+
+extension AppStore: HostLogPanesApp {}

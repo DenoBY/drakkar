@@ -11,11 +11,11 @@ import DrakkarTerminal
 /// A paste that takes a while shows in the corner of the status bar; one that fails tells why, and pastes nothing.
 @MainActor
 final class ServerPastes {
-    private let store: AppStore
+    private let store: any TerminalPastesApp
     private let files: any MacFiles
     private static let log = DrakkarLog(.terminal)
 
-    init(store: AppStore, files: any MacFiles) {
+    init(store: any TerminalPastesApp, files: any MacFiles) {
         self.store = store
         self.files = files
     }
@@ -33,9 +33,10 @@ final class ServerPastes {
             return
         }
         let place = place(of: pane)
-        let activity = store.activities.begin(
+        let activities = store.activitiesApp
+        let activity = activities.activities.begin(
             ServerPaste.uploadingTitle(subject),
-            on: place.map(store.setupActivities.activityMachine(of:)) ?? .thisMac,
+            on: place.map(activities.activityMachine(of:)) ?? .thisMac,
             place: place?.project.name,
             by: .user,
             afterQuit: .startsOver
@@ -61,7 +62,7 @@ final class ServerPastes {
 
     /// The server's place whose tab holds `pane`.
     private func place(of pane: PaneModel) -> ProjectStore? {
-        (store.placeStores + store.appWindows.projects).first { place in
+        (store.placeStores + store.windowsApp.projects).first { place in
             place.tabs.contains { tab in tab.orderedPanes.contains { $0 === pane } }
         }
     }

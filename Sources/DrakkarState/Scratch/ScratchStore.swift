@@ -126,7 +126,7 @@ package final class ScratchStore {
     /// The server the agent's pane runs on, with the client of its host; `nil` for this Mac.
     @ObservationIgnored private(set) var server: (host: HostID, client: HostClient)?
 
-    @ObservationIgnored weak var app: AppStore?
+    @ObservationIgnored weak var app: (any ScratchApp)?
     @ObservationIgnored private let services: StoreServices
     @ObservationIgnored private var lastRequest = Request.continueCurrent
     /// The start being prepared: a newer request makes an older one give up after its await.
@@ -150,7 +150,7 @@ package final class ScratchStore {
     ///
     /// It need not have the keyboard: the window stands beside the one the user types in.
     package var isVisible: Bool {
-        guard let app, app.appWindows.isActive, isShown else { return false }
+        guard let app, app.isAppActive, isShown else { return false }
         return windowDelegate?.isOnActiveDesktop ?? true
     }
 
@@ -414,13 +414,13 @@ package final class ScratchStore {
     private func stopAgent() {
         if endedWithMachine != nil { endedWithMachine = nil }
         guard let pane else { return }
-        app?.agentRuns.agentsStopped([pane])
+        app?.scratchAgentRuns.agentsStopped([pane])
         if !pane.hasTranscript, let session = pane.sessionID { forget(session) }
         self.pane = nil
         if server != nil {
             server = nil
             // Its server forgets where it ran.
-            app?.serverAgents.placeServerAgents()
+            app?.scratchServerAgents.placeServerAgents()
         }
     }
 
@@ -589,14 +589,14 @@ package final class ScratchStore {
         makeCurrent(ScratchSessionRecord(id: session, folder: target.folder, machine: host))
         if let server = target.server {
             self.server = server
-            app?.serverAgents.launchScratchServerAgent(
+            app?.scratchServerAgents.launchScratchServerAgent(
                 in: pane,
                 start: target.start,
                 on: server.host,
                 client: server.client
             )
         } else {
-            app?.agentRuns.launchAgent(in: pane, start: target.start)
+            app?.scratchAgentRuns.launchAgent(in: pane, start: target.start)
         }
         app?.scheduleSave()
     }
@@ -677,12 +677,12 @@ package final class ScratchStore {
     private func noteExit(of pane: PaneModel, code: Int32) {
         // A session that ended with its server was attached and ran before, whatever its agent reported.
         let didNotStart = pane.isStarting && endedWithMachine == nil
-        app?.agentRuns.endSubagentSessions(of: [pane])
+        app?.scratchAgentRuns.endSubagentSessions(of: [pane])
         let before = pane.displayStatus
-        if let app { app.agentRuns.agentExited(pane, code: code) } else { pane.noteExit(code: code) }
+        if let app { app.scratchAgentRuns.agentExited(pane, code: code) } else { pane.noteExit(code: code) }
         if didNotStart { startFailure = .exited(code: code) }
         // An `/exit` after the start is the user's own doing: no notice and no dot.
-        if didNotStart || code != 0 { app?.agentRuns.scratchStatusChanged(of: pane, from: before) }
+        if didNotStart || code != 0 { app?.scratchAgentRuns.scratchStatusChanged(of: pane, from: before) }
     }
 
     /// Rings the rail's dot when the agent finished, needs the user or failed out of sight.

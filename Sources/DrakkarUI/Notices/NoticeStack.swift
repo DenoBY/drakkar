@@ -9,7 +9,7 @@ import DrakkarState
 /// posts the notices of the window's own actions, such as Copied.
 @MainActor
 package final class NoticeStack {
-    let store: AppStore
+    let store: any NoticeStackApp
     /// The window of the center the stack shows.
     package let place: NoticeWindow
     package let presenter: NoticePresenter
@@ -33,7 +33,7 @@ package final class NoticeStack {
     ///   - window: The window it is drawn in.
     ///   - place: The window of the center it shows.
     ///   - presenter: Turns its notices into what they show.
-    package init(store: AppStore, window: NSWindow, place: NoticeWindow, presenter: NoticePresenter) {
+    package init(store: any NoticeStackApp, window: NSWindow, place: NoticeWindow, presenter: NoticePresenter) {
         self.store = store
         self.window = window
         self.place = place

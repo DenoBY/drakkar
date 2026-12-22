@@ -35,11 +35,11 @@ extension HostEngine {
     ///   - before: The status the agent showed before the change.
     ///   - event: The event that changed it, `nil` for a fact the engine found.
     func notifyTurn(of agentID: String, from before: AgentStatus, event: AgentEvent?) {
-        var marks = childWork.answerMarks(of: agentID)
+        var marks = work.answerMarks(of: agentID)
         let told = turns.update(agentID) { entry in
             (AgentNotices.told(from: before, to: &entry.turn, marks: &marks), entry.kind, entry.turn)
         }
-        childWork.keepAnswerMarks(marks, of: agentID)
+        work.keepAnswerMarks(marks, of: agentID)
         guard let (told, kind, turn) = told else { return }
         apply(AgentNotices.outcome(of: told, agent: (agentID, kind), turn: turn, event: event, at: Date()))
     }

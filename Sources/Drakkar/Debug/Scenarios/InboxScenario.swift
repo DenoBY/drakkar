@@ -29,6 +29,8 @@ enum InboxScenario {
             "Sources/DrakkarModel/Automations/InboxItem.swift",
             "Sources/DrakkarCore/Design/TagPalette.swift",
             "Sources/DrakkarState/Automations/InboxPanes.swift",
+            "Sources/DrakkarState/Automations/InboxApp.swift",
+            "Sources/DrakkarState/Automations/InboxProject.swift",
             "Sources/DrakkarState/Automations/InboxStore.swift",
             "Sources/DrakkarState/Automations/InboxStore+Plan.swift",
             "Sources/DrakkarState/Automations/InboxStore+TakenPoints.swift",

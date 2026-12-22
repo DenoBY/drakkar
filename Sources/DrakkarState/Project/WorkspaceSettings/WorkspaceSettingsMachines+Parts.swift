@@ -46,7 +46,7 @@ extension WorkspaceSettingsMachines {
     /// The machines that answer, by name, with the store of the entry shown there; the project shown alone when the
     /// card does not know its machines.
     private func partEnds() -> [(name: String, store: ProjectStore)] {
-        guard !machines.isEmpty else { return form.project.map { [("", $0)] } ?? [] }
+        guard !machines.isEmpty else { return shownStore.map { [("", $0)] } ?? [] }
         return machines.indices.compactMap { index in
             guard isReachable(machines[index].name), let store = store(on: index) else { return nil }
             return (machines[index].name, store)

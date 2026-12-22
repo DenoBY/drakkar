@@ -25,7 +25,7 @@ extension ReviewGroupFinish {
         async
         -> MCPToolResult
     {
-        guard let project, let app, let group = project.groups.workspaceGroup(of: workspace) else {
+        guard let project, let app, let group = project.groupFinishRecords.workspaceGroup(of: workspace) else {
             return await finish.deleteForAgent(workspace, caller: caller, ask: ask)
         }
         let name = project.toolName(of: workspace)
@@ -34,18 +34,18 @@ extension ReviewGroupFinish {
         var facts = WorkspaceChangeFacts(workspace: key, hold: hold(workspace, in: project, group: group, own: own))
         let holds = facts.hold == nil && !own
         if holds {
-            project.removals.finishingByUser.insert(key)
+            project.groupRemovals.finishingByUser.insert(key)
             isRunning = true
         }
         defer {
             if holds {
                 isRunning = false
-                project.removals.finishingByUser.remove(key)
+                project.groupRemovals.finishingByUser.remove(key)
             }
         }
         if facts.hold != nil { return await askHeld(facts, of: workspace, name: name, ask: ask) }
         let answered = HostDeleteAnswer()
-        let undo = HostWorkspaceDeletes.seconds(of: app.workspaceTrash.trash.undo)
+        let undo = HostWorkspaceDeletes.seconds(of: app.trash.undo)
         let run: HostGroupDeleteRun = { request, id throws(HostError) in
             facts.delete = .group(GroupDeleteParams(request: request, id: id, undoSeconds: undo))
             let answer = try await ask(facts)
@@ -81,15 +81,19 @@ extension ReviewGroupFinish {
     /// Why the window does not hold the workspace of several repositories `workspace` for an agent's Delete: Review
     /// busy; for one other than the caller's own, the workspace being merged or removed or a project being added;
     /// `nil` when it may.
-    private func hold(_ workspace: WorkspaceModel, in project: ProjectStore, group: WorkspaceGroup, own: Bool)
-        -> WorkspaceChangeFacts.Hold?
-    {
+    private func hold(
+        _ workspace: WorkspaceModel,
+        in project: any ReviewGroupFinishProject,
+        group: WorkspaceGroup,
+        own: Bool
+    ) -> WorkspaceChangeFacts.Hold? {
         // The Add would keep the record of a workspace gone; while Delete holds it, no Add starts.
-        project.removals.removalHold(
+        project.groupRemovals.removalHold(
             of: workspace,
             folders: [],
             group: own ? nil : group.id,
-            checking: own ? .reviewBusy : [.reviewBusy, .finishing]
+            checking: own ? .reviewBusy : [.reviewBusy, .finishing],
+            agreedUnsaved: []
         ).map(WorkspaceChangeFacts.Hold.init)
     }
 

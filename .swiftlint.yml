@@ -690,6 +690,70 @@ custom_rules:
     excluded_match_kinds: [comment, doccomment, string]
     message: "The agent of a pane, a call, a turn or a file is the one it names (turns.kind(of:), pane.kind, automation.agent); .defaultAgent is only for a place nothing chose the agent in, and is passed by the caller, not as a fallback or a default argument"
     severity: error
+  # An area's type reaches its project and the app through a narrow protocol of what it uses (ARCH-22): with the
+  # whole store in hand it can read and change the state of every other area.
+  whole_store_reference:
+    included: "Sources/DrakkarState/.*\\.swift"
+    excluded:
+      # Git's types have their own rule, git_whole_store_ref.
+      - "Sources/DrakkarState/Git/.*\\.swift"
+      # The stores' own tree, which windows follow to the store itself: a member's folder of several, and the
+      # project's tab of a server's place.
+      - "Sources/DrakkarState/Project/ProjectStore\\.swift"
+      - "Sources/DrakkarState/Project/Places/TabPlaces\\.swift"
+      # The pick among the stores whose settings the sheet shows: the one shown is a store, handed to the sheet.
+      - "Sources/DrakkarState/Project/WorkspaceSettings/WorkspaceSettingsSelection\\.swift"
+    regex: "\\b(weak|unowned(\\(\\w+\\))?)\\s+(var|let)\\s+\\w+\\s*:\\s*\\(?(any\\s+)?(ProjectStore|AppStore)\\b|\\b(let|var)\\s+\\w+\\s*:\\s*AppStore[?!]?\\s*$"
+    excluded_match_kinds: [comment, doccomment, string]
+    message: "ARCH-22: an area holds a narrow protocol of what it takes from its project or the app (ReviewConflictsProject, InboxApp), declared in its folder, not ProjectStore or AppStore"
+    severity: error
+  # The same for a store held strongly; a value that only carries a store to the one who asked for it is named here.
+  whole_store_carried:
+    included: "Sources/DrakkarState/.*\\.swift"
+    excluded:
+      # Git's types have their own rule, git_whole_store_ref.
+      - "Sources/DrakkarState/Git/.*\\.swift"
+      # The stores themselves: the open projects, and the members of a folder of several.
+      - "Sources/DrakkarState/App/AppWindows\\.swift"
+      - "Sources/DrakkarState/Project/ProjectStore\\.swift"
+      # The panes whose sessions ended with a server, each with its store, for the one notice that tells them.
+      - "Sources/DrakkarState/Notices/AppNotices\\+Machines\\.swift"
+      # Where an agent runs: its project, tab and pane, as the app answers it.
+      - "Sources/DrakkarState/AppStore\\.swift"
+      # The caller of a tool: the project its pane is in, and the one whose settings it asks about.
+      - "Sources/DrakkarState/Agents/(AgentWorkspaceBroker|WorkspaceSettingsToolBroker(\\+Try)?)\\.swift"
+      # The workspaces one agent made in one project, shown together.
+      - "Sources/DrakkarState/Agents/ServerAgents\\+Starts\\.swift"
+      # The store of a server's place the project's tab shows, and a tab with the store of its place.
+      - "Sources/DrakkarState/Project/Places/(TabPlaces|ProjectStore\\+PlaceStrip)\\.swift"
+      # The rows of a folder of several: each repository with its store, for the views that list them.
+      - "Sources/DrakkarState/Project/Groups/ProjectStore\\+Members\\.swift"
+      # A child workspace an agent added, with the project it is in.
+      - "Sources/DrakkarState/Project/Creation/WorkspaceCreation\\+Children\\.swift"
+      # The project's store on each machine, for the sheet of its settings and the run of its shared files.
+      - "Sources/DrakkarState/Project/WorkspaceSettings/WorkspaceSettingsMachines\\.swift"
+      - "Sources/DrakkarState/Machines/SharedFilesRunner\\.swift"
+      # The repositories of a workspace of several, each with its store, as its merge and removal walk them.
+      - "Sources/DrakkarState/Review/(GroupFinishTypes|Groups/ReviewGroupFinish\\+Merge)\\.swift"
+    # A list of stores is seen only as a member of a top-level type: deeper, a local reads the same.
+    regex: "^(\\s*(@\\w+\\s+)*((package|private|internal|fileprivate|public)(\\(set\\))?\\s+)*((static|lazy)\\s+)?(let|var)\\s+\\w+\\s*:\\s*ProjectStore[?!]?\\s*$| {4}(@\\w+\\s+)*((package|private|internal|fileprivate|public)(\\(set\\))?\\s+)*((static|lazy)\\s+)?(let|var)\\s+\\w+\\s*:(?![^\\n]*->)\\s*[\\[(]+(\\w+\\s*:\\s*)?ProjectStore\\b[^={\\n]*(=\\s*\\[:?\\]\\s*)?$)"
+    excluded_match_kinds: [comment, doccomment, string]
+    message: "ARCH-22: an area holds a narrow protocol of what it takes from its project, not ProjectStore; a value that only carries a store to its reader is named in this rule with the reason"
+    severity: error
+  # A view and a window controller read the store they show; any other type of DrakkarUI routes events or decides,
+  # and takes a narrow protocol of the area it talks to (PaneTerminalsApp, NewWorkspaceProject).
+  ui_logic_whole_store:
+    included: "Sources/DrakkarUI/.*\\.swift"
+    excluded:
+      # Git's types have their own rule, git_whole_store_ref.
+      - "Sources/DrakkarUI/Git/.*\\.swift"
+    # Named here, each only shows and forwards: Presenter opens Review's dialog for the store its window holds,
+    # RunSetupSheet fills the labels of its dialog, NoticePresenter turns a notice of any area into its buttons,
+    # BacklogController hands the project to the window's actions; SettingsModel is read by the pages of every
+    # area's settings, AppScreens makes it, WindowCoordinator hands the store to the window controllers it opens.
+    regex: "\\bclass\\s+(?!(Presenter|RunSetupSheet|NoticePresenter|BacklogController|SettingsModel|AppScreens|WindowCoordinator)\\b)\\w+(<[^>{]*>)?(\\s*:(?![^{\\n]*\\b(NS\\w+|\\w*View|Surface|Panel|\\w*Controller)\\b)[^{\\n]*)?\\s*\\{[^{}]*?\\b(let|var)\\s+\\w+\\s*:\\s*(ProjectStore|AppStore)[?!]?\\s*$"
+    message: "ARCH-22: a type of DrakkarUI that is not a view or a window controller takes a narrow protocol of the area it talks to, declared in DrakkarState, not ProjectStore or AppStore; one that only shows and forwards is named in this rule with the reason"
+    severity: error
   # A view of Git may read `actions` (its flags, the last Update choice) and name itself as its `dialogs`.
   git_scenario_in_view:
     included: "Sources/DrakkarUI/Git/.*\\.swift"

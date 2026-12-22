@@ -415,7 +415,7 @@ extension HostEngine {
         }
         EngineWork.follow(told: machine.toldWork, creations: folders.creationNews, for: self)
         machine.workSource.follow { [weak self] project in
-            await self?.isolated { $0.childWork.status(ofProject: project) } ?? []
+            await self?.isolated { $0.work.status(ofProject: project) } ?? []
         }
         machine.engineLink.follow { [weak self] in self }
     }
@@ -424,10 +424,10 @@ extension HostEngine {
     private func publish(_ news: WorkspaceLists.News) {
         // A workspace that came or went may be a child that holds its agent.
         if news.kind == .removed {
-            childWork.forgetSetup(of: news.event.workspace)
+            work.forgetSetup(of: news.event.workspace)
             creations.forgetWaitingSetup(at: news.event.workspace, on: self)
         }
-        childWork.scheduleCount(on: self)
+        work.scheduleCount(on: self)
         let key = news.event.workspace.path(percentEncoded: false)
         publish(.workspaceListed(news.kind, news.event), key: key)
     }

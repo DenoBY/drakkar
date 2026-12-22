@@ -19,13 +19,20 @@ struct PlaceStoresTests {
     final class Server {
         let name = "dev-1"
         let host: LocalHost
-        let client = HostClient(
-            identity: HostClient.Identity(
-                build: "test",
-                client: ClientInfo(kind: .mac, id: "mac", name: "Mac"),
-                requiresExactBuild: true
+        let client: HostClient = {
+            var configuration = HostClient.Configuration()
+            // No heartbeat: a test that holds the client's sends holds its PINGs too, and a loaded run that took long
+            // enough would lose the connection to them, with the calls waiting on it never answered.
+            configuration.connection = .inMemory
+            return HostClient(
+                identity: HostClient.Identity(
+                    build: "test",
+                    client: ClientInfo(kind: .mac, id: "mac", name: "Mac"),
+                    requiresExactBuild: true
+                ),
+                configuration: configuration
             )
-        )
+        }()
         let root: URL
         let git: FakeGit
         let worktrees: FakeWorktrees

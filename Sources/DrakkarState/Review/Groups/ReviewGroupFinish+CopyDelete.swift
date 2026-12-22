@@ -13,12 +13,12 @@ extension ReviewGroupFinish {
     /// - Returns: The facts, `nil` when the row stands for no such copy.
     /// - Throws: Why the host could not read them.
     package func groupCopyDeleteFacts(of row: WorkspaceModel) async throws -> GroupDeleteFacts? {
-        guard let project, let app, let copy = project.agentCopies.groupCopy(of: row) else { return nil }
+        guard let project, let app, let copy = project.groupAgentFiles.groupCopy(of: row) else { return nil }
         var request = try await groupDeleteRequest(of: row, group: copy.group, caller: "")
         request.copy = copy.folder
-        let answer = try await app.deletes.hostDeletes(of: project).groupFacts(request)
+        let answer = try await app.deletes.hostDeletes(on: project.services).groupFacts(request)
         // Re-check after await: the copy may have gone meanwhile.
-        guard project.agentCopies.groupCopy(of: row) != nil else { return nil }
+        guard project.groupAgentFiles.groupCopy(of: row) != nil else { return nil }
         switch answer {
         case .facts(let read): return groupCopyDeleteFacts(read, of: row, folder: copy.folder)
         case .refused(let refusal): throw GroupDeleteRefusal(reason: refusal.reason)
@@ -82,16 +82,22 @@ extension ReviewGroupFinish {
         let name = row.name
         let key = PathKey.normalized(folder)
         // Clean up and the removal on a subagent's stop take the copy as a whole too: one of them at a time.
-        guard app.workspaceGroups.removingGroupCopies.insert(key).inserted else {
+        guard app.groupCopies.removingGroupCopies.insert(key).inserted else {
             notice = ReviewFinish.busyNotice(row, "not deleted")
             return
         }
         isRunning = true
         defer {
             isRunning = false
-            app.workspaceGroups.removingGroupCopies.remove(key)
+            app.groupCopies.removingGroupCopies.remove(key)
         }
-        if let hold = project.removals.removalHold(of: row, folders: facts.removedFolders, checking: .running) {
+        if let hold = project.groupRemovals.removalHold(
+            of: row,
+            folders: facts.removedFolders,
+            group: nil,
+            checking: .running,
+            agreedUnsaved: []
+        ) {
             notice = .failure(title: "\(name) not deleted", detail: hold.notice)
             return
         }
@@ -111,10 +117,10 @@ extension ReviewGroupFinish {
         let confirmed = GroupDeleteConfirmation(key: hostKey, read: facts.read, choice: choice)
         let done: GroupDeleteDone
         do {
-            done = try await app.deletes.hostDeletes(of: project).groupDelete(
+            done = try await app.deletes.hostDeletes(on: project.services).groupDelete(
                 request,
                 id: id,
-                undo: app.workspaceTrash.trash.undo,
+                undo: app.trash.undo,
                 confirmed: confirmed
             )
         } catch {
@@ -152,18 +158,18 @@ extension ReviewGroupFinish {
         let worktrees = retired ?? removal.combined.folders + [folder]
         // The host asked no one before the folders went: a window that follows no news retires the tabs now.
         if retired == nil { app.deletes.retireGroup(Set(worktrees.map(PathKey.normalized)), batch: batch) }
-        var touched: [ProjectStore] = []
+        var touched: [any ReviewGroupFinishProject] = []
         var gone = true
         for part in removal.parts {
-            app.workspaceTrash.trash.keepElsewhere(
+            app.trash.keepElsewhere(
                 part.result.trashed,
                 batch: batch,
-                undo: app.workspaceTrash.trash.undo,
-                on: app.deletes.serverDeletes(of: project)
+                undo: app.trash.undo,
+                on: app.deletes.serverDeletes(on: project.services)
             )
             if let store = groupStore(at: part.projectRoot) {
                 if !touched.contains(where: { $0 === store }) { touched.append(store) }
-                store.watch.noteWorkspacesChanged()
+                store.workspacesChanged()
             }
             notice = nil
             if !finish.report(part.result, name: "\(row.name) in \(part.repository)", target: part.base, undo: nil) {
@@ -184,7 +190,7 @@ extension ReviewGroupFinish {
                 detail: detail,
                 teardownFailed: false,
                 output: nil,
-                undo: app.workspaceTrash.trash.holds(batch) ? DeleteUndo(batch: batch, name: row.name) : nil
+                undo: app.trash.holds(batch) ? DeleteUndo(batch: batch, name: row.name) : nil
             )
         }
         // A folder that stayed keeps its agents, stopped.

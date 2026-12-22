@@ -25,7 +25,7 @@ package final class FilesStore {
     package typealias Listing = TreeListings.Listing
 
     /// The project the store belongs to; the store does not keep it alive.
-    package private(set) weak var project: ProjectStore?
+    private(set) weak var project: (any FilesProject)?
     /// Root of the copy the tree shows.
     package internal(set) var copyPath: URL {
         didSet { if copyPath != oldValue { revealActiveParents() } }
@@ -33,8 +33,8 @@ package final class FilesStore {
     /// `Project | Changes`, one for all places of the project's tab; a folder without git shows Project only
     /// (``shownFilter``).
     package var filter: TreeFilter {
-        get { project?.viewState.panels.filesFilter ?? .project }
-        set { project?.viewState.panels.filesFilter = newValue }
+        get { project?.filesView.panels.filesFilter ?? .project }
+        set { project?.filesView.panels.filesFilter = newValue }
     }
     /// Folders opened in Project per copy, paths without the trailing `/`; everything starts closed.
     package internal(set) var expanded: [URL: Set<String>] = [:]
@@ -88,7 +88,7 @@ package final class FilesStore {
         self.project = project
         self.services = project.services
         filesServices = services
-        copyPath = project.activeTab.map(project.workspace(of:))?.path ?? project.main.path
+        copyPath = project.activeTab.map(project.workspace(of:))?.path ?? project.model.main.path
         search = FileSearch(files: services.files, project: project)
         languages = FileLanguageServers(services: services, project: project)
         treeListings = TreeListings(project: project, files: services.files)
@@ -115,32 +115,34 @@ package final class FilesStore {
     /// The copies the tree can show: the project's checkout, then its workspaces.
     package var copies: [WorkspaceModel] {
         guard let project else { return [] }
-        return [project.main] + project.workspaces
+        return [project.model.main] + project.model.workspaces
     }
+
+    package var mainPath: URL? { project?.model.main.path }
 
     /// The name of a copy: the branch of the checkout, a workspace's name.
     package func name(of copy: URL) -> String {
         guard let project else { return copy.lastPathComponent }
-        if copy == project.main.path { return project.mainName }
+        if copy == project.model.main.path { return project.mainName }
         return project.workspace(at: copy)?.name ?? copy.lastPathComponent
     }
 
     /// The server the project's place is on, which every file tab names as its edits go there; `nil` for this Mac's.
     package var serverName: String? {
-        guard let project, project.isServerPlace else { return nil }
-        return project.app?.machinesApp.machines.serverName(of: project.place.hostId)
+        guard let project, project.model.isServerPlace else { return nil }
+        return project.filesMachines?.serverName(of: project.place.hostId)
     }
 
     /// The agent that works in a copy, `nil` when none runs there.
     func agent(in copy: URL) -> AgentKind? {
         guard let project, let workspace = project.workspace(at: copy) else { return nil }
-        let panes = project.tabs.filter { $0.workspacePath == workspace.path }.flatMap(\.orderedPanes)
+        let panes = project.model.tabs.filter { $0.workspacePath == workspace.path }.flatMap(\.orderedPanes)
         return panes.first { $0.kind.isAgent }?.kind
     }
 
     /// True when the project is a git repository or a folder of several: Changes and Review work.
     package var isRepository: Bool {
-        project?.repository.hasRepositories ?? false
+        project?.model.repository.hasRepositories ?? false
     }
 
     /// Lists every copy not listed yet, for Open file's All copies.
@@ -151,7 +153,7 @@ package final class FilesStore {
     }
 
     private func revealActiveParents() {
-        guard let document = active, document.copy == copyPath, project?.viewState.isFilesPanelShown != false else {
+        guard let document = active, document.copy == copyPath, project?.filesView.isFilesPanelShown != false else {
             return
         }
         expandParents(of: document.path)
@@ -168,7 +170,7 @@ package final class FilesStore {
 
     /// Lists the shown copy and starts following changes on disk; called when the tree or a file tab appears.
     package func start() {
-        if let project, project.workspace(at: copyPath) == nil { copyPath = project.main.path }
+        if let project, project.workspace(at: copyPath) == nil { copyPath = project.model.main.path }
         if listings[copyPath]?.isLoaded != true { Task { await refresh(copyPath) } }
         treeListings.watch()
     }
@@ -209,12 +211,12 @@ package final class FilesStore {
     }
 
     /// True when the project's place is on a server.
-    var isServerPlace: Bool { project?.isServerPlace ?? false }
+    var isServerPlace: Bool { project?.model.isServerPlace ?? false }
 
     /// Reads the change bases of the workspaces' tabs again after the main checkout's commit moved:
     /// a workspace refresh that ran before the main one compared with the old commit.
     func refreshWorkspaceChangeBases() async {
-        guard let main = project?.main.path else { return }
+        guard let main = project?.model.main.path else { return }
         let copies = Set(tabs.map(\.copy)).subtracting([main])
         for copy in copies.sorted(by: { $0.path < $1.path }) {
             await refreshChangeBases(in: copy)
@@ -239,8 +241,8 @@ package final class FilesStore {
         guard let project, let listing = listings[document.copy] else { return nil }
         let prefix = place(of: document.path, in: document.copy)?.repository.prefix ?? ""
         guard let head = prefix.isEmpty ? listing.head : listing.projectHeads[prefix] else { return nil }
-        let isMain = document.copy == project.main.path
-        let mainListing = listings[project.main.path]
+        let isMain = document.copy == project.model.main.path
+        let mainListing = listings[project.model.main.path]
         let mainHead = isMain ? nil : prefix.isEmpty ? mainListing?.head : mainListing?.projectHeads[prefix]
         guard isMain || mainHead != nil else { return nil }
         return ChangeBaseCommits(
@@ -286,7 +288,7 @@ package final class FilesStore {
                 mode == .replacingActive && !active.isDirty && active.conflict == nil ? active : nil
             }
             // A new tab goes to the end of the strip; one in place of the active file next to it.
-            project?.tabState.addFileTab(id: document.id, copy: copy, title: document.name, after: replaced?.id)
+            project?.filesTabs.addFileTab(id: document.id, copy: copy, title: document.name, after: replaced?.id)
             if let replaced { removeTab(replaced) }
             Task { await load(document) }
         }
@@ -326,13 +328,13 @@ package final class FilesStore {
 
     /// Brings a file's tab in front, in the Workspaces mode; the tree follows its copy.
     package func activate(_ document: EditorDocument) {
-        guard let project, let tab = project.tab(id: document.id) else {
+        guard let project, let tab = project.model.tab(id: document.id) else {
             show(document)
             return
         }
-        let view = project.viewState
+        let view = project.filesView
         if view.mode != .workspaces || view.isInboxOpen { view.show(.workspaces) }
-        project.tabState.activate(tab)
+        project.filesTabs.activate(tab)
         // The project's tab may be in front already.
         if activeID != document.id { show(document) }
     }
@@ -347,7 +349,7 @@ package final class FilesStore {
 
     /// Follows the project's tab in front: a file tab shows its file, any tab its copy in the tree.
     func followActiveTab() {
-        guard let project, let tab = project.activeTab else {
+        guard let project, let tab = project.model.activeTab else {
             activeID = nil
             return
         }
@@ -411,7 +413,7 @@ package final class FilesStore {
         tabs.remove(at: index)
         if activeID == document.id { activeID = nil }
         close(document)
-        project?.tabState.removeFileTab(id: document.id)
+        project?.filesTabs.removeFileTab(id: document.id)
     }
 
     /// Lets go of the file of a tab the project took away, such as with its copy, without saving it.

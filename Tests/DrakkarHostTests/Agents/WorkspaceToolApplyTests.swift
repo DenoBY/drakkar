@@ -91,7 +91,9 @@ struct WorkspaceToolApplyTests {
         let server = try await ToolServer(ignored: ["*.txt"])
         try await server.tell()
         _ = await server.create(#"[{"task":"Fix it.","name":"fix-it"}]"#)
-        let started = try #require(await eventuallyRead { await server.engine.childStarts.started.values.first })
+        let started = try #require(
+            await eventuallyRead { await server.engine.isolated { $0.creations.starts.started.values.first } }
+        )
         #expect(
             await eventually {
                 await server.call(DrakkarMCPTools.listWorkspaces).text.contains(#""workspace":"fix-it""#)
@@ -563,8 +565,8 @@ struct WorkspaceToolApplyTests {
         }
         #expect(!asked.isError && create.parent == PathKey.normalized(fixture.server.repository))
         #expect(create.children == [WorkspaceTaskArguments(task: "Do form", name: "form", type: "feature")])
-        #expect(await engine.childStarts.reserved.isEmpty)
-        #expect(await engine.childStarts.started.count == 1)
+        #expect(await engine.isolated { $0.creations.starts.reserved.isEmpty })
+        #expect(await engine.isolated { $0.creations.starts.started.count } == 1)
 
         let folder = fixture.folder.deletingLastPathComponent().appending(path: "form", directoryHint: .isDirectory)
         let added = WorkspaceToolApplied.AddedChild(name: "form", branch: "feature/form", path: folder, waits: true)
@@ -591,7 +593,7 @@ struct WorkspaceToolApplyTests {
 
         let refused = await Self.create(fixture, [Self.task("main")])
         #expect(refused.isError && refused.apply == nil)
-        #expect(await engine.childStarts.calls.values.count(where: { $0.origin == "mac" }) == 1)
+        #expect(await engine.isolated { $0.creations.starts.calls.values.count { $0.origin == "mac" } } == 1)
         await fixture.server.finish()
     }
 
@@ -667,13 +669,13 @@ struct WorkspaceToolApplyTests {
             rows: [Self.childRow(folder, setup: .ok)],
             applied: WorkspaceToolApplied(id: apply.id, outcome: .children([.added(added)]))
         )
-        let call = try #require(await engine.childStarts.calls.values.first { $0.origin == "mac" })
+        let call = try #require(await engine.isolated { $0.creations.starts.calls.values.first { $0.origin == "mac" } })
         call.answered(at: .now - EngineChildStarts.retryWindow - .seconds(1))
 
         _ = await Self.create(fixture, [Self.task("other")], rows: [Self.childRow(folder, setup: .running)])
-        #expect(await engine.childStarts.calls.values.contains { $0 === call })
+        #expect(await engine.isolated { $0.creations.starts.calls.values.contains { $0 === call } })
         _ = await Self.create(fixture, [Self.task("third")], rows: [Self.childRow(folder, setup: .ok)])
-        #expect(await !engine.childStarts.calls.values.contains { $0 === call })
+        #expect(await !engine.isolated { $0.creations.starts.calls.values.contains { $0 === call } })
         await fixture.server.finish()
     }
 
@@ -705,11 +707,11 @@ struct WorkspaceToolApplyTests {
         let origin = try #require(await engine.isolated { $0.tools.applies.pending[apply.id]?.origin })
         let joined = Task { await engine.answerClientTool(params, origin: origin) }
         try await Task.sleep(for: .milliseconds(50))
-        #expect(await engine.childStarts.calls.values.contains { $0.origin == origin })
+        #expect(await engine.isolated { $0.creations.starts.calls.values.contains { $0.origin == origin } })
         await window.disconnect()
         let answer = await joined.value
         #expect(answer.isError && answer.text.contains("The workspace was not created."), "\(answer.text)")
-        #expect(await !engine.childStarts.calls.values.contains { $0.origin == origin })
+        #expect(await !engine.isolated { $0.creations.starts.calls.values.contains { $0.origin == origin } })
         #expect(await Self.create(fixture, [Self.task("form")]).apply != nil)
         await fixture.server.finish()
     }

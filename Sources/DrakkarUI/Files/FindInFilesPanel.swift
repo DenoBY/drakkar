@@ -7,6 +7,7 @@ import DrakkarState
 /// preview of the selected one; centred near the top of the window, without a scrim.
 package final class FindInFilesPanel: Surface, NSTextFieldDelegate, NSOpenSavePanelDelegate, OverlayMenu {
     private let store: FilesStore
+    private weak var project: ProjectStore?
     private let search: FileSearch
     private let searchIcon = IconView(.search, size: FilesMetrics.panelIcon, color: Theme.Color.textMuted)
     private let field = FindQueryField(font: FilesFonts.findPanelField, placeholder: "Text to find")
@@ -49,8 +50,9 @@ package final class FindInFilesPanel: Surface, NSTextFieldDelegate, NSOpenSavePa
     /// The hit the preview shows or is reading; typing that leaves it selected reads nothing.
     private var previewedHit: SearchHit?
 
-    init(store: FilesStore) {
+    init(store: FilesStore, project: ProjectStore) {
         self.store = store
+        self.project = project
         search = store.search
         flashedCount = store.search.appendedCount
         super.init(
@@ -170,7 +172,7 @@ package final class FindInFilesPanel: Surface, NSTextFieldDelegate, NSOpenSavePa
     /// The folder on this Mac the chooser picks in: the searched copy, or for a server's place this Mac's checkout of
     /// the project, whose folders stand for the server's; `nil` when this Mac has none.
     private var chooserRoot: URL? {
-        guard let copy = search.searchedCopy, let project = store.project else { return nil }
+        guard let copy = search.searchedCopy, let project else { return nil }
         guard project.isServerPlace else { return copy }
         let mac = project.tabStore
         return mac.isServerPlace ? nil : mac.main.path
@@ -235,7 +237,7 @@ package final class FindInFilesPanel: Surface, NSTextFieldDelegate, NSOpenSavePa
     }
 
     private func render() {
-        field.keymap = store.project?.windowApp?.settings.keymap ?? [:]
+        field.keymap = project?.windowApp?.settings.keymap ?? [:]
         let hits = search.hits
         let copy = search.searchedCopy.map(store.name(of:)) ?? ""
         copyLabel.stringValue = copy

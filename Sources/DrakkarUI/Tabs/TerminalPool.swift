@@ -14,7 +14,7 @@ import DrakkarTerminal
 @MainActor
 package final class TerminalPool: PaneTerminals {
     private let app: TerminalApp
-    private let store: AppStore
+    private let store: any PaneTerminalsApp
     private let link: TerminalLink
     private var terminals: [UUID: Entry] = [:]
     /// Text waiting for the prompt of a new shell, by pane.
@@ -37,7 +37,7 @@ package final class TerminalPool: PaneTerminals {
 
     /// Creates the pool; it releases terminals as panes disappear from `store`, and reads the files of this Mac that
     /// links name and pastes carry to servers through `files`.
-    package init(app: TerminalApp, store: AppStore, files: any MacFiles) {
+    package init(app: TerminalApp, store: any PaneTerminalsApp, files: any MacFiles) {
         self.app = app
         self.store = store
         link = TerminalLink(files: files)
@@ -250,12 +250,12 @@ package final class TerminalPool: PaneTerminals {
     private func prune() {
         // The tabs of the servers' places too: their stores are not among the projects.
         var alive = Set(
-            store.appWindows.projects.flatMap(\.placeGroup).flatMap(\.tabs).flatMap(\.orderedPanes).map(\.id)
+            store.windowsApp.projects.flatMap(\.placeGroup).flatMap(\.tabs).flatMap(\.orderedPanes).map(\.id)
         )
-        if let scratch = store.scratch.pane { alive.insert(scratch.id) }
-        alive.formUnion(store.inboxPanes.allPanes.map(\.id))
-        alive.formUnion(store.serverPlaces.hostLogs.allPanes.map(\.id))
-        alive.formUnion(store.serverPlaces.hostShells.allPanes.map(\.id))
+        if let scratch = store.scratchTerminal.pane { alive.insert(scratch.id) }
+        alive.formUnion(store.inboxTerminals.allPanes.map(\.id))
+        alive.formUnion(store.hostTerminals.hostLogs.allPanes.map(\.id))
+        alive.formUnion(store.hostTerminals.hostShells.allPanes.map(\.id))
         serverForegrounds = serverForegrounds.filter { alive.contains($0.key) }
         for (id, entry) in terminals where !alive.contains(id) {
             entry.view.removeFromSuperview()
@@ -279,7 +279,7 @@ package final class TerminalPool: PaneTerminals {
         case .focusChanged(true):
             project.tabState.paneFocused(pane)
         case .desktopNotification(let title, let body):
-            store.appNotices.terminalNotified(pane: pane, in: project, title: title, body: body)
+            store.terminalNotices.terminalNotified(pane: pane, in: project, title: title, body: body)
         default:
             handleScreenEvent(event, pane: pane)
         }
@@ -288,11 +288,11 @@ package final class TerminalPool: PaneTerminals {
     private func handleScratch(_ event: TerminalEvent, pane: PaneModel) {
         switch event {
         case .started:
-            store.scratch.paneStarted(pane)
+            store.scratchTerminal.paneStarted(pane)
         case .startFailed:
-            store.scratch.paneDidNotStart(pane)
+            store.scratchTerminal.paneDidNotStart(pane, at: Date())
         case .childExited(let code, _):
-            store.scratch.paneExited(pane, code: Int32(truncatingIfNeeded: code))
+            store.scratchTerminal.paneExited(pane, code: Int32(truncatingIfNeeded: code))
         default:
             handleScreenEvent(event, pane: pane)
         }
@@ -301,13 +301,13 @@ package final class TerminalPool: PaneTerminals {
     private func handleInbox(_ event: TerminalEvent, pane: PaneModel) {
         switch event {
         case .started:
-            store.inboxPanes.paneStarted(pane)
+            store.inboxTerminals.paneStarted(pane)
         case .startFailed:
-            store.inboxPanes.paneDidNotStart(pane)
+            store.inboxTerminals.paneDidNotStart(pane)
         case .childExited(let code, _):
-            store.inboxPanes.paneExited(pane, code: Int32(truncatingIfNeeded: code))
+            store.inboxTerminals.paneExited(pane, code: Int32(truncatingIfNeeded: code))
         case .focusChanged(let isFocused):
-            store.inboxPanes.paneFocusChanged(pane, isFocused: isFocused)
+            store.inboxTerminals.paneFocusChanged(pane, isFocused: isFocused)
         default:
             handleScreenEvent(event, pane: pane)
         }
@@ -331,7 +331,7 @@ package final class TerminalPool: PaneTerminals {
                 NSWorkspace.shared.open(url)
             }
         case .bell:
-            store.appNotices.terminalRang(in: pane)
+            store.terminalNotices.terminalRang(in: pane)
         default:
             // Payloads such as paths are user data; only the kind is public.
             let kind = String(describing: event).prefix { $0 != "(" }

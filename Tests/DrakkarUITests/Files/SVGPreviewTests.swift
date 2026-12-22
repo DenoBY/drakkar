@@ -39,7 +39,7 @@ struct SVGPreviewTests {
         )
         let document = files.open("mark.svg", in: project.root)
         #expect(await eventually { document.content == .text })
-        let pane = EditorPane(document: document, store: files)
+        let pane = EditorPane(document: document, store: files, project: project.store)
         let window = Bench.window(with: pane, size: NSSize(width: 900, height: 500))
         Bench.settle(window)
         await Bench.drain()

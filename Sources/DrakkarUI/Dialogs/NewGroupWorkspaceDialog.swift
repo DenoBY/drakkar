@@ -31,7 +31,7 @@ final class NewGroupWorkspaceDialog {
     /// Opens Settings at the branch types, from "Edit types…" in the type menu.
     var onEditBranchTypes: (() -> Void)?
 
-    private weak var project: ProjectStore?
+    private weak var project: (any NewWorkspaceProject)?
     private let body: GroupWorkspaceBody
     private let dialog: DialogView
     private let create = ChromeButton("Create workspace", style: .primary)
@@ -224,11 +224,11 @@ final class GroupWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelegate {
         var name: String?
         var roots: [URL]
 
-        func problem(in project: ProjectStore) async -> BranchNameProblem? {
+        func problem(in project: any NewWorkspaceProject) async -> BranchNameProblem? {
             await project.creations.groupBranchNameProblem(type: type, name: name, in: roots)
         }
 
-        func freeName(_ name: String, in project: ProjectStore) async -> String? {
+        func freeName(_ name: String, in project: any NewWorkspaceProject) async -> String? {
             await project.creations.freeBranchName(type: type, name: name, in: roots)
         }
     }

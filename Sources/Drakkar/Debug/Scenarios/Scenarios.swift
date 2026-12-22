@@ -224,6 +224,7 @@ enum Scenarios {
         "Sources/DrakkarUI/Tabs/WorkspacesArea.swift",
         "Sources/DrakkarUI/Tabs/TabStripView.swift",
         "Sources/DrakkarUI/Tabs/TerminalPool.swift",
+        "Sources/DrakkarState/Agents/PaneTerminalsApp.swift",
         "Sources/DrakkarState/AppStore.swift",
         "Sources/DrakkarState/App/AppWindows.swift",
         "Sources/DrakkarState/StoreServices.swift",
@@ -246,6 +247,7 @@ enum Scenarios {
         "Sources/DrakkarState/App/AppSettings.swift",
         "Sources/DrakkarState/App/Preferences.swift",
         "Sources/DrakkarState/App/KnownProjects.swift",
+        "Sources/DrakkarState/App/KnownProjectsReading.swift",
         "Sources/DrakkarState/Project/ProjectStore.swift",
         "Sources/DrakkarState/Project/ProjectModel.swift",
         "Sources/DrakkarState/Project/ProjectApp.swift",
@@ -276,6 +278,7 @@ enum Scenarios {
     static let newWorkspace = [
         "Sources/DrakkarState/Project/Creation/WorkspaceCreation+Workspaces.swift",
         "Sources/DrakkarState/Project/Creation/WorkspaceCreation.swift",
+        "Sources/DrakkarState/Project/Creation/NewWorkspaceProject.swift",
         "Sources/DrakkarState/Project/Creation/WorkspaceCreation+SetupQuestion.swift",
         "Sources/DrakkarState/Project/Tabs/ProjectTabs+NewAgents.swift",
         "Sources/DrakkarState/Project/Setup/WorkspaceSetups+Run.swift",

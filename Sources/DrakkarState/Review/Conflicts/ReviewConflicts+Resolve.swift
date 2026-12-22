@@ -39,14 +39,14 @@ extension ReviewConflicts {
             return
         }
         let key = PathKey.normalized(workspace.path)
-        guard project.removals.finishingByUser.insert(key).inserted else {
+        guard project.finishClaims.finishingByUser.insert(key).inserted else {
             notice = ReviewFinish.busyNotice(workspace, "not merged")
             return
         }
         isRunning = true
         defer {
             isRunning = false
-            project.removals.finishingByUser.remove(key)
+            project.finishClaims.finishingByUser.remove(key)
         }
         let stage: ConflictsStage
         switch await resolveStep(for: facts, in: workspace, anyway: anyway, generation: generation) {
@@ -146,14 +146,14 @@ extension ReviewConflicts {
         guard delegate?.canMerge(workspace) == true, let project, !isRunning else { return }
         let key = PathKey.normalized(workspace.path)
         let generation = dialogGeneration
-        guard project.removals.finishingByUser.insert(key).inserted else {
+        guard project.finishClaims.finishingByUser.insert(key).inserted else {
             notice = ReviewFinish.busyNotice(workspace, "not merged")
             return
         }
         isRunning = true
         defer {
             isRunning = false
-            project.removals.finishingByUser.remove(key)
+            project.finishClaims.finishingByUser.remove(key)
         }
         let session = conflictSessions[key]
         let stopped: GitOperation?
@@ -318,8 +318,10 @@ extension ReviewConflicts {
         let workspace = facts.workspace
         var entries: [ConflictEntry] = []
         var versions: [String: AgentFileVersions] = [:]
-        for file in await project.agentCopies.agentFileMergeConflicts(of: workspace) {
-            guard let read = await project.agentCopies.agentFileVersions(of: file.path, in: workspace) else { continue }
+        for file in await project.syncedConflicts.agentFileMergeConflicts(of: workspace) {
+            guard let read = await project.syncedConflicts.agentFileVersions(of: file.path, in: workspace) else {
+                continue
+            }
             let branch = Self.change(from: read.snapshot, to: read.copy)
             let incoming = Self.change(from: read.snapshot, to: read.base)
             let sides = branch == .deleted || incoming == .deleted ? [] : [read.copy, read.base]
@@ -395,7 +397,7 @@ extension ReviewConflicts {
     /// Why Resolve myself asks before it starts in `workspace`, `nil` when it starts at once.
     private func resolveFirst(in workspace: WorkspaceModel, anyway: Bool) async throws -> ResolveFirst? {
         guard let project else { throw CancellationError() }
-        let nested = project.watch.nested(in: workspace.path)
+        let nested = project.nestedWorktrees(in: workspace.path)
         let status = try await project.services.git.status(in: workspace.path).excluding(nested: nested)
         if !status.changes.isEmpty { return .uncommitted(status.changes.map(\.path).sorted()) }
         if !anyway, delegate?.hasWorkingAgent(in: workspace, besides: nil) == true { return .agentBusy }

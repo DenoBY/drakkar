@@ -76,6 +76,7 @@ enum ConnectionsSettingsScenario {
             "Sources/DrakkarUI/Settings/SettingsAllowBox.swift",
             "Sources/DrakkarState/App/AllowRow.swift",
             "Sources/DrakkarUI/Settings/SettingsFlowEditor.swift",
+            "Sources/DrakkarState/Automations/ConnectionsApp.swift",
             "Sources/DrakkarState/Automations/ConnectionsStore.swift",
             "Sources/DrakkarState/Automations/ConnectionActions.swift",
             "Sources/DrakkarServices/Connections/",

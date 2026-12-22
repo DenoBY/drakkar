@@ -186,7 +186,7 @@ private final class MergeDialog {
 
     /// The parent's folder, `ws-3`, where a merge into it runs.
     private static func folderName(of facts: MergeFacts, store: ReviewStore?) -> String {
-        store?.project?.workspace(at: facts.into.folder)?.folderName ?? facts.into.folder.lastPathComponent
+        store?.reviewedProject?.workspace(at: facts.into.folder)?.folderName ?? facts.into.folder.lastPathComponent
     }
 
     /// The note under the message: why the merge cannot run, else what it does to the target.

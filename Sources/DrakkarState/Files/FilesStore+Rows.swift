@@ -61,10 +61,10 @@ extension FilesStore {
     /// shown by the copy picker, not the tree) and, in the main checkout, the in-repository workspaces folder.
     func hiddenPaths(of copy: URL) -> Set<String> {
         guard let project else { return [] }
-        var hidden = Set(project.watch.nested(in: copy))
-        if PathKey.normalized(copy) == PathKey.normalized(project.main.path) {
+        var hidden = Set(project.nestedWorktrees(in: copy))
+        if PathKey.normalized(copy) == PathKey.normalized(project.model.main.path) {
             hidden.insert(
-                project.app?.settings.inRepositoryWorktreesFolder ?? Settings.inRepositoryDefaultWorktreesFolder
+                project.windowApp?.settings.inRepositoryWorktreesFolder ?? Settings.inRepositoryDefaultWorktreesFolder
             )
         }
         return hidden.subtracting([""])
@@ -194,7 +194,7 @@ extension FilesStore {
     ///
     /// Switches the tree to `copy` and to Project, and shows the excluded folders when the folder lies in one.
     package func revealFolder(_ path: String, in copy: URL) {
-        project?.viewState.showFilesPanel()
+        project?.filesView.showFilesPanel()
         if copy != copyPath { showCopy(copy) }
         if filter != .project { filter = .project }
         if !showsExcluded(in: copy), tree(of: copy)?.isExcluded(path + "/") == true { excludedShown.insert(copy) }

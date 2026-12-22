@@ -28,10 +28,10 @@ extension HostEngine {
         turns.forget(key)
         // Its pane closed: a Delete waiting for the end of its turn goes with it, without a word.
         removals.dropDeferredDelete(of: key, tells: false, on: self)
-        childWork.endReportWait(of: key, on: self)
-        childWork.forgetAnswerMarks(of: key)
+        work.endReportWait(of: key, on: self)
+        work.forgetAnswerMarks(of: key)
         settleAwake()
-        childWork.scheduleCount(on: self)
+        work.scheduleCount(on: self)
     }
 
     /// Stops counting the work of the agent in the pane `agentID` after a fact that tells its process is gone or never

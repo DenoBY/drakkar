@@ -14,6 +14,7 @@ final class FilesWorkArea: FlippedView {
     static let findAfterEditDelay = Duration.milliseconds(150)
 
     let store: FilesStore
+    private weak var project: ProjectStore?
     private weak var actions: (any FilesActions)?
     /// Writes the copies of servers' videos the players play.
     private let videoCopies: any VideoCopies
@@ -46,8 +47,9 @@ final class FilesWorkArea: FlippedView {
     private var previewMatch: (current: Int?, total: Int) = (nil, 0)
     private var loop: ObservationLoop?
 
-    init(store: FilesStore, actions: any FilesActions, videoCopies: any VideoCopies) {
+    init(store: FilesStore, project: ProjectStore, actions: any FilesActions, videoCopies: any VideoCopies) {
         self.store = store
+        self.project = project
         self.actions = actions
         self.videoCopies = videoCopies
         super.init(frame: .zero)
@@ -99,8 +101,8 @@ final class FilesWorkArea: FlippedView {
             Task { await self.store.keepMyVersion(active) }
         }
         conflictBar.onMerge = { [weak self] in self?.openConflictMerge() }
-        permissionBar.onStart = { [weak self] in self?.store.project?.allowLanguageServers() }
-        permissionBar.onNotNow = { [weak self] in self?.store.project?.postponeLanguageServers() }
+        permissionBar.onStart = { [weak self] in self?.project?.allowLanguageServers() }
+        permissionBar.onNotNow = { [weak self] in self?.project?.postponeLanguageServers() }
         findBar.onChange = { [weak self] in self?.updateMatches(moveToNearest: true) }
         findBar.onMove = { [weak self] backwards in self?.paneWantsFindNext(backwards: backwards) }
         findBar.onClose = { [weak self] in self?.closeFindBar() }
@@ -167,7 +169,7 @@ final class FilesWorkArea: FlippedView {
 
     /// The shortcuts Settings › Keymap gives Replace and the find options, where they show.
     private func showKeys() {
-        let keymap = store.project?.windowApp?.settings.keymap ?? [:]
+        let keymap = project?.windowApp?.settings.keymap ?? [:]
         findBar.replaceKeys = Keymap.keys(ofCommand: "replaceInFile", in: keymap)
         findBar.keymap = keymap
     }
@@ -190,12 +192,12 @@ final class FilesWorkArea: FlippedView {
         }
         renderConflictBars(active)
         permissionBar.isHidden = active == nil || !store.languages.asksToStartServers
-        if !permissionBar.isHidden, let project = store.project { permissionBar.show(project: project.project.name) }
+        if !permissionBar.isHidden, let project { permissionBar.show(project: project.project.name) }
         findBar.isHidden =
             !findBar.isOpen || active == nil || active?.content != .text || showsPreviewOnly(active)
         let view = contentView(for: active)
         // After the editor of the tab is made: it opens read-only too.
-        showOffline(store.project.flatMap { actions?.offline($0) }, active: active)
+        showOffline(project.flatMap { actions?.offline($0) }, active: active)
         let switched = shown !== view
         if switched {
             shown?.isHidden = true
@@ -446,7 +448,7 @@ final class FilesWorkArea: FlippedView {
 
     private func pane(for document: EditorDocument) -> EditorPane {
         if let pane = panes[document.id] { return pane }
-        let pane = EditorPane(document: document, store: store)
+        let pane = EditorPane(document: document, store: store, project: project)
         pane.owner = self
         pane.language = EditorLanguageController(pane: pane)
         pane.isHidden = true
@@ -460,7 +462,7 @@ final class FilesWorkArea: FlippedView {
         if let viewer = viewers[document.id], viewer.kind == kind { return viewer }
         viewers[document.id]?.removeFromSuperview()
         let viewer = PictureViewer(kind: kind)
-        viewer.keymap = { [weak self] in self?.store.project?.windowApp?.settings.keymap ?? [:] }
+        viewer.keymap = { [weak self] in self?.project?.windowApp?.settings.keymap ?? [:] }
         viewer.onFacts = { [weak self, weak document] facts in
             guard let self, let document else { return }
             self.store.viewerShowed(facts, in: document)
@@ -745,7 +747,7 @@ extension FilesWorkArea: EditorPaneOwner {
     }
 
     func paneWantsReview(of copy: URL, file: String) {
-        guard let project = store.project else { return }
+        guard let project else { return }
         actions?.review(project, copy, file: file)
     }
 }

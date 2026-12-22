@@ -58,8 +58,8 @@ struct DeletingInHost {
         var elsewhere: [(store: ProjectStore, marked: Set<String>)] = []
 
         /// Takes back the marks of its folders being removed.
-        func unmark(in project: ProjectStore?) {
-            project?.removals.removingWorktrees.subtract(marked)
+        func unmark(in removals: (any ReviewFinishRemovals)?) {
+            removals?.removingWorktrees.subtract(marked)
             for other in elsewhere { other.store.removals.removingWorktrees.subtract(other.marked) }
         }
     }
@@ -131,12 +131,20 @@ extension HostDeletes {
 
     /// The host of the machine of `store` as its Merges and Deletes are asked for: a server's for a place there.
     func hostDeletes(of store: ProjectStore?) -> HostWorkspaceDeletes {
-        serverDeletes(of: store) ?? hostDeletes
+        hostDeletes(on: store?.services)
     }
 
     /// The host of the server of `store` as its Deletes are kept in its trash; `nil` for this Mac's.
     func serverDeletes(of store: ProjectStore?) -> HostWorkspaceDeletes? {
-        store?.services.server.map { HostWorkspaceDeletes(client: $0.client) }
+        serverDeletes(on: store?.services)
+    }
+
+    func hostDeletes(on services: StoreServices?) -> HostWorkspaceDeletes {
+        serverDeletes(on: services) ?? hostDeletes
+    }
+
+    func serverDeletes(on services: StoreServices?) -> HostWorkspaceDeletes? {
+        services?.server.map { HostWorkspaceDeletes(client: $0.client) }
     }
 
     /// Tells this Mac's host the workspaces the Review dialogs are open about.
@@ -170,10 +178,10 @@ extension HostDeletes {
     /// the window knows.
     func answer(_ retiring: DeleteRetiring) async {
         if let into = retiring.mergedInto { return await answerMergedChild(retiring, into: into) }
-        if let id = retiring.delete, let review = review(thatAsked: id) {
+        if let id = retiring.delete, let (project, review) = asker(of: id) {
             // The window's own Delete, wherever its Review is: one that is over keeps the workspace, as its answer
             // went or failed and nothing stands for its tabs any more.
-            guard review.finish.deletingInHost[id] != nil, let project = review.project else {
+            guard review.finish.deletingInHost[id] != nil else {
                 await hostDeletes.retired(DeleteRetiredParams(id: retiring.id, kept: Self.deleteOver))
                 return
             }
@@ -210,7 +218,14 @@ extension HostDeletes {
 
     /// The Review that asked this Mac's host to run the Delete `id` now, `nil` when none did: another client asked.
     private func review(thatAsked id: UUID) -> ReviewStore? {
-        appWindows.allStores.lazy.compactMap(\.review).first { $0.finish.askedInHost.contains(id) }
+        asker(of: id)?.review
+    }
+
+    private func asker(of id: UUID) -> (project: ProjectStore, review: ReviewStore)? {
+        for project in appWindows.allStores {
+            if let review = project.review, review.finish.askedInHost.contains(id) { return (project, review) }
+        }
+        return nil
     }
 
     /// Answers the host before the folders of a Delete the window asked it to run now go: retires their tabs unless

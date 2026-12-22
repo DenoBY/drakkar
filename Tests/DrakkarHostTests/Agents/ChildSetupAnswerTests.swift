@@ -31,8 +31,11 @@ struct ChildSetupAnswerTests {
         try await server.tell(preferences: approved)
         reads.release()
         #expect(await Self.settled(server))
-        #expect(await server.engine.childStarts.waiting.isEmpty, "The child waits for the answer the Mac told")
-        let started = try #require(await server.engine.childStarts.started.values.first)
+        #expect(
+            await server.engine.isolated { $0.creations.starts.waiting.isEmpty },
+            "The child waits for the answer the Mac told"
+        )
+        let started = try #require(await server.engine.isolated { $0.creations.starts.started.values.first })
         let ran = URL(filePath: started.workspace.folder).appending(path: "setup-ran.txt")
         #expect(FileManager.default.fileExists(atPath: ran.path(percentEncoded: false)))
         await server.finish()
@@ -54,8 +57,11 @@ struct ChildSetupAnswerTests {
         try await server.tell(preferences: approved)
         reads.release()
         #expect(await Self.settled(server))
-        #expect(await server.engine.childStarts.waiting.isEmpty, "The child waits for the answer the Mac told")
-        let started = try #require(await server.engine.childStarts.started.values.first)
+        #expect(
+            await server.engine.isolated { $0.creations.starts.waiting.isEmpty },
+            "The child waits for the answer the Mac told"
+        )
+        let started = try #require(await server.engine.isolated { $0.creations.starts.started.values.first })
         let ran = URL(filePath: started.workspace.folder).appending(path: "setup-ran.txt")
         #expect((try? String(contentsOf: ran, encoding: .utf8)) == "changed\n")
         await server.finish()
@@ -77,7 +83,10 @@ struct ChildSetupAnswerTests {
         try await server.tell(also: [approved])
         reads.release()
         #expect(await Self.settled(server))
-        #expect(await server.engine.childStarts.waiting.isEmpty, "The workspace waits for the answer the Mac told")
+        #expect(
+            await server.engine.isolated { $0.creations.starts.waiting.isEmpty },
+            "The workspace waits for the answer the Mac told"
+        )
         let group = try #require(await server.engine.groups.load().first)
         let ran = group.members[0].worktree.appending(path: "setup-ran.txt")
         #expect(FileManager.default.fileExists(atPath: ran.path(percentEncoded: false)))
@@ -101,7 +110,10 @@ struct ChildSetupAnswerTests {
         try await server.tell(also: [approved])
         reads.release()
         #expect(await Self.settled(server))
-        #expect(await server.engine.childStarts.waiting.isEmpty, "The workspace waits for the answer the Mac told")
+        #expect(
+            await server.engine.isolated { $0.creations.starts.waiting.isEmpty },
+            "The workspace waits for the answer the Mac told"
+        )
         let group = try #require(await server.engine.groups.load().first)
         let ran = group.members[0].worktree.appending(path: "setup-ran.txt")
         #expect((try? String(contentsOf: ran, encoding: .utf8)) == "changed\n")
@@ -119,7 +131,8 @@ struct ChildSetupAnswerTests {
     private static func childRead(of project: URL, by engine: HostEngine, running: Bool) -> HeldSettingsReads.Pick {
         let key = PathKey.normalized(project)
         return { read in
-            guard PathKey.normalized(read) == key, await !engine.childStarts.made.isEmpty else { return false }
+            guard PathKey.normalized(read) == key else { return false }
+            guard await !engine.isolated({ $0.creations.starts.made.isEmpty }) else { return false }
             return await engine.isolated { $0.tools.settings.runningSetups() }.isEmpty != running
         }
     }
@@ -132,8 +145,8 @@ struct ChildSetupAnswerTests {
     /// True once the child's agent started or the child waits for "Run this setup?".
     private static func settled(_ server: ToolServer) async -> Bool {
         await eventually {
-            let started = await server.engine.childStarts.started
-            let waiting = await server.engine.childStarts.waiting
+            let started = await server.engine.isolated { $0.creations.starts.started }
+            let waiting = await server.engine.isolated { $0.creations.starts.waiting }
             return !started.isEmpty || !waiting.isEmpty
         }
     }

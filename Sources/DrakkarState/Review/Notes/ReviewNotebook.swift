@@ -25,6 +25,41 @@ protocol ReviewNotebookDelegate: AnyObject {
     func runningAgents(of workspace: WorkspaceModel) -> [PaneModel]
 }
 
+@MainActor
+protocol ReviewNotebookProject: AnyObject {
+    var project: Project { get }
+    var main: WorkspaceModel { get }
+    var workspaces: [WorkspaceModel] { get }
+    var services: StoreServices { get }
+    var isClosed: Bool { get }
+    func tab(of pane: PaneModel) -> TabModel?
+    var agentFocus: any ReviewAgentFocus { get }
+    var heldNotesPlace: any ReviewHeldNotesPlace { get }
+    func type(_ text: String, into pane: PaneModel, through center: ReviewCenter?) -> Bool
+}
+
+extension ProjectStore: ReviewNotebookProject {
+    var agentFocus: any ReviewAgentFocus { tabState }
+    var heldNotesPlace: any ReviewHeldNotesPlace { places }
+}
+
+@MainActor
+protocol ReviewAgentFocus: AnyObject {
+    func paneFocused(_ pane: PaneModel)
+    func activate(_ tab: TabModel)
+}
+
+extension ProjectTabs: ReviewAgentFocus {}
+
+@MainActor
+protocol ReviewHeldNotesPlace: AnyObject {
+    var isLive: Bool { get }
+    var cachedHeldNotes: HeldReviewNotes? { get set }
+    func heldNotesChanged()
+}
+
+extension TabPlaces: ReviewHeldNotesPlace {}
+
 /// The notes of a review on the lines of its copies and commits, their drafts, what is kept of them between
 /// launches, and the notes that wait on this Mac while the place's server does not answer.
 @MainActor
@@ -57,12 +92,12 @@ package final class ReviewNotebook {
     /// to it once the server answers again.
     var waitingNotes: [WaitingReviewNotes] = []
 
-    @ObservationIgnored private(set) weak var project: ProjectStore?
+    @ObservationIgnored private(set) weak var project: (any ReviewNotebookProject)?
     @ObservationIgnored private weak var center: ReviewCenter?
     /// The review whose notes these are.
     @ObservationIgnored weak var delegate: (any ReviewNotebookDelegate)?
 
-    init(project: ProjectStore, center: ReviewCenter) {
+    init(project: any ReviewNotebookProject, center: ReviewCenter) {
         self.project = project
         self.center = center
     }
@@ -282,10 +317,10 @@ package final class ReviewNotebook {
         }
         if activating {
             // Focus makes it the agent Send picks next.
-            project.tabState.paneFocused(pane)
-            project.tabState.activate(tab)
+            project.agentFocus.paneFocused(pane)
+            project.agentFocus.activate(tab)
         }
-        guard center?.delegate?.sendToAgent(markdown, in: pane, of: project) == true else {
+        guard project.type(markdown, into: pane, through: center) else {
             refuseNotReady(in: copy)
             return false
         }

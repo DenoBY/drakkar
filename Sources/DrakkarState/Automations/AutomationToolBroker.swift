@@ -13,9 +13,9 @@ import Foundation
 /// (SEC-5).
 @MainActor
 final class AutomationToolBroker {
-    weak var app: AppStore?
+    weak var app: (any AutomationToolApp)?
 
-    init(app: AppStore) {
+    init(app: any AutomationToolApp) {
         self.app = app
     }
 
@@ -98,7 +98,7 @@ final class AutomationToolBroker {
             return .error(AutomationsStore.offlineRefusal(source.name).description)
         }
         if tool == AutomationMCPTools.automationResult || tool == AutomationMCPTools.automationRuns {
-            await app.inbox.writesEnded()
+            await app.inboxOfAutomations.writesEnded()
         }
         do throws(HostError) {
             return try await client.agentTool(params(tool, arguments, agentID: agentID, on: host)).result
@@ -131,7 +131,7 @@ final class AutomationToolBroker {
         guard let app else { return .error(Self.gone) }
         // What the window changed goes to the host first.
         if tool == AutomationMCPTools.automationResult || tool == AutomationMCPTools.automationRuns {
-            await app.inbox.writesEnded()
+            await app.inboxOfAutomations.writesEnded()
         }
         let facts = facts(machine: nil, besides: nil)
         let context: ToolContext = inScratch ? .scratch(.automation(facts)) : .pane(.automation(facts))
@@ -178,3 +178,12 @@ final class AutomationToolBroker {
 
     private static let gone = "Drakkar is closing."
 }
+
+@MainActor
+protocol AutomationToolApp: ToolCallersApp, HostToolsApp {
+    var toolProjects: [ListedProject] { get }
+    var automations: AutomationsStore { get }
+    var inboxOfAutomations: any AutomationsInbox { get }
+}
+
+extension AppStore: AutomationToolApp {}

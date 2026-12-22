@@ -95,6 +95,7 @@ final class WorkspaceSettingsSheet {
 
     /// The form shown.
     var form: WorkspaceSettingsForm { machines.form }
+    var shownStore: ProjectStore? { machines.shownStore }
 
     /// True from ``show(in:)`` until the card appears.
     var isAboutToAppear: Bool { host != nil && loop == nil }
@@ -129,8 +130,8 @@ final class WorkspaceSettingsSheet {
         loop = ObservationLoop { [weak self] in self?.render() }
         // Follows the project picked: its file is read again when it is shown.
         reloadLoop = ObservationLoop { [weak self] in
-            guard let self, let project = form.project else { return }
-            _ = project.settings.revision
+            guard let self, let settings = form.settings else { return }
+            _ = settings.revision
             form.diskChanged()
         }
         followWaits(of: selection)
@@ -303,9 +304,9 @@ final class WorkspaceSettingsSheet {
     /// Done, or Close in Project: the settings are kept and every project shown counts as set up, edited
     /// or not.
     private func done() {
-        let projects = machines.shownForms.compactMap(\.project)
+        let shown = machines.shownForms.compactMap(\.settings)
         guard close(saving: true) else { return }
-        for project in projects { project.settings.markWorkspaceSetupAnswered() }
+        for settings in shown { settings.markWorkspaceSetupAnswered() }
         onDone?()
     }
 
@@ -440,8 +441,8 @@ final class WorkspaceSettingsSheet {
     /// scripts in `.drakkar/workspace/`; Move deletes the file.
     private func confirmMove() {
         Task {
-            guard let project = form.project else { return }
-            confirmMove(folder: await project.settings.drakkarFolder())
+            guard let settings = form.settings else { return }
+            confirmMove(folder: await settings.drakkarFolder())
         }
     }
 
@@ -491,14 +492,14 @@ final class WorkspaceSettingsSheet {
     }
 
     private func ask() {
-        let project = form.project
+        let project = shownStore
         guard machines.save() else { return }
         close(saving: false)
         if let project { askAgent(project) }
     }
 
     private func addFiles(shared: Bool) {
-        guard let window = card.window, let root = form.project?.project.root else { return }
+        guard let window = card.window, let root = form.projectRoot else { return }
         let panel = NSOpenPanel()
         panel.canChooseFiles = true
         panel.canChooseDirectories = true

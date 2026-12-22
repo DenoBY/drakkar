@@ -72,7 +72,7 @@ extension FilesStore {
                 copy: copyPath,
                 path: path,
                 folder: (path as NSString).deletingLastPathComponent,
-                wantsReferences: project?.app?.settings.updateReferencesOnRename ?? true
+                wantsReferences: project?.windowApp?.settings.updateReferencesOnRename ?? true
             )
         )
     }
@@ -128,10 +128,9 @@ extension FilesStore {
     }
 
     func rememberUpdatesReferences(_ on: Bool) {
-        guard let app = project?.app else { return }
-        var updated = app.settings
+        guard let project, var updated = project.windowApp?.settings else { return }
         updated.updateReferencesOnRename = on
-        app.settingsApp.saveSoon(updated)
+        project.settingsApp?.saveSoon(updated)
     }
 
     func apply(_ form: FileNameForm) async {

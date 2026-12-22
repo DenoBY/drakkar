@@ -509,7 +509,7 @@ struct InboxStoreTests {
         let support = try #require(fixture.inbox.supportFolder)
         let files = AutomationSessionFolder(folder: support).files(ofItem: UUID())
         try FileManager.default.createDirectory(at: files, withIntermediateDirectories: true)
-        fixture.inbox.app?.inboxPanes.removeLeftovers()
+        fixture.app.inboxPanes.removeLeftovers()
         #expect(!FileManager.default.fileExists(atPath: files.path(percentEncoded: false)))
     }
 

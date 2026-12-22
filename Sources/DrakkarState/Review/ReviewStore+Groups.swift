@@ -8,7 +8,7 @@ extension ReviewStore {
     /// True when `workspace` is a workspace of a folder of several repositories: it merges and pushes project
     /// by project.
     package func isGroup(_ workspace: WorkspaceModel) -> Bool {
-        !workspace.isMain && project?.groups.workspaceGroup(of: workspace) != nil
+        !workspace.isMain && project?.groupRecords.workspaceGroup(of: workspace) != nil
     }
 
     // MARK: - Availability
@@ -104,23 +104,13 @@ extension ReviewStore {
         guard facts.group != nil, let project, !project.copies.contains(where: { $0 === facts.workspace }) else {
             return nil
         }
-        guard let store = project.members.first(where: { $0.copies.contains { $0 === facts.workspace } }) else {
-            return nil
-        }
-        return center?.presentedStore(for: store)
+        return project.memberReview(listing: facts.workspace, in: center)
     }
 
     /// The workspace of several repositories `workspace` is a project of, with the review of the folder; `nil`
     /// for a workspace of one.
     func groupHolding(_ workspace: WorkspaceModel) -> (review: ReviewStore, group: WorkspaceModel)? {
-        guard let project else { return nil }
-        let root = project.owner ?? project
-        let group =
-            project.owner == nil
-            ? (project.groups.workspaceGroup(of: workspace) != nil ? workspace : nil)
-            : root.groups.groupWorkspace(withMemberAt: workspace.path)
-        guard let group, let review = center?.store(for: root) else { return nil }
-        return (review, group)
+        project?.groupHolding(workspace, in: center)
     }
 
     /// The merge or rebase stopped in a project of the reviewed workspace of several repositories, with the
@@ -156,11 +146,14 @@ extension ReviewStore {
         await review.conflicts.abortStopped(stopped.worktree, operation: operation)
     }
 
+    package func isGroupCopy(_ workspace: WorkspaceModel) -> Bool {
+        project?.reviewAgentFiles.isGroupCopy(workspace) == true
+    }
+
     /// The review of the store that lists `worktree`: this one for the folder's own, a member's otherwise.
     private func review(ofWorktree worktree: WorkspaceModel) -> ReviewStore? {
         guard let project else { return nil }
         if project.copies.contains(where: { $0 === worktree }) { return self }
-        guard let store = project.members.first(where: { $0.copies.contains { $0 === worktree } }) else { return nil }
-        return center?.presentedStore(for: store)
+        return project.memberReview(listing: worktree, in: center)
     }
 }

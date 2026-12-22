@@ -180,7 +180,7 @@ extension InboxStore {
         guard cache.inbox != items else { return }
         cache.inbox = items
         app.machines.caches[host] = cache
-        app.serverPlaces.keepCacheSoon(of: host)
+        app.keepCacheSoon(of: host)
     }
 
     /// Brings this Mac's items and the servers' into one list: each machine's newest first, the machines' by time.

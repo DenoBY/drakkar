@@ -109,6 +109,8 @@ package final class WorkspaceSettingsMachines {
     /// The form on screen.
     package var form: WorkspaceSettingsForm { selection.form }
 
+    package var shownStore: ProjectStore? { selection.shownStore }
+
     /// The selection of every machine shown so far, the one on screen first.
     private var shownSelections: [(index: Int?, selection: WorkspaceSettingsSelection)] {
         [(selected, selection)]
@@ -157,7 +159,7 @@ package final class WorkspaceSettingsMachines {
     /// when it has none.
     package func store(on index: Int) -> ProjectStore? {
         guard machines.indices.contains(index) else { return nil }
-        if index == selected { return form.project }
+        if index == selected { return shownStore }
         let root = machines[index].store
         guard let name = selection.shownName else { return root }
         return root.workspaceSettingsChoices.first { $0.name == name }?.store
@@ -221,9 +223,9 @@ package final class WorkspaceSettingsMachines {
     /// Keeps `shared`, edited on `form`, on the machines the card never showed: each drops the lines of its own list
     /// that are shared now, as the replica of the shared settings would bring only the lines.
     private func saveShared(_ shared: SharedCopyList, of form: WorkspaceSettingsForm) {
-        let saved = Set(shownForms.compactMap { $0.project.map(ObjectIdentifier.init) })
+        let saved = Set(shownForms.compactMap { $0.settings.map(ObjectIdentifier.init) })
         for index in machines.indices where isReachable(machines[index].name) {
-            guard let store = store(on: index), !saved.contains(ObjectIdentifier(store)) else { continue }
+            guard let store = store(on: index), !saved.contains(ObjectIdentifier(store.settings)) else { continue }
             store.settings.saveSharedCopyList(shared)
         }
     }

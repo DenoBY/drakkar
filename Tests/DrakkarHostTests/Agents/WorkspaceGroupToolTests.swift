@@ -25,7 +25,9 @@ struct WorkspaceGroupToolTests {
         // Its record is kept before the answer, while its copies may go on: the agent's next call finds it.
         let status = await server.call(DrakkarMCPTools.workspaceStatus, #"{"workspace":"endpoint"}"#)
         #expect(!status.isError, "\(status.text)")
-        let started = try #require(await eventuallyRead { await server.engine.childStarts.started.values.first })
+        let started = try #require(
+            await eventuallyRead { await server.engine.isolated { $0.creations.starts.started.values.first } }
+        )
         let group = try #require(await server.engine.groups.load().first)
         #expect(group.members.map(\.project.lastPathComponent) == ["api"])
         #expect(group.createdBy == .agent && group.task == "Add the endpoint.")
@@ -127,15 +129,17 @@ struct WorkspaceGroupToolTests {
         try await server.tell(also: [ProjectPreferences(root: api)])
         let answer = await server.create(Self.task)
         #expect(answer.text.contains(#""status":"waiting_for_setup_approval""#), "\(answer.text)")
-        let wait = try #require(await eventuallyRead { await server.engine.childStarts.waiting.values.first?.wait })
+        let wait = try #require(
+            await eventuallyRead { await server.engine.isolated { $0.creations.starts.waiting.values.first?.wait } }
+        )
         let group = try #require(await server.engine.groups.load().first)
         #expect(wait.group == group.folder.path(percentEncoded: false))
         #expect(PathKey.normalized(URL(filePath: wait.project)) == PathKey.normalized(api))
-        #expect(await server.engine.childStarts.started.isEmpty)
+        #expect(await server.engine.isolated { $0.creations.starts.started.isEmpty })
         var approved = ProjectPreferences(root: api)
         approved.approvedCommands = [wait.commands]
         try await server.tell(also: [approved])
-        #expect(await eventually { await !server.engine.childStarts.started.isEmpty })
+        #expect(await eventually { await !server.engine.isolated { $0.creations.starts.started.isEmpty } })
         let ran = group.members[0].worktree.appending(path: "setup-ran.txt")
         #expect(FileManager.default.fileExists(atPath: ran.path(percentEncoded: false)))
         let repeated = await server.create(Self.task)

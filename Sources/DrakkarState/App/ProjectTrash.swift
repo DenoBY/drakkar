@@ -130,6 +130,22 @@ protocol ProjectTrashDelegate: AnyObject {
     func busyPlaces(in project: ProjectStore) -> [BusyPlace]
 }
 
+@MainActor
+protocol ProjectPurgeRefusals: AnyObject {
+    func purgeRefusal(at root: URL, on machine: HostID?) -> ServerFolderRefusal?
+}
+
+extension ProjectTrash: ProjectPurgeRefusals {}
+
+@MainActor
+protocol ProjectPurgesApp: AnyObject {
+    var purgeRefusals: any ProjectPurgeRefusals { get }
+}
+
+extension AppStore: ProjectPurgesApp {
+    var purgeRefusals: any ProjectPurgeRefusals { projectTrash }
+}
+
 /// The projects moved to the Trash or deleted on their server: their records wait for the end of Undo, then their
 /// purges run.
 @Observable

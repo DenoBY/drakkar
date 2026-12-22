@@ -27,11 +27,11 @@ package final class SessionsMode: WorkAreaProvider {
     }
 
     package func makeWorkArea(for project: ProjectStore) -> NSView {
-        SessionsArea(store: store(for: project), machines: machines)
+        SessionsArea(store: store(for: project), project: project, machines: machines)
     }
 
     package func makeStatusBar(for project: ProjectStore) -> NSView? {
-        SessionsStatusBar(store: store(for: project))
+        SessionsStatusBar(store: store(for: project), project: project)
     }
 }
 
@@ -40,14 +40,16 @@ package final class SessionsMode: WorkAreaProvider {
 /// The store follows the files on disk only while the area is on screen.
 private final class SessionsArea: NSView {
     private let store: SessionsStore
+    private let project: ProjectStore
     private let list: SessionListScreen
     private var screen: SessionScreen?
     private var loop: ObservationLoop?
     private var isFollowing = false
 
-    init(store: SessionsStore, machines: MachineMarks?) {
+    init(store: SessionsStore, project: ProjectStore, machines: MachineMarks?) {
         self.store = store
-        list = SessionListScreen(store: store, machines: machines)
+        self.project = project
+        list = SessionListScreen(store: store, project: project, machines: machines)
         super.init(frame: .zero)
         addSubview(list)
         loop = ObservationLoop { [weak self] in self?.render() }
@@ -64,7 +66,7 @@ private final class SessionsArea: NSView {
         let viewer = store.viewer
         if let viewer, screen.map({ $0.viewer !== viewer }) ?? true {
             screen?.removeFromSuperview()
-            let screen = SessionScreen(store: store, viewer: viewer)
+            let screen = SessionScreen(store: store, project: project, viewer: viewer)
             addSubview(screen)
             self.screen = screen
             screen.frame = bounds
@@ -149,11 +151,13 @@ extension SessionsArea: SessionMenuCommands, NSMenuItemValidation {
 /// The status bar of the Sessions mode: counts on the list, the session's facts on the Session screen.
 private final class SessionsStatusBar: SessionsBarView {
     private let store: SessionsStore
+    private let project: ProjectStore
     private var rendering: VisibleRendering?
 
-    init(store: SessionsStore) {
+    init(store: SessionsStore, project: ProjectStore) {
         self.store = store
-        super.init(activities: store.project.windowApp?.activitiesApp.activities)
+        self.project = project
+        super.init(activities: project.windowApp?.activitiesApp.activities)
         rendering = VisibleRendering(self) { [weak self] in self?.render() }
     }
 
@@ -163,7 +167,6 @@ private final class SessionsStatusBar: SessionsBarView {
     }
 
     private func render() {
-        let project = store.project
         // The title bar shows the main checkout's branch; the bar adds only what differs.
         let branch: [NSAttributedString] =
             project.repository.hasRepositories ? [] : [StatusText.make("no git")]

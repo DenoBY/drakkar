@@ -9,7 +9,7 @@ import Foundation
 /// and is told as this Mac's. The server's own sign-ins to MCP servers come the same way
 /// (``ConnectionSignInsStore/take(_:from:)``).
 final class ServerConnectionCallFeeds {
-    weak var app: AppStore?
+    weak var app: (any ServerConnectionCallsApp)?
     private var feeds: [String: Feed] = [:]
     private var thisMac: Task<Void, Never>?
     private var isStarted = false

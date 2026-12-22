@@ -19,7 +19,7 @@ extension AgentWorkspaceBroker {
         // Re-check after await: an agent that is gone is answered by no one.
         guard let app, let info = info(forAgent: agentID) else { return refusal(forAgent: agentID) }
         let outcome = await Self.added(add, in: info.project)
-        await app.workspaceGroups.records.flush()
+        await app.groupRecords.flush()
         return await app.reportApplied(
             WorkspaceToolApplied(id: add.id, outcome: outcome),
             of: DrakkarMCPTools.addWorkspaceProject,

@@ -1,0 +1,65 @@
+import DrakkarModel
+import Foundation
+
+@MainActor
+package protocol PaneTerminalsApp: TerminalPastesApp {
+    var scratchTerminal: any ScratchTerminal { get }
+    var inboxTerminals: any InboxTerminals { get }
+    var hostTerminals: any HostLogTerminals { get }
+    var terminalNotices: any TerminalNotices { get }
+}
+
+extension AppStore: PaneTerminalsApp {
+    package var scratchTerminal: any ScratchTerminal { scratch }
+    package var inboxTerminals: any InboxTerminals { inboxPanes }
+    package var hostTerminals: any HostLogTerminals { serverPlaces }
+    package var terminalNotices: any TerminalNotices { appNotices }
+}
+
+@MainActor
+package protocol TerminalPastesApp: AnyObject {
+    var activitiesApp: any ProjectActivitiesApp { get }
+    var windowsApp: any ProjectWindowsApp { get }
+    var placeStores: [ProjectStore] { get }
+    var noticeCenter: NoticeCenter { get }
+    var appNoticeWindow: NoticeWindow? { get }
+}
+
+extension AppStore: TerminalPastesApp {}
+
+@MainActor
+package protocol ScratchTerminal: AnyObject {
+    var pane: PaneModel? { get }
+    func paneStarted(_ pane: PaneModel)
+    func paneDidNotStart(_ pane: PaneModel, at date: Date)
+    func paneExited(_ pane: PaneModel, code: Int32)
+}
+
+extension ScratchStore: ScratchTerminal {}
+
+@MainActor
+package protocol InboxTerminals: AnyObject {
+    var allPanes: [PaneModel] { get }
+    func paneStarted(_ pane: PaneModel)
+    func paneDidNotStart(_ pane: PaneModel)
+    func paneFocusChanged(_ pane: PaneModel, isFocused: Bool)
+    func paneExited(_ pane: PaneModel, code: Int32)
+}
+
+extension InboxPanes: InboxTerminals {}
+
+@MainActor
+package protocol HostLogTerminals: AnyObject {
+    var hostLogs: HostLogPanes { get }
+    var hostShells: HostLogPanes { get }
+}
+
+extension ServerPlaces: HostLogTerminals {}
+
+@MainActor
+package protocol TerminalNotices: AnyObject {
+    func terminalNotified(pane: PaneModel, in project: ProjectStore, title: String, body: String)
+    func terminalRang(in pane: PaneModel)
+}
+
+extension AppNotices: TerminalNotices {}

@@ -329,6 +329,7 @@ struct AutomationsFixture {
     ///   - openInBrowser: Opens a sign-in's page; by default none opens.
     ///   - watchesConnections: Whether this Mac's host follows its connections' files, as the app's does, and so tells
     ///     the calls and sign-ins of runs; off by default: each watch outlives its test and holds folders open.
+    ///   - testLimit: How long the test of a connection may take; a suite that holds one open on purpose gives more.
     /// - Throws: What making the folders throws.
     init(
         root: URL? = nil,
@@ -338,7 +339,8 @@ struct AutomationsFixture {
         syncsConnections: Bool = false,
         signIns: (any MCPSignInService)? = nil,
         openInBrowser: @escaping @Sendable (URL) async -> Bool = { _ in false },
-        watchesConnections: Bool = false
+        watchesConnections: Bool = false,
+        testLimit: Duration = .seconds(5)
     ) throws {
         let base = FileManager.default.temporaryDirectory
             .appending(path: "drakkar-automations-\(UUID().uuidString)", directoryHint: .isDirectory)
@@ -346,7 +348,12 @@ struct AutomationsFixture {
         let project = root ?? base.appending(path: "project", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: project, withIntermediateDirectories: true)
         let support = AppSupportFolder(url: base.appending(path: "support", directoryHint: .isDirectory))
-        let connections = Self.connections(of: support, processes: processes, keychain: keychain)
+        let connections = Self.connections(
+            of: support,
+            processes: processes,
+            keychain: keychain,
+            testLimit: testLimit
+        )
         var services = try Self.services(
             base: base,
             support: support,
@@ -440,12 +447,13 @@ struct AutomationsFixture {
     private static func connections(
         of support: AppSupportFolder,
         processes: RecordingProcesses,
-        keychain: MemoryKeychain
+        keychain: MemoryKeychain,
+        testLimit: Duration = .seconds(5)
     ) -> ConnectionServices {
         ConnectionServices(
             folder: support,
             keychain: keychain,
-            client: MCPClient(timeout: .seconds(5)),
+            client: MCPClient(timeout: testLimit),
             processes: processes
         )
     }

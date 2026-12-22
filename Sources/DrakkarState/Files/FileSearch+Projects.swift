@@ -27,11 +27,11 @@ extension FileSearch {
     private func searchRootLinks(_ request: TextSearchRequest, in copy: URL, limit: Int) async throws -> [GrepLine] {
         let key = PathKey.normalized(copy)
         guard limit > 0, let project,
-            let group = project.groups.workspaceGroups.first(where: { PathKey.normalized($0.folder) == key })
+            let group = project.workspaceGroups.first(where: { PathKey.normalized($0.folder) == key })
         else { return [] }
-        let isRepository = project.repository.isGit
+        let isRepository = project.model.repository.isGit
         let names = try await files.entries(of: copy).filter { $0.link != nil }.map(\.name)
-        let linked = await project.services.worktrees.rootLinks(among: names, in: copy, root: group.root)
+        let linked = await project.model.services.worktrees.rootLinks(among: names, in: copy, root: group.root)
         guard !linked.isEmpty else { return [] }
         if let folder = request.folder, let first = folder.split(separator: "/").first,
             !linked.contains(String(first))

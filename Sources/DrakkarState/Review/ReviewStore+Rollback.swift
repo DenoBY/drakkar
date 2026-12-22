@@ -286,7 +286,7 @@ extension ReviewStore {
         await project?.refreshGit()
         // The projects of a folder of several are read by stores of their own.
         for place in targetProjects {
-            if let store = project?.store(of: place), store !== project { await store.refreshGit() }
+            if let store = project?.reviewedRepository(of: place), store !== project { await store.refreshGit() }
         }
         if target != nil { reload() }
     }

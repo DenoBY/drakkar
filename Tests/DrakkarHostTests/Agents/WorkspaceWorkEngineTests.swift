@@ -127,7 +127,7 @@ extension HostSuites.HostConformanceTests {
         // Made at once, its agent not started yet: no client told its setup, it is still made ready.
         await family.hook("Stop", agent: "creator", session: Self.firstSession, #","last_assistant_message":"Made""#)
         #expect(await family.status(of: "creator") == .waiting(agents: 0, workspaces: 1))
-        #expect(await family.host.engine.isolated { $0.childWork.kept.reports.isEmpty })
+        #expect(await family.host.engine.isolated { $0.work.kept.reports.isEmpty })
         // The client tells it ready, its agent's start gone out: with no agent there, it was stopped.
         _ = try await family.client.call(.agentChildSetup, AgentChildSetupParams(workspace: workspace, setup: nil))
         await family.host.engine.waitForQueued()
@@ -140,7 +140,7 @@ extension HostSuites.HostConformanceTests {
         let workspace = try await family.child()
         await family.host.engine.waitForQueued()
         let renamed = "blocks-constructor"
-        let name = { await family.host.engine.isolated { $0.childWork.kept.busy.values.map(\.name) } }
+        let name = { await family.host.engine.isolated { $0.work.kept.busy.values.map(\.name) } }
         #expect(await name().count == 1)
         #expect(await name() != [renamed])
 
@@ -291,7 +291,7 @@ extension HostSuites.HostConformanceTests {
         let first = try await family.child(named: "form").path(percentEncoded: false)
         _ = try await family.client.call(.agentChildSetup, AgentChildSetupParams(workspace: first, setup: .preparing))
         let engine = family.host.engine
-        let counted = { await engine.isolated { $0.childWork.waits.count.children.count } }
+        let counted = { await engine.isolated { $0.work.waits.count.children.count } }
         #expect(await eventually { await counted() == 1 })
         // Deleted with its branch, as Delete does.
         let branch = try await family.fixture.git("-C", first, "branch", "--show-current")
@@ -430,15 +430,15 @@ extension HostSuites.HostConformanceTests {
             )
         )
         await groups.flush()
-        await host.engine.isolated { $0.childWork.scheduleCount(on: $0) }
+        await host.engine.isolated { $0.work.scheduleCount(on: $0) }
         await host.engine.waitForQueued()
         #expect(await status() == .waiting(agents: 0, workspaces: 1))
-        #expect(await host.engine.isolated { $0.childWork.kept.reports.isEmpty })
+        #expect(await host.engine.isolated { $0.work.kept.reports.isEmpty })
         // The client tells it ready, its agent's start gone out: with no agent there, it was stopped.
         let folder = made.folder.path(percentEncoded: false)
         _ = try await client.call(.agentChildSetup, AgentChildSetupParams(workspace: folder, setup: nil))
         #expect(await eventually { await status() == .done })
-        let texts = await host.engine.isolated { $0.childWork.kept.reports.values.map(\.report.text) }
+        let texts = await host.engine.isolated { $0.work.kept.reports.values.map(\.report.text) }
         #expect(texts == [WorkspaceWork.stoppedNote])
         await client.disconnect()
     }

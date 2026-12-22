@@ -10,6 +10,7 @@ package final class WelcomeListView: FlippedView, WelcomeRowActions {
     /// Opens the Workspace settings of the project rooted at the URL.
     var onWorkspaceSettings: ((URL) -> Void)?
     private let welcome: WelcomeStore
+    private let app: AppStore
     /// The projects' servers, and the machine whose projects are listed.
     private let machines: MachinesModel?
     private let bar = Surface()
@@ -25,8 +26,9 @@ package final class WelcomeListView: FlippedView, WelcomeRowActions {
     /// The rows changed while the window was off screen; they are built when it shows again.
     private var isStale = false
 
-    init(welcome: WelcomeStore, machines: MachinesModel? = nil) {
+    init(welcome: WelcomeStore, app: AppStore, machines: MachinesModel? = nil) {
         self.welcome = welcome
+        self.app = app
         self.machines = machines
         super.init(frame: .zero)
         bar.dividers = [.bottom]
@@ -99,7 +101,7 @@ package final class WelcomeListView: FlippedView, WelcomeRowActions {
             Self.filtered(
                 welcome.rows,
                 by: machines,
-                grouped: welcome.app.knownProjects.all.map { ($0.root, $0.group) }
+                grouped: app.knownProjects.all.map { ($0.root, $0.group) }
             )
         )
     }
@@ -240,7 +242,13 @@ package final class WelcomeListView: FlippedView, WelcomeRowActions {
 
     func projectMenu(_ row: WelcomeProjectRow, at point: NSPoint?, anchor: NSView) {
         guard let window else { return }
-        let menu = ProjectRowMenu(welcome: welcome, machines: machines, window: window, noticeWindow: .welcome)
+        let menu = ProjectRowMenu(
+            welcome: welcome,
+            app: app,
+            machines: machines,
+            window: window,
+            noticeWindow: .welcome
+        )
         menu.onOpen = { [weak self] root in self?.openProject(root) }
         menu.onRename = { [weak self] root in self?.welcome.beginRename(root) }
         menu.onWorkspaceSettings = { [weak self] root in self?.onWorkspaceSettings?(root) }
@@ -278,7 +286,7 @@ package final class WelcomeListView: FlippedView, WelcomeRowActions {
         // The row counts only what a search shows; all of the group's projects move.
         let projects = welcome.projectCount(inGroup: row.name)
         guard projects > 0, let window else {
-            welcome.app.knownProjects.deleteGroup(row.name)
+            app.knownProjects.deleteGroup(row.name)
             return
         }
         let count = projects == 1 ? "Its project moves" : "Its \(projects) projects move"
@@ -303,7 +311,7 @@ package final class WelcomeListView: FlippedView, WelcomeRowActions {
         let close: () -> Void = { [weak dialog] in dialog?.close() }
         let confirm: () -> Void = { [weak self, weak dialog] in
             dialog?.close()
-            self?.welcome.app.knownProjects.deleteGroup(row.name)
+            self?.app.knownProjects.deleteGroup(row.name)
         }
         cancel.onPress = close
         dialog.onCancel = close

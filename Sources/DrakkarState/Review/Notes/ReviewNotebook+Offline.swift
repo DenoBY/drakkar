@@ -37,8 +37,8 @@ extension ReviewNotebook {
         guard let pane = sendingAgent(agent, of: copy), let tab = project.tab(of: pane) else {
             return refuseNotRunning(in: copy)
         }
-        project.tabState.paneFocused(pane)
-        project.tabState.activate(tab)
+        project.agentFocus.paneFocused(pane)
+        project.agentFocus.activate(tab)
         holdNotes()
         let key = ReviewStore.key(copy)
         if let index = waitingNotes.firstIndex(where: { $0.copy == key && $0.pane == pane.id }) {
@@ -102,7 +102,7 @@ extension ReviewNotebook {
 
     /// Hands the notes held now to the cache of the place's server.
     func heldNotesChanged() {
-        project?.places.heldNotesChanged()
+        project?.heldNotesPlace.heldNotesChanged()
     }
 
     /// The place's server answers again and its place was read: the notes written meanwhile go to it, then the
@@ -110,7 +110,7 @@ extension ReviewNotebook {
     func placeAnswers() async {
         await notesReady()
         // Re-check after await: the server may have gone again.
-        guard let project, project.places.isLive, !project.isClosed else { return }
+        guard let project, project.heldNotesPlace.isLive, !project.isClosed else { return }
         if let base = heldBase, let store = services?.notes {
             let copies = currentNotes()
             heldBase = nil
@@ -120,7 +120,7 @@ extension ReviewNotebook {
         heldNotesChanged()
         for (key, pane) in waitingNotes.map({ ($0.copy, $0.pane) }) {
             // Re-check after await: the server may have gone again, the project closed.
-            guard project.places.isLive, !project.isClosed else { return }
+            guard project.heldNotesPlace.isLive, !project.isClosed else { return }
             await deliverWaiting(copy: key, pane: pane)
         }
         heldNotesChanged()
@@ -152,7 +152,7 @@ extension ReviewNotebook {
         }
         // Re-check after await: the server may have gone again, the project closed, Cancel or another Send changed
         // the notes; while the server is away they wait on.
-        guard let project, project.places.isLive, !project.isClosed, let index = current() else { return }
+        guard let project, project.heldNotesPlace.isLive, !project.isClosed, let index = current() else { return }
         let waiting = waitingNotes.remove(at: index)
         let sent: Bool
         if let agent, attached, let markdown = ReviewMarkdown.render(waiting.notes) {

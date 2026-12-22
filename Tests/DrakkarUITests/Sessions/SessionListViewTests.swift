@@ -95,7 +95,7 @@ struct SessionListViewTests {
         let host = FlippedView()
         let window = Bench.window(with: host, size: NSSize(width: 1000, height: 600))
         let store = SessionsStore(project: project.store)
-        let screen = SessionListScreen(store: store)
+        let screen = SessionListScreen(store: store, project: project.store)
         host.addSubview(screen)
         screen.frame = host.bounds
         store.resume()
