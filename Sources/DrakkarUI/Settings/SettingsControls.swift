@@ -598,7 +598,7 @@ struct SettingsSelect: View {
                                 SettingsTick(isOn: isOn).frame(width: MenuTick.column)
                                 if let icon = option.icon { optionIcon(icon, isEnabled: option.isEnabled) }
                                 VStack(alignment: .leading, spacing: SettingsMetrics.menuDetailGap) {
-                                    Text(option.label).font(isOn && boldsCurrent ? currentLabelFont : labelFont)
+                                    Text(option.label).font(isOn && boldsCurrent && !monoLabels ? currentLabelFont : labelFont)
                                         .foregroundStyle(
                                             (option.isEnabled ? Theme.Color.textPrimary : Theme.Color.textDisabled)
                                                 .color
@@ -684,12 +684,7 @@ struct SettingsSelect: View {
     }
 
     private var currentLabelFont: Font {
-        // SwiftUI picks the mono face: the app ships no semibold one, and a text style would name a face that only
-        // some Macs have.
-        monoLabels
-            // swiftlint:disable:next font_weight_by_hand - the app ships no SemiBold of the mono font
-            ? fonts.mono.weight(.semibold)
-            : fonts.font(compact ? DesignTokens.Text.button : DesignTokens.Text.bodySemibold)
+        fonts.font(compact ? DesignTokens.Text.button : DesignTokens.Text.bodySemibold)
     }
 
     private func optionIcon(_ icon: Icon, isEnabled: Bool) -> some View {
