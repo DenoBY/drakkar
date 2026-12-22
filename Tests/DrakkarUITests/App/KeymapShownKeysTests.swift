@@ -38,7 +38,6 @@ struct KeymapShownKeysTests {
         let app = try #require(bench.app)
         let panel = GitLogPanel(
             store: GitLogStore(project: project, services: Self.gitServices(bench)),
-            project: project,
             feature: GitFeature(services: Self.gitServices(bench))
         )
         let link = try #require(Self.button("Commit…", in: panel))

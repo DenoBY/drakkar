@@ -381,7 +381,7 @@ enum CheckoutText {
     }
 }
 
-extension ProjectStore {
+extension CheckoutProject {
     /// The note of a branch another worktree holds: `in workspace ring-buffer`, or `in agent-31c0` for a
     /// worktree that is not a workspace.
     func checkedOutNote(holder: String) -> String {

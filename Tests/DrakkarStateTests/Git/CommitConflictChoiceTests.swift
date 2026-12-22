@@ -127,13 +127,15 @@ struct CommitConflictChoiceTests {
             $0.operation = stop
             $0.choiceOutcome = .submoduleLeft(path: "assets/Drakkar.icns", reason: .changed)
         }
-        let store = await opened()
+        let project = await harness.open()
+        let store = CommitStore(project: project, services: .fake, allFiles: false, message: "fix")
+        await store.load()
         let pick = try #require(await store.openConflict("assets/Drakkar.icns"))
         #expect(pick.question(choosing: .accept(.incoming)) == nil)
         await store.resolveConflict(pick, choosing: .accept(.incoming))
         #expect(store.error == nil)
         #expect(
-            store.project?.notice
+            project.notice
                 == .done(
                     title: "assets/Drakkar.icns records feature/pty’s commit",
                     detail: "Its folder holds changes or new files, so it stays at the commit it was on."

@@ -695,7 +695,7 @@ custom_rules:
   whole_store_reference:
     included: "Sources/DrakkarState/.*\\.swift"
     excluded:
-      # The Git area still holds its project whole.
+      # Git's types have their own rule, git_whole_store_ref.
       - "Sources/DrakkarState/Git/.*\\.swift"
       # The stores' own tree, which windows follow to the store itself: a member's folder of several, and the
       # project's tab of a server's place.
@@ -711,7 +711,7 @@ custom_rules:
   whole_store_carried:
     included: "Sources/DrakkarState/.*\\.swift"
     excluded:
-      # The Git area still holds its project whole.
+      # Git's types have their own rule, git_whole_store_ref.
       - "Sources/DrakkarState/Git/.*\\.swift"
       # The stores themselves: the open projects, and the members of a folder of several.
       - "Sources/DrakkarState/App/AppWindows\\.swift"
@@ -745,7 +745,7 @@ custom_rules:
   ui_logic_whole_store:
     included: "Sources/DrakkarUI/.*\\.swift"
     excluded:
-      # The Git area still holds its project whole.
+      # Git's types have their own rule, git_whole_store_ref.
       - "Sources/DrakkarUI/Git/.*\\.swift"
     # Named here, each only shows and forwards: Presenter opens Review's dialog for the store its window holds,
     # RunSetupSheet fills the labels of its dialog, NoticePresenter turns a notice of any area into its buttons,
@@ -753,4 +753,17 @@ custom_rules:
     # area's settings, AppScreens makes it, WindowCoordinator hands the store to the window controllers it opens.
     regex: "\\bclass\\s+(?!(Presenter|RunSetupSheet|NoticePresenter|BacklogController|SettingsModel|AppScreens|WindowCoordinator)\\b)\\w+(<[^>{]*>)?(\\s*:(?![^{\\n]*\\b(NS\\w+|\\w*View|Surface|Panel|\\w*Controller)\\b)[^{\\n]*)?\\s*\\{[^{}]*?\\b(let|var)\\s+\\w+\\s*:\\s*(ProjectStore|AppStore)[?!]?\\s*$"
     message: "ARCH-22: a type of DrakkarUI that is not a view or a window controller takes a narrow protocol of the area it talks to, declared in DrakkarState, not ProjectStore or AppStore; one that only shows and forwards is named in this rule with the reason"
+    severity: error
+  # A view of Git may read `actions` (its flags, the last Update choice) and name itself as its `dialogs`.
+  git_scenario_in_view:
+    included: "Sources/DrakkarUI/Git/.*\\.swift"
+    regex: "\\bactions\\.(?!dialogs\\b|updateMode\\b|is[A-Z])\\w+\\s*(\\(|=[^=])|\\bactions\\.is[A-Z]\\w*\\s*=[^=]|\\bNoticeMessage\\(|\\.(gitAction|projectsReport|branchesDeleted|branchesRestored|branchRenamed)\\("
+    excluded_match_kinds: [comment, doccomment, string]
+    message: "What git work starts, what comes after it and what its notice says is a scenario of GitFlow in DrakkarState (architecture skill, «Паттерн UI»): a view of Git shows a GitDialog and calls the flow"
+    severity: error
+  git_whole_store_ref:
+    included: "Sources/Drakkar(State|UI)/Git/.*\\.swift"
+    regex: "\\b(var|let)\\s+\\w+\\s*:\\s*\\(?(any\\s+)?(ProjectStore|AppStore)\\)?[?!]?\\s*$"
+    excluded_match_kinds: [comment, doccomment, string]
+    message: "A Git type keeps a narrow protocol of its area (GitCommandProject, GitWindowProject…), not the whole store (ARCH-22); a store passed for one call is a parameter"
     severity: error
