@@ -2,6 +2,7 @@ import DrakkarState
 
 @MainActor
 struct WindowMaker {
+    // swiftlint:disable:previous ui_logic_whole_store - hands the store to the window controllers it makes
     let store: AppStore
     let pool: TerminalPool
     let hooks: WindowHooks

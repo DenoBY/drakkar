@@ -220,6 +220,7 @@ private final class ReviewModeProvider: WorkAreaProvider {
     private var parked: [ObjectIdentifier: (project: WeakProject, list: ReviewFileList)] = [:]
 
     struct WeakProject {
+        // swiftlint:disable:previous ui_logic_whole_store - only tells whose list is parked
         weak var value: ProjectStore?
     }
 

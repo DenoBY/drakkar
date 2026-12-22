@@ -72,6 +72,7 @@ package struct CopyGroupOpenness {
 /// closes none.
 package final class CopyGroupStates {
     private struct Entry {
+        // swiftlint:disable:previous ui_logic_whole_store - only tells whose rows are open
         weak var store: ProjectStore?
         var openness: CopyGroupOpenness
     }

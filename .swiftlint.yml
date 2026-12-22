@@ -708,8 +708,8 @@ custom_rules:
       # Git's types have their own rule, git_whole_store_ref.
       - "Sources/DrakkarUI/Git/.*\\.swift"
     # Line by line to the closing brace at the indent of the type: a field of its members' level, wherever in the body.
-    regex: "^( *)(?:(?:@\\w+|package|private|fileprivate|internal|public|final|open)[ \\t]+)*class\\s+\\w+(?:<[^>{]*>)?(?:\\s*:(?![^{]*\\b(?:NS\\w+|\\w*View|\\w*Button|Surface|Panel|\\w*Controller)\\b)[^{]*)?\\s*\\{[^\\n]*(?:\\n(?!\\1\\})[^\\n]*)*?\\n\\1 {4}(?:(?:@\\w+|package|private|fileprivate|internal|public|unowned|weak|lazy|static|final)(?:\\(\\w+\\))?\\s+)*(?:let|var)\\s+\\w+\\s*:\\s*(?:any\\s+)?(?:ProjectStore|AppStore)[?!]?\\s*(?:=[^\\n]*|\\{\\s*didSet[^\\n]*)?$"
-    message: "ARCH-22: a type of DrakkarUI that is not a view or a window controller takes a narrow protocol of the area it talks to, declared in DrakkarState, not ProjectStore or AppStore; one that only shows and forwards says so in a directive before its class"
+    regex: "^( *)(?:(?:@\\w+|package|private|fileprivate|internal|public|final|open)[ \\t]+)*(?:class|struct)\\s+\\w+(?:<[^>{]*>)?(?:\\s*:(?![^{]*\\b(?:NS\\w+|\\w*View|\\w*Button|Surface|Panel|\\w*Controller)\\b)[^{]*)?\\s*\\{[^\\n]*(?:\\n(?!\\1\\})[^\\n]*)*?\\n\\1 {4}(?:(?:@\\w+|package|private|fileprivate|internal|public|unowned|weak|lazy|static|final)(?:\\(\\w+\\))?\\s+)*(?:let|var)\\s+\\w+\\s*:\\s*(?:any\\s+)?(?:ProjectStore|AppStore)[?!]?\\s*(?:=[^\\n]*|\\{\\s*didSet[^\\n]*)?$"
+    message: "ARCH-22: a type of DrakkarUI that is not a view or a window controller takes a narrow protocol of the area it talks to, declared in DrakkarState, not ProjectStore or AppStore; one that only shows and forwards says so in a directive before the type"
     severity: error
   # A view of Git may read `actions` (its flags, the last Update choice) and name itself as its `dialogs`.
   git_scenario_in_view:

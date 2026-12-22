@@ -15,8 +15,11 @@ struct QuitConfirmationTests {
         return quit
     }
 
-    private func work(in harness: Harness) -> ActivityHandle {
-        harness.store.activities.begin("Copying", on: .thisMac, by: .user, afterQuit: .startsOver)
+    private func workPastTheThreshold(in harness: Harness) -> ActivityHandle {
+        let activities = harness.store.activities
+        let handle = activities.begin("Copying", on: .thisMac, by: .user, afterQuit: .startsOver)
+        for activity in activities.activities { activities.update(activity.id) { $0.isDue = true } }
+        return handle
     }
 
     @Test("With nothing running the app quits without a question")
@@ -32,7 +35,7 @@ struct QuitConfirmationTests {
         let harness = Harness()
         let dialogs = Dialogs()
         let quit = confirmation(harness, dialogs)
-        let handle = work(in: harness)
+        let handle = workPastTheThreshold(in: harness)
         defer { handle.end() }
         var answers: [Bool] = []
         #expect(quit.confirm(asking: []) { answers.append($0) } == .asking)
@@ -55,7 +58,7 @@ struct QuitConfirmationTests {
         let harness = Harness()
         let dialogs = Dialogs()
         let quit = confirmation(harness, dialogs)
-        let handle = work(in: harness)
+        let handle = workPastTheThreshold(in: harness)
         defer { handle.end() }
         var answers: [Bool] = []
         #expect(quit.confirm(asking: [{ false }]) { answers.append($0) } == .asking)

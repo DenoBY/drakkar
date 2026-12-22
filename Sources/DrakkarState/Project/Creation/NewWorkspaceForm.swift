@@ -155,7 +155,7 @@ package final class NewWorkspaceForm {
         }
         if base == mainBranch {
             let start = Run(text: "Starts at the last commit of \(base). ")
-            let count = project.gitState.uncommittedCount
+            let count = project.uncommittedInMainFolder
             guard count > 0 else { return [start] }
             let opener = "\(AgentKind.defaultAgent.mark) \(AgentKind.defaultAgent.name.capitalized)"
             return [
@@ -206,7 +206,7 @@ package final class NewWorkspaceForm {
     /// Where setup and teardown are stored, as Stored in of Workspace settings names it; on a server its setup.
     package var setupSource: String {
         if let server { return server.setup.map { "\($0) · on \(server.machine.name)" } ?? "no setup yet" }
-        guard let settings = project?.settings.snapshot() else { return "" }
+        guard let settings = project?.settingsOfForm.snapshot() else { return "" }
         return switch settings.source {
         case .repoFile: "Project"
         case .drakkar: settings.setup == nil && settings.teardown == nil ? "no setup yet" : "This Mac"
@@ -215,12 +215,12 @@ package final class NewWorkspaceForm {
 
     /// Whether the workspace would share the main folder's database; it changes with the workspace settings.
     package var warnsOfSharedDatabase: Bool {
-        guard let settings = project?.settings else { return false }
+        guard let settings = project?.settingsOfForm else { return false }
         _ = settings.revision
         return settings.sharedDatabaseWarning
     }
 
-    package func dismissSharedDatabaseWarning() { project?.setups.dismissSharedDatabaseWarning() }
+    package func dismissSharedDatabaseWarning() { project?.dismissSharedDatabaseWarning() }
 
     // MARK: - Create
 
@@ -240,7 +240,8 @@ package final class NewWorkspaceForm {
         if let machines, machines.showsRow {
             machines.perform(.create(request, on: machines.selected))
         } else {
-            await project?.creations.newWorkspace(request)
+            guard let projectHeldUntilMade = project else { return }
+            await projectHeldUntilMade.creations.newWorkspace(request)
         }
     }
 

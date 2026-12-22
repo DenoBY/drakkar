@@ -4,8 +4,11 @@ import Foundation
 @MainActor
 package protocol WindowCoordinatorApp: InboxOpeningApp {
     var hostTerminals: any HostLogTerminals { get }
-    @discardableResult
-    func open(_ folder: URL, in window: WindowModel?, focus: Bool) async -> ProjectStore?
+    var projectWindows: [WindowModel] { get }
+    func openChosenFolder(_ folder: URL, in window: WindowModel?) async
 }
 
-extension AppStore: WindowCoordinatorApp {}
+extension AppStore: WindowCoordinatorApp {
+    package var projectWindows: [WindowModel] { appWindows.windows }
+    package func openChosenFolder(_ folder: URL, in window: WindowModel?) async { await open(folder, in: window) }
+}

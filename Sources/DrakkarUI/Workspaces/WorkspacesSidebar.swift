@@ -374,6 +374,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
 
     /// What every workspace row of one render shares.
     private struct RowContext {
+        // swiftlint:disable:previous ui_logic_whole_store - hands the project shown to its rows
         let project: ProjectStore
         let activeTab: TabModel?
         let renamingPath: URL?

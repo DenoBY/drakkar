@@ -7,18 +7,30 @@ package protocol NewWorkspaceProject: AnyObject {
 }
 
 @MainActor
+package protocol NewWorkspaceFormSettings: AnyObject {
+    var revision: Int { get }
+    var sharedDatabaseWarning: Bool { get }
+    func snapshot() -> WorkspaceSettingsSnapshot
+}
+
+extension WorkspaceSettingsState: NewWorkspaceFormSettings {}
+
+@MainActor
 package protocol NewWorkspaceFormProject: NewWorkspaceProject {
-    var settings: WorkspaceSettingsState { get }
-    var setups: WorkspaceSetups { get }
-    var gitState: ProjectGitState { get }
+    var settingsOfForm: any NewWorkspaceFormSettings { get }
+    var uncommittedInMainFolder: Int { get }
     var workspaces: [WorkspaceModel] { get }
     /// The branch of the main folder, `nil` while it is detached.
     var mainFolderBranch: String? { get }
     var newBranchTypes: [String] { get }
     func shownPath(_ path: URL) -> String
+    func dismissSharedDatabaseWarning()
 }
 
 extension ProjectStore: NewWorkspaceFormProject {
+    package var settingsOfForm: any NewWorkspaceFormSettings { settings }
+    package var uncommittedInMainFolder: Int { gitState.uncommittedCount }
+    package func dismissSharedDatabaseWarning() { setups.dismissSharedDatabaseWarning() }
     package var mainFolderBranch: String? { main.branch }
     package var newBranchTypes: [String] { windowApp?.settings.branchTypes ?? BranchName.defaultTypes }
 }

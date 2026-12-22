@@ -146,6 +146,7 @@ package final class FilesWorkAreaProvider: FilesPerformer, FilesActions {
     }
 
     private struct OpenFiles {
+        // swiftlint:disable:previous ui_logic_whole_store - only tells whose files are open
         let store: FilesStore
         weak var project: ProjectStore?
     }

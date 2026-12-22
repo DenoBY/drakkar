@@ -26,6 +26,7 @@ package final class WindowCoordinator: WindowPerformer {
     private var lastInstall = InstallTarget()
 
     private struct InstallTarget {
+        // swiftlint:disable:previous ui_logic_whole_store - names the pane See the pane shows
         weak var project: ProjectStore?
         weak var pane: PaneModel?
     }
@@ -135,7 +136,7 @@ package final class WindowCoordinator: WindowPerformer {
             guard response == .OK, let url = panel.url else { return }
             Task { @MainActor [weak self] in
                 guard let self else { return }
-                await self.app.open(url, in: target, focus: true)
+                await self.app.openChosenFolder(url, in: target)
             }
         }
     }
