@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarState
 
 /// Sizes of the small controls: checkbox, segmented control, the compact `All | Changes` control,
 /// filter chips and the `+a −d` chips; the checkbox's tick for SwiftUI too.
@@ -14,7 +15,7 @@ enum ControlMetrics {
     static let filterBoxBorder: CGFloat = 1.5
     static let filterTickInset: CGFloat = 1.5
     static let filterTickWidth: CGFloat = 3.5
-    /// The dash of a box some of whose items are on, in SwiftUI.
+    /// The dash of a box some of whose items are on.
     static let dashStart = CGPoint(x: 0.29, y: 0.5)
     static let dashEnd = CGPoint(x: 0.71, y: 0.5)
     /// The small segmented control: 22-point segments in a 1-point inset track, 26 in all.
@@ -317,7 +318,11 @@ package final class Checkbox: FlippedView {
         weak var owner: Checkbox?
 
         override func draw(_ dirtyRect: NSRect) {
-            Checkbox.drawBox(in: bounds, isOn: owner?.isOn ?? false, isEnabled: owner?.isEnabled ?? true)
+            Checkbox.drawBox(
+                in: bounds,
+                state: owner?.isOn == true ? .all : .none,
+                isEnabled: owner?.isEnabled ?? true
+            )
         }
 
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
@@ -327,8 +332,8 @@ package final class Checkbox: FlippedView {
 extension Checkbox {
     struct BoxLook {
         enum Tick {
-            /// A line through three points given as fractions of the box, y up, in a context that is not flipped.
-            case line(start: CGPoint, corner: CGPoint, end: CGPoint, width: CGFloat)
+            /// A line through points given as fractions of the box, y up.
+            case line([CGPoint])
             /// ``Icon/tick`` inset from the box and stroked `lineWidth` wide on its grid, in a flipped context.
             case icon(inset: CGFloat, lineWidth: CGFloat)
         }
@@ -339,18 +344,25 @@ extension Checkbox {
         /// Outlines the box in its fill while on: it then covers what its outline covers while off.
         var outlinesFill: Bool
         var tick: Tick
+        /// The dash of a box some of whose items are on, as the points of a line.
+        var dash = [ControlMetrics.dashStart, ControlMetrics.dashEnd]
 
         static let control = BoxLook(
             radius: DesignTokens.Radius.xs,
             border: Metrics.borderWidth,
             offBorder: Theme.Color.borderControl,
             outlinesFill: false,
-            tick: .line(
-                start: ControlMetrics.tickStart,
-                corner: ControlMetrics.tickCorner,
-                end: ControlMetrics.tickEnd,
-                width: ControlMetrics.tickWidth
-            )
+            tick: .line([ControlMetrics.tickStart, ControlMetrics.tickCorner, ControlMetrics.tickEnd])
+        )
+        /// The boxes of the Git log's filters: a slightly longer dash.
+        static let filterRow = with(
+            tick: [ControlMetrics.tickStart, ControlMetrics.tickCorner, ControlMetrics.tickEnd],
+            dash: [CGPoint(x: 0.27, y: 0.5), CGPoint(x: 0.73, y: 0.5)]
+        )
+        /// The boxes of a ``CheckTree``: the tick a little lower.
+        static let tree = with(
+            tick: [CGPoint(x: 0.25, y: 0.48), CGPoint(x: 0.43, y: 0.30), CGPoint(x: 0.76, y: 0.68)],
+            dash: [CGPoint(x: 0.28, y: 0.5), CGPoint(x: 0.72, y: 0.5)]
         )
         static let sessionsFilter = BoxLook(
             radius: DesignTokens.Radius.s2xs,
@@ -359,9 +371,17 @@ extension Checkbox {
             outlinesFill: true,
             tick: .icon(inset: ControlMetrics.filterTickInset, lineWidth: ControlMetrics.filterTickWidth)
         )
+
+        private static func with(tick: [CGPoint], dash: [CGPoint]) -> BoxLook {
+            var look = control
+            look.tick = .line(tick)
+            look.dash = dash
+            return look
+        }
     }
 
-    static func drawBox(in rect: NSRect, isOn: Bool, isEnabled: Bool = true, look: BoxLook = .control) {
+    /// Draws the box in the current context, flipped or not.
+    static func drawBox(in rect: NSRect, state: GroupCheck, isEnabled: Bool = true, look: BoxLook = .control) {
         let inset = look.border / 2
         let shape = NSBezierPath(
             roundedRect: rect.insetBy(dx: inset, dy: inset),
@@ -369,7 +389,7 @@ extension Checkbox {
             yRadius: look.radius
         )
         shape.lineWidth = look.border
-        guard isOn else {
+        guard state != .none else {
             look.offBorder.nsColor.setStroke()
             shape.stroke()
             return
@@ -382,23 +402,56 @@ extension Checkbox {
             shape.stroke()
         }
         let mark = (isEnabled ? Theme.Color.onAccent : Theme.Color.textMuted).nsColor
-        switch look.tick {
-        case .line(let start, let corner, let end, let width):
-            func point(_ fraction: CGPoint) -> NSPoint {
-                NSPoint(x: rect.minX + rect.width * fraction.x, y: rect.minY + rect.height * fraction.y)
-            }
-            let tick = NSBezierPath()
-            tick.move(to: point(start))
-            tick.line(to: point(corner))
-            tick.line(to: point(end))
-            tick.lineWidth = width
-            tick.lineCapStyle = .round
-            tick.lineJoinStyle = .round
-            mark.setStroke()
-            tick.stroke()
-        case .icon(let inset, let lineWidth):
+        switch (state, look.tick) {
+        case (.some, _):
+            stroke(look.dash, in: rect, color: mark)
+        case (_, .line(let points)):
+            stroke(points, in: rect, color: mark)
+        case (_, .icon(let inset, let lineWidth)):
             Icon.tick.draw(in: rect.insetBy(dx: inset, dy: inset), color: mark, lineWidth: lineWidth)
         }
+    }
+
+    private static func stroke(_ fractions: [CGPoint], in rect: NSRect, color: NSColor) {
+        let isFlipped = NSGraphicsContext.current?.isFlipped ?? false
+        let line = NSBezierPath()
+        for (index, fraction) in fractions.enumerated() {
+            let y = isFlipped ? 1 - fraction.y : fraction.y
+            let point = NSPoint(x: rect.minX + rect.width * fraction.x, y: rect.minY + rect.height * y)
+            if index == 0 { line.move(to: point) } else { line.line(to: point) }
+        }
+        line.lineWidth = ControlMetrics.tickWidth
+        line.lineCapStyle = .round
+        line.lineJoinStyle = .round
+        color.setStroke()
+        line.stroke()
+    }
+}
+
+/// The box of a ``Checkbox`` alone, for a row that lays out its own label and takes the clicks.
+final class TickBox: NSView {
+    private let state: GroupCheck
+    private let look: Checkbox.BoxLook
+
+    init(_ state: GroupCheck, look: Checkbox.BoxLook = .control) {
+        self.state = state
+        self.look = look
+        super.init(frame: NSRect(x: 0, y: 0, width: Metrics.checkboxSize, height: Metrics.checkboxSize))
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    override var isFlipped: Bool { true }
+
+    override var fittingSize: NSSize { NSSize(width: Metrics.checkboxSize, height: Metrics.checkboxSize) }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func draw(_ dirtyRect: NSRect) {
+        Checkbox.drawBox(in: bounds, state: state, look: look)
     }
 }
 

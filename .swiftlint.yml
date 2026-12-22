@@ -449,6 +449,13 @@ custom_rules:
     excluded_match_kinds: [comment, doccomment]
     message: "A radio ring is the kit's (KitRadio in SwiftUI, RadioRing in AppKit; sizes in RadioMetrics)"
     severity: error
+  checkbox_by_hand:
+    included: "Sources/DrakkarUI/.*\\.swift"
+    excluded: "Sources/DrakkarUI/(Components|Theme)/.*"
+    regex: "\\bclass\\s+\\w*(Tick|[Cc]heck)[Bb]ox\\w*\\s*:|\\bstruct\\s+\\w*(Tick|[Cc]heck)[Bb]ox\\w*\\s*:\\s*View\\b|\\bControlMetrics\\.(tick|dash)\\w+|\\bIcon(View)?\\(\\.(check|tick|minus)\\b[^\\n]*\\bonAccent\\b|\\bIcon\\.(check|tick|minus)\\b[^\\n]*\\n[^{}]*?\\bonAccent\\b|\\bSettingsIcon\\(\\.(check|tick|minus)\\)[^{}]*?\\bonAccent\\b"
+    excluded_match_kinds: [comment, doccomment]
+    message: "A checkbox is the kit's: Checkbox, or TickBox and Checkbox.drawBox in a row that lays out its own label; KitCheckbox and KitCheckboxBox in SwiftUI"
+    severity: error
   # A control's frame drawn by hand around the label of a settings button: words alone or a select's row of parts.
   button_by_hand:
     included: "Sources/DrakkarUI/.*\\.swift"

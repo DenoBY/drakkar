@@ -15,8 +15,6 @@ enum GitMetrics {
     static let fileRow: CGFloat = DesignTokens.Size.s28
     /// The tick box of file lists, drawn like the form checkbox.
     static let tickBox: CGFloat = 14
-    /// The dash of a partly checked group.
-    static let dashInset: CGFloat = 0.27
 }
 
 extension GitWindowProject {
@@ -338,53 +336,6 @@ package final class BranchTitle: FlippedView {
         if branch <= half { return (branch, names - branch) }
         if target <= half { return (names - target, target) }
         return (half, half)
-    }
-}
-
-/// A checkbox square: accent with a tick when checked, a dash when partly checked.
-final class GitTickBox: NSView {
-    var state: GroupCheck = .none {
-        didSet { needsDisplay = true }
-    }
-
-    override var isFlipped: Bool { true }
-
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
-
-    override func draw(_ dirtyRect: NSRect) {
-        Self.draw(state, in: bounds)
-    }
-
-    /// Draws the square in `state` filling `rect` of the current flipped context, as the view shows it.
-    static func draw(_ state: GroupCheck, in rect: NSRect) {
-        let radius = DesignTokens.Radius.xs
-        let path = NSBezierPath(roundedRect: rect.insetBy(dx: 0.5, dy: 0.5), xRadius: radius, yRadius: radius)
-        guard state != .none else {
-            Theme.Color.borderControl.nsColor.setStroke()
-            path.lineWidth = Metrics.borderWidth
-            path.stroke()
-            return
-        }
-        Theme.Color.accent.nsColor.setFill()
-        path.fill()
-        let mark = NSBezierPath()
-        // Flipped context: the tick's fractions are measured from the top here.
-        func point(_ fraction: CGPoint) -> NSPoint {
-            NSPoint(x: rect.minX + rect.width * fraction.x, y: rect.minY + rect.height * (1 - fraction.y))
-        }
-        if state == .all {
-            mark.move(to: point(ControlMetrics.tickStart))
-            mark.line(to: point(ControlMetrics.tickCorner))
-            mark.line(to: point(ControlMetrics.tickEnd))
-        } else {
-            mark.move(to: NSPoint(x: rect.minX + rect.width * GitMetrics.dashInset, y: rect.midY))
-            mark.line(to: NSPoint(x: rect.minX + rect.width * (1 - GitMetrics.dashInset), y: rect.midY))
-        }
-        mark.lineWidth = ControlMetrics.tickWidth
-        mark.lineCapStyle = .round
-        mark.lineJoinStyle = .round
-        Theme.Color.onAccent.nsColor.setStroke()
-        mark.stroke()
     }
 }
 

@@ -212,9 +212,6 @@ enum ReviewMetrics {
         bottom: DesignTokens.Space.s4,
         right: DesignTokens.Space.s10
     )
-    /// The tick and the dash of the Rollback check boxes, as fractions of the box.
-    static let tick: [CGPoint] = [CGPoint(x: 0.25, y: 0.52), CGPoint(x: 0.43, y: 0.70), CGPoint(x: 0.76, y: 0.32)]
-    static let dash: [CGPoint] = [CGPoint(x: 0.28, y: 0.5), CGPoint(x: 0.72, y: 0.5)]
 
     // MARK: - Conflicts
 

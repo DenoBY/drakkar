@@ -151,10 +151,7 @@ enum BacklogMenus {
             }
             item.monoTitle = true
             item.makeLeading = {
-                let box = GitTickBox()
-                box.state = isOn ? .all : .none
-                box.frame = NSRect(x: 0, y: 0, width: GitMetrics.tickBox, height: GitMetrics.tickBox)
-                return box
+                TickBox(isOn ? .all : .none)
             }
             return .item(item)
         }
