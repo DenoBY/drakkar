@@ -34,7 +34,7 @@ enum HarnessAutomations {
             settings: { Settings() },
             headlessClaude: HeadlessClaude(locator: { _ in MissingClaude() }, searchesPath: false)
         )
-        let host = AppDelegate.makeThisMacEngine(
+        let host = ThisMacEngine.make(
             trash: { _ = try trash($0) },
             storage: .inMemory,
             claude: ClaudeFolders(root: folder.url.appending(path: "claude", directoryHint: .isDirectory)),

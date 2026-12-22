@@ -122,12 +122,12 @@ final class AppScreensHarness {
         }
         self.automations = automations
         self.automationConnections = automationConnections
-        let (thisMac, thisMacHooks) = AppDelegate.makeThisMacEngine(
+        let (thisMac, thisMacHooks) = ThisMacEngine.make(
             trash: { _ = try trash($0) },
             storage: ThisMacHost.storage(in: folder),
             claude: homes.claude,
             home: homes.home,
-            languageServers: AppDelegate.languageServerSetup(languageServers),
+            languageServers: ThisMacEngine.languageServerSetup(languageServers),
             connections: book
         )
         let thisMacServers = HostLanguageServers(client: thisMac.client)

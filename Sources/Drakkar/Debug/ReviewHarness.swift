@@ -77,7 +77,7 @@ final class ReviewHarness {
         // What a conflict's choice removes goes to a Trash in the demo folder, never the user's.
         let trash = FileFlowStore.trash(into: root.appending(path: "Trash", directoryHint: .isDirectory))
         let homes = SandboxHomes(root: root)
-        let thisMac = AppDelegate.makeThisMac(
+        let thisMac = ThisMacEngine.makeHost(
             trash: { _ = try trash($0) },
             storage: .inMemory,
             claude: homes.claude,

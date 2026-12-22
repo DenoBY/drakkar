@@ -36,7 +36,7 @@ final class AgentWorkspacesHarness {
         state = environment["DRAKKAR_HARNESS_STATE"] ?? "nested"
         let homes = SandboxHomes(root: root)
         let trash = FileFlowStore.trash(into: root.appending(path: "Trash", directoryHint: .isDirectory))
-        let thisMac = AppDelegate.makeThisMac(
+        let thisMac = ThisMacEngine.makeHost(
             trash: { _ = try trash($0) },
             storage: .inMemory,
             claude: homes.claude,
