@@ -676,9 +676,6 @@ custom_rules:
       # Created workspaces shown by a tab with no agent pane left; a server's notice without its agent; a burst or
       # a backlog change of a source that names none (NoticeSource.changesAgent, the one place for both).
       - "Sources/DrakkarState/Notices/(AppNotices|HostNoticeRelay|NoticeWords)\\.swift"
-      # A child's request takes its creator's agent; the default argument stays until the Inbox's plan, which starts
-      # the default one, and the samples pass it.
-      - "Sources/DrakkarState/Project/Creation/WorkspaceCreation\\+Children\\.swift"
       # A workspace no tab ran in yet, or gone by now, has no last agent: its setup waits for the default one, a
       # click on its row and Resume start it.
       - "Sources/DrakkarState/Project/Setup/WorkspaceSetups(\\+(FullSetup|Groups|Run))?\\.swift"

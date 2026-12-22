@@ -37,7 +37,7 @@ package struct ChildWorkspaceRequest: Sendable, Hashable {
         base: ChildWorkspaceBase = .parent,
         projects: [ChildWorkspaceProject] = [],
         backlogTask: Int? = nil,
-        agent: AgentKind = .defaultAgent
+        agent: AgentKind
     ) {
         self.task = task
         self.name = name

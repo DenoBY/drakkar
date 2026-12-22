@@ -134,14 +134,16 @@ final class AgentWorkspacesHarness {
                 ChildWorkspaceRequest(
                     task: "Build the login form: email and password fields, validation, error states.",
                     name: "login-form",
-                    type: "feature"
+                    type: "feature",
+                    agent: .claude
                 ),
                 ChildWorkspaceRequest(
                     task: "Fix the token refresh race: retry once on 401, then sign out.",
                     name: "token-refresh",
-                    type: "fix"
+                    type: "fix",
+                    agent: .claude
                 ),
-                ChildWorkspaceRequest(task: "Document the auth API.", name: "api-auth", type: "docs"),
+                ChildWorkspaceRequest(task: "Document the auth API.", name: "api-auth", type: "docs", agent: .claude),
             ]
         )
         let children = results.compactMap { try? $0.get().workspace }
