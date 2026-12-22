@@ -29,8 +29,9 @@ struct BranchNameTests {
 
     @Test("A refusal reads the same under a form's field and as a sentence, which ends with a full stop")
     func refusalWords() {
-        #expect(BranchNameRefusal.invalid("a b").phrase == "a b is not a usable branch name: no spaces, ~ ^ : ? * [ \\ or “..”")
-        #expect(BranchNameRefusal.invalid("a b").sentence == "a b is not a usable branch name: no spaces, ~ ^ : ? * [ \\ or “..”.")
+        let invalid = "a b is not a usable branch name: no spaces, ~ ^ : ? * [ \\ or “..”"
+        #expect(BranchNameRefusal.invalid("a b").phrase == invalid)
+        #expect(BranchNameRefusal.invalid("a b").sentence == invalid + ".")
         #expect(BranchNameRefusal.taken("feature/x").sentence == "A branch named feature/x exists already.")
         #expect(BranchNameRefusal.taken("x", in: "web").phrase == "A branch named x exists already in web")
         #expect(ErrorText.of(WorktreeError.invalidBranch("a b")) == BranchNameRefusal.invalid("a b").sentence)
