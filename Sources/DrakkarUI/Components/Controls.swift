@@ -12,9 +12,6 @@ enum ControlMetrics {
     static let tickCorner = CGPoint(x: 0.43, y: 0.32)
     static let tickEnd = CGPoint(x: 0.76, y: 0.70)
     static let tickWidth: CGFloat = 1.8
-    static let filterBoxBorder: CGFloat = 1.5
-    static let filterTickInset: CGFloat = 1.5
-    static let filterTickWidth: CGFloat = 3.5
     /// The dash of a box some of whose items are on.
     static let dashStart = CGPoint(x: 0.29, y: 0.5)
     static let dashEnd = CGPoint(x: 0.71, y: 0.5)
@@ -331,85 +328,38 @@ package final class Checkbox: FlippedView {
 
 extension Checkbox {
     struct BoxLook {
-        enum Tick {
-            /// A line through points given as fractions of the box, y up.
-            case line([CGPoint])
-            /// ``Icon/tick`` inset from the box and stroked `lineWidth` wide on its grid, in a flipped context.
-            case icon(inset: CGFloat, lineWidth: CGFloat)
-        }
-
-        var radius: CGFloat
-        var border: CGFloat
-        var offBorder: RGBA
-        /// Outlines the box in its fill while on: it then covers what its outline covers while off.
-        var outlinesFill: Bool
-        var tick: Tick
+        var tick = [ControlMetrics.tickStart, ControlMetrics.tickCorner, ControlMetrics.tickEnd]
         /// The dash of a box some of whose items are on, as the points of a line.
         var dash = [ControlMetrics.dashStart, ControlMetrics.dashEnd]
 
-        static let control = BoxLook(
-            radius: DesignTokens.Radius.xs,
-            border: Metrics.borderWidth,
-            offBorder: Theme.Color.borderControl,
-            outlinesFill: false,
-            tick: .line([ControlMetrics.tickStart, ControlMetrics.tickCorner, ControlMetrics.tickEnd])
-        )
+        static let control = BoxLook()
         /// The boxes of the Git log's filters: a slightly longer dash.
-        static let filterRow = with(
-            tick: [ControlMetrics.tickStart, ControlMetrics.tickCorner, ControlMetrics.tickEnd],
-            dash: [CGPoint(x: 0.27, y: 0.5), CGPoint(x: 0.73, y: 0.5)]
-        )
+        static let filterRow = BoxLook(dash: [CGPoint(x: 0.27, y: 0.5), CGPoint(x: 0.73, y: 0.5)])
         /// The boxes of a ``CheckTree``: the tick a little lower.
-        static let tree = with(
+        static let tree = BoxLook(
             tick: [CGPoint(x: 0.25, y: 0.48), CGPoint(x: 0.43, y: 0.30), CGPoint(x: 0.76, y: 0.68)],
             dash: [CGPoint(x: 0.28, y: 0.5), CGPoint(x: 0.72, y: 0.5)]
         )
-        static let sessionsFilter = BoxLook(
-            radius: DesignTokens.Radius.s2xs,
-            border: ControlMetrics.filterBoxBorder,
-            offBorder: Theme.Color.statusIdle,
-            outlinesFill: true,
-            tick: .icon(inset: ControlMetrics.filterTickInset, lineWidth: ControlMetrics.filterTickWidth)
-        )
-
-        private static func with(tick: [CGPoint], dash: [CGPoint]) -> BoxLook {
-            var look = control
-            look.tick = .line(tick)
-            look.dash = dash
-            return look
-        }
     }
 
     /// Draws the box in the current context, flipped or not.
     static func drawBox(in rect: NSRect, state: GroupCheck, isEnabled: Bool = true, look: BoxLook = .control) {
-        let inset = look.border / 2
+        let inset = Metrics.borderWidth / 2
         let shape = NSBezierPath(
             roundedRect: rect.insetBy(dx: inset, dy: inset),
-            xRadius: look.radius,
-            yRadius: look.radius
+            xRadius: DesignTokens.Radius.xs,
+            yRadius: DesignTokens.Radius.xs
         )
-        shape.lineWidth = look.border
+        shape.lineWidth = Metrics.borderWidth
         guard state != .none else {
-            look.offBorder.nsColor.setStroke()
+            Theme.Color.borderControl.nsColor.setStroke()
             shape.stroke()
             return
         }
-        let fill = (isEnabled ? Theme.Color.accent : Theme.Color.fillDisabled).nsColor
-        fill.setFill()
+        (isEnabled ? Theme.Color.accent : Theme.Color.fillDisabled).nsColor.setFill()
         shape.fill()
-        if look.outlinesFill {
-            fill.setStroke()
-            shape.stroke()
-        }
         let mark = (isEnabled ? Theme.Color.onAccent : Theme.Color.textMuted).nsColor
-        switch (state, look.tick) {
-        case (.some, _):
-            stroke(look.dash, in: rect, color: mark)
-        case (_, .line(let points)):
-            stroke(points, in: rect, color: mark)
-        case (_, .icon(let inset, let lineWidth)):
-            Icon.tick.draw(in: rect.insetBy(dx: inset, dy: inset), color: mark, lineWidth: lineWidth)
-        }
+        stroke(state == .some ? look.dash : look.tick, in: rect, color: mark)
     }
 
     private static func stroke(_ fractions: [CGPoint], in rect: NSRect, color: NSColor) {
