@@ -18,7 +18,7 @@ extension WorkspaceCreation {
         switch failure {
         case .refused(let card):
             error = card
-        case .notARepository, .needsFirstCommit, .branchName, .unavailable:
+        case .notARepository, .needsFirstCommit, .branchName, .notAProject, .unavailable:
             delegate?.notice = .failure(title: "Workspace not created", detail: failure.message)
         }
         return result

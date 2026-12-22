@@ -19,8 +19,13 @@ extension WorkspaceSettingsState {
     @discardableResult
     package func setWorkspaceFileSharing(_ sharing: WorkspaceFileSharing) async -> Bool {
         guard let exclude = await excludeFile() else {
-            let detail = "The git folder of \(model.project.name) was not found."
-            delegate?.notice = .failure(title: "Not changed", detail: detail)
+            let project = model.project.name
+            delegate?.notice = .failureNamingProject(
+                title: "Not changed",
+                detail: "The git folder of \(project) was not found.",
+                project: project,
+                detailUnderProject: "Its git folder was not found."
+            )
             return false
         }
         if sharing == .keptLocal, await drakkarFolder().isTracked == true {

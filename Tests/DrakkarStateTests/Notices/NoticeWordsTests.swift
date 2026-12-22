@@ -163,6 +163,101 @@ struct NoticeWordsTests {
         #expect(told.bannerLines.body == "Workspaces of api aren’t set up · fix was made without setup.")
     }
 
+    @Test("A report a line per project leaves the folder's name off the line of the folder's own repository")
+    func folderLabelsNoLine() {
+        let finished = GroupFinishReport(
+            title: "Merge stopped in shop",
+            workspace: URL(filePath: "/tmp/shop/ws-1", directoryHint: .isDirectory),
+            projects: [
+                GroupProjectEnd(project: "api", target: "main", state: .merged(commits: 2)),
+                GroupProjectEnd(project: "shop", target: "main", state: .failed("rejected")),
+            ]
+        )
+        let updated = ProjectsReport(
+            title: "Updated 1 of 2 projects",
+            lines: [
+                .init(project: "shop", text: "Updated main: 3 commits", outcome: .changed),
+                .init(project: "api", text: "no route", outcome: .failed),
+            ]
+        )
+        let reports: [(NoticeContent, String)] = [
+            (.review(.groupFinished(finished)), "Merge stopped · api → main · 2 commits\nrejected"),
+            (.projectsReport(updated), "Updated 1 of 2 projects · Updated main: 3 commits\napi: no route"),
+            (
+                .project(.fetchFailed(lines: ["shop · no route", "api · timed out"])),
+                "Fetch failed · no route\napi · timed out"
+            ),
+            (.review(.failure(title: "Not pushed", detail: "shop: no route.")), "Not pushed · no route."),
+        ]
+        for (content, body) in reports {
+            let told = notice(content, from: Self.project)
+            #expect(told.bannerLines.body == body)
+            #expect([told.words.text, told.words.alert].compactMap(\.self).joined().contains("shop"))
+        }
+
+        let merged = GroupFinishReport(
+            title: "Merged fix",
+            workspace: finished.workspace,
+            projects: [GroupProjectEnd(project: "shop", target: "main", state: .merged(commits: 1))]
+        )
+        #expect(
+            notice(.review(.groupFinished(merged)), from: Self.project).bannerLines.body
+                == "Merged fix · → main · 1 commit"
+        )
+    }
+
+    @Test("A folder with a repository of its own name keeps both labels, which tell the two apart")
+    func sameNamedProjectsLabelled() {
+        let lines = ["shop · no route", "shop · timed out"]
+        let told = notice(.project(.fetchFailed(lines: lines)), from: Self.project)
+        #expect(told.bannerLines.body == "Fetch failed · shop · no route\nshop · timed out")
+    }
+
+    @Test("A deleted branch of the folder's own repository goes without the folder's name; one of api keeps api")
+    func deletedBranchUnderFolder() {
+        func deleted(in project: String) -> Notice {
+            let ref = BranchRef(name: "fix", fullName: "refs/heads/fix", kind: .local, target: "a1", isCurrent: false)
+            let key = BranchKey(project: project, ref: ref.fullName)
+            let source = BranchSource(
+                refs: [ref],
+                remotes: [],
+                merged: MergedBranches(intoHead: ["fix"], intoUpstream: [:]),
+                holders: [:]
+            )
+            let plan = BranchDeletionPlan.make([key], sources: [project: source], order: [project])
+            return notice(
+                .branchesDeleted(BranchDeletionResult(plan: plan, deleted: plan.going, failures: [])),
+                from: Self.project
+            )
+        }
+        #expect(deleted(in: "shop").words.title == "Deleted shop · fix")
+        #expect(deleted(in: "shop").bannerLines.body.hasPrefix("Deleted fix · "))
+        #expect(deleted(in: "api").bannerLines.body.hasPrefix("Deleted api · fix · "))
+    }
+
+    @Test("A failure that names the folder leaves its name to the banner's title; one that names another keeps it")
+    func failureNamingTheFolder() {
+        func refused(by folder: String) -> Notice {
+            notice(
+                .project(
+                    .failureNamingProject(
+                        title: "infra not added to fix",
+                        detail: "infra is not a project of \(folder).",
+                        project: folder,
+                        detailUnderProject: "infra is not a project of this folder."
+                    )
+                ),
+                from: Self.project
+            )
+        }
+        #expect(refused(by: "shop").words.text == "infra is not a project of shop.")
+        #expect(
+            refused(by: "shop").bannerLines.body
+                == "infra not added to fix · infra is not a project of this folder."
+        )
+        #expect(refused(by: "api").bannerLines.body == "infra not added to fix · infra is not a project of api.")
+    }
+
     @Test("An agent's state and its backlog changes keep the banner's own two lines")
     func bannersOfTheirOwn() {
         let source = NoticeSource(projectName: "shop", tab: UUID(), tabTitle: "main", agent: .claude)

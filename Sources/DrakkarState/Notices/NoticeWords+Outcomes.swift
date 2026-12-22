@@ -7,6 +7,7 @@ extension NoticeContent {
         case .gitInitialized(let branch):
             NoticeWords("Initialized git in \(project ?? "the project")", "Branch \(branch) · nothing committed yet")
         case .failure(let title, let detail), .done(let title, let detail): NoticeWords(title, detail)
+        case .failureNamingProject(let title, let detail, _, _): NoticeWords(title, detail)
         case .fetchFailed(let lines): NoticeWords("Fetch failed", alert: lines.joined(separator: "\n"))
         case .operationStopped(let operation):
             NoticeWords(OperationText.stopTitle(operation), OperationText.sentence(operation))

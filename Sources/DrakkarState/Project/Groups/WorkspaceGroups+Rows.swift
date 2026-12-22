@@ -118,7 +118,18 @@ extension WorkspaceGroups {
     package func addProjectFromMenu(_ root: URL, to workspace: WorkspaceModel) async {
         let name = root.standardizedFileURL.lastPathComponent
         guard case .failure(let failure) = await addProject(root, to: workspace) else { return }
-        delegate?.notice = .failure(title: "\(name) not added to \(workspace.name)", detail: failure.message)
+        let title = "\(name) not added to \(workspace.name)"
+        delegate?.notice =
+            if case .notAProject(let asked, let folder) = failure {
+                .failureNamingProject(
+                    title: title,
+                    detail: failure.message,
+                    project: folder,
+                    detailUnderProject: "\(asked) is not a project of this folder."
+                )
+            } else {
+                .failure(title: title, detail: failure.message)
+            }
     }
 
     /// The notice after a project joined a workspace without problems: where its worktree came from and

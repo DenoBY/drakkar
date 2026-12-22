@@ -51,8 +51,41 @@ extension Notice {
             }
         case .purgeLeftover(let leftover):
             words.title = leftover.outcome.prefix(1).uppercased() + leftover.outcome.dropFirst()
+        case .project(.failureNamingProject(_, _, source.projectName, let detail)): words.text = detail
+        case .branchesDeleted(let result):
+            words = BranchDeletionReport(result: result, leavingOut: source.projectName).words
+        case .review(.groupFinished), .review(.failure), .projectsReport, .project(.fetchFailed):
+            if let project = source.projectName { words.unlabelLine(ofRootRepository: project) }
         default: break
         }
         return words
+    }
+}
+
+extension NoticeWords {
+    fileprivate mutating func unlabelLine(ofRootRepository project: String) {
+        let place = " in \(project)"
+        if title.hasSuffix(place) { title.removeLast(place.count) }
+        let labelLength = Self.labelLength(of: project)
+        let labelled = [text, alert].compactMap(\.self)
+            .flatMap { $0.split(separator: "\n") }
+            .filter { labelLength($0) != nil }
+        let tellsApartRepositoriesOfOneName = labelled.count > 1
+        guard !tellsApartRepositoriesOfOneName else { return }
+        let unlabelled = { (lines: String) in
+            lines.split(separator: "\n", omittingEmptySubsequences: false)
+                .map { line in labelLength(line).map { String(line.dropFirst($0)) } ?? String(line) }
+                .joined(separator: "\n")
+        }
+        text = text.map(unlabelled)
+        alert = alert.map(unlabelled)
+    }
+
+    private static func labelLength(of project: String) -> (Substring) -> Int? {
+        { line in
+            if line.hasPrefix("\(project) → ") { return project.count + 1 }
+            let label = ["\(project): ", "\(project) · "].first { line.hasPrefix($0) }
+            return label?.count
+        }
     }
 }

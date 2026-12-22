@@ -8,6 +8,7 @@ package enum WorkspaceCreationFailure: Error {
     case needsFirstCommit
     /// The branch the request names cannot be used, or another creation running is taking it.
     case branchName(BranchNameProblem)
+    case notAProject(String, of: String)
     /// Where workspaces live or the next free name could not be read.
     case unavailable(String)
     /// Git or the file system refused; the error card's text.
@@ -19,6 +20,7 @@ package enum WorkspaceCreationFailure: Error {
         case .notARepository: "The project is not a git repository."
         case .needsFirstCommit: WorktreeError.needsFirstCommit.sentence
         case .branchName(let problem): problem.message
+        case .notAProject(let name, let folder): "\(name) is not a project of \(folder)."
         case .unavailable(let message): message
         case .refused(let error): [error.explanation, error.gitMessage].compactMap(\.self).joined(separator: " ")
         }

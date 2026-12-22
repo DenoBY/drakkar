@@ -45,8 +45,8 @@ extension WorkspaceCreation {
             delegate?.dialog = .firstCommit(agent: request.agent, request: request)
         case .branchName(let problem):
             delegate?.notice = .failure(title: "Workspace not created", detail: problem.message)
-        case .unavailable(let message):
-            delegate?.notice = .failure(title: "Workspace not created", detail: message)
+        case .unavailable, .notAProject:
+            delegate?.notice = .failure(title: "Workspace not created", detail: failure.message)
         case .refused(let card):
             error = card
         }

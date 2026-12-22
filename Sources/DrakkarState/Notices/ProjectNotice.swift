@@ -6,6 +6,7 @@ package enum ProjectNotice: Sendable, Hashable {
     case gitInitialized(branch: String)
     /// Something went wrong that has no place of its own.
     case failure(title: String, detail: String)
+    case failureNamingProject(title: String, detail: String, project: String, detailUnderProject: String)
     /// Something done that has no place of its own.
     case done(title: String, detail: String)
     /// Fetch and refresh of the Git log could not fetch: a line per remote that failed, `Couldn’t fetch origin:
