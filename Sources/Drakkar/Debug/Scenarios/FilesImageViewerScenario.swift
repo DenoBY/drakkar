@@ -214,7 +214,7 @@ enum FilesImageViewerScenario {
             let active = try s.found(mode.active, "a file open")
             try s.check(active.buffer.contains("width=\"156\""), "width=\"156\" in the code", got: active.buffer)
             try ScenarioCheckFailure.requireEqual(
-                active.viewerFacts,
+                active.facts.picture,
                 .size(width: 156, height: 40),
                 "the picture redrawn from the typed code"
             )
@@ -233,7 +233,7 @@ enum FilesImageViewerScenario {
         } expect: {
             let active = try s.found(mode.active, "a file open")
             try ScenarioCheckFailure.requireEqual(
-                active.viewerFacts,
+                active.facts.picture,
                 .size(width: 156, height: 40),
                 "the picture back"
             )

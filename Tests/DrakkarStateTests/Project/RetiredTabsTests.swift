@@ -180,7 +180,7 @@ struct RetiredTabsTests {
         #expect(pane.exit != nil)
         #expect(!pane.displayStatus.isFailure)
         #expect(pane.command == nil)
-        #expect(pane.waitingStart == nil)
+        #expect(pane.launch.waiting == nil)
         #expect(project.tabs.last === tab)
         #expect(project.activeTabID == active)
         #expect(tab.savedLayout != nil)

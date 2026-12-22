@@ -62,7 +62,7 @@ extension FilesStore {
     ///   - facts: The size or the page; `nil` when the viewer shows no picture.
     ///   - document: The file shown.
     package func viewerShowed(_ facts: ViewerFacts?, in document: EditorDocument) {
-        if document.viewerFacts != facts { document.viewerFacts = facts }
+        if document.facts.picture != facts { document.facts.picture = facts }
     }
 
     /// Moves a file with a preview to the next mode (⌥⌘P).

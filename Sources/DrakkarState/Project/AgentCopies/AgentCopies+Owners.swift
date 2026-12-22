@@ -11,7 +11,7 @@ extension AgentCopies {
     package func ownerTab(of copy: WorkspaceModel) -> TabModel? {
         guard let parentPath = copy.parentPath else { return nil }
         let candidates = model.tabs.filter { $0.workspacePath == parentPath && $0.content == .panes }
-        let requester = copy.requester
+        let requester = copy.record.requester
         if let pane = requester.pane,
             let tab = candidates.first(where: { $0.orderedPanes.contains { $0.agentID == pane } })
         {

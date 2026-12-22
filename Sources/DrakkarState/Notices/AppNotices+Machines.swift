@@ -98,6 +98,7 @@ struct EndedSessions {
     var at: Date
     /// The panes, by their store and id.
     var panes: [(store: ProjectStore, pane: UUID)] = []
+    // swiftlint:disable:previous whole_store_carried - carries each pane's store to the one notice
     /// The wait before the notice.
     var telling: Task<Void, Never>?
 

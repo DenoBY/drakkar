@@ -128,7 +128,7 @@ final class AppScreensHarness {
             storage: ThisMacHost.storage(in: folder),
             claude: homes.claude,
             home: homes.home,
-            languageServers: AppDelegate.languageServerSetup(languageServers),
+            languageServers: ThisMacEngine.languageServerSetup(languageServers),
             connections: book
         )
         let thisMacServers = HostLanguageServers(client: thisMac.client)

@@ -36,7 +36,7 @@ struct GroupAgentTests {
         await root.creations.newWorkspace(request(disk, ["api", "web"], branch: "login"))
         #expect(root.creations.error == nil)
         let group = try #require(disk.app.workspaceGroups.all.first)
-        let model = try #require(root.workspaces.first { $0.groupID == group.id })
+        let model = try #require(root.workspaces.first { $0.record.groupID == group.id })
         let tab = try #require(root.tabs(for: model).first)
         let agent = try #require(tab.orderedPanes.first?.agentID)
         return Fixture(disk: disk, root: root, group: group, model: model, tab: tab, agent: agent)
@@ -106,7 +106,7 @@ struct GroupAgentTests {
         #expect(environment[WorkspaceEnvironment.workspace] == "ws-1")
         #expect(environment[WorkspaceEnvironment.agentWorktrees]?.hasSuffix("/agents/ws-1") == true)
         // The folder's panes get the whole block, ten ports for each project of the folder, and its projects.
-        let block = try #require(fixture.model.ports)
+        let block = try #require(fixture.model.record.ports)
         #expect(block.count == 30)
         #expect(environment[WorkspaceEnvironment.port] == String(block.base))
         #expect(environment[WorkspaceEnvironment.portCount] == "30")

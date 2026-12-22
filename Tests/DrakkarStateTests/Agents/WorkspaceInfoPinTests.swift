@@ -71,7 +71,7 @@ struct WorkspaceInfoPinTests {
 
     /// How the answer writes the block of ports of `workspace`.
     private static func ports(_ workspace: WorkspaceModel) throws -> String {
-        let ports = try #require(workspace.ports)
+        let ports = try #require(workspace.record.ports)
         return #"{"base":\#(ports.base),"count":\#(ports.count)}"#
     }
 

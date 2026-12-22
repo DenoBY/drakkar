@@ -54,8 +54,8 @@ extension AgentRuns {
         let sharesOld = agents.contains { $0 !== pane && $0.sessionID == old }
         for project in appWindows.projects {
             project.recordWorkspaceEvent(.sessionMoved(pane: pane.id, from: sharesOld ? nil : old, to: session))
-            for workspace in project.workspaces where workspace.createdBy == .agent {
-                let named = workspace.requester
+            for workspace in project.workspaces where workspace.record.createdBy == .agent {
+                let named = workspace.record.requester
                 let follows =
                     named.pane == pane.agentID
                     || (named.session == old && !sharesOld && !agents.contains { $0.agentID == named.pane })
@@ -70,9 +70,9 @@ extension ProjectStore {
     /// Moves `workspace`, an agent's child just made, onto the session its agent is on now: its marker names
     /// the one the agent asked on, and `/clear` or a fork may have started another while it was created.
     func followRequesterSession(of workspace: WorkspaceModel) {
-        let named = workspace.requester
+        let named = workspace.record.requester
         let agents = app?.windowsApp.projects.flatMap(\.tabs).flatMap(\.orderedPanes) ?? tabs.flatMap(\.orderedPanes)
-        guard workspace.createdBy == .agent, let paneID = named.pane,
+        guard workspace.record.createdBy == .agent, let paneID = named.pane,
             let agent = agents.first(where: { $0.agentID == paneID && $0.kind.isAgent }),
             let session = agent.sessionID, session != named.session
         else { return }
@@ -85,7 +85,7 @@ extension ProjectStore {
     func setRequester(of workspace: WorkspaceModel, pane: String, session: String) {
         // A git refresh that read the old marker would name the old session again.
         watch.noteWorkspacesChanged()
-        workspace.requester = AgentRequester(pane: pane, session: session)
+        workspace.record.requester = AgentRequester(pane: pane, session: session)
         Task {
             do {
                 try await services.worktrees.setRequester(paneID: pane, sessionID: session, of: workspace.path)

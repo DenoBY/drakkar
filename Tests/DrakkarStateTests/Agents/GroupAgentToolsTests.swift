@@ -94,7 +94,7 @@ struct GroupAgentToolsTests {
             )
         }
         #expect(!fixture.disk.exists(group.folder.appending(path: "docs")))
-        #expect(model.createdBy == .agent)
+        #expect(model.record.createdBy == .agent)
         #expect(!fixture.root.tabs(for: model).isEmpty)
         // Its agent works in the folder's project, whose connections and automations it reaches.
         let pane = try #require(fixture.root.tabs(for: model).flatMap(\.orderedPanes).first)

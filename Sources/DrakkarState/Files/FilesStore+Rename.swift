@@ -270,7 +270,7 @@ extension FilesStore {
         moves: inout RenameMoves
     ) async throws {
         let moving = tabs(under: path, in: copy)
-        for document in moving { document.syncTask?.cancel() }
+        for document in moving { document.languageServer.syncTask?.cancel() }
         let closed = await languages.closeOnServers(moving, moves: &moves)
         let source = copy.appending(path: path)
         let destination = copy.appending(path: target)

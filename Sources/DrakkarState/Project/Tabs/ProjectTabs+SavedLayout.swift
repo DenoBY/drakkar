@@ -83,7 +83,7 @@ extension ProjectTabs {
                 let id = model.isServerPlace ? state.agentID.flatMap(UUID.init(uuidString:)) : nil
                 let pane = PaneModel(id: id ?? UUID(), kind: state.kind, directory: state.directory)
                 pane.lastActivity = state.lastActivity
-                pane.savedName = state.sessionName
+                pane.names.saved = state.sessionName
                 tab.panes[pane.id] = pane
                 panes.append((pane, state))
                 return pane.id
@@ -97,7 +97,7 @@ extension ProjectTabs {
                 if startingPanes {
                     programs.startRestored(pane, as: state)
                 } else {
-                    pane.waitingStart = state
+                    pane.launch.waiting = state
                 }
             }
             restored.append(tab)
@@ -108,8 +108,8 @@ extension ProjectTabs {
     /// Starts the panes brought back while the place's server did not answer, as they were saved.
     func startWaitingPanes() {
         for pane in model.tabs.flatMap(\.orderedPanes) {
-            guard let state = pane.waitingStart else { continue }
-            pane.waitingStart = nil
+            guard let state = pane.launch.waiting else { continue }
+            pane.launch.waiting = nil
             programs.startRestored(pane, as: state)
         }
     }

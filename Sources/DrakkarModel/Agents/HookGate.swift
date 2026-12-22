@@ -132,6 +132,7 @@ package struct HookGate: Sendable {
     ) -> Result<HookAdmission, HookRefusal> {
         let route = HookRoute(target: target)
         let named = header(HookHeader.agentKind).flatMap(AgentKind.init(rawValue:))
+        // swiftlint:disable:next default_agent_fallback - a hook without the header comes from the default agent
         let agent = named.flatMap { $0.isAgent ? $0 : nil } ?? .defaultAgent
         func refusal(_ reason: HookRefusal.Reason) -> Result<HookAdmission, HookRefusal> {
             .failure(HookRefusal(reason: reason, route: route, agent: agent))

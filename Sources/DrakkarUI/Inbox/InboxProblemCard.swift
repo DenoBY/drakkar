@@ -334,6 +334,7 @@ enum InboxInlineText {
             } else {
                 var look = font
                 if run.isStrong {
+                    // swiftlint:disable:next font_weight_by_hand - a trait of the text's own font
                     look = fonts.convert(look, toHaveTrait: .boldFontMask)
                     attributes[.foregroundColor] = Theme.Color.textPrimary.nsColor
                 }

@@ -21,6 +21,8 @@ enum GitInitOutsideScenario {
             "Sources/DrakkarState/Project/Git/ProjectGitState+Refresh.swift",
             "Sources/DrakkarState/Project/Watch/ProjectStore+Watch.swift",
             "Sources/DrakkarUI/Workspaces/WorkspacesSidebar.swift",
+            "Sources/DrakkarUI/Workspaces/SidebarParts.swift",
+            "Sources/DrakkarUI/Workspaces/WorkspacesSidebar+Menus.swift",
         ),
         summary:
             "A plain folder open in Drakkar shows YOUR FOLDER and the Initialize git note; git init in a terminal "

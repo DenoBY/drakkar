@@ -359,7 +359,7 @@ struct BranchActionsMenuTests {
 
         let rows = Self.items(BranchMenu.entries(for: fixture.project, refs: refs, hooks: fixture.hooks))
 
-        let row = try #require(rows.first { $0.searchText == "feature/held" })
+        let row = try #require(rows.first { $0.search.text == "feature/held" })
         #expect(row.isEnabled)
         #expect(row.showsMore)
         #expect(row.note == "in held")

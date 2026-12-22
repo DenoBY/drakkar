@@ -48,7 +48,7 @@ struct ShellAgentTests {
             ClaudeHookEvent(name: .userPromptSubmit, sessionID: "s1", agentID: pane.agentID, sessionTitle: "Fix login")
         )
         #expect(pane.displayStatus == .working)
-        #expect(pane.sessionTitle == "Fix login")
+        #expect(pane.names.title == "Fix login")
         var saved = PaneState(
             kind: .claude,
             directory: pane.directory,

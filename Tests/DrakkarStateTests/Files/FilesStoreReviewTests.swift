@@ -86,7 +86,7 @@ struct FilesStoreReviewTests {
     func tabOfTheFile() async throws {
         let (store, project) = await makeStore()
         let document = store.open("a.py", in: project.main.path)
-        #expect(await eventually { document.languageStatus == .ready("pyright") })
+        #expect(await eventually { document.languageServer.status == .ready("pyright") })
         await store.languages.holdInReview(reviewed(project))
         answerRun(project)
         let session = try #require(servers.current)
@@ -116,7 +116,7 @@ struct FilesStoreReviewTests {
 
         await store.languages.holdInReview(reviewed(project))
         let document = store.open("a.py", in: project.main.path)
-        #expect(await eventually { document.languageStatus == .ready("pyright") })
+        #expect(await eventually { document.languageServer.status == .ready("pyright") })
         await store.languages.releaseReviewedFile()
         #expect(session.closed.withLock { $0 } == [path(project, "a.py")])
 

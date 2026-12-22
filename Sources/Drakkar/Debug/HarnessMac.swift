@@ -15,7 +15,7 @@ enum HarnessMac {
         storage: HostStorage,
         claude: ClaudeFolders,
         home: URL,
-        languageServers: LanguageServerSetup = AppDelegate.languageServerSetup(.standard()),
+        languageServers: LanguageServerSetup = ThisMacEngine.languageServerSetup(.standard()),
         connections: MacConnectionsBook? = nil,
         automations: AutomationRunnerParts? = nil,
         ask: AskParts = AskParts(agents: [:], environment: { [:] })
@@ -26,7 +26,7 @@ enum HarnessMac {
             client: MCPClient(),
             processes: SystemProcessRunner()
         )
-        return AppDelegate.makeThisMacEngine(
+        return ThisMacEngine.make(
             trash: { _ = try trash($0) },
             storage: storage,
             claude: claude,
@@ -37,7 +37,7 @@ enum HarnessMac {
                     ?? MacConnectionsBook(services: own, folder: folder, removesLeftValues: false),
                 automations: automations ?? self.automations(in: folder, connections: own, trash: trash),
                 ask: ask,
-                flowPlugins: AppDelegate.flowPluginSetup(in: folder.url),
+                flowPlugins: ThisMacEngine.flowPluginSetup(in: folder.url),
                 flowFold: FlowSlug.folded
             )
         )

@@ -42,6 +42,7 @@ extension AutomationEntry {
     }
 
     package var runsAgent: AgentKind {
+        // swiftlint:disable:next default_agent_fallback - its automation.json cannot be read
         automation?.agent ?? .defaultAgent
     }
 }
@@ -210,6 +211,7 @@ package final class AutomationsStore {
     /// Returns the agent that wrote an Inbox item: its automation's, or the default one when the automation is
     /// gone.
     package func agent(of item: InboxItem) -> AgentKind {
+        // swiftlint:disable:next default_agent_fallback - the automation is gone
         entry(id: item.automationID)?.runsAgent ?? .defaultAgent
     }
 

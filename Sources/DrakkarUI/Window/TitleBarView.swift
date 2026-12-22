@@ -4,7 +4,7 @@ import DrakkarModel
 import DrakkarState
 
 /// Sizes of the title bar, the same in every window.
-private enum TitleBarMetrics {
+enum TitleBarMetrics {
     /// A traffic light circle; the window buttons are centred on it.
     static let trafficLight: CGFloat = 12
     /// "+" and the branch widget.
@@ -67,13 +67,7 @@ package final class TitleBarView: Surface {
     private var reveal = RevealTrigger<ObjectIdentifier>()
     private let openButton = ChromeButton(icon: .plus, style: .toolbar)
     private let branchButton = BranchButton()
-    /// The history of notices: orange while something went missed, red while a problem is unsolved.
-    private let bellButton = ChromeButton(icon: .bell, style: .toolbar)
-    private var bellLoop: ObservationLoop?
-    /// The history popover while it is open.
-    private weak var history: NoticeHistoryMenu?
-    /// Names the problems and makes the history's rows when the window has no stack of notices.
-    private lazy var ownPresenter = NoticePresenter(store: store, hooks: hooks, window: window)
+    private let bell: NotificationsBell
     private var dropIndex: Int?
     private var tabDrag: TabDrag<ProjectStore>?
     private var landing: TabLanding<ProjectStore>?
@@ -100,21 +94,17 @@ package final class TitleBarView: Surface {
         self.store = store
         self.hooks = hooks
         self.projectList = projectList
+        bell = NotificationsBell(store: store, hooks: hooks)
         super.init(background: Theme.Color.surfaceTitlebar)
         dividers = [.bottom]
         openButton.iconSize = TitleBarMetrics.openIcon
         openButton.onPress = { [weak self] in self?.showProjectPicker() }
         branchButton.onPress = { [weak self] in self?.showBranchMenu() }
-        bellButton.iconSize = TitleBarMetrics.bellIcon
-        bellButton.setAccessibilityLabel("Notifications")
-        bellButton.setAccessibilityIdentifier(Self.bellIdentifier)
-        bellButton.onPress = { [weak self] in self?.toggleNotifications() }
         overflowButton.onPress = { [weak self] in self?.showAllProjectsMenu() }
         scroller.onScroll = { [weak self] in self?.needsLayout = true }
-        [scroller, overflowLine, overflowButton, openButton, branchButton, bellButton].forEach(addSubview)
+        [scroller, overflowLine, overflowButton, openButton, branchButton, bell].forEach(addSubview)
         registerForDraggedTypes([Self.projectTabType])
         loop = ObservationLoop { [weak self] in self?.render() }
-        bellLoop = ObservationLoop { [weak self] in self?.renderBell() }
     }
 
     @available(*, unavailable)
@@ -185,7 +175,7 @@ package final class TitleBarView: Surface {
         super.viewDidMoveToWindow()
         guard let window else { return }
         // Every button of the bar opens a menu: under another menu one click opens its own.
-        OverlayHost.of(window)?.keepLive([overflowButton, openButton, branchButton, bellButton])
+        OverlayHost.of(window)?.keepLive([overflowButton, openButton, branchButton, bell])
         for name in [NSWindow.didEnterFullScreenNotification, NSWindow.didExitFullScreenNotification] {
             NotificationCenter.default.addObserver(
                 self,
@@ -213,7 +203,7 @@ package final class TitleBarView: Surface {
         let left = lightsWidth
         // Over the middle of the right rail, whether or not the rail is on screen: the bell stays put in every mode.
         let bellX = bounds.width - DesignTokens.Size.rail / 2 - Dims.button / 2
-        bellButton.frame = NSRect(x: bellX, y: buttonTop, width: Dims.button, height: Dims.button)
+        bell.frame = NSRect(x: bellX, y: buttonTop, width: Dims.button, height: Dims.button)
         let branchWidth = branchButton.isHidden ? 0 : branchButton.fittingWidth
         let branchX = bellX - Dims.bellGap - branchWidth
         let right = (branchButton.isHidden ? bellX : branchX) - Dims.trailingGap
@@ -336,7 +326,7 @@ package final class TitleBarView: Surface {
 
     /// The status a project's tab shows: the most important status of the tabs of its places; idle while it has no
     /// tabs.
-    fileprivate static func status(of project: ProjectStore) -> AgentStatus {
+    static func status(of project: ProjectStore) -> AgentStatus {
         project.stripStatus ?? .idle
     }
 
@@ -675,61 +665,8 @@ package final class TitleBarView: Surface {
         NoticeStack.of(window)?.post(.message(message), category: nil)
     }
 
-    // MARK: - Notifications
-
-    private var presenter: NoticePresenter {
-        NoticeStack.of(window)?.presenter ?? ownPresenter
-    }
-
-    /// The bell: orange while something went missed, red while a problem is unsolved; no number on it, the
-    /// tooltip and the spoken value give the missed count, and the tooltip names the problems.
-    private func renderBell() {
-        let center = store.noticeCenter
-        let bell = hooks.machineBell
-        let missed = center.missedCount + (bell?.missed ?? 0)
-        let problems = center.problems
-        let missedText = missed > 0 ? "\(missed) missed" : nil
-        bellButton.setAccessibilityValue(missedText)
-        if !problems.isEmpty || bell?.hasProblem == true {
-            bellButton.textColor = Theme.Color.statusError
-            bellButton.hoverTextColor = nil
-        } else if missed > 0 {
-            bellButton.textColor = Theme.Color.accentText
-            bellButton.hoverTextColor = nil
-        } else {
-            bellButton.textColor = nil
-            bellButton.hoverTextColor = Theme.Color.textPrimary
-        }
-        let presenter = self.presenter
-        let titles = problems.map { presenter.face(of: $0).title } + (bell?.problemTitles ?? [])
-        let name = (["Notifications"] + (missedText.map { [$0] } ?? []) + titles).joined(separator: " · ")
-        bellButton.toolTip = Keymap.tip(name, command: "showNotifications", in: store.settings.keymap)
-    }
-
     /// Opens the history of notices under the bell; an open one stays.
-    package func showNotifications() {
-        guard history == nil, let nsWindow = window else { return }
-        let hooks = hooks
-        let menu = NoticeHistoryMenu(store: store, presenter: presenter, bell: hooks.machineBell) {
-            hooks.perform(.openSettings(page: "machines"))
-        }
-        history = menu
-        bellButton.isOn = true
-        let anchor = bellButton.convert(bellButton.bounds, to: nil)
-        menu.show(in: nsWindow, anchor: anchor) { [weak self] in
-            self?.history = nil
-            self?.bellButton.isOn = false
-        }
-    }
-
-    /// The bell opens the history, or closes the open one.
-    private func toggleNotifications() {
-        if let history {
-            history.close()
-        } else {
-            showNotifications()
-        }
-    }
+    package func showNotifications() { bell.showHistory() }
 
     // MARK: - Branch menu
 
@@ -804,591 +741,5 @@ package final class TitleBarView: Surface {
             refresh.stop()
             self?.branchButton.isOn = false
         }
-    }
-}
-
-/// A project tab: worst status dot, name, tab count, and × on the selected tab or under the mouse.
-private final class ProjectTabButton: Surface, NSDraggingSource {
-    var onSelect: (() -> Void)?
-    /// A press that selected the tab; the bar follows it to drag the tab.
-    var onPress: ((NSEvent) -> Void)?
-    /// The tab was dropped outside every Drakkar window, at a point on screen.
-    var onDetach: ((NSPoint) -> Void)?
-    /// The ×: closes the project in this window.
-    var onClose: (() -> Void)?
-    private(set) weak var project: ProjectStore?
-    private let dot = StatusDotView(diameter: Metrics.dotLarge)
-    private let name: TextLabel
-    private let count: TextLabel
-    private let close = ChromeButton(icon: .close, style: .tabClose)
-    private let isSelected: Bool
-    private var hovering = false {
-        didSet { close.isHidden = !(isSelected || hovering) }
-    }
-
-    init(project: ProjectStore, isSelected: Bool) {
-        self.project = project
-        self.isSelected = isSelected
-        name = TextLabel(
-            project.project.name,
-            font: isSelected ? DesignTokens.Text.bodyStrong.nsFont : DesignTokens.Text.body.nsFont,
-            color: isSelected ? Theme.Color.textPrimary : Theme.Color.textBody
-        )
-        let tabCount = project.strip.tabs.count
-        count = TextLabel(
-            isSelected && tabCount > 1 ? "\(tabCount) tabs" : "",
-            style: DesignTokens.Text.monoSmall,
-            color: Theme.Color.textMuted
-        )
-        super.init(background: isSelected ? Theme.Color.surfaceChrome : nil)
-        showsPointingHand = true
-        dividers = [.right]
-        let status = TitleBarView.status(of: project)
-        // The project shown rings its news on the Workspaces item and the tab row instead.
-        let unseen = isSelected ? nil : project.stripUnseenEvent
-        dot.style = status.dotStyle
-        dot.unseenRing = unseen?.dotStyle
-        dot.toolTip = status.dotTip(unseen: unseen)
-        toolTip = project.project.root.path(percentEncoded: false)
-        close.iconSize = TitleBarMetrics.closeIcon
-        close.toolTip = "Close project"
-        close.onPress = { [weak self] in self?.onClose?() }
-        close.isHidden = !isSelected
-        [dot, name, count, close].forEach(addSubview)
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) is not supported")
-    }
-
-    var fittingWidth: CGFloat {
-        typealias Dims = TitleBarMetrics
-        // The × keeps its room on every tab, so names do not move when it shows.
-        var width =
-            DesignTokens.Space.s16 + Metrics.dotLarge + DesignTokens.Space.s8 + name.fittingWidth + Dims.closeGap
-            + Dims.closeButton + Dims.closeRightPadding
-        if !count.stringValue.isEmpty { width += DesignTokens.Space.s8 + count.fittingWidth }
-        return max(TitleBarMetrics.tabMinWidth, ceil(width))
-    }
-
-    override func layout() {
-        super.layout()
-        let height = bounds.height
-        let dotSize = Metrics.dotLarge
-        var x = DesignTokens.Space.s16
-        dot.frame = NSRect(x: x, y: (height - dotSize) / 2, width: dotSize, height: dotSize)
-        x += dotSize + DesignTokens.Space.s8
-        typealias Dims = TitleBarMetrics
-        let closeX = bounds.width - Dims.closeRightPadding - Dims.closeButton
-        close.frame = NSRect(
-            x: closeX,
-            y: (height - Dims.closeButton) / 2,
-            width: Dims.closeButton,
-            height: Dims.closeButton
-        )
-        let countWidth = count.stringValue.isEmpty ? 0 : count.fittingWidth
-        let countRoom = countWidth > 0 ? countWidth + DesignTokens.Space.s8 : 0
-        let nameWidth = min(name.fittingWidth, max(0, closeX - Dims.closeGap - x - countRoom))
-        place(name, x: x, height: height, width: nameWidth)
-        if countWidth > 0 {
-            place(count, x: x + nameWidth + DesignTokens.Space.s8, height: height, width: countWidth)
-        }
-    }
-
-    override func updateTrackingAreas() {
-        resetTrackingArea()
-        super.updateTrackingAreas()
-        hovering = isMouseInside
-    }
-
-    override func mouseEntered(with event: NSEvent) {
-        hovering = true
-    }
-
-    override func mouseExited(with event: NSEvent) {
-        hovering = false
-    }
-
-    override func mouseDown(with event: NSEvent) {
-        onSelect?()
-        onPress?(event)
-    }
-
-    /// Starts dragging the tab between windows from the mouse move `event`, the tab's look under the mouse.
-    func beginDraggingBetweenWindows(with event: NSEvent) {
-        guard let project else { return }
-        let item = NSPasteboardItem()
-        item.setString(project.project.root.path(percentEncoded: false), forType: TitleBarView.projectTabType)
-        let dragging = NSDraggingItem(pasteboardWriter: item)
-        dragging.setDraggingFrame(bounds, contents: snapshot())
-        beginDraggingSession(with: [dragging], event: event, source: self)
-    }
-
-    private func snapshot() -> NSImage {
-        let image = NSImage(size: bounds.size)
-        if let rep = bitmapImageRepForCachingDisplay(in: bounds) {
-            cacheDisplay(in: bounds, to: rep)
-            image.addRepresentation(rep)
-        }
-        return image
-    }
-
-    func draggingSession(
-        _ session: NSDraggingSession,
-        sourceOperationMaskFor context: NSDraggingContext
-    ) -> NSDragOperation {
-        context == .withinApplication ? .move : []
-    }
-
-    func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
-        guard operation == [] else { return }
-        // Dropped on a window's content (not a title bar) counts as no move either.
-        let overWindow = NSApp.windows.contains { $0.isVisible && $0.frame.contains(screenPoint) }
-        if !overWindow { onDetach?(screenPoint) }
-    }
-}
-
-/// The branch widget: `⎇ main ↑2 ▾`; `⎇ main · merging ▾` while a merge or rebase waits.
-///
-/// A name too long for ``TitleBarMetrics/branchMaxWidth`` is cut in the middle and heads the tooltip whole.
-private final class BranchButton: ChromeButton {
-    private let branchIcon = IconView(.branch, size: TitleBarMetrics.branchIcon, color: Theme.Color.statusRemote)
-    private let name = TextLabel("", font: Typography.monoRow, color: Theme.Color.textBody)
-    private let counts = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
-    /// `· dev-1` after the branch and its counts: the machine of the copy shown, its state only in its colour.
-    private let machine = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
-    private let chevron = IconView(.chevronDown, size: TitleBarMetrics.chevron, color: Theme.Color.textMuted)
-
-    init() {
-        super.init(style: .secondary)
-        setAccessibilityIdentifier(TitleBarView.branchIdentifier)
-        name.lineBreakMode = .byTruncatingMiddle
-        [branchIcon, name, counts, machine, chevron].forEach(addSubview)
-    }
-
-    /// Shows the server of the copy after the branch, nothing for this Mac.
-    func showMachine(_ summary: MachineSummary?) {
-        machine.stringValue = summary.map { "· \($0.name)" } ?? ""
-        machine.color =
-            switch summary?.health.tone {
-            case .offline: Theme.Color.textFaint
-            case .attention: Theme.Color.statusWaiting
-            case .error: Theme.Color.statusError
-            case .normal, nil: Theme.Color.textMuted
-            }
-        machine.toolTip = summary.map { "\($0.name) · \($0.health.word)" }
-        needsLayout = true
-    }
-
-    /// Shows the branch and its counts, or in their place what stopped halfway on it.
-    ///
-    /// `hint` is the tooltip: what stopped and where it is finished, naming the project of a folder of
-    /// several it waits in; otherwise the counts in words, or why there are none.
-    func show(branch: String, ahead: Int, behind: Int, hint: String?, stop: MainStop?) {
-        name.stringValue = branch
-        if let stop {
-            counts.stringValue = OperationText.branchState(stop.operation)
-            counts.color = Theme.Color.statusWaiting
-        } else {
-            counts.attributedStringValue = Self.counts(ahead: ahead, behind: behind)
-        }
-        let isCut = otherWidth + name.fittingWidth > TitleBarMetrics.branchMaxWidth
-        let lines = [isCut ? branch : nil, hint].compactMap(\.self)
-        toolTip = lines.isEmpty ? nil : lines.joined(separator: "\n")
-        needsLayout = true
-        needsDisplay = true
-    }
-
-    /// `↑2 ↓3`, only the counts above zero: commits to push in the added-lines green, commits to pull
-    /// in the remote purple, so the two read apart at a glance.
-    private static func counts(ahead: Int, behind: Int) -> NSAttributedString {
-        let font = DesignTokens.Text.monoSmall.nsFont
-        var parts: [NSAttributedString] = []
-        if ahead > 0 { parts.append(GitFormat.text("↑\(ahead)", font, Theme.Color.statusDone)) }
-        if behind > 0 { parts.append(GitFormat.text("↓\(behind)", font, Theme.Color.statusRemote)) }
-        let text = NSMutableAttributedString()
-        for part in parts {
-            if text.length > 0 { text.append(NSAttributedString(string: " ", attributes: [.font: font])) }
-            text.append(part)
-        }
-        return text
-    }
-
-    var fittingWidth: CGFloat {
-        ceil(min(otherWidth + name.fittingWidth, TitleBarMetrics.branchMaxWidth))
-    }
-
-    /// The width of all but the name: paddings, icon, counts and chevron.
-    private var otherWidth: CGFloat {
-        typealias Dims = TitleBarMetrics
-        var width =
-            DesignTokens.Space.s10 * 2 + Dims.branchIcon + DesignTokens.Space.s8 + DesignTokens.Space.s8 + Dims.chevron
-        if !counts.stringValue.isEmpty { width += DesignTokens.Space.s8 + counts.fittingWidth }
-        if !machine.stringValue.isEmpty { width += DesignTokens.Space.s6 + machine.fittingWidth }
-        return width
-    }
-
-    override func draw(_ dirtyRect: NSRect) {
-        // Bare on the title bar; filled only while its menu is open.
-        guard isOn else { return }
-        let radius = DesignTokens.Radius.sm
-        Theme.Color.surfaceSelected.nsColor.setFill()
-        NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius).fill()
-    }
-
-    override func layout() {
-        super.layout()
-        let height = bounds.height
-        var x = DesignTokens.Space.s10
-        let iconSize = TitleBarMetrics.branchIcon
-        branchIcon.frame = NSRect(x: x, y: (height - iconSize) / 2, width: iconSize, height: iconSize)
-        x += iconSize + DesignTokens.Space.s8
-        let nameWidth = max(0, min(name.fittingWidth, bounds.width - otherWidth))
-        place(name, x: x, height: height, width: nameWidth)
-        x += nameWidth + DesignTokens.Space.s8
-        if !counts.stringValue.isEmpty {
-            let width = counts.fittingWidth
-            place(counts, x: x, height: height, width: width)
-            x += width + DesignTokens.Space.s8
-        }
-        if !machine.stringValue.isEmpty {
-            let width = machine.fittingWidth
-            place(machine, x: x - DesignTokens.Space.s2, height: height, width: width)
-            x += width + DesignTokens.Space.s6
-        }
-        let chevronSize = TitleBarMetrics.chevron
-        chevron.frame = NSRect(x: x, y: (height - chevronSize) / 2, width: chevronSize, height: chevronSize)
-    }
-}
-
-/// Rows of the branch menu: git actions, then Recent, Local and Remote branches.
-enum BranchMenu {
-    /// A count after an action's title, such as `↓3` of Update project.
-    typealias TitleCount = (text: String, color: RGBA)
-
-    /// A row of the branch lists, before it becomes a menu entry.
-    enum Slot: Equatable {
-        /// Recent, Local or Remote, or a folder of the branches named with slashes.
-        case group(title: String, depth: Int, isFolder: Bool, isCollapsed: Bool)
-        case branch(BranchRef, depth: Int, title: String, inRecent: Bool)
-        /// The branch of an agent's copy, under its full name: only a search shows it.
-        case searchOnly(BranchRef, depth: Int)
-    }
-
-    /// The indent of a row `depth` levels in: a group's rows one step in, a folder's rows two levels deeper and
-    /// under the folder's name, as in the IDE.
-    static func indent(depth: Int) -> CGFloat {
-        guard depth > 0 else { return 0 }
-        return TitleBarMetrics.menuIndent + CGFloat((depth - 1) / 2) * PopupMenu.folderNameOffset
-    }
-
-    /// The counts after Update project and Push…, only the non-zero ones, in the title bar's colours:
-    /// what comes in purple, what goes out green.
-    static func counts(ahead: Int, behind: Int) -> (behind: TitleCount?, ahead: TitleCount?) {
-        (
-            behind > 0 ? (text: "↓\(behind)", color: Theme.Color.statusRemote) : nil,
-            ahead > 0 ? (text: "↑\(ahead)", color: Theme.Color.statusDone) : nil
-        )
-    }
-
-    /// The menu of `entries`: a branch's actions to its right, opened by a click only, since the pointer
-    /// crosses many branches on its way; searchable unless it is a submenu, whose window never takes keys.
-    static func menu(_ entries: [MenuEntry], width: CGFloat, searchable: Bool = true) -> PopupMenu {
-        let menu = PopupMenu(
-            entries,
-            width: width,
-            searchPlaceholder: searchable ? "Search branches and actions" : nil
-        )
-        menu.submenuPlacement = .overlappingRight
-        menu.opensSubmenusOnHover = false
-        return menu
-    }
-
-    /// The rows of the branch menu of a folder of several repositories: Update all projects, Commit…, Push…
-    /// and New branch in all projects…, then Projects, each project with its branch and its own branch menu
-    /// in a submenu.
-    ///
-    /// - Parameters:
-    ///   - root: The folder's project.
-    ///   - projects: Each repository with its branches and tags, in the order of the list.
-    ///   - hooks: The window's actions.
-    /// - Returns: The menu's rows; Commit… commits with one message in each project of the current copy.
-    static func rootEntries(
-        for root: ProjectStore,
-        projects: [(repository: RootRepository, refs: [BranchRef])],
-        hooks: WindowHooks
-    ) -> [MenuEntry] {
-        var entries: [MenuEntry] = []
-        let keymap = root.windowApp?.settings.keymap ?? [:]
-        func action(
-            _ title: String,
-            _ icon: Icon,
-            _ command: String,
-            _ run: @escaping @MainActor @Sendable (WindowHooks, ProjectStore) -> Void
-        ) -> MenuItem {
-            let key = Keymap.keys(ofCommand: command, in: keymap)
-            return MenuItem(title, icon: icon, key: key) { [weak root, weak hooks] in
-                guard let root, let hooks else { return }
-                run(hooks, root)
-            }
-        }
-        let counts = counts(ahead: root.totalAhead, behind: root.totalBehind)
-        var update = action("Update all projects", .update, "update") { $0.perform(.updateAllProjects($1)) }
-        update.titleCount = counts.behind
-        entries.append(.item(update))
-        // One message, a commit in each project with checked files.
-        var commit = action("Commit…", .commit, "commit") { hooks, root in
-            hooks.perform(
-                .commit(
-                    root,
-                    CommitRequest(copy: hooks.currentCopy(of: root), allFiles: false, message: nil) { _ in }
-                )
-            )
-        }
-        let changed = projects.filter { $0.repository.store.gitState.uncommittedCount > 0 }
-            .map(\.repository.project.name)
-        commit.detail = changed.isEmpty ? nil : "in " + changed.joined(separator: ", ")
-        entries.append(.item(commit))
-        var push = action("Push…", .push, "push") { $0.perform(.pushAllProjects($1)) }
-        let pushing = projects.filter { $0.repository.store.gitState.ahead > 0 }.map(\.repository.project.name)
-        push.titleCount = counts.ahead
-        push.detail = pushing.isEmpty ? nil : "in " + pushing.joined(separator: ", ")
-        if pushing.isEmpty {
-            push.isEnabled = false
-            push.note = "up to date"
-        }
-        entries.append(.item(push))
-        entries.append(
-            .item(action("New branch in all projects…", .plus, "newBranch") { $0.perform(.newBranchInAllProjects($1)) })
-        )
-        entries.append(.divider)
-        var group = MenuItem("Projects")
-        group.isGroup = true
-        group.isCollapsible = true
-        group.showsDisclosure = true
-        group.note = "\(projects.count)"
-        entries.append(.item(group))
-        for (repository, refs) in projects {
-            entries.append(.item(projectRow(repository, refs: refs, hooks: hooks)))
-        }
-        return entries
-    }
-
-    /// A project of a folder of several: its name, the branch it is on and what it has to push; its submenu
-    /// is the branch menu of its repository.
-    private static func projectRow(_ repository: RootRepository, refs: [BranchRef], hooks: WindowHooks) -> MenuItem {
-        let store = repository.store
-        var item = MenuItem(repository.project.name, icon: .folder)
-        item.iconColor = Theme.Color.textMuted
-        item.indent = TitleBarMetrics.menuIndent
-        item.note = store.mainName
-        item.titleCount = counts(ahead: store.gitState.ahead, behind: 0).ahead
-        item.showsMore = true
-        item.submenu = { [weak store, weak hooks] in
-            guard let store, let hooks else { return PopupMenu([], width: TitleBarMetrics.projectMenuWidth) }
-            let rows = entries(for: store, refs: refs, hooks: hooks, asProject: true)
-            return menu(rows, width: TitleBarMetrics.projectMenuWidth, searchable: false)
-        }
-        return item
-    }
-
-    /// The rows of the branch menu of one repository: its git actions, then Recent, Local and Remote.
-    ///
-    /// - Parameters:
-    ///   - project: The repository's store.
-    ///   - refs: Its branches and tags.
-    ///   - hooks: The window's actions.
-    ///   - asProject: For the submenu of a project of a folder of several: the actions name the project, carry
-    ///     no shortcut (the keys act on all projects), and Commit… and Push… are off with nothing to do.
-    /// - Returns: The menu's rows.
-    static func entries(
-        for project: ProjectStore,
-        refs: [BranchRef],
-        hooks: WindowHooks,
-        asProject: Bool = false
-    ) -> [MenuEntry] {
-        var entries: [MenuEntry] = []
-        let keymap = project.windowApp?.settings.keymap ?? [:]
-        // The handler gets the hooks as an argument instead of capturing a hook closure: a
-        // captured non-Sendable closure fails region checking in release builds.
-        func action(
-            _ title: String,
-            _ icon: Icon,
-            _ command: String?,
-            count: TitleCount? = nil,
-            off note: String? = nil,
-            _ run: @escaping @MainActor @Sendable (WindowHooks, ProjectStore) -> Void
-        ) {
-            let key = asProject ? nil : command.flatMap { Keymap.keys(ofCommand: $0, in: keymap) }
-            var item = MenuItem(title, icon: icon, key: key) { [weak project, weak hooks] in
-                guard let project, let hooks else { return }
-                run(hooks, project)
-            }
-            item.titleCount = count
-            if let note {
-                item.isEnabled = false
-                item.note = note
-            }
-            entries.append(.item(item))
-        }
-        let counts = counts(ahead: project.gitState.ahead, behind: project.gitState.behind)
-        let name = asProject ? project.repositoryName : nil
-        action(name.map { "Update \($0)" } ?? "Update project", .update, "update", count: counts.behind) {
-            $0.perform(.updateProject($1))
-        }
-        let nothingToCommit = asProject && project.gitState.uncommittedCount == 0
-        action("Commit…", .commit, "commit", off: nothingToCommit ? "nothing to commit" : nil) { hooks, project in
-            hooks.perform(
-                .commit(
-                    project,
-                    CommitRequest(copy: hooks.currentCopy(of: project), allFiles: false, message: nil) { _ in }
-                )
-            )
-        }
-        let upToDate = asProject && project.gitState.isUpToDateWithUpstream
-        action("Push…", .push, "push", count: counts.ahead, off: upToDate ? "up to date" : nil) {
-            $0.perform(.push($1))
-        }
-        entries.append(.divider)
-        action("New branch…", .plus, "newBranch") { $0.perform(.newBranch($1)) }
-        action("Checkout tag or revision…", .tag, nil) { $0.perform(.checkoutRevision($1)) }
-        entries.append(.divider)
-
-        let inWorkspace = project.branchHolders
-        func branchRow(_ ref: BranchRef, depth: Int, title: String, inRecent: Bool) -> MenuEntry {
-            var item = MenuItem(title, icon: .branch)
-            item.submenu = { [weak project, weak hooks] in
-                guard let project, let git = hooks?.git else {
-                    return PopupMenu([], width: Metrics.rowMenuWidth)
-                }
-                return git.branchMenu(project, ref: ref)
-            }
-            item.searchText = ref.name
-            item.indent = Self.indent(depth: depth)
-            item.iconColor = Theme.Color.statusRemote
-            item.star = MenuStar(
-                isOn: { [weak project] in project?.gitState.isFavourite(ref) ?? false },
-                isCurrent: ref.isCurrent,
-                toggle: { [weak project] in project?.gitState.toggleFavourite(ref) }
-            )
-            item.showsMore = true
-            // A workspace's branch can be renamed, starred or branched from here; its menu keeps Checkout and
-            // Delete off.
-            if let workspace = inWorkspace[ref.name], ref.kind == .local {
-                item.note = project.checkedOutNote(holder: workspace)
-                item.noteColor = Theme.Color.statusWaiting
-                item.hint = GitText.heldByAnotherWorktree
-            } else {
-                item.note = inRecent ? ref.upstream : nil
-            }
-            return .item(item)
-        }
-        // Groups and folders fold on a click; a folder's chevron takes a column before its icon.
-        func group(_ title: String, depth: Int, folder: Bool, collapsed: Bool) -> MenuEntry {
-            var item = MenuItem(title, icon: folder ? .folder : nil)
-            item.isGroup = !folder
-            item.isCollapsible = true
-            item.isCollapsed = collapsed
-            item.showsDisclosure = true
-            item.iconColor = Theme.Color.textMuted
-            item.indent = Self.indent(depth: depth)
-            return .item(item)
-        }
-        let favouritesFirst = project.gitState.favouritesFirst
-        for slot in slots(refs, holders: inWorkspace, agents: project.agents, favouritesFirst: favouritesFirst) {
-            switch slot {
-            case .group(let title, let depth, let isFolder, let isCollapsed):
-                entries.append(group(title, depth: depth, folder: isFolder, collapsed: isCollapsed))
-            case .branch(let ref, let depth, let title, let inRecent):
-                entries.append(branchRow(ref, depth: depth, title: title, inRecent: inRecent))
-            case .searchOnly(let ref, let depth):
-                guard case .item(var item) = branchRow(ref, depth: depth, title: ref.name, inRecent: false) else {
-                    continue
-                }
-                item.isSearchOnly = true
-                entries.append(.item(item))
-            }
-        }
-        return entries
-    }
-
-    /// The Recent, Local and Remote lists of `refs`.
-    ///
-    /// - Parameters:
-    ///   - refs: Every branch and tag of the project; tags and `origin/HEAD` are left out.
-    ///   - holders: The copy that has each branch checked out, by branch name; Recent leaves those out.
-    ///   - agents: The agents whose copies' branches stand apart.
-    ///   - favouritesFirst: Splits branches into the favourites, in the order they lead, and the rest.
-    /// - Returns: The rows in menu order. The branches of agents' copies (``isCopyBranch(_:agents:)``) are left
-    ///   out of Recent and stand last in Local and Remote for a search only, unless starred.
-    static func slots(
-        _ refs: [BranchRef],
-        holders: [String: String],
-        agents: AgentRegistry,
-        favouritesFirst: ([BranchRef]) -> (favourites: [BranchRef], others: [BranchRef])
-    ) -> [Slot] {
-        let isCopyBranch = { (ref: BranchRef) in Self.isCopyBranch(ref, agents: agents) }
-        var slots: [Slot] = []
-        let locals = refs.filter { $0.kind == .local }
-        let recent = locals.sorted { ($0.date ?? .distantPast) > ($1.date ?? .distantPast) }
-            .filter { holders[$0.name] == nil && !isCopyBranch($0) }.prefix(TitleBarMetrics.recentBranches)
-        // Branches named with slashes go into folders, as in the IDE: `feature/bots` is `bots` in
-        // `feature`. Folders come first, each in the order its first branch comes.
-        func tree(_ branches: [(ref: BranchRef, name: Substring)], depth: Int, inRecent: Bool = false) {
-            var folders: [Substring] = []
-            var nested: [Substring: [(ref: BranchRef, name: Substring)]] = [:]
-            var leaves: [(ref: BranchRef, name: Substring)] = []
-            for branch in branches {
-                guard let slash = branch.name.firstIndex(of: "/") else {
-                    leaves.append(branch)
-                    continue
-                }
-                let folder = branch.name[..<slash]
-                if nested[folder] == nil { folders.append(folder) }
-                nested[folder, default: []].append((branch.ref, branch.name[branch.name.index(after: slash)...]))
-            }
-            // Recent holds a few branches and shows them; the folders of Local and Remote open on a click.
-            for folder in folders {
-                slots.append(.group(title: String(folder), depth: depth, isFolder: true, isCollapsed: !inRecent))
-                tree(nested[folder] ?? [], depth: depth + 2, inRecent: inRecent)
-            }
-            for leaf in leaves {
-                slots.append(.branch(leaf.ref, depth: depth, title: String(leaf.name), inRecent: inRecent))
-            }
-        }
-        if !recent.isEmpty {
-            slots.append(.group(title: "Recent", depth: 0, isFolder: false, isCollapsed: false))
-            tree(recent.map { ($0, Substring($0.name)) }, depth: 1, inRecent: true)
-        }
-        // Favourites lead their group under their full name, out of their folder: one branch, one place.
-        func branches(_ refs: [BranchRef]) {
-            let parts = favouritesFirst(refs)
-            for ref in parts.favourites {
-                slots.append(.branch(ref, depth: 1, title: ref.name, inRecent: false))
-            }
-            let copies = parts.others.filter { Self.isCopyBranch($0, agents: agents) }
-            let mine = parts.others.filter { !Self.isCopyBranch($0, agents: agents) }
-            tree(mine.map { ($0, Substring($0.name)) }, depth: 1)
-            slots += copies.map { Slot.searchOnly($0, depth: 1) }
-        }
-        if !locals.isEmpty {
-            slots.append(.group(title: "Local", depth: 0, isFolder: false, isCollapsed: true))
-            branches(locals)
-        }
-        let remotes = refs.filter { $0.kind == .remote && !$0.name.hasSuffix("/HEAD") }
-        if !remotes.isEmpty {
-            slots.append(.group(title: "Remote", depth: 0, isFolder: false, isCollapsed: true))
-            // `origin/feature/bots` is `feature/bots` in the `origin` folder.
-            branches(remotes)
-        }
-        return slots
-    }
-
-    /// True for the branch of an agent's copy (``AgentRegistry/isCopyBranch(_:)``), local or on a remote.
-    static func isCopyBranch(_ ref: BranchRef, agents: AgentRegistry) -> Bool {
-        guard ref.kind == .remote else { return agents.isCopyBranch(ref.name) }
-        guard let slash = ref.name.firstIndex(of: "/") else { return false }
-        return agents.isCopyBranch(String(ref.name[ref.name.index(after: slash)...]))
     }
 }

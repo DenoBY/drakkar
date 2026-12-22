@@ -343,9 +343,9 @@ struct BacklogToolbarTests {
         #expect(rows.map(\.item.title) == ["Any", "bug", "feature", "idea", "chore"])
         #expect(rows.map(\.item.note) == ["3", "2", "1", "0", "0"])
         #expect(rows.map(\.item.tick) == [true, false, false, false, false])
-        #expect(rows.dropFirst().map(\.item.monoTitle) == Array(repeating: true, count: rows.count - 1))
-        #expect(rows[1].item.titleColor == Theme.Color.labelBug)
-        #expect(rows[3].item.titleColor == Theme.Color.textMuted)
+        #expect(rows.dropFirst().map(\.item.titleLook.isMono) == Array(repeating: true, count: rows.count - 1))
+        #expect(rows[1].item.titleLook.color == Theme.Color.labelBug)
+        #expect(rows[3].item.titleLook.color == Theme.Color.textMuted)
         #expect(label.background == Theme.Color.surfaceSelected)
 
         #expect(rows[1].accessibilityPerformPress())
@@ -357,7 +357,7 @@ struct BacklogToolbarTests {
         let statuses = bench.menuRows
         #expect(statuses.map(\.item.title) == ["All", "Todo", "In progress", "Done"])
         #expect(statuses.map(\.item.note) == ["2", "2", "0", "0"])
-        #expect(statuses.last?.item.titleColor == Theme.Color.textMuted)
+        #expect(statuses.last?.item.titleLook.color == Theme.Color.textMuted)
         #expect(statuses[1].accessibilityPerformPress())
         #expect(await eventually { try bench.chip("Status").accessibilityValue() as? String == "Todo" })
         #expect(bench.filters.status == .todo)
@@ -423,7 +423,7 @@ struct BacklogToolbarTests {
         let rows = bench.menuRows
         #expect(rows.map(\.item.title) == ["Any", "api", "web"])
         #expect(rows.map(\.item.note) == ["2", "1", "0"])
-        #expect(rows.dropFirst().map(\.item.monoTitle) == Array(repeating: true, count: rows.count - 1))
+        #expect(rows.dropFirst().map(\.item.titleLook.isMono) == Array(repeating: true, count: rows.count - 1))
         #expect(rows[1].accessibilityPerformPress())
         #expect(await eventually { bench.filters.project == "api" })
     }

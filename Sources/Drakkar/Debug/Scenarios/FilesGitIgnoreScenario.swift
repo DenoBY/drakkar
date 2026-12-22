@@ -28,6 +28,11 @@ enum FilesGitIgnoreScenario {
             "Sources/DrakkarUI/Files/FilesSidebarView+Git.swift",
             "Sources/DrakkarState/Files/FileTree.swift",
             "Sources/DrakkarUI/Components/PopupMenu.swift",
+            "Sources/DrakkarUI/Components/MenuItem.swift",
+            "Sources/DrakkarUI/Components/MenuOutline.swift",
+            "Sources/DrakkarUI/Components/MenuParts.swift",
+            "Sources/DrakkarUI/Components/MenuRowView.swift",
+            "Sources/DrakkarUI/Components/MenuSearchRow.swift",
             "Sources/DrakkarUI/Components/SubmenuPanel.swift",
         ),
         summary: "Git › in the tree: Add to .git/info/exclude and Add to .gitignore write the file's line, the row "

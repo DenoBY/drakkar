@@ -377,7 +377,7 @@ struct WorkspaceSettingsReadToolTests {
         // Told apart by output: both runs can start within one second, the precision of `started`.
         setUp(fixture, setup: "echo created")
         let workspace = try await fixture.disk.newWorkspace(in: fixture.project)
-        let ports = try #require(workspace.ports)
+        let ports = try #require(workspace.record.ports)
         let first = try #require(
             fixture.project.services.workspaceRuns.lastRuns(in: PathKey.normalized(workspace.path))
         )
@@ -507,7 +507,7 @@ struct WorkspaceSettingsReadToolTests {
         setUp(fixture, setup: "echo light")
         fixture.project.updatePreferences { $0.fullSetupCommand = #"echo "full $DRAKKAR_WORKSPACE_KEY $PORT""# }
         let workspace = try await fixture.disk.newWorkspace(in: fixture.project)
-        let ports = try #require(workspace.ports)
+        let ports = try #require(workspace.record.ports)
 
         let result = await fixture.call(
             WorkspaceSettingsMCPTools.runWorkspaceSetup,

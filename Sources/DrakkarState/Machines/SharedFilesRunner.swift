@@ -12,6 +12,7 @@ package struct SharedFilesMachine {
     package var isThisMac: Bool
     /// The project's store there.
     package var store: ProjectStore
+    // swiftlint:disable:previous whole_store_carried - carries the project's store on a machine
     /// Whether its host answers now.
     package var isReachable: Bool
 

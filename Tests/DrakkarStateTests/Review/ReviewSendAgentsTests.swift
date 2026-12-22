@@ -40,7 +40,7 @@ struct ReviewSendAgentsTests {
         let (_, exited) = try await claudeTab(in: project)
         let (_, plain) = try await claudeTab(in: project)
         project.tabState.rename(named, to: "tests")
-        titled.sessionTitle = "Fix login redirect on expired session"
+        titled.names.title = "Fix login redirect on expired session"
         project.panePrograms.paneExited(exited, code: 1)
         setup.review.review(project.main)
         let agents = setup.review.sendAgents

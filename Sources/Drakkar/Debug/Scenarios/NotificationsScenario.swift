@@ -141,7 +141,7 @@ enum NotificationsScenario {
             try s.requireTyping(into: pane, in: window)
             // Typed before its prompt, the line may be lost.
             try s.check(
-                s.app.pool.foregroundOfFocusedPane(in: project) == .prompt,
+                s.app.pool.foregrounds.ofFocusedPane(in: project) == .prompt,
                 "the shell at its prompt",
                 got: "the shell still starting"
             )

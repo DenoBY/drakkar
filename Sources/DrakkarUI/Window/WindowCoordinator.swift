@@ -6,10 +6,11 @@ import DrakkarState
 @MainActor
 package final class WindowCoordinator: WindowPerformer {
     private static let log = DrakkarLog(.app)
-    private let store: AppStore
+    private let app: any WindowCoordinatorApp
     private let pool: TerminalPool
     private let hooks: WindowHooks
-    private let projectList: WelcomeStore?
+    private let maker: WindowMaker
+    private let inboxOpening: InboxOpening
     private var controllers: [UUID: ProjectWindowController] = [:]
     private var showsWelcome = false
     /// Welcome and the first run, shown while no project window is open.
@@ -21,12 +22,11 @@ package final class WindowCoordinator: WindowPerformer {
     private var hostShellWindows: [HostLogWindowController] = []
     private var loop: ObservationLoop?
     private var inboxLoop: ObservationLoop?
-    /// True while a project opens for what the Inbox wants shown.
-    private var isOpeningForInbox = false
     /// Where the last Install in terminal typed its command, for See the pane.
     private var lastInstall = InstallTarget()
 
     private struct InstallTarget {
+        // swiftlint:disable:previous ui_logic_whole_store - names the pane See the pane shows
         weak var project: ProjectStore?
         weak var pane: PaneModel?
     }
@@ -40,10 +40,11 @@ package final class WindowCoordinator: WindowPerformer {
     ///   - projectList: The Welcome list, for the project picker under "+" of every window; without
     ///     it "+" opens the folder panel.
     package init(store: AppStore, pool: TerminalPool, hooks: WindowHooks, projectList: WelcomeStore? = nil) {
-        self.store = store
+        app = store
         self.pool = pool
         self.hooks = hooks
-        self.projectList = projectList
+        maker = WindowMaker(store: store, pool: pool, hooks: hooks, projectList: projectList)
+        inboxOpening = InboxOpening(app: store)
     }
 
     package func perform(_ action: WindowAction) {
@@ -67,8 +68,8 @@ package final class WindowCoordinator: WindowPerformer {
             open.comeForward()
             return true
         }
-        guard let pane = store.serverPlaces.hostLogs.open(on: server) else { return false }
-        let controller = HostLogWindowController(server: server, pane: pane, store: store, pool: pool)
+        guard let pane = app.hostTerminals.hostLogs.open(on: server) else { return false }
+        let controller = maker.hostWindow(on: server, showing: pane, of: app.hostTerminals.hostLogs)
         controller.onClose = { [weak self, weak controller] in self?.hostLogWindows.removeAll { $0 === controller } }
         hostLogWindows.append(controller)
         hooks.activateApp()
@@ -85,14 +86,8 @@ package final class WindowCoordinator: WindowPerformer {
             open.comeForward()
             return true
         }
-        guard let pane = store.serverPlaces.hostShells.open(on: server) else { return false }
-        let controller = HostLogWindowController(
-            server: server,
-            pane: pane,
-            store: store,
-            pool: pool,
-            panes: store.serverPlaces.hostShells
-        )
+        guard let pane = app.hostTerminals.hostShells.open(on: server) else { return false }
+        let controller = maker.hostWindow(on: server, showing: pane, of: app.hostTerminals.hostShells)
         controller.onClose = { [weak self, weak controller] in self?.hostShellWindows.removeAll { $0 === controller } }
         hostShellWindows.append(controller)
         hooks.activateApp()
@@ -106,56 +101,18 @@ package final class WindowCoordinator: WindowPerformer {
     /// The questions a quit asks first, a window at a time: "Discard changes?" of each Workspace settings card with
     /// edits.
     package var quitQuestions: [() async -> Bool] {
-        store.appWindows.windows.compactMap { controllers[$0.id]?.quitQuestion }
+        app.projectWindows.compactMap { controllers[$0.id]?.quitQuestion }
     }
 
     /// Starts following the store's windows.
     package func start() {
-        scratchWindow = ScratchWindowController(store: store, pool: pool, hooks: hooks)
+        scratchWindow = maker.scratch()
         loop = ObservationLoop { [weak self] in self?.sync() }
         inboxLoop = ObservationLoop { [weak self] in self?.followInbox() }
     }
 
-    /// Tells the Inbox whether a window shows it, and opens what another part of the app wants shown.
     private func followInbox() {
-        let inbox = store.inbox
-        // Opened first: a change made inside this pass does not start another, and what the screen
-        // selects counts as read only once it is told it opened.
-        openWhatInboxWants()
-        let isShown = store.appWindows.windows.contains { $0.selectedProject?.viewState.isInboxOpen == true }
-        if isShown != inbox.isScreenOpen {
-            if isShown { inbox.screenOpened() } else { inbox.screenClosed() }
-        }
-    }
-
-    private func openWhatInboxWants() {
-        let inbox = store.inbox
-        guard inbox.itemToShow != nil else { return }
-        // A controller outlives its window for a moment: the project it shows may be closed already.
-        let front = frontmostController?.project.flatMap { project in
-            store.appWindows.windows.contains { $0.selectedProject === project } ? project : nil
-        }
-        if let project = front ?? store.appWindows.windows.first?.selectedProject {
-            store.appWindows.select(project)
-            project.viewState.openInbox()
-            inbox.showHandled()
-        } else if store.stateKeeper.isReady, !isOpeningForInbox {
-            isOpeningForInbox = true
-            Task { [weak self] in
-                // With no project known, Welcome stays and the request waits for a project.
-                guard let root = await self?.store.projectToOpenForInbox() else {
-                    self?.isOpeningForInbox = false
-                    return
-                }
-                // Re-check after await: a project may have opened for it, or the request been handled.
-                if let self, self.store.inbox.itemToShow != nil,
-                    self.store.appWindows.windows.first?.selectedProject == nil
-                {
-                    await self.store.open(root)
-                }
-                self?.isOpeningForInbox = false
-            }
-        }
+        inboxOpening.follow(front: { frontmostController?.project })
     }
 
     /// The project window in front, if any.
@@ -179,7 +136,7 @@ package final class WindowCoordinator: WindowPerformer {
             guard response == .OK, let url = panel.url else { return }
             Task { @MainActor [weak self] in
                 guard let self else { return }
-                await self.store.open(url, in: target)
+                await self.app.openChosenFolder(url, in: target)
             }
         }
     }
@@ -265,25 +222,19 @@ package final class WindowCoordinator: WindowPerformer {
     }
 
     private func sync() {
-        let windows = store.appWindows.windows
+        let windows = app.projectWindows
         let alive = Set(windows.map(\.id))
         for (id, controller) in controllers where !alive.contains(id) {
             controllers[id] = nil
             controller.close()
         }
         for model in windows where controllers[model.id] == nil {
-            let controller = ProjectWindowController(
-                model: model,
-                store: store,
-                pool: pool,
-                hooks: hooks,
-                projectList: projectList
-            )
+            let controller = maker.projectWindow(of: model)
             controller.onOpenFolder = { [weak self, weak model] in self?.openFolder(in: model) }
             controllers[model.id] = controller
             controller.showWindow(nil)
         }
-        if store.stateKeeper.isReady, windows.isEmpty {
+        if app.areWindowsRestored, windows.isEmpty {
             if !showsWelcome { showWelcome() }
         } else if showsWelcome {
             showsWelcome = false

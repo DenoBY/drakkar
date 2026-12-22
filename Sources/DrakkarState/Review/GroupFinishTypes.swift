@@ -9,6 +9,7 @@ package struct GroupFinishProject {
     package var worktree: WorkspaceModel
     /// The store that reads the project's repository: the folder's own for the root, else its member.
     package var store: ProjectStore
+    // swiftlint:disable:previous whole_store_carried - carries a repository's store to its merge and removal
     /// The branch checked out in the worktree.
     package var branch: String
     /// Where the project's Merge goes: its main checkout's branch, or the parent workspace's worktree of the

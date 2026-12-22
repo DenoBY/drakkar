@@ -81,7 +81,7 @@ struct WorkspaceListPinTests {
 
     /// How the answer writes the ports of `workspace`.
     private static func ports(_ workspace: WorkspaceModel) throws -> String {
-        try #require(workspace.ports).label
+        try #require(workspace.record.ports).label
     }
 
     /// A JSON object as the answers write it: the keys sorted, each value given as JSON.
@@ -224,7 +224,7 @@ struct WorkspaceListPinTests {
             await fixture.status("search"),
             try Self.search(workspace, ["agent": #""working""#, "agent_status": #""starting""#])
         )
-        pane.startFailure = Date()
+        pane.launch.failure = Date()
         pin(
             await fixture.status("search"),
             try Self.search(workspace, ["agent": #""error""#, "agent_status": #""not started""#])

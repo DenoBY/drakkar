@@ -10,6 +10,7 @@ private struct TrialReport {
     let agentID: String
     /// The project the trial is made in: the folder's own in a folder of several repositories.
     let place: ProjectStore
+    // swiftlint:disable:previous whole_store_carried - carries the project the trial is made in
 
     @MainActor
     func send(

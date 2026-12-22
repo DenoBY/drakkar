@@ -339,7 +339,7 @@ extension ProjectTabs {
         tab.tree = PaneTree.restore(layout.content) { state in
             let pane = PaneModel(kind: state.kind, directory: state.directory)
             pane.lastActivity = state.lastActivity
-            pane.savedName = state.sessionName
+            pane.names.saved = state.sessionName
             tab.panes[pane.id] = pane
             started.append((pane, state))
             return pane.id

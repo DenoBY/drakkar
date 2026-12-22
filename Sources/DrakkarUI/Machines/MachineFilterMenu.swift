@@ -20,7 +20,7 @@ enum MachineFilterMenu {
             item.iconColor = Theme.Color.textMuted
             item.note = choice.detail
             item.tick = selected == choice.machine.name
-            if !choice.machine.health.isReachable { item.titleColor = Theme.Color.textMuted }
+            if !choice.machine.health.isReachable { item.titleLook.color = Theme.Color.textMuted }
             return .item(item)
         }
         return [.item(all), .divider] + machines

@@ -26,11 +26,11 @@ struct ReviewFindTests {
             DiffTextMatch(line: .new(8), range: 9..<12),
         ]
         let rows: [DiffLineID: Int] = [.new(3): 1, .old(8): 5, .new(8): 6]
-        #expect(ReviewFind.current(in: matches, rows: rows, from: nil) == 0)
-        #expect(ReviewFind.current(in: matches, rows: rows, from: (row: 1, column: 4)) == 0)
-        #expect(ReviewFind.current(in: matches, rows: rows, from: (row: 1, column: 5)) == 1)
-        #expect(ReviewFind.current(in: matches, rows: rows, from: (row: 6, column: 3)) == 3)
-        #expect(ReviewFind.current(in: matches, rows: rows, from: (row: 6, column: 10)) == 0)
-        #expect(ReviewFind.current(in: [], rows: rows, from: (row: 0, column: 0)) == nil)
+        #expect(ReviewFind.current(in: matches, row: { rows[$0] }, from: nil) == 0)
+        #expect(ReviewFind.current(in: matches, row: { rows[$0] }, from: (row: 1, column: 4)) == 0)
+        #expect(ReviewFind.current(in: matches, row: { rows[$0] }, from: (row: 1, column: 5)) == 1)
+        #expect(ReviewFind.current(in: matches, row: { rows[$0] }, from: (row: 6, column: 3)) == 3)
+        #expect(ReviewFind.current(in: matches, row: { rows[$0] }, from: (row: 6, column: 10)) == 0)
+        #expect(ReviewFind.current(in: [], row: { rows[$0] }, from: (row: 0, column: 0)) == nil)
     }
 }

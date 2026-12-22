@@ -4,22 +4,14 @@ import DrakkarModel
 import DrakkarState
 import DrakkarTerminal
 
-/// What the quit confirmation decided.
-package enum QuitDecision: Sendable {
-    case quit
-    case stay
-    /// A dialog is open; its answer comes later.
-    case asking
-}
-
 /// The app-level screens and behaviour: Settings, Welcome, the quit confirmation, About, and settings that
 /// apply to the whole app (terminal, shortcuts).
-package final class AppScreens {
-    private let store: AppStore
+package final class AppScreens: QuitDialogs {
+    private let app: any AppScreensApp
     private let terminalApp: TerminalApp
     /// State of the Settings window, kept while it is closed.
     package let settingsModel: SettingsModel
-    private let updates: AppUpdates
+    package let quit: QuitConfirmation
     private let updateWindow: UpdateWindow
     private let version: String
     private var settingsWindow: SettingsWindowController?
@@ -48,9 +40,9 @@ package final class AppScreens {
         settingsActions: SettingsAppActions,
         version: String
     ) {
-        self.store = store
+        app = store
         self.terminalApp = terminalApp
-        self.updates = updates
+        quit = QuitConfirmation(app: store, updates: updates)
         updateWindow = UpdateWindow(updates: updates, store: store)
         self.version = version
         settingsModel = SettingsModel(
@@ -61,6 +53,7 @@ package final class AppScreens {
             actions: settingsActions
         )
         updateWindow.openGeneralSettings = { [weak self] in self?.openSettings(page: SettingsPage.general.rawValue) }
+        quit.dialogs = self
     }
 
     /// Applies terminal settings and shortcuts as they change.
@@ -75,13 +68,14 @@ package final class AppScreens {
 
     /// Opens Settings › Connections when another part of the app asks to.
     private func showConnectionsIfAsked() {
-        guard store.connections.isPageToShow else { return }
+        let requests = app.connectionsPageRequests
+        guard requests.isPageToShow else { return }
         // Not during the pass that reads it: opening the window reads and changes more.
         Task { [weak self] in
-            guard let self, store.connections.isPageToShow else { return }
-            let connection = store.connections.connectionToShow
-            store.connections.pageShown()
-            if let connection, store.connections.entry(named: connection) != nil {
+            guard let self, requests.isPageToShow else { return }
+            let connection = requests.connectionToShow
+            requests.pageShown()
+            if let connection, requests.entry(named: connection) != nil {
                 settingsModel.connectionsPage.select(connection)
             }
             openSettings(page: SettingsPage.connections.rawValue)
@@ -90,12 +84,13 @@ package final class AppScreens {
 
     /// Opens Settings › Automations on what another part of the app asks to show.
     private func showAutomationIfAsked() {
-        guard let request = store.automations.automationToShow else { return }
+        let requests = app.automationsPageRequests
+        guard let request = requests.automationToShow else { return }
         // Not during the pass that reads it: opening the window reads and changes more.
         Task { [weak self] in
-            guard let self, store.automations.automationToShow == request else { return }
-            store.automations.showHandled()
-            settingsModel.automationsPage.show(request, in: store.automations)
+            guard let self, requests.automationToShow == request else { return }
+            requests.showHandled()
+            settingsModel.showAutomation(request)
             openSettings(page: SettingsPage.automations.rawValue)
         }
     }
@@ -117,7 +112,7 @@ package final class AppScreens {
     }
 
     private func applySettings() {
-        let settings = store.settings
+        let settings = app.settings
         let configuration = TerminalConfiguration(settings: settings)
         if configuration != appliedTerminal {
             appliedTerminal = configuration
@@ -147,70 +142,10 @@ package final class AppScreens {
 
     // MARK: - Quit
 
-    /// Asks the questions of a quit in turn: `first`, such as "Discard changes?" of Workspace settings cards with
-    /// edits, then ``confirmQuit(_:)``; the first answer to stay ends it.
-    ///
-    /// - Parameters:
-    ///   - first: The questions before the quit confirmation, each true to go on.
-    ///   - answer: Gets true to quit, false to stay, when a question is a dialog in a window.
-    /// - Returns: The decision when it is known at once; `.asking` when `answer` will get it later.
-    package func confirmQuit(
-        asking first: [() async -> Bool],
-        _ answer: @escaping (Bool) -> Void
-    ) -> QuitDecision {
-        Self.confirmQuit(asking: first, then: { [weak self] in self?.confirmQuit($0) ?? .quit }, answer)
-    }
-
-    /// ``confirmQuit(asking:_:)`` with the quit confirmation `then`.
-    static func confirmQuit(
-        asking first: [() async -> Bool],
-        then confirm: @escaping (@escaping (Bool) -> Void) -> QuitDecision,
-        _ answer: @escaping (Bool) -> Void
-    ) -> QuitDecision {
-        guard !first.isEmpty else { return confirm(answer) }
-        Task { @MainActor in
-            for question in first where !(await question()) {
-                answer(false)
-                return
-            }
-            switch confirm(answer) {
-            case .quit: answer(true)
-            case .stay: answer(false)
-            case .asking: break
-            }
-        }
-        return .asking
-    }
-
-    /// Asks before quitting while agents work or background activities run, when Settings says so.
-    ///
-    /// - Parameter answer: Gets true to quit, false to stay, when the question is a dialog in a window.
-    /// - Returns: The decision when it is known at once; `.asking` when `answer` will get it later.
-    package func confirmQuit(_ answer: @escaping (Bool) -> Void) -> QuitDecision {
-        // Restart to update asked about the busy agents already.
-        guard store.settings.askBeforeQuitWhileWorking, !updates.isRestarting else { return .quit }
-        guard store.hasAgentCopies else { return ask(answer) }
-        // Whose work runs in the agents' copies takes a look at the processes: first that, but not for long.
-        Task { @MainActor [weak self] in
-            guard let self else {
-                answer(true)
-                return
-            }
-            await store.refreshWorkingCopies(timeout: .seconds(1))
-            switch ask(answer) {
-            case .quit: answer(true)
-            case .stay: answer(false)
-            case .asking: break
-            }
-        }
-        return .asking
-    }
-
-    private func ask(_ answer: @escaping (Bool) -> Void) -> QuitDecision {
-        guard store.shouldConfirmQuit else { return .quit }
-        let places = store.busyPlaces
-        let note = store.workingCopiesNote
-        let tasks = store.activities.running
+    package func ask(_ question: QuitQuestion, _ answer: @escaping (QuitAnswer) -> Void) -> QuitDecision {
+        let places = question.places
+        let note = question.note
+        let tasks = question.tasks
         let consequence = BusyAgentsDialog.consequence(
             "Quitting",
             resumed: "later",
@@ -234,18 +169,11 @@ package final class AppScreens {
         let dialog = confirmation.dialog
         let stay: () -> Void = { [weak dialog] in
             dialog?.close()
-            answer(false)
+            answer(.stay)
         }
-        let leave: () -> Void = { [weak self, weak dialog] in
+        let leave: () -> Void = { [weak dialog] in
             dialog?.close()
-            guard let self, dontAsk.isOn else {
-                answer(true)
-                return
-            }
-            Task {
-                await self.store.appSettings.stopAskingBeforeQuit()
-                answer(true)
-            }
+            answer(.quit(asksAgain: !dontAsk.isOn))
         }
         confirmation.cancel.onPress = stay
         dialog.onCancel = stay

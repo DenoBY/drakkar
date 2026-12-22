@@ -234,7 +234,10 @@ extension FormSelect {
         var edit = MenuItem("Edit types…", icon: .gear, action: onEditTypes)
         edit.hint = "Settings › Workspaces & Git"
         entries.append(.item(edit))
-        let menu = PopupMenu(entries, width: NewWorkspaceMetrics.typeMenuWidth)
+        show(PopupMenu(entries, width: NewWorkspaceMetrics.typeMenuWidth), in: window)
+    }
+
+    func show(_ menu: PopupMenu, in window: NSWindow) {
         isOpen = true
         let anchor = convert(bounds, to: nil)
         menu.show(in: window, anchor: anchor, placement: .belowLeading) { [weak self] in self?.isOpen = false }

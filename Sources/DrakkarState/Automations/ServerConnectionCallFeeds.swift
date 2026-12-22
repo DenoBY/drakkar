@@ -4,8 +4,8 @@ import Foundation
 
 /// The calls of connections on this Mac and on each server whose host answers, as they end.
 ///
-/// This Mac's engine tells the calls its journal holds, whoever made them (``ConnectionsStore/takeCalls(_:)``). A
-/// server's go into that journal (``ConnectionsStore/noteServerCalls(_:on:)``), so a server's call shows in its card
+/// This Mac's engine tells the calls its journal holds, whoever made them (``ConnectionCallLog/take(_:)``). A
+/// server's go into that journal (``ConnectionCallLog/noteServerCalls(_:on:)``), so a server's call shows in its card
 /// and is told as this Mac's. The server's own sign-ins to MCP servers come the same way
 /// (``ConnectionSignInsStore/take(_:from:)``).
 final class ServerConnectionCallFeeds {
@@ -33,7 +33,7 @@ final class ServerConnectionCallFeeds {
             let batches = HostConnections(client: client).callBatches()
             thisMac = Task { [weak self] in
                 for await batch in batches {
-                    await self?.app?.connections.takeCalls(batch)
+                    await self?.app?.connections.callLog.take(batch)
                 }
             }
         }
@@ -85,6 +85,6 @@ final class ServerConnectionCallFeeds {
         }
         // A server renamed or gone since is followed under its new name, or not at all.
         guard let app, feeds[server] != nil else { return }
-        await app.connections.noteServerCalls(calls, on: server)
+        await app.connections.callLog.noteServerCalls(calls, on: server)
     }
 }

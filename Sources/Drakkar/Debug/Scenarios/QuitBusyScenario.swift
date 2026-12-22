@@ -21,6 +21,7 @@ enum QuitBusyScenario {
             "Sources/DrakkarUI/Dialogs/BusyAgentsDialog.swift",
             "Sources/DrakkarState/App/AppStore+Welcome.swift",
             "Sources/DrakkarState/App/ActivityCenter.swift",
+            "Sources/DrakkarState/App/QuitConfirmation.swift",
             "Sources/DrakkarUI/Components/Dialog.swift",
         ).adding(Scenarios.tabs),
         summary:

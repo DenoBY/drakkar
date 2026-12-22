@@ -88,6 +88,7 @@ package struct SettingsAppActions {
 /// State of the Settings window: page, search, open dropdown, the shortcut being recorded.
 @Observable
 package final class SettingsModel {
+    // swiftlint:disable:previous ui_logic_whole_store - the pages of every area's settings read it
     package var page: SettingsPage = .general
     /// This Mac and the servers, for Settings › Machines; without them the page is not listed.
     package var machines: MachinesModel?
@@ -196,6 +197,7 @@ package final class SettingsModel {
         loginShell = ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/zsh"
         let families = Set(
             NSFontManager.shared.availableFontNames(with: .fixedPitchFontMask)?.compactMap {
+                // swiftlint:disable:next font_mixed_by_hand - lists the fonts the user can pick
                 NSFont(name: $0, size: DesignTokens.Text.body.size)?.familyName
             } ?? []
         )
@@ -207,6 +209,10 @@ package final class SettingsModel {
     }
 
     var settings: Settings { app.settings }
+
+    func showAutomation(_ request: AutomationShowRequest) {
+        automationsPage.show(request, in: app.automations)
+    }
 
     /// Changes the settings and saves them; every listener gets them at once.
     func update(_ change: (inout Settings) -> Void) {

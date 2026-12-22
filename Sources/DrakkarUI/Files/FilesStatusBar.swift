@@ -123,7 +123,7 @@ package final class FilesStatusBar: Surface {
                 document.language?.displayName ?? TableFile.languageName(of: document.path)
                 ?? (document.isMarkdown ? "Markdown" : "Plain text")
             format.stringValue = document.format.summary
-            server.show(document.languageStatus, project: project.project.name, offline: offline() != nil)
+            server.show(document.languageServer.status, project: project.project.name, offline: offline() != nil)
             showInfo(of: document)
             showTable(of: document)
         } else {
@@ -142,13 +142,13 @@ package final class FilesStatusBar: Surface {
         let text: String
         switch document.content {
         case .picture:
-            text = StatusFileInfo.text(facts: document.viewerFacts, type: type, bytes: document.fileSize)
+            text = StatusFileInfo.text(facts: document.facts.picture, type: type, bytes: document.fileSize)
             showsSave = false
         case .viewer(.video):
-            text = StatusFileInfo.text(video: document.videoFacts, type: type, bytes: document.fileSize)
+            text = StatusFileInfo.text(video: document.facts.video, type: type, bytes: document.fileSize)
             showsSave = false
         case .viewer(.spreadsheet):
-            text = StatusFileInfo.text(spreadsheet: document.spreadsheetFacts, type: type, bytes: document.fileSize)
+            text = StatusFileInfo.text(spreadsheet: document.facts.spreadsheet, type: type, bytes: document.fileSize)
             showsSave = false
         case .viewer:
             text = StatusFileInfo.text(facts: nil, type: type, bytes: document.fileSize)
@@ -160,7 +160,7 @@ package final class FilesStatusBar: Surface {
             showsSave = false
         case .text where document.isSVG && store.markdownMode(of: document) == .preview:
             // The picture of the text as typed: saved or not, the bytes are the buffer's.
-            text = StatusFileInfo.text(facts: document.viewerFacts, type: type, bytes: document.buffer.utf8.count)
+            text = StatusFileInfo.text(facts: document.facts.picture, type: type, bytes: document.buffer.utf8.count)
         case .loading where document.isViewOnly:
             showsTextFields = false
             showsSave = false
@@ -175,14 +175,14 @@ package final class FilesStatusBar: Surface {
 
     /// For a CSV file in Split or Preview: the size of its table, its malformed rows and its delimiter.
     private func showTable(of document: EditorDocument) {
-        let facts = store.markdownMode(of: document) == .editor ? nil : document.tableFacts
+        let facts = store.markdownMode(of: document) == .editor ? nil : document.facts.table
         [tableSize, malformed, delimiter].forEach { $0.isHidden = facts == nil }
         guard let facts else { return }
         tableSize.stringValue = TableSize.text(facts)
         malformed.isHidden = facts.malformedRows.isEmpty
         if !facts.malformedRows.isEmpty {
             malformed.text = "\(TableSize.count(facts.malformedRows.count, "row")) malformed"
-            let next = facts.malformedLines[document.nextMalformed % facts.malformedLines.count]
+            let next = facts.malformedLines[document.facts.nextMalformed % facts.malformedLines.count]
             malformed.toolTip = TableSize.malformedHint(facts.malformedRows, nextLine: next)
         }
         delimiter.text = facts.delimiter.name
@@ -192,7 +192,7 @@ package final class FilesStatusBar: Surface {
 
     /// DELIMITER over the delimiter in the bar: the four with a tick at the one shown, and Detect again.
     private func showDelimiterMenu() {
-        guard let document = store.active, let facts = document.tableFacts, let window else { return }
+        guard let document = store.active, let facts = document.facts.table, let window else { return }
         var entries: [MenuEntry] = [.header("DELIMITER")]
         for choice in CSVDelimiter.allCases {
             var item = MenuItem(choice.name, key: choice.glyph) { [store] in
@@ -230,7 +230,7 @@ package final class FilesStatusBar: Surface {
     private func explainServer() {
         guard let document = store.active else { return }
         let server: LanguageServerNotice
-        switch document.languageStatus {
+        switch document.languageServer.status {
         case .notInstalled(let name, let message):
             server = .notInstalled(name: name, message: message)
         case .failed(let name, let reason):

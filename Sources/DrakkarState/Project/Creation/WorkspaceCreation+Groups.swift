@@ -212,7 +212,7 @@ extension WorkspaceCreation {
             origin: Self.origin(of: request),
             ports: created.ports
         )
-        workspace.groupID = group.id
+        workspace.record.groupID = group.id
         delegate?.followRequesterSession(of: workspace)
         delegate?.linkBacklogTask(of: request, to: workspace)
         self.pending.removeAll { $0.id == pending }

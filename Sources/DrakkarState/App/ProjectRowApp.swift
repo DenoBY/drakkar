@@ -20,6 +20,38 @@ extension AppStore: ProjectRowApp {
     package var rowTrash: any ProjectRowTrash { projectTrash }
 }
 
+extension ProjectRowApp {
+    /// Tells whether the project at `root` can go to the Trash now, or be deleted on its server.
+    ///
+    /// - Parameters:
+    ///   - root: The project's folder.
+    ///   - server: The server's name for a project that lives only there.
+    ///   - machines: The machine list, which knows whether the server answers.
+    /// - Returns: Why it cannot; `nil` when it can.
+    package func removalRefusal(ofProjectAt root: URL, onlyOn server: String?, machines: MachinesModel?) -> String? {
+        if let server, machines?.machine(named: server)?.health.isReachable != true {
+            return "\(server) is offline"
+        }
+        if let open = rowWindows.project(at: root), !open.setups.running.isEmpty || !open.setups.runningFull.isEmpty {
+            return "Its setup is running; try again once it ends"
+        }
+        // The user's own work on it that can still be stopped, such as Add to or a Move of its workspace: the purge
+        // would pull the folder from under it.
+        let name = rowProjects.knownProject(at: root)?.name
+        if let name,
+            let running = activities.activities.first(where: {
+                $0.place == name && $0.starter == .user && $0.cancel != nil
+            })
+        {
+            return "\(running.title) runs; try again once it ends"
+        }
+        if !rowGroups.workspaceGroups(of: root).isEmpty {
+            return "Delete its workspaces of several repositories first"
+        }
+        return nil
+    }
+}
+
 @MainActor
 package protocol ProjectRowWindows: AnyObject {
     func project(at root: URL) -> ProjectStore?

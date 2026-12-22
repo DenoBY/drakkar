@@ -117,6 +117,7 @@ package struct AddedChild {
 package struct AddedChildWorkspace {
     /// The project that makes it.
     package let project: ProjectStore
+    // swiftlint:disable:previous whole_store_carried - carries the project that makes the child
     let child: AddedChild
 
     package var name: String { child.name }

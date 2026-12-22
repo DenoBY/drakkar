@@ -30,7 +30,7 @@ extension DiffView {
     /// For the hover state of the Review harness, which sends no mouse events; the next mouse move
     /// puts ↶ where the mouse is.
     package func showRollbackHover(on line: DiffLineID) {
-        guard scroll(to: line), let index = rowIndexByID[line] else { return }
+        guard scroll(to: line), let index = table.index(of: line) else { return }
         let x = content.gutterX + content.columns.codeX
         updateRollbackHover(at: NSPoint(x: x, y: content.layout.top(of: index) + 1))
         rollbackButton.showsHover = !rollbackButton.isHidden
@@ -48,7 +48,8 @@ extension DiffView {
             return
         }
         let mouse = point ?? content.convert(window.mouseLocationOutsideOfEventStream, from: nil)
-        guard content.visibleRect.contains(mouse), let rows = blockRows(at: mouse.y),
+        guard content.visibleRect.contains(mouse), let index = content.layout.row(at: mouse.y),
+            let rows = table.block(around: index),
             let first = self.rows[rows.lowerBound].line,
             let block = changeBlocks.block(of: first.kind, oldNumber: first.oldNumber, newNumber: first.newNumber)
         else {
@@ -73,16 +74,6 @@ extension DiffView {
         hoveredBlock = nil
         rollbackButton.isHidden = true
         content.hiddenNoteLine = nil
-    }
-
-    /// The rows of the changed block at `y`, `nil` over unchanged code, a fold or a header.
-    private func blockRows(at y: CGFloat) -> ClosedRange<Int>? {
-        guard let index = content.layout.row(at: y), rows[index].line?.change != nil else { return nil }
-        var lower = index
-        while lower > 0, rows[lower - 1].line?.change != nil { lower -= 1 }
-        var upper = index
-        while upper + 1 < rows.count, rows[upper + 1].line?.change != nil { upper += 1 }
-        return lower...upper
     }
 
     private func uniqueBlocks(_ lines: [DiffRowLine]) -> [ChangeBlock] {

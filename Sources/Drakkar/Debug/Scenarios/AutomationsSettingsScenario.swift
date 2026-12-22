@@ -1021,7 +1021,11 @@ enum AutomationsSettingsScenario {
                 ],
                 s: s
             )
-            try s.check(connections.statuses.isEmpty, "nothing asked on General", got: "\(connections.statuses)")
+            try s.check(
+                connections.listings.statuses.isEmpty,
+                "nothing asked on General",
+                got: "\(connections.listings.statuses)"
+            )
         }
 
         // The page list comes first.
@@ -1040,7 +1044,11 @@ enum AutomationsSettingsScenario {
                 "the tool primrose.prod.exec",
                 got: "not there"
             )
-            try s.check(connections.statuses["prod-logs"] == nil, "SSH not asked", got: "\(connections.statuses)")
+            try s.check(
+                connections.listings.statuses["prod-logs"] == nil,
+                "SSH not asked",
+                got: "\(connections.listings.statuses)"
+            )
         }
         await s.shot("tools", of: settings)
         try await boundElsewhere(s, settings: settings)

@@ -119,10 +119,11 @@ extension DiffView {
         if let windowPoint {
             return definitionWord(at: content.convert(windowPoint, from: nil))?.position
         }
-        guard let textPick, let index = rowIndexByID[textPick.line], let number = rows[index].line?.newNumber else {
+        guard let pick = picks.text, let index = table.index(of: pick.line), let number = rows[index].line?.newNumber
+        else {
             return nil
         }
-        return BufferPosition(line: number - 1, column: textPick.range.lowerBound)
+        return BufferPosition(line: number - 1, column: pick.range.lowerBound)
     }
 
     /// Another file, or the same file read again: ranges and answers no longer hold.
@@ -144,7 +145,7 @@ extension DiffView {
         let starts = definitionHover.lineStarts
         let shown = definitionHover.link.link.flatMap { range -> DiffTextSelection? in
             guard let line = Self.line(containing: range.lowerBound, in: starts),
-                let row = rowIndexByID[.new(line + 1)]
+                let row = table.index(of: .new(line + 1))
             else { return nil }
             let start = starts[line]
             return DiffTextSelection(row: row, range: (range.lowerBound - start)..<(range.upperBound - start))
@@ -164,7 +165,7 @@ extension DiffView {
 
     /// Where a piece of a line's code is drawn, a row high, in window points; `nil` while its line is not a row.
     package func windowRect(of piece: DiffTextMatch) -> NSRect? {
-        guard let row = rowIndexByID[piece.line], let span = content.codeSpan(row: row, range: piece.range) else {
+        guard let row = table.index(of: piece.line), let span = content.codeSpan(row: row, range: piece.range) else {
             return nil
         }
         let rect = NSRect(

@@ -326,7 +326,9 @@ struct LiveClaudeTests {
                 return parts.count == 2 && BranchName.defaultTypes.contains(String(parts[0]))
             }
         )
-        #expect(children.allSatisfy { $0.createdBy == .agent && $0.parentBranch == "feature/login-redirect" })
+        #expect(
+            children.allSatisfy { $0.record.createdBy == .agent && $0.record.parentBranch == "feature/login-redirect" }
+        )
         #expect(project.topLevelWorkspaces.map(\.path) == [parent.path])
 
         // 3: one question covers the batch; the agents wait for it.
@@ -339,7 +341,7 @@ struct LiveClaudeTests {
         #expect(project.activeTabID == activeBefore)
         for child in children {
             let tab = try #require(project.tabState.tab(for: child))
-            let task = child.task ?? ""
+            let task = child.record.task ?? ""
             #expect(!task.isEmpty)
             #expect(tab.customTitle == child.branch?.split(separator: "/").last.map(String.init))
             #expect(await eventually { tab.agentPane?.command?.command?.contains(" -- ") == true })
@@ -1281,7 +1283,7 @@ struct LiveClaudeTests {
             )
         )
         let group = try #require(disk.app.workspaceGroups.all.first)
-        let model = try #require(root.workspaces.first { $0.groupID == group.id })
+        let model = try #require(root.workspaces.first { $0.record.groupID == group.id })
         let tab = try #require(root.tabs(for: model).first)
         let pane = try #require(tab.orderedPanes.first)
         let fixture = Fixture(

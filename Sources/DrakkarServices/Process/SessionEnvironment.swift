@@ -26,6 +26,7 @@ package enum SessionEnvironment {
     /// spawns do not inherit them: libghostty only adds a pane's variables, it cannot remove one.
     package static func scrubProcess() {
         for name in ProcessInfo.processInfo.environment.keys where isForeign(name) {
+            // swiftlint:disable:next process_environment - at launch, before libghostty starts
             unsetenv(name)
         }
     }

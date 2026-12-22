@@ -34,9 +34,9 @@ struct RetiredPane {
         kind = pane.kind
         directory = pane.directory
         sessionID = pane.sessionID
-        sessionName = pane.sessionName
+        sessionName = pane.names.shown
         hasTranscript = pane.hasTranscript
-        unlaunchedStart = pane.unlaunchedStart
+        unlaunchedStart = pane.launch.unlaunched
         lastActivity = pane.lastActivity
         generation = pane.generation
     }
@@ -45,9 +45,9 @@ struct RetiredPane {
     func restored(stoppedAt date: Date) -> PaneModel {
         let pane = PaneModel(id: id, kind: kind, directory: directory)
         pane.sessionID = sessionID
-        pane.savedName = sessionName
+        pane.names.saved = sessionName
         pane.hasTranscript = hasTranscript
-        pane.unlaunchedStart = unlaunchedStart
+        pane.launch.unlaunched = unlaunchedStart
         pane.lastActivity = lastActivity
         pane.generation = generation
         pane.status = .stopped

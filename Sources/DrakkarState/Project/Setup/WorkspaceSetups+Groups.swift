@@ -103,7 +103,7 @@ extension WorkspaceSetups {
         if let failure { markRunningAgain(failure, at: folder) }
         let waiter =
             waiter ?? failure.map { .agent($0.agent, runs: $0.agentRuns) }
-            ?? .agent(delegate?.workspace(at: folder)?.lastAgent ?? .defaultAgent, runs: true)
+            ?? .agent(Self.nextAgent(of: delegate?.workspace(at: folder)), runs: true)
         // Unstructured: the setups must outlive the MCP request when they take longer than the answer may wait.
         let task = Task {
             var runs: [GroupSetupRun] = []

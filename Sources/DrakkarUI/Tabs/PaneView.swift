@@ -190,7 +190,7 @@ package final class PaneView: Surface {
         name.color = isAgent ? Theme.Color.textPrimary : Theme.Color.textMuted
         path.stringValue = displayPath(in: project)
         let status = pane.displayStatus
-        if pane.startFailure != nil, !isAgent {
+        if pane.launch.failure != nil, !isAgent {
             // Shells show no status otherwise; a pane where nothing runs says so either way.
             self.status.isHidden = false
             self.status.show(.idle, word: "not started", color: Theme.Color.textMuted)
@@ -204,7 +204,7 @@ package final class PaneView: Surface {
         // The frame marks the focused split; a lone pane needs none (the 1pt inset stays, so nothing shifts).
         updateFrameMark()
         // A session that ended with its server tells Lost in the link's strip instead.
-        exitStrip.isHidden = pane.exit == nil || pane.endedWithMachine != nil
+        exitStrip.isHidden = pane.exit == nil || pane.launch.endedWithMachine != nil
         if let exit = pane.exit { exitStrip.show(.exited(exit, of: pane.kind)) }
         showStartFailure(in: project)
         showLink(in: project)
@@ -221,7 +221,7 @@ package final class PaneView: Surface {
     }
 
     private func updateContent(_ project: ProjectStore) {
-        if let missing = pane.agentMissing {
+        if let missing = pane.launch.agentMissing {
             terminal?.endSearch()
             terminal?.removeFromSuperview()
             terminal = nil
@@ -534,8 +534,8 @@ extension PaneView {
     /// The strip of a terminal that did not start: for a server's agent, why, with Retry and, when the setup installs
     /// what was missing, Set up….
     private func showStartFailure(in project: ProjectStore) {
-        let failure = pane.startFailure
-        let server = failure == nil ? nil : pane.serverStartFailure
+        let failure = pane.launch.failure
+        let server = failure == nil ? nil : pane.launch.serverFailure
         startStrip.isHidden = failure == nil || server != nil
         let kind: ExitStrip.Kind? =
             switch server {
@@ -562,7 +562,7 @@ extension PaneView {
     /// Set up… of a server whose agent's program is missing: its setup, at the install; Retry otherwise.
     private func fixServerStart() {
         guard let project else { return }
-        guard pane.serverStartFailure == .agentNotInstalled,
+        guard pane.launch.serverFailure == .agentNotInstalled,
             let machine = hooks.machines?.machine(of: .branch(project.project.root.path))
         else {
             project.panePrograms.restart(pane)
@@ -607,7 +607,7 @@ extension PaneView {
         let machine = marks?.machine(ofCopy: path, place: root, onServer: onServer)
         var link = marks?.link(ofCopy: path, place: root, onServer: onServer)
         // The agent's own session ended with its server: Lost, whatever the server does now.
-        if let ended = pane.endedWithMachine, pane.exit != nil {
+        if let ended = pane.launch.endedWithMachine, pane.exit != nil {
             link = .lost(at: Self.lostTime(ended))
         }
         roundTrip.follow(machine?.name, in: marks?.machines, link: link)

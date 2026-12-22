@@ -126,8 +126,8 @@ package final class FileLanguageServers {
     // MARK: - Lifecycle of a file on the server
 
     func openLanguageServer(for document: EditorDocument) async {
-        document.serverStarts += 1
-        defer { document.serverStarts -= 1 }
+        document.languageServer.starts += 1
+        defer { document.languageServer.starts -= 1 }
         let path = Self.serverPath(of: document)
         let firstLine = String(document.buffer.prefix { $0 != "\n" })
         let servers = servers
@@ -140,10 +140,10 @@ package final class FileLanguageServers {
         guard isOpen(document, at: path) else { return await startAgainIfRenamed(document) }
         switch availability {
         case .unsupported:
-            document.languageStatus = .none
+            document.languageServer.status = .none
             return
         case .notInstalled(let language, let message):
-            document.languageStatus = .notInstalled(
+            document.languageServer.status = .notInstalled(
                 Self.serverName(message: message, language: language),
                 message: message
             )
@@ -152,7 +152,7 @@ package final class FileLanguageServers {
             let name = nameServer(executable, of: language)
             // A server can run the repository's code, so it waits for the project's Start.
             guard serversAllowed else {
-                document.languageStatus = .off(name)
+                document.languageServer.status = .off(name)
                 return
             }
             await startInstalledServer(name, for: document, path: path, firstLine: firstLine)
@@ -163,7 +163,7 @@ package final class FileLanguageServers {
     private func startInstalledServer(_ name: String, for document: EditorDocument, path: String, firstLine: String)
         async
     {
-        document.languageStatus = .starting(name)
+        document.languageServer.status = .starting(name)
         do {
             let session = try await servers.session(
                 forFile: path,
@@ -178,7 +178,7 @@ package final class FileLanguageServers {
             // Re-check after await: Revoke stops the servers and takes the tabs off them. The pool
             // may have started this one after Revoke's stop, so it stops again.
             guard serversAllowed else {
-                document.languageStatus = .off(name)
+                document.languageServer.status = .off(name)
                 await servers.stopAll()
                 return
             }
@@ -189,27 +189,27 @@ package final class FileLanguageServers {
                 capabilities: capabilities,
                 findsProjectReferences: findsProjectReferences
             )
-            document.server = server
-            document.outdateUsage(everywhere: true)
+            document.languageServer.current = server
+            document.members.outdate(everywhere: true)
             try await session.synchronize(path: path, text: document.buffer)
             // Re-check after await: a close or another start took the tab's server meanwhile.
-            guard document.server?.id == server.id else { return }
-            document.languageStatus = Self.status(await session.state(), name: name)
+            guard document.languageServer.current?.id == server.id else { return }
+            document.languageServer.status = Self.status(await session.state(), name: name)
             // Not awaited: the start of the next tab must not wait for a server that may still index.
             Task { await refreshSemanticTokens(of: document, on: server) }
             lookForUnusedMembers(in: document)
         } catch {
             // Revoke cancels a start in flight, which ends in an error of the server, not a failure.
             guard serversAllowed else {
-                document.languageStatus = .off(name)
+                document.languageServer.status = .off(name)
                 return
             }
             if error is CancellationError { return }
             // A crash during a restart has its next restart waiting already: it is still starting.
-            if let key = document.server?.key, serverRestarts[key] != nil {
-                document.languageStatus = .starting(name)
+            if let key = document.languageServer.current?.key, serverRestarts[key] != nil {
+                document.languageServer.status = .starting(name)
             } else {
-                document.languageStatus = .failed(name, reason: FilesStore.describe(error))
+                document.languageServer.status = .failed(name, reason: FilesStore.describe(error))
             }
         }
     }
@@ -219,7 +219,7 @@ package final class FileLanguageServers {
     package func recheckMissingServers() {
         recheckReviewedServer()
         for document in tabs {
-            guard case .notInstalled(let name, _) = document.languageStatus else { continue }
+            guard case .notInstalled(let name, _) = document.languageServer.status else { continue }
             let path = Self.serverPath(of: document)
             let copy = Self.serverCopy(of: document)
             let firstLine = String(document.buffer.prefix { $0 != "\n" })
@@ -228,10 +228,11 @@ package final class FileLanguageServers {
                 guard case .available = await servers.availability(forFile: path, in: copy, firstLine: firstLine)
                 else { return }
                 // Re-check after await: another look may have started it, or the tab closed.
-                guard case .notInstalled = document.languageStatus, tabs.contains(where: { $0 === document }) else {
+                guard case .notInstalled = document.languageServer.status, tabs.contains(where: { $0 === document })
+                else {
                     return
                 }
-                document.languageStatus = .starting(name)
+                document.languageServer.status = .starting(name)
                 await openLanguageServer(for: document)
             }
         }
@@ -249,14 +250,14 @@ package final class FileLanguageServers {
     /// back to starting.
     func liveServer(of document: EditorDocument, restartingFailed: Bool = false) async -> DocumentServer? {
         // Only the user's click on the status starts a server that crashed too often.
-        if case .crashedRepeatedly = document.languageStatus { return nil }
-        if let key = document.server?.key, serverRestarts[key] != nil { return nil }
+        if case .crashedRepeatedly = document.languageServer.status { return nil }
+        if let key = document.languageServer.current?.key, serverRestarts[key] != nil { return nil }
         let failed: Bool
-        if case .failed = document.languageStatus { failed = true } else { failed = false }
-        guard let server = document.server else {
-            guard restartingFailed, failed, document.serverStarts == 0 else { return nil }
+        if case .failed = document.languageServer.status { failed = true } else { failed = false }
+        guard let server = document.languageServer.current else {
+            guard restartingFailed, failed, document.languageServer.starts == 0 else { return nil }
             await openLanguageServer(for: document)
-            return document.server
+            return document.languageServer.current
         }
         if await server.session.isAlive() {
             await servers.markUsed(server.key)
@@ -265,12 +266,12 @@ package final class FileLanguageServers {
         guard !failed || restartingFailed else { return nil }
         // Re-check after await: another request may have bound a new server already, or a start
         // may be under way.
-        guard document.server?.id == server.id, tabs.contains(where: { $0 === document }) else {
-            return document.server
+        guard document.languageServer.current?.id == server.id, tabs.contains(where: { $0 === document }) else {
+            return document.languageServer.current
         }
-        guard document.serverStarts == 0 else { return nil }
+        guard document.languageServer.starts == 0 else { return nil }
         await openLanguageServer(for: document)
-        return document.server
+        return document.languageServer.current
     }
 
     /// Starts the server of `document` from a click on its status: one the pool stopped, and the
@@ -278,13 +279,13 @@ package final class FileLanguageServers {
     /// often, whose crashes are forgotten, in every tab it serves; or one the project has not
     /// allowed yet, which the click allows as Start does.
     package func startServer(of document: EditorDocument) async {
-        switch document.languageStatus {
+        switch document.languageServer.status {
         case .off:
             project?.allowLanguageServers()
         case .stoppedByPool:
             _ = await liveServer(of: document)
         case .crashedRepeatedly:
-            guard let key = document.server?.key else {
+            guard let key = document.languageServer.current?.key else {
                 await openLanguageServer(for: document)
                 return
             }
@@ -292,8 +293,8 @@ package final class FileLanguageServers {
             if reviewHold?.server?.key == key, case .crashedRepeatedly = reviewServerStatus {
                 await startReviewedServer()
             }
-            for tab in tabs where tab.server?.key == key {
-                guard case .crashedRepeatedly = tab.languageStatus else { continue }
+            for tab in tabs where tab.languageServer.current?.key == key {
+                guard case .crashedRepeatedly = tab.languageServer.status else { continue }
                 await openLanguageServer(for: tab)
             }
         default:
@@ -303,7 +304,7 @@ package final class FileLanguageServers {
 
     /// The file's server while it runs, never a new one.
     func runningServer(of document: EditorDocument) async -> DocumentServer? {
-        guard let server = document.server, await server.session.isAlive() else { return nil }
+        guard let server = document.languageServer.current, await server.session.isAlive() else { return nil }
         return server
     }
 
@@ -315,10 +316,10 @@ package final class FileLanguageServers {
     ///     text from disk, Take and Apply, which only reach a running one: a reload in a tab of
     ///     every language would start and stop servers around the pool.
     func textChanged(_ document: EditorDocument, startingServer: Bool = true) {
-        guard document.server != nil else { return }
+        guard document.languageServer.current != nil else { return }
         lookForUnusedMembers(in: document, after: Self.usageDelay)
-        document.syncTask?.cancel()
-        document.syncTask = Task { [weak self, weak document] in
+        document.languageServer.syncTask?.cancel()
+        document.languageServer.syncTask = Task { [weak self, weak document] in
             try? await Task.sleep(for: Self.syncDelay)
             guard !Task.isCancelled, let self, let document else { return }
             let server =
@@ -339,10 +340,10 @@ package final class FileLanguageServers {
     /// of a server before it.
     func refreshSemanticTokens(of document: EditorDocument, on server: DocumentServer) async {
         guard server.capabilities.semanticTokensLegend != nil else {
-            if !document.semanticTokens.isEmpty { document.semanticTokens = [] }
+            if !document.languageServer.semanticTokens.isEmpty { document.languageServer.semanticTokens = [] }
             return
         }
-        let ticket = document.semanticTokenReads.start()
+        let ticket = document.languageServer.tokenReads.start()
         let answer: SemanticTokensResult?
         do {
             answer = try await server.session.semanticTokens(path: Self.serverPath(of: document))
@@ -354,10 +355,11 @@ package final class FileLanguageServers {
         }
         // Re-check after await: a newer request or another server may have come; typing meanwhile
         // is moved over below.
-        guard let result = answer, document.semanticTokenReads.isNewest(ticket), document.server?.id == server.id
+        guard let result = answer, document.languageServer.tokenReads.isNewest(ticket),
+            document.languageServer.current?.id == server.id
         else { return }
         let moved = SemanticTokens.moved(result.tokens, from: result.text, to: document.buffer)
-        if moved != document.semanticTokens { document.semanticTokens = moved }
+        if moved != document.languageServer.semanticTokens { document.languageServer.semanticTokens = moved }
     }
 
     func languageServerSaved(_ document: EditorDocument) async {
@@ -366,7 +368,7 @@ package final class FileLanguageServers {
         let path = Self.serverPath(of: document)
         // The pending `didChange` goes first: `didSave` must not reach the server ahead of the
         // text it saved. The cancel can stop a request for colours too, so they are asked again.
-        document.syncTask?.cancel()
+        document.languageServer.syncTask?.cancel()
         try? await server.session.synchronize(path: path, text: document.buffer)
         try? await server.session.save(path: path)
         Task { await refreshSemanticTokens(of: document, on: server) }
@@ -375,16 +377,16 @@ package final class FileLanguageServers {
     /// Moves the squiggles with an edit, until the server publishes for the new text: a
     /// squiggle the edit cut into goes, the others keep to the text they marked.
     func moveDiagnostics(of document: EditorDocument, to text: String) {
-        guard !document.diagnostics.isEmpty else { return }
-        let moved = Self.diagnostics(document.diagnostics, from: document.buffer, to: text)
-        if moved != document.diagnostics { document.diagnostics = moved }
+        guard !document.languageServer.diagnostics.isEmpty else { return }
+        let moved = Self.diagnostics(document.languageServer.diagnostics, from: document.buffer, to: text)
+        if moved != document.languageServer.diagnostics { document.languageServer.diagnostics = moved }
     }
 
     func closeLanguageServer(of document: EditorDocument) async {
-        document.syncTask?.cancel()
-        document.usageTask?.cancel()
-        guard let server = document.server else { return }
-        document.server = nil
+        document.languageServer.syncTask?.cancel()
+        document.members.task?.cancel()
+        guard let server = document.languageServer.current else { return }
+        document.languageServer.current = nil
         // Another tab may show the same file; the server keeps it then.
         guard !tabs.contains(where: { $0.url == document.url && $0 !== document }) else { return }
         try? await server.session.close(path: Self.serverPath(of: document))
@@ -398,7 +400,7 @@ package final class FileLanguageServers {
     /// One question for the project: every tab shows the same bar until Start or Not now.
     package var asksToStartServers: Bool {
         guard project?.languageServerTrust == .undecided else { return false }
-        return tabs.contains { $0.languageStatus.isOff }
+        return tabs.contains { $0.languageServer.status.isOff }
     }
 
     var serversAllowed: Bool {
@@ -408,9 +410,9 @@ package final class FileLanguageServers {
     /// Starts a server in each tab that waited for the project's permission.
     func startWaitingServers() {
         startWaitingReviewedServer()
-        let waiting = tabs.filter(\.languageStatus.isOff)
+        let waiting = tabs.filter(\.languageServer.status.isOff)
         for document in waiting {
-            if case .off(let name) = document.languageStatus { document.languageStatus = .starting(name) }
+            if case .off(let name) = document.languageServer.status { document.languageServer.status = .starting(name) }
         }
         Task {
             for document in waiting where tabs.contains(where: { $0 === document }) {
@@ -431,13 +433,13 @@ package final class FileLanguageServers {
         endServerStarts { _ in true }
         reviewedServersRevoked()
         for document in tabs {
-            guard let name = document.languageStatus.runningServerName else { continue }
-            document.syncTask?.cancel()
-            document.server = nil
-            document.diagnostics = []
-            document.semanticTokens = []
+            guard let name = document.languageServer.status.runningServerName else { continue }
+            document.languageServer.syncTask?.cancel()
+            document.languageServer.current = nil
+            document.languageServer.diagnostics = []
+            document.languageServer.semanticTokens = []
             forgetUnusedMembers(of: document)
-            document.languageStatus = .off(name)
+            document.languageServer.status = .off(name)
         }
         await languageServers?.stopAll()
     }
@@ -492,12 +494,12 @@ package final class FileLanguageServers {
             followServerStart(key, serial: serial, state: state)
             serverStateChanged(key, to: state)
         case .diagnostics(let key, let params, let text):
-            for document in tabs where document.server?.key == key {
+            for document in tabs where document.languageServer.current?.key == key {
                 guard DocumentURI(path: Self.serverPath(of: document)) == params.uri,
-                    let encoding = document.server?.capabilities.positionEncoding
+                    let encoding = document.languageServer.current?.capabilities.positionEncoding
                 else { continue }
                 // The ranges are in the text the server has, which typing may have left behind.
-                document.diagnostics = Self.diagnostics(
+                document.languageServer.diagnostics = Self.diagnostics(
                     Self.diagnostics(params.diagnostics, in: text, encoding: encoding),
                     from: text,
                     to: document.buffer
@@ -507,8 +509,8 @@ package final class FileLanguageServers {
             serverStartEnded(key, serial: serial)
             serverStopped(key)
         case .semanticTokensChanged(let key):
-            for document in tabs where document.server?.key == key {
-                guard let server = document.server else { continue }
+            for document in tabs where document.languageServer.current?.key == key {
+                guard let server = document.languageServer.current else { continue }
                 Task { await refreshSemanticTokens(of: document, on: server) }
             }
         }
@@ -519,15 +521,15 @@ package final class FileLanguageServers {
             let status = Self.status(state, name: server.name)
             if reviewServerStatus != status { reviewServerStatus = status }
         }
-        for document in tabs where document.server?.key == key {
-            guard let server = document.server else { continue }
+        for document in tabs where document.languageServer.current?.key == key {
+            guard let server = document.languageServer.current else { continue }
             let status = Self.status(state, name: server.name)
-            guard document.languageStatus != status else { continue }
-            document.languageStatus = status
+            guard document.languageServer.status != status else { continue }
+            document.languageServer.status = status
             // Colours and uses asked for while the server indexed can miss what it had not read yet.
             if state == .ready {
                 Task { await refreshSemanticTokens(of: document, on: server) }
-                document.outdateUsage(everywhere: true)
+                document.members.outdate(everywhere: true)
                 lookForUnusedMembers(in: document)
             }
         }
@@ -540,9 +542,9 @@ package final class FileLanguageServers {
     /// starts it. A crash counts when it is of the tabs' or Review's server or of a newer one still
     /// starting in its place; the late report of a server a request has replaced already does not.
     private func serverCrashed(_ key: LanguageServerKey, serial: Int, reason: String) {
-        let documents = tabs.filter { $0.server?.key == key }
+        let documents = tabs.filter { $0.languageServer.current?.key == key }
         let reviewed = reviewHold?.server.flatMap { $0.key == key ? $0 : nil }
-        let servers = documents.compactMap(\.server) + (reviewed.map { [$0] } ?? [])
+        let servers = documents.compactMap(\.languageServer.current) + (reviewed.map { [$0] } ?? [])
         guard let name = servers.first?.name, let newest = servers.map(\.session.serial).max(), serial >= newest,
             serial > countedCrashes[key, default: 0]
         else { return }
@@ -550,12 +552,12 @@ package final class FileLanguageServers {
         guard let pause = serverCrashes.record(key, at: .now, firstPause: services.serverRestartPause) else {
             serverRestarts.removeValue(forKey: key)?.cancel()
             let line = Self.lastLine(of: reason)
-            for document in documents { document.languageStatus = .crashedRepeatedly(name, reason: line) }
+            for document in documents { document.languageServer.status = .crashedRepeatedly(name, reason: line) }
             if reviewed != nil { reviewServerStatus = .crashedRepeatedly(name, reason: line) }
             return
         }
         Self.log.notice("\(key.language) server crashed; starting it again")
-        for document in documents { document.languageStatus = .starting(name) }
+        for document in documents { document.languageServer.status = .starting(name) }
         if reviewed != nil { reviewServerStatus = .starting(name) }
         serverRestarts[key]?.cancel()
         let wait = services.waitBeforeRestart
@@ -572,16 +574,16 @@ package final class FileLanguageServers {
         // Review's file first, the same way as a tab below.
         guard await restartReviewedServer(after: key) else { return }
         // Re-check after the pause: tabs may have closed, or a request started the server already.
-        for document in tabs where document.server?.key == key {
+        for document in tabs where document.languageServer.current?.key == key {
             // A crash during this restart has the next one waiting: the other tabs wait for it.
             guard serverRestarts[key] == nil else { return }
-            switch document.languageStatus {
+            switch document.languageServer.status {
             case .starting, .failed: await openLanguageServer(for: document)
             default: continue
             }
             // A start that failed before its crash report came: the report schedules the next
             // restart, which the other tabs wait for.
-            if case .failed = document.languageStatus { return }
+            if case .failed = document.languageServer.status { return }
         }
     }
 
@@ -596,9 +598,9 @@ package final class FileLanguageServers {
     /// A failure keeps its reason, and a tab already starting a new server keeps saying so.
     private func serverStopped(_ key: LanguageServerKey) {
         reviewedServerStopped(key)
-        for document in tabs where document.server?.key == key {
-            guard let server = document.server else { continue }
-            let status = document.languageStatus
+        for document in tabs where document.languageServer.current?.key == key {
+            guard let server = document.languageServer.current else { continue }
+            let status = document.languageServer.status
             switch status {
             case .failed, .starting: continue
             default: break
@@ -606,10 +608,10 @@ package final class FileLanguageServers {
             Task {
                 // Re-check after await: a request may have bound a new server with the same key, and
                 // its start may have moved the status on.
-                guard await !server.session.isAlive(), document.server?.id == server.id,
-                    document.languageStatus == status
+                guard await !server.session.isAlive(), document.languageServer.current?.id == server.id,
+                    document.languageServer.status == status
                 else { return }
-                document.languageStatus = .stoppedByPool(server.name)
+                document.languageServer.status = .stoppedByPool(server.name)
             }
         }
     }

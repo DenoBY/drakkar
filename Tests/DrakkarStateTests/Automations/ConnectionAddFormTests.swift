@@ -7,21 +7,21 @@ import Testing
 
 @MainActor
 private final class HeldTests {
-    private(set) var tried: [ConnectionsStore.Draft] = []
+    private(set) var tried: [ConnectionTester.Draft] = []
     private var gates: [Latch] = []
-    private var answers: [ConnectionsStore.DraftResult] = []
+    private var answers: [ConnectionTester.DraftResult] = []
 
-    func run(_ draft: ConnectionsStore.Draft) async -> ConnectionsStore.DraftResult {
+    func run(_ draft: ConnectionTester.Draft) async -> ConnectionTester.DraftResult {
         let index = tried.count
         tried.append(draft)
         // The form's cancel does not end the wait: the server answers late, and the form must drop the answer.
         gates.append(Latch(endsOnCancellation: false))
-        answers.append(ConnectionsStore.DraftResult(state: .running))
+        answers.append(ConnectionTester.DraftResult(state: .running))
         await gates[index].wait()
         return answers[index]
     }
 
-    func answer(_ index: Int, _ result: ConnectionsStore.DraftResult) {
+    func answer(_ index: Int, _ result: ConnectionTester.DraftResult) {
         answers[index] = result
         gates[index].open()
     }
@@ -45,8 +45,8 @@ private final class TrustSpy {
 @MainActor
 @Suite("What Add connection and Change key decide", .hangGuard)
 struct ConnectionAddFormTests {
-    private static let passed = ConnectionsStore.DraftResult(state: .passed(.connected(seconds: 0.4)))
-    private static let failed = ConnectionsStore.DraftResult(
+    private static let passed = ConnectionTester.DraftResult(state: .passed(.connected(seconds: 0.4)))
+    private static let failed = ConnectionTester.DraftResult(
         state: .failed(ConnectionFailure(.keyNotAccepted, detail: "The server refused the key."))
     )
     private static let twoServers = """
@@ -330,7 +330,7 @@ struct ConnectionAddFormTests {
         let form = Self.form(ConnectionAddDraft(text: #"{"mcpServers": {"logs": {"command": "npx"}}}"#), tests: tests)
         form.startTest()
         #expect(await eventually { tests.tried.count == 1 })
-        tests.answer(0, ConnectionsStore.DraftResult(state: .passed(.started(tools: 14))))
+        tests.answer(0, ConnectionTester.DraftResult(state: .passed(.started(tools: 14))))
         await form.testing?.value
         #expect(form.passedWords == "Started · 14 tools")
     }
@@ -393,7 +393,7 @@ struct ConnectionAddFormTests {
         let spy = TrustSpy()
         let form = Self.form(Self.ssh(), tests: tests, trust: spy)
         let key = SSHHostKey(line: "example.com ssh-ed25519 AAAA", fingerprint: "SHA256:abc")
-        let asks = ConnectionsStore.DraftResult(
+        let asks = ConnectionTester.DraftResult(
             state: .failed(ConnectionFailure(.notTrusted, detail: "First connection.")),
             hostKey: key
         )

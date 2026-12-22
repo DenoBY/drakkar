@@ -65,6 +65,7 @@ final class AgentWorkspaceBroker {
 
     /// Where an agent runs, as the tools describe it.
     struct AgentInfo {
+        // swiftlint:disable:next whole_store_carried - carries the caller's project to the tools
         let project: ProjectStore
         let workspace: WorkspaceModel
         /// The caller's tab.

@@ -45,7 +45,7 @@ enum ServerPlaceParts {
             workspaceRuns: HostWorkspaceRunLog(client: client, failed: ThisMacHost.failed),
             screens: PlaceScreens(
                 git: GitScreenServices(details: git, files: files),
-                review: AppDelegate.makeReviewServices(thisMac: client),
+                review: StoreAssembly.reviewServices(thisMac: client),
                 files: FilesServices(
                     files: files,
                     languageServers: { root in

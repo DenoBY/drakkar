@@ -278,9 +278,10 @@ extension GitLogStore {
     /// repository, and which repositories the folder holds.
     package var gitSignature: String {
         guard let project else { return "" }
-        let stores = [(project.main, project.gitState)] + project.members.map { ($0.main, $0.gitState) }
-        let parts = stores.map { main, git in
-            "\(main.branch ?? "")|\(git.ahead)|\(git.behind)|\(git.uncommittedCount)|\(git.refsRevision)"
+        let parts = project.loggedRepositories.map { repository in
+            let git = repository.gitState
+            let branch = repository.main.branch ?? ""
+            return "\(branch)|\(git.ahead)|\(git.behind)|\(git.uncommittedCount)|\(git.refsRevision)"
         }
         return parts.joined(separator: ";") + "|\(project.repository)"
     }

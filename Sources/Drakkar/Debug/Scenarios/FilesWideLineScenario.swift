@@ -26,6 +26,9 @@ enum FilesWideLineScenario {
             "Sources/DrakkarUI/Files/EditorPane.swift",
             "Sources/DrakkarUI/Files/CodeGutter.swift",
             "Sources/DrakkarUI/Files/CodeTextView.swift",
+            "Sources/DrakkarUI/Files/CodeTextView+Drawing.swift",
+            "Sources/DrakkarUI/Files/CodeTextView+Menu.swift",
+            "Sources/DrakkarUI/Files/CodeTextViewCommands.swift",
         ),
         summary: "A too-long line far down a file: the editor scrolls sideways on opening and shows the line's end"
     ) { s in

@@ -29,7 +29,7 @@ extension ProjectWorktrees {
             if known[key] == nil {
                 model.rename(savedNames[key])
                 // No marker keeps the folder's origin: the record does, so a child stays under its parent.
-                model.update(
+                model.record.update(
                     origin: WorkspaceOrigin(
                         parent: group.parent,
                         parentBranch: nil,
@@ -38,9 +38,9 @@ extension ProjectWorktrees {
                     )
                 )
             }
-            model.groupID = group.id
+            model.record.groupID = group.id
             model.update(branch: group.branch)
-            if model.ports == nil, let ports = memberPorts(of: group) { model.update(ports: ports) }
+            if model.record.ports == nil, let ports = memberPorts(of: group) { model.record.update(ports: ports) }
             syncMerged(model)
             if present[key] == false {
                 guard !self.model.tabs(for: model).isEmpty else { continue }
@@ -90,8 +90,8 @@ extension ProjectWorktrees {
     /// The workspace's block of ports as the projects' markers keep it, `nil` until a member store read one.
     private func memberPorts(of group: WorkspaceGroup) -> PortBlock? {
         for member in groups.members {
-            for model in member.model.workspaces where model.groupID == group.id {
-                if let ports = model.ports { return ports }
+            for model in member.model.workspaces where model.record.groupID == group.id {
+                if let ports = model.record.ports { return ports }
             }
         }
         return nil

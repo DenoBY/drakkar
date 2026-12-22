@@ -3,26 +3,6 @@ import DrakkarCore
 import DrakkarModel
 import DrakkarState
 
-/// What the line cursor stands on, kept across modes, folds and files.
-enum DiffCursorPlace: Equatable {
-    case line(DiffLineID)
-    /// A fold, by its gap, and the first new-file line it hides.
-    case fold(gap: Int, line: Int)
-}
-
-/// Rows picked with Shift, a drag or ⌘A: from where the pick started to where it is now.
-struct DiffSelection: Equatable {
-    var anchor: DiffLineID
-    var head: DiffLineID
-}
-
-/// Text picked inside one row: a drag within the row or a double-clicked word.
-struct DiffTextPick: Equatable {
-    var line: DiffLineID
-    /// UTF-16 offsets in the line.
-    var range: Range<Int>
-}
-
 /// A mouse press in the rows, until it is released.
 struct DiffDrag {
     var row: Int
@@ -62,20 +42,13 @@ extension DiffView {
     /// cursor on a fold.
     package var pick: DiffPick? {
         guard let document, options.lines != .none else { return nil }
-        let indices: [Int]
-        if let range = selectedRange() {
-            indices = DiffNavigation.picked(from: range.lowerBound, to: range.upperBound, in: stops)
-        } else if let index = textPick.flatMap({ rowIndexByID[$0.line] }) ?? cursorIndex() {
-            indices = [index]
-        } else {
-            return nil
-        }
+        let indices = picks.pickedRows(in: table)
         let picked = indices.compactMap { index in rows[index].line.map { (index, $0) } }
         guard !picked.isEmpty else { return nil }
         let excerpt = DiffExcerpt(
             path: document.diff.change.path,
             rows: picked.map { index, line in
-                DiffExcerpt.Row(kind: line.kind, text: line.text, line: newLine(atRow: index))
+                DiffExcerpt.Row(kind: line.kind, text: line.text, line: table.newLine(at: index))
             }
         )
         let block = excerpt.block(asDiff: mode != .final && excerpt.hasChanges, newFileLines: document.newFileLines)
@@ -85,7 +58,7 @@ extension DiffView {
     /// The code the selection or picked text covers, as Ask takes it: new-file lines and the code they read; `nil`
     /// for the cursor's line alone and outside Review.
     package var selectedCode: AskCode? {
-        guard options.lines == .review, selection != nil || textPick != nil, let pick else { return nil }
+        guard options.lines == .review, picks.isPicking, let pick else { return nil }
         return pick.excerpt.askCode(newFileLines: document?.newFileLines)
     }
 
@@ -97,18 +70,14 @@ extension DiffView {
 
     /// Puts the cursor on `line` and drops the selection.
     package func placeCursor(on line: DiffLineID) {
-        cursor = .line(line)
-        selection = nil
-        textPick = nil
+        picks.moveCursor(to: .line(line))
         showPicks()
         revealCursor(margin: DiffNavigation.jumpMargin)
     }
 
     /// Picks the rows from one line to another, the cursor on the second.
     package func selectLines(from anchor: DiffLineID, to head: DiffLineID) {
-        selection = DiffSelection(anchor: anchor, head: head)
-        cursor = .line(head)
-        textPick = nil
+        picks.select(from: anchor, to: head)
         showPicks()
     }
 
@@ -124,21 +93,11 @@ extension DiffView {
 
     // MARK: Focus and file changes
 
-    /// Keeps the cursor of the file left, and brings back the one of the file shown; each is its path and revision.
-    func switchCursor(from left: String?, to shown: String?) {
-        guard left != shown else { return }
-        if let left { cursorByPath[left] = cursor }
-        cursor = shown.flatMap { cursorByPath[$0] }
-        selection = nil
-        textPick = nil
-        drag = nil
-    }
-
     /// A file shown while the diff has the keyboard gets its cursor at once: back where it was, or on
     /// the first change.
     func placeCursorOnFocus() {
         guard options.lines != .none, hasKeyboard else { return }
-        if cursor == nil { cursor = firstChange() }
+        picks.startCursor(at: table.firstChange)
         showPicks()
         revealCursor(margin: DiffNavigation.jumpMargin)
     }
@@ -146,14 +105,9 @@ extension DiffView {
     /// Called when the diff takes or loses the keyboard.
     func keyboardDidChange(_ focused: Bool) {
         guard options.lines != .none else { return }
-        if focused, cursor == nil { cursor = firstChange() }
+        if focused { picks.startCursor(at: table.firstChange) }
         content.showsCursor = focused
         showPicks()
-    }
-
-    private func firstChange() -> DiffCursorPlace? {
-        let index = blockStarts.first ?? DiffNavigation.stop(from: 0, in: stops, forward: true)
-        return index.flatMap(place(at:))
     }
 
     // MARK: Rows of the cursor and selection
@@ -162,9 +116,9 @@ extension DiffView {
     func showPicks() {
         guard options.lines != .none else { return }
         content.cursorRow = cursorIndex()
-        content.selectedRows = selectedRange()
-        content.textSelection = textPick.flatMap { pick in
-            rowIndexByID[pick.line].map { DiffTextSelection(row: $0, range: pick.range) }
+        content.selectedRows = picks.selectedRows(in: table)
+        content.textSelection = picks.text.flatMap { pick in
+            table.index(of: pick.line).map { DiffTextSelection(row: $0, range: pick.range) }
         }
         let code = selectedCode
         if code != toldCode {
@@ -173,70 +127,13 @@ extension DiffView {
         }
     }
 
-    func cursorIndex() -> Int? {
-        guard let cursor else { return nil }
-        switch cursor {
-        case .line(let id):
-            return nearestRow(id)
-        case .fold(let gap, let line):
-            let fold = rows.firstIndex { row in
-                if case .fold(let fold) = row { return fold.gap == gap }
-                return false
-            }
-            return fold ?? nearestRow(.new(line))
-        }
-    }
-
-    private func selectedRange() -> ClosedRange<Int>? {
-        guard let selection, let anchor = nearestRow(selection.anchor), let head = nearestRow(selection.head) else {
-            return nil
-        }
-        return min(anchor, head)...max(anchor, head)
-    }
-
-    /// The row of `id`, or where it would be: in Final a removed line is the line it was cut before;
-    /// a folded line is the fold.
-    private func nearestRow(_ id: DiffLineID) -> Int? {
-        if let index = rowIndexByID[id] { return index }
-        let number =
-            switch id {
-            case .new(let value): value
-            case .old(let value): cutAnchors[value] ?? value
-            }
-        if let index = rowIndexByID[.new(number)] { return index }
-        return stops.indices.first { stops[$0] != .pass && newLine(atRow: $0) >= number }
-            ?? DiffNavigation.stop(from: stops.count - 1, in: stops, forward: false)
-    }
-
-    /// The new-file line row `index` stands for: its own number, the line after a cut, the first line of a fold.
-    private func newLine(atRow index: Int) -> Int {
-        rows[index].line?.newNumber ?? anchors[index]?.number ?? 1
-    }
-
-    private func place(at index: Int) -> DiffCursorPlace? {
-        guard rows.indices.contains(index) else { return nil }
-        switch rows[index] {
-        case .line(let line): return .line(line.id)
-        case .fold(let fold): return .fold(gap: fold.gap, line: anchors[index]?.number ?? 1)
-        case .hunkHeader: return nil
-        }
-    }
+    func cursorIndex() -> Int? { picks.cursorRow(in: table) }
 
     /// Puts the cursor on row `index`; `extend` grows the selection from where it started instead of
     /// dropping it.
     private func setCursor(_ index: Int, extend: Bool) {
-        guard let place = place(at: index) else { return }
-        if extend {
-            if case .line(let id) = place {
-                let start: DiffLineID? =
-                    if case .line(let current) = cursor { current } else { nil }
-                selection = DiffSelection(anchor: selection?.anchor ?? start ?? id, head: id)
-            }
-        } else {
-            selection = nil
-        }
-        textPick = nil
-        cursor = place
+        guard let place = table.place(at: index) else { return }
+        picks.moveCursor(to: place, extend: extend)
         showPicks()
     }
 
@@ -333,7 +230,7 @@ extension DiffView {
     }
 
     private func move(_ key: DiffCursorKey, extend: Bool) {
-        guard let target = DiffNavigation.step(key, from: cursorIndex(), in: stops) else { return }
+        guard let target = DiffNavigation.step(key, from: cursorIndex(), in: table.stops) else { return }
         setCursor(target, extend: extend)
         revealCursor(margin: 0)
     }
@@ -346,7 +243,7 @@ extension DiffView {
         let top = scrollView.contentView.bounds.minY
         guard var row = content.layout.row(at: top) else { return }
         if content.layout.top(of: row) < top - 1 { row += 1 }
-        guard let target = DiffNavigation.stop(from: row, in: stops, forward: true) else { return }
+        guard let target = DiffNavigation.stop(from: row, in: table.stops, forward: true) else { return }
         setCursor(target, extend: false)
     }
 
@@ -360,7 +257,7 @@ extension DiffView {
             let lead = scrollView.contentView.bounds.minY + metrics.rowHeight * CGFloat(DiffNavigation.jumpMargin)
             base = (content.layout.row(at: lead) ?? 0) - (forward ? 1 : 0)
         }
-        if let target = DiffNavigation.change(from: base, starts: blockStarts, forward: forward) {
+        if let target = DiffNavigation.change(from: base, starts: table.blockStarts, forward: forward) {
             setCursor(target, extend: false)
         }
         if !hasKeyboard { window?.makeFirstResponder(self) }
@@ -368,7 +265,7 @@ extension DiffView {
     }
 
     private func jumpToNote(forward: Bool) {
-        let noted = noteLines.compactMap { rowIndexByID[$0] }
+        let noted = noteLines.compactMap(table.index(of:))
         guard let target = DiffNavigation.note(from: cursorIndex(), notes: noted, forward: forward) else { return }
         setCursor(target, extend: false)
         revealCursor(margin: DiffNavigation.jumpMargin)
@@ -392,7 +289,7 @@ extension DiffView {
 
     /// Esc drops the selection first; without one it closes find, or hands the keyboard back to the file list.
     private func escape() {
-        if selection != nil || textPick != nil {
+        if picks.isPicking {
             clearSelection()
         } else if delegate?.diffViewCancelled(self) != true {
             _ = delegate?.diffViewWantsToLeave(self)
@@ -400,8 +297,7 @@ extension DiffView {
     }
 
     private func clearSelection() {
-        selection = nil
-        textPick = nil
+        picks.clear()
         showPicks()
     }
 
@@ -414,10 +310,12 @@ extension DiffView {
 
     /// The text picked inside one row, with its line; `nil` when no text is picked.
     package var pickedText: (text: String, line: DiffLineID)? {
-        guard let textPick, let index = rowIndexByID[textPick.line], let line = rows[index].line else { return nil }
+        guard let pick = picks.text, let index = table.index(of: pick.line), let line = rows[index].line else {
+            return nil
+        }
         let text = line.text as NSString
-        let lower = min(textPick.range.lowerBound, text.length)
-        let upper = min(textPick.range.upperBound, text.length)
+        let lower = min(pick.range.lowerBound, text.length)
+        let upper = min(pick.range.upperBound, text.length)
         return (text.substring(with: NSRange(location: lower, length: upper - lower)), line.id)
     }
 
@@ -471,11 +369,11 @@ extension DiffView {
 
     /// Picks every row of the file in this view (⌘A).
     func selectAllRows() {
-        guard options.lines != .none, let first = stops.firstIndex(of: .line), let last = stops.lastIndex(of: .line),
+        guard options.lines != .none, let first = table.stops.firstIndex(of: .line),
+            let last = table.stops.lastIndex(of: .line),
             let anchor = rows[first].line?.id, let head = rows[last].line?.id
         else { return }
-        selection = DiffSelection(anchor: anchor, head: head)
-        textPick = nil
+        picks.select(from: anchor, to: head, keepsCursor: true)
         showPicks()
     }
 
@@ -488,7 +386,7 @@ extension DiffView {
 
     /// Drops the selection after a copy: the cursor stays on the last copied row, the keyboard in the diff.
     private func endPick(on line: DiffLineID?) {
-        if let line { cursor = .line(line) }
+        if let line { picks.moveCursor(to: .line(line)) }
         clearSelection()
         if !hasKeyboard { window?.makeFirstResponder(self) }
         revealCursor(margin: 0)
@@ -588,7 +486,7 @@ extension DiffView {
 
     /// Under the last picked row, a little into the code on screen.
     private func menuPointBelowPick() -> NSPoint {
-        let index = selectedRange()?.upperBound ?? cursorIndex() ?? 0
+        let index = picks.selectedRows(in: table)?.upperBound ?? cursorIndex() ?? 0
         let point = NSPoint(
             x: content.gutterX + content.columns.codeX + DiffMetrics.lineMenuIndent,
             y: content.layout.top(of: index) + metrics.rowHeight + DesignTokens.Space.s4
@@ -646,8 +544,7 @@ extension DiffView {
         if event.clickCount >= 3, !inGutter, let line = rows[index].line {
             // A triple-click picks the row; dragging goes on by whole rows.
             setCursor(index, extend: false)
-            selection = DiffSelection(anchor: line.id, head: line.id)
-            textPick = nil
+            picks.select(from: line.id, to: line.id)
             showPicks()
             drag = DiffDrag(row: index, inGutter: false, character: nil, picksRows: true)
             return
@@ -671,21 +568,19 @@ extension DiffView {
             guard rows.indices.contains(row), let head = rows[row].line else { return }
             current.picksRows = true
             drag = current
-            selection = DiffSelection(anchor: line.id, head: head.id)
-            textPick = nil
-            cursor = .line(head.id)
+            picks.select(from: line.id, to: head.id)
             showPicks()
         } else if let word = current.wordRange {
             guard let offset = content.characterIndex(row: row, x: point.x) else { return }
             let text = Array(line.text.utf16)
             let hit = TextWord.range(in: text, at: offset) ?? offset..<offset
             let range = min(word.lowerBound, hit.lowerBound)..<max(word.upperBound, hit.upperBound)
-            textPick = DiffTextPick(line: line.id, range: range)
+            picks.pickText(range, of: line.id)
             showPicks()
         } else if !current.inGutter, let start = current.character,
             let end = content.characterIndex(row: row, x: point.x)
         {
-            textPick = start == end ? nil : DiffTextPick(line: line.id, range: min(start, end)..<max(start, end))
+            picks.pickText(min(start, end)..<max(start, end), of: line.id)
             showPicks()
         }
     }
@@ -703,11 +598,9 @@ extension DiffView {
     private func rightClick(at point: NSPoint, event: NSEvent) {
         guard let index = lineRow(at: point), let line = rows[index].line else { return }
         window?.makeFirstResponder(self)
-        let onPickedText = textPick?.line == line.id
-        if !onPickedText, selectedRange()?.contains(index) != true {
-            selection = DiffSelection(anchor: line.id, head: line.id)
-            textPick = nil
-            cursor = .line(line.id)
+        let onPickedText = picks.text?.line == line.id
+        if !onPickedText, picks.selectedRows(in: table)?.contains(index) != true {
+            picks.select(from: line.id, to: line.id)
             showPicks()
         }
         showLineMenu(at: event.locationInWindow)
@@ -720,7 +613,7 @@ extension DiffView {
             let word = TextWord.range(in: Array(line.text.utf16), at: offset)
         else { return nil }
         setCursor(index, extend: false)
-        textPick = DiffTextPick(line: line.id, range: word)
+        picks.pickText(word, of: line.id)
         showPicks()
         return word
     }

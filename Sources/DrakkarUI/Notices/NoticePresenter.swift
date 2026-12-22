@@ -11,6 +11,7 @@ import DrakkarState
 /// while there is somewhere to go, whatever happened to the rest.
 @MainActor
 package final class NoticePresenter {
+    // swiftlint:disable:previous ui_logic_whole_store - turns a notice of any area into its buttons
     let store: AppStore
     weak var hooks: WindowHooks?
     /// The window whose dialogs a link opens, such as the output of a teardown.

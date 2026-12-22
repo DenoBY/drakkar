@@ -46,7 +46,7 @@ enum TerminalFindScenario {
             let screen = try s.ui.screen(of: pane)
             try s.check(screen.contains("row 200 \(word)"), "the last row on screen", got: s.tail(screen))
             try s.check(
-                s.app.pool.foregroundOfFocusedPane(in: project) == .prompt,
+                s.app.pool.foregrounds.ofFocusedPane(in: project) == .prompt,
                 "the shell back at its prompt",
                 got: "still printing"
             )
@@ -247,7 +247,7 @@ enum TerminalFindScenario {
             try s.requireTyping(into: pane, in: window)
             // The shell marks its prompt (OSC 133) once its startup files ran: typing before that may be lost.
             try s.check(
-                s.app.pool.foregroundOfFocusedPane(in: project) == .prompt,
+                s.app.pool.foregrounds.ofFocusedPane(in: project) == .prompt,
                 "the shell at its prompt",
                 got: "the shell still starting"
             )

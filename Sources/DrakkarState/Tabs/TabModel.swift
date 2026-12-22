@@ -231,21 +231,6 @@ struct WorkspaceOrigin: Equatable {
     }
 }
 
-/// The agent that asked for a child workspace or a subagent's copy, as the marker names it.
-package struct AgentRequester: Sendable, Hashable {
-    /// Its pane's ``PaneModel/agentID``; markers written before Drakkar recorded it have none.
-    package var pane: String?
-    /// Its session when it asked; after a relaunch the pane has another id while the resumed session
-    /// keeps this one. `/clear` starts another session in the same pane, which a child workspace's
-    /// marker follows and an agent's copy's does not.
-    package var session: String?
-
-    package init(pane: String? = nil, session: String? = nil) {
-        self.pane = pane
-        self.session = session
-    }
-}
-
 /// A working copy shown in the sidebar: the project's own checkout, a workspace, an agent's copy or
 /// another worktree of the repository.
 @Observable
@@ -260,26 +245,7 @@ package final class WorkspaceModel: Identifiable {
     /// The copy this one is shown under: for an agent's copy the main checkout or a workspace, for a
     /// child workspace its parent workspace while that is listed; `nil` for the others.
     package internal(set) var parentPath: URL?
-    /// The workspace its marker says it was made from, listed or gone; `nil` for one made from the
-    /// main checkout.
-    package internal(set) var markerParent: URL?
-    /// The marker id of the workspace it was made from; `nil` for one made from the main checkout or
-    /// before markers kept it.
-    var markerParentID: UUID?
-    /// True once it came back from the trash: Drakkar no longer removes it by itself when it is merged.
-    private(set) var cameBackFromTrash = false
-    /// The id of its own marker, `nil` until the inventory lists it.
-    var markerID: UUID?
-    /// The branch its marker says it was made on, `nil` without a marker.
-    package internal(set) var markerBranch: String?
-    /// The branch of the parent when the workspace was made, from its marker.
-    package internal(set) var parentBranch: String?
-    /// What the workspace was made to do, from its marker.
-    package internal(set) var task: String?
-    /// Who asked for the workspace; the user for any other copy.
-    package internal(set) var createdBy: WorkspaceCreator = .user
-    /// The agent that asked for the child workspace or copy, from its marker or its creation.
-    var requester = AgentRequester()
+    package let record = WorkspaceRecord()
     /// The lock git keeps on the worktree, `nil` when it is not locked.
     package internal(set) var lock: WorktreeLock?
     /// What keeps the worktree busy, Drakkar's tabs included; `nil` until ``ProjectWorktrees/refreshBusy(workRead:)``
@@ -313,14 +279,6 @@ package final class WorkspaceModel: Identifiable {
     /// True once a merge check saw the branch with commits its parent's branch lacked: its own work,
     /// so nothing ahead later means it was merged, even by a fast-forward.
     @ObservationIgnored private(set) var wasAhead = false
-    /// The workspace of a folder of several repositories the copy is, or is a project of
-    /// (``WorkspaceGroup/id``); `nil` for any other copy.
-    package internal(set) var groupID: UUID?
-    /// The workspace's block of ports, as its marker says; `nil` for the main checkout and other copies.
-    ///
-    /// For a workspace of several repositories and its projects' worktrees, the workspace's whole block, as
-    /// its folder's panes get it: each project's own ten stays in its marker, for its setup and teardown.
-    package internal(set) var ports: PortBlock?
     /// Branch checked out there.
     package internal(set) var branch: String?
     /// Folder name, `ws-N` for workspaces.
@@ -443,36 +401,11 @@ package final class WorkspaceModel: Identifiable {
         if !isWorkspace, parentPath != parent { parentPath = parent }
         if lock != entry.lock { lock = entry.lock }
         if self.availability != availability { self.availability = availability }
-        if let marker = entry.marker { update(marker: marker) }
-    }
-
-    /// Takes what its marker records: ports, ids, the branch it was made on, who asked, its origin.
-    private func update(marker: DrakkarWorktreeMarker) {
-        // A subagent's copy of a project of such a workspace names it too, but is no project of it.
-        let group = marker.createdBy == .subagent ? nil : marker.groupID
-        if groupID != group { groupID = group }
-        // Listed before the hook wrote its marker, a project's copy in such a copy went by its project's folder.
-        if marker.createdBy == .subagent, folderName != marker.name { folderName = marker.name }
-        if let block = marker.groupPorts ?? marker.ports { update(ports: block) }
-        if markerID != marker.id { markerID = marker.id }
-        if markerBranch != marker.branch { markerBranch = marker.branch }
-        if markerParentID != marker.parentID { markerParentID = marker.parentID }
-        if cameBackFromTrash != marker.cameBackFromTrash { cameBackFromTrash = marker.cameBackFromTrash }
-        update(origin: WorkspaceOrigin(marker: marker))
-    }
-
-    /// Takes the block of ports its marker holds, or was just given.
-    func update(ports: PortBlock?) {
-        if self.ports != ports { self.ports = ports }
-    }
-
-    /// Takes where the workspace came from, as its marker or its creation says.
-    func update(origin: WorkspaceOrigin) {
-        if markerParent != origin.parent { markerParent = origin.parent }
-        if parentBranch != origin.parentBranch { parentBranch = origin.parentBranch }
-        if task != origin.task { task = origin.task }
-        if createdBy != origin.createdBy { createdBy = origin.createdBy }
-        if requester != origin.requester { requester = origin.requester }
+        if let marker = entry.marker {
+            // Listed before the hook wrote its marker, a project's copy in such a copy went by its project's folder.
+            if marker.createdBy == .subagent, folderName != marker.name { folderName = marker.name }
+            record.update(marker: marker)
+        }
     }
 
     func update(parentPath: URL?) {

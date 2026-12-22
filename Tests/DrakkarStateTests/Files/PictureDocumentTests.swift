@@ -105,7 +105,7 @@ struct PictureDocumentTests {
         files.remove(file)
         await store.checkDisk(document)
         #expect(reason(document) == "logo.png is not on disk")
-        #expect(document.picture == nil && document.viewerFacts == nil && document.fileSize == nil)
+        #expect(document.picture == nil && document.facts.picture == nil && document.fileSize == nil)
         #expect(document.conflict == nil)
         files.putData(file, png)
         await store.checkDisk(document)
@@ -131,9 +131,9 @@ struct PictureDocumentTests {
         files.putData(url(project, "spec.pdf"), Data("%PDF".utf8))
         let document = store.open("spec.pdf", in: project.main.path)
         store.viewerShowed(.page(3, of: 12), in: document)
-        #expect(document.viewerFacts == .page(3, of: 12))
+        #expect(document.facts.picture == .page(3, of: 12))
         store.viewerShowed(nil, in: document)
-        #expect(document.viewerFacts == nil)
+        #expect(document.facts.picture == nil)
     }
 
     @Test("A binary file that is not a picture keeps its words and its size")

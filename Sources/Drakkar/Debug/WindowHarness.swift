@@ -1388,7 +1388,7 @@ final class WindowHarness {
                 pool.existingTerminal(for: pane.id)?.sendText(command, submit: true)
                 await settle(1.5)
             }
-            let foreground = pool.foregroundOfFocusedPane(in: project)
+            let foreground = pool.foregrounds.ofFocusedPane(in: project)
             project.tabState.requestCloseFocusedPane(foreground)
             let closed = project.tab(id: tab.id) == nil
             let dialog = String(describing: project.dialog)

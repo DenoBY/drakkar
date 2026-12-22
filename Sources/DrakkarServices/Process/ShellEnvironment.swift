@@ -109,6 +109,7 @@ package enum ShellEnvironment {
     private static func apply(_ environment: [String: String]) {
         let current = ProcessInfo.processInfo.environment
         for (name, value) in environment where current[name] != value {
+            // swiftlint:disable:next process_environment - at launch, before libghostty starts
             setenv(name, value, 1)
         }
     }

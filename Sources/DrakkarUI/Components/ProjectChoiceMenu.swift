@@ -319,7 +319,7 @@ package final class ProjectChoiceMenu: Surface, OverlayMenu {
         item.isEnabled = choice.isEnabled
         item.note = choice.note
         item.hint = choice.hint
-        item.titleMatch = match
+        item.titleLook.match = match
         let row = MenuRowView(item: item, entryIndex: 0)
         row.isHighlighted = choice.id == list.lit
         let id = choice.id

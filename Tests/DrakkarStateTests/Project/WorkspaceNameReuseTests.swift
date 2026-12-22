@@ -25,7 +25,7 @@ struct WorkspaceNameReuseTests {
     }
 
     private func groupModel(in root: ProjectStore) throws -> WorkspaceModel {
-        try #require(root.workspaces.first { $0.groupID != nil })
+        try #require(root.workspaces.first { $0.record.groupID != nil })
     }
 
     private func savedName(of path: URL, in disk: DiskWorkspaces, root: URL) -> String? {

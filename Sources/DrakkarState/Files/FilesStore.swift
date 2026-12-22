@@ -230,7 +230,7 @@ package final class FilesStore {
     func refreshChangeBases(in copy: URL) async {
         for document in tabs where document.copy == copy && document.content == .text {
             let commits = changeBaseCommits(of: document)
-            if let commits, commits == document.changeBaseCommits, document.changeBase != nil { continue }
+            if let commits, commits == document.gitChanges.baseCommits, document.gitChanges.base != nil { continue }
             await refreshChanges(document)
         }
     }

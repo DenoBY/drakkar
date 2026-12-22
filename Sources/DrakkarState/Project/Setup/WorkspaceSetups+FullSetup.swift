@@ -61,7 +61,7 @@ extension WorkspaceSetups {
         let settings = settings.snapshot()
         guard let command = settings.fullSetup else { return }
         if let commands = settings.approvable, !settings.runsWithoutAsking {
-            let agent = delegate?.workspace(at: path)?.lastAgent ?? .defaultAgent
+            let agent = Self.nextAgent(of: delegate?.workspace(at: path))
             askApproval(
                 command,
                 commands: commands,

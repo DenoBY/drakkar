@@ -45,6 +45,11 @@ enum MultiRepoScenario {
             "Sources/DrakkarState/Project/Creation/GroupWorkspaceForm.swift",
             "Sources/DrakkarUI/Dialogs/NewGroupWorkspaceDialog.swift",
             "Sources/DrakkarUI/Components/PopupMenu.swift",
+            "Sources/DrakkarUI/Components/MenuItem.swift",
+            "Sources/DrakkarUI/Components/MenuOutline.swift",
+            "Sources/DrakkarUI/Components/MenuParts.swift",
+            "Sources/DrakkarUI/Components/MenuRowView.swift",
+            "Sources/DrakkarUI/Components/MenuSearchRow.swift",
             "Sources/DrakkarUI/Components/SubmenuPanel.swift",
             "Sources/DrakkarState/Review/ReviewStore.swift",
             "Sources/DrakkarState/Review/ReviewStore+Projects.swift",
@@ -208,7 +213,7 @@ enum MultiRepoScenario {
         } expect: {
             try s.check(s.ui.dialog(title, in: window) == nil, "the form closed", got: "still open")
             let workspace = try s.found(
-                project.workspaces.first { $0.groupID != nil },
+                project.workspaces.first { $0.record.groupID != nil },
                 "a workspace of several repositories",
                 got: "workspaces: \(project.workspaces.map(\.name))"
             )

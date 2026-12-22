@@ -123,7 +123,7 @@ extension SiteShotsScenario {
                         actual: "\(String(describing: row))"
                     )
                 }
-                let tools = store.connections.tools[name]?.count ?? 0
+                let tools = store.connections.listings.tools[name]?.count ?? 0
                 try s.check(tools == ScenarioOAuthServer.tools.count, "its tools listed", got: "\(tools)")
             }
         }

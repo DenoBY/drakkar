@@ -76,12 +76,12 @@ struct WorkspacePortsEndToEndTests {
         )
         let made = try (await inAlpha + inBeta).map { try $0.get() }
         #expect(made.count == 7)
-        Self.expectApart(made.map(\.ports))
-        #expect(Set(made.compactMap(\.ports?.base)) == Set((0..<7).map { 41000 + $0 * Self.block }))
+        Self.expectApart(made.map(\.record.ports))
+        #expect(Set(made.compactMap(\.record.ports?.base)) == Set((0..<7).map { 41000 + $0 * Self.block }))
         for workspace in made {
-            #expect(try await marker(workspace.path, disk)?.ports == workspace.ports)
+            #expect(try await marker(workspace.path, disk)?.ports == workspace.record.ports)
         }
-        #expect(alpha.main.ports == nil && beta.main.ports == nil)
+        #expect(alpha.main.record.ports == nil && beta.main.record.ports == nil)
     }
 
     // MARK: - Occupied ports
@@ -93,17 +93,17 @@ struct WorkspacePortsEndToEndTests {
         let disk = try await disk(["alpha"], probe: probe)
         let alpha = await disk.open(disk.repo("alpha"))
         let first = try await disk.newWorkspace(in: alpha)
-        #expect(first.ports == PortBlock(base: 41010, count: 10))
+        #expect(first.record.ports == PortBlock(base: 41010, count: 10))
 
         let legacy = try await disk.newWorkspace(in: alpha)
-        #expect(legacy.ports?.base == 41020)
+        #expect(legacy.record.ports?.base == 41020)
         try await stripPorts(of: legacy.path, disk)
         probe.busy.withLock { $0 = [41003, 41029] }
         await disk.relaunch()
         let reopened = await disk.open(disk.repo("alpha"))
         let again = try #require(reopened.workspaces.first { $0.path == legacy.path })
-        #expect(again.ports == PortBlock(base: 41030, count: 10))
-        #expect(try await marker(legacy.path, disk)?.ports == again.ports)
+        #expect(again.record.ports == PortBlock(base: 41030, count: 10))
+        #expect(try await marker(legacy.path, disk)?.ports == again.record.ports)
     }
 
     // MARK: - Restart
@@ -117,7 +117,9 @@ struct WorkspacePortsEndToEndTests {
         _ = try await disk.newWorkspace(in: beta)
         _ = try await disk.newWorkspace(in: alpha)
         let before = Dictionary(
-            uniqueKeysWithValues: (alpha.workspaces + beta.workspaces).map { (PathKey.normalized($0.path), $0.ports) }
+            uniqueKeysWithValues: (alpha.workspaces + beta.workspaces).map {
+                (PathKey.normalized($0.path), $0.record.ports)
+            }
         )
 
         await disk.relaunch()
@@ -125,13 +127,13 @@ struct WorkspacePortsEndToEndTests {
         let betaAgain = await disk.open(disk.repo("beta"))
         let after = Dictionary(
             uniqueKeysWithValues: (alphaAgain.workspaces + betaAgain.workspaces).map {
-                (PathKey.normalized($0.path), $0.ports)
+                (PathKey.normalized($0.path), $0.record.ports)
             }
         )
         #expect(after == before)
         let next = try await disk.newWorkspace(in: betaAgain)
-        Self.expectApart(Array(after.values) + [next.ports])
-        #expect(next.ports?.base == 41030)
+        Self.expectApart(Array(after.values) + [next.record.ports])
+        #expect(next.record.ports?.base == 41030)
     }
 
     @Test("With workspaces inside the repositories, a project made after a relaunch skips another project's blocks")
@@ -143,13 +145,13 @@ struct WorkspacePortsEndToEndTests {
         let alpha = await disk.open(disk.repo("alpha"))
         _ = await disk.open(disk.repo("beta"))
         let first = try await disk.newWorkspace(in: alpha)
-        #expect(first.ports?.base == 41000)
+        #expect(first.record.ports?.base == 41000)
 
         await disk.relaunch()
         _ = await disk.open(disk.repo("alpha"))
         let beta = await disk.open(disk.repo("beta"))
         let other = try await disk.newWorkspace(in: beta)
-        Self.expectApart([first.ports, other.ports])
+        Self.expectApart([first.record.ports, other.record.ports])
     }
 
     // MARK: - Workspaces made before ports
@@ -168,17 +170,17 @@ struct WorkspacePortsEndToEndTests {
         await disk.relaunch()
         let alphaAgain = await disk.open(disk.repo("alpha"))
         let betaAgain = await disk.open(disk.repo("beta"))
-        let given = try #require(alphaAgain.workspaces.first { $0.path == legacy.path }?.ports)
-        let givenElsewhere = try #require(betaAgain.workspaces.first { $0.path == elsewhere.path }?.ports)
-        Self.expectApart([kept.ports, given, givenElsewhere])
+        let given = try #require(alphaAgain.workspaces.first { $0.path == legacy.path }?.record.ports)
+        let givenElsewhere = try #require(betaAgain.workspaces.first { $0.path == elsewhere.path }?.record.ports)
+        Self.expectApart([kept.record.ports, given, givenElsewhere])
         #expect(try await marker(legacy.path, disk)?.ports == given)
         #expect(try await marker(elsewhere.path, disk)?.ports == givenElsewhere)
 
         await alphaAgain.refreshGit()
-        #expect(alphaAgain.workspaces.first { $0.path == legacy.path }?.ports == given)
+        #expect(alphaAgain.workspaces.first { $0.path == legacy.path }?.record.ports == given)
         await disk.relaunch()
         let third = await disk.open(disk.repo("alpha"))
-        #expect(third.workspaces.first { $0.path == legacy.path }?.ports == given)
+        #expect(third.workspaces.first { $0.path == legacy.path }?.record.ports == given)
         #expect(try await marker(legacy.path, disk)?.ports == given)
     }
 
@@ -191,11 +193,11 @@ struct WorkspacePortsEndToEndTests {
         let old = try #require(alpha.workspaces.first { $0.folderName == "ws-7" })
         #expect(old.isWorkspace)
         await alpha.refreshGit()
-        #expect(old.ports == nil)
-        #expect(alpha.main.ports == nil)
+        #expect(old.record.ports == nil)
+        #expect(alpha.main.record.ports == nil)
         #expect(paneEnvironment(in: old.path, of: alpha)["PORT"] == nil)
         let next = try await disk.newWorkspace(in: alpha)
-        #expect(next.ports?.base == 41000)
+        #expect(next.record.ports?.base == 41000)
     }
 
     // MARK: - Panes, setup, teardown, MCP
@@ -215,7 +217,7 @@ struct WorkspacePortsEndToEndTests {
         )
         _ = try await disk.newWorkspace(in: alpha)
         let workspace = try await disk.newWorkspace(in: alpha)
-        let ports = try #require(workspace.ports)
+        let ports = try #require(workspace.record.ports)
         #expect(ports.base == 41010)
         #expect(try String(contentsOf: setupFile, encoding: .utf8) == "ws-2 41010 41010 10")
 
@@ -259,10 +261,10 @@ struct WorkspacePortsEndToEndTests {
         #expect(alpha.settings.saveWorkspaceSettings(setup: Self.record(into: setupFile), teardown: nil, copy: []))
         let first = try await disk.newWorkspace(in: alpha)
         let second = try await disk.newWorkspace(in: alpha)
-        #expect([first.ports?.base, second.ports?.base] == [41000, 41010])
+        #expect([first.record.ports?.base, second.record.ports?.base] == [41000, 41010])
 
         let portless = try await disk.newWorkspace(in: alpha)
-        #expect(portless.ports == nil)
+        #expect(portless.record.ports == nil)
         #expect(alpha.creations.error == nil)
         #expect(try await marker(portless.path, disk)?.ports == nil)
         #expect(try String(contentsOf: setupFile, encoding: .utf8) == "ws-3   ")
@@ -282,8 +284,8 @@ struct WorkspacePortsEndToEndTests {
         await alpha.refreshGit()
         #expect(!alpha.workspaces.contains { $0.path == first.path })
         let reused = try await disk.newWorkspace(in: alpha)
-        #expect(reused.ports == PortBlock(base: 41000, count: 10))
-        Self.expectApart([reused.ports, second.ports])
+        #expect(reused.record.ports == PortBlock(base: 41000, count: 10))
+        Self.expectApart([reused.record.ports, second.record.ports])
     }
 
     @Test("A deleted workspace waiting for Undo keeps its block: one made meanwhile takes another, Undo brings it back")
@@ -291,7 +293,7 @@ struct WorkspacePortsEndToEndTests {
         let disk = try await disk(["alpha"])
         let alpha = await disk.open(disk.repo("alpha"))
         let deleted = try await disk.newWorkspace(in: alpha)
-        let ports = try #require(deleted.ports)
+        let ports = try #require(deleted.record.ports)
         let review = disk.center.store(for: alpha)
         await review.finish.beginDelete(deleted)
         await review.finish.runDelete(choice: try review.deleteDialog().defaultChoice)
@@ -301,14 +303,14 @@ struct WorkspacePortsEndToEndTests {
         }
         await alpha.refreshGit()
         let meanwhile = try await disk.newWorkspace(in: alpha)
-        Self.expectApart([ports, meanwhile.ports])
+        Self.expectApart([ports, meanwhile.record.ports])
 
         await review.finish.undoDelete(undo)
         await alpha.refreshGit()
         let back = try #require(
             alpha.workspaces.first { PathKey.normalized($0.path) == PathKey.normalized(deleted.path) }
         )
-        #expect(back.ports == ports)
+        #expect(back.record.ports == ports)
         #expect(try await marker(deleted.path, disk)?.ports == ports)
     }
 

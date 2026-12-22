@@ -20,7 +20,7 @@ struct BaseBranchMenu {
         for (index, ref) in (ordered + remotes).enumerated() {
             if index == 1 || (index == ordered.count && !remotes.isEmpty && index > 1) { entries.append(.divider) }
             var item = MenuItem(ref.name, icon: .branch) { onPick(ref.name) }
-            item.monoTitle = true
+            item.titleLook.isMono = true
             item.iconColor = Theme.Color.statusRemote
             item.tick = ref.name == selected
             if ref.name == mainBranch {

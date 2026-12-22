@@ -136,8 +136,7 @@ package final class DiffView: NSView {
             }
             // A press in the old rows would go on in rows that are not there any more.
             drag = nil
-            findMatches = []
-            currentFindMatch = nil
+            find.show([], current: nil)
             content.findHighlights = [:]
             if !isSameFile {
                 accessories.values.forEach { $0.removeFromSuperview() }
@@ -145,11 +144,10 @@ package final class DiffView: NSView {
             }
             // Every line of the file goes through a regex on main: only the sticky header needs it.
             scopes = options.showsStickyHeader ? Self.scopes(of: document) : DiffScopes(lines: [])
-            cutAnchors = document?.diff.cutAnchors ?? [:]
             changeBlocks = document?.diff.changeBlocks ?? []
             startColouring(keepingCurrent: isSameFile)
             definitionTextChanged()
-            switchCursor(from: left, to: shown)
+            picks.switchFile(from: left, to: shown)
             reloadRows()
             restoreTopLine(top)
             // The cursor stays where it is in the same file: a write must not scroll the view to it.
@@ -218,7 +216,8 @@ package final class DiffView: NSView {
     package private(set) var syntaxColors = DiffSyntaxColors.none
 
     /// The rows on screen in the current mode, top to bottom.
-    package private(set) var rows: [DiffRow] = []
+    package var rows: [DiffRow] { table.rows }
+    private(set) var table = DiffRowTable()
 
     let options: Options
     let metrics: DiffMetrics
@@ -229,20 +228,7 @@ package final class DiffView: NSView {
 
     private var revealed: [Int: DiffGapReveal] = [:]
     private var scopes = DiffScopes(lines: [])
-    /// For each row, the new-file line whose scope the sticky header shows; for a removed row and a
-    /// fold, the line after the cut or the first hidden line.
-    var anchors: [(number: Int, text: String)?] = []
-    var rowIndexByID: [DiffLineID: Int] = [:]
-    var blockStarts: [Int] = []
-    /// How the line cursor sees each row.
-    var stops: [DiffStop] = []
-    /// For each removed line of the document, by old number, the new-file line it was cut before.
-    var cutAnchors: [Int: Int] = [:]
-
-    // State of the line cursor; see `DiffView+Lines.swift`.
-    var cursor: DiffCursorPlace?
-    var selection: DiffSelection?
-    var textPick: DiffTextPick?
+    var picks = DiffLinePicks()
     /// ``selectedCode`` as the delegate was last told it.
     var toldCode: AskCode?
     /// The shortcut Settings › Keymap gives Ask, shown by Ask about lines.
@@ -250,8 +236,6 @@ package final class DiffView: NSView {
     /// The user's keymap, for Copy reference and its menu rows.
     package var keymap: () -> [String: String] = { [:] }
     var drag: DiffDrag?
-    /// Where the cursor was in files shown before, by path, so it comes back to its place.
-    var cursorByPath: [String: DiffCursorPlace] = [:]
     /// The ⌘-hover link; see `DiffView+Definition.swift`.
     let definitionHover = DiffDefinitionHover()
     /// ↶ of the block under the mouse; see `DiffView+Rollback.swift`.
@@ -261,11 +245,7 @@ package final class DiffView: NSView {
     /// The document's blocks of changes, found once per document: every mouse move looks one up.
     var changeBlocks: [ChangeBlock] = []
     private var accessories: [DiffLineID: NSView] = [:]
-    private var findMatches: [DiffTextMatch] = []
-    private var currentFindMatch: Int?
-    /// ``findText`` of the rows on screen; `nil` until asked for after they change.
-    private var cachedFindText: DiffFindText?
-    private var maxColumns = 0
+    private var find = DiffFindHits()
     private var colouring: Task<Void, Never>?
 
     /// Creates an empty diff view.
@@ -431,7 +411,7 @@ package final class DiffView: NSView {
     ///   whose text is not known.
     @discardableResult
     package func reveal(_ line: DiffLineID) -> Bool {
-        if rowIndexByID[line] != nil { return true }
+        if table.index(of: line) != nil { return true }
         guard let document, case .new(let number) = line else { return false }
         let gaps = DiffGaps(document: document)
         let folded = (0...document.diff.hunks.count).first { index in
@@ -443,7 +423,7 @@ package final class DiffView: NSView {
         opened.above = max(opened.above, number - gaps.gap(folded).newStart + 1)
         revealed[folded] = opened
         reloadRows()
-        return rowIndexByID[line] != nil
+        return table.index(of: line) != nil
     }
 
     /// Scrolls to the next change below the top of the view, or the previous one above it.
@@ -458,8 +438,8 @@ package final class DiffView: NSView {
         let current = scrollView.contentView.bounds.minY + lead
         let target =
             forward
-            ? blockStarts.first { content.layout.top(of: $0) > current + 1 }
-            : blockStarts.last { content.layout.top(of: $0) < current - 1 }
+            ? table.blockStarts.first { content.layout.top(of: $0) > current + 1 }
+            : table.blockStarts.last { content.layout.top(of: $0) < current - 1 }
         guard let target else { return }
         scrollToY(content.layout.top(of: target) - lead)
     }
@@ -470,7 +450,7 @@ package final class DiffView: NSView {
     /// - Returns: False when the line is not among the rows, for example folded away.
     @discardableResult
     package func scroll(to line: DiffLineID) -> Bool {
-        guard let index = rowIndexByID[line] else { return false }
+        guard let index = table.index(of: line) else { return false }
         scrollToY(content.layout.top(of: index) - (options.showsStickyHeader ? metrics.rowHeight : 0))
         return true
     }
@@ -544,10 +524,7 @@ package final class DiffView: NSView {
     /// Folded lines are not on screen and not searched; Changes has the removed lines too, Whole file every line with
     /// the removed ones, Final the new text only. Views below lines (notes) are not rows.
     package var findText: DiffFindText {
-        if let cachedFindText { return cachedFindText }
-        let text = DiffFindText(rows.compactMap(\.line))
-        cachedFindText = text
-        return text
+        find.text(of: rows)
     }
 
     /// Returns the hits of `query` in the rows on screen, top to bottom.
@@ -566,11 +543,11 @@ package final class DiffView: NSView {
     ///   - current: Index of the hit shown as current, `nil` for none.
     ///   - reveals: False to leave the scroll as it is, as when the same rows are searched again.
     package func showFindMatches(_ matches: [DiffTextMatch], current: Int?, reveals: Bool = true) {
-        findMatches = matches
-        currentFindMatch = current
-        applyFindHighlights()
+        find.show(matches, current: current)
+        content.findHighlights = find.highlights
+        content.invalidateLines()
         guard reveals, let current, matches.indices.contains(current),
-            let index = rowIndexByID[matches[current].line]
+            let index = table.index(of: matches[current].line)
         else { return }
         let top = content.layout.top(of: index)
         let visible = scrollView.contentView.bounds
@@ -585,16 +562,6 @@ package final class DiffView: NSView {
             margin: metrics.revealMargin
         )
         if x != visible.minX { scrollToX(x) }
-    }
-
-    private func applyFindHighlights() {
-        var highlights: [DiffLineID: [LineHighlight]] = [:]
-        for (index, match) in findMatches.enumerated() {
-            let style: LineHighlight.Style = index == currentFindMatch ? .currentSearchMatch : .searchMatch
-            highlights[match.line, default: []].append(LineHighlight(range: match.range, style: style))
-        }
-        content.findHighlights = highlights
-        content.invalidateLines()
     }
 
     // MARK: - Keyboard and mouse
@@ -695,47 +662,17 @@ package final class DiffView: NSView {
     }
 
     func reloadRows() {
-        rows = document.map { DiffRowBuilder.rows(for: $0, mode: mode, revealed: revealed) } ?? []
-        cachedFindText = nil
-        rowIndexByID = [:]
-        anchors = []
-        anchors.reserveCapacity(rows.count)
-        stops = rows.map { row in
-            switch row {
-            case .line: .line
-            case .fold: .fold
-            case .hunkHeader: .pass
-            }
-        }
-        maxColumns = 0
-        var maxNumber = 1
-        var lastNew = 0
-        for (index, row) in rows.enumerated() {
-            switch row {
-            case .line(let line):
-                rowIndexByID[line.id] = index
-                maxNumber = max(maxNumber, line.oldNumber ?? 0, line.newNumber ?? 0)
-                var columns = DiffColumns.columns(of: line.text)
-                // The note after the line scrolls with the code, so it counts towards the longest line.
-                if line.endsWithoutLineBreak {
-                    columns += Int((content.lineBreakNoteWidth / metrics.advance).rounded(.up))
-                }
-                maxColumns = max(maxColumns, columns)
-                if let number = line.newNumber {
-                    lastNew = number
-                    anchors.append((number, line.text))
-                } else {
-                    anchors.append((line.oldNumber.flatMap { cutAnchors[$0] } ?? lastNew + 1, line.text))
-                }
-            case .fold, .hunkHeader:
-                anchors.append(lastNew > 0 ? (lastNew + 1, "") : nil)
-            }
-        }
-        blockStarts = DiffRowBuilder.blockStarts(rows)
+        let noteColumns = Int((content.lineBreakNoteWidth / metrics.advance).rounded(.up))
+        table = DiffRowTable(
+            document.map { DiffRowBuilder.rows(for: $0, mode: mode, revealed: revealed) } ?? [],
+            cutAnchors: document?.diff.cutAnchors ?? [:],
+            lineBreakNoteColumns: noteColumns
+        )
+        find.rowsDidChange()
         let columns = DiffColumns(
             metrics: metrics,
             mode: mode,
-            maxNumber: maxNumber,
+            maxNumber: table.maxNumber,
             hasOldNumbers: document?.hasOldNumbers ?? true,
             hasNewNumbers: document?.hasNewNumbers ?? true
         )
@@ -796,7 +733,11 @@ package final class DiffView: NSView {
         let clip = scrollView.contentView.bounds.size
         // The bands run under the map and the scroller to the edge; the end of a line scrolls clear of them.
         let room = clip.width - rightOverlays
-        let natural = content.columns.documentWidth(longestLine: maxColumns, metrics: metrics, visibleWidth: room)
+        let natural = content.columns.documentWidth(
+            longestLine: table.longestLine,
+            metrics: metrics,
+            visibleWidth: room
+        )
         let width = natural > room ? natural + rightOverlays : clip.width
         let height = max(clip.height, content.layout.totalHeight)
         if content.frame.size != NSSize(width: width, height: height) {
@@ -811,7 +752,7 @@ package final class DiffView: NSView {
     private func placeAccessories() {
         let visibleWidth = accessoryWidth
         for (id, view) in accessories {
-            guard let index = rowIndexByID[id] else {
+            guard let index = table.index(of: id) else {
                 view.isHidden = true
                 continue
             }
@@ -843,14 +784,14 @@ package final class DiffView: NSView {
         sticky.scrollX = visible.minX
         guard visible.minY > metrics.topPadding,
             let index = content.layout.row(at: visible.minY + metrics.rowHeight),
-            let anchor = anchors[index],
+            let anchor = table.anchor(at: index),
             let definition = scopes.enclosing(line: anchor.number, text: anchor.text)
         else {
             sticky.definition = nil
             return
         }
         // A definition still on screen needs no copy above it.
-        if let row = rowIndexByID[.new(definition.line)], content.layout.top(of: row) >= visible.minY {
+        if let row = table.index(of: .new(definition.line)), content.layout.top(of: row) >= visible.minY {
             sticky.definition = nil
             return
         }
@@ -889,7 +830,7 @@ package final class DiffView: NSView {
         guard let index = range.first(where: { rows[$0].line != nil }), let line = rows[index].line else { return nil }
         return TopLine(
             id: line.id,
-            newNumber: line.newNumber ?? anchors[index]?.number,
+            newNumber: line.newNumber ?? table.anchor(at: index)?.number,
             offset: content.layout.top(of: index) - top
         )
     }
@@ -897,7 +838,7 @@ package final class DiffView: NSView {
     private func restoreTopLine(_ top: TopLine?) {
         guard let top else { return scrollToY(0) }
         let index =
-            rowIndexByID[top.id]
+            table.index(of: top.id)
             ?? top.newNumber.flatMap { number in rows.firstIndex { ($0.line?.newNumber ?? 0) >= number } }
         guard let index else { return }
         scrollToY(content.layout.top(of: index) - top.offset)

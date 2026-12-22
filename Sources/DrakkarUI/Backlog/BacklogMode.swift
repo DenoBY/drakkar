@@ -46,6 +46,7 @@ package final class BacklogMode: WorkAreaProvider {
 /// What the Backlog's views do to the tasks of one project: the actions of its buttons, menus and keys.
 @MainActor
 final class BacklogController {
+    // swiftlint:disable:previous ui_logic_whole_store - hands the project to the window's actions
     private static let log = DrakkarLog(.storage)
     private(set) weak var project: ProjectStore?
     private weak var hooks: WindowHooks?

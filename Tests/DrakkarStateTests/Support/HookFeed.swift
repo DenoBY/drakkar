@@ -70,7 +70,7 @@ extension AppStore {
         let agentID = pane.agentID
         Task { [weak self] in
             _ = await eventually {
-                pane.command != nil || pane.unlaunchedStart != nil || self?.agentRuns.runningAgent(agentID) == nil
+                pane.command != nil || pane.launch.unlaunched != nil || self?.agentRuns.runningAgent(agentID) == nil
             }
             for notice in feed.held.removeValue(forKey: agentID) ?? [] { host.play(notice) }
         }

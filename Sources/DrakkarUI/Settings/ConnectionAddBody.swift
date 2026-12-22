@@ -52,7 +52,7 @@ final class ConnectionAddBody: FlippedView, DialogBody, NSTextFieldDelegate {
     private let note = TextLabel("", font: Typography.row, color: Theme.Color.textMuted).wraps()
     /// The test row under the last field, which Change key and a secret have not.
     let testRow = ConnectionTestRowView()
-    private var shownTest: ConnectionsStore.DraftResult?
+    private var shownTest: ConnectionTester.DraftResult?
 
     /// The example the empty config shows, the shape people paste.
     private static let configExample = """
@@ -295,7 +295,7 @@ final class ConnectionAddBody: FlippedView, DialogBody, NSTextFieldDelegate {
         guard let window else { return }
         var entries: [MenuEntry] = form.keys.map { file in
             var item = MenuItem(file.path) { [weak self] in self?.pick(.file(file.path)) }
-            item.monoTitle = true
+            item.titleLook.isMono = true
             item.tick = form.key == .file(file.path)
             return .item(item)
         }

@@ -225,7 +225,7 @@ package final class ScratchWindowController: NSWindowController, NSWindowDelegat
     /// The name of the current session: as the agent calls it now, else as its history does.
     private var currentTitle: String {
         let scratch = store.scratch
-        if let title = scratch.pane?.sessionTitle { return title }
+        if let title = scratch.pane?.names.title { return title }
         if let historyTitle, historyTitle.session == scratch.currentSession { return historyTitle.title }
         return ScratchStore.newSessionTitle
     }

@@ -116,7 +116,7 @@ struct ServerPermissionTests {
         let project = opened.project
         let store = opened.store
         let document = opened.document
-        #expect(await eventually { document.languageStatus == .off("pyright") })
+        #expect(await eventually { document.languageServer.status == .off("pyright") })
         #expect(servers.started == 0)
         #expect(project.languageServerTrust == .undecided)
         #expect(store.languages.asksToStartServers)
@@ -132,11 +132,11 @@ struct ServerPermissionTests {
         project.workspaces.append(WorkspaceModel(path: copy, isMain: false, branch: "ws-1", folderName: "ws-1"))
         files.put(copy.appending(path: "b.py"), "y = 2\n")
         let other = store.open("b.py", in: copy)
-        #expect(await eventually { document.languageStatus.isOff && other.languageStatus.isOff })
+        #expect(await eventually { document.languageServer.status.isOff && other.languageServer.status.isOff })
 
         project.allowLanguageServers()
-        #expect(await eventually { document.languageStatus == .ready("pyright") })
-        #expect(await eventually { other.languageStatus == .ready("pyright") })
+        #expect(await eventually { document.languageServer.status == .ready("pyright") })
+        #expect(await eventually { other.languageServer.status == .ready("pyright") })
         #expect(!store.languages.asksToStartServers)
         #expect(allowed(project))
     }
@@ -148,7 +148,7 @@ struct ServerPermissionTests {
         let opened = await open()
         let store = opened.store
         let document = opened.document
-        #expect(await eventually { document.languageStatus == .ready("pyright") })
+        #expect(await eventually { document.languageServer.status == .ready("pyright") })
         #expect(!store.languages.asksToStartServers)
     }
 
@@ -158,15 +158,15 @@ struct ServerPermissionTests {
         let project = opened.project
         let store = opened.store
         let document = opened.document
-        #expect(await eventually { document.languageStatus.isOff })
+        #expect(await eventually { document.languageServer.status.isOff })
         project.postponeLanguageServers()
         #expect(project.languageServerTrust == .postponed)
         #expect(!store.languages.asksToStartServers)
-        #expect(document.languageStatus == .off("pyright"))
+        #expect(document.languageServer.status == .off("pyright"))
         #expect(!allowed(project))
 
         await store.languages.startServer(of: document)
-        #expect(await eventually { document.languageStatus == .ready("pyright") })
+        #expect(await eventually { document.languageServer.status == .ready("pyright") })
         #expect(project.languageServerTrust == .allowed)
         #expect(allowed(project))
     }
@@ -178,12 +178,12 @@ struct ServerPermissionTests {
         let store = opened.store
         let document = opened.document
         project.allowLanguageServers()
-        #expect(await eventually { document.languageStatus == .ready("pyright") })
+        #expect(await eventually { document.languageServer.status == .ready("pyright") })
         let session = try #require(servers.sessions.withLock { $0.last })
 
         await project.revokeLanguageServers()
-        #expect(document.languageStatus == .off("pyright"))
-        #expect(document.server == nil)
+        #expect(document.languageServer.status == .off("pyright"))
+        #expect(document.languageServer.current == nil)
         #expect(servers.stops.withLock { $0 } == 1)
         #expect(!session.alive.withLock { $0 })
         #expect(store.languages.asksToStartServers)
@@ -197,19 +197,19 @@ struct ServerPermissionTests {
         let project = opened.project
         let store = opened.store
         let document = opened.document
-        #expect(await eventually { document.languageStatus.isOff })
+        #expect(await eventually { document.languageServer.status.isOff })
         project.allowLanguageServers()
         #expect(await eventually { stalled.isWaiting })
-        #expect(document.languageStatus == .starting("pyright"))
+        #expect(document.languageServer.status == .starting("pyright"))
 
         await project.revokeLanguageServers()
         stalled.release()
         #expect(await eventually { stalled.failed.withLock { $0 } })
         // The store's catch runs on the main actor after the throw.
         for _ in 0..<10 { await Task.yield() }
-        #expect(document.languageStatus == .off("pyright"))
+        #expect(document.languageServer.status == .off("pyright"))
         #expect(store.languages.asksToStartServers)
-        #expect(document.server == nil)
+        #expect(document.languageServer.current == nil)
     }
 
     @Test("A server that is not installed asks nothing")
@@ -218,7 +218,9 @@ struct ServerPermissionTests {
         let opened = await open(servers: missing)
         let store = opened.store
         let document = opened.document
-        #expect(await eventually { document.languageStatus == .notInstalled("pyright", message: missing.message) })
+        #expect(
+            await eventually { document.languageServer.status == .notInstalled("pyright", message: missing.message) }
+        )
         #expect(!store.languages.asksToStartServers)
     }
 }

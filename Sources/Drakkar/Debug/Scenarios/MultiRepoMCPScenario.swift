@@ -62,6 +62,9 @@ enum MultiRepoMCPScenario {
             "Sources/Drakkar/Debug/Scenarios/MultiRepoScenario.swift",
             "Sources/Drakkar/Debug/Scenarios/MultiRepoMCPScenario+Settings.swift",
             "Sources/DrakkarState/Agents/WorkspaceSettingsToolBroker.swift",
+            "Sources/DrakkarState/Agents/WorkspaceSettingsToolBroker+Answer.swift",
+            "Sources/DrakkarState/Agents/WorkspaceSettingsToolBroker+File.swift",
+            "Sources/DrakkarState/Agents/WorkspaceSettingsToolBroker+Lines.swift",
             "Sources/DrakkarState/Project/WorkspaceSettings/WorkspaceSettingsState+File.swift",
             "Sources/DrakkarServices/Worktree/WorkspaceFileTools.swift",
             "Sources/DrakkarModel/Worktrees/CopyListGit.swift",
@@ -152,7 +155,7 @@ enum MultiRepoMCPScenario {
             let screen = try s.ui.screen(of: main).replacingOccurrences(of: "\n", with: "")
             try s.check(screen.contains(#""workspace":"\#(name)""#), "the answer naming \(name)", got: s.tail(screen))
             let workspace = try s.found(
-                project.workspaces.first { $0.groupID != nil },
+                project.workspaces.first { $0.record.groupID != nil },
                 "a workspace of several repositories",
                 got: "\(project.workspaces.map(\.name))"
             )

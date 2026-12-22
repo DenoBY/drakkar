@@ -215,6 +215,7 @@ private struct ClickablePointer: ViewModifier {
     @Environment(\.isEnabled) private var isEnabled
 
     func body(content: Content) -> some View {
+        // swiftlint:disable:next pointer_by_hand - where the helpers set the hand
         content.pointerStyle(enabled && isEnabled ? .link : nil)
     }
 }
@@ -686,6 +687,7 @@ struct SettingsSelect: View {
         // SwiftUI picks the mono face: the app ships no semibold one, and a text style would name a face that only
         // some Macs have.
         monoLabels
+            // swiftlint:disable:next font_weight_by_hand - the app ships no SemiBold of the mono font
             ? fonts.mono.weight(.semibold)
             : fonts.font(compact ? DesignTokens.Text.button : DesignTokens.Text.bodySemibold)
     }

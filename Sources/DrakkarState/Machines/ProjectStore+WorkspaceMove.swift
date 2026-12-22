@@ -165,7 +165,7 @@ extension ProjectStore {
             var panes: [(PaneModel, String?)] = []
             tab.tree = PaneTree.restore(closed.content) { state in
                 let pane = PaneModel(kind: state.kind, directory: closed.directory(of: state, at: path))
-                pane.savedName = state.sessionName
+                pane.names.saved = state.sessionName
                 tab.panes[pane.id] = pane
                 panes.append((pane, state.sessionID))
                 return pane.id

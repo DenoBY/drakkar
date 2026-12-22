@@ -74,8 +74,8 @@ enum FilesCompletionScenario {
             try s.user.press(try s.ui.button("Start", in: window, inside: try s.ui.serverQuestion(in: window)))
         } expect: {
             let active = try s.found(mode.active, "the open file")
-            guard case .ready = active.languageStatus else {
-                throw ScenarioCheckFailure(expected: "the server ready", actual: "\(active.languageStatus)")
+            guard case .ready = active.languageServer.status else {
+                throw ScenarioCheckFailure(expected: "the server ready", actual: "\(active.languageServer.status)")
             }
         }
 
