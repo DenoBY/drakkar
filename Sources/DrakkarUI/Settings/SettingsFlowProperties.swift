@@ -516,7 +516,6 @@ struct FlowLineProperties: View {
             listWidth: listWidth,
             compact: true,
             ticksCurrent: true,
-            boldsCurrent: true,
             monoLabels: monoLabels,
             isOpen: Binding(
                 get: { model.openMenu == menu },

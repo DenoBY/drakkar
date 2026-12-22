@@ -20,8 +20,6 @@ struct SettingsMenuItem: Identifiable {
     var startsSection = false
     /// The line icon in the leading slot of a ``SettingsMenu`` with `leadingSlot`, as SVG path data.
     var icon: Icon?
-    /// The current item of a menu with `leadingSlot`: a ✓ in the slot and a semibold label, no
-    /// background, as the menus of Settings › Flows mark it.
     var isCurrent = false
     /// A ★ after the label, as the default flow has.
     var star = false
@@ -139,7 +137,7 @@ struct SettingsMenu: View {
                 }
                 HStack(spacing: DesignTokens.Space.s6) {
                     Text(item.label)
-                        .font(fonts.font(item.isCurrent ? DesignTokens.Text.button : DesignTokens.Text.row))
+                        .font(fonts.font(DesignTokens.Text.row))
                         .foregroundStyle(labelColor(item).color)
                         .lineLimit(1)
                         .truncationMode(.tail)

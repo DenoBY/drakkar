@@ -657,8 +657,7 @@ private final class PickerRowView: Surface, PickerHighlightable {
             tint: project.tint,
             font: DesignTokens.Text.monoSmallStrong.nsFont
         )
-        let nameStyle =
-            isCurrent ? DesignTokens.Text.bodySemibold : DesignTokens.Text.body
+        let nameStyle = DesignTokens.Text.body
         // A project on a server that is offline is muted, and its path says since when.
         var offlineSince: String?
         if case .offline(let since)? = server?.machine.health { offlineSince = since }

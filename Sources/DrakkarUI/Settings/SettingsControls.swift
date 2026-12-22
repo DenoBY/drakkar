@@ -445,8 +445,6 @@ struct SettingsSelect: View {
     /// The current choice as Settings › Flows marks it: a ✓, no background; the
     /// closed field without its note; details wrap.
     var ticksCurrent = false
-    /// The ticked row's label is semibold too, as in the menus of Settings › Flows.
-    var boldsCurrent = false
     /// Labels in the mono font, such as hook events.
     var monoLabels = false
     /// Notes in the caption font, such as `no setup`, rather than in mono.
@@ -597,7 +595,7 @@ struct SettingsSelect: View {
                                 SettingsTick(isOn: isOn).frame(width: MenuTick.column)
                                 if let icon = option.icon { optionIcon(icon, isEnabled: option.isEnabled) }
                                 VStack(alignment: .leading, spacing: SettingsMetrics.menuDetailGap) {
-                                    Text(option.label).font(isOn ? currentLabelFont : labelFont)
+                                    Text(option.label).font(labelFont)
                                         .foregroundStyle(
                                             (option.isEnabled ? Theme.Color.textPrimary : Theme.Color.textDisabled)
                                                 .color
@@ -680,11 +678,6 @@ struct SettingsSelect: View {
 
     private var labelFont: Font {
         monoLabels ? fonts.mono : compact ? fonts.field : fonts.body
-    }
-
-    private var currentLabelFont: Font {
-        guard boldsCurrent, !monoLabels else { return labelFont }
-        return fonts.font(compact ? DesignTokens.Text.button : DesignTokens.Text.bodySemibold)
     }
 
     private func optionIcon(_ icon: Icon, isEnabled: Bool) -> some View {
