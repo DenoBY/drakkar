@@ -20,6 +20,9 @@ package final class AppWorkspaceGroups {
     /// One set for all projects: a workspace of a folder of several repositories takes its name in each of
     /// its projects, so two projects creating at once could otherwise pick the same name.
     @ObservationIgnored var reservedWorkspaceNames: Set<String> = []
+    /// The trash gives back one worktree after another: a record or row made from the first ones would show a part of
+    /// the workspace, for a Delete to take as the whole.
+    @ObservationIgnored private var restoring: Set<UUID> = []
     /// How many names of ``reservedWorkspaceNames`` were given back.
     @ObservationIgnored var releasedWorkspaceNames = 0
     @ObservationIgnored let services: StoreServices
@@ -92,6 +95,18 @@ package final class AppWorkspaceGroups {
         guard all.contains(where: { $0.id == id }) else { return }
         all.removeAll { $0.id == id }
         records.forget(id)
+    }
+
+    func startRestoring(_ id: UUID) {
+        restoring.insert(id)
+    }
+
+    func endRestoring(_ id: UUID) {
+        restoring.remove(id)
+    }
+
+    func isBeingRestored(_ id: UUID) -> Bool {
+        restoring.contains(id)
     }
 
     /// Brings back a workspace of several repositories after Undo of its Delete: its record, without git in
