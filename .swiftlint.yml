@@ -703,3 +703,10 @@ custom_rules:
     excluded_match_kinds: [comment, doccomment, string]
     message: "A Git type keeps a narrow protocol of its area (GitCommandProject, GitWindowProject…), not the whole store (ARCH-22); a store passed for one call is a parameter"
     severity: error
+  engine_test_factory:
+    included: "Sources/.*\\.swift"
+    excluded: "Sources/DrakkarHost/HostEngine\\+Role\\.swift"
+    regex: "\\b(userMac|server|scheduler)ForTests\\("
+    excluded_match_kinds: [comment, doccomment, string]
+    message: "Only tests build an engine with a test factory; the app, the daemon and the background program use HostEngine.userMac, .server and .scheduler"
+    severity: error
