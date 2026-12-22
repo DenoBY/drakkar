@@ -62,6 +62,7 @@ final class EngineFlows {
                 engine.reply(id, Empty(), on: connection)
             case RPCMethod.flowsPlugins.name:
                 let params = try RPCCoding.decode(RPCRequest<FlowPluginsParams>.self, from: message).params
+                // swiftlint:disable:next unowned_task - the call's own work
                 Task {
                     let folders = await engine.flows.pluginFolders(of: params.roots, on: engine)
                     engine.reply(id, folders, on: connection)

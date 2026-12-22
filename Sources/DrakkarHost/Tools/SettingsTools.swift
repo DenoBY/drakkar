@@ -384,6 +384,7 @@ final class SettingsTools: ToolService {
         let answer = await withCheckedContinuation { (answered: CheckedContinuation<AgentToolAnswer?, Never>) in
             runs.saves[save.id] = SettingsSaveAsk(save: save, left: clients, answered: answered)
             askNextClient(save.id, on: engine)
+            // swiftlint:disable:next unowned_task - the call's own timer, which ends in a hop into the actor
             Task {
                 try? await Task.sleep(for: limit)
                 engine.tools.settings.endSave(save.id, with: nil)
@@ -406,6 +407,7 @@ final class SettingsTools: ToolService {
         save.client = client
         engine.publish(.settingsSave(save), key: save.agentID)
         let limit = runs.clientLimit
+        // swiftlint:disable:next unowned_task - the call's own timer, which ends in a hop into the actor
         Task {
             try? await Task.sleep(for: limit)
             engine.tools.settings.settingsSaved(AgentSettingsSaved(id: id, answer: nil), by: client, on: engine)

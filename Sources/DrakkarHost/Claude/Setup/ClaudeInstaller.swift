@@ -96,6 +96,7 @@ package actor ClaudeInstaller {
     package func install(_ version: ClaudeVersion?) -> AsyncStream<ClaudeInstallLine> {
         let id = UUID()
         let (lines, continuation) = AsyncStream.makeStream(of: ClaudeInstallLine.self)
+        // swiftlint:disable:next unowned_task - a hop into the actor
         continuation.onTermination = { _ in Task { await self.drop(id) } }
         // The read of the release manifest runs `curl` too.
         let started = downloads.follow { await self.start(version, listener: id, continuation) }

@@ -450,6 +450,7 @@ extension EngineWork {
     static func waitForReports(ofAgent agentID: String, from engine: HostEngine) async -> WorkspaceReportsAnswer? {
         let id = UUID()
         let delivery = ReportDelivery { [weak engine] in
+            // swiftlint:disable:next unowned_task - a hop into the actor
             Task { await engine?.isolated { $0.childWork.endReportWait(of: agentID, id: id, on: $0) } }
         }
         _ = engine.hooks.order.enqueue {
@@ -545,6 +546,7 @@ extension EngineWork {
                 return !settled
             }
             guard first else { return }
+            // swiftlint:disable:next unowned_task - a hop into the actor
             Task { await engine?.isolated { $0.childWork.settleReports(id, sent: sent, of: agentID, on: $0) } }
         }
     }

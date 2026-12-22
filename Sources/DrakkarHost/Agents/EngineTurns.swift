@@ -32,6 +32,7 @@ package struct AgentTurnTimings: Sendable {
     package var instant: @Sendable () -> ContinuousClock.Instant = { .now }
     /// Runs the lapse it is given once the wake grace it is given passed; a test lapses the waits itself.
     package var afterWakeGrace: @Sendable (Duration, @escaping @Sendable () -> Void) -> Void = { grace, lapse in
+        // swiftlint:disable:next unowned_task - a wait's own timer, whose lapse hops into the actor
         Task {
             try? await Task.sleep(for: grace)
             lapse()

@@ -244,6 +244,7 @@ actor EngineTrash {
 
     /// Purges `batch` once `wait` is over.
     private func purgeTimer(_ batch: UUID, after wait: Duration) -> Task<Void, Never> {
+        // swiftlint:disable:next unowned_task - its handle is returned
         Task { [weak self] in
             try? await Task.sleep(for: wait)
             guard !Task.isCancelled else { return }

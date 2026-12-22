@@ -37,6 +37,7 @@ package struct DeleteParts: Sendable {
 
     /// Lapses each wait once it passed by the clock.
     private static let sleep: Wait = { wait, lapse in
+        // swiftlint:disable:next unowned_task - a wait's own timer, whose lapse hops into the actor
         Task {
             try? await Task.sleep(for: wait)
             lapse()
@@ -366,6 +367,7 @@ extension EngineRemovals {
             asks[id] = RetireAsk(waiting: waiting, answered: answered)
             publish(DeleteNews.retiring(retiring), about: retiring.workspace, on: engine)
             retireWait.start { [weak engine] in
+                // swiftlint:disable:next unowned_task - a hop into the actor
                 Task { await engine?.isolated { $0.removals.endAsk(id, unanswered: EngineRemovals.unanswered) } }
             }
         }

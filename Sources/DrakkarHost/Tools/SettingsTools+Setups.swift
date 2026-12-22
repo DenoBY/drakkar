@@ -510,6 +510,7 @@ extension SettingsTools {
                 guard (try? await Task.sleep(for: limit)) != nil else { return }
                 once.resume(.stillRunning)
             }
+            // swiftlint:disable:next unowned_task - the call's own work
             Task {
                 let value = await setup.value
                 once.resume(.ended(value))

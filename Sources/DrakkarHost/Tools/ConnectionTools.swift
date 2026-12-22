@@ -211,6 +211,7 @@ struct ConnectionTools: ToolService {
         let reads = names.map { name in
             (
                 name,
+                // swiftlint:disable:next unowned_task - its handle is kept in `reads`
                 Task {
                     await TimeLimit.run(within: ConnectionToolRules.listWait) {
                         () async -> Result<[MCPTool], ConnectionCallRefusal> in

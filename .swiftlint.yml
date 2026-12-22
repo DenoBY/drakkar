@@ -710,3 +710,12 @@ custom_rules:
     excluded_match_kinds: [comment, doccomment, string]
     message: "Only tests build an engine with a test factory; the app, the daemon and the background program use HostEngine.userMac, .server and .scheduler"
     severity: error
+  # A Task whose handle nobody keeps outlives the engine's stop. The line that starts one names its kind after
+  # `swiftlint:disable:next unowned_task - `: a hop into the actor, the connection's or the call's own work, a wait's
+  # own timer, or a handle the regex cannot see is kept.
+  unowned_task:
+    included: "Sources/DrakkarHost/.*\\.swift"
+    regex: "(^|[{;]|\\bin)[ \\t]*Task[ \\t]*(\\(priority:[^)]*\\))?[ \\t]*\\{"
+    excluded_match_kinds: [comment, doccomment, string]
+    message: "The engine's background work goes to engine.background (TaskBag), which stop() ends; a bare Task only hops into an actor or does the work of one connection or call (concurrency.md)"
+    severity: error

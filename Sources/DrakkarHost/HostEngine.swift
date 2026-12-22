@@ -218,11 +218,13 @@ package actor HostEngine {
         clients[key] = Client(connection: connection)
         await connection.start()
         // The connection's own: they end with it, and the engine's stop closes it.
+        // swiftlint:disable:next unowned_task - the connection's own work
         Task { [weak self] in
             for await stream in connection.laggingStreams {
                 await self?.lagged(stream, from: key)
             }
         }
+        // swiftlint:disable:next unowned_task - the connection's own work
         Task { [weak self] in
             for await message in connection.rpcMessages {
                 await self?.received(Incoming.read(message), from: key)
@@ -409,6 +411,7 @@ package actor HostEngine {
         guard case .success(let fields) = incoming.fields, let upload = fields.paramsUpload,
             let connection = clients[key]?.connection
         else { return false }
+        // swiftlint:disable:next unowned_task - the call's own work
         Task {
             let call = HostCall(method: method, message: incoming.message, connection: connection, origin: "")
             // The connection ended first: nobody is left to answer.
@@ -456,6 +459,7 @@ package actor HostEngine {
             client.nextStream += 1
             clients[key] = client
             reply(id, StreamedAnswer(streamId: stream), on: connection)
+            // swiftlint:disable:next unowned_task - the call's own work
             Task {
                 for chunk in StreamedAnswer.chunks(of: bytes, on: stream) {
                     // The connection ended: nobody is left to read the rest.
@@ -603,6 +607,7 @@ package actor HostEngine {
             return
         }
         // Not the engine's background work: the daemon's end, which it ends in, waits for the engine's stop.
+        // swiftlint:disable:next unowned_task - the call's own work
         Task {
             do throws(HostError) {
                 try await body(daemon, params)
