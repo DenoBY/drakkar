@@ -94,9 +94,10 @@ extension HostEngine {
         fileprivate(set) var ask: AskParts?
         fileprivate(set) var daemon: (any HostDaemonControl)?
         fileprivate(set) var flowPlugins: FlowPluginSetup?
-        /// Folds a title for the id of a line or set a flow tool adds, as the Mac's flows name them: the app's on
-        /// this Mac. A server only lowercases it, as its build lacks the transliteration of full Foundation, so the id
-        /// of a title in another script may differ from the Mac's.
+        /// Folds a title for the id of a line or set a flow tool adds, as the Mac's flows name them.
+        ///
+        /// The app's on this Mac. A server only lowercases it, as its build lacks the transliteration of full
+        /// Foundation, so the id of a title in another script may differ from the Mac's.
         fileprivate(set) var flowFold: @Sendable (String) -> String = { $0.lowercased() }
         fileprivate(set) var keepAwake = false
         fileprivate(set) var configuration = FrameConnection.Configuration()
@@ -316,7 +317,7 @@ extension HostEngine {
 }
 
 extension HostEngine {
-    /// The engine of the user's Mac for a test: any part of `userMac`'s may be left out.
+    /// The engine of the user's Mac for a test, which may leave out any part the app gives its own.
     ///
     /// - Parameters:
     ///   - identity: Who the host is in the handshake.
@@ -367,7 +368,7 @@ extension HostEngine {
         return HostEngine(given)
     }
 
-    /// The engine of a server for a test, which runs in no daemon: any other part of `server`'s may be left out.
+    /// The engine of a server for a test, in no daemon, which may leave out any other part a daemon gives its own.
     ///
     /// - Parameters:
     ///   - identity: Who the host is in the handshake.
