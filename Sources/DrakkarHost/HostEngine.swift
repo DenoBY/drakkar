@@ -63,25 +63,16 @@ package actor HostEngine {
     /// The projects' preferences: which flow each follows among them.
     let preferences: PreferencesStore
     let flows: EngineFlows
-    /// A title lowercased and folded to Latin, for the id of a line or set a flow tool adds (`FlowToolAnswers.fold`).
-    nonisolated let flowFold: @Sendable (String) -> String
     /// Runs the checks of the flows' lines (`/flow`).
     nonisolated let flowChecks: FlowChecks
-    /// Reads the agents' hooks in the order their listener queued them.
-    nonisolated let hookOrder = HookOrder()
+    nonisolated let hooks: HookReading
     nonisolated let window: WindowAnswers
-    /// Gives the agents' copies the files of their workspaces.
-    private nonisolated let agentCopies: AgentCopyFiller
     /// The projects' lists of workspaces, which the engine follows for the clients that listed them.
     nonisolated let lists: WorkspaceLists
     /// Where each agent may edit files.
     nonisolated let editScopes: EditScopes
     /// The workspaces of several repositories the machine keeps.
     nonisolated let groups: WorkspaceGroupStore
-    /// The folders an agent writes in its normal work, writable from any workspace: the agents' own and the temporary.
-    private nonisolated let alwaysWritable: [URL]
-    /// The notes of moves that the agents of moved sessions read with their next prompt here.
-    private nonisolated let moveNotes: MoveNotes
     /// The journal of notices for clients that were away (`notices.*`).
     let notices: NoticeBook
     /// Keeps the machine awake while its work goes on (`power.*`).
@@ -98,16 +89,10 @@ package actor HostEngine {
     nonisolated let mergeStops = MergeStops()
     /// The last runs of the projects' setup and teardown.
     let runLog: WorkspaceRunFile
-    /// The projects' backlogs, which `backlog.*` and the agents' backlog tools change.
-    let backlogFiles: ProjectFileStore<BacklogFile>
-    /// How long the engine waits, and how often it checks, for the agents' turns.
-    let turnTimings: AgentTurnTimings
     /// The machine the engine serves (``Role``).
     let role: Role
     /// The files each agent starts with when `agent.run` launches it, from the daemon once its hooks listen.
     let launchFiles: AgentLaunchFileKeeper
-    /// The machine's automations, which its agents' automation tools reach; `nil` for a host without them.
-    let automationParts: AutomationRunnerParts?
     /// The families of the tools the engine answers for its agents (`HostEngine+Tools`).
     let tools: EngineTools
     /// The machine's connections, which its agents' connection tools reach; `nil` for a host without them.
@@ -214,11 +199,9 @@ package actor HostEngine {
         )
         self.daemon = daemon
         self.configuration = configuration
-        self.turnTimings = turnTimings
         removals = EngineRemovals(
             retireWait: RetireWait(duration: retireWait, after: deleteParts.afterRetireWait)
         )
-        automationParts = automations
         connectionsBook = connections
         assert(connectionReplica == nil || role == .server, "Only a server keeps a copy of the Mac's connections")
         assert(!role.editsConnections || connections == nil || connections?.edits != nil, "The Mac's book changes")
@@ -252,18 +235,28 @@ package actor HostEngine {
         let machine = SessionParts(given, folders)
         let serving = ServiceParts(given, folders, machine)
         preferences = folders.preferences
-        flows = EngineFlows(kept: folders.flows, builder: folders.flowPluginBuilder)
-        self.flowFold = flowFold ?? { $0.lowercased() }
+        flows = EngineFlows(
+            kept: folders.flows,
+            builder: folders.flowPluginBuilder,
+            fold: flowFold ?? { $0.lowercased() }
+        )
         flowChecks = folders.flowChecks
         places = folders.places
         creations = WorkspaceCreations(kept: folders.childStarts)
-        agentCopies = folders.agentCopies
         lists = folders.lists
         groups = folders.groups
         editScopes = folders.scopes
-        alwaysWritable = adapters.all.flatMap(\.alwaysWritable) + EditScopeCheck.temporaryFolders
+        hooks = HookReading(
+            adapters: adapters,
+            places: folders.places,
+            editScopes: folders.scopes,
+            agentCopies: folders.agentCopies,
+            alwaysWritable: adapters.all.flatMap(\.alwaysWritable) + EditScopeCheck.temporaryFolders,
+            moveNotes: machine.moveNotes,
+            log: platform.log,
+            now: turnTimings.now
+        )
         maker = machine.maker
-        moveNotes = machine.moveNotes
         sessionIndex = machine.sessions.store
         turns = EngineTurns(
             adapters: adapters,
@@ -273,7 +266,6 @@ package actor HostEngine {
             liveSessionUpdates: machine.liveSessionUpdates
         )
         runLog = machine.runLog
-        backlogFiles = machine.backlogFiles
         tools = serving.tools
         deleter = serving.deleter
         services = Self.services(given, folders, machine, serving)
@@ -635,86 +627,6 @@ package actor HostEngine {
         }
     }
 
-    // MARK: - Agents
-
-    package nonisolated func queueRead(_ request: HookRequest) -> HookOrder.Pending<HookReceipt> {
-        let receivedAt = turnTimings.now()
-        let read = hookOrder.enqueue { await self.readInOrder(request, receivedAt: receivedAt) }
-        // The answer to an edit waits for nothing queued after it.
-        return .now { await self.answer(read.value(or: HookReceipt(answer: .empty)), to: request) }
-    }
-
-    /// Gives an agent's copy the synced and copied files of the workspace it was made from.
-    ///
-    /// The agent's `worktree-create` hook just made or reused the copy; the lists are its project's on this machine.
-    /// What is not copied goes to the log, and the copy goes on without it.
-    ///
-    /// - Returns: False, nothing done, for a folder that is not such a copy, or synced files that could not be
-    ///   linked: the hook then links the agent's own files itself.
-    package nonisolated func fillAgentCopy(_ post: AgentCopyPost) async -> Bool {
-        let log = platform.log
-        do {
-            let result = try await agentCopies.fill(post.copy, reused: post.reused)
-            for failure in result.failures {
-                log.error("Not copied into an agent's copy", detail: "\(failure.path): \(failure.reason)")
-            }
-            return true
-        } catch {
-            log.error("Nothing given to an agent's copy", error: error)
-            return false
-        }
-    }
-
-    /// The body is parsed before the engine's actor takes it: a large hook holds up nothing else.
-    package nonisolated func readHook(_ request: HookRequest) async -> HookReceipt {
-        await answer(await readInOrder(request, receivedAt: turnTimings.now()), to: request)
-    }
-
-    /// Reads a hook or a status line as ``readHook(_:)`` does, without its answer to an edit, as of `receivedAt`, when
-    /// it came.
-    private nonisolated func readInOrder(_ request: HookRequest, receivedAt: Date) async -> HookReceipt {
-        guard let input = HostAgents.parse(request, in: adapters) else {
-            if request.route == .hook { platform.log.error("Unreadable hook event") }
-            return HookReceipt(answer: .badRequest)
-        }
-        var receipt = await isolated { $0.turns.read(input, of: request, receivedAt: receivedAt, on: $0) }
-        receipt.edit = input.edit
-        let read = receipt
-        if let context = await isolated({ await $0.childWork.startContext(of: read, request, on: $0) }) {
-            receipt.answer = .json(context)
-        }
-        if request.agentID != nil, let note = moveNote(of: receipt) {
-            receipt.answer = .json(HostAgents.contextOutput(note, at: .prompt, of: request.agent, in: adapters))
-            receipt.reply = .context
-        }
-        return receipt
-    }
-
-    /// The note of the move a session's agent reads with its first prompt here, the prompt the hook just read told:
-    /// the session came from another machine and its conversation names that machine's paths (``MoveNotes``); `nil`
-    /// for any other hook, and for a session that did not move here or read its note already.
-    private nonisolated func moveNote(of receipt: HookReceipt) -> String? {
-        guard let prompt = receipt.events.first(where: { $0.isPrompt && $0.subagentID == nil }) else { return nil }
-        return moveNotes.take(prompt.sessionID, log: platform.log)
-    }
-
-    /// The receipt of a read hook with its answer: the agent's refusal of a file edit outside the scope of the pane's
-    /// place, as it is now (``EditScopes``); the receipt as it was for any other hook, and an agent placed nowhere.
-    private nonisolated func answer(_ receipt: HookReceipt, to request: HookRequest) async -> HookReceipt {
-        guard let edit = receipt.edit, let workspace = request.agentID.flatMap(places.workspace(of:)),
-            let scope = await editScopes.scope(of: workspace),
-            let reason = EditScopeCheck.refusal(
-                ofEditing: edit.path,
-                cwd: edit.cwd,
-                scope: scope,
-                writable: alwaysWritable
-            )
-        else { return receipt }
-        var answered = receipt
-        answered.answer = .json(HostAgents.editRefusal(reason, of: request.agent, in: adapters))
-        return answered
-    }
-
     /// The state of a topic for a client that missed its events: `null` for a topic without state of its own, which
     /// says only that the client knows nothing older.
     private func snapshot(of topic: EventTopic) -> JSONValue {
@@ -858,7 +770,7 @@ package actor HostEngine {
 
     /// What the engine's stop ends, in order.
     private func stopServices() -> ServiceGroup {
-        let (background, hookOrder, sessionIndex, scripts) = (background, hookOrder, sessionIndex, maker.scripts)
+        let (background, hookOrder, sessionIndex, scripts) = (background, hooks.order, sessionIndex, maker.scripts)
         let stop = ServiceGroup.Wait.ownWork
         let processStop = ServiceGroup.Wait.processes
         return ServiceGroup(

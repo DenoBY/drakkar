@@ -55,35 +55,43 @@ extension HostEngine {
 
     /// Queues forgetting the session `session` after every request queued before (``forgetAgentSession(_:)``).
     package nonisolated func queueForget(session: String) {
-        _ = hookOrder.enqueue { await self.forgetAgentSession(session) }
+        _ = hooks.order.enqueue { await self.forgetAgentSession(session) }
     }
 
     /// Queues forgetting the agent of the pane `agentID`, which closed, after every request queued before
     /// (``agentGone(_:)``): it no longer keeps the machine awake.
     nonisolated func queueForget(agent agentID: String) {
-        _ = hookOrder.enqueue { await self.agentGone(agentID) }
+        _ = hooks.order.enqueue { await self.agentGone(agentID) }
     }
 
     private nonisolated func copyAnswer(to request: HookRequest, within deadline: Duration) async -> HookAnswer {
-        HookAnswer(await HookWaits.copy(request.body, within: deadline) { await self.fillAgentCopy($0) })
+        HookAnswer(await HookWaits.copy(request.body, within: deadline) { await self.hooks.fillAgentCopy($0) })
+    }
+
+    package nonisolated func queueRead(_ request: HookRequest) -> HookOrder.Pending<HookReceipt> {
+        hooks.queueRead(request, for: self)
+    }
+
+    package nonisolated func readHook(_ request: HookRequest) async -> HookReceipt {
+        await hooks.read(request, for: self)
     }
 
     /// Queues a fact a client told about a pane's turn after every hook queued before it
     /// (``EngineTurns/takeTold(_:on:)``), and lets the client's call answer.
     nonisolated func queueTold(_ told: ToldTurnFact) {
-        _ = hookOrder.enqueue { await self.isolated { $0.turns.takeTold(told, on: $0) } }
+        _ = hooks.order.enqueue { await self.isolated { $0.turns.takeTold(told, on: $0) } }
         told.queued()
     }
 
     /// Queues a fact the engine's own wait or check found about the turn of the pane `agentID` after every hook queued
     /// before it: a hook read first may make it no longer hold.
     nonisolated func queueTake(_ fact: AgentTurnFact, of agentID: String) {
-        _ = hookOrder.enqueue { await self.isolated { $0.turns.take(fact, of: agentID, origin: nil, on: $0) } }
+        _ = hooks.order.enqueue { await self.isolated { $0.turns.take(fact, of: agentID, origin: nil, on: $0) } }
     }
 
     /// Takes what a client told of the workspaces its agents created, after the hooks read before it.
     nonisolated func queueWork(_ told: ToldWork) {
-        _ = hookOrder.enqueue { await self.isolated { $0.childWork.takeWork(told.change, on: $0) } }
+        _ = hooks.order.enqueue { await self.isolated { $0.childWork.takeWork(told.change, on: $0) } }
         told.queued()
     }
 
@@ -94,13 +102,13 @@ extension HostEngine {
     ///
     /// The notice an event brings is told, as for a hook.
     package nonisolated func queuePlayed(_ notice: AgentNotice) {
-        _ = hookOrder.enqueue { await self.isolated { $0.turns.takePlayed(notice, on: $0) } }
+        _ = hooks.order.enqueue { await self.isolated { $0.turns.takePlayed(notice, on: $0) } }
     }
 
     /// Waits until every hook, fact and played notice queued before is taken, such as for a client that plays the
     /// registry after them.
     package nonisolated func waitForQueued() async {
-        await hookOrder.enqueue {}.value(or: ())
+        await hooks.order.enqueue {}.value(or: ())
     }
 
     /// Queues the end of the start of an agent whose prompt did not come, after every hook queued before it.
@@ -109,7 +117,7 @@ extension HostEngine {
     ///   - agentID: The agent's pane.
     ///   - launch: Which start of its program waited for the prompt.
     nonisolated func queuePromptLapse(of agentID: String, launch: Int) {
-        _ = hookOrder.enqueue { await self.isolated { $0.turns.lapsePrompt(of: agentID, launch: launch, on: $0) } }
+        _ = hooks.order.enqueue { await self.isolated { $0.turns.lapsePrompt(of: agentID, launch: launch, on: $0) } }
     }
 
     /// The workspace the client placed the agent pane `agentID` in, `nil` for a pane placed in none or not placed.

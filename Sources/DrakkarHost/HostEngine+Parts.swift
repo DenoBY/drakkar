@@ -418,12 +418,13 @@ extension HostEngine {
                 await self?.publish(news)
             }
         }
+        let automations = given.automations
         background.follow { [weak self] in
             // Sessions of Inbox items an earlier daemon started and nobody forgot: their files go after a day.
-            self?.removeLeftAutomationSessionFiles()
+            self?.removeLeftAutomationSessionFiles(of: automations)
             for await agentID in forgottenPanes {
                 self?.queueForget(agent: agentID)
-                self?.removeAutomationSessionFiles(ofAgent: agentID)
+                self?.removeAutomationSessionFiles(ofAgent: agentID, of: automations)
                 await self?.isolated { $0.creations.forgetStartedAgent(agentID, on: $0) }
             }
         }

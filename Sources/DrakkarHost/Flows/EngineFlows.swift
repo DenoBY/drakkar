@@ -25,10 +25,13 @@ final class EngineFlows {
     private var roots: [String: URL] = [:]
     /// The last pass, which the next waits for: passes write the same folders.
     private var pass: Task<Set<String>, Never>?
+    /// A title lowercased and folded to Latin, for the id of a line or set a flow tool adds (`FlowToolAnswers.fold`).
+    let fold: @Sendable (String) -> String
 
-    init(kept: FlowsKeeper, builder: FlowPluginBuilder?) {
+    init(kept: FlowsKeeper, builder: FlowPluginBuilder?, fold: @escaping @Sendable (String) -> String) {
         self.kept = kept
         self.builder = builder
+        self.fold = fold
     }
 
     func keep(_ settings: MacAgentSettings) -> Bool {

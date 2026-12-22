@@ -79,7 +79,7 @@ extension HostEngine {
         AgentToolCatalog(
             machine: role.machine,
             agents: deleter.agents,
-            hasAutomations: automationParts != nil,
+            hasAutomations: tools.automations.parts != nil,
             hasConnections: connectionsBook != nil,
             editsConnections: role.editsConnections && connectionsBook != nil,
             scratchHasProjectTools: role.servesScratchBacklogAndFlows,

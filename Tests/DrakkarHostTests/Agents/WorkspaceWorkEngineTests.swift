@@ -145,7 +145,7 @@ extension HostSuites.HostConformanceTests {
         #expect(await name() != [renamed])
 
         let held = Latch()
-        _ = family.host.engine.hookOrder.enqueue { await held.wait() }
+        _ = family.host.engine.hooks.order.enqueue { await held.wait() }
         let storage = HostProjectPreferences(client: family.client, delay: .zero)
         let before = ProjectPreferences(root: family.fixture.repository)
         var after = before

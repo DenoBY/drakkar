@@ -111,7 +111,7 @@ struct AgentTurnsTests {
         // The engine's own count, which finds no such workspace, waits until the snapshot is read.
         let (gate, open) = AsyncStream.makeStream(of: Void.self)
         defer { open.finish() }
-        _ = host.engine.hookOrder.enqueue { for await _ in gate {} }
+        _ = host.engine.hooks.order.enqueue { for await _ in gate {} }
         let children = ChildHolds(workspaces: 1, names: ["ws-1"], holding: ["ws-1"])
         await host.engine.isolated { _ = $0.turns.take(.children(children), of: "pane-1", origin: nil, on: $0) }
         #expect(await host.engine.turn(ofAgent: "pane-1")?.displayStatus == .waiting(agents: 0, workspaces: 1))
@@ -210,7 +210,7 @@ struct AgentTurnsTests {
         host.engine.queuePlayed(.usage(agentID: "pane-1", usage))
         // The engine reads the hook only after the limit started over, as a loaded machine may.
         let (gate, open) = AsyncStream.makeStream(of: Void.self)
-        _ = host.engine.hookOrder.enqueue { for await _ in gate {} }
+        _ = host.engine.hooks.order.enqueue { for await _ in gate {} }
         let limit = TestHooks.request(
             "StopFailure",
             agent: "pane-1",

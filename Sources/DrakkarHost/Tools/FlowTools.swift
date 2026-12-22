@@ -63,7 +63,7 @@ struct FlowTools: ToolService {
             assigned: assigned,
             reserved: engine.adapters.agents.reservedFlowNames,
             scratch: scratch,
-            fold: engine.flowFold
+            fold: engine.flows.fold
         )
         return run(params, by: answers, at: place, agent: agent, on: engine)
     }

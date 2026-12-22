@@ -375,7 +375,8 @@ final class WorkspaceCreations {
     ) async -> String? {
         let numbers = tasks.compactMap(\.backlogTask)
         guard !numbers.isEmpty else { return nil }
-        let backlog = await engine.backlogFiles.content(of: PathKey.normalized(project.root)).replica.backlog
+        let files = engine.tools.backlog.files
+        let backlog = await files.content(of: PathKey.normalized(project.root)).replica.backlog
         let listed = Set(project.workspaces.map(\.key))
         var seen: Set<Int> = []
         for number in numbers {

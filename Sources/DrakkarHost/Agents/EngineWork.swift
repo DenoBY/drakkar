@@ -118,7 +118,7 @@ final class EngineWork {
     func scheduleCount(on engine: isolated HostEngine) {
         guard !waits.countQueued else { return }
         waits.countQueued = true
-        _ = engine.hookOrder.enqueue { await engine.isolated { await $0.childWork.countWork(on: $0) } }
+        _ = engine.hooks.order.enqueue { await engine.isolated { await $0.childWork.countWork(on: $0) } }
     }
 
     /// Counts the work again after what was queued before, and returns once that count ran.
@@ -452,7 +452,7 @@ extension EngineWork {
         let delivery = ReportDelivery { [weak engine] in
             Task { await engine?.isolated { $0.childWork.endReportWait(of: agentID, id: id, on: $0) } }
         }
-        _ = engine.hookOrder.enqueue {
+        _ = engine.hooks.order.enqueue {
             await engine.isolated { $0.childWork.openReportWait(of: agentID, id: id, delivery, on: $0) }
         }
         let answer = await delivery.take()

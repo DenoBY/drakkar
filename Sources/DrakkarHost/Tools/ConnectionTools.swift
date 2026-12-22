@@ -138,7 +138,7 @@ struct ConnectionTools: ToolService {
         } catch {
             throw AutomationToolRefusal(ErrorText.of(error))
         }
-        return ConnectionToolRules(snapshot: snapshot, caller: target, folding: engine.flowFold)
+        return ConnectionToolRules(snapshot: snapshot, caller: target, folding: engine.flows.fold)
     }
 
     /// Refuses a change by an agent whose pane retired, or left its place, during the call: checked again after each
@@ -397,7 +397,7 @@ struct ConnectionTools: ToolService {
         AgentChangeAuthor(
             agent: caller.agent,
             place: caller.placeName,
-            savedAt: engine.automationParts?.now() ?? Date()
+            savedAt: engine.tools.automations.parts?.now() ?? Date()
         )
     }
 }

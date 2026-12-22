@@ -87,7 +87,7 @@ extension HostEngine {
         inBacklogOf project: String,
         listed: @escaping @Sendable (String) -> Bool
     ) async {
-        var backlog = await backlogFiles.content(of: project).replica.backlog
+        var backlog = await tools.backlog.files.content(of: project).replica.backlog
         guard backlog.apply(event, listed: listed) else { return }
         let apply: @Sendable (inout Backlog, (String) -> Bool) -> Void = { backlog, listed in
             _ = backlog.apply(event, listed: listed)
