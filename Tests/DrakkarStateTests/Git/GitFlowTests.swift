@@ -112,6 +112,7 @@ struct GitFlowTests {
             return
         }
         #expect(shown === store)
+        #expect(await eventually { store.canPush })
         bench.harness.git.pushes.close()
         onPush()
         #expect(await eventually { bench.flow.actions.isPushing })
