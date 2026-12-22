@@ -37,9 +37,6 @@ package protocol ConnectionsBook: Sendable {
 
     /// The plain secrets the agents of `target` start with, by variable.
     func environment(for target: ConnectionTarget) async -> [String: String]
-
-    /// What changes the connections; `nil` on a copy of the Mac's, which only the Mac's sync changes.
-    var edits: (any ConnectionsBookEdits)? { get }
 }
 
 extension ConnectionsBook {

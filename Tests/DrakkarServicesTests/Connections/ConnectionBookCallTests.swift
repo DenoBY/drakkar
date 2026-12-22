@@ -370,7 +370,7 @@ struct ConnectionBookCallTests {
             platform: DarwinPlatform(processes: TestProcesses()),
             storage: .inMemory,
             adapters: MacBookEngine.adapters,
-            seams: HostEngine.TestSeams(connectionsCopy: MemoryConnectionsBook(changes: false))
+            seams: HostEngine.TestSeams(connectionsCopy: MemoryConnectionsBook())
         )
         let client = HostClient(
             identity: HostClient.Identity(

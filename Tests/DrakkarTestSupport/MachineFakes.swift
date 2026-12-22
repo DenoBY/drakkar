@@ -137,6 +137,7 @@ extension HostEngine {
         automations: AutomationRunnerParts = .idle(),
         ask: AskParts = .unanswered,
         flowPlugins: FlowPluginSetup = .ofItsOwn,
+        refusesFolders: Bool = false,
         seams: TestSeams = TestSeams()
     ) -> HostEngine {
         serverForTests(
@@ -149,10 +150,10 @@ extension HostEngine {
                 gitAccess: gitAccess,
                 languageServers: languageServers,
                 connections: connections,
-                automations: .kept(automations),
+                automations: refusesFolders ? .folderRefused : .kept(automations),
                 ask: ask,
                 daemon: StayingDaemon(),
-                flowPlugins: .kept(flowPlugins),
+                flowPlugins: refusesFolders ? .folderRefused : .kept(flowPlugins),
                 configuration: FrameConnection.Configuration(),
                 retireWait: HostEngine.retireWait
             ),

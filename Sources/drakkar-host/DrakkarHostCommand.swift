@@ -444,7 +444,7 @@ enum DrakkarHostCommand {
 
     /// Where the agents' flow plugins are built: this machine's `support/`, as their hooks name its port.
     ///
-    /// - Returns: `nil` when the folder cannot be made, which is logged: the agents then start without plugins.
+    /// - Returns: `folderRefused` when the folder cannot be made, which is logged: the agents then start without plugins.
     private static func flowPlugins(agent: any HostAgentAdapter, log: DrakkarLog)
         -> ServerFolderPart<FlowPluginSetup>
     {

@@ -61,8 +61,6 @@ package struct MacConnectionsBook: ConnectionsBook, ConnectionsBookEdits {
         await Self.environment(for: target, in: config.snapshot(), secrets: config.secrets)
     }
 
-    package var edits: (any ConnectionsBookEdits)? { self }
-
     /// The plain secrets the agents of `target` start with, by variable: those bound to its project, every one the
     /// agent lets in for Scratch (``ConnectionEnv/reachesScratch(_:)``); none of two that clash.
     ///

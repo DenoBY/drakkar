@@ -59,7 +59,7 @@ struct ToolServer {
     private struct Machine {
         /// What it is: a server unless told otherwise.
         var role: HostEngine.Role
-        /// The copy of the Mac's connections its engine keeps, `nil` for none.
+        /// The copy of the Mac's connections its engine keeps, `nil` for an empty one.
         var connections: ConnectionStore?
         /// Its own connections, in place of a copy of the Mac's.
         var book: (any ConnectionsBook & ConnectionsBookEdits)?
@@ -76,7 +76,7 @@ struct ToolServer {
     ///   - keepsState: True for an engine that keeps its state in a data folder, as a server's daemon does.
     ///   - projects: The repositories of a folder of several, each with its `.drakkar/workspace/workspace.json` when
     ///     given: `shop` is then that folder, no repository itself, and `setupFile` and `ignored` are left out.
-    ///   - connections: The copy of the Mac's connections the engine keeps; none without.
+    ///   - connections: The copy of the Mac's connections the engine keeps; an empty one without.
     ///   - role: What the machine is.
     ///   - book: The machine's own connections, in place of `connections`.
     ///   - automations: The machine's automations; none yet by default.
