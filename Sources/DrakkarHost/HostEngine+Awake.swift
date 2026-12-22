@@ -29,8 +29,7 @@ extension HostEngine {
         // Its pane closed: a Delete waiting for the end of its turn goes with it, without a word.
         removals.dropDeferredDelete(of: key, tells: false, on: self)
         childWork.endReportWait(of: key, on: self)
-        childWork.waits.wokenByReports.remove(key)
-        childWork.waits.answeringUser.remove(key)
+        childWork.forgetAnswerMarks(of: key)
         settleAwake()
         childWork.scheduleCount(on: self)
     }

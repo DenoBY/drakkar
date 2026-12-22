@@ -150,7 +150,7 @@ extension HostEngine {
     /// Takes the pane `agentID` for an agent of Scratch, as its clean start in the Scratch folder does.
     func placeInScratch(_ agentID: String) {
         let scratch = adapters[.claude]?.setup?.scratch.path(percentEncoded: false)
-        turns.scratchFolders[agentID] = scratch ?? NSTemporaryDirectory()
+        turns.startedInScratch(agentID, folder: scratch ?? NSTemporaryDirectory())
     }
 }
 

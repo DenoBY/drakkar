@@ -209,7 +209,7 @@ extension HostEngine {
                 sessionByWorkspaceID: Self.liesByWorkspaceID(params, setup: setup)
             )
         )
-        if let scratchFolder { turns.scratchFolders[params.placement.agentID] = scratchFolder }
+        if let scratchFolder { turns.startedInScratch(params.placement.agentID, folder: scratchFolder) }
         return terminal
     }
 

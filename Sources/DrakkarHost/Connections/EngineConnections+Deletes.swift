@@ -195,7 +195,7 @@ extension EngineConnections {
 
     /// What changes the machine's connections.
     ///
-    /// - Throws: ``ConnectionsBookError`` on a machine other than the user's Mac (``HostEngine/Role/editsConnections``).
+    /// - Throws: ``ConnectionsBookError`` on a machine other than the user's Mac (``HostEngine/connectionEdits``).
     func changing(on engine: isolated HostEngine) throws(ConnectionsBookError) -> any ConnectionsBookEdits {
         guard let edits = engine.connectionEdits else { throw ConnectionsBookError(ConnectionToolRules.onlyOnTheMac) }
         return edits

@@ -84,7 +84,11 @@ final class EngineTurns {
     private let liveSessionUpdates: @Sendable () -> AsyncStream<[AgentPresence]>
     /// The panes of the agents of Scratch this host launched, each with the folder it started in: no project, every
     /// connection this host keeps.
-    var scratchFolders: [String: String] = [:]
+    private(set) var scratchFolders: [String: String] = [:]
+
+    func startedInScratch(_ agentID: String, folder: String) {
+        scratchFolders[agentID] = folder
+    }
 
     init(
         adapters: HostAgentAdapters,
@@ -141,7 +145,7 @@ final class EngineTurns {
     func followTurn(of event: AgentEvent, on engine: isolated HostEngine) -> AgentStatus? {
         guard let agentID = event.paneID else { return nil }
         if event.subagentID == nil, let entry = kept[agentID], entry.turn.owns(event) {
-            engine.followAnswer(event, of: agentID, hold: entry.turn.hold)
+            engine.childWork.followAnswer(event, of: agentID, hold: entry.turn.hold)
         }
         // Its turn goes on or another starts: the next end of turn waits for reports again.
         if event.subagentID == nil, event.isPrompt { engine.childWork.endReportWait(of: agentID, on: engine) }

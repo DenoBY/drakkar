@@ -54,6 +54,41 @@ final class EngineWork {
     /// The connection the engine follows its own lists as.
     static let workOrigin = "host:work"
 
+    /// Keeps whose turn the agent in the pane `agentID` answers before its turn takes `event`, its own: a prompt the
+    /// reports of its workspaces woke it with, or the user's while they held it, which `hold` tells.
+    func followAnswer(_ event: AgentEvent, of agentID: String, hold: AgentHold) {
+        if event.endsSession || event.isUserPrompt {
+            if event.isUserPrompt, hold.workspaces > 0 {
+                waits.answeringUser.insert(agentID)
+            } else {
+                waits.answeringUser.remove(agentID)
+            }
+        }
+        guard event.isPrompt else { return }
+        if event.isUserPrompt {
+            waits.wokenByReports.remove(agentID)
+        } else if hold.awaitedWake != nil {
+            waits.wokenByReports.insert(agentID)
+        }
+    }
+
+    func answerMarks(of agentID: String) -> AgentNotices.Marks {
+        AgentNotices.Marks(
+            answersUser: waits.answeringUser.contains(agentID),
+            wokenByReports: waits.wokenByReports.contains(agentID)
+        )
+    }
+
+    func keepAnswerMarks(_ marks: AgentNotices.Marks, of agentID: String) {
+        if !marks.answersUser { waits.answeringUser.remove(agentID) }
+        if !marks.wokenByReports { waits.wokenByReports.remove(agentID) }
+    }
+
+    func forgetAnswerMarks(of agentID: String) {
+        waits.wokenByReports.remove(agentID)
+        waits.answeringUser.remove(agentID)
+    }
+
     /// Takes each change of the work of the workspaces the clients `told`, and counts again after each start or end of
     /// a creation (`creations`): a workspace a creation makes may hold its agent before its list has it.
     static func follow(told: AsyncStream<ToldWork>, creations: AsyncStream<Void>, for engine: HostEngine) {
@@ -471,7 +506,7 @@ extension EngineWork {
         from engine: HostEngine
     ) async -> HookAnswer {
         let answer = await HookWaits.reports(of: request.agentID, within: limit) {
-            await engine.waitForReports(ofAgent: $0)
+            await waitForReports(ofAgent: $0, from: engine)
         }
         return HookAnswer(answer)
     }

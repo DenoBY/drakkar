@@ -440,12 +440,7 @@ extension SettingsTools {
         on engine: isolated HostEngine,
         _ body: @escaping @Sendable () async -> RanScript?
     ) async -> RanScript? {
-        // Naming the engine starts the task on its actor, so only once this call waits: a setup stopped before it
-        // starts is cancelled from its first line.
-        let run = Task {
-            _ = engine
-            return await body()
-        }
+        let run = Task { await body() }
         for key in keys { runs.stops[key] = { run.cancel() } }
         if keys.contains(where: runs.stopped.contains) { run.cancel() }
         let ran = await run.value

@@ -39,10 +39,6 @@ extension HostEngine {
         /// every machine for theirs; a server's calls its engine only for connections.
         var scratchHasAutomationTools: Bool { self != .server }
 
-        /// Whether Settings › Connections and the agents change the machine's connections: only the user's Mac's
-        /// own; a server keeps a copy that only the Mac's sync changes.
-        var editsConnections: Bool { self == .userMac }
-
         /// Whether a window's word that the caller is the agent of its Scratch holds for the connection tools: only on
         /// the user's Mac, whose window's Scratch it is.
         var servesWindowScratchConnections: Bool { self == .userMac }

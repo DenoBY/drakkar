@@ -98,7 +98,8 @@ package actor HostEngine {
     /// The machine's connections, which its agents' connection tools reach; `nil` for a host without them.
     nonisolated let connectionsBook: (any ConnectionsBook)?
     nonisolated var servesConnections: Bool { connectionsBook != nil }
-    /// What changes the machine's connections: the user's Mac's book (``Role/editsConnections``), `nil` elsewhere.
+    /// What changes the machine's connections: the user's Mac's book, which Settings › Connections and its agents
+    /// change; `nil` elsewhere, as a server keeps a copy that only the Mac's sync changes.
     nonisolated let connectionEdits: (any ConnectionsBookEdits)?
     nonisolated var editsConnections: Bool { connectionEdits != nil }
     /// The deletes, the staged values and what the clients were last told of the machine's connections.
