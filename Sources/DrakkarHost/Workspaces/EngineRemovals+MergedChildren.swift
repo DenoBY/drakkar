@@ -50,7 +50,7 @@ extension EngineRemovals {
     static let mergedChildrenSettle = Duration.seconds(1)
 
     /// Checks the children `request` names, in its order, and removes each that may go.
-    func mergedChildren(_ request: MergedChildrenRequest, on engine: isolated HostEngine) async
+    func mergedChildren(_ request: MergedChildrenRequest, on engine: isolated some RemovalsEngine) async
         -> MergedChildrenAnswer
     {
         await mergeChecks.gate.run {
@@ -58,7 +58,7 @@ extension EngineRemovals {
         }
     }
 
-    private func checkMergedChildren(_ request: MergedChildrenRequest, on engine: isolated HostEngine) async
+    private func checkMergedChildren(_ request: MergedChildrenRequest, on engine: isolated some RemovalsEngine) async
         -> MergedChildrenAnswer
     {
         var answer = MergedChildrenAnswer()
@@ -79,7 +79,7 @@ extension EngineRemovals {
     private func checkMergedChild(
         _ child: MergedChildTold,
         of request: MergedChildrenRequest,
-        on engine: isolated HostEngine
+        on engine: isolated some RemovalsEngine
     ) async -> MergedChildrenAnswer {
         var answer = MergedChildrenAnswer()
         let key = PathKey.normalized(child.workspace)
@@ -140,18 +140,18 @@ extension EngineRemovals {
     /// busy folder, agent-file edits no carry took, an agent at work or a dialog about it keeps it.
     ///
     /// - Returns: The agent-file edits that kept it; `nil` when it went or something else kept it.
-    private func removeMerged(_ merged: WorkspaceDeleter.MergedRead, on engine: isolated HostEngine) async
+    private func removeMerged(_ merged: WorkspaceDeleter.MergedRead, on engine: isolated some RemovalsEngine) async
         -> LostAgentFiles?
     {
         let request = merged.request
         let key = PathKey.normalized(request.workspace)
-        guard dialog(at: key) == nil, engine.turns.busyStatuses(in: [key], besides: nil).isEmpty, claimRemoval(of: key)
+        guard dialog(at: key) == nil, engine.busyStatuses(in: [key], besides: nil).isEmpty, claimRemoval(of: key)
         else {
             return nil
         }
         defer { releaseRemoval(of: key) }
         let target = merged.destination.target
-        let agents = engine.turns.deleteAgents(on: engine)
+        let agents = engine.deleteAgents()
         let deleter = engine.deleter
         let tabs = await deleter.tabFolders(of: request, agents: agents)
         guard let checked = await deleter.mergedRemoval(merged, tabs: tabs) else { return nil }
@@ -192,17 +192,17 @@ extension EngineRemovals {
     /// With no client, what the engine places there decides.
     ///
     /// - Returns: Why the child `name` stays, `nil` when it goes.
-    private func mayGo(_ retiring: DeleteRetiring, name: String, on engine: isolated HostEngine) async
+    private func mayGo(_ retiring: DeleteRetiring, name: String, on engine: isolated some RemovalsEngine) async
         -> DeleteRefusal?
     {
         let keys = Set(retiring.folders.map(PathKey.normalized))
         if engine.subscribers(of: .workspaces).isEmpty {
-            return engine.turns.onlyIdleAgentsPlaced(in: keys) ? nil : DeleteRefusal(.notOnlyIdleAgents, of: name)
+            return engine.onlyIdleAgentsPlaced(in: keys) ? nil : DeleteRefusal(.notOnlyIdleAgents, of: name)
         }
         if let kept = await askToRetire(retiring, on: engine) { return kept }
         // Re-check after await: a dialog may have opened about it, or an agent another client holds started there, while
         // the clients answered.
-        if !engine.turns.busyStatuses(in: keys, besides: nil).isEmpty { return DeleteRefusal(.agentWorking, of: name) }
+        if !engine.busyStatuses(in: keys, besides: nil).isEmpty { return DeleteRefusal(.agentWorking, of: name) }
         return dialog(at: PathKey.normalized(retiring.workspace)).map { DeleteRefusal(.openDialog($0), of: name) }
     }
 
@@ -213,7 +213,7 @@ extension EngineRemovals {
     private func checkMergedGroup(
         _ child: MergedChildTold,
         request: GroupDeleteRequest,
-        on engine: isolated HostEngine
+        on engine: isolated some RemovalsEngine
     ) async -> MergedChildrenAnswer {
         var answer = MergedChildrenAnswer()
         // Only an agent's workspace goes by itself, as its record and each project's marker say.
@@ -285,19 +285,19 @@ extension EngineRemovals {
         request: GroupDeleteRequest,
         reads: [WorkspaceDeleter.MergedRead],
         into: MergeTarget,
-        on engine: isolated HostEngine
+        on engine: isolated some RemovalsEngine
     )
         async
     {
         let group = delete.group
         let folder = PathKey.normalized(group.folder)
-        guard dialog(at: folder) == nil, engine.turns.busyStatuses(in: Self.folders(of: group), besides: nil).isEmpty,
+        guard dialog(at: folder) == nil, engine.busyStatuses(in: Self.folders(of: group), besides: nil).isEmpty,
             claimGroupRemoval(of: folder, on: engine) == nil
         else { return }
         defer { releaseRemoval(of: folder) }
         let choice = RemovalChoice(deleteBranch: request.told.branchChoice)
         let deleter = engine.deleter
-        guard case .success(let read) = await deleter.groupRead(delete, agents: engine.turns.deleteAgents(on: engine)),
+        guard case .success(let read) = await deleter.groupRead(delete, agents: engine.deleteAgents()),
             await deleter.groupAgentRefusal(read, of: group, choice: choice) == nil
         else { return }
         // Only here, not in the refusal an agent's own Delete shares: that Delete goes as it always did.
@@ -321,7 +321,7 @@ extension EngineRemovals {
     ///
     /// A client that has the project open asks for the checks its own refreshes and agents call for. One that has it
     /// not, such as a Mac connected to a server whose project it never opened, asks for none.
-    func scheduleMergedChildren(of project: URL, on engine: isolated HostEngine) {
+    func scheduleMergedChildren(of project: URL, on engine: isolated some RemovalsEngine) {
         mergeChecks.pending[PathKey.normalized(project)] = project
         guard mergeChecks.running == nil else { return }
         mergeChecks.running = engine.background.run {
@@ -331,7 +331,7 @@ extension EngineRemovals {
 
     /// Checks the children of `project` once it is laid out, the first time this run and then now and then
     /// (``MergedChildChecks/layoutEvery``): a layout comes with every read of its list.
-    func scheduleMergedChildren(laidOut project: URL, now: Date = Date(), on engine: isolated HostEngine) {
+    func scheduleMergedChildren(laidOut project: URL, now: Date = Date(), on engine: isolated some RemovalsEngine) {
         let key = PathKey.normalized(project)
         if let last = mergeChecks.laidOut[key], now.timeIntervalSince(last) < MergedChildChecks.layoutEvery {
             return
@@ -342,12 +342,12 @@ extension EngineRemovals {
 
     /// Checks the children of the agent's project in the pane `agentID` once its turn ended: it may have merged one, or
     /// be the agent of one merged before.
-    func scheduleMergedChildren(after agentID: String, on engine: isolated HostEngine) {
+    func scheduleMergedChildren(after agentID: String, on engine: isolated some RemovalsEngine) {
         guard let placed = engine.places.workspace(of: agentID) else { return }
         scheduleMergedChildren(of: URL(filePath: placed.project, directoryHint: .isDirectory), on: engine)
     }
 
-    private func runPendingMergedChildren(on engine: isolated HostEngine) async {
+    private func runPendingMergedChildren(on engine: isolated some RemovalsEngine) async {
         try? await Task.sleep(for: Self.mergedChildrenSettle)
         while let (key, project) = mergeChecks.pending.first {
             mergeChecks.pending[key] = nil
@@ -362,7 +362,7 @@ extension EngineRemovals {
     /// preferences, its agents' places and turns.
     ///
     /// A folder of several repositories without git is never laid out: its workspaces are checked all the same.
-    private func checkOwnMergedChildren(of project: URL, on engine: isolated HostEngine) async {
+    private func checkOwnMergedChildren(of project: URL, on engine: isolated some RemovalsEngine) async {
         var children = await ownMergedGroups(of: project, on: engine)
         let layout = await engine.lists.layout(of: project)
         if let layout, let listed = await listed(project, layout: layout, on: engine) {
@@ -374,7 +374,7 @@ extension EngineRemovals {
     }
 
     /// The agents' children of one repository `listed` holds, told from the engine's own facts.
-    private func ownMergedChildren(of project: URL, listed: Inventory, on engine: isolated HostEngine) async
+    private func ownMergedChildren(of project: URL, listed: Inventory, on engine: isolated some RemovalsEngine) async
         -> [MergedChildTold]
     {
         let preferences = await engine.preferences.entry(for: project)
@@ -396,7 +396,7 @@ extension EngineRemovals {
                 preferences: preferences,
                 branchChoice: .ifMerged
             )
-            let idle = engine.turns.onlyIdleAgentsPlaced(in: [PathKey.normalized(path)])
+            let idle = engine.onlyIdleAgentsPlaced(in: [PathKey.normalized(path)])
             children.append(MergedChildTold(workspace: path, told: told, idle: idle))
         }
         return children
@@ -407,7 +407,7 @@ extension EngineRemovals {
     /// Told from the engine's own facts: the record, the projects' layouts and preferences and the folder's
     /// repositories on disk; the branch goes as Settings say by default. With it, the Delete of its folder as one
     /// workspace, for the name it goes by.
-    func groupDeleteTold(of group: WorkspaceGroup, on engine: isolated HostEngine) async
+    func groupDeleteTold(of group: WorkspaceGroup, on engine: isolated some RemovalsEngine) async
         -> (group: GroupDeleteTold, folder: DeleteTold)
     {
         let rootPreferences = await engine.preferences.entry(for: group.root)
@@ -457,7 +457,7 @@ extension EngineRemovals {
     /// its agents' places and turns.
     ///
     /// A project whose layout the engine does not know keeps its workspace: the read refuses it.
-    private func ownMergedGroups(of project: URL, on engine: isolated HostEngine) async -> [MergedChildTold] {
+    private func ownMergedGroups(of project: URL, on engine: isolated some RemovalsEngine) async -> [MergedChildTold] {
         let key = PathKey.normalized(project)
         let records = await engine.groups.load().filter { group in
             group.createdBy == .agent
@@ -472,7 +472,7 @@ extension EngineRemovals {
                     workspace: group.folder,
                     told: deleteTold,
                     group: GroupDeleteRequest(group: group.id, caller: "", told: told),
-                    idle: engine.turns.onlyIdleAgentsPlaced(in: Self.folders(of: group))
+                    idle: engine.onlyIdleAgentsPlaced(in: Self.folders(of: group))
                 )
             )
         }
@@ -506,7 +506,9 @@ extension EngineRemovals {
     }
 
     /// The worktrees of `project` as git lists them now, `nil` when they cannot be read.
-    private func listed(_ project: URL, layout: WorktreeLayout, on engine: isolated HostEngine) async -> Inventory? {
+    private func listed(_ project: URL, layout: WorktreeLayout, on engine: isolated some RemovalsEngine) async
+        -> Inventory?
+    {
         try? await engine.deleter.inventory.inventory(
             of: project,
             inRepositoryFolder: layout.inRepositoryFolder,
@@ -519,7 +521,7 @@ extension EngineRemovals {
         _ path: URL,
         of project: URL,
         layout: WorktreeLayout,
-        on engine: isolated HostEngine
+        on engine: isolated some RemovalsEngine
     ) async -> ClassifiedWorktree? {
         let key = PathKey.normalized(path)
         let listed = await listed(project, layout: layout, on: engine)
@@ -533,7 +535,7 @@ extension EngineRemovals {
         _ carried: CarriedAgentFiles?,
         into target: MergeTarget,
         notRestored: [RestoreFailure]? = nil,
-        on engine: isolated HostEngine
+        on engine: isolated some RemovalsEngine
     ) {
         var folders: [URL] = []
         if case .removed(let result, _) = outcome { folders = result.folders }

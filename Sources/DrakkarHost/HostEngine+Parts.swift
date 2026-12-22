@@ -122,6 +122,7 @@ extension HostEngine {
         let workSource: WorkspaceWorkSource
         let engineLink: EngineLink
         let runLog: WorkspaceRunFile
+        let mergeStops = MergeStops()
         let backlogFiles: ProjectFileStore<BacklogFile>
 
         init(_ given: Given, _ folders: WorkspaceParts) {
@@ -202,6 +203,7 @@ extension HostEngine {
             let (git, lists, groups, scopes) = (folders.git, folders.lists, folders.groups, folders.scopes)
             let agents = given.adapters.registry
             let engineLink = machine.engineLink
+            let removals = engineLink.narrowed { $0 as any WorkspaceServiceEngine }
             tools = EngineTools(
                 backlog: BacklogTools(
                     preferences: folders.preferences,
@@ -209,9 +211,13 @@ extension HostEngine {
                     groups: groups,
                     git: git,
                     files: machine.backlogFiles,
-                    link: engineLink
+                    engine: engineLink.narrowed { $0 }
                 ),
-                automations: AutomationTools(parts: given.automations, machine: given.role.machine, link: engineLink)
+                automations: AutomationTools(
+                    parts: given.automations,
+                    machine: given.role.machine,
+                    engine: engineLink.narrowed { $0 }
+                )
             )
             let workspaceSettings = WorkspaceSettingsDisk(log: platform.log, git: git)
             self.workspaceSettings = workspaceSettings
@@ -236,7 +242,7 @@ extension HostEngine {
                 settings: workspaceSettings,
                 agents: agents,
                 trash: EngineTrash(remover: remover, purge: erase) { purge in
-                    await (try? engineLink.engine())?.trashPurged(purge)
+                    await (try? removals())?.trashPurged(purge)
                 },
                 ownFolders: maker,
                 log: platform.log
@@ -268,6 +274,7 @@ extension HostEngine {
         _ serving: ServiceParts
     ) -> [String: any CallService] {
         let (platform, storage, files) = (given.platform, given.storage, folders.files)
+        let agents = machine.engineLink.narrowed { $0 as any AgentServiceEngine }
         let sessions = machine.sessions
         var services: [any CallService] = [
             GitService(git: folders.git, languageServerIndexes: machine.indexes),
@@ -286,7 +293,7 @@ extension HostEngine {
                 forgotten: folders.forgotten,
                 turns: machine.turnTold,
                 work: machine.workTold,
-                link: machine.engineLink
+                engine: machine.engineLink.narrowed { $0 }
             ),
             ReviewService(
                 rollbacker: BlockRollbacker(git: folders.git, files: files),
@@ -298,8 +305,8 @@ extension HostEngine {
                 )
             ),
             BacklogService(files: machine.backlogFiles),
-            PreferencesService(store: folders.preferences) { [engineLink = machine.engineLink] in
-                await (try? engineLink.engine())?.countWorkNow()
+            PreferencesService(store: folders.preferences) { [agents] in
+                await (try? agents())?.countWorkNow()
             },
             SessionsService(
                 sessions: sessions.store,
@@ -319,7 +326,8 @@ extension HostEngine {
                 scopes: folders.scopes,
                 processes: serving.processes,
                 work: machine.workSource,
-                link: machine.engineLink,
+                engine: machine.engineLink.narrowed { $0 },
+                mergeStops: machine.mergeStops,
                 background: given.background
             ),
             MoveService(mover: machine.mover, sessions: sessions.mover),
@@ -383,7 +391,9 @@ extension HostEngine {
     /// Starts following what the engine's parts tell it, once every part is in place.
     nonisolated func startFollowing(_ given: Given, _ folders: WorkspaceParts, _ machine: SessionParts) {
         let watcher = given.platform.watcher
-        if let automations = given.automations, let watcher { followAutomationFiles(automations, watcher: watcher) }
+        if let automations = given.automations, let watcher {
+            followAutomationFiles(automations, watcher: watcher)
+        }
         EngineConnections.followCalls(for: self, watcher: watcher)
         EngineConnections.followFile(for: self, watcher: watcher)
         EngineConnections.followSignIns(of: given.replica, for: self, watcher: watcher)
@@ -394,13 +404,13 @@ extension HostEngine {
                 await self?.publish(news)
             }
         }
-        let automations = given.automations
+        let sessions = launches.sessions
         background.follow { [weak self] in
             // Sessions of Inbox items an earlier daemon started and nobody forgot: their files go after a day.
-            self?.removeLeftAutomationSessionFiles(of: automations)
+            sessions.removeLeftFiles()
             for await agentID in forgottenPanes {
                 self?.queueForget(agent: agentID)
-                self?.removeAutomationSessionFiles(ofAgent: agentID, of: automations)
+                sessions.removeFiles(ofAgent: agentID)
                 await self?.isolated { $0.creations.forgetStartedAgent(agentID, on: $0) }
             }
         }

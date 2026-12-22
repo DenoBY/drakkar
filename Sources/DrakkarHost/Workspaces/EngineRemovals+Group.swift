@@ -13,7 +13,7 @@ import DrakkarProtocol
 // for the projects that stayed, or forgets it, and tells every client how it ended.
 extension EngineRemovals {
     /// Reads what the Delete dialog of a workspace of several repositories shows.
-    func groupDeleteFacts(_ request: GroupDeleteRequest, on engine: isolated HostEngine) async
+    func groupDeleteFacts(_ request: GroupDeleteRequest, on engine: isolated some RemovalsEngine) async
         -> GroupDeleteFactsAnswer
     {
         guard let delete = await groupDelete(of: request, on: engine) else {
@@ -30,11 +30,11 @@ extension EngineRemovals {
     }
 
     /// Reads what the Delete takes; a copy none of whose projects' copies git lists is nothing to delete.
-    private func readGroup(_ delete: WorkspaceDeleter.GroupDelete, on engine: isolated HostEngine) async
+    private func readGroup(_ delete: WorkspaceDeleter.GroupDelete, on engine: isolated some RemovalsEngine) async
         -> Result<GroupRemovalRead, DeleteRefusal>
     {
         if let failure = delete.copy?.failure { return .failure(DeleteRefusal(reason: failure)) }
-        let read = await engine.deleter.groupRead(delete, agents: engine.turns.deleteAgents(on: engine))
+        let read = await engine.deleter.groupRead(delete, agents: engine.deleteAgents())
         if delete.copy != nil, case .success(let found) = read, found.removals.isEmpty {
             return .failure(DeleteRefusal(reason: DeleteWords.noCopyListed))
         }
@@ -52,7 +52,7 @@ extension EngineRemovals {
     /// dialog would ask about keeps the workspace, and the caller's own goes once its turn is over.
     ///
     /// - Returns: What the removals did, that it waits for the caller's turn, or why the workspace stays.
-    func groupDelete(_ params: GroupDeleteParams, origin: String, on engine: isolated HostEngine) async
+    func groupDelete(_ params: GroupDeleteParams, origin: String, on engine: isolated some RemovalsEngine) async
         -> GroupDeleteDone
     {
         let request = params.request
@@ -100,14 +100,14 @@ extension EngineRemovals {
     func agentStop(
         _ request: GroupDeleteRequest,
         _ delete: WorkspaceDeleter.GroupDelete,
-        on engine: isolated HostEngine
+        on engine: isolated some RemovalsEngine
     ) async -> GroupDeleteDone? {
         let kept = { (hold: WorkspaceHold) in
             GroupDeleteDone(outcome: .kept(DeleteRefusal(hold, of: request.told.name)))
         }
         let folder = PathKey.normalized(delete.group.folder)
         if let open = dialog(at: folder) { return kept(.openDialog(open)) }
-        let busy = engine.turns.busyStatuses(in: Self.folders(of: delete.group), besides: request.caller)
+        let busy = engine.busyStatuses(in: Self.folders(of: delete.group), besides: request.caller)
         if !busy.isEmpty { return kept(.busy(busy)) }
         // Deleting its own folder now would end the call: that Delete waits for the end of its turn.
         guard let own = engine.places.workspace(of: request.caller).map({ PathKey.normalized($0.folder) }),
@@ -157,7 +157,7 @@ extension EngineRemovals {
         origin: String?,
         byAgent: Bool,
         mergedInto: MergeTarget? = nil,
-        on engine: isolated HostEngine
+        on engine: isolated some RemovalsEngine
     ) async -> GroupDeleteDone {
         let keptBranch = read.removals.first.flatMap { first in
             first.snapshot.effective(choice).deleteBranch == .keep ? first.snapshot.targetMember?.branch : nil
@@ -175,7 +175,7 @@ extension EngineRemovals {
         let working = { @Sendable () async -> DeleteRefusal? in
             guard byAgent else { return nil }
             let busy = await engine.isolated {
-                $0.turns.busyStatuses(in: EngineRemovals.folders(of: group), besides: besides)
+                $0.busyStatuses(in: EngineRemovals.folders(of: group), besides: besides)
             }
             return busy.isEmpty ? nil : DeleteRefusal(.agentWorking, of: request.told.name)
         }
@@ -197,7 +197,7 @@ extension EngineRemovals {
             // A merged child with no client to ask goes only while what the engine places there is idle agents.
             if mergedInto != nil, await engine.subscribers(of: .workspaces).isEmpty,
                 await !engine.isolated({
-                    $0.turns.onlyIdleAgentsPlaced(in: Set(folders.map(PathKey.normalized) + [folder]))
+                    $0.onlyIdleAgentsPlaced(in: Set(folders.map(PathKey.normalized) + [folder]))
                 })
             {
                 return DeleteRefusal(.notOnlyIdleAgents, of: request.told.name)
@@ -256,7 +256,7 @@ extension EngineRemovals {
         choice: RemovalChoice,
         undo: Duration?,
         retire: @Sendable ([URL], UUID) async -> DeleteRefusal?,
-        on engine: isolated HostEngine
+        on engine: isolated some RemovalsEngine
     ) async -> Result<(ran: WorkspaceDeleter.GroupRan, batch: UUID), DeleteRefusal> {
         let deleter = engine.deleter
         guard let copy = delete.copy else {
@@ -288,7 +288,7 @@ extension EngineRemovals {
         of group: WorkspaceGroup,
         read: GroupRemovalRead,
         after ran: WorkspaceDeleter.GroupRan,
-        on engine: isolated HostEngine
+        on engine: isolated some RemovalsEngine
     ) async -> WorkspaceGroup? {
         guard let fresh = await engine.groups.load().first(where: { $0.id == group.id }) else { return nil }
         var rest: WorkspaceGroup?
@@ -304,7 +304,7 @@ extension EngineRemovals {
         let change = WorkspaceGroupsChange(put: rest.map { [$0] } ?? [], removed: rest == nil ? [group.id] : [])
         await engine.groups.apply(change)
         engine.publish(
-            .changed(.workspaces, kind: HostEngine.groupsChangeKind, origin: nil),
+            .changed(.workspaces, kind: WorkspaceGroupStore.changeKind, origin: nil),
             key: group.id.uuidString
         )
         return rest
@@ -314,8 +314,8 @@ extension EngineRemovals {
     ///
     /// - Returns: Why it may not go now, `nil` once claimed: a project an agent adds now would go with the folder and
     ///   leave its worktree registered in git.
-    func claimGroupRemoval(of folder: String, on engine: isolated HostEngine) -> WorkspaceHold? {
-        if engine.creations.starts.adding.contains(where: { $0.hasPrefix(folder + "\n") }) { return .addingProject }
+    func claimGroupRemoval(of folder: String, on engine: isolated some RemovalsEngine) -> WorkspaceHold? {
+        if engine.projectsBeingAdded.contains(where: { $0.hasPrefix(folder + "\n") }) { return .addingProject }
         return claimRemoval(of: folder) ? nil : .beingFinished
     }
 
@@ -326,11 +326,11 @@ extension EngineRemovals {
     private func deferGroupDelete(
         _ request: GroupDeleteRequest,
         _ delete: WorkspaceDeleter.GroupDelete,
-        on engine: isolated HostEngine
+        on engine: isolated some RemovalsEngine
     ) async -> GroupDeleteDone {
         let choice = RemovalChoice(deleteBranch: request.told.branchChoice)
         let read: GroupRemovalRead
-        switch await engine.deleter.groupRead(delete, agents: engine.turns.deleteAgents(on: engine)) {
+        switch await engine.deleter.groupRead(delete, agents: engine.deleteAgents()) {
         case .success(let found): read = found
         case .failure(let refusal): return GroupDeleteDone(outcome: .kept(refusal))
         }
@@ -352,7 +352,7 @@ extension EngineRemovals {
     func runDeferredGroupDelete(
         _ request: GroupDeleteRequest,
         asked: WorkspaceGroup,
-        on engine: isolated HostEngine
+        on engine: isolated some RemovalsEngine
     ) async {
         try? await Task.sleep(for: Self.turnSettle)
         guard let delete = await groupDelete(of: request, on: engine) else {
@@ -371,12 +371,12 @@ extension EngineRemovals {
         defer { releaseRemoval(of: folder) }
         let choice = RemovalChoice(deleteBranch: request.told.branchChoice)
         let read: GroupRemovalRead
-        switch await engine.deleter.groupRead(delete, agents: engine.turns.deleteAgents(on: engine)) {
+        switch await engine.deleter.groupRead(delete, agents: engine.deleteAgents()) {
         case .success(let found): read = found
         case .failure(let refusal): return keep(refusal)
         }
         // The agent's turn is over: it counts like any other agent there, should it work again.
-        if !engine.turns.busyStatuses(in: Self.folders(of: group), besides: nil).isEmpty {
+        if !engine.busyStatuses(in: Self.folders(of: group), besides: nil).isEmpty {
             return keep(DeleteRefusal(.agentWorking, of: name))
         }
         if let reason = await engine.deleter.groupAgentRefusal(read, of: group, choice: choice) {
@@ -397,7 +397,7 @@ extension EngineRemovals {
     // MARK: - Parts
 
     /// The Delete of the workspace `request` names with its record as the engine keeps it; `nil` once it is gone.
-    func groupDelete(of request: GroupDeleteRequest, on engine: isolated HostEngine) async
+    func groupDelete(of request: GroupDeleteRequest, on engine: isolated some RemovalsEngine) async
         -> WorkspaceDeleter.GroupDelete?
     {
         guard let group = await engine.groups.load().first(where: { $0.id == request.group }) else { return nil }
@@ -443,7 +443,7 @@ extension EngineRemovals {
         delete: UUID?,
         mergedInto: MergeTarget? = nil,
         folder: URL? = nil,
-        on engine: isolated HostEngine
+        on engine: isolated some RemovalsEngine
     ) {
         let folder = folder ?? group.folder
         let outcome: DeleteEnded.Outcome

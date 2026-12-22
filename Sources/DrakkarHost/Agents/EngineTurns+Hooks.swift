@@ -14,10 +14,10 @@ extension EngineTurns {
         _ input: HostAgents.Input,
         of request: HookRequest,
         receivedAt: Date,
-        on engine: isolated HostEngine
+        on engine: isolated some TurnsEngine
     ) -> HookReceipt {
         let reading = agents.read(input, agentID: request.agentID, at: receivedAt)
-        if let log = reading.log { engine.platform.log.info(log.message, detail: log.detail) }
+        if let log = reading.log { engine.log.info(log.message, detail: log.detail) }
         for notice in reading.notices {
             var before: AgentStatus?
             switch notice {
@@ -48,7 +48,7 @@ extension EngineTurns {
         }
     }
 
-    func takePlayed(_ notice: AgentNotice, on engine: isolated HostEngine) {
+    func takePlayed(_ notice: AgentNotice, on engine: isolated some TurnsEngine) {
         switch notice {
         case .event(let event):
             engine.followWork(of: event)
@@ -61,7 +61,7 @@ extension EngineTurns {
 
     /// Forgets what the hooks told of the session `session`, whose process is gone without telling, such as one of
     /// a pane that closed: it no longer keeps the machine awake either.
-    func forgetSession(_ session: String, on engine: isolated HostEngine) {
+    func forgetSession(_ session: String, on engine: isolated some TurnsEngine) {
         let gone = agents.records.values.filter { $0.sessionID == session }.map(\.key)
         agents.forget(session: session)
         for key in Set(gone + [session]) { engine.agentGone(key) }

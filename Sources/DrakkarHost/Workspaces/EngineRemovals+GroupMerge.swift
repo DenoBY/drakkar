@@ -12,7 +12,7 @@ import DrakkarProtocol
 // it from what it read itself. A client shows the dialog, its notices and its dialogs' answers.
 extension EngineRemovals {
     /// Reads what the Merge dialog of a workspace of several repositories shows.
-    func groupMergeFacts(_ request: GroupMergeRequest, on engine: isolated HostEngine) async
+    func groupMergeFacts(_ request: GroupMergeRequest, on engine: isolated some RemovalsEngine) async
         -> GroupMergeFactsAnswer
     {
         switch await groupMergeParts(of: request, on: engine) {
@@ -35,13 +35,13 @@ extension EngineRemovals {
     ///
     /// A Delete after a merge that went in whole runs once the merge let the workspace go: the user's as the Delete
     /// dialog would with its defaults when nothing would be lost, an agent's by the checks of its Delete.
-    func groupMerge(_ params: GroupMergeParams, origin: String, on engine: isolated HostEngine) async
+    func groupMerge(_ params: GroupMergeParams, origin: String, on engine: isolated some RemovalsEngine) async
         -> GroupMergeDone
     {
         let request = params.request
         let name = request.delete.told.name
         let refused = { (reason: String) in GroupMergeDone(refusal: reason) }
-        defer { engine.mergeStops.end(params.id) }
+        defer { mergeStops.end(params.id) }
         // A rebased branch cannot be put back should a later project fail.
         if params.way == .rebase || (!request.byUser && params.way != .mergeCommit) {
             return refused("Only the user squashes or rebases, in Review's Merge dialog.")
@@ -57,7 +57,7 @@ extension EngineRemovals {
         if !request.byUser {
             // The asking client checks its own dialogs as they are now: what it told may be a moment old.
             if let open = dialog(at: folder, besides: origin) { return held(.openDialog(open)) }
-            let busy = engine.turns.busyStatuses(in: Self.folders(of: group), besides: request.caller)
+            let busy = engine.busyStatuses(in: Self.folders(of: group), besides: request.caller)
             if !busy.isEmpty { return held(.busy(busy)) }
         }
         guard claimRemoval(of: folder) else { return held(.beingFinished) }
@@ -83,7 +83,7 @@ extension EngineRemovals {
         _ params: GroupMergeParams,
         group: WorkspaceGroup,
         parts: [WorkspaceMerger.GroupPart],
-        on engine: isolated HostEngine
+        on engine: isolated some RemovalsEngine
     ) async -> GroupMergeDone {
         let facts: GroupMergeDialogFacts
         if let shown = params.confirmed {
@@ -101,13 +101,13 @@ extension EngineRemovals {
             }
         }
         if let refusal = facts.refusal { return GroupMergeDone(leftOut: facts.leftOut, refusal: refusal, facts: facts) }
-        let stops = engine.mergeStops
+        let stops = mergeStops
         let run = WorkspaceMerger.GroupRun(
             params: params,
             group: group,
             parts: parts,
             facts: facts,
-            agents: engine.turns.mergeAgents(on: engine),
+            agents: engine.mergeAgents(),
             records: await engine.groups.load(),
             isStopped: { stops.isStopped(params.id) }
         )
@@ -116,7 +116,7 @@ extension EngineRemovals {
 
     /// The record of the workspace `request` names and its projects in the client's order; why not when the record is
     /// gone or a project's workspaces are not known.
-    private func groupMergeParts(of request: GroupMergeRequest, on engine: isolated HostEngine) async
+    private func groupMergeParts(of request: GroupMergeRequest, on engine: isolated some RemovalsEngine) async
         -> Result<(WorkspaceGroup, [WorkspaceMerger.GroupPart]), DeleteRefusal>
     {
         guard let delete = await groupDelete(of: request.delete, on: engine) else {
@@ -142,7 +142,7 @@ extension EngineRemovals {
         _ params: GroupMergeParams,
         merged: [GroupMergeProject],
         origin: String,
-        on engine: isolated HostEngine
+        on engine: isolated some RemovalsEngine
     ) async -> GroupDeleteDone {
         let request = Self.deleteRequest(params.request.delete, after: merged)
         let deleteParams = GroupDeleteParams(request: request, id: params.delete, undoSeconds: params.undoSeconds)
@@ -163,7 +163,7 @@ extension EngineRemovals {
         }
         defer { releaseRemoval(of: folder) }
         let read: GroupRemovalRead
-        switch await engine.deleter.groupRead(delete, agents: engine.turns.deleteAgents(on: engine)) {
+        switch await engine.deleter.groupRead(delete, agents: engine.deleteAgents()) {
         case .success(let found): read = found
         case .failure(let refusal): return ended(GroupDeleteDone(outcome: .kept(refusal)))
         }

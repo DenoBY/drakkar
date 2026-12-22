@@ -32,10 +32,14 @@ extension AgentRunProfile {
     }
 }
 
-extension HostEngine {
+struct AutomationSessions: Sendable {
+    /// The machine's automations, `nil` for a host without them.
+    let parts: AutomationRunnerParts?
+    let adapters: HostAgentAdapters
+
     /// The folder of the files of the session of an Inbox item, by the pane's agent: they go once the client forgets
     /// it, and what they hold can be secret.
-    nonisolated static func automationSessionFiles(in parts: AutomationRunnerParts, agent: UUID) -> URL {
+    private static func files(in parts: AutomationRunnerParts, agent: UUID) -> URL {
         parts.folder.appending(path: "automation-sessions", directoryHint: .isDirectory)
             .appending(path: agent.uuidString.lowercased(), directoryHint: .isDirectory)
     }
@@ -50,12 +54,12 @@ extension HostEngine {
     /// - Returns: What the terminal starts with; its files are written.
     /// - Throws: `refused(.notOnThisMachine)` on a host without automations, `notFound` for an item not here,
     ///   `automation(.refused)` with the reason when it may not go on.
-    func automationSession(
+    nonisolated(nonsending) func launch(
         item id: UUID,
         start: AgentSessionStart,
         agentID: String
     ) async throws(HostError) -> AutomationSessionLaunch {
-        guard let parts = tools.automations.parts else { throw .refused(.notOnThisMachine) }
+        guard let parts else { throw .refused(.notOnThisMachine) }
         // The agent's id names a folder: only an id, never a path.
         guard let agent = UUID(uuidString: agentID) else {
             throw Self.sessionRefusal(.unusableID)
@@ -94,7 +98,7 @@ extension HostEngine {
                 servers: servers,
                 automation: folder,
                 model: automation.model,
-                into: Self.automationSessionFiles(in: parts, agent: agent)
+                into: Self.files(in: parts, agent: agent)
             )
         } catch {
             throw Self.sessionRefusal(ErrorText.of(error))
@@ -111,18 +115,18 @@ extension HostEngine {
 
     /// How long the files of a session of an Inbox item stay after a crash or a restart of the daemon left them: no
     /// session started from them needs them after its start, and they can be secret.
-    static let automationSessionFilesLifetime: TimeInterval = 24 * 3600
+    static let filesLifetime: TimeInterval = 24 * 3600
 
-    /// Removes the files of sessions of Inbox items older than ``automationSessionFilesLifetime``: a daemon that
+    /// Removes the files of sessions of Inbox items older than ``filesLifetime``: a daemon that
     /// restarted no longer knows the panes whose `agent.forget` would remove them.
-    nonisolated func removeLeftAutomationSessionFiles(of parts: AutomationRunnerParts?, now: Date = Date()) {
+    func removeLeftFiles(now: Date = Date()) {
         guard let parts else { return }
         let root = parts.folder.appending(path: "automation-sessions", directoryHint: .isDirectory)
         let manager = FileManager.default
         for name in (try? manager.contentsOfDirectory(atPath: root.path(percentEncoded: false))) ?? [] {
             let folder = root.appending(path: name, directoryHint: .isDirectory)
             let date = try? manager.attributesOfItem(atPath: folder.path(percentEncoded: false))[.modificationDate]
-            guard let date = date as? Date, now.timeIntervalSince(date) > Self.automationSessionFilesLifetime else {
+            guard let date = date as? Date, now.timeIntervalSince(date) > Self.filesLifetime else {
                 continue
             }
             try? manager.removeItem(at: folder)
@@ -130,9 +134,9 @@ extension HostEngine {
     }
 
     /// Removes the files of the session of an Inbox item the pane of `agentID` had, once the client forgot it.
-    nonisolated func removeAutomationSessionFiles(ofAgent agentID: String, of parts: AutomationRunnerParts?) {
+    func removeFiles(ofAgent agentID: String) {
         guard let parts, let agent = UUID(uuidString: agentID) else { return }
-        try? FileManager.default.removeItem(at: Self.automationSessionFiles(in: parts, agent: agent))
+        try? FileManager.default.removeItem(at: Self.files(in: parts, agent: agent))
     }
 
     /// The item `id` whose session `start` resumes, when nothing else holds that session: a run, or an answer on

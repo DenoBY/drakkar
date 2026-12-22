@@ -14,18 +14,15 @@ import DrakkarProtocol
 /// knows (`AutomationToolFacts`). The window's Scratch asks each machine for its own automations and puts the answers
 /// together. An agent of a project reaches the automations of its project, and what it saves waits for the user's
 /// Allow. The connection tools have their own answer (`ConnectionTools`).
-struct AutomationTools: ToolService {
+struct AutomationTools {
     static var names: Set<String> { AutomationMCPTools.automationNames }
 
-    /// The machine's automations, `nil` for a host without them.
     let parts: AutomationRunnerParts?
     var servesAutomations: Bool { parts != nil }
     /// The machine as the guide and a save's answer name it.
     let machine: AutomationToolMachine
     /// The engine, which knows the panes and their agents.
-    let link: EngineLink
-
-    var names: Set<String> { Self.names }
+    let engine: EngineReach<any AutomationToolsEngine>
 
     /// Who calls an automation tool.
     private enum AutomationCaller: Equatable {
@@ -55,7 +52,7 @@ struct AutomationTools: ToolService {
     }
 
     /// Runs one of the automation tools for the agent working at `call.place`.
-    func answer(_ call: AgentToolCall, on engine: isolated HostEngine) async -> AgentToolAnswer {
+    nonisolated(nonsending) func answer(_ call: AgentToolCall) async -> AgentToolAnswer {
         await answer(call.params, as: .project(call.place))
     }
 
@@ -95,8 +92,8 @@ struct AutomationTools: ToolService {
         let store = parts.store()
         let entries = await store.list()
         // The pane may have retired meanwhile: it changes nothing then.
-        if case .project(let place) = caller, await (try? link.engine())?.toolPlace(of: params.agentID) != place {
-            throw AutomationToolRefusal(HostEngine.unknownPane(params.agentID))
+        if case .project(let place) = caller, await (try? engine())?.toolPlace(of: params.agentID) != place {
+            throw AutomationToolRefusal(DrakkarMCPTools.noPane(params.agentID))
         }
         let machine = Self.automationFacts(of: params)?.machine
         let suffix = machine.map { AutomationToolAnswers.rowKey("", onMachine: $0.id) } ?? ""
@@ -264,7 +261,7 @@ struct AutomationTools: ToolService {
             place = AgentChangeAuthor.scratch
         }
         let now = parts?.now() ?? Date()
-        let agent = AgentTurns.changeAuthor(seenInPane: await (try? link.engine())?.agentKind(ofPane: agentID))
+        let agent = AgentTurns.changeAuthor(seenInPane: await (try? engine())?.agentKind(ofPane: agentID))
         return AgentChangeAuthor(agent: agent, place: place, savedAt: now)
     }
 

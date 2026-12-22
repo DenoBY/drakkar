@@ -40,7 +40,8 @@ extension WorkspaceTools {
     /// now; what keeps the workspace refuses first.
     ///
     /// - Returns: The answer, with what the Delete did for the window to show.
-    func agentDelete(_ target: AgentDeleteTarget, _ ask: AgentDeleteAsk, on engine: isolated HostEngine) async
+    func agentDelete(_ target: AgentDeleteTarget, _ ask: AgentDeleteAsk, on engine: isolated some WorkspaceToolsEngine)
+        async
         -> AgentToolAnswer
     {
         if let group = target.group { return await agentGroupDelete(target, record: group, ask, on: engine) }
@@ -59,7 +60,7 @@ extension WorkspaceTools {
         else { return refuse(DeleteRefusal(reason: ask.missing)) }
         // Deleting its own folder now would end the call: it goes once the caller's turn ends.
         if own {
-            let answer = await engine.removals.delete(params.request, on: engine)
+            let answer = await engine.delete(params.request)
             switch answer {
             case .deferred(let keptBranch):
                 report.outcome = .deletesAfterTurn
@@ -73,7 +74,7 @@ extension WorkspaceTools {
                 change: .deferred(answer)
             )
         }
-        let done = await engine.removals.deleteNow(params, origin: ask.origin, on: engine)
+        let done = await engine.deleteNow(params, origin: ask.origin)
         Self.take(done, into: &report)
         return AgentToolAnswer(
             text: report.answer(undo: EngineTrash.undoWindow),
@@ -88,7 +89,7 @@ extension WorkspaceTools {
         _ target: AgentDeleteTarget,
         record: WorkspaceGroup,
         _ ask: AgentDeleteAsk,
-        on engine: isolated HostEngine
+        on engine: isolated some WorkspaceToolsEngine
     ) async -> AgentToolAnswer {
         let refuse = { (refusal: DeleteRefusal) -> AgentToolAnswer in
             let report = AgentGroupDelete(outcome: .refused(refusal.reason), workspace: target.name)
@@ -103,7 +104,7 @@ extension WorkspaceTools {
         guard ask.facts.workspace == target.key, case .group(let params)? = ask.facts.delete,
             params.request.group == record.id, params.request.caller == ask.agentID, params.request.copy == nil
         else { return refuse(DeleteRefusal(reason: ask.missing)) }
-        let done = await engine.removals.groupDelete(params, origin: ask.origin, on: engine)
+        let done = await engine.groupDelete(params, origin: ask.origin)
         let report = Self.report(of: done, named: target.name)
         return AgentToolAnswer(
             text: report.answer(undo: EngineTrash.undoWindow),
@@ -125,12 +126,12 @@ extension WorkspaceTools {
         _ target: AgentDeleteTarget,
         folders: Set<String>,
         _ ask: AgentDeleteAsk,
-        on engine: isolated HostEngine
+        on engine: isolated some WorkspaceToolsEngine
     ) async -> DeleteRefusal? {
         let name = target.name
         let hold = ask.facts.hold
-        if let open = engine.removals.dialog(at: target.key) { return DeleteRefusal(.openDialog(open), of: name) }
-        let busy = engine.turns.busyStatuses(in: folders, besides: ask.agentID)
+        if let open = engine.openDialog(at: target.key) { return DeleteRefusal(.openDialog(open), of: name) }
+        let busy = engine.busyStatuses(in: folders, besides: ask.agentID)
         if !busy.isEmpty { return DeleteRefusal(.busy(busy), of: name) }
         // Review busy keeps a workspace of several repositories before what runs in it, as the window does.
         if target.group != nil, hold == .reviewBusy { return DeleteRefusal(.reviewBusy, of: name) }
@@ -142,10 +143,14 @@ extension WorkspaceTools {
 
     /// What runs in `target` that keeps a Delete from it: as the window's rows show it being made or deleted, else as
     /// the engine counts creations and removals; the setups the engine and its clients run, and those the window told.
-    private func running(in target: AgentDeleteTarget, rows: WorkspaceRowsFacts?, on engine: isolated HostEngine) async
+    private func running(
+        in target: AgentDeleteTarget,
+        rows: WorkspaceRowsFacts?,
+        on engine: isolated some WorkspaceToolsEngine
+    ) async
         -> WorkspaceHold?
     {
-        let now = await engine.tools.settings.runningNow(on: engine)
+        let now = await engine.runningNow()
         let busy = { (key: String) in rows?.row(at: key)?.busy }
         let creating = rows == nil ? now.creating.contains(target.key) : busy(target.key) == .creating
         guard let record = target.group else {

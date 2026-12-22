@@ -63,8 +63,6 @@ package actor HostEngine {
     /// The projects' preferences: which flow each follows among them.
     let preferences: PreferencesStore
     let flows: EngineFlows
-    /// Runs the checks of the flows' lines (`/flow`).
-    nonisolated let flowChecks: FlowChecks
     nonisolated let hooks: HookReading
     nonisolated let window: WindowAnswers
     /// The projects' lists of workspaces, which the engine follows for the clients that listed them.
@@ -85,21 +83,15 @@ package actor HostEngine {
     /// Makes the workspaces of the machine's projects.
     let maker: DiskWorkspaceMaker
     let creations: WorkspaceCreations
-    /// The merges whose askers no longer wait for them.
-    nonisolated let mergeStops = MergeStops()
     /// The last runs of the projects' setup and teardown.
     let runLog: WorkspaceRunFile
     /// The machine the engine serves (``Role``).
     let role: Role
-    /// The files each agent starts with when `agent.run` launches it, from the daemon once its hooks listen.
-    let launchFiles: AgentLaunchFileKeeper
+    nonisolated let launches: AgentLaunches
     /// The families of the tools the engine answers for its agents (`HostEngine+Tools`).
     let tools: EngineTools
-    /// The machine's connections, which its agents' connection tools reach; `nil` for a host without them.
     nonisolated let connectionsBook: (any ConnectionsBook)?
     nonisolated var servesConnections: Bool { connectionsBook != nil }
-    /// What changes the machine's connections: the user's Mac's book, which Settings › Connections and its agents
-    /// change; `nil` elsewhere, as a server keeps a copy that only the Mac's sync changes.
     nonisolated let connectionEdits: (any ConnectionsBookEdits)?
     nonisolated var editsConnections: Bool { connectionEdits != nil }
     /// The deletes, the staged values and what the clients were last told of the machine's connections.
@@ -114,7 +106,12 @@ package actor HostEngine {
         self.identity = identity
         background = given.background
         notices = NoticeBook(folder: role.keepsNotices ? storage.folder : nil, log: platform.log)
-        awake = AwakeKeeper(hold: platform.sleepHold, enabled: given.keepAwake, releaseDelay: seams.awakeReleaseDelay)
+        awake = AwakeKeeper(
+            hold: platform.sleepHold,
+            lid: platform.lid,
+            enabled: given.keepAwake,
+            releaseDelay: seams.awakeReleaseDelay
+        )
         let runId = UUID()
         self.runId = runId
         homeFolder = PathKey.plain(given.home)
@@ -128,14 +125,15 @@ package actor HostEngine {
         )
         daemon = given.daemon
         configuration = given.configuration
-        removals = EngineRemovals(
-            retireWait: RetireWait(duration: given.retireWait, after: seams.deleteParts.afterRetireWait)
-        )
         connectionsBook = given.connections
         connectionEdits = given.connectionEdits
         connections = EngineConnections(undoWindow: seams.connectionUndoWindow)
         self.role = role
-        launchFiles = AgentLaunchFileKeeper(log: platform.log)
+        launches = AgentLaunches(
+            adapters: adapters,
+            files: AgentLaunchFileKeeper(log: platform.log),
+            sessions: AutomationSessions(parts: given.automations, adapters: adapters)
+        )
         self.adapters = adapters
         let turnTimings = seams.turnTimings
         let folders = WorkspaceParts(given)
@@ -147,7 +145,6 @@ package actor HostEngine {
             builder: folders.flowPluginBuilder,
             fold: given.flowFold
         )
-        flowChecks = folders.flowChecks
         places = folders.places
         creations = WorkspaceCreations(kept: folders.childStarts)
         lists = folders.lists
@@ -160,10 +157,15 @@ package actor HostEngine {
             agentCopies: folders.agentCopies,
             alwaysWritable: adapters.all.flatMap(\.alwaysWritable) + EditScopeCheck.temporaryFolders,
             moveNotes: machine.moveNotes,
+            flowChecks: folders.flowChecks,
             log: platform.log,
             now: turnTimings.now
         )
         maker = machine.maker
+        removals = EngineRemovals(
+            retireWait: RetireWait(duration: given.retireWait, after: seams.deleteParts.afterRetireWait),
+            mergeStops: machine.mergeStops
+        )
         sessionIndex = machine.sessions.store
         turns = EngineTurns(
             adapters: adapters,
@@ -177,12 +179,6 @@ package actor HostEngine {
         deleter = serving.deleter
         services = Self.services(given, folders, machine, serving)
         startFollowing(given, folders, machine)
-    }
-
-    /// Runs `work` on the engine's actor: how a task of one of the engine's parts, which live on that actor, comes
-    /// back to its part.
-    func isolated<Value: Sendable>(_ work: @Sendable (isolated HostEngine) async -> Value) async -> Value {
-        await work(self)
     }
 
     /// Events the journal keeps for a client that comes back: one that missed more gets a snapshot.
@@ -343,8 +339,8 @@ package actor HostEngine {
         if answered { return }
         switch method.prefix(while: { $0 != "." }) {
         case "events": answerEvents(id, method, incoming.message, from: key)
-        case "notices": answerNotices(id, method, incoming.message, on: client.connection)
-        case "power": answerPower(id, method, incoming.message, on: client.connection)
+        case "notices": notices.answer(id, method, incoming.message, on: client.connection, of: self)
+        case "power": awake.answer(id, method, incoming.message, on: client.connection, of: self)
         case "flows": flows.answer(id, method, incoming.message, on: client.connection, of: self)
         default: run(id, method, incoming, of: client, from: key)
         }
