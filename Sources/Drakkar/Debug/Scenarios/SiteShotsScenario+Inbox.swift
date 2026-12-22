@@ -52,11 +52,11 @@ extension SiteShotsScenario {
     /// The results in the Inbox, oldest first: a digest already read, a question, a digest and the report.
     static func morningItems(_ readme: Automation) -> [InboxItem] {
         let project = projectPath
-        // A time of yesterday would show its weekday and cut a row's title: soon after midnight the offsets shrink.
         let now = Date.now
-        let sinceMidnight = now.timeIntervalSince(Calendar.current.startOfDay(for: now))
-        let scale = min(1, sinceMidnight / (60 * 260))
-        let minutesAgo = { (minutes: Double) in now.addingTimeInterval(-60 * minutes * scale) }
+        let todaySoFar = now.timeIntervalSince(Calendar.current.startOfDay(for: now))
+        let oldestItemMinutes: Double = 260
+        let squeezeIntoToday = min(1, todaySoFar / (60 * oldestItemMinutes))
+        let minutesAgo = { (minutes: Double) in now.addingTimeInterval(-60 * minutes * squeezeIntoToday) }
         return [
             InboxItem(
                 id: UUID(),
