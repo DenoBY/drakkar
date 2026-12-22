@@ -130,7 +130,7 @@ extension WorkspaceTools {
         let name = target.name
         let hold = ask.facts.hold
         if let open = engine.removals.dialog(at: target.key) { return DeleteRefusal(.openDialog(open), of: name) }
-        let busy = engine.busyStatuses(in: folders, besides: ask.agentID)
+        let busy = engine.turns.busyStatuses(in: folders, besides: ask.agentID)
         if !busy.isEmpty { return DeleteRefusal(.busy(busy), of: name) }
         // Review busy keeps a workspace of several repositories before what runs in it, as the window does.
         if target.group != nil, hold == .reviewBusy { return DeleteRefusal(.reviewBusy, of: name) }

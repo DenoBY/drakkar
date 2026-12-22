@@ -58,8 +58,6 @@ package actor HostEngine {
     private var journal: EventJournal
     /// The agents the host runs, by kind.
     package nonisolated let adapters: HostAgentAdapters
-    /// The agents of the machine as their hooks tell, for the `agents` topic.
-    private var agents: HostAgents
     /// The workspace of each agent pane, as the clients placed it.
     nonisolated let places: AgentPlaces
     /// The projects' preferences: which flow each follows among them.
@@ -88,13 +86,8 @@ package actor HostEngine {
     let notices: NoticeBook
     /// Keeps the machine awake while its work goes on (`power.*`).
     let awake: AwakeKeeper
-    /// The turn of each agent pane of the machine (``AgentTurns``).
-    var turns = AgentTurns()
-    /// The waits and checks under way for the agents' turns.
-    var turnWaits = AgentTurnWaits()
-    /// The work of the workspaces the machine's agents created: what holds each agent, and their reports.
-    var work = WorkspaceWork()
-    var workWaits = WorkspaceWorkWaits()
+    let turns: EngineTurns
+    let childWork = EngineWork()
     /// Checks and runs the Deletes the machine's agents ask for of their own workspaces.
     let deleter: WorkspaceDeleter
     let removals: EngineRemovals
@@ -113,8 +106,6 @@ package actor HostEngine {
     let role: Role
     /// The files each agent starts with when `agent.run` launches it, from the daemon once its hooks listen.
     let launchFiles: AgentLaunchFileKeeper
-    /// Tells which background shells of an agent serve, `nil` on a machine that cannot.
-    let serverProbe: (any ServerProbe)?
     /// The machine's automations, which its agents' automation tools reach; `nil` for a host without them.
     let automationParts: AutomationRunnerParts?
     /// The families of the tools the engine answers for its agents (`HostEngine+Tools`).
@@ -125,11 +116,6 @@ package actor HostEngine {
     nonisolated let connectionEdits: (any ConnectionsBookEdits)?
     /// The deletes, the staged values and what the clients were last told of the machine's connections.
     let connections: EngineConnections
-    /// The panes of the agents of Scratch this host launched, each with the folder it started in: no project, every
-    /// connection this host keeps.
-    var scratchAgents: [String: String] = [:]
-    /// What the agents' session registry tells of their processes, each time it changes.
-    let liveSessionUpdates: @Sendable () -> AsyncStream<[AgentPresence]>
 
     /// How long a daemon that gave way waits for its caller to hang up on the answer before it ends anyway.
     static let hangUpWait: Duration = .seconds(10)
@@ -241,8 +227,6 @@ package actor HostEngine {
         self.role = role
         launchFiles = AgentLaunchFileKeeper(log: platform.log)
         self.adapters = adapters
-        agents = HostAgents(adapters: adapters)
-        serverProbe = platform.serverProbe
         let given = Given(
             role: role,
             identity: identity,
@@ -281,17 +265,19 @@ package actor HostEngine {
         maker = machine.maker
         moveNotes = machine.moveNotes
         sessionIndex = machine.sessions.store
-        liveSessionUpdates = machine.liveSessionUpdates
+        turns = EngineTurns(
+            adapters: adapters,
+            places: folders.places,
+            timings: turnTimings,
+            serverProbe: platform.serverProbe,
+            liveSessionUpdates: machine.liveSessionUpdates
+        )
         runLog = machine.runLog
         backlogFiles = machine.backlogFiles
         tools = serving.tools
         deleter = serving.deleter
         services = Self.services(given, folders, machine, serving)
         startFollowing(given, folders, machine)
-    }
-
-    deinit {
-        turnWaits.registry?.cancel()
     }
 
     /// Runs `work` on the engine's actor: how a task of one of the engine's parts, which live on that actor, comes
@@ -442,7 +428,7 @@ package actor HostEngine {
         from key: ObjectIdentifier
     ) {
         if method == RPCMethod.agentReport.name {
-            answerReport(id, incoming.message, on: client.connection)
+            childWork.answerReport(id, incoming.message, on: client.connection, of: self)
             return
         }
         let answered = removals.answersDeleteWord(
@@ -691,9 +677,12 @@ package actor HostEngine {
             if request.route == .hook { platform.log.error("Unreadable hook event") }
             return HookReceipt(answer: .badRequest)
         }
-        var receipt = await read(input, of: request, receivedAt: receivedAt)
+        var receipt = await isolated { $0.turns.read(input, of: request, receivedAt: receivedAt, on: $0) }
         receipt.edit = input.edit
-        if let context = await startContext(of: receipt, request) { receipt.answer = .json(context) }
+        let read = receipt
+        if let context = await isolated({ await $0.childWork.startContext(of: read, request, on: $0) }) {
+            receipt.answer = .json(context)
+        }
         if request.agentID != nil, let note = moveNote(of: receipt) {
             receipt.answer = .json(HostAgents.contextOutput(note, at: .prompt, of: request.agent, in: adapters))
             receipt.reply = .context
@@ -707,22 +696,6 @@ package actor HostEngine {
     private nonisolated func moveNote(of receipt: HookReceipt) -> String? {
         guard let prompt = receipt.events.first(where: { $0.isPrompt && $0.subagentID == nil }) else { return nil }
         return moveNotes.take(prompt.sessionID, log: platform.log)
-    }
-
-    /// The agent's output that adds context to the session that the hook just read starts, in its turn: what it missed
-    /// counts as given then (``sessionStartContext(ofAgent:agent:session:reason:)``); `nil` for any other hook.
-    private func startContext(of receipt: HookReceipt, _ request: HookRequest) async -> [UInt8]? {
-        guard receipt.reply == .context, let agentID = request.agentID,
-            let event = receipt.events.first(where: { $0.contextMoment == .sessionStart }),
-            case .sessionStarted(let reason, _) = event.kind,
-            let context = await sessionStartContext(
-                ofAgent: agentID,
-                agent: request.agent,
-                session: event.sessionID,
-                reason: reason
-            )
-        else { return nil }
-        return HostAgents.contextOutput(context, at: .sessionStart, of: request.agent, in: adapters)
     }
 
     /// The receipt of a read hook with its answer: the agent's refusal of a file edit outside the scope of the pane's
@@ -742,69 +715,11 @@ package actor HostEngine {
         return answered
     }
 
-    /// Reads a parsed hook or status line, as of `receivedAt`, when it came, and tells the subscribers of `agents` what
-    /// it changed.
-    private func read(_ input: HostAgents.Input, of request: HookRequest, receivedAt: Date) -> HookReceipt {
-        let reading = agents.read(input, agentID: request.agentID, at: receivedAt)
-        if let log = reading.log { platform.log.info(log.message, detail: log.detail) }
-        for notice in reading.notices {
-            var before: AgentStatus?
-            switch notice {
-            case .event(let event):
-                followWork(of: event)
-                before = followTurn(of: event)
-            case .usage(let agentID, let usage):
-                turns.noteUsage(usage, of: agentID)
-            case .turn:
-                break
-            }
-            publish(.agentNotice(notice, source: request.route.rawValue), key: Self.key(of: notice))
-            // After the event: a client's pane has taken it when its notice comes.
-            if case .event(let event) = notice { notify(of: event, from: before) }
-        }
-        let events = reading.notices.compactMap { notice -> AgentEvent? in
-            if case .event(let event) = notice { event } else { nil }
-        }
-        return HookReceipt(answer: reading.answer, events: events, reply: reading.reply)
-    }
-
-    /// The key of an `agents` event: the agent's pane, else its session.
-    private static func key(of notice: AgentNotice) -> String {
-        switch notice {
-        case .event(let event): event.paneID ?? event.sessionID
-        case .usage(let agentID, let usage): agentID ?? usage.sessionID ?? ""
-        case .turn(let agentID, _, _): agentID
-        }
-    }
-
-    /// Forgets what the hooks told of the session `session`, whose process is gone without telling, such as one of
-    /// a pane that closed: it no longer keeps the machine awake either.
-    package func forgetAgentSession(_ session: String) {
-        let gone = agents.records.values.filter { $0.sessionID == session }.map(\.key)
-        agents.forget(session: session)
-        for key in Set(gone + [session]) { agentGone(key) }
-    }
-
-    /// The last of each agent, the `agents` topic's snapshot: each with the workspace its pane was placed in.
-    private func agentsSnapshot() -> JSONValue {
-        let records = agents.snapshot.map { record in
-            var placed = record
-            placed.workspace = record.agentID.flatMap(places.workspace(of:))
-            // The turn the engine follows knows what the last event does not: a wake that lapsed, a deadline.
-            if let turn = record.agentID.flatMap({ turns[$0]?.turn }), turn.sessionID == record.sessionID {
-                placed.status = turn.status
-                placed.hold = turn.hold
-            }
-            return placed
-        }
-        return (try? JSONValue(encoding: records)) ?? .array([])
-    }
-
     /// The state of a topic for a client that missed its events: `null` for a topic without state of its own, which
     /// says only that the client knows nothing older.
     private func snapshot(of topic: EventTopic) -> JSONValue {
         switch topic {
-        case .agents: agentsSnapshot()
+        case .agents: turns.snapshot
         case .notices: (try? JSONValue(encoding: notices.page(after: nil))) ?? .null
         case .machine: .object([AwakeStatus.eventKey: (try? JSONValue(encoding: awakeStatus)) ?? .null])
         case .flows: flows.snapshot
@@ -966,7 +881,7 @@ package actor HostEngine {
 
     private func cancelFollowUps() {
         background.cancelFollowing()
-        turnWaits.registry?.cancel()
+        turns.stopFollowingRegistry()
     }
 
     /// Closes the clients' connections and waits for what ran on them, the live streams of language servers and

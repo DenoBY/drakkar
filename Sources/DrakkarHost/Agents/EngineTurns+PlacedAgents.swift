@@ -1,13 +1,13 @@
 import DrakkarModel
 import DrakkarProtocol
 
-extension HostEngine {
+extension EngineTurns {
     /// The statuses of the agents placed in the folders at the normalized paths `folders` that work or wait, the pane
     /// `besides` left out.
     func busyStatuses(in folders: Set<String>, besides: String?) -> [AgentStatus] {
         places.all().compactMap { agentID, workspace -> AgentStatus? in
             guard agentID != besides, folders.contains(PathKey.normalized(workspace.folder)),
-                let entry = turns[agentID], entry.isAgentPane, entry.turn.displayStatus.isBusy
+                let entry = kept[agentID], entry.isAgentPane, entry.turn.displayStatus.isBusy
             else { return nil }
             return entry.turn.displayStatus
         }
@@ -20,7 +20,7 @@ extension HostEngine {
     func onlyIdleAgentsPlaced(in keys: Set<String>) -> Bool {
         places.all().allSatisfy { agentID, workspace in
             guard keys.contains(PathKey.normalized(workspace.folder)) else { return true }
-            guard let entry = turns[agentID], entry.isAgentPane else { return false }
+            guard let entry = kept[agentID], entry.isAgentPane else { return false }
             return !entry.turn.displayStatus.isBusy
         }
     }
@@ -31,17 +31,21 @@ extension HostEngine {
     }
 
     /// What the engine's Delete reads of the agents.
-    var deleteAgents: WorkspaceDeleter.Agents {
+    func deleteAgents(on engine: isolated HostEngine) -> WorkspaceDeleter.Agents {
         WorkspaceDeleter.Agents(
-            busy: { [weak self] folders, besides in await self?.busyStatuses(in: folders, besides: besides) ?? [] },
-            tabFolders: { [weak self] in await self?.placedFolders() ?? [] }
+            busy: { [weak engine] folders, besides in
+                await engine?.isolated { $0.turns.busyStatuses(in: folders, besides: besides) } ?? []
+            },
+            tabFolders: { [weak engine] in await engine?.isolated { $0.turns.placedFolders() } ?? [] }
         )
     }
 
     /// What the engine's Merge reads of the agents.
-    var mergeAgents: WorkspaceMerger.Agents {
+    func mergeAgents(on engine: isolated HostEngine) -> WorkspaceMerger.Agents {
         WorkspaceMerger.Agents(
-            busy: { [weak self] folders, besides in await self?.busyStatuses(in: folders, besides: besides) ?? [] }
+            busy: { [weak engine] folders, besides in
+                await engine?.isolated { $0.turns.busyStatuses(in: folders, besides: besides) } ?? []
+            }
         )
     }
 }

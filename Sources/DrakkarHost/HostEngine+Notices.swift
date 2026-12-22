@@ -36,14 +36,14 @@ extension HostEngine {
     ///   - event: The event that changed it, `nil` for a fact the engine found.
     func notifyTurn(of agentID: String, from before: AgentStatus, event: AgentEvent?) {
         var marks = AgentNotices.Marks(
-            answersUser: workWaits.answeringUser.contains(agentID),
-            wokenByReports: workWaits.wokenByReports.contains(agentID)
+            answersUser: childWork.waits.answeringUser.contains(agentID),
+            wokenByReports: childWork.waits.wokenByReports.contains(agentID)
         )
         let told = turns.update(agentID) { entry in
             (AgentNotices.told(from: before, to: &entry.turn, marks: &marks), entry.kind, entry.turn)
         }
-        if !marks.answersUser { workWaits.answeringUser.remove(agentID) }
-        if !marks.wokenByReports { workWaits.wokenByReports.remove(agentID) }
+        if !marks.answersUser { childWork.waits.answeringUser.remove(agentID) }
+        if !marks.wokenByReports { childWork.waits.wokenByReports.remove(agentID) }
         guard let (told, kind, turn) = told else { return }
         apply(AgentNotices.outcome(of: told, agent: (agentID, kind), turn: turn, event: event, at: Date()))
     }
@@ -62,16 +62,16 @@ extension HostEngine {
     func followAnswer(_ event: AgentEvent, of agentID: String, hold: AgentHold) {
         if event.endsSession || event.isUserPrompt {
             if event.isUserPrompt, hold.workspaces > 0 {
-                workWaits.answeringUser.insert(agentID)
+                childWork.waits.answeringUser.insert(agentID)
             } else {
-                workWaits.answeringUser.remove(agentID)
+                childWork.waits.answeringUser.remove(agentID)
             }
         }
         guard event.isPrompt else { return }
         if event.isUserPrompt {
-            workWaits.wokenByReports.remove(agentID)
+            childWork.waits.wokenByReports.remove(agentID)
         } else if hold.awaitedWake != nil {
-            workWaits.wokenByReports.insert(agentID)
+            childWork.waits.wokenByReports.insert(agentID)
         }
     }
 

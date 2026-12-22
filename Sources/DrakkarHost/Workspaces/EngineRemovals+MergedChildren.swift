@@ -145,13 +145,13 @@ extension EngineRemovals {
     {
         let request = merged.request
         let key = PathKey.normalized(request.workspace)
-        guard dialog(at: key) == nil, engine.busyStatuses(in: [key], besides: nil).isEmpty, claimRemoval(of: key)
+        guard dialog(at: key) == nil, engine.turns.busyStatuses(in: [key], besides: nil).isEmpty, claimRemoval(of: key)
         else {
             return nil
         }
         defer { removing.remove(key) }
         let target = merged.destination.target
-        let agents = engine.deleteAgents
+        let agents = engine.turns.deleteAgents(on: engine)
         let deleter = engine.deleter
         let tabs = await deleter.tabFolders(of: request, agents: agents)
         guard let checked = await deleter.mergedRemoval(merged, tabs: tabs) else { return nil }
@@ -197,12 +197,12 @@ extension EngineRemovals {
     {
         let keys = Set(retiring.folders.map(PathKey.normalized))
         if engine.subscribers(of: .workspaces).isEmpty {
-            return engine.onlyIdleAgentsPlaced(in: keys) ? nil : DeleteRefusal(.notOnlyIdleAgents, of: name)
+            return engine.turns.onlyIdleAgentsPlaced(in: keys) ? nil : DeleteRefusal(.notOnlyIdleAgents, of: name)
         }
         if let kept = await askToRetire(retiring, on: engine) { return kept }
         // Re-check after await: a dialog may have opened about it, or an agent another client holds started there, while
         // the clients answered.
-        if !engine.busyStatuses(in: keys, besides: nil).isEmpty { return DeleteRefusal(.agentWorking, of: name) }
+        if !engine.turns.busyStatuses(in: keys, besides: nil).isEmpty { return DeleteRefusal(.agentWorking, of: name) }
         return dialog(at: PathKey.normalized(retiring.workspace)).map { DeleteRefusal(.openDialog($0), of: name) }
     }
 
@@ -291,13 +291,13 @@ extension EngineRemovals {
     {
         let group = delete.group
         let folder = PathKey.normalized(group.folder)
-        guard dialog(at: folder) == nil, engine.busyStatuses(in: Self.folders(of: group), besides: nil).isEmpty,
+        guard dialog(at: folder) == nil, engine.turns.busyStatuses(in: Self.folders(of: group), besides: nil).isEmpty,
             claimGroupRemoval(of: folder, on: engine) == nil
         else { return }
         defer { removing.remove(folder) }
         let choice = RemovalChoice(deleteBranch: request.told.branchChoice)
         let deleter = engine.deleter
-        guard case .success(let read) = await deleter.groupRead(delete, agents: engine.deleteAgents),
+        guard case .success(let read) = await deleter.groupRead(delete, agents: engine.turns.deleteAgents(on: engine)),
             await deleter.groupAgentRefusal(read, of: group, choice: choice) == nil
         else { return }
         // Only here, not in the refusal an agent's own Delete shares: that Delete goes as it always did.
@@ -352,7 +352,7 @@ extension EngineRemovals {
         while let (key, project) = mergeChecks.pending.first {
             mergeChecks.pending[key] = nil
             // A client that follows the list asks for its own: a layout comes just before its first read of the list.
-            guard await !engine.lists.isFollowed(project, besides: HostEngine.workOrigin) else { continue }
+            guard await !engine.lists.isFollowed(project, besides: EngineWork.workOrigin) else { continue }
             await checkOwnMergedChildren(of: project, on: engine)
         }
         mergeChecks.running = nil
@@ -396,7 +396,7 @@ extension EngineRemovals {
                 preferences: preferences,
                 branchChoice: .ifMerged
             )
-            let idle = engine.onlyIdleAgentsPlaced(in: [PathKey.normalized(path)])
+            let idle = engine.turns.onlyIdleAgentsPlaced(in: [PathKey.normalized(path)])
             children.append(MergedChildTold(workspace: path, told: told, idle: idle))
         }
         return children
@@ -472,7 +472,7 @@ extension EngineRemovals {
                     workspace: group.folder,
                     told: deleteTold,
                     group: GroupDeleteRequest(group: group.id, caller: "", told: told),
-                    idle: engine.onlyIdleAgentsPlaced(in: Self.folders(of: group))
+                    idle: engine.turns.onlyIdleAgentsPlaced(in: Self.folders(of: group))
                 )
             )
         }

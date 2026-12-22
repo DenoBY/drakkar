@@ -247,9 +247,9 @@ struct WorkspaceCreateToolTests {
             inRepositoryFolder: ".worktrees",
             isRepository: true
         )
-        await restarted.countWork()
+        await restarted.isolated { await $0.childWork.countWork(on: $0) }
         let folder = PathKey.normalized(URL(filePath: waiting.wait.workspace, directoryHint: .isDirectory))
-        let child = await restarted.workWaits.count.children.first { $0.child.folder == folder }
+        let child = await restarted.isolated { $0.childWork.waits.count.children.first { $0.child.folder == folder } }
         #expect(child?.child.isPreparing == true)
         _ = try await client.call(
             .agentSettings,

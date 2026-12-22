@@ -111,9 +111,9 @@ extension EngineRemovals {
         if let open = dialog(at: key) {
             return .refused(DeleteRefusal(.openDialog(open), of: name))
         }
-        let busy = engine.busyStatuses(in: [key], besides: request.caller)
+        let busy = engine.turns.busyStatuses(in: [key], besides: request.caller)
         if !busy.isEmpty { return .refused(DeleteRefusal(.busy(busy), of: name)) }
-        switch await engine.deleter.check(request, agents: engine.deleteAgents) {
+        switch await engine.deleter.check(request, agents: engine.turns.deleteAgents(on: engine)) {
         case .success(let checked):
             // Re-check after await: the agent may have asked again or gone meanwhile.
             guard engine.places.isPlaced(request.caller) else {
@@ -156,12 +156,12 @@ extension EngineRemovals {
             return refused(DeleteRefusal(.askersOwn, of: name))
         }
         if let open = dialog(at: key) { return refused(DeleteRefusal(.openDialog(open), of: name)) }
-        let busy = engine.busyStatuses(in: [key], besides: request.caller)
+        let busy = engine.turns.busyStatuses(in: [key], besides: request.caller)
         if !busy.isEmpty { return refused(DeleteRefusal(.busy(busy), of: name)) }
         guard claimRemoval(of: key) else { return refused(DeleteRefusal(.beingFinished, of: name)) }
         defer { removing.remove(key) }
         let undo = params.undoSeconds.map(EngineTrash.clientUndo(seconds:))
-        let agents = engine.deleteAgents
+        let agents = engine.turns.deleteAgents(on: engine)
         let done = await engine.deleter.deleteNow(request, agents: agents, undo: undo) { folders, batch in
             let kept = await engine.isolated {
                 await $0.removals.askToRetire(request, folders: folders, batch: batch, delete: params.id, on: $0)
@@ -178,7 +178,7 @@ extension EngineRemovals {
 
     /// Reads what the user's Delete dialog of a workspace shows (``WorkspaceDeleter/dialogFacts(_:agents:)``).
     func deleteFacts(_ request: WorkspaceDeleteRequest, on engine: isolated HostEngine) async -> DeleteFactsAnswer {
-        switch await engine.deleter.dialogFacts(request, agents: engine.deleteAgents) {
+        switch await engine.deleter.dialogFacts(request, agents: engine.turns.deleteAgents(on: engine)) {
         case .success(let facts): .facts(facts)
         case .failure(let refusal): .refused(refusal)
         }
@@ -203,7 +203,7 @@ extension EngineRemovals {
         }
         defer { removing.remove(key) }
         let undo = params.undoSeconds.map(EngineTrash.clientUndo(seconds:))
-        let agents = engine.deleteAgents
+        let agents = engine.turns.deleteAgents(on: engine)
         let deleter = engine.deleter
         let done = await deleter.deleteConfirmed(request, confirmed, agents: agents, undo: undo) { folders, batch in
             let kept = await engine.isolated {
@@ -251,7 +251,7 @@ extension EngineRemovals {
         guard claimRemoval(of: key) else { return refused(DeleteRefusal(.beingFinished, of: name)) }
         defer { removing.remove(key) }
         let undo = params.undoSeconds.map(EngineTrash.clientUndo(seconds:))
-        let agents = engine.deleteAgents
+        let agents = engine.turns.deleteAgents(on: engine)
         let deleter = engine.deleter
         let done = await deleter.deleteAfterMerge(request, merged, agents: agents, undo: undo) { folders, batch in
             let kept = await engine.isolated {
@@ -316,7 +316,7 @@ extension EngineRemovals {
             return
         }
         defer { removing.remove(key) }
-        let ran = await engine.deleter.run(deferred, agents: engine.deleteAgents) { folders, batch in
+        let ran = await engine.deleter.run(deferred, agents: engine.turns.deleteAgents(on: engine)) { folders, batch in
             let kept = await engine.isolated {
                 await $0.removals.askToRetire(request, folders: folders, batch: batch, on: $0)
             }

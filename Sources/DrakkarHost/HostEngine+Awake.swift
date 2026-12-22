@@ -26,14 +26,13 @@ extension HostEngine {
     package func agentGone(_ key: String) {
         awake.work.forget(agent: key)
         turns.forget(key)
-        scratchAgents.removeValue(forKey: key)
         // Its pane closed: a Delete waiting for the end of its turn goes with it, without a word.
         removals.dropDeferredDelete(of: key, tells: false, on: self)
-        endReportWait(of: key)
-        workWaits.wokenByReports.remove(key)
-        workWaits.answeringUser.remove(key)
+        childWork.endReportWait(of: key, on: self)
+        childWork.waits.wokenByReports.remove(key)
+        childWork.waits.answeringUser.remove(key)
         settleAwake()
-        scheduleCount()
+        childWork.scheduleCount(on: self)
     }
 
     /// Stops counting the work of the agent in the pane `agentID` after a fact that tells its process is gone or never

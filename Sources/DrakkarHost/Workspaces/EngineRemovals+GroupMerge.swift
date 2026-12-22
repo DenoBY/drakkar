@@ -57,7 +57,7 @@ extension EngineRemovals {
         if !request.byUser {
             // The asking client checks its own dialogs as they are now: what it told may be a moment old.
             if let open = dialog(at: folder, besides: origin) { return held(.openDialog(open)) }
-            let busy = engine.busyStatuses(in: Self.folders(of: group), besides: request.caller)
+            let busy = engine.turns.busyStatuses(in: Self.folders(of: group), besides: request.caller)
             if !busy.isEmpty { return held(.busy(busy)) }
         }
         guard claimRemoval(of: folder) else { return held(.beingFinished) }
@@ -107,7 +107,7 @@ extension EngineRemovals {
             group: group,
             parts: parts,
             facts: facts,
-            agents: engine.mergeAgents,
+            agents: engine.turns.mergeAgents(on: engine),
             records: await engine.groups.load(),
             isStopped: { stops.isStopped(params.id) }
         )
@@ -163,7 +163,7 @@ extension EngineRemovals {
         }
         defer { removing.remove(folder) }
         let read: GroupRemovalRead
-        switch await engine.deleter.groupRead(delete, agents: engine.deleteAgents) {
+        switch await engine.deleter.groupRead(delete, agents: engine.turns.deleteAgents(on: engine)) {
         case .success(let found): read = found
         case .failure(let refusal): return ended(GroupDeleteDone(outcome: .kept(refusal)))
         }

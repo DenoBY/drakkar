@@ -188,7 +188,7 @@ extension WorkspaceTools {
         if let open = engine.removals.dialog(at: target.key) {
             return DeleteRefusal(.openDialog(open), of: target.name)
         }
-        let busy = engine.busyStatuses(in: folders, besides: ask.agentID)
+        let busy = engine.turns.busyStatuses(in: folders, besides: ask.agentID)
         if !busy.isEmpty { return DeleteRefusal(.busy(busy), of: target.name) }
         return ask.facts.hold?.refusal(of: target.name)
     }

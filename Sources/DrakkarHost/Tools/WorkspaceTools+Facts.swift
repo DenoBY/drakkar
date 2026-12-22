@@ -67,7 +67,11 @@ extension WorkspaceTools {
         }
         // Last: only a workspace an agent created has reports.
         if workspace.createdBy == .agent,
-            let report = engine.readReport(ofWorkspace: workspace.path.path(percentEncoded: false), by: agentID)
+            let report = engine.childWork.readReport(
+                ofWorkspace: workspace.path.path(percentEncoded: false),
+                by: agentID,
+                on: engine
+            )
         {
             object["result"] = WorkspaceToolFacts.result(report)
         }

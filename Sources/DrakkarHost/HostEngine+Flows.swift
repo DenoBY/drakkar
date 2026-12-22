@@ -35,6 +35,13 @@ extension HostEngine {
         flows.linkPlugins(of: [project], on: self)
     }
 
+    /// Keeps where the workspaces of `project` live, as a client's `workspace.layout` does, for an engine made with a
+    /// `listInventory` of its own, whose repositories its git cannot read.
+    package func layOut(_ project: URL, as layout: WorktreeLayout) async {
+        await lists.laidOut(project, as: layout)
+        linkFlowPlugins(ofProject: project)
+    }
+
     /// Answers the check of the flow line `request` names, within its line's budget (``HookWaits/flow(within:check:)``).
     ///
     /// - Returns: The agent's JSON output, empty when the line may not run, has nothing to say or outlasted its

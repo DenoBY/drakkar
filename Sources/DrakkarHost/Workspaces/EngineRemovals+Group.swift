@@ -34,7 +34,7 @@ extension EngineRemovals {
         -> Result<GroupRemovalRead, DeleteRefusal>
     {
         if let failure = delete.copy?.failure { return .failure(DeleteRefusal(reason: failure)) }
-        let read = await engine.deleter.groupRead(delete, agents: engine.deleteAgents)
+        let read = await engine.deleter.groupRead(delete, agents: engine.turns.deleteAgents(on: engine))
         if delete.copy != nil, case .success(let found) = read, found.removals.isEmpty {
             return .failure(DeleteRefusal(reason: DeleteWords.noCopyListed))
         }
@@ -107,7 +107,7 @@ extension EngineRemovals {
         }
         let folder = PathKey.normalized(delete.group.folder)
         if let open = dialog(at: folder) { return kept(.openDialog(open)) }
-        let busy = engine.busyStatuses(in: Self.folders(of: delete.group), besides: request.caller)
+        let busy = engine.turns.busyStatuses(in: Self.folders(of: delete.group), besides: request.caller)
         if !busy.isEmpty { return kept(.busy(busy)) }
         // Deleting its own folder now would end the call: that Delete waits for the end of its turn.
         guard let own = engine.places.workspace(of: request.caller).map({ PathKey.normalized($0.folder) }),
@@ -174,7 +174,9 @@ extension EngineRemovals {
         let besides = params == nil ? nil : request.caller
         let working = { @Sendable () async -> DeleteRefusal? in
             guard byAgent else { return nil }
-            let busy = await engine.busyStatuses(in: EngineRemovals.folders(of: group), besides: besides)
+            let busy = await engine.isolated {
+                $0.turns.busyStatuses(in: EngineRemovals.folders(of: group), besides: besides)
+            }
             return busy.isEmpty ? nil : DeleteRefusal(.agentWorking, of: request.told.name)
         }
         let retire: @Sendable ([URL], UUID) async -> DeleteRefusal? = { folders, batch in
@@ -194,7 +196,9 @@ extension EngineRemovals {
             )
             // A merged child with no client to ask goes only while what the engine places there is idle agents.
             if mergedInto != nil, await engine.subscribers(of: .workspaces).isEmpty,
-                await !engine.onlyIdleAgentsPlaced(in: Set(folders.map(PathKey.normalized) + [folder]))
+                await !engine.isolated({
+                    $0.turns.onlyIdleAgentsPlaced(in: Set(folders.map(PathKey.normalized) + [folder]))
+                })
             {
                 return DeleteRefusal(.notOnlyIdleAgents, of: request.told.name)
             }
@@ -278,6 +282,7 @@ extension EngineRemovals {
     ///   - group: The record the Delete read.
     ///   - read: What it read: a project it left out, unlisted, goes from the record.
     ///   - ran: What the removals did.
+    ///   - engine: The engine whose workspaces these are.
     /// - Returns: The record kept, `nil` once forgotten.
     private func keepRecord(
         of group: WorkspaceGroup,
@@ -325,7 +330,7 @@ extension EngineRemovals {
     ) async -> GroupDeleteDone {
         let choice = RemovalChoice(deleteBranch: request.told.branchChoice)
         let read: GroupRemovalRead
-        switch await engine.deleter.groupRead(delete, agents: engine.deleteAgents) {
+        switch await engine.deleter.groupRead(delete, agents: engine.turns.deleteAgents(on: engine)) {
         case .success(let found): read = found
         case .failure(let refusal): return GroupDeleteDone(outcome: .kept(refusal))
         }
@@ -367,12 +372,12 @@ extension EngineRemovals {
         defer { removing.remove(folder) }
         let choice = RemovalChoice(deleteBranch: request.told.branchChoice)
         let read: GroupRemovalRead
-        switch await engine.deleter.groupRead(delete, agents: engine.deleteAgents) {
+        switch await engine.deleter.groupRead(delete, agents: engine.turns.deleteAgents(on: engine)) {
         case .success(let found): read = found
         case .failure(let refusal): return keep(refusal)
         }
         // The agent's turn is over: it counts like any other agent there, should it work again.
-        if !engine.busyStatuses(in: Self.folders(of: group), besides: nil).isEmpty {
+        if !engine.turns.busyStatuses(in: Self.folders(of: group), besides: nil).isEmpty {
             return keep(DeleteRefusal(.agentWorking, of: name))
         }
         if let reason = await engine.deleter.groupAgentRefusal(read, of: group, choice: choice) {

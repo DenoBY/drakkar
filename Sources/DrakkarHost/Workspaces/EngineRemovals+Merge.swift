@@ -37,7 +37,7 @@ extension EngineRemovals {
         if !request.byUser {
             // The asking client checks its own dialogs as they are now: what it told may be a moment old.
             if let open = dialog(at: key, besides: origin) { return refused(.openDialog(open)) }
-            let busy = engine.busyStatuses(in: [key], besides: request.caller)
+            let busy = engine.turns.busyStatuses(in: [key], besides: request.caller)
             if !busy.isEmpty { return refused(.busy(busy)) }
         }
         guard claimRemoval(of: key) else {
@@ -45,7 +45,8 @@ extension EngineRemovals {
             return refused(.beingFinished)
         }
         let stops = engine.mergeStops
-        let ran = await engine.merger.run(params, agents: engine.mergeAgents) { stops.isStopped(params.id) }
+        let agents = engine.turns.mergeAgents(on: engine)
+        let ran = await engine.merger.run(params, agents: agents) { stops.isStopped(params.id) }
         engine.mergeStops.end(params.id)
         removing.remove(key)
         // A branch that went in now, not one merged already, moves the tasks worked on there, before a Delete after it

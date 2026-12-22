@@ -100,7 +100,7 @@ extension HostEngine {
                 preferences: { settings?.preferences(of: $0) }
             )
         }
-        guard scratchAgents[agentID] != nil else { return .none }
+        guard turns.scratchFolders[agentID] != nil else { return .none }
         return await scratchToolList(agent: turns[agentID]?.kind ?? agent, projects: nil)
     }
 

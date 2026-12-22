@@ -59,47 +59,108 @@ struct AgentTurnWaits {
     var live: [AgentPresence]?
 }
 
-// The turns of the machine's agents: the engine applies their events and the facts its own waits and checks find, and
-// tells those facts on the `agents` topic, so a client's turn of each agent takes the same facts in the same order.
-extension HostEngine {
-    /// The turn of the agent in the pane `agentID` as the engine follows it, `nil` for a pane it knows no turn of.
-    package func turn(ofAgent agentID: String) -> AgentTurn? {
-        turns[agentID]?.turn
+/// The turns of a machine's agents.
+///
+/// The engine applies their events and the facts its own waits and checks find, and tells those facts on the `agents`
+/// topic, so a client's turn of each agent takes the same facts in the same order.
+///
+/// It lives on its engine's actor: what reads or changes it takes that engine.
+final class EngineTurns {
+    /// The turn of each agent pane of the machine.
+    var kept = AgentTurns()
+    /// The waits and checks under way for the agents' turns.
+    var waits = AgentTurnWaits()
+    /// The agents of the machine as their hooks tell, for the `agents` topic.
+    var agents: HostAgents
+    /// How long the engine waits, and how often it checks, for the agents' turns.
+    let timings: AgentTurnTimings
+    let adapters: HostAgentAdapters
+    /// The workspace of each agent pane, as the clients placed it.
+    let places: AgentPlaces
+    /// Tells which background shells of an agent serve, `nil` on a machine that cannot.
+    private let serverProbe: (any ServerProbe)?
+    /// What the agents' session registry tells of their processes, each time it changes.
+    private let liveSessionUpdates: @Sendable () -> AsyncStream<[AgentPresence]>
+    /// The panes of the agents of Scratch this host launched, each with the folder it started in: no project, every
+    /// connection this host keeps.
+    var scratchFolders: [String: String] = [:]
+
+    init(
+        adapters: HostAgentAdapters,
+        places: AgentPlaces,
+        timings: AgentTurnTimings,
+        serverProbe: (any ServerProbe)?,
+        liveSessionUpdates: @escaping @Sendable () -> AsyncStream<[AgentPresence]>
+    ) {
+        agents = HostAgents(adapters: adapters)
+        self.adapters = adapters
+        self.places = places
+        self.timings = timings
+        self.serverProbe = serverProbe
+        self.liveSessionUpdates = liveSessionUpdates
+    }
+
+    deinit {
+        waits.registry?.cancel()
+    }
+
+    subscript(agentID: String) -> AgentTurns.Entry? { kept[agentID] }
+
+    var entries: [String: AgentTurns.Entry] { kept.entries }
+
+    func kind(of agentID: String) -> AgentKind { kept.kind(of: agentID) }
+
+    func update<Result>(_ agentID: String, _ change: (inout AgentTurns.Entry) -> Result) -> Result? {
+        kept.update(agentID, change)
+    }
+
+    /// The open agent panes of the machine with their turns: those a client launched an agent in, not retired.
+    var open: [String: AgentTurn] {
+        kept.entries.compactMapValues { $0.isAgentPane && !$0.turn.isRetired ? $0.turn : nil }
     }
 
     /// Whether the engine checks the background shells of the agent in the pane `agentID` for servers.
-    package func checksShells(ofAgent agentID: String) -> Bool {
-        turnWaits.probing.contains(agentID)
+    func checksShells(ofAgent agentID: String) -> Bool {
+        waits.probing.contains(agentID)
+    }
+
+    func forget(_ agentID: String) {
+        kept.forget(agentID)
+        scratchFolders.removeValue(forKey: agentID)
+    }
+
+    func stopFollowingRegistry() {
+        waits.registry?.cancel()
     }
 
     /// Applies an agent's event to its pane's turn and starts the waits it calls for.
     ///
     /// - Returns: The status the agent showed before the event, `nil` when the event changed no turn.
     @discardableResult
-    func followTurn(of event: AgentEvent) -> AgentStatus? {
+    func followTurn(of event: AgentEvent, on engine: isolated HostEngine) -> AgentStatus? {
         guard let agentID = event.paneID else { return nil }
-        if event.subagentID == nil, let entry = turns[agentID], entry.turn.owns(event) {
-            followAnswer(event, of: agentID, hold: entry.turn.hold)
+        if event.subagentID == nil, let entry = kept[agentID], entry.turn.owns(event) {
+            engine.followAnswer(event, of: agentID, hold: entry.turn.hold)
         }
         // Its turn goes on or another starts: the next end of turn waits for reports again.
-        if event.subagentID == nil, event.isPrompt { endReportWait(of: agentID) }
-        let wasBusy = turns[agentID]?.turn.displayStatus.isBusy == true
+        if event.subagentID == nil, event.isPrompt { engine.childWork.endReportWait(of: agentID, on: engine) }
+        let wasBusy = kept[agentID]?.turn.displayStatus.isBusy == true
         // What the hook tells, such as when the usage limit it ran into starts over, is as of when it came: read later,
         // under load, a limit that started over meanwhile would have no time left to end on.
-        guard var change = turns.read(event, now: event.receivedAt ?? turnTimings.now()) else { return nil }
+        guard var change = kept.read(event, now: event.receivedAt ?? timings.now()) else { return nil }
         // Done just now: in error or at the usage limit instead when its workspaces brought one in this turn.
         var outcome = TurnOutcome.goesOn
-        if wasBusy, let ended = turns.endTurn(of: agentID, now: turnTimings.now()) {
+        if wasBusy, let ended = kept.endTurn(of: agentID, now: timings.now()) {
             change.after = ended.turn
             outcome = ended.outcome
         }
-        startWaits(of: agentID, change, startsSession: event.startsSession)
-        if Self.changesCount(from: change.before, to: change.after) { scheduleCount() }
+        startWaits(of: agentID, change, startsSession: event.startsSession, on: engine)
+        if Self.changesCount(from: change.before, to: change.after) { engine.childWork.scheduleCount(on: engine) }
         if Self.goesIdle(from: change.before, to: change.after) {
-            removals.scheduleMergedChildren(after: agentID, on: self)
+            engine.removals.scheduleMergedChildren(after: agentID, on: engine)
         }
         let step = change.after.deferredDeleteStep(after: event, outcome: outcome)
-        removals.follow(step, ofDeferredDeleteOf: agentID, on: self)
+        engine.removals.follow(step, ofDeferredDeleteOf: agentID, on: engine)
         return change.before.displayStatus
     }
 
@@ -131,10 +192,10 @@ extension HostEngine {
 
     /// Drops the Delete that waited for the end of the turn of the pane `agentID` once `fact` tells its process ended
     /// or started again.
-    private func followProcess(of agentID: String, after fact: AgentTurnFact) {
+    private func followProcess(of agentID: String, after fact: AgentTurnFact, on engine: isolated HostEngine) {
         switch fact {
-        case .exited, .launched: removals.dropDeferredDelete(of: agentID, tells: true, on: self)
-        case .retired: removals.dropDeferredDelete(of: agentID, tells: false, on: self)
+        case .exited, .launched: engine.removals.dropDeferredDelete(of: agentID, tells: true, on: engine)
+        case .retired: engine.removals.dropDeferredDelete(of: agentID, tells: false, on: engine)
         default: break
         }
     }
@@ -148,8 +209,8 @@ extension HostEngine {
     }
 
     /// Takes a fact a client told about a pane's turn.
-    func takeTold(_ told: ToldTurnFact) {
-        take(told.told.fact, of: told.told.agentID, kind: told.agent, origin: told.origin)
+    func takeTold(_ told: ToldTurnFact, on engine: isolated HostEngine) {
+        take(told.told.fact, of: told.told.agentID, kind: told.agent, origin: told.origin, on: engine)
     }
 
     /// Applies `fact` to the turn of the pane `agentID`, tells the subscribers of `agents` when it changed the turn,
@@ -162,6 +223,7 @@ extension HostEngine {
     ///   - origin: The connection of the client that told it, `nil` for one the engine found.
     ///   - tellsUnchanged: Tells the fact though it changed nothing, as the registry's first word of the agent's
     ///     process, which a client keeps for its own.
+    ///   - engine: The engine.
     /// - Returns: True when the fact changed the turn.
     @discardableResult
     func take(
@@ -169,36 +231,41 @@ extension HostEngine {
         of agentID: String,
         kind: AgentKind? = nil,
         origin: String?,
-        tellsUnchanged: Bool = false
+        tellsUnchanged: Bool = false,
+        on engine: isolated HostEngine
     ) -> Bool {
-        followWork(of: agentID, after: fact)
-        let wasWaiting = turns[agentID]?.turn.status.isWaiting == true
-        let now = turnTimings.now()
-        let taken = turns.take(fact, of: agentID, kind: kind, now: now)
+        engine.followWork(of: agentID, after: fact)
+        let wasWaiting = kept[agentID]?.turn.status.isWaiting == true
+        let now = timings.now()
+        let taken = kept.take(fact, of: agentID, kind: kind, now: now)
         guard taken != nil || tellsUnchanged else { return false }
         let notice = AgentNotice.turn(agentID: agentID, fact, origin: origin)
-        publish(.agentNotice(notice, source: RPCMethod.agentTurn.name), key: agentID)
+        engine.publish(.agentNotice(notice, source: RPCMethod.agentTurn.name), key: agentID)
         guard var change = taken else { return false }
         // A wait for the agent's background work that ends its turn ends it as its Stop would, as the window's does.
         var step = DeferredDeleteStep.after(change.hold)
-        if Self.endsTurn(fact, wasWaiting: wasWaiting), let ended = turns.endTurn(of: agentID, now: now) {
+        if Self.endsTurn(fact, wasWaiting: wasWaiting), let ended = kept.endTurn(of: agentID, now: now) {
             change.after = ended.turn
             step = ended.turn.deferredDeleteStep(afterWait: fact, outcome: ended.outcome)
         }
-        followWork(of: agentID, from: change.before.status, to: change.after.status)
-        startWaits(of: agentID, (change.before, change.after), startsSession: false)
+        engine.followWork(of: agentID, from: change.before.status, to: change.after.status)
+        startWaits(of: agentID, (change.before, change.after), startsSession: false, on: engine)
         // A launch makes its pane an agent pane, which the count reads too.
         let launch = if case .launched = fact { true } else { false }
-        if launch || Self.changesCount(from: change.before, to: change.after) { scheduleCount() }
-        if Self.goesIdle(from: change.before, to: change.after) {
-            removals.scheduleMergedChildren(after: agentID, on: self)
+        if launch || Self.changesCount(from: change.before, to: change.after) {
+            engine.childWork.scheduleCount(on: engine)
         }
-        removals.follow(step, ofDeferredDeleteOf: agentID, on: self)
-        followProcess(of: agentID, after: fact)
+        if Self.goesIdle(from: change.before, to: change.after) {
+            engine.removals.scheduleMergedChildren(after: agentID, on: engine)
+        }
+        engine.removals.follow(step, ofDeferredDeleteOf: agentID, on: engine)
+        followProcess(of: agentID, after: fact, on: engine)
         // What the engine found, such as a wake that never came, ends a turn as an event would; what a client told it
         // saw itself, as its launch. The release by the workspaces the agent created is no news: each of them told of
         // its own end; nor is an idle that settled without an end of turn.
-        if origin == nil, Self.tells(fact) { notifyTurn(of: agentID, from: change.before.displayStatus, event: nil) }
+        if origin == nil, Self.tells(fact) {
+            engine.notifyTurn(of: agentID, from: change.before.displayStatus, event: nil)
+        }
         return true
     }
 
@@ -207,114 +274,117 @@ extension HostEngine {
     private func startWaits(
         of agentID: String,
         _ change: (before: AgentTurn, after: AgentTurn),
-        startsSession: Bool
+        startsSession: Bool,
+        on engine: isolated HostEngine
     ) {
-        followRegistry()
-        guard let entry = turns[agentID] else { return }
+        followRegistry(on: engine)
+        guard let entry = kept[agentID] else { return }
         let (before, after) = change
         // Its launch may have come after its first hook, and the registry was read while it started.
-        if before.isStarting, !after.isStarting, let live = turnWaits.live { adoptRegistry(live, of: agentID) }
+        if before.isStarting, !after.isStarting, let live = waits.live { adoptRegistry(live, of: agentID, on: engine) }
         if after.status == .waiting(agents: 0), before.status != after.status {
-            awaitWake(of: agentID, since: after.hookStatusDate, kind: entry.kind)
+            awaitWake(of: agentID, since: after.hookStatusDate, kind: entry.kind, on: engine)
         }
-        if startsSession, after.startsWithPrompt { awaitPrompt(of: agentID, launch: entry.launches, kind: entry.kind) }
-        if after.status.limitResetsAt != nil, before.status != after.status { watchLimit(of: agentID) }
-        watchDeadlines(of: agentID)
-        probeShells(of: agentID)
+        if startsSession, after.startsWithPrompt {
+            awaitPrompt(of: agentID, launch: entry.launches, kind: entry.kind, on: engine)
+        }
+        if after.status.limitResetsAt != nil, before.status != after.status { watchLimit(of: agentID, on: engine) }
+        watchDeadlines(of: agentID, on: engine)
+        probeShells(of: agentID, on: engine)
     }
 
     func wakeGrace(of kind: AgentKind) -> Duration {
-        turnTimings.wakeGrace ?? adapters.agents.timings(of: kind).wakeGrace
+        timings.wakeGrace ?? adapters.agents.timings(of: kind).wakeGrace
     }
 
     // MARK: - Waits
 
     /// Ends the turn of an agent whose last background work ended unless it wakes within its grace: no event of it
     /// since `since`.
-    private func awaitWake(of agentID: String, since: Date?, kind: AgentKind) {
-        turnTimings.afterWakeGrace(wakeGrace(of: kind)) { [weak self] in
-            self?.queueTake(.wakeLapsed(since: since), of: agentID)
+    private func awaitWake(of agentID: String, since: Date?, kind: AgentKind, on engine: isolated HostEngine) {
+        timings.afterWakeGrace(wakeGrace(of: kind)) { [weak engine] in
+            engine?.queueTake(.wakeLapsed(since: since), of: agentID)
         }
     }
 
     /// Ends the start of an agent launched with its prompt when the prompt does not come within its grace of the
     /// session's start, unless its program started again meanwhile (`launch`).
-    private func awaitPrompt(of agentID: String, launch: Int, kind: AgentKind) {
-        let grace = turnTimings.promptGrace ?? adapters.agents.timings(of: kind).promptGrace
-        background.follow { [weak self] in
+    private func awaitPrompt(of agentID: String, launch: Int, kind: AgentKind, on engine: isolated HostEngine) {
+        let grace = timings.promptGrace ?? adapters.agents.timings(of: kind).promptGrace
+        engine.background.follow { [weak engine] in
             guard (try? await Task.sleep(for: grace)) != nil else { return }
-            self?.queuePromptLapse(of: agentID, launch: launch)
+            engine?.queuePromptLapse(of: agentID, launch: launch)
         }
     }
 
-    func lapsePrompt(of agentID: String, launch: Int) {
-        guard turns[agentID]?.launches == launch else { return }
-        take(.promptLapsed, of: agentID, origin: nil)
+    func lapsePrompt(of agentID: String, launch: Int, on engine: isolated HostEngine) {
+        guard kept[agentID]?.launches == launch else { return }
+        take(.promptLapsed, of: agentID, origin: nil, on: engine)
     }
 
     /// Makes the agent at the usage limit idle once the limit starts over; nothing tells when but its time, and a
     /// limit without one lasts until the agent's next event.
-    private func watchLimit(of agentID: String) {
+    private func watchLimit(of agentID: String, on engine: isolated HostEngine) {
         let watch = UUID()
-        turnWaits.limits[agentID] = watch
-        background.follow { [weak self] in
-            while let wait = await self?.endLimit(of: agentID, watch: watch) {
+        waits.limits[agentID] = watch
+        engine.background.follow { [weak engine] in
+            while let wait = await engine?.isolated({ $0.turns.endLimit(of: agentID, watch: watch, on: $0) }) {
                 guard (try? await Task.sleep(for: wait)) != nil else { break }
             }
-            await self?.dropLimitWatch(of: agentID, watch: watch)
+            await engine?.isolated { $0.turns.dropLimitWatch(of: agentID, watch: watch) }
         }
     }
 
     /// Ends the limit of the pane `agentID` once its time is past, while `watch` is its watch.
     ///
     /// - Returns: How long to wait before the next check; `nil` when there is nothing more to check.
-    private func endLimit(of agentID: String, watch: UUID) -> Duration? {
-        guard turnWaits.limits[agentID] == watch, let resetsAt = turns[agentID]?.turn.status.limitResetsAt else {
+    private func endLimit(of agentID: String, watch: UUID, on engine: isolated HostEngine) -> Duration? {
+        guard waits.limits[agentID] == watch, let resetsAt = kept[agentID]?.turn.status.limitResetsAt else {
             return nil
         }
-        let left = resetsAt.timeIntervalSince(turnTimings.now())
-        if left > 0 { return min(.seconds(left), turnTimings.checkInterval) }
-        take(.limitEnded, of: agentID, origin: nil)
+        let left = resetsAt.timeIntervalSince(timings.now())
+        if left > 0 { return min(.seconds(left), timings.checkInterval) }
+        take(.limitEnded, of: agentID, origin: nil, on: engine)
         return nil
     }
 
     private func dropLimitWatch(of agentID: String, watch: UUID) {
-        if turnWaits.limits[agentID] == watch { turnWaits.limits[agentID] = nil }
+        if waits.limits[agentID] == watch { waits.limits[agentID] = nil }
     }
 
     /// Ends the background tasks of an agent whose turn is over as their deadlines pass: no event tells that a task
     /// with a time limit is over.
-    private func watchDeadlines(of agentID: String) {
-        guard nextDeadline(of: agentID) != nil, turnWaits.deadlines.insert(agentID).inserted else { return }
-        background.follow { [weak self] in
-            while let wait = await self?.expireTasks(of: agentID) {
+    private func watchDeadlines(of agentID: String, on engine: isolated HostEngine) {
+        guard nextDeadline(of: agentID) != nil, waits.deadlines.insert(agentID).inserted else { return }
+        engine.background.follow { [weak engine] in
+            while let wait = await engine?.isolated({ $0.turns.expireTasks(of: agentID, on: $0) }) {
                 guard (try? await Task.sleep(for: wait)) != nil else { break }
             }
-            await self?.dropDeadlineWatch(of: agentID)
+            await engine?.isolated { $0.turns.dropDeadlineWatch(of: agentID) }
         }
     }
 
     /// Ends the tasks of the pane `agentID` whose deadline passed.
     ///
     /// - Returns: How long to wait before the next check; `nil` when there is nothing more to check.
-    private func expireTasks(of agentID: String) -> Duration? {
+    private func expireTasks(of agentID: String, on engine: isolated HostEngine) -> Duration? {
         guard let next = nextDeadline(of: agentID) else { return nil }
-        let now = turnTimings.now()
+        let now = timings.now()
         let left = next.timeIntervalSince(now)
-        if left > 0 { return min(.seconds(left), turnTimings.checkInterval) }
-        take(.tasksExpired(at: now), of: agentID, origin: nil)
+        if left > 0 { return min(.seconds(left), timings.checkInterval) }
+        take(.tasksExpired(at: now), of: agentID, origin: nil, on: engine)
         // The tasks left may have deadlines of their own: this watch goes on for them.
         return nextDeadline(of: agentID) == nil ? nil : .zero
     }
 
     private func dropDeadlineWatch(of agentID: String) {
-        turnWaits.deadlines.remove(agentID)
+        waits.deadlines.remove(agentID)
     }
 
     /// The earliest deadline of the tasks the agent in the pane `agentID` waits for; `nil` unless its turn is over and
     /// it waits.
     private func nextDeadline(of agentID: String) -> Date? {
-        guard let turn = turns[agentID]?.turn, turn.exit == nil, turn.status.isWaiting else { return nil }
+        guard let turn = kept[agentID]?.turn, turn.exit == nil, turn.status.isWaiting else { return nil }
         return turn.background.nextDeadline
     }
 
@@ -322,12 +392,12 @@ extension HostEngine {
 
     /// Checks the background shells of an agent that waits for them for servers, every
     /// ``AgentTurnTimings/serverProbeInterval`` until none is left to check or the agent works again.
-    private func probeShells(of agentID: String) {
-        guard serverProbe != nil, !shellsToProbe(of: agentID).isEmpty, turnWaits.probing.insert(agentID).inserted
+    private func probeShells(of agentID: String, on engine: isolated HostEngine) {
+        guard serverProbe != nil, !shellsToProbe(of: agentID).isEmpty, waits.probing.insert(agentID).inserted
         else { return }
-        let interval = turnTimings.serverProbeInterval
-        background.follow { [weak self] in
-            while await self?.probeShellsOnce(of: agentID) == true {
+        let interval = timings.serverProbeInterval
+        engine.background.follow { [weak engine] in
+            while await engine?.isolated({ await $0.turns.probeShellsOnce(of: agentID, on: $0) }) == true {
                 guard (try? await Task.sleep(for: interval)) != nil else { break }
             }
         }
@@ -337,31 +407,31 @@ extension HostEngine {
     /// actor, so a wait that starts right after it starts checking again rather than finding them still under way.
     ///
     /// - Returns: True while there is more to check.
-    private func probeShellsOnce(of agentID: String) async -> Bool {
-        let more = await probeShellsAndTell(of: agentID)
-        if !more { turnWaits.probing.remove(agentID) }
+    private func probeShellsOnce(of agentID: String, on engine: isolated HostEngine) async -> Bool {
+        let more = await probeShellsAndTell(of: agentID, on: engine)
+        if !more { waits.probing.remove(agentID) }
         return more
     }
 
     /// Checks the shells of the pane `agentID` once and tells the servers it found.
     ///
     /// - Returns: True while there is more to check.
-    private func probeShellsAndTell(of agentID: String) async -> Bool {
+    private func probeShellsAndTell(of agentID: String, on engine: isolated HostEngine) async -> Bool {
         guard let serverProbe else { return false }
         let shells = shellsToProbe(of: agentID)
         guard !shells.isEmpty else { return false }
         // The registry has not listed the agent's process yet.
-        guard let entry = turns[agentID], let pid = entry.processID else { return true }
-        let probedAt = turnTimings.instant()
-        turns.update(agentID) { $0.turn.background.noteProbed(shells.keys, at: probedAt) }
+        guard let entry = kept[agentID], let pid = entry.processID else { return true }
+        let probedAt = timings.instant()
+        kept.update(agentID) { $0.turn.background.noteProbed(shells.keys, at: probedAt) }
         let activity = await serverProbe.activity(of: shells, under: pid)
         // Re-check after the probe: the agent may work again or start anew, its pane may have closed.
-        guard turns[agentID]?.launches == entry.launches else { return false }
+        guard kept[agentID]?.launches == entry.launches else { return false }
         let probed = shells.keys.filter { shellsToProbe(of: agentID)[$0] != nil }
         guard !probed.isEmpty else { return false }
-        let timings = turnTimings
+        let timings = timings
         let servers =
-            turns.update(agentID) { entry in
+            kept.update(agentID) { entry in
                 entry.turn.background.noteActivity(
                     activity,
                     among: probed,
@@ -370,26 +440,26 @@ extension HostEngine {
                     busyShare: timings.serverBusyShare
                 )
             } ?? []
-        if !servers.isEmpty { take(.serversFound(servers), of: agentID, origin: nil) }
+        if !servers.isEmpty { take(.serversFound(servers), of: agentID, origin: nil, on: engine) }
         return !shellsToProbe(of: agentID).isEmpty
     }
 
     /// The background shells to check for servers, by id, of the pane `agentID`: none unless its turn is over and it
     /// waits.
     private func shellsToProbe(of agentID: String) -> [String: String] {
-        guard let turn = turns[agentID]?.turn, turn.exit == nil, turn.status.isWaiting else { return [:] }
-        return turn.background.shellsToProbe(at: turnTimings.instant(), within: turnTimings.serverBindWindow)
+        guard let turn = kept[agentID]?.turn, turn.exit == nil, turn.status.isWaiting else { return [:] }
+        return turn.background.shellsToProbe(at: timings.instant(), within: timings.serverBindWindow)
     }
 
     // MARK: - Registry
 
     /// Follows the agents' session registry from the first turn the engine knows.
-    private func followRegistry() {
-        guard turnWaits.registry == nil else { return }
+    private func followRegistry(on engine: isolated HostEngine) {
+        guard waits.registry == nil else { return }
         let updates = liveSessionUpdates()
-        turnWaits.registry = Task { [weak self] in
+        waits.registry = Task { [weak engine] in
             for await live in updates {
-                await self?.adoptRegistry(live)
+                await engine?.isolated { $0.turns.adoptRegistry(live, on: $0) }
             }
         }
     }
@@ -397,28 +467,30 @@ extension HostEngine {
     /// Takes what the registry tells of each pane's session, or of the pane `only` alone.
     ///
     /// A session two processes run tells nothing.
-    private func adoptRegistry(_ live: [AgentPresence], of only: String? = nil) {
-        if only == nil { turnWaits.live = live }
+    private func adoptRegistry(_ live: [AgentPresence], of only: String? = nil, on engine: isolated HostEngine) {
+        if only == nil { waits.live = live }
         let bySession = Dictionary(grouping: live, by: \.sessionID)
-        for (agentID, entry) in turns.entries where only == nil || agentID == only {
+        for (agentID, entry) in kept.entries where only == nil || agentID == only {
             guard let session = entry.turn.sessionID, let found = bySession[session], found.count == 1 else { continue }
             let presence = found[0]
             // A starting pane may share its session with an agent outside Drakkar for a moment.
             let newProcess = !entry.turn.isStarting && entry.turn.exit == nil && entry.processID != presence.pid
-            if newProcess { turns.update(agentID) { $0.processID = presence.pid } }
+            if newProcess { kept.update(agentID) { $0.processID = presence.pid } }
             let settle = UUID()
-            take(.registry(presence, settle: settle), of: agentID, origin: nil, tellsUnchanged: newProcess)
-            if turns[agentID]?.turn.idleSettle == settle { awaitSettle(of: agentID, settle: settle, kind: entry.kind) }
+            take(.registry(presence, settle: settle), of: agentID, origin: nil, tellsUnchanged: newProcess, on: engine)
+            if kept[agentID]?.turn.idleSettle == settle {
+                awaitSettle(of: agentID, settle: settle, kind: entry.kind, on: engine)
+            }
         }
     }
 
     /// Lets the registry's idle stand once no event came within the agent's grace: the registry may tell of the end
     /// of a turn before the agent does.
-    private func awaitSettle(of agentID: String, settle: UUID, kind: AgentKind) {
+    private func awaitSettle(of agentID: String, settle: UUID, kind: AgentKind, on engine: isolated HostEngine) {
         let grace = wakeGrace(of: kind)
-        background.follow { [weak self] in
+        engine.background.follow { [weak engine] in
             guard (try? await Task.sleep(for: grace)) != nil else { return }
-            self?.queueTake(.idleSettled(settle), of: agentID)
+            engine?.queueTake(.idleSettled(settle), of: agentID)
         }
     }
 }

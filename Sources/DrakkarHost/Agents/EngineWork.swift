@@ -39,52 +39,54 @@ struct WorkspaceWorkWaits {
     var reportWakeGrace: Duration?
 }
 
-// The work of the workspaces the machine's agents created: the engine counts the workspaces that hold their agent, tells
-// each count that changed a turn on the `agents` topic as a fact (`children`), makes their reports, answers the agents'
-// waits for them (`/reports`) and tells a starting session what it missed, with or without a client.
-extension HostEngine {
+/// The work of the workspaces a machine's agents created.
+///
+/// The engine counts the workspaces that hold their agent, tells each count that changed a turn on the `agents` topic
+/// as a fact (`children`), makes their reports, answers the agents' waits for them (`/reports`) and tells a starting
+/// session what it missed, with or without a client.
+///
+/// It lives on its engine's actor: what reads or changes it takes that engine.
+final class EngineWork {
+    /// What holds each agent, and the reports of the workspaces it created.
+    var kept = WorkspaceWork()
+    var waits = WorkspaceWorkWaits()
+
     /// The connection the engine follows its own lists as.
     static let workOrigin = "host:work"
 
     /// Takes each change of the work of the workspaces the clients `told`, and counts again after each start or end of
     /// a creation (`creations`): a workspace a creation makes may hold its agent before its list has it.
-    nonisolated func followWork(told: AsyncStream<ToldWork>, creations: AsyncStream<Void>) {
-        background.follow { [weak self] in
+    static func follow(told: AsyncStream<ToldWork>, creations: AsyncStream<Void>, for engine: HostEngine) {
+        engine.background.follow { [weak engine] in
             for await told in told {
-                guard let self else {
+                guard let engine else {
                     told.queued()
                     continue
                 }
-                queueWork(told)
+                engine.queueWork(told)
             }
         }
-        background.follow { [weak self] in
+        engine.background.follow { [weak engine] in
             for await _ in creations {
-                await self?.scheduleCount()
+                await engine?.isolated { $0.childWork.scheduleCount(on: $0) }
             }
         }
     }
 
-    /// Takes what a client told of the workspaces its agents created, after the hooks read before it.
-    nonisolated func queueWork(_ told: ToldWork) {
-        _ = hookOrder.enqueue { await self.takeWork(told.change) }
-        told.queued()
-    }
-
-    private func takeWork(_ change: ToldWork.Change) {
+    func takeWork(_ change: ToldWork.Change, on engine: isolated HostEngine) {
         switch change {
         case .setup(let workspace, let setup):
             let folder = PathKey.normalized(workspace)
-            workWaits.setups[folder] = setup
+            waits.setups[folder] = setup
             // Ready, told of a workspace gone already: another made in its folder later has not started its agent.
             let known =
-                workWaits.count.children.contains { $0.child.folder == folder }
-                || editScopes.creationsMade()[folder] != nil
-            if setup != nil || known { workWaits.toldSetups[folder] = .now }
+                waits.count.children.contains { $0.child.folder == folder }
+                || engine.editScopes.creationsMade()[folder] != nil
+            if setup != nil || known { waits.toldSetups[folder] = .now }
         case .placed:
             break
         }
-        scheduleCount()
+        scheduleCount(on: engine)
     }
 
     /// Forgets what the clients told of the setup of the workspace at `folder`, which its project's list no longer has:
@@ -95,8 +97,8 @@ extension HostEngine {
 
     /// Forgets what the clients told of the setup of the workspace whose folder has the key `folder`.
     private func forgetSetup(ofKey folder: String) {
-        workWaits.setups[folder] = nil
-        workWaits.toldSetups[folder] = nil
+        waits.setups[folder] = nil
+        waits.toldSetups[folder] = nil
     }
 
     /// What the clients told of the setup of the folder whose key is `folder`, if anything; `nil` setup for ready.
@@ -106,57 +108,52 @@ extension HostEngine {
         of folder: String,
         since creation: EditScopes.Creation?
     ) -> (told: Bool, setup: ChildSetupState?) {
-        guard let at = workWaits.toldSetups[folder], creation.map({ at >= $0.startedAt }) ?? true else {
+        guard let at = waits.toldSetups[folder], creation.map({ at >= $0.startedAt }) ?? true else {
             return (false, nil)
         }
-        return (true, workWaits.setups[folder])
+        return (true, waits.setups[folder])
     }
 
     /// Queues one count of the workspaces that hold their agents after the hooks read before it, unless one is queued.
-    func scheduleCount() {
-        guard !workWaits.countQueued else { return }
-        workWaits.countQueued = true
-        _ = hookOrder.enqueue { await self.countWork() }
+    func scheduleCount(on engine: isolated HostEngine) {
+        guard !waits.countQueued else { return }
+        waits.countQueued = true
+        _ = engine.hookOrder.enqueue { await engine.isolated { await $0.childWork.countWork(on: $0) } }
     }
 
     /// Counts the work again after what was queued before, and returns once that count ran.
-    func countWorkNow() async {
-        scheduleCount()
-        await waitForQueued()
-    }
-
-    /// The open agent panes of the machine with their turns: those a client launched an agent in, not retired.
-    private var openTurns: [String: AgentTurn] {
-        turns.entries.compactMapValues { $0.isAgentPane && !$0.turn.isRetired ? $0.turn : nil }
+    func countWorkNow(on engine: isolated HostEngine) async {
+        scheduleCount(on: engine)
+        await engine.waitForQueued()
     }
 
     /// Counts the workspaces that hold each agent, makes the reports of those whose work ended, answers the waits they
     /// decide, and gives each agent its count; a count that changed a turn calls for another.
-    func countWork() async {
-        workWaits.countQueued = false
-        let children = await gatherChildren()
-        let open = openTurns
+    func countWork(on engine: isolated HostEngine) async {
+        waits.countQueued = false
+        let children = await gatherChildren(on: engine)
+        let open = engine.turns.open
         let count = WorkspaceWork.count(children, turns: open)
         // A busy child this count misses is read afresh from its folder: one read of its project's list may miss it,
         // and only one gone from disk is let go of with its work.
-        let missed = work.missed(by: count)
-        let stillThere = missed.filter { Self.holdsWorkspace(atFolder: $0.value, log: platform.log) }
+        let missed = kept.missed(by: count)
+        let stillThere = missed.filter { Self.holdsWorkspace(atFolder: $0.value, log: engine.platform.log) }
         let deleted = missed.filter { !FileManager.default.fileExists(atPath: $0.value) }
-        let failed = work.takeReports(
+        let failed = kept.takeReports(
             of: count,
-            turns: turns.entries.mapValues(\.turn),
-            now: turnTimings.now(),
+            turns: engine.turns.entries.mapValues(\.turn),
+            now: engine.turns.timings.now(),
             stillThere: Set(stillThere.keys),
             deleted: Set(deleted.keys)
         )
-        workWaits.count = count
-        serveReportWaits()
+        waits.count = count
+        serveReportWaits(on: engine)
         // A change of a turn counts again: a release changes whether its agent holds the agent that created its own
         // workspace.
-        for agentID in turns.entries.keys.sorted() {
+        for agentID in engine.turns.entries.keys.sorted() {
             var holds = count.agents[agentID] ?? .none
             holds.failed.formUnion(failed)
-            take(.children(holds), of: agentID, origin: nil)
+            engine.turns.take(.children(holds), of: agentID, origin: nil, on: engine)
         }
     }
 
@@ -173,21 +170,21 @@ extension HostEngine {
 
     /// The workspaces agents created in the projects the machine's agents are placed in, as the engine's lists have
     /// them, with the setup a client prepares and the agents placed in each.
-    private func gatherChildren() async -> [WorkspaceWork.Child] {
-        let placed = places.all()
+    private func gatherChildren(on engine: isolated HostEngine) async -> [WorkspaceWork.Child] {
+        let placed = engine.places.all()
         var projects: [String: URL] = [:]
         for workspace in placed.values {
             let project = URL(filePath: workspace.project, directoryHint: .isDirectory)
             projects[PathKey.normalized(project)] = project
         }
-        await follow(projects)
+        await follow(projects, on: engine)
         var byFolder: [String: [String]] = [:]
-        for (agentID, workspace) in placed where turns[agentID]?.isAgentPane == true {
+        for (agentID, workspace) in placed where engine.turns[agentID]?.isAgentPane == true {
             byFolder[PathKey.normalized(workspace.folder), default: []]
                 .append(agentID)
         }
-        let made = editScopes.creationsMade()
-        let groups = await editScopes.groups()
+        let made = engine.editScopes.creationsMade()
+        let groups = await engine.editScopes.groups()
         var children: [WorkspaceWork.Child] = []
         for (root, project) in projects.sorted(by: { $0.key < $1.key }) {
             let creations = made.filter { PathKey.normalized($0.value.project) == root }
@@ -195,19 +192,21 @@ extension HostEngine {
                 of: project,
                 root: root,
                 creations: creations.filter { !$0.value.isGroup },
-                agents: byFolder
+                agents: byFolder,
+                on: engine
             )
             let own = groups.filter { $0.createdBy == .agent && PathKey.normalized($0.root) == root }
             children += await gatherChildren(
                 of: own,
                 root: root,
                 creations: creations.filter(\.value.isGroup),
-                agents: byFolder
+                agents: byFolder,
+                on: engine
             )
         }
         // No agent counts on the ended creations of other projects.
         for (folder, creation) in made where projects[PathKey.normalized(creation.project)] == nil {
-            editScopes.forgetCreation(folder)
+            engine.editScopes.forgetCreation(folder)
         }
         return children
     }
@@ -218,8 +217,10 @@ extension HostEngine {
         of project: URL,
         root: String,
         creations: [String: EditScopes.Creation],
-        agents: [String: [String]]
+        agents: [String: [String]],
+        on engine: isolated HostEngine
     ) async -> [WorkspaceWork.Child] {
+        let (lists, editScopes) = (engine.lists, engine.editScopes)
         var entries = await lists.current(of: project)?.entries ?? []
         // A creation that just ended made a workspace its list may not have yet, or not with its marker: read again.
         if creations.contains(where: { folder, creation in
@@ -228,7 +229,7 @@ extension HostEngine {
             entries = (try? await lists.list(project, origin: Self.workOrigin))?.entries ?? entries
         }
         let names = await editScopes.names(of: project)
-        let awaiting = awaitingStart(creations, in: entries, agents: agents)
+        let awaiting = awaitingStart(creations, in: entries, agents: agents, on: engine)
         var children: [WorkspaceWork.Child] = []
         var listed: Set<String> = []
         for entry in entries where entry.kind == .workspace || entry.kind == .inRepositoryWorkspace {
@@ -253,7 +254,7 @@ extension HostEngine {
                     pane: marker.paneID,
                     session: marker.sessionID,
                     isPreparing: setup == .preparing || creating || awaiting.contains(folder)
-                        || waitsForSetupAnswer(folder),
+                        || waitsForSetupAnswer(folder, on: engine),
                     setupFailure: failure,
                     agents: (agents[folder] ?? []).sorted()
                 )
@@ -293,18 +294,19 @@ extension HostEngine {
     private func awaitingStart(
         _ creations: [String: EditScopes.Creation],
         in entries: [ClassifiedWorktree],
-        agents: [String: [String]]
+        agents: [String: [String]],
+        on engine: isolated HostEngine
     ) -> Set<String> {
         var awaiting: Set<String> = []
         for (folder, creation) in creations where creation.isOver {
             let listed = entries.contains { PathKey.normalized($0.worktree.path) == folder && $0.marker != nil }
-            let asker = WorkspaceWork.holder(pane: creation.pane, session: creation.session, among: openTurns)
+            let asker = WorkspaceWork.holder(pane: creation.pane, session: creation.session, among: engine.turns.open)
             if creation.createdBy == .agent, listed, asker != nil, !toldSetup(of: folder, since: creation).told,
                 (agents[folder] ?? []).isEmpty
             {
                 awaiting.insert(folder)
             } else {
-                editScopes.forgetCreation(folder)
+                engine.editScopes.forgetCreation(folder)
             }
         }
         return awaiting
@@ -317,9 +319,11 @@ extension HostEngine {
         of groups: [WorkspaceGroup],
         root: String,
         creations: [String: EditScopes.Creation],
-        agents: [String: [String]]
+        agents: [String: [String]],
+        on engine: isolated HostEngine
     ) async -> [WorkspaceWork.Child] {
         guard !groups.isEmpty || !creations.isEmpty else { return [] }
+        let (lists, editScopes) = (engine.lists, engine.editScopes)
         let names = await editScopes.names(of: URL(filePath: root, directoryHint: .isDirectory))
         var children: [WorkspaceWork.Child] = []
         var kept: Set<String> = []
@@ -346,8 +350,9 @@ extension HostEngine {
                     name: EditScopeFacts.toolName(of: group, names: names),
                     pane: marker?.paneID ?? creations[folder]?.pane,
                     session: marker?.sessionID ?? creations[folder]?.session,
-                    isPreparing: setup == .preparing || creating || awaitsStart(folder, creations[folder], agents)
-                        || waitsForSetupAnswer(folder),
+                    isPreparing: setup == .preparing || creating
+                        || awaitsStart(folder, creations[folder], agents, on: engine)
+                        || waitsForSetupAnswer(folder, on: engine),
                     setupFailure: failure,
                     agents: (agents[folder] ?? []).sorted()
                 )
@@ -361,7 +366,7 @@ extension HostEngine {
                 editScopes.forgetCreation(folder)
                 continue
             }
-            guard !creation.isOver || awaitsStart(folder, creation, agents) else { continue }
+            guard !creation.isOver || awaitsStart(folder, creation, agents, on: engine) else { continue }
             let copy = EditScopeFacts.Copy(
                 path: creation.folder,
                 kind: .workspace,
@@ -387,8 +392,8 @@ extension HostEngine {
 
     /// True while the workspace whose folder has the key `folder` waits for the user's "Run this setup?" before the
     /// engine starts its agent: kept with the waits, so it holds its creator after the daemon restarted too.
-    private func waitsForSetupAnswer(_ folder: String) -> Bool {
-        creations.starts.waiting.values.contains { PathKey.normalized($0.start.workspace.path) == folder }
+    private func waitsForSetupAnswer(_ folder: String, on engine: isolated HostEngine) -> Bool {
+        engine.creations.starts.waiting.values.contains { PathKey.normalized($0.start.workspace.path) == folder }
     }
 
     /// Whether the workspace of several repositories at the folder `folder` that `creation` made awaits its agent.
@@ -399,40 +404,37 @@ extension HostEngine {
     private func awaitsStart(
         _ folder: String,
         _ creation: EditScopes.Creation?,
-        _ agents: [String: [String]]
+        _ agents: [String: [String]],
+        on engine: isolated HostEngine
     ) -> Bool {
         guard let creation, creation.isOver else { return false }
-        let asker = WorkspaceWork.holder(pane: creation.pane, session: creation.session, among: openTurns)
+        let asker = WorkspaceWork.holder(pane: creation.pane, session: creation.session, among: engine.turns.open)
         if creation.createdBy == .agent, asker != nil, !toldSetup(of: folder, since: creation).told,
             (agents[folder] ?? []).isEmpty
         {
             return true
         }
-        editScopes.forgetCreation(folder)
+        engine.editScopes.forgetCreation(folder)
         return false
-    }
-
-    /// Keeps where the workspaces of `project` live, as a client's `workspace.layout` does, for an engine made with a
-    /// `listInventory` of its own, whose repositories its git cannot read.
-    package func layOut(_ project: URL, as layout: WorktreeLayout) async {
-        await lists.laidOut(project, as: layout)
-        linkFlowPlugins(ofProject: project)
     }
 
     /// Follows the lists of `projects` and lets go of those no agent is placed in any more: a followed list is read
     /// again only when the project's worktrees change.
-    private func follow(_ projects: [String: URL]) async {
-        for (key, project) in projects where workWaits.followed[key] == nil {
+    private func follow(_ projects: [String: URL], on engine: isolated HostEngine) async {
+        let lists = engine.lists
+        for (key, project) in projects where waits.followed[key] == nil {
             // A project no client laid out has no list: its agents' children hold nobody until one does.
             guard (try? await lists.list(project, origin: Self.workOrigin)) != nil else { continue }
-            workWaits.followed[key] = project
+            waits.followed[key] = project
         }
-        for (key, project) in workWaits.followed where projects[key] == nil {
+        for (key, project) in waits.followed where projects[key] == nil {
             await lists.unfollow(project, origin: Self.workOrigin)
-            workWaits.followed[key] = nil
+            waits.followed[key] = nil
         }
     }
+}
 
+extension EngineWork {
     // MARK: - Waits for reports
 
     /// Waits for reports of the workspaces the agent in the pane `agentID` created, for its end of turn, after the
@@ -445,12 +447,14 @@ extension HostEngine {
     ///
     /// - Returns: The answer that wakes the agent, which the caller settles once it is written or never is; `nil` for
     ///   none.
-    package nonisolated func waitForReports(ofAgent agentID: String) async -> WorkspaceReportsAnswer? {
+    static func waitForReports(ofAgent agentID: String, from engine: HostEngine) async -> WorkspaceReportsAnswer? {
         let id = UUID()
-        let delivery = ReportDelivery { [weak self] in
-            Task { await self?.endReportWait(of: agentID, id: id) }
+        let delivery = ReportDelivery { [weak engine] in
+            Task { await engine?.isolated { $0.childWork.endReportWait(of: agentID, id: id, on: $0) } }
         }
-        _ = hookOrder.enqueue { await self.openReportWait(of: agentID, id: id, delivery) }
+        _ = engine.hookOrder.enqueue {
+            await engine.isolated { $0.childWork.openReportWait(of: agentID, id: id, delivery, on: $0) }
+        }
         let answer = await delivery.take()
         guard Task.isCancelled, let answer else { return answer }
         answer.settle(false)
@@ -460,57 +464,66 @@ extension HostEngine {
     /// The reports of the workspaces the agent of a `/reports` request created as the hook's answer: its text once
     /// they are in, empty when there are none, or once `limit` passed; the answer carries their settling,
     /// for the hook server once it wrote them or could not.
-    nonisolated func reportsAnswer(to request: HookRequest, within limit: Duration) async -> HookAnswer {
+    static func reportsAnswer(
+        to request: HookRequest,
+        within limit: Duration,
+        from engine: HostEngine
+    ) async -> HookAnswer {
         let answer = await HookWaits.reports(of: request.agentID, within: limit) {
-            await self.waitForReports(ofAgent: $0)
+            await engine.waitForReports(ofAgent: $0)
         }
         return HookAnswer(answer)
     }
 
     /// Opens the wait `id` of the agent `agentID` for reports, which `delivery` answers.
-    private func openReportWait(of agentID: String, id: UUID, _ delivery: ReportDelivery) {
-        endReportWait(of: agentID)
-        guard !delivery.isDropped, openTurns[agentID] != nil else {
+    private func openReportWait(
+        of agentID: String,
+        id: UUID,
+        _ delivery: ReportDelivery,
+        on engine: isolated HostEngine
+    ) {
+        endReportWait(of: agentID, on: engine)
+        guard !delivery.isDropped, engine.turns.open[agentID] != nil else {
             delivery.give(nil)
             return
         }
-        if let answer = answerReports(for: agentID) {
+        if let answer = answerReports(for: agentID, on: engine) {
             delivery.give(answer)
             return
         }
         // A workspace the user continues later holds the agent again: its report still wakes it.
-        guard workWaits.count.agents[agentID] != nil else {
-            take(.reportWakeClosed, of: agentID, origin: nil)
+        guard waits.count.agents[agentID] != nil else {
+            engine.turns.take(.reportWakeClosed, of: agentID, origin: nil, on: engine)
             delivery.give(nil)
             return
         }
-        workWaits.reports[agentID] = WorkspaceWorkWaits.ReportWait(id: id, delivery: delivery)
-        take(.reportWaitOpened, of: agentID, origin: nil)
+        waits.reports[agentID] = WorkspaceWorkWaits.ReportWait(id: id, delivery: delivery)
+        engine.turns.take(.reportWaitOpened, of: agentID, origin: nil, on: engine)
     }
 
     /// Ends the wait of the agent `agentID` with nothing; with `id`, only that wait.
-    func endReportWait(of agentID: String, id: UUID? = nil) {
-        guard let wait = workWaits.reports[agentID], id == nil || wait.id == id else { return }
-        workWaits.reports[agentID] = nil
+    func endReportWait(of agentID: String, id: UUID? = nil, on engine: isolated HostEngine) {
+        guard let wait = waits.reports[agentID], id == nil || wait.id == id else { return }
+        waits.reports[agentID] = nil
         // Its workspaces still hold it, as when the hook's time is up: it waits until they let it go, and that
         // release ends its turn.
-        take(.reportWaitEnded, of: agentID, origin: nil)
+        engine.turns.take(.reportWaitEnded, of: agentID, origin: nil, on: engine)
         wait.delivery.give(nil)
     }
 
     /// Answers each wait whose agent has reports, and ends those whose agent has no workspace left or is gone.
-    private func serveReportWaits() {
-        let open = openTurns
-        for (agentID, wait) in workWaits.reports {
+    func serveReportWaits(on engine: isolated HostEngine) {
+        let open = engine.turns.open
+        for (agentID, wait) in waits.reports {
             guard open[agentID] != nil else {
-                endReportWait(of: agentID)
+                endReportWait(of: agentID, on: engine)
                 continue
             }
-            if let answer = answerReports(for: agentID) {
-                workWaits.reports[agentID] = nil
+            if let answer = answerReports(for: agentID, on: engine) {
+                waits.reports[agentID] = nil
                 wait.delivery.give(answer)
-            } else if workWaits.count.agents[agentID] == nil {
-                endReportWait(of: agentID)
+            } else if waits.count.agents[agentID] == nil {
+                endReportWait(of: agentID, on: engine)
             }
         }
     }
@@ -519,20 +532,20 @@ extension HostEngine {
     /// wake turns it working, its workspaces' release does not make it done.
     ///
     /// - Returns: The answer, `nil` when there are none.
-    private func answerReports(for agentID: String) -> WorkspaceReportsAnswer? {
-        let keys = work.pending(for: agentID, among: openTurns, waking: true)
-        guard let text = work.message(keys, now: turnTimings.now()) else { return nil }
+    private func answerReports(for agentID: String, on engine: isolated HostEngine) -> WorkspaceReportsAnswer? {
+        let keys = kept.pending(for: agentID, among: engine.turns.open, waking: true)
+        guard let text = kept.message(keys, now: engine.turns.timings.now()) else { return nil }
         let id = UUID()
-        work.mark(keys, .sending(id: id))
-        take(.reportsSent(id), of: agentID, origin: nil)
+        kept.mark(keys, .sending(id: id))
+        engine.turns.take(.reportsSent(id), of: agentID, origin: nil, on: engine)
         let settled = Mutex(false)
-        return WorkspaceReportsAnswer(text: text) { [weak self] sent in
+        return WorkspaceReportsAnswer(text: text) { [weak engine] sent in
             let first = settled.withLock { settled in
                 defer { settled = true }
                 return !settled
             }
             guard first else { return }
-            Task { await self?.settleReports(id, sent: sent, of: agentID) }
+            Task { await engine?.isolated { $0.childWork.settleReports(id, sent: sent, of: agentID, on: $0) } }
         }
     }
 
@@ -541,51 +554,50 @@ extension HostEngine {
     ///
     /// Pending reports wait for the agent's next end of turn or session start. The agent sent its reports waits for the
     /// wake for its grace; one it never got, or a wake that does not come, leaves it to its workspaces' release.
-    private func settleReports(_ id: UUID, sent: Bool, of agentID: String) {
-        work.settle(id, sent: sent)
+    private func settleReports(_ id: UUID, sent: Bool, of agentID: String, on engine: isolated HostEngine) {
+        kept.settle(id, sent: sent)
         guard sent else {
-            queueTake(.reportWakeLapsed(id), of: agentID)
+            engine.queueTake(.reportWakeLapsed(id), of: agentID)
             return
         }
-        let grace = workWaits.reportWakeGrace ?? wakeGrace(of: turns.kind(of: agentID))
-        background.follow { [weak self] in
+        let grace = waits.reportWakeGrace ?? engine.turns.wakeGrace(of: engine.turns.kind(of: agentID))
+        engine.background.follow { [weak engine] in
             guard (try? await Task.sleep(for: grace)) != nil else { return }
-            self?.queueTake(.reportWakeLapsed(id), of: agentID)
+            engine?.queueTake(.reportWakeLapsed(id), of: agentID)
         }
-    }
-
-    /// Gives every agent sent the reports of its workspaces `grace` to wake with them, in place of its own wake grace,
-    /// for a scenario that needs another pace; `nil` gives each its own again.
-    package func setReportWakeGrace(_ grace: Duration?) {
-        workWaits.reportWakeGrace = grace
     }
 
     /// The last report of the workspace at `path`, `nil` before its work first ended or paused; shown to the agent
     /// `caller`, it counts as given when that agent created the workspace.
-    package func readReport(ofWorkspace path: String, by caller: String) -> WorkspaceReport? {
+    func readReport(ofWorkspace path: String, by caller: String, on engine: isolated HostEngine) -> WorkspaceReport? {
         let folder = PathKey.normalized(path)
-        guard let key = workWaits.count.children.first(where: { $0.child.folder == folder })?.child.key,
-            let entry = work.reports[key]
+        guard let key = waits.count.children.first(where: { $0.child.folder == folder })?.child.key,
+            let entry = kept.reports[key]
         else { return nil }
         if entry.delivery == .pending,
-            WorkspaceWork.holder(pane: entry.pane, session: entry.session, among: openTurns) == caller
+            WorkspaceWork.holder(pane: entry.pane, session: entry.session, among: engine.turns.open) == caller
         {
-            work.mark([key], .delivered)
+            kept.mark([key], .delivered)
         }
         return entry.report
     }
 
     /// Answers `agent.report` on the engine, whose count knows the workspace's report.
-    func answerReport(_ id: RequestID, _ message: [UInt8], on connection: FrameConnection) {
+    func answerReport(
+        _ id: RequestID,
+        _ message: [UInt8],
+        on connection: FrameConnection,
+        of engine: isolated HostEngine
+    ) {
         do throws(RPCErrorObject) {
             let params = try RPCCoding.decode(RPCRequest<AgentReportParams>.self, from: message).params
-            reply(
+            engine.reply(
                 id,
-                AgentReportReply(report: readReport(ofWorkspace: params.workspace, by: params.agentID)),
+                AgentReportReply(report: readReport(ofWorkspace: params.workspace, by: params.agentID, on: engine)),
                 on: connection
             )
         } catch {
-            send(RPCFailure(id: id, error: error), on: connection)
+            engine.send(RPCFailure(id: id, error: error), on: connection)
         }
     }
 
@@ -593,9 +605,9 @@ extension HostEngine {
 
     /// How far the work of each workspace an agent created in `project` is, as the last count found it: what a
     /// `workspace.list` of the project tells.
-    func workStatus(ofProject project: URL) -> [WorkspaceWorkStatus] {
+    func status(ofProject project: URL) -> [WorkspaceWorkStatus] {
         let root = PathKey.normalized(project)
-        let count = workWaits.count
+        let count = waits.count
         let holders = count.agents.sorted { $0.key < $1.key }
         return count.children.filter { PathKey.isStrictlyInside($0.child.key, root) }.map { state in
             let child = state.child
@@ -611,7 +623,7 @@ extension HostEngine {
                 workspace: URL(filePath: child.folder, directoryHint: .isDirectory),
                 phase: phase,
                 holding: holders.first { $0.value.holding.contains(child.key) }?.key,
-                report: work.reports[child.key]?.report.outcome
+                report: kept.reports[child.key]?.report.outcome
             )
         }
     }
@@ -627,24 +639,47 @@ extension HostEngine {
         ofAgent agentID: String,
         agent: AgentKind,
         session: String,
-        reason: SessionStartReason?
+        reason: SessionStartReason?,
+        on engine: isolated HostEngine
     ) async -> String? {
-        guard let place = places.workspace(of: agentID) else { return nil }
+        guard let place = engine.places.workspace(of: agentID) else { return nil }
         let project = URL(filePath: place.project, directoryHint: .isDirectory)
-        let group = await groupContext(of: place)
-        let rules = await flows.rules(ofProject: project, agent: agent, on: self)
+        let group = await groupContext(of: place, on: engine)
+        let rules = await engine.flows.rules(ofProject: project, agent: agent, on: engine)
         var reports: String?
         if let reason, reason.agentGoesOn {
-            let keys = work.pending(for: agentID, among: openTurns, startingOn: session)
-            work.mark(keys, .delivered)
-            reports = work.message(keys, now: turnTimings.now())
+            let keys = kept.pending(for: agentID, among: engine.turns.open, startingOn: session)
+            kept.mark(keys, .delivered)
+            reports = kept.message(keys, now: engine.turns.timings.now())
         }
         let parts = [group, rules, reports].compactMap(\.self)
         return parts.isEmpty ? nil : parts.joined(separator: "\n\n")
     }
 
+    /// The agent's output that adds context to the session that the hook just read starts, in its turn: what it missed
+    /// counts as given then (``sessionStartContext(ofAgent:agent:session:reason:on:)``); `nil` for any other hook.
+    func startContext(
+        of receipt: HookReceipt,
+        _ request: HookRequest,
+        on engine: isolated HostEngine
+    ) async -> [UInt8]? {
+        guard receipt.reply == .context, let agentID = request.agentID,
+            let event = receipt.events.first(where: { $0.contextMoment == .sessionStart }),
+            case .sessionStarted(let reason, _) = event.kind,
+            let context = await sessionStartContext(
+                ofAgent: agentID,
+                agent: request.agent,
+                session: event.sessionID,
+                reason: reason,
+                on: engine
+            )
+        else { return nil }
+        return HostAgents.contextOutput(context, at: .sessionStart, of: request.agent, in: engine.adapters)
+    }
+
     /// The projects of the workspace of a folder of several repositories `place` is, `nil` for any other place.
-    private func groupContext(of place: AgentWorkspace) async -> String? {
+    private func groupContext(of place: AgentWorkspace, on engine: isolated HostEngine) async -> String? {
+        let editScopes = engine.editScopes
         let folder = PathKey.normalized(place.folder)
         let groups = await editScopes.groups()
         guard let group = groups.first(where: { PathKey.normalized($0.folder) == folder }) else { return nil }

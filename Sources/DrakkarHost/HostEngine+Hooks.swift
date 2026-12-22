@@ -25,7 +25,7 @@ extension HostEngine {
             return .now { await self.copyAnswer(to: request, within: limits.copy) }
         case .reports:
             return .now {
-                await self.reportsAnswer(to: request, within: limits.reportWait)
+                await EngineWork.reportsAnswer(to: request, within: limits.reportWait, from: self)
             } givenTooLate: {
                 $0.settle?(false)
             }
@@ -68,17 +68,23 @@ extension HostEngine {
         HookAnswer(await HookWaits.copy(request.body, within: deadline) { await self.fillAgentCopy($0) })
     }
 
-    /// Queues a fact a client told about a pane's turn after every hook queued before it (``takeTold(_:)``), and lets
-    /// the client's call answer.
+    /// Queues a fact a client told about a pane's turn after every hook queued before it
+    /// (``EngineTurns/takeTold(_:on:)``), and lets the client's call answer.
     nonisolated func queueTold(_ told: ToldTurnFact) {
-        _ = hookOrder.enqueue { await self.takeTold(told) }
+        _ = hookOrder.enqueue { await self.isolated { $0.turns.takeTold(told, on: $0) } }
         told.queued()
     }
 
     /// Queues a fact the engine's own wait or check found about the turn of the pane `agentID` after every hook queued
     /// before it: a hook read first may make it no longer hold.
     nonisolated func queueTake(_ fact: AgentTurnFact, of agentID: String) {
-        _ = hookOrder.enqueue { await self.take(fact, of: agentID, origin: nil) }
+        _ = hookOrder.enqueue { await self.isolated { $0.turns.take(fact, of: agentID, origin: nil, on: $0) } }
+    }
+
+    /// Takes what a client told of the workspaces its agents created, after the hooks read before it.
+    nonisolated func queueWork(_ told: ToldWork) {
+        _ = hookOrder.enqueue { await self.isolated { $0.childWork.takeWork(told.change, on: $0) } }
+        told.queued()
     }
 
     /// Queues what a client played straight into its own store in place of an agent's hooks, as a test or a
@@ -88,7 +94,7 @@ extension HostEngine {
     ///
     /// The notice an event brings is told, as for a hook.
     package nonisolated func queuePlayed(_ notice: AgentNotice) {
-        _ = hookOrder.enqueue { await self.takePlayed(notice) }
+        _ = hookOrder.enqueue { await self.isolated { $0.turns.takePlayed(notice, on: $0) } }
     }
 
     /// Waits until every hook, fact and played notice queued before is taken, such as for a client that plays the
@@ -97,24 +103,13 @@ extension HostEngine {
         await hookOrder.enqueue {}.value(or: ())
     }
 
-    private func takePlayed(_ notice: AgentNotice) {
-        switch notice {
-        case .event(let event):
-            followWork(of: event)
-            // The client has the event, not its notice.
-            notify(of: event, from: followTurn(of: event))
-        case .usage(let agentID, let usage): turns.noteUsage(usage, of: agentID)
-        case .turn: break
-        }
-    }
-
     /// Queues the end of the start of an agent whose prompt did not come, after every hook queued before it.
     ///
     /// - Parameters:
     ///   - agentID: The agent's pane.
     ///   - launch: Which start of its program waited for the prompt.
     nonisolated func queuePromptLapse(of agentID: String, launch: Int) {
-        _ = hookOrder.enqueue { await self.lapsePrompt(of: agentID, launch: launch) }
+        _ = hookOrder.enqueue { await self.isolated { $0.turns.lapsePrompt(of: agentID, launch: launch, on: $0) } }
     }
 
     /// The workspace the client placed the agent pane `agentID` in, `nil` for a pane placed in none or not placed.

@@ -43,7 +43,7 @@ extension HostEngine {
     func answerTool(_ params: AgentToolParams, origin: String? = nil, agent: AgentKind) async -> AgentToolAnswer {
         if let origin, let answer = await answerWindowCall(params, origin: origin, agent: agent) { return answer }
         guard let place = toolPlace(of: params.agentID) else {
-            guard let folder = scratchAgents[params.agentID] else {
+            guard let folder = turns.scratchFolders[params.agentID] else {
                 return AgentToolAnswer(text: Self.unknownPane(params.agentID), isError: true)
             }
             guard ConnectionTools.scratchNames.contains(params.tool) else {

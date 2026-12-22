@@ -398,13 +398,14 @@ struct AgentRunTests {
             .appending(path: scratch.lastPathComponent, directoryHint: .notDirectory)
         #expect(FileManager.default.createFile(atPath: blocker.path(percentEncoded: false), contents: nil))
         await #expect(throws: HostError.internal) { _ = try await client.call(.agentRun, try params("pane-broken")) }
-        #expect(await !server.engine.scratchAgents.keys.contains("pane-broken"))
+        let scratchPanes = { await server.engine.isolated { Set($0.turns.scratchFolders.keys) } }
+        #expect(await !scratchPanes().contains("pane-broken"))
 
         try FileManager.default.removeItem(at: blocker)
         _ = try await client.call(.agentRun, try params("pane-scratch"))
-        #expect(await server.engine.scratchAgents.keys.contains("pane-scratch"))
+        #expect(await scratchPanes().contains("pane-scratch"))
         await server.engine.agentGone("pane-scratch")
-        #expect(await !server.engine.scratchAgents.keys.contains("pane-scratch"))
+        #expect(await !scratchPanes().contains("pane-scratch"))
         await client.disconnect()
     }
 
