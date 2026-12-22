@@ -63,7 +63,7 @@ extension WorkspaceCreations {
         in project: ToolProject,
         at place: AgentWorkspace,
         window: CreationWindow,
-        on engine: isolated HostEngine
+        on engine: isolated some CreationsEngine
     ) async -> AgentToolAnswer {
         let refuse = { (text: String) in AgentToolAnswer(text: text, isError: true) }
         if let refusal = Self.windowCreationRefusal(window.facts, from: caller, in: project) { return refuse(refusal) }
@@ -112,7 +112,7 @@ extension WorkspaceCreations {
             parent: caller.key,
             children: orders.compactMap { try? $0.get() }
         )
-        return engine.tools.applies.applying(.createChildren(apply), words: .create(words), for: window.call)
+        return engine.applying(.createChildren(apply), words: .create(words), for: window.call)
     }
 
     /// The answer to the window's report of the children it made for the call `words` tells of.
@@ -120,7 +120,7 @@ extension WorkspaceCreations {
         _ words: CreateWords,
         _ outcome: WorkspaceToolApplied.Outcome,
         rows: WorkspaceRowsFacts?,
-        on engine: isolated HostEngine
+        on engine: isolated some CreationsEngine
     ) async -> AgentToolAnswer {
         guard case .children(let children) = outcome, let call = starts.calls[words.key],
             call.apply == words.apply
@@ -148,8 +148,8 @@ extension WorkspaceCreations {
 
     /// Ends the calls whose children the client `origin`, gone, was making: nothing reports them any more, and a call
     /// waiting for them gets that its workspaces were not created.
-    func createsClientGone(_ origin: String, on engine: isolated HostEngine) {
-        for pending in engine.tools.applies.pending.values where pending.origin == origin {
+    func createsClientGone(_ origin: String, on engine: isolated some CreationsEngine) {
+        for pending in engine.pendingApplies.values where pending.origin == origin {
             if case .create(let words) = pending.words { words.report.finish() }
         }
         starts.calls = starts.calls.filter { $0.value.origin != origin }
@@ -185,7 +185,7 @@ extension WorkspaceCreations {
         in project: ToolProject,
         at place: AgentWorkspace,
         window: CreationWindow,
-        on engine: isolated HostEngine
+        on engine: isolated some CreationsEngine
     ) async -> WindowPlan {
         let refused = { (text: String) in
             WindowPlan.answered(CreationMade(answer: AgentToolAnswer(text: text, isError: true)))
@@ -204,7 +204,7 @@ extension WorkspaceCreations {
         taken.trashed = await trashedHolders(of: roots, in: project.root, on: engine)
         // Re-check after await: the pane may have been forgotten, retired or moved meanwhile.
         guard engine.toolPlace(of: window.call.agentID) == place else {
-            return refused(HostEngine.unknownPane(window.call.agentID))
+            return refused(DrakkarMCPTools.noPane(window.call.agentID))
         }
         let orders = Self.windowOrders(tasks, in: project, window: window, taken: taken)
         guard orders.contains(where: { (try? $0.get()) != nil }) else {
@@ -298,7 +298,7 @@ extension WorkspaceCreations {
         _ reports: AsyncStream<ChildrenReport>,
         tasks: [WorkspaceTaskArguments],
         in project: ToolProject,
-        on engine: isolated HostEngine
+        on engine: isolated some CreationsEngine
     ) async -> CreationMade {
         let orders: [Result<WorkspaceTaskArguments, WorkspaceToolRefusal>]
         let leftBehind: String?
@@ -357,7 +357,7 @@ extension WorkspaceCreations {
         key: CreationCallKey,
         in project: ToolProject,
         rows: WorkspaceRowsFacts,
-        on engine: isolated HostEngine
+        on engine: isolated some CreationsEngine
     ) async -> AgentToolAnswer? {
         guard let answeredAt = call.answeredAt else { return await call.made.value.answer }
         let made = await call.made.value
@@ -390,7 +390,7 @@ extension WorkspaceCreations {
 
     /// Forgets the window's calls that are over: answered longer than ``EngineChildStarts/retryWindow`` ago, with no
     /// child the window's `rows` show still made or waiting, and no setup of theirs running or ended within it.
-    func forgetOldWindowCalls(rows: WorkspaceRowsFacts, on engine: isolated HostEngine) async {
+    func forgetOldWindowCalls(rows: WorkspaceRowsFacts, on engine: isolated some CreationsEngine) async {
         for (key, call) in starts.calls where call.origin != nil {
             guard let answeredAt = call.answeredAt, ContinuousClock.now - answeredAt >= EngineChildStarts.retryWindow
             else { continue }
@@ -426,7 +426,7 @@ extension WorkspaceCreations {
     private func isGoing(
         _ entries: [JSONValue],
         answeredAt: ContinuousClock.Instant,
-        on engine: isolated HostEngine
+        on engine: isolated some CreationsEngine
     ) async -> Bool {
         let going: Set<JSONValue> = ["setting_up", "waiting_for_setup_approval"]
         if entries.contains(where: { $0["status"].map(going.contains) == true }) { return true }
@@ -434,7 +434,7 @@ extension WorkspaceCreations {
         if ContinuousClock.now - answeredAt < window { return true }
         let runs = await engine.runLog.load()
         let groups = await engine.groups.load()
-        let running = engine.tools.settings.runningSetups()
+        let running = engine.runningSetups()
         let now = Date()
         for path in entries.compactMap({ $0["path"]?.stringValue }) {
             let folder = PathKey.normalized(path)

@@ -44,20 +44,20 @@ extension HostEngine {
         if let origin, let answer = await answerWindowCall(params, origin: origin, agent: agent) { return answer }
         guard let place = toolPlace(of: params.agentID) else {
             guard let folder = turns.scratchFolders[params.agentID] else {
-                return AgentToolAnswer(text: Self.unknownPane(params.agentID), isError: true)
+                return AgentToolAnswer(text: DrakkarMCPTools.noPane(params.agentID), isError: true)
             }
             guard ConnectionTools.scratchNames.contains(params.tool) else {
                 return AgentToolAnswer(text: DrakkarMCPTools.scratchRefusal(params.tool), isError: true)
             }
             return await tools.connections.answerScratch(params, folder: folder, agent: agent, on: self)
         }
-        guard let family = tools.family(of: params.tool),
+        guard let family = EngineTools.family(of: params.tool),
             origin == nil || !Self.agentOnlyToolNames.contains(params.tool)
         else {
             return AgentToolAnswer(text: DrakkarMCPTools.noTool(params.tool), isError: true)
         }
         let call = AgentToolCall(params: params, place: place, origin: origin, agent: agent)
-        return await family.answer(call, on: self)
+        return await answer(call, by: family)
     }
 
     func answerClientTool(_ params: AgentToolParams, origin: String) async -> AgentToolAnswer {
@@ -145,11 +145,6 @@ extension HostEngine {
         turns[agentID]?.turn.sessionID
     }
 
-    /// The error of a call from a pane the engine does not know.
-    static func unknownPane(_ agentID: String) -> String {
-        DrakkarMCPTools.noPane(agentID)
-    }
-
     // MARK: - `/mcp`
 
     package nonisolated func ownTools(for agent: AgentKind) -> any MCPToolHandler {
@@ -167,9 +162,16 @@ extension HostEngine {
     }
 }
 
+protocol AgentCallsEngine: AreaEngine {
+    func toolList(forAgent agentID: String, agent: AgentKind) async -> AgentToolList
+    func answerTool(_ params: AgentToolParams, origin: String?, agent: AgentKind) async -> AgentToolAnswer
+}
+
+extension HostEngine: AgentCallsEngine {}
+
 /// The engine's tools for one `/mcp` request of the agent `agent`.
 private struct EngineMCPTools: MCPToolHandler {
-    let engine: HostEngine
+    let engine: any AgentCallsEngine
     let agent: AgentKind
 
     func tools(forAgent agentID: String) async -> [MCPTool] {
@@ -182,6 +184,6 @@ private struct EngineMCPTools: MCPToolHandler {
 
     func call(tool: String, arguments: [String: JSONValue], agentID: String) async -> MCPToolResult {
         let params = AgentToolParams(agentID: agentID, tool: tool, arguments: arguments)
-        return await engine.answerTool(params, agent: agent).result
+        return await engine.answerTool(params, origin: nil, agent: agent).result
     }
 }

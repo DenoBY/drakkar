@@ -31,8 +31,10 @@ extension SettingsTools {
 
     /// `workspace_settings` of one project: where its settings are kept, its commands and whether they run, the copy
     /// list with what each line does, what Drakkar brings itself and what waits for the user's Allow.
-    func settingsObject(of project: SettingsProject, on engine: isolated HostEngine) async -> [String: JSONValue] {
-        let machine = engine.role.machine
+    func settingsObject(of project: SettingsProject, on engine: isolated some SettingsToolsEngine) async -> [String:
+        JSONValue]
+    {
+        let machine = engine.machine
         let settings = await engine.maker.settings(of: project.root, preferences: project.preferences)
         let inFile = if case .repository = settings.commandSource { true } else { false }
         let list = settings.copyList
@@ -105,7 +107,7 @@ extension SettingsTools {
         sync: [String],
         copied: [String],
         marked: [CopyRow],
-        on engine: isolated HostEngine
+        on engine: isolated some SettingsToolsEngine
     ) async -> CopyListFacts {
         let root = project.root
         let lines = sync.filter(WorkspaceCopyList.namesOnePath)
@@ -115,7 +117,7 @@ extension SettingsTools {
         let asked = lines.map(WorkspaceCopyList.normalizedPath) + presets
         let plain = project.isPlain
         let list = engine.maker.copier.list
-        let log = engine.platform.log
+        let log = engine.log
         let ignored = plain ? Set(asked) : await list.ignoredPaths(asked, in: root, log: log)
         let visible = plain ? [] : await deleter.settings.visibleToGit(asked, in: root)
         let copyVisible =
@@ -140,7 +142,7 @@ extension SettingsTools {
     }
 
     /// What the project's `.drakkar/workspace/` holds, and whether git tracks any of it.
-    func drakkarFolder(in root: URL, on engine: isolated HostEngine) async -> DrakkarFolderFiles {
+    func drakkarFolder(in root: URL, on engine: isolated some SettingsToolsEngine) async -> DrakkarFolderFiles {
         let files = await engine.deleter.settings.drakkarFolderFiles(in: root)
         let git = engine.deleter.git
         return await DrakkarFolderFiles.read(files: files) {
@@ -149,7 +151,7 @@ extension SettingsTools {
     }
 
     /// Whether `.drakkar/workspace/` of the project at `root` is kept out of git: Kept local.
-    func fileSharing(of root: URL, on engine: isolated HostEngine) async -> WorkspaceFileSharing {
+    func fileSharing(of root: URL, on engine: isolated some SettingsToolsEngine) async -> WorkspaceFileSharing {
         let deleter = engine.deleter
         guard let exclude = try? await deleter.git.gitPath("info/exclude", in: root) else { return .committed }
         return await deleter.settings.excludedDrakkarFolder(excludeFile: exclude).isExcluded ? .keptLocal : .committed

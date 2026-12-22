@@ -15,10 +15,8 @@ import DrakkarProtocol
 /// carries the change, which the window applies as its agent's and answers with what it did. An agent's own call to
 /// `/mcp`, on a machine with no Mac of its own, only proposes it (`EngineFlows.propose`): the Mac takes it as its
 /// agent's change, so what runs something waits for Allow there. Nothing changes in the copy meanwhile.
-struct FlowTools: ToolService {
+struct FlowTools {
     static var names: Set<String> { FlowMCPTools.names }
-
-    var names: Set<String> { Self.names }
 
     /// What a flow tool that changes the flows asks for: nothing, as the flow is that way already, or a change.
     private enum FlowAsk {
@@ -28,7 +26,7 @@ struct FlowTools: ToolService {
         case change(FlowProposalChange, [String: JSONValue])
     }
 
-    func answer(_ call: AgentToolCall, on engine: isolated HostEngine) async -> AgentToolAnswer {
+    func answer(_ call: AgentToolCall, on engine: isolated some FlowToolsEngine) async -> AgentToolAnswer {
         let agentAsEngineSawIt = engine.agentKind(ofPane: call.params.agentID) ?? call.agent
         return await answer(call.params, at: call.place, agent: agentAsEngineSawIt, on: engine)
     }
@@ -39,7 +37,7 @@ struct FlowTools: ToolService {
         _ params: AgentToolParams,
         at place: AgentWorkspace?,
         agent: AgentKind,
-        on engine: isolated HostEngine
+        on engine: isolated some FlowToolsEngine
     ) async -> AgentToolAnswer {
         let assigned: String?
         if let place {
@@ -48,12 +46,12 @@ struct FlowTools: ToolService {
             // Re-check after await: the pane may have been forgotten or retired meanwhile, and a copy the Mac sent
             // meanwhile is the one to check by.
             guard engine.toolPlace(of: params.agentID) == place else {
-                return AgentToolAnswer(text: HostEngine.unknownPane(params.agentID), isError: true)
+                return AgentToolAnswer(text: DrakkarMCPTools.noPane(params.agentID), isError: true)
             }
         } else {
             assigned = nil
         }
-        guard let copy = engine.flows.copy else {
+        guard let copy = engine.flowsCopy else {
             return AgentToolAnswer(text: FlowToolAnswers.noCopyYet, isError: true)
         }
         let scratch: [String: [String]]? =
@@ -63,7 +61,7 @@ struct FlowTools: ToolService {
             assigned: assigned,
             reserved: engine.adapters.agents.reservedFlowNames,
             scratch: scratch,
-            fold: engine.flows.fold
+            fold: engine.foldTitle
         )
         return run(params, by: answers, at: place, agent: agent, on: engine)
     }
@@ -74,7 +72,7 @@ struct FlowTools: ToolService {
         by answers: FlowToolAnswers,
         at place: AgentWorkspace?,
         agent: AgentKind,
-        on engine: isolated HostEngine
+        on engine: isolated some FlowToolsEngine
     ) -> AgentToolAnswer {
         let arguments = params.arguments
         do throws(FlowToolArgumentError) {
@@ -102,7 +100,7 @@ struct FlowTools: ToolService {
         of ask: FlowAsk,
         _ params: AgentToolParams,
         agent: AgentKind,
-        on engine: isolated HostEngine
+        on engine: isolated some FlowToolsEngine
     ) -> AgentToolAnswer {
         switch ask {
         case .unchanged(let answer):
@@ -110,7 +108,7 @@ struct FlowTools: ToolService {
         case .change(let change, let answer) where Self.windowApplies(params.context):
             return AgentToolAnswer(text: BacklogToolAnswers.text(of: .object(answer)), flow: change)
         case .change(let change, var answer):
-            _ = engine.flows.propose(change, by: agent, agentID: params.agentID, on: engine)
+            _ = engine.propose(change, by: agent, agentID: params.agentID)
             answer["waiting_for_mac"] = true
             answer["note"] = .string(FlowToolAnswers.waitsForMac)
             return AgentToolAnswer(text: BacklogToolAnswers.text(of: .object(answer)))

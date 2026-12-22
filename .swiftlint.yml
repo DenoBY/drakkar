@@ -815,9 +815,29 @@ custom_rules:
   area_state_write:
     included: "(Sources/DrakkarHost|Tests)/.*\\.swift"
     excluded: "Sources/DrakkarHost/(Workspaces/EngineRemovals|Tools/WorkspaceCreations|Tools/SettingsTools|Connections/EngineConnections|Agents/EngineTurns)[^/]*\\.swift"
-    regex: "\\b(removals\\.mergeChecks|creations\\.starts|settings\\.runs|connections\\.(deletes|toldCalls|toldSignIns)|turns\\.(kept|agents))\\b[^\\n;{}]*?(\\s(=|\\+=|-=)\\s|\\.(insert|remove\\w*|append|formUnion|subtract|merge|updateValue)\\()"
+    regex: "\\b(removals\\.mergeChecks|creations\\.starts|settings(Tools)?\\.runs|connections\\.(deletes|toldCalls|toldSignIns)|turns\\.(kept|agents))\\b[^\\n;{}]*?(\\s(=|\\+=|-=)\\s|\\.(insert|remove\\w*|append|formUnion|subtract|merge|updateValue)\\()"
     excluded_match_kinds: [comment, doccomment, string]
     message: "Only an area of the engine changes its own state (ARCH-22): ask it with a method of the area"
+    severity: error
+  # An area of the engine takes it as a protocol of what it uses: with the engine in hand it can read and change the
+  # state of every other area.
+  engine_whole_reference:
+    included: "Sources/DrakkarHost/.*\\.swift"
+    excluded:
+      # The engine itself, with its roles and the assembly of its parts.
+      - "Sources/DrakkarHost/HostEngine(\\+\\w+)?\\.swift"
+      # The one way of the services to the engine, which hands it out only narrowed.
+      - "Sources/DrakkarHost/Calls/EngineLink\\.swift"
+    regex: "(\\bisolated\\s+|[:<(\\[,&=]\\s*|->\\s*|\\bas[?!]?\\s+)HostEngine\\b(?!\\.)|\\blet\\s+\\w+\\s*=\\s*[\\w.]+\\.narrowed\\s*\\{\\s*\\$0\\s*\\}"
+    excluded_match_kinds: [comment, doccomment, string]
+    message: "ARCH-22: an area or a service of the engine takes a protocol of what it uses of it (isolated some TurnsEngine, EngineReach<any AgentServiceEngine>), not HostEngine"
+    severity: error
+  # The protocol of one area hands it no other area whole: the engine forwards the calls it needs.
+  engine_neighbour_area:
+    included: "Sources/DrakkarHost/.*\\.swift"
+    regex: "protocol\\s+(?:\\w+Engine\\b(?:(?!\\n\\})[\\s\\S])*?(?:[:(,]|->)\\s*(?:any\\s+)?(?:EngineTools|BacklogTools|AutomationTools|FlowTools|ConnectionTools|AgentLaunches)|(?!Turns)\\w+Engine\\b(?:(?!\\n\\})[\\s\\S])*?(?:[:(,]|->)\\s*(?:any\\s+)?EngineTurns|(?!Work)\\w+Engine\\b(?:(?!\\n\\})[\\s\\S])*?(?:[:(,]|->)\\s*(?:any\\s+)?EngineWork|(?!Removals)\\w+Engine\\b(?:(?!\\n\\})[\\s\\S])*?(?:[:(,]|->)\\s*(?:any\\s+)?EngineRemovals|(?!Creations)\\w+Engine\\b(?:(?!\\n\\})[\\s\\S])*?(?:[:(,]|->)\\s*(?:any\\s+)?WorkspaceCreations|(?!SettingsTools)\\w+Engine\\b(?:(?!\\n\\})[\\s\\S])*?(?:[:(,]|->)\\s*(?:any\\s+)?SettingsTools|(?!WorkspaceTools)\\w+Engine\\b(?:(?!\\n\\})[\\s\\S])*?(?:[:(,]|->)\\s*(?:any\\s+)?WorkspaceTools|(?!Flows)\\w+Engine\\b(?:(?!\\n\\})[\\s\\S])*?(?:[:(,]|->)\\s*(?:any\\s+)?EngineFlows|(?!Connections)\\w+Engine\\b(?:(?!\\n\\})[\\s\\S])*?(?:[:(,]|->)\\s*(?:any\\s+)?EngineConnections|(?!ToolApplies)\\w+Engine\\b(?:(?!\\n\\})[\\s\\S])*?(?:[:(,]|->)\\s*(?:any\\s+)?ToolApplies|(?!Awake)\\w+Engine\\b(?:(?!\\n\\})[\\s\\S])*?(?:[:(,]|->)\\s*(?:any\\s+)?AwakeKeeper|(?!Notices)\\w+Engine\\b(?:(?!\\n\\})[\\s\\S])*?(?:[:(,]|->)\\s*(?:any\\s+)?NoticeBook|\\w+Engine\\s*:[^{]*\\b(?!AreaEngine\\b|ToolProjectEngine\\b)\\w+Engine)\\b"
+    excluded_match_kinds: [comment, doccomment, string]
+    message: "ARCH-22: the protocol of an area names the calls it makes to another area, which HostEngine forwards, not that area"
     severity: error
   # A Task whose handle nobody keeps outlives the engine's stop. The line that starts one names its kind after
   # `swiftlint:disable:next unowned_task - `: a hop into the actor, the connection's or the call's own work, a wait's

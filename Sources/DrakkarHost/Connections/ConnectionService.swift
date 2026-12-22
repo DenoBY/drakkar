@@ -19,7 +19,7 @@ struct ConnectionService: CallService {
     let store: ConnectionStore
     /// Runs `curl` for the revocations of a Sign out and of a deletion.
     let processes: any ProcessRunner
-    let link: EngineLink
+    let engine: EngineReach<any AreaEngine>
     /// The host's home folder, which a key's `~/` names, as `drakkar-host mcp-ssh` reads it.
     var home: String = SSHKeyPath.home
 
@@ -40,7 +40,7 @@ struct ConnectionService: CallService {
         case .put(let connection):
             try await store.put(connection)
         case .delete(let names):
-            let background = try link.engine().background
+            let background = try engine().background
             try await store.delete(names)
             try await signIns.signOutDeleted(names, revoking: background)
         case .secretList:

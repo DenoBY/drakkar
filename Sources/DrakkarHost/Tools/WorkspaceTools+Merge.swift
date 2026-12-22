@@ -48,7 +48,8 @@ extension WorkspaceTools {
     /// asked; what keeps the workspace refuses first.
     ///
     /// - Returns: The answer, with what the Merge did for the window to show.
-    func agentMerge(_ target: AgentMergeTarget, _ ask: AgentMergeAsk, on engine: isolated HostEngine) async
+    func agentMerge(_ target: AgentMergeTarget, _ ask: AgentMergeAsk, on engine: isolated some WorkspaceToolsEngine)
+        async
         -> AgentToolAnswer
     {
         if let group = target.group { return await agentGroupMerge(target, record: group, ask, on: engine) }
@@ -80,7 +81,7 @@ extension WorkspaceTools {
             delete: merge.delete,
             undoSeconds: merge.undoSeconds
         )
-        let done = await engine.removals.merge(params, origin: ask.origin, on: engine)
+        let done = await engine.merge(params, origin: ask.origin)
         if let facts = done.facts { report.target = facts.into.branch }
         Self.take(done, into: &report)
         report.deletesByItself = AgentMerge.deletesByItself(
@@ -103,7 +104,7 @@ extension WorkspaceTools {
         _ target: AgentMergeTarget,
         record: WorkspaceGroup,
         _ ask: AgentMergeAsk,
-        on engine: isolated HostEngine
+        on engine: isolated some WorkspaceToolsEngine
     ) async -> AgentToolAnswer {
         let refuse = { (refusal: DeleteRefusal) -> AgentToolAnswer in
             let result = GroupMergeResult(workspace: target.name, refusal: refusal.reason)
@@ -128,7 +129,7 @@ extension WorkspaceTools {
             delete: merge.delete,
             undoSeconds: merge.undoSeconds
         )
-        let done = await engine.removals.groupMerge(params, origin: ask.origin, on: engine)
+        let done = await engine.groupMerge(params, origin: ask.origin)
         var result = GroupMergeResult(
             workspace: target.name,
             projects: done.projects,
@@ -157,7 +158,9 @@ extension WorkspaceTools {
     }
 
     /// True when a project's worktree of `record` came back from the trash: it is not deleted by itself once merged.
-    private func cameBackFromTrash(_ record: WorkspaceGroup, on engine: isolated HostEngine) async -> Bool {
+    private func cameBackFromTrash(_ record: WorkspaceGroup, on engine: isolated some WorkspaceToolsEngine) async
+        -> Bool
+    {
         for member in record.members {
             let key = PathKey.normalized(member.worktree)
             let entries = await engine.lists.current(of: member.project)?.entries ?? []
@@ -183,12 +186,12 @@ extension WorkspaceTools {
         _ target: AgentMergeTarget,
         folders: Set<String>,
         _ ask: AgentMergeAsk,
-        on engine: isolated HostEngine
+        on engine: isolated some WorkspaceToolsEngine
     ) -> DeleteRefusal? {
-        if let open = engine.removals.dialog(at: target.key) {
+        if let open = engine.openDialog(at: target.key) {
             return DeleteRefusal(.openDialog(open), of: target.name)
         }
-        let busy = engine.turns.busyStatuses(in: folders, besides: ask.agentID)
+        let busy = engine.busyStatuses(in: folders, besides: ask.agentID)
         if !busy.isEmpty { return DeleteRefusal(.busy(busy), of: target.name) }
         return ask.facts.hold?.refusal(of: target.name)
     }

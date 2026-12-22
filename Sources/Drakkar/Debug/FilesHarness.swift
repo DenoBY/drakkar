@@ -51,8 +51,9 @@ final class FilesHarness {
         // The demo root is the repository the window shows: homes there would turn up in its tree and changes.
         let homes = SandboxHomes(root: support.url)
         let trash = FileFlowStore.trash(into: support.url.appending(path: "Trash", directoryHint: .isDirectory))
-        let (thisMac, thisMacHooks) = AppDelegate.makeThisMacEngine(
-            trash: { _ = try trash($0) },
+        let (thisMac, thisMacHooks) = HarnessMac.make(
+            folder: support,
+            trash: trash,
             storage: ThisMacHost.storage(in: support),
             claude: homes.claude,
             home: homes.home,

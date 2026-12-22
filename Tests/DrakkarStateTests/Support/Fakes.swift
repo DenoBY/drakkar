@@ -1267,9 +1267,9 @@ struct Harness {
         servers: ServerParts? = nil,
         connectionsSource: (any ConnectionsSourceReading)? = nil,
         agentProxy: AgentProxyServices? = nil,
-        ask: AskParts? = nil,
-        hostAutomations: AutomationRunnerParts? = nil,
-        connectionBook: (any ConnectionsBook)? = nil,
+        ask: AskParts = .unanswered,
+        hostAutomations: AutomationRunnerParts = .idle(),
+        connectionBook: (any ConnectionsBook & ConnectionsBookEdits)? = nil,
         hostWatchesFolders: Bool = true
     ) {
         var turns = turns

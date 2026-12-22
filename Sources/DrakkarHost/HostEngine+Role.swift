@@ -43,8 +43,11 @@ extension HostEngine {
         /// the user's Mac, whose window's Scratch it is.
         var servesWindowScratchConnections: Bool { self == .userMac }
 
-        /// Whether the journal of notices goes to the data folder: not the scheduler's, whose notices no client reads.
-        var keepsNotices: Bool { self != .scheduler }
+        /// Whether the machine's connections are there for its agents: the scheduler starts none.
+        var servesConnections: Bool { self != .scheduler }
+
+        /// Whether they change here: only on the user's Mac, as a server keeps a copy that only the Mac's sync changes.
+        var editsConnections: Bool { self == .userMac }
 
         /// Whether the copy of the Mac's flows and the agents' proposals go to the data folder: only a server's, as
         /// the app sends its flows each launch and takes its agents' proposals at once.
@@ -55,7 +58,13 @@ extension HostEngine {
     ///
     /// Only the factories of this file make one, so an engine has a part only when a machine of its role has it.
     struct Given {
-        let role: Role
+        fileprivate enum Machine {
+            case userMac(MacEngineParts)
+            case server(ServerEngineParts)
+            case scheduler
+        }
+
+        fileprivate let machine: Machine
         let identity: Identity
         let platform: any HostPlatform
         /// Where it keeps the backlogs, Review's notes and the projects' preferences, the index of the sessions and
@@ -67,74 +76,116 @@ extension HostEngine {
         let adapters: HostAgentAdapters
         /// The user's home folder, for the agents' rules of where their copies live.
         let home: URL
+        let keepAwake: Bool
+        let seams: TestSeams
         let background = TaskBag()
-        /// The server's own way to its projects' remotes, which `gitAccess.*` serves; `nil` where git is the user's
-        /// own, as on a Mac.
-        fileprivate(set) var gitAccess: GitAccess?
-        /// Where the editors' language servers, which `lsp.*` runs, find their programs; `nil` for a host that runs
-        /// none.
-        fileprivate(set) var languageServers: LanguageServerSetup?
-        /// The machine's connections, which its agents' connection tools reach: the user's Mac's own, which
-        /// `connectionBook.*` changes, or the copy of them a server keeps (``ServerConnectionsBook``); `nil` for a
-        /// host without them.
-        fileprivate(set) var connections: (any ConnectionsBook)?
-        fileprivate(set) var connectionEdits: (any ConnectionsBookEdits)?
-        /// The copy of the Mac's connections a server keeps, which `connection.*` serves to the Mac's sync and whose
-        /// sign-ins the `connectionSignIns` topic tells; only a server's.
-        fileprivate(set) var replica: ConnectionStore?
-        /// The machine's automations, which `automation.*` and `inbox.*` serve and the topics `automations`, `runs`,
-        /// `inbox` and `automationRequests` follow; `nil` for a host without them.
-        fileprivate(set) var automations: AutomationRunnerParts?
-        /// What answers questions about the code of the machine's copies, which `ask.*` serves; `nil` for a host
-        /// without them.
-        fileprivate(set) var ask: AskParts?
-        fileprivate(set) var daemon: (any HostDaemonControl)?
-        fileprivate(set) var flowPlugins: FlowPluginSetup?
-        /// Folds a title for the id of a line or set a flow tool adds, as the Mac's flows name them.
-        ///
-        /// The app's on this Mac. A server only lowercases it, as its build lacks the transliteration of full
-        /// Foundation, so the id of a title in another script may differ from the Mac's.
-        fileprivate(set) var flowFold: @Sendable (String) -> String = { $0.lowercased() }
-        fileprivate(set) var keepAwake = false
-        fileprivate(set) var configuration = FrameConnection.Configuration()
-        fileprivate(set) var retireWait = HostEngine.retireWait
-        fileprivate(set) var seams = TestSeams()
+        let connections: MachineConnections
 
         fileprivate init(
-            role: Role,
+            _ machine: Machine,
             identity: Identity,
             platform: any HostPlatform,
             storage: HostStorage,
             adapters: HostAgentAdapters,
-            home: URL
+            home: URL,
+            keepAwake: Bool = false,
+            seams: TestSeams = TestSeams()
         ) {
-            self.role = role
+            self.machine = machine
             self.identity = identity
             self.platform = platform
             self.storage = storage
             self.adapters = adapters
             self.home = home
-        }
-
-        fileprivate mutating func keepMacBook(_ book: (any ConnectionsBook)?) {
-            assert(book == nil || book?.edits != nil, "The Mac's book changes")
-            connections = book
-            connectionEdits = book?.edits
-        }
-
-        /// Keeps the copy of the Mac's connections and the book over it, or `book` in its place.
-        fileprivate mutating func keepReplica(_ store: ConnectionStore?, book: (any ConnectionsBook)? = nil) {
-            replica = store
+            self.keepAwake = keepAwake
+            self.seams = seams
             connections =
-                book
-                ?? store.map {
-                    ServerConnectionsBook(
-                        store: $0,
-                        machineFolder: automations?.folder,
-                        processes: platform.processes,
-                        log: platform.log
+                switch machine {
+                case .userMac(let parts): .own(parts.connections)
+                case .server(let parts):
+                    .copy(
+                        seams.connectionsCopy
+                            ?? ServerConnectionsBook(
+                                store: parts.connections,
+                                machineFolder: parts.automations.part?.folder,
+                                processes: platform.processes,
+                                log: platform.log
+                            )
                     )
+                case .scheduler: .none
                 }
+        }
+
+        var role: Role {
+            switch machine {
+            case .userMac: .userMac
+            case .server: .server
+            case .scheduler: .scheduler
+            }
+        }
+
+        var gitAccess: GitAccess? {
+            if case .server(let parts) = machine { parts.gitAccess } else { nil }
+        }
+
+        var languageServers: LanguageServerSetup? {
+            switch machine {
+            case .userMac(let parts): parts.languageServers
+            case .server(let parts): parts.languageServers
+            case .scheduler: nil
+            }
+        }
+
+        var replica: ConnectionStore? {
+            if case .server(let parts) = machine { parts.connections } else { nil }
+        }
+
+        var automations: MachineAutomations {
+            switch machine {
+            case .userMac(let parts): .served(parts.automations)
+            case .server(let parts):
+                switch parts.automations {
+                case .kept(let automations): .served(automations)
+                case .folderRefused: .folderRefused
+                }
+            case .scheduler: .none
+            }
+        }
+
+        var ask: AskParts? {
+            switch machine {
+            case .userMac(let parts): parts.ask
+            case .server(let parts): parts.ask
+            case .scheduler: nil
+            }
+        }
+
+        var daemon: (any HostDaemonControl)? {
+            if case .server(let parts) = machine { parts.daemon } else { nil }
+        }
+
+        var flowPlugins: FlowPluginSetup? {
+            switch machine {
+            case .userMac(let parts): parts.flowPlugins
+            case .server(let parts): parts.flowPlugins.part
+            case .scheduler: nil
+            }
+        }
+
+        /// Folds a title for the id of a line or set a flow tool adds, as the Mac's flows name them.
+        ///
+        /// The app's on this Mac. A server only lowercases it, as its build lacks the transliteration of full
+        /// Foundation, so the id of a title in another script may differ from the Mac's.
+        var flowFold: @Sendable (String) -> String {
+            if case .userMac(let parts) = machine { parts.flowFold } else { { $0.lowercased() } }
+        }
+
+        var configuration: FrameConnection.Configuration {
+            if case .server(let parts) = machine { parts.configuration } else { FrameConnection.Configuration() }
+        }
+
+        var retireWait: Duration {
+            if case .server(let parts) = machine { parts.retireWait } else { HostEngine.retireWait }
         }
     }
 
@@ -161,6 +212,9 @@ extension HostEngine {
         /// Reads the projects' workspace settings for the engine's maker in place of the disk, such as a test's gate
         /// over it; `nil` reads the disk.
         package var settingsFiles: (any WorkspaceSettingsReading)?
+        /// What a server's agents' connection tools reach in place of the book over its copy of the Mac's connections,
+        /// such as a test's connections in memory; `nil` for that book.
+        package var connectionsCopy: (any ConnectionsBook)?
 
         package init(
             flowCommands: (any ProcessRunner)? = nil,
@@ -170,7 +224,8 @@ extension HostEngine {
             liveSessions: (@Sendable () -> AsyncStream<[AgentPresence]>)? = nil,
             listInventory: (any WorktreeInventory)? = nil,
             deleteParts: DeleteParts = DeleteParts(),
-            settingsFiles: (any WorkspaceSettingsReading)? = nil
+            settingsFiles: (any WorkspaceSettingsReading)? = nil,
+            connectionsCopy: (any ConnectionsBook)? = nil
         ) {
             self.flowCommands = flowCommands
             self.awakeReleaseDelay = awakeReleaseDelay
@@ -180,6 +235,7 @@ extension HostEngine {
             self.listInventory = listInventory
             self.deleteParts = deleteParts
             self.settingsFiles = settingsFiles
+            self.connectionsCopy = connectionsCopy
         }
     }
 
@@ -191,44 +247,29 @@ extension HostEngine {
     ///   - storage: Where it keeps the backlogs, Review's notes and the projects' preferences.
     ///   - adapters: The agents it runs.
     ///   - home: The user's home folder.
-    ///   - languageServers: Where the editors' language servers find their programs.
-    ///   - connections: The Mac's connections; `nil` for none.
-    ///   - automations: The Mac's automations; `nil` for none.
-    ///   - ask: What answers questions about the code of the Mac's copies; `nil` for none.
-    ///   - flowPlugins: Where it builds its agents' flow plugins; `nil` builds none.
-    ///   - flowFold: Folds a title for the id of a line or set a flow tool adds, as the app's windows name them.
+    ///   - parts: What the user's Mac has beyond every host.
     ///   - keepAwake: The user's setting: keep the Mac awake while its agents and automations work.
     /// - Returns: The engine, its role ``Role/userMac``.
-    package static func userMac(  // swiftlint:disable:this function_parameter_count - the app builds each part
+    package static func userMac(  // swiftlint:disable:this function_parameter_count - the app gives each
         identity: Identity,
         platform: any HostPlatform,
         storage: HostStorage,
         adapters: HostAgentAdapters,
         home: URL,
-        languageServers: LanguageServerSetup,
-        connections: (any ConnectionsBook)?,
-        automations: AutomationRunnerParts?,
-        ask: AskParts?,
-        flowPlugins: FlowPluginSetup?,
-        flowFold: @escaping @Sendable (String) -> String,
+        parts: MacEngineParts,
         keepAwake: Bool
     ) -> HostEngine {
-        var given = Given(
-            role: .userMac,
-            identity: identity,
-            platform: platform,
-            storage: storage,
-            adapters: adapters,
-            home: home
+        HostEngine(
+            Given(
+                .userMac(parts),
+                identity: identity,
+                platform: platform,
+                storage: storage,
+                adapters: adapters,
+                home: home,
+                keepAwake: keepAwake
+            )
         )
-        given.languageServers = languageServers
-        given.keepMacBook(connections)
-        given.automations = automations
-        given.ask = ask
-        given.flowPlugins = flowPlugins
-        given.flowFold = flowFold
-        given.keepAwake = keepAwake
-        return HostEngine(given)
     }
 
     /// The engine of a server's daemon.
@@ -239,50 +280,26 @@ extension HostEngine {
     ///   - storage: Where it keeps its data.
     ///   - adapters: The agents it runs and launches.
     ///   - home: The user's home folder.
-    ///   - gitAccess: The server's own way to its projects' remotes.
-    ///   - languageServers: Where the editors' language servers find their programs.
-    ///   - connections: The copy of the Mac's connections it keeps.
-    ///   - automations: The server's automations; `nil` when their folder cannot be made.
-    ///   - ask: What answers questions about the code of the server's copies.
-    ///   - daemon: The daemon the engine runs in.
-    ///   - flowPlugins: Where it builds its agents' flow plugins; `nil` builds none.
-    ///   - configuration: The timings of its connections.
-    ///   - retireWait: How long a Delete waits for the clients to retire the tabs of its folders.
+    ///   - parts: What a server has beyond every host.
     /// - Returns: The engine, its role ``Role/server``.
-    package static func server(  // swiftlint:disable:this function_parameter_count - the daemon builds each part
+    package static func server(  // swiftlint:disable:this function_parameter_count - the daemon gives each
         identity: Identity,
         platform: any HostPlatform,
         storage: HostStorage,
         adapters: HostAgentAdapters,
         home: URL,
-        gitAccess: GitAccess,
-        languageServers: LanguageServerSetup,
-        connections: ConnectionStore,
-        automations: AutomationRunnerParts?,
-        ask: AskParts,
-        daemon: any HostDaemonControl,
-        flowPlugins: FlowPluginSetup?,
-        configuration: FrameConnection.Configuration,
-        retireWait: Duration
+        parts: ServerEngineParts
     ) -> HostEngine {
-        var given = Given(
-            role: .server,
-            identity: identity,
-            platform: platform,
-            storage: storage,
-            adapters: adapters,
-            home: home
+        HostEngine(
+            Given(
+                .server(parts),
+                identity: identity,
+                platform: platform,
+                storage: storage,
+                adapters: adapters,
+                home: home
+            )
         )
-        given.gitAccess = gitAccess
-        given.languageServers = languageServers
-        given.automations = automations
-        given.keepReplica(connections)
-        given.ask = ask
-        given.daemon = daemon
-        given.flowPlugins = flowPlugins
-        given.configuration = configuration
-        given.retireWait = retireWait
-        return HostEngine(given)
     }
 
     /// The engine of the Mac's background program that runs automations: its storage is in memory.
@@ -299,150 +316,85 @@ extension HostEngine {
         adapters: HostAgentAdapters,
         keepAwake: Bool
     ) -> HostEngine {
-        var given = Given(
-            role: .scheduler,
-            identity: identity,
-            platform: platform,
-            storage: .inMemory,
-            adapters: adapters,
-            home: FileManager.default.homeDirectoryForCurrentUser
+        schedulerEngine(identity, platform, adapters, keepAwake: keepAwake, seams: TestSeams())
+    }
+
+    private static func schedulerEngine(
+        _ identity: Identity,
+        _ platform: any HostPlatform,
+        _ adapters: HostAgentAdapters,
+        keepAwake: Bool,
+        seams: TestSeams
+    ) -> HostEngine {
+        HostEngine(
+            Given(
+                .scheduler,
+                identity: identity,
+                platform: platform,
+                storage: .inMemory,
+                adapters: adapters,
+                home: FileManager.default.homeDirectoryForCurrentUser,
+                keepAwake: keepAwake,
+                seams: seams
+            )
         )
-        given.keepAwake = keepAwake
-        return HostEngine(given)
     }
 }
 
 extension HostEngine {
-    /// The engine of the user's Mac for a test, which may leave out any part the app gives its own.
-    ///
-    /// - Parameters:
-    ///   - identity: Who the host is in the handshake.
-    ///   - platform: The Mac.
-    ///   - storage: Where it keeps its data.
-    ///   - adapters: The agents it runs.
-    ///   - home: The user's home folder.
-    ///   - languageServers: Where the editors' language servers find their programs; `nil` runs none.
-    ///   - connections: The Mac's connections; `nil` for none.
-    ///   - automations: The Mac's automations; `nil` for none.
-    ///   - ask: What answers questions about the code of the Mac's copies; `nil` for none.
-    ///   - flowPlugins: Where it builds its agents' flow plugins; `nil` builds none.
-    ///   - flowFold: Folds a title for the id of a line or set a flow tool adds; `nil` only lowercases it.
-    ///   - keepAwake: The user's setting: keep the Mac awake while its agents and automations work.
-    ///   - seams: What the test puts in place of the engine's own parts.
-    /// - Returns: The engine, its role ``Role/userMac``.
-    package static func userMacForTests(
+    package static func userMacForTests(  // swiftlint:disable:this function_parameter_count - as the app gives them
         identity: Identity,
         platform: any HostPlatform,
         storage: HostStorage,
         adapters: HostAgentAdapters,
-        home: URL = FileManager.default.homeDirectoryForCurrentUser,
-        languageServers: LanguageServerSetup? = nil,
-        connections: (any ConnectionsBook)? = nil,
-        automations: AutomationRunnerParts? = nil,
-        ask: AskParts? = nil,
-        flowPlugins: FlowPluginSetup? = nil,
-        flowFold: (@Sendable (String) -> String)? = nil,
-        keepAwake: Bool = false,
-        seams: TestSeams = TestSeams()
+        home: URL,
+        parts: MacEngineParts,
+        keepAwake: Bool,
+        seams: TestSeams
     ) -> HostEngine {
-        var given = Given(
-            role: .userMac,
-            identity: identity,
-            platform: platform,
-            storage: storage,
-            adapters: adapters,
-            home: home
+        HostEngine(
+            Given(
+                .userMac(parts),
+                identity: identity,
+                platform: platform,
+                storage: storage,
+                adapters: adapters,
+                home: home,
+                keepAwake: keepAwake,
+                seams: seams
+            )
         )
-        given.languageServers = languageServers
-        given.keepMacBook(connections)
-        given.automations = automations
-        given.ask = ask
-        given.flowPlugins = flowPlugins
-        if let flowFold { given.flowFold = flowFold }
-        given.keepAwake = keepAwake
-        given.seams = seams
-        return HostEngine(given)
     }
 
-    /// The engine of a server for a test, in no daemon, which may leave out any other part a daemon gives its own.
-    ///
-    /// - Parameters:
-    ///   - identity: Who the host is in the handshake.
-    ///   - platform: The server.
-    ///   - storage: Where it keeps its data.
-    ///   - adapters: The agents it runs and launches.
-    ///   - home: The user's home folder.
-    ///   - gitAccess: The server's own way to its projects' remotes; `nil` for none.
-    ///   - languageServers: Where the editors' language servers find their programs; `nil` runs none.
-    ///   - connections: The copy of the Mac's connections it keeps; `nil` for none.
-    ///   - book: What its agents' connection tools reach in place of the book over `connections`, such as a test's
-    ///     connections in memory.
-    ///   - automations: The server's automations; `nil` for none.
-    ///   - ask: What answers questions about the code of the server's copies; `nil` for none.
-    ///   - flowPlugins: Where it builds its agents' flow plugins; `nil` builds none.
-    ///   - seams: What the test puts in place of the engine's own parts.
-    /// - Returns: The engine, its role ``Role/server``.
-    package static func serverForTests(
+    package static func serverForTests(  // swiftlint:disable:this function_parameter_count - as the daemon gives them
         identity: Identity,
         platform: any HostPlatform,
         storage: HostStorage,
         adapters: HostAgentAdapters,
-        home: URL = FileManager.default.homeDirectoryForCurrentUser,
-        gitAccess: GitAccess? = nil,
-        languageServers: LanguageServerSetup? = nil,
-        connections: ConnectionStore? = nil,
-        book: (any ConnectionsBook)? = nil,
-        automations: AutomationRunnerParts? = nil,
-        ask: AskParts? = nil,
-        flowPlugins: FlowPluginSetup? = nil,
-        seams: TestSeams = TestSeams()
+        home: URL,
+        parts: ServerEngineParts,
+        seams: TestSeams
     ) -> HostEngine {
-        var given = Given(
-            role: .server,
-            identity: identity,
-            platform: platform,
-            storage: storage,
-            adapters: adapters,
-            home: home
+        HostEngine(
+            Given(
+                .server(parts),
+                identity: identity,
+                platform: platform,
+                storage: storage,
+                adapters: adapters,
+                home: home,
+                seams: seams
+            )
         )
-        given.gitAccess = gitAccess
-        given.languageServers = languageServers
-        given.automations = automations
-        given.keepReplica(connections, book: book)
-        given.ask = ask
-        given.flowPlugins = flowPlugins
-        given.seams = seams
-        return HostEngine(given)
     }
 
-    /// The engine of the Mac's background program for a test.
-    ///
-    /// - Parameters:
-    ///   - identity: Who the host is in the handshake.
-    ///   - platform: The Mac.
-    ///   - adapters: The agents its runs start.
-    ///   - storage: Where it keeps its data: in memory, as the program's, unless the test reads what it keeps.
-    ///   - keepAwake: The user's setting: keep the Mac awake while the runs work.
-    ///   - seams: What the test puts in place of the engine's own parts.
-    /// - Returns: The engine, its role ``Role/scheduler``.
     package static func schedulerForTests(
         identity: Identity,
         platform: any HostPlatform,
         adapters: HostAgentAdapters,
-        storage: HostStorage = .inMemory,
         keepAwake: Bool = false,
         seams: TestSeams = TestSeams()
     ) -> HostEngine {
-        var given = Given(
-            role: .scheduler,
-            identity: identity,
-            platform: platform,
-            storage: storage,
-            adapters: adapters,
-            home: FileManager.default.homeDirectoryForCurrentUser
-        )
-        given.keepAwake = keepAwake
-        given.seams = seams
-        return HostEngine(given)
+        schedulerEngine(identity, platform, adapters, keepAwake: keepAwake, seams: seams)
     }
 }

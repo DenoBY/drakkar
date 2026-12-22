@@ -86,7 +86,7 @@ struct BacklogToolCaller: Sendable {
 ///
 /// Each project's backlog is changed as the engine keeps it, task by task as a client's change is, every change written
 /// before the answer. Only reading the main checkout's HEAD for Done runs git.
-struct BacklogTools: ToolService {
+struct BacklogTools {
     static var names: Set<String> { BacklogMCPTools.names }
 
     /// The projects' preferences, which name their workspaces.
@@ -100,13 +100,11 @@ struct BacklogTools: ToolService {
     /// The projects' backlogs.
     let files: ProjectFileStore<BacklogFile>
     /// The engine, which knows the panes and tells the clients of a change.
-    let link: EngineLink
-
-    var names: Set<String> { Self.names }
+    let engine: EngineReach<any BacklogToolsEngine>
 
     /// Runs backlog tool `call.params.tool` for the agent placed in `call.place`, as the client `call.origin` asks
     /// (`nil` for the agent's own call to `/mcp`).
-    func answer(_ call: AgentToolCall, on engine: isolated HostEngine) async -> AgentToolAnswer {
+    func answer(_ call: AgentToolCall, on engine: isolated some BacklogToolsEngine) async -> AgentToolAnswer {
         let params = call.params
         guard params.arguments[BacklogMCPTools.backlogOfKey] == nil else {
             return AgentToolAnswer(text: BacklogToolAnswers.ownBacklogOnly, isError: true)
@@ -165,7 +163,7 @@ struct BacklogTools: ToolService {
     private nonisolated(nonsending) func backlogToolCaller(
         _ agentID: String,
         at place: AgentWorkspace,
-        of engine: HostEngine
+        of engine: some BacklogToolsEngine
     ) async -> BacklogToolCaller {
         let root = URL(filePath: place.project, directoryHint: .isDirectory)
         let rootKey = PathKey.normalized(root)
@@ -415,7 +413,7 @@ struct BacklogTools: ToolService {
         }
         // Every other client reads it again: the one that asked takes it with its answer.
         if changed.withLock({ $0 }) {
-            await (try? link.engine())?.publish(.changed(.backlog, kind: kind, origin: origin), key: project)
+            await (try? engine())?.publish(.changed(.backlog, kind: kind, origin: origin), key: project)
         }
         return outcome.withLock { $0 } ?? .failure(.notLoaded)
     }

@@ -33,7 +33,7 @@ extension SettingsTools {
         of project: ToolProject,
         _ preferences: ProjectPreferences,
         told: ToldSettings,
-        on engine: isolated HostEngine
+        on engine: isolated some SettingsToolsEngine
     ) async -> JSONValue {
         var json: [String: JSONValue] = [:]
         if !project.rootIsRepository {
@@ -135,7 +135,7 @@ extension SettingsTools {
         of project: ToolProject,
         told: ToldSettings,
         window: WindowCall?,
-        on engine: isolated HostEngine
+        on engine: isolated some SettingsToolsEngine
     ) async -> AgentToolAnswer {
         let refuse = { (text: String) in AgentToolAnswer(text: text, isError: true) }
         let id = workspace.name
@@ -175,7 +175,7 @@ extension SettingsTools {
         )
         if let window {
             let apply = WorkspaceToolApply.RunSetup(workspace: workspace.key, full: full, projects: names, wait: limit)
-            return engine.tools.applies.applying(.runSetup(apply), words: .runSetup(words), for: window)
+            return engine.applying(.runSetup(apply), words: .runSetup(words), for: window)
         }
         let running = startGroupSetups(
             targets,
@@ -215,7 +215,7 @@ extension SettingsTools {
         in project: ToolProject,
         told: ToldSettings,
         window: WindowCall?,
-        on engine: isolated HostEngine
+        on engine: isolated some SettingsToolsEngine
     ) async -> Result<[GroupRunTarget], WorkspaceToolRefusal> {
         let command = full ? "full setup" : "setup"
         let roots = project.rootProjects ?? []
@@ -294,7 +294,7 @@ extension SettingsTools {
         of group: WorkspaceGroup,
         full: Bool,
         rows: WorkspaceRowsFacts?,
-        on engine: isolated HostEngine
+        on engine: isolated some SettingsToolsEngine
     ) async -> String? {
         let logged = await engine.runLog.load()
         let id = workspace.name
@@ -304,7 +304,7 @@ extension SettingsTools {
         if row?.busy == .creating || (!byWindow && engine.editScopes.creatingKeys().contains(key)) {
             return WorkspaceSettingsWords.stillCreating(id)
         }
-        if row?.busy == .deleting || engine.removals.removing.contains(key) {
+        if row?.busy == .deleting || engine.foldersBeingRemoved.contains(key) {
             return WorkspaceSettingsWords.beingDeleted(id)
         }
         if row?.setup == .running { return WorkspaceSettingsWords.groupAlreadyRunning(id, full: false) }
@@ -312,7 +312,7 @@ extension SettingsTools {
         if let running = byWindow ? runs.running[key] : runningSetups()[key] {
             return WorkspaceSettingsWords.groupAlreadyRunning(id, full: running.isFull)
         }
-        let waiting = engine.creations.starts.waiting
+        let waiting = engine.waitingStarts
         if row?.setup == .waitingForApproval
             || group.members.contains(where: { waiting[PathKey.normalized($0.worktree)] != nil })
         {
@@ -340,14 +340,14 @@ extension SettingsTools {
         full: Bool,
         folder: String,
         projects: [String],
-        on engine: isolated HostEngine
+        on engine: isolated some SettingsToolsEngine
     ) -> Task<[(name: String, run: WorkspaceCommandRun?)], Never> {
         let command = Self.command(full: full)
         // Running from the check on, with no await between: a call or a Delete alongside is refused.
         markRunning(folder, RunningSetup(isFull: full, command: targets.first.map(command) ?? ""), on: engine)
         return engine.background.run {
             await engine.isolated {
-                await $0.tools.settings.runGroupSetups(targets, full: full, folder: folder, projects: projects, on: $0)
+                await $0.settingsTools.runGroupSetups(targets, full: full, folder: folder, projects: projects, on: $0)
             }
         }
     }
@@ -361,7 +361,7 @@ extension SettingsTools {
         full: Bool,
         folder: String,
         projects: [String],
-        on engine: isolated HostEngine
+        on engine: isolated some SettingsToolsEngine
     ) async -> [(name: String, run: WorkspaceCommandRun?)] {
         defer { markRunning(folder, nil, on: engine) }
         let command = Self.command(full: full)
@@ -405,7 +405,7 @@ extension SettingsTools {
         told: ToldSettings,
         window: WindowCall?,
         agentID: String,
-        on engine: isolated HostEngine
+        on engine: isolated some SettingsToolsEngine
     ) async -> AgentToolAnswer {
         let refuse = { (text: String) in AgentToolAnswer(text: text, isError: true) }
         let key = project.key
@@ -425,7 +425,7 @@ extension SettingsTools {
         if let running = runs.trials[key] { return await answer(running, asked: named, key: key, on: engine) }
         let task = engine.background.run {
             await engine.isolated {
-                await $0.tools.settings.runGroupTrial(
+                await $0.settingsTools.runGroupTrial(
                     chosen,
                     in: project,
                     layout: layout,
@@ -440,7 +440,7 @@ extension SettingsTools {
     }
 
     /// The answer of the trial `running` started by an earlier call, with what it did not try of `asked`.
-    func answer(_ running: EngineTrial, asked: String?, key: String, on engine: isolated HostEngine) async
+    func answer(_ running: EngineTrial, asked: String?, key: String, on engine: isolated some SettingsToolsEngine) async
         -> AgentToolAnswer
     {
         var answer = await answer(running.task, key: key, on: engine)
@@ -458,7 +458,7 @@ extension SettingsTools {
         named name: String?,
         in project: ToolProject,
         told: ToldSettings,
-        on engine: isolated HostEngine
+        on engine: isolated some SettingsToolsEngine
     ) async -> Result<[GroupRunTarget], WorkspaceToolRefusal> {
         let roots = project.rootProjects ?? []
         var chosen: [GroupRunTarget] = []
@@ -512,7 +512,7 @@ extension SettingsTools {
         layout: WorktreeLayout,
         _ preferences: ProjectPreferences,
         agentID: String,
-        on engine: isolated HostEngine
+        on engine: isolated some SettingsToolsEngine
     ) async -> AgentToolAnswer {
         let own = project.rootIsRepository ? [project.root] : []
         let name = await trialName(in: project, roots: own + targets.map(\.project), on: engine)
@@ -600,7 +600,7 @@ extension SettingsTools {
                 }
             ),
             "deleted": .string(
-                await engine.tools.workspaces.deleteTrialGroup(record, named: name, agentID: agentID, on: engine)
+                await engine.deleteTrialGroup(record, named: name, agentID: agentID)
             ),
         ]
         return AgentToolAnswer(text: BacklogToolAnswers.text(of: .object(object)))

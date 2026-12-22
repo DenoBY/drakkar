@@ -1,0 +1,52 @@
+import DrakkarModel
+import DrakkarProtocol
+
+protocol TurnsEngine: AreaEngine {
+    var turns: EngineTurns { get }
+
+    func publish(_ body: HostEventBody, key: String)
+    func agentGone(_ key: String)
+    nonisolated func queueTake(_ fact: AgentTurnFact, of agentID: String)
+    nonisolated func queuePromptLapse(of agentID: String, launch: Int)
+
+    func followWork(of event: AgentEvent)
+    func followWork(of agentID: String, after fact: AgentTurnFact)
+    func followWork(of agentID: String, from before: AgentStatus, to after: AgentStatus)
+
+    func notify(of event: AgentEvent, from before: AgentStatus?)
+    func notifyTurn(of agentID: String, from before: AgentStatus, event: AgentEvent?)
+
+    func followAnswer(_ event: AgentEvent, of agentID: String, hold: AgentHold)
+    func endReportWait(of agentID: String)
+    func scheduleWorkCount()
+
+    func scheduleMergedChildren(after agentID: String)
+    func follow(_ step: DeferredDeleteStep, ofDeferredDeleteOf agentID: String)
+    func dropDeferredDelete(of agentID: String, tells: Bool)
+}
+
+extension HostEngine: TurnsEngine {
+    func followAnswer(_ event: AgentEvent, of agentID: String, hold: AgentHold) {
+        work.followAnswer(event, of: agentID, hold: hold)
+    }
+
+    func endReportWait(of agentID: String) {
+        work.endReportWait(of: agentID, on: self)
+    }
+
+    func scheduleWorkCount() {
+        work.scheduleCount(on: self)
+    }
+
+    func scheduleMergedChildren(after agentID: String) {
+        removals.scheduleMergedChildren(after: agentID, on: self)
+    }
+
+    func follow(_ step: DeferredDeleteStep, ofDeferredDeleteOf agentID: String) {
+        removals.follow(step, ofDeferredDeleteOf: agentID, on: self)
+    }
+
+    func dropDeferredDelete(of agentID: String, tells: Bool) {
+        removals.dropDeferredDelete(of: agentID, tells: tells, on: self)
+    }
+}

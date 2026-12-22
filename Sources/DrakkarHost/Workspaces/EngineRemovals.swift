@@ -78,6 +78,8 @@ final class EngineRemovals {
     var mergeChecks = MergedChildChecks()
     /// The wait of a Delete for the clients to retire the tabs of its folders, by default ``HostEngine/retireWait``.
     let retireWait: RetireWait
+    /// The merges whose askers no longer wait for them.
+    let mergeStops: MergeStops
 
     /// An ask before a Delete's folders go (``DeleteRetiring``).
     struct RetireAsk {
@@ -88,8 +90,9 @@ final class EngineRemovals {
         var answered: CheckedContinuation<DeleteRefusal?, Never>
     }
 
-    init(retireWait: RetireWait) {
+    init(retireWait: RetireWait, mergeStops: MergeStops) {
         self.retireWait = retireWait
+        self.mergeStops = mergeStops
     }
 }
 
@@ -103,7 +106,7 @@ extension EngineRemovals {
     static let turnSettle = Duration.seconds(1)
 
     /// Checks the Delete an agent asked for of its own workspace and keeps it for the end of the agent's turn.
-    func delete(_ request: WorkspaceDeleteRequest, on engine: isolated HostEngine) async -> DeleteAnswer {
+    func delete(_ request: WorkspaceDeleteRequest, on engine: isolated some RemovalsEngine) async -> DeleteAnswer {
         let name = request.told.name
         let key = PathKey.normalized(request.workspace)
         guard engine.places.workspace(of: request.caller).map({ PathKey.normalized($0.folder) }) == key else {
@@ -112,9 +115,9 @@ extension EngineRemovals {
         if let open = dialog(at: key) {
             return .refused(DeleteRefusal(.openDialog(open), of: name))
         }
-        let busy = engine.turns.busyStatuses(in: [key], besides: request.caller)
+        let busy = engine.busyStatuses(in: [key], besides: request.caller)
         if !busy.isEmpty { return .refused(DeleteRefusal(.busy(busy), of: name)) }
-        switch await engine.deleter.check(request, agents: engine.turns.deleteAgents(on: engine)) {
+        switch await engine.deleter.check(request, agents: engine.deleteAgents()) {
         case .success(let checked):
             // Re-check after await: the agent may have asked again or gone meanwhile.
             guard engine.places.isPlaced(request.caller) else {
@@ -140,7 +143,7 @@ extension EngineRemovals {
     ///   - origin: The client that asked.
     ///   - engine: The engine whose workspaces these are.
     /// - Returns: What the removal did, or why the workspace stays.
-    func deleteNow(_ params: WorkspaceDeleteParams, origin: String, on engine: isolated HostEngine) async
+    func deleteNow(_ params: WorkspaceDeleteParams, origin: String, on engine: isolated some RemovalsEngine) async
         -> DeleteDone
     {
         if let confirmed = params.confirmed {
@@ -157,12 +160,12 @@ extension EngineRemovals {
             return refused(DeleteRefusal(.askersOwn, of: name))
         }
         if let open = dialog(at: key) { return refused(DeleteRefusal(.openDialog(open), of: name)) }
-        let busy = engine.turns.busyStatuses(in: [key], besides: request.caller)
+        let busy = engine.busyStatuses(in: [key], besides: request.caller)
         if !busy.isEmpty { return refused(DeleteRefusal(.busy(busy), of: name)) }
         guard claimRemoval(of: key) else { return refused(DeleteRefusal(.beingFinished, of: name)) }
         defer { removing.remove(key) }
         let undo = params.undoSeconds.map(EngineTrash.clientUndo(seconds:))
-        let agents = engine.turns.deleteAgents(on: engine)
+        let agents = engine.deleteAgents()
         let done = await engine.deleter.deleteNow(request, agents: agents, undo: undo) { folders, batch in
             let kept = await engine.isolated {
                 await $0.removals.askToRetire(request, folders: folders, batch: batch, delete: params.id, on: $0)
@@ -178,8 +181,10 @@ extension EngineRemovals {
     }
 
     /// Reads what the user's Delete dialog of a workspace shows (``WorkspaceDeleter/dialogFacts(_:agents:)``).
-    func deleteFacts(_ request: WorkspaceDeleteRequest, on engine: isolated HostEngine) async -> DeleteFactsAnswer {
-        switch await engine.deleter.dialogFacts(request, agents: engine.turns.deleteAgents(on: engine)) {
+    func deleteFacts(_ request: WorkspaceDeleteRequest, on engine: isolated some RemovalsEngine) async
+        -> DeleteFactsAnswer
+    {
+        switch await engine.deleter.dialogFacts(request, agents: engine.deleteAgents()) {
         case .success(let facts): .facts(facts)
         case .failure(let refusal): .refused(refusal)
         }
@@ -194,7 +199,7 @@ extension EngineRemovals {
         _ params: WorkspaceDeleteParams,
         _ confirmed: DeleteConfirmation,
         origin: String,
-        on engine: isolated HostEngine
+        on engine: isolated some RemovalsEngine
     ) async -> DeleteDone {
         let request = params.request
         let name = request.told.name
@@ -204,7 +209,7 @@ extension EngineRemovals {
         }
         defer { removing.remove(key) }
         let undo = params.undoSeconds.map(EngineTrash.clientUndo(seconds:))
-        let agents = engine.turns.deleteAgents(on: engine)
+        let agents = engine.deleteAgents()
         let deleter = engine.deleter
         let done = await deleter.deleteConfirmed(request, confirmed, agents: agents, undo: undo) { folders, batch in
             let kept = await engine.isolated {
@@ -229,7 +234,7 @@ extension EngineRemovals {
         _ params: WorkspaceDeleteParams,
         _ merged: AfterMerge,
         origin: String,
-        on engine: isolated HostEngine
+        on engine: isolated some RemovalsEngine
     ) async -> DeleteDone {
         let request = params.request
         let name = request.told.name
@@ -252,7 +257,7 @@ extension EngineRemovals {
         guard claimRemoval(of: key) else { return refused(DeleteRefusal(.beingFinished, of: name)) }
         defer { removing.remove(key) }
         let undo = params.undoSeconds.map(EngineTrash.clientUndo(seconds:))
-        let agents = engine.turns.deleteAgents(on: engine)
+        let agents = engine.deleteAgents()
         let deleter = engine.deleter
         let done = await deleter.deleteAfterMerge(request, merged, agents: agents, undo: undo) { folders, batch in
             let kept = await engine.isolated {
@@ -269,7 +274,8 @@ extension EngineRemovals {
 
     /// Runs the Delete the agent of `agentID` deferred when `step` says its turn is over, or drops it when the turn
     /// ended otherwise.
-    func follow(_ step: DeferredDeleteStep, ofDeferredDeleteOf agentID: String, on engine: isolated HostEngine) {
+    func follow(_ step: DeferredDeleteStep, ofDeferredDeleteOf agentID: String, on engine: isolated some RemovalsEngine)
+    {
         guard deferred[agentID] != nil || deferredGroups[agentID] != nil else { return }
         switch step {
         case .waits: break
@@ -287,8 +293,8 @@ extension EngineRemovals {
     ///   - agentID: The agent's pane.
     ///   - tells: Tells the clients the workspace stays, with why; false when its pane closed.
     ///   - engine: The engine whose workspaces these are.
-    func dropDeferredDelete(of agentID: String, tells: Bool, on engine: isolated HostEngine) {
-        let agent = engine.turns.kind(of: agentID)
+    func dropDeferredDelete(of agentID: String, tells: Bool, on engine: isolated some RemovalsEngine) {
+        let agent = engine.followedAgent(of: agentID)
         let ended = DeleteRefusal(reason: RemovalSnapshot.turnEndedUnfinished(agent: agent))
         if let group = deferredGroups.removeValue(forKey: agentID), tells {
             tellEnd(of: group.request, group.group, GroupDeleteDone(outcome: .kept(ended)), delete: nil, on: engine)
@@ -298,7 +304,7 @@ extension EngineRemovals {
     }
 
     /// Deletes the workspace the agent of `agentID` deferred to the end of its turn, after the turn settled.
-    private func runDeferredDelete(of agentID: String, on engine: isolated HostEngine) async {
+    private func runDeferredDelete(of agentID: String, on engine: isolated some RemovalsEngine) async {
         if let group = deferredGroups.removeValue(forKey: agentID) {
             return await runDeferredGroupDelete(group.request, asked: group.group, on: engine)
         }
@@ -317,7 +323,7 @@ extension EngineRemovals {
             return
         }
         defer { removing.remove(key) }
-        let ran = await engine.deleter.run(deferred, agents: engine.turns.deleteAgents(on: engine)) { folders, batch in
+        let ran = await engine.deleter.run(deferred, agents: engine.deleteAgents()) { folders, batch in
             let kept = await engine.isolated {
                 await $0.removals.askToRetire(request, folders: folders, batch: batch, on: $0)
             }
@@ -339,7 +345,7 @@ extension EngineRemovals {
         folders: [URL],
         batch: UUID,
         delete: UUID? = nil,
-        on engine: isolated HostEngine
+        on engine: isolated some RemovalsEngine
     ) async -> DeleteRefusal? {
         let retiring = DeleteRetiring(
             id: UUID(),
@@ -359,7 +365,7 @@ extension EngineRemovals {
     ///
     /// - Returns: Why a client keeps the workspace, one that did not answer in time too; `nil` once they retired the
     ///   tabs, or when no client follows.
-    func askToRetire(_ retiring: DeleteRetiring, on engine: isolated HostEngine) async -> DeleteRefusal? {
+    func askToRetire(_ retiring: DeleteRetiring, on engine: isolated some RemovalsEngine) async -> DeleteRefusal? {
         let waiting = engine.subscribers(of: .workspaces)
         guard !waiting.isEmpty else { return nil }
         let id = retiring.id
@@ -384,9 +390,9 @@ extension EngineRemovals {
 
     /// Takes the workspaces a client's Review dialogs are open about and what its window runs in them, in place of
     /// those it told before.
-    func tell(_ params: WorkspaceDialogsParams, by origin: String, on engine: isolated HostEngine) {
+    func tell(_ params: WorkspaceDialogsParams, by origin: String, on engine: isolated some RemovalsEngine) {
         dialogs[origin] = params.dialogs.isEmpty ? nil : params.dialogs
-        engine.tools.settings.tellRunning(params.running, by: origin)
+        engine.tellRunning(params.running, by: origin)
     }
 
     /// Answers what a client tells of its Deletes — its answer to an ask, the dialogs it has open — on the engine as the
@@ -399,7 +405,7 @@ extension EngineRemovals {
         _ message: [UInt8],
         of origin: String,
         connection: FrameConnection,
-        on engine: isolated HostEngine
+        on engine: isolated some RemovalsEngine
     ) -> Bool {
         guard Self.deleteWords.contains(method) else { return false }
         do throws(RPCErrorObject) {
@@ -431,7 +437,7 @@ extension EngineRemovals {
     }
 
     /// Takes what a purge of the engine's trash did: the last teardown of each project, and the clients are told.
-    func trashPurged(_ purge: TrashPurge, on engine: isolated HostEngine) async {
+    func trashPurged(_ purge: TrashPurge, on engine: isolated some RemovalsEngine) async {
         for done in purge.result.teardowns {
             let project = URL(filePath: done.record.projectRoot, directoryHint: .isDirectory)
             let run = RemovedWorkspaceRun(workspace: done.record.teardown?.workspace ?? done.record.name, run: done.run)
@@ -457,7 +463,7 @@ extension EngineRemovals {
         _ outcome: DeleteEnded.Outcome,
         carried: CarriedAgentFiles? = nil,
         target: String? = nil,
-        on engine: isolated HostEngine
+        on engine: isolated some RemovalsEngine
     ) {
         tellEnd(of: deferred.request, outcome, carried: carried, target: target, delete: nil, on: engine)
     }
@@ -477,7 +483,7 @@ extension EngineRemovals {
         carried: CarriedAgentFiles?,
         target: String?,
         delete: UUID?,
-        on engine: isolated HostEngine
+        on engine: isolated some RemovalsEngine
     ) {
         var folders: [URL] = []
         if case .removed(let result, _) = outcome {
@@ -498,7 +504,7 @@ extension EngineRemovals {
         publish(DeleteNews.ended(ended), about: request.workspace, on: engine)
     }
 
-    func publish(_ news: DeleteNews, about workspace: URL, on engine: isolated HostEngine) {
+    func publish(_ news: DeleteNews, about workspace: URL, on engine: isolated some RemovalsEngine) {
         engine.publish(.delete(news), key: workspace.path(percentEncoded: false))
     }
 

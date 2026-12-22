@@ -10,7 +10,7 @@ import DrakkarProtocol
 /// The `connectionBook.*` group: Settings › Connections of the user's Mac reading and changing its connections through
 /// the engine, which only an engine whose book changes them serves.
 struct ConnectionBookService: CallService {
-    let link: EngineLink
+    let engine: EngineReach<any ConnectionBookEngine>
 
     var group: String { "connectionBook" }
 
@@ -19,7 +19,7 @@ struct ConnectionBookService: CallService {
         guard request.method == call.method else {
             throw RPCErrorObject(code: RPCErrorObject.invalidParams, message: "params of another method")
         }
-        let engine = try link.engine()
+        let engine = try self.engine()
         do throws(ConnectionsBookError) {
             return try await engine.answerConnectionBook(request, origin: call.origin)
         } catch {
@@ -63,14 +63,14 @@ final class EngineConnections {
     /// sync changes; on the user's Mac `connectionBook.*` of its book, which Settings › Connections changes.
     static func services(
         for role: HostEngine.Role,
-        book: (any ConnectionsBook)?,
         replica: ConnectionStore?,
         processes: any ProcessRunner,
         link: EngineLink
     ) -> [any CallService] {
         switch role {
-        case .server: replica.map { [ConnectionService(store: $0, processes: processes, link: link)] } ?? []
-        case .userMac: book == nil ? [] : [ConnectionBookService(link: link)]
+        case .server:
+            replica.map { [ConnectionService(store: $0, processes: processes, engine: link.narrowed { $0 })] } ?? []
+        case .userMac: [ConnectionBookService(engine: link.narrowed { $0 })]
         case .scheduler: []
         }
     }
@@ -87,7 +87,7 @@ extension EngineConnections {
     ///   - engine: The engine whose connections these are.
     /// - Returns: How to answer it.
     /// - Throws: ``ConnectionsBookError`` with why the book refused.
-    func answer(_ call: ConnectionBookCall, origin: String, on engine: isolated HostEngine)
+    func answer(_ call: ConnectionBookCall, origin: String, on engine: isolated some ConnectionsEngine)
         async throws(ConnectionsBookError) -> CallReply
     {
         let edits = try changing(on: engine)
@@ -115,7 +115,7 @@ extension EngineConnections {
         _ call: ConnectionBookCall,
         edits: any ConnectionsBookEdits,
         origin: String,
-        on engine: isolated HostEngine
+        on engine: isolated some ConnectionsEngine
     ) async throws(ConnectionsBookError) -> CallReply {
         switch call {
         case .save(let connection, let shown):
@@ -145,7 +145,7 @@ extension EngineConnections {
         return .value(Empty())
     }
 
-    private func bookView(_ edits: any ConnectionsBookEdits, on engine: isolated HostEngine)
+    private func bookView(_ edits: any ConnectionsBookEdits, on engine: isolated some ConnectionsEngine)
         async throws(ConnectionsBookError) -> ConnectionBookView
     {
         let snapshot = try await engine.connectionsBook?.snapshot() ?? ConnectionsSnapshot()
@@ -158,7 +158,7 @@ extension EngineConnections {
         _ call: ConnectionBookCall,
         edits: any ConnectionsBookEdits,
         origin: String,
-        on engine: isolated HostEngine
+        on engine: isolated some ConnectionsEngine
     ) async throws(ConnectionsBookError) -> [ConnectionRename] {
         // Values the start erases would go with a name that moves before it ends.
         await edits.removeLeftValues()
@@ -185,7 +185,7 @@ extension EngineConnections {
         _ call: ConnectionBookCall,
         edits: any ConnectionsBookEdits,
         origin: String,
-        on engine: isolated HostEngine
+        on engine: isolated some ConnectionsEngine
     ) async throws(ConnectionsBookError) -> CallReply {
         switch call {
         case .stageAdditions(let additions):
@@ -224,7 +224,7 @@ extension EngineConnections {
     private func stage(
         _ additions: [ConnectionAddition],
         edits: any ConnectionsBookEdits,
-        on engine: isolated HostEngine
+        on engine: isolated some ConnectionsEngine
     ) async throws(ConnectionsBookError) -> ConnectionStaging {
         await edits.removeLeftValues()
         let names = additions.map(\.connection.name)
@@ -245,7 +245,9 @@ extension EngineConnections {
     }
 
     /// Refuses names a connection has.
-    private func checkFree(_ names: [String], on engine: isolated HostEngine) async throws(ConnectionsBookError) {
+    private func checkFree(_ names: [String], on engine: isolated some ConnectionsEngine)
+        async throws(ConnectionsBookError)
+    {
         let current = try await engine.connectionsBook?.snapshot() ?? ConnectionsSnapshot()
         if let taken = names.first(where: { current.entry(named: $0) != nil }) {
             throw ConnectionsBookError.nameTaken(taken)
@@ -256,7 +258,7 @@ extension EngineConnections {
         _ staged: EngineConnectionStagings.Staged,
         edits: any ConnectionsBookEdits,
         origin: String,
-        on engine: isolated HostEngine
+        on engine: isolated some ConnectionsEngine
     ) async throws(ConnectionsBookError) {
         defer { tellChanged(renames: [], origin: origin, on: engine) }
         switch staged {
@@ -282,7 +284,7 @@ extension EngineConnections {
     private func takeBack(
         _ staged: EngineConnectionStagings.Staged,
         edits: any ConnectionsBookEdits,
-        on engine: isolated HostEngine
+        on engine: isolated some ConnectionsEngine
     ) async {
         switch staged {
         case .additions(let connections): await eraseValues(of: connections.map(\.name), edits: edits, on: engine)
@@ -293,7 +295,7 @@ extension EngineConnections {
     /// Keeps a staging for its commit, taking it back once ``ConnectionStaging/lifetime`` passes without one, or at the
     /// engine's stop: values never stay without the save they were written for, as a new SSH key would without the
     /// settings that use it.
-    private func keepStaged(_ staged: EngineConnectionStagings.Staged, on engine: isolated HostEngine)
+    private func keepStaged(_ staged: EngineConnectionStagings.Staged, on engine: isolated some ConnectionsEngine)
         -> ConnectionStaging
     {
         let id = UUID()
@@ -306,7 +308,7 @@ extension EngineConnections {
         return ConnectionStaging(id: id)
     }
 
-    private func stagingOutlived(_ id: UUID, on engine: isolated HostEngine) async {
+    private func stagingOutlived(_ id: UUID, on engine: isolated some ConnectionsEngine) async {
         guard let staged = stagings.staged.removeValue(forKey: id), let edits = engine.connectionEdits else {
             return
         }
@@ -314,7 +316,11 @@ extension EngineConnections {
     }
 
     /// Removes every value of connections that were never added: nothing else has their names.
-    private func eraseValues(of names: [String], edits: any ConnectionsBookEdits, on engine: isolated HostEngine)
+    private func eraseValues(
+        of names: [String],
+        edits: any ConnectionsBookEdits,
+        on engine: isolated some ConnectionsEngine
+    )
         async
     {
         for name in names {
@@ -322,7 +328,7 @@ extension EngineConnections {
                 try await edits.eraseValues(of: name, revoking: engine.background)
             } catch {
                 // The next start removes values no connection names.
-                engine.platform.log.error("Values of a connection not added stayed", error: error)
+                engine.log.error("Values of a connection not added stayed", error: error)
             }
         }
     }

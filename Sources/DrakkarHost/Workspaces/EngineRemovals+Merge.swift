@@ -12,7 +12,7 @@ import DrakkarProtocol
 // dialog, its notices and its dialogs' answers.
 extension EngineRemovals {
     /// Reads what the Merge dialog of a workspace shows.
-    func mergeFacts(_ request: MergeRequest, on engine: isolated HostEngine) async -> MergeFactsAnswer {
+    func mergeFacts(_ request: MergeRequest, on engine: isolated some RemovalsEngine) async -> MergeFactsAnswer {
         do {
             guard let read = try await engine.merger.read(request) else { return .noBranch }
             return .facts(read.facts)
@@ -28,7 +28,7 @@ extension EngineRemovals {
     ///
     /// A Delete after the merge runs once the merge let the workspace go, by the checks of a Delete after a merge
     /// (``deleteAfterMerge(_:_:origin:on:)``), with what the merge read: the client's word is not taken for it.
-    func merge(_ params: MergeParams, origin: String, on engine: isolated HostEngine) async -> MergeDone {
+    func merge(_ params: MergeParams, origin: String, on engine: isolated some RemovalsEngine) async -> MergeDone {
         let request = params.request
         let key = PathKey.normalized(request.workspace)
         let refused = { (hold: WorkspaceHold) in
@@ -37,17 +37,17 @@ extension EngineRemovals {
         if !request.byUser {
             // The asking client checks its own dialogs as they are now: what it told may be a moment old.
             if let open = dialog(at: key, besides: origin) { return refused(.openDialog(open)) }
-            let busy = engine.turns.busyStatuses(in: [key], besides: request.caller)
+            let busy = engine.busyStatuses(in: [key], besides: request.caller)
             if !busy.isEmpty { return refused(.busy(busy)) }
         }
         guard claimRemoval(of: key) else {
-            engine.mergeStops.end(params.id)
+            mergeStops.end(params.id)
             return refused(.beingFinished)
         }
-        let stops = engine.mergeStops
-        let agents = engine.turns.mergeAgents(on: engine)
+        let stops = mergeStops
+        let agents = engine.mergeAgents()
         let ran = await engine.merger.run(params, agents: agents) { stops.isStopped(params.id) }
-        engine.mergeStops.end(params.id)
+        mergeStops.end(params.id)
         releaseRemoval(of: key)
         // A branch that went in now, not one merged already, moves the tasks worked on there, before a Delete after it
         // sends them back to Todo.
@@ -67,7 +67,7 @@ extension EngineRemovals {
         _ ran: WorkspaceMerger.Ran,
         params: MergeParams,
         origin: String,
-        on engine: isolated HostEngine
+        on engine: isolated some RemovalsEngine
     ) async -> MergeDone {
         let request = params.request
         let key = PathKey.normalized(request.workspace)
@@ -105,7 +105,7 @@ extension EngineRemovals {
         done: MergeDone,
         request: MergeRequest,
         key: String,
-        on engine: isolated HostEngine
+        on engine: isolated some RemovalsEngine
     ) async -> MergeDone {
         let answer = await self.delete(delete, on: engine)
         var done = done
@@ -132,7 +132,8 @@ extension EngineRemovals {
     /// once the Delete after it kept the workspace.
     ///
     /// - Returns: The files that got them; `nil` when a Merge or Delete of the workspace runs meanwhile.
-    private func marksOpenConflicts(of request: MergeRequest, key: String, on engine: isolated HostEngine) async
+    private func marksOpenConflicts(of request: MergeRequest, key: String, on engine: isolated some RemovalsEngine)
+        async
         -> MarkedAgentFiles?
     {
         // Written under the claim: a Delete of it meanwhile would remove the folder under the write.

@@ -36,12 +36,13 @@ final class AgentWorkspacesHarness {
         state = environment["DRAKKAR_HARNESS_STATE"] ?? "nested"
         let homes = SandboxHomes(root: root)
         let trash = FileFlowStore.trash(into: root.appending(path: "Trash", directoryHint: .isDirectory))
-        let thisMac = AppDelegate.makeThisMac(
-            trash: { _ = try trash($0) },
+        let thisMac = HarnessMac.make(
+            folder: AppSupportFolder(url: root.appending(path: "host", directoryHint: .isDirectory)),
+            trash: trash,
             storage: .inMemory,
             claude: homes.claude,
             home: homes.home
-        )
+        ).host
         let git = HostGitClient(client: thisMac.client)
         var settings = Settings()
         settings.worktreesFolder = root.appending(path: "wt").path(percentEncoded: false)

@@ -87,11 +87,9 @@ struct SettingsSaveAsk {
 // (`ToolApplies`) and makes the trial workspace (`+Trials`).
 //
 // It lives on its engine's actor: what reads or changes it takes that engine.
-final class SettingsTools: ToolService {
+final class SettingsTools {
     /// The workspace settings tools the engine answers.
     static var names: Set<String> { WorkspaceSettingsMCPTools.names }
-
-    var names: Set<String> { Self.names }
 
     var runs = EngineSettingsRuns()
 
@@ -104,7 +102,7 @@ final class SettingsTools: ToolService {
         if case .pane(.settings(let facts, _)) = context { facts } else { nil }
     }
 
-    func answer(_ call: AgentToolCall, on engine: isolated HostEngine) async -> AgentToolAnswer {
+    func answer(_ call: AgentToolCall, on engine: isolated some SettingsToolsEngine) async -> AgentToolAnswer {
         let (params, place, origin) = (call.params, call.place, call.origin)
         let refuse = { (text: String) in AgentToolAnswer(text: text, isError: true) }
         let folder = URL(filePath: place.folder, directoryHint: .isDirectory)
@@ -119,7 +117,7 @@ final class SettingsTools: ToolService {
         let kept = await keptPreferences(of: settings, on: engine)
         // Re-check after await: the pane may have been forgotten or retired meanwhile.
         guard engine.toolPlace(of: params.agentID) == place else {
-            return refuse(HostEngine.unknownPane(params.agentID))
+            return refuse(DrakkarMCPTools.noPane(params.agentID))
         }
         if params.tool == WorkspaceSettingsMCPTools.workspaceSetupGuide {
             return guide(params.arguments, of: project, on: engine)
@@ -133,7 +131,7 @@ final class SettingsTools: ToolService {
             let tool = WorkspaceSettingsMCPTools.workspaceSettings
             return refuse("`\(unknown)` is not an argument: \(tool) takes only project.")
         }
-        let told = ToldSettings(mac: engine.flows.macSettings, window: settings, kept: kept)
+        let told = ToldSettings(mac: engine.macSettings, window: settings, kept: kept)
         let (preferences, named): (ProjectPreferences, String?)
         switch Self.asked(params.arguments, of: project, told: told) {
         case .success(let found): (preferences, named) = found
@@ -176,7 +174,7 @@ final class SettingsTools: ToolService {
 
     /// The preferences the machine keeps of each project `window` names, by normalized root; none for an agent's own
     /// call to `/mcp`.
-    private func keptPreferences(of window: SettingsToolFacts?, on engine: isolated HostEngine) async
+    private func keptPreferences(of window: SettingsToolFacts?, on engine: isolated some SettingsToolsEngine) async
         -> [String: ProjectPreferences]
     {
         var kept: [String: ProjectPreferences] = [:]
@@ -206,7 +204,11 @@ final class SettingsTools: ToolService {
     }
 
     /// `workspace_setup_guide`: the rules of a good setup, with those of a folder of several repositories in one.
-    private func guide(_ arguments: [String: JSONValue], of project: ToolProject, on engine: isolated HostEngine)
+    private func guide(
+        _ arguments: [String: JSONValue],
+        of project: ToolProject,
+        on engine: isolated some SettingsToolsEngine
+    )
         -> AgentToolAnswer
     {
         if let unknown = arguments.keys.sorted().first {
@@ -264,7 +266,7 @@ final class SettingsTools: ToolService {
         in project: ToolProject,
         _ preferences: ProjectPreferences,
         told: ToldSettings,
-        on engine: isolated HostEngine
+        on engine: isolated some SettingsToolsEngine
     ) async -> AgentToolAnswer {
         if named == nil, project.rootProjects != nil {
             let summary = await folderSummary(of: project, preferences, told: told, on: engine)
@@ -286,7 +288,7 @@ final class SettingsTools: ToolService {
         of target: SettingsProject,
         in project: ToolProject,
         window: SettingsToolFacts?,
-        on engine: isolated HostEngine
+        on engine: isolated some SettingsToolsEngine
     ) async -> JSONValue {
         var object = await settingsObject(of: target, on: engine)
         if let window {
@@ -374,7 +376,11 @@ final class SettingsTools: ToolService {
     /// `save_workspace_settings`: the user keeps the project's settings on the Mac, so the Mac's window saves them as it
     /// saves its own agents', and its answer is the agent's; with no Mac to save them, or one that does not show the
     /// agent's pane, the call is refused.
-    private func saveSettings(_ params: AgentToolParams, in project: ToolProject, on engine: isolated HostEngine) async
+    private func saveSettings(
+        _ params: AgentToolParams,
+        in project: ToolProject,
+        on engine: isolated some SettingsToolsEngine
+    ) async
         -> AgentToolAnswer
     {
         if case .failure(let error) = WorkspaceSettingsArguments.parse(params.arguments) {
@@ -391,7 +397,7 @@ final class SettingsTools: ToolService {
             // swiftlint:disable:next unowned_task - the call's own timer, which ends in a hop into the actor
             Task {
                 try? await Task.sleep(for: limit)
-                engine.tools.settings.endSave(save.id, with: nil)
+                engine.settingsTools.endSave(save.id, with: nil)
             }
         }
         return answer ?? notSaved
@@ -401,7 +407,7 @@ final class SettingsTools: ToolService {
     ///
     /// One client at a time: two Macs that show the agent would each save, and the second save would land on the
     /// first's.
-    private func askNextClient(_ id: UUID, on engine: isolated HostEngine) {
+    private func askNextClient(_ id: UUID, on engine: isolated some SettingsToolsEngine) {
         guard var ask = runs.saves[id] else { return }
         let connected = engine.subscribers(of: .agentStarts)
         while let next = ask.left.first, !connected.contains(next) { ask.left.removeFirst() }
@@ -414,13 +420,13 @@ final class SettingsTools: ToolService {
         // swiftlint:disable:next unowned_task - the call's own timer, which ends in a hop into the actor
         Task {
             try? await Task.sleep(for: limit)
-            engine.tools.settings.settingsSaved(AgentSettingsSaved(id: id, answer: nil), by: client, on: engine)
+            engine.settingsTools.settingsSaved(AgentSettingsSaved(id: id, answer: nil), by: client, on: engine)
         }
     }
 
     /// Takes a client's answer to the save `saved` names: `nil` from one that does not show the agent's pane, and the
     /// next client is asked.
-    func settingsSaved(_ saved: AgentSettingsSaved, by origin: String, on engine: isolated HostEngine) {
+    func settingsSaved(_ saved: AgentSettingsSaved, by origin: String, on engine: isolated some SettingsToolsEngine) {
         guard var ask = runs.saves[saved.id], ask.left.first == origin else { return }
         if let answer = saved.answer { return endSave(saved.id, with: answer) }
         ask.left.removeFirst()
@@ -434,7 +440,7 @@ final class SettingsTools: ToolService {
     }
 
     /// Asks the next client of each save the client `origin`, gone, was asked to make.
-    func clientGone(_ origin: String, on engine: isolated HostEngine) {
+    func clientGone(_ origin: String, on engine: isolated some SettingsToolsEngine) {
         runs.toldRunning[origin] = nil
         for (id, var ask) in runs.saves where ask.left.contains(origin) {
             let wasAsked = ask.left.first == origin

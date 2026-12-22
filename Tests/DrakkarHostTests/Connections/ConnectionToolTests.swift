@@ -73,7 +73,7 @@ struct ConnectionToolTests {
 
     /// `OWN` bound to the project, `ops.web` an SSH host in the folder `ops` bound to it, `SHARED` bound to it and
     /// another project, `ZEBRA` only to the other, `FREE` to no one, `logs` a server bound to the project.
-    private static func book(changes: Bool = true) -> MemoryConnectionsBook {
+    private static func book() -> MemoryConnectionsBook {
         let logs = Connection(
             name: "logs",
             kind: .mcpStdio(MCPStdioServer(command: "logs-server", env: ["TOKEN": "${LOGS_TOKEN}"]))
@@ -91,8 +91,7 @@ struct ConnectionToolTests {
                     "logs": own,
                 ]
             ),
-            values: [SecretKey(connection: "OWN", name: "OWN")],
-            changes: changes
+            values: [SecretKey(connection: "OWN", name: "OWN")]
         )
     }
 
@@ -134,7 +133,7 @@ struct ConnectionToolTests {
 
     @Test("A server takes no window's word that the caller is its Scratch's agent: it has no connection tool")
     func aServerRefusesAWindowsScratch() async throws {
-        let fixture = try await Fixture(Self.book(changes: false), role: .server)
+        let fixture = try await Fixture(Self.book(), role: .server)
         for tool in [AutomationMCPTools.connectionList, AutomationMCPTools.connectionCall] {
             let answer = try await fixture.scratch(tool)
             #expect(answer.isError && answer.text == DrakkarMCPTools.noTool(tool), "\(answer.text)")
@@ -271,7 +270,7 @@ struct ConnectionToolTests {
 
     @Test("A server's copy of the Mac's connections changes nothing: save and delete say only the Mac does")
     func aCopyChangesNothing() async throws {
-        let fixture = try await Fixture(Self.book(changes: false), role: .server)
+        let fixture = try await Fixture(Self.book(), role: .server)
         let saved = try await fixture.call(AutomationMCPTools.connectionSave, ["name": "NEW", "kind": "secret"])
         #expect(saved.isError && saved.text == ConnectionToolRules.onlyOnTheMac)
         let deleted = try await fixture.call(AutomationMCPTools.connectionDelete, ["name": "OWN"])

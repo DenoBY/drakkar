@@ -1,0 +1,14 @@
+import DrakkarModel
+import DrakkarProtocol
+
+protocol AgentServiceEngine: AreaEngine {
+    func agentTerminal(for params: AgentRunParams) async throws(HostError) -> TerminalOpenParams
+    func answerClientTool(_ params: AgentToolParams, origin: String) async -> AgentToolAnswer
+    func toolList(_ params: AgentToolListParams) async -> AgentToolList
+    func keepMacSettings(_ settings: MacAgentSettings)
+    func settingsSaved(_ saved: AgentSettingsSaved, by origin: String)
+    func stopSetup(at key: String)
+    func countWorkNow() async
+}
+
+extension HostEngine: AgentServiceEngine {}

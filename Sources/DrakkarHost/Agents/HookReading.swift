@@ -25,11 +25,12 @@ struct HookReading: Sendable {
     let alwaysWritable: [URL]
     /// The notes of moves that the agents of moved sessions read with their next prompt here.
     let moveNotes: MoveNotes
+    let flowChecks: FlowChecks
     let log: DrakkarLog
     /// When a hook comes (``AgentTurnTimings/now``).
     let now: @Sendable () -> Date
 
-    func queueRead(_ request: HookRequest, for engine: HostEngine) -> HookOrder.Pending<HookReceipt> {
+    func queueRead(_ request: HookRequest, for engine: some HookReadingEngine) -> HookOrder.Pending<HookReceipt> {
         let receivedAt = now()
         let read = order.enqueue { await readInOrder(request, receivedAt: receivedAt, for: engine) }
         // The answer to an edit waits for nothing queued after it.
@@ -57,21 +58,23 @@ struct HookReading: Sendable {
     }
 
     /// The body is parsed before the engine's actor takes it: a large hook holds up nothing else.
-    func read(_ request: HookRequest, for engine: HostEngine) async -> HookReceipt {
+    func read(_ request: HookRequest, for engine: some HookReadingEngine) async -> HookReceipt {
         await answer(await readInOrder(request, receivedAt: now(), for: engine), to: request)
     }
 
     /// Reads a hook or a status line as ``read(_:for:)`` does, without its answer to an edit, as of `receivedAt`, when
     /// it came.
-    private func readInOrder(_ request: HookRequest, receivedAt: Date, for engine: HostEngine) async -> HookReceipt {
+    private func readInOrder(_ request: HookRequest, receivedAt: Date, for engine: some HookReadingEngine) async
+        -> HookReceipt
+    {
         guard let input = HostAgents.parse(request, in: adapters) else {
             if request.route == .hook { log.error("Unreadable hook event") }
             return HookReceipt(answer: .badRequest)
         }
-        var receipt = await engine.isolated { $0.turns.read(input, of: request, receivedAt: receivedAt, on: $0) }
+        var receipt = await engine.takeHook(input, of: request, receivedAt: receivedAt)
         receipt.edit = input.edit
         let read = receipt
-        if let context = await engine.isolated({ await $0.work.startContext(of: read, request, on: $0) }) {
+        if let context = await engine.startContext(of: read, request) {
             receipt.answer = .json(context)
         }
         if request.agentID != nil, let note = moveNote(of: receipt) {
@@ -79,6 +82,13 @@ struct HookReading: Sendable {
             receipt.reply = .context
         }
         return receipt
+    }
+
+    func flowCheckReply(_ request: HookRequest, for engine: some HookReadingEngine) async -> Data? {
+        guard let call = request.flow, let dialect = adapters[request.agent]?.agent.flowDialect else { return nil }
+        return await flowChecks.reply(to: Data(request.body), dialect: dialect) {
+            await engine.flowCheckTarget(ofAgent: request.agentID, call)
+        }
     }
 
     /// The note of the move a session's agent reads with its first prompt here, the prompt the hook just read told:

@@ -18,12 +18,12 @@ extension WorkspaceTools {
         of workspace: ToolWorkspace,
         in project: ToolProject,
         caller: String,
-        on engine: isolated HostEngine
+        on engine: isolated some WorkspaceToolsEngine
     ) async -> WorkspaceDeleteRequest? {
         guard let layout = project.layout else { return nil }
         var told = Self.told(name: workspace.name, preferences: await engine.preferences.entry(for: project.root))
         // The setups the engine and its clients run count as the window's would: the Delete refuses, naming them.
-        let running = engine.tools.settings.runningSetups()
+        let running = engine.runningSetups()
         told.runningSetups = running.mapValues(\.command)
         told.runningFullSetups = running.filter(\.value.isFull).map(\.key)
         return WorkspaceDeleteRequest(
@@ -51,7 +51,7 @@ extension WorkspaceTools {
         _ call: AgentToolCall,
         from caller: ToolWorkspace,
         in project: ToolProject,
-        on engine: isolated HostEngine
+        on engine: isolated some WorkspaceToolsEngine
     ) async -> AgentToolAnswer {
         let (params, place, origin) = (call.params, call.place, call.origin)
         let agentID = params.agentID
@@ -85,7 +85,7 @@ extension WorkspaceTools {
             let facts = await mergeFacts(of: workspace, in: project, caller: agentID, on: engine)
             // Re-check after await: the pane may have been forgotten, retired or moved meanwhile.
             guard engine.toolPlace(of: agentID) == place else {
-                return AgentToolAnswer(text: HostEngine.unknownPane(agentID), isError: true)
+                return AgentToolAnswer(text: DrakkarMCPTools.noPane(agentID), isError: true)
             }
             let ask = AgentMergeAsk(
                 facts: facts,
@@ -113,11 +113,11 @@ extension WorkspaceTools {
         of workspace: ToolWorkspace,
         in project: ToolProject,
         caller: String,
-        on engine: isolated HostEngine
+        on engine: isolated some WorkspaceToolsEngine
     ) async -> WorkspaceChangeFacts {
         var facts = WorkspaceChangeFacts(workspace: workspace.key)
         if let group = workspace.group {
-            let told = await engine.removals.groupDeleteTold(of: group, on: engine).group
+            let told = await engine.groupDeleteTold(of: group).group
             // A refusal names a folder a target is checked out in by its folder's name.
             let request = GroupMergeRequest(
                 delete: GroupDeleteRequest(group: group.id, caller: caller, told: told),
@@ -156,7 +156,7 @@ extension WorkspaceTools {
         _ call: AgentToolCall,
         from caller: ToolWorkspace,
         in project: ToolProject,
-        on engine: isolated HostEngine
+        on engine: isolated some WorkspaceToolsEngine
     ) async -> AgentToolAnswer {
         let (params, place, origin) = (call.params, call.place, call.origin)
         let agentID = params.agentID
@@ -175,7 +175,7 @@ extension WorkspaceTools {
             let facts = await deleteFacts(of: workspace, in: project, caller: agentID, on: engine)
             // Re-check after await: the pane may have been forgotten, retired or moved meanwhile.
             guard engine.toolPlace(of: agentID) == place else {
-                return AgentToolAnswer(text: HostEngine.unknownPane(agentID), isError: true)
+                return AgentToolAnswer(text: DrakkarMCPTools.noPane(agentID), isError: true)
             }
             let ask = AgentDeleteAsk(
                 facts: facts,
@@ -204,11 +204,11 @@ extension WorkspaceTools {
         of workspace: ToolWorkspace,
         in project: ToolProject,
         caller: String,
-        on engine: isolated HostEngine
+        on engine: isolated some WorkspaceToolsEngine
     ) async -> WorkspaceChangeFacts {
         var facts = WorkspaceChangeFacts(workspace: workspace.key)
         if let group = workspace.group {
-            let told = await engine.removals.groupDeleteTold(of: group, on: engine).group
+            let told = await engine.groupDeleteTold(of: group).group
             let request = GroupDeleteRequest(group: group.id, caller: caller, told: told)
             facts.delete = .group(GroupDeleteParams(request: request, id: UUID()))
         } else if workspace.isWorkspace,
@@ -240,12 +240,12 @@ extension WorkspaceTools {
         _ record: WorkspaceGroup,
         named name: String,
         agentID: String,
-        on engine: isolated HostEngine
+        on engine: isolated some WorkspaceToolsEngine
     ) async -> String {
-        let told = await engine.removals.groupDeleteTold(of: record, on: engine).group
+        let told = await engine.groupDeleteTold(of: record).group
         let request = GroupDeleteRequest(group: record.id, caller: agentID, told: told)
         let params = GroupDeleteParams(request: request, id: UUID())
-        let done = await engine.removals.groupDelete(params, origin: "", on: engine)
+        let done = await engine.groupDelete(params, origin: "")
         return Self.trialDeleted(done, named: name)
     }
 
@@ -273,14 +273,14 @@ extension WorkspaceTools {
         _ trial: ToolWorkspace,
         in project: ToolProject,
         agentID: String,
-        on engine: isolated HostEngine
+        on engine: isolated some WorkspaceToolsEngine
     ) async -> String {
         guard let request = await deleteRequest(of: trial, in: project, caller: agentID, on: engine) else {
             let report = AgentDelete(outcome: .refused(Self.notLaidOut(project)), workspace: trial.name)
             return report.answer(undo: EngineTrash.undoWindow)
         }
         let params = WorkspaceDeleteParams(request: request, id: UUID())
-        let done = await engine.removals.deleteNow(params, origin: "", on: engine)
+        let done = await engine.deleteNow(params, origin: "")
         return Self.trialDeleted(done, named: trial.name)
     }
 

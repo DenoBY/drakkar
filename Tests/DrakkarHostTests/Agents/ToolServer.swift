@@ -59,12 +59,11 @@ struct ToolServer {
     private struct Machine {
         /// What it is: a server unless told otherwise.
         var role: HostEngine.Role
-        /// The copy of the Mac's connections its engine keeps, `nil` for none.
+        /// The copy of the Mac's connections its engine keeps, `nil` for an empty one.
         var connections: ConnectionStore?
         /// Its own connections, in place of a copy of the Mac's.
-        var book: (any ConnectionsBook)?
-        /// Its automations, `nil` for none.
-        var automations: AutomationRunnerParts?
+        var book: (any ConnectionsBook & ConnectionsBookEdits)?
+        var automations: AutomationRunnerParts
         /// Reads its projects' workspace settings for its engine's maker in place of the disk, `nil` for the disk.
         var settingsFiles: (any WorkspaceSettingsReading)?
     }
@@ -77,10 +76,10 @@ struct ToolServer {
     ///   - keepsState: True for an engine that keeps its state in a data folder, as a server's daemon does.
     ///   - projects: The repositories of a folder of several, each with its `.drakkar/workspace/workspace.json` when
     ///     given: `shop` is then that folder, no repository itself, and `setupFile` and `ignored` are left out.
-    ///   - connections: The copy of the Mac's connections the engine keeps; none without.
+    ///   - connections: The copy of the Mac's connections the engine keeps; an empty one without.
     ///   - role: What the machine is.
     ///   - book: The machine's own connections, in place of `connections`.
-    ///   - automations: The machine's automations; none without.
+    ///   - automations: The machine's automations; none yet by default.
     ///   - settingsFiles: Reads the projects' workspace settings for the engine's maker in place of the disk, such as a
     ///     test's gate over it.
     /// - Throws: What making its folders, its repository or its engine's layout threw.
@@ -91,8 +90,8 @@ struct ToolServer {
         projects: [String: String?] = [:],
         connections: ConnectionStore? = nil,
         role: HostEngine.Role = .server,
-        book: (any ConnectionsBook)? = nil,
-        automations: AutomationRunnerParts? = nil,
+        book: (any ConnectionsBook & ConnectionsBookEdits)? = nil,
+        automations: AutomationRunnerParts = .idle(),
         settingsFiles: (any WorkspaceSettingsReading)? = nil
     ) async throws {
         let machine = Machine(
@@ -214,7 +213,10 @@ struct ToolServer {
         let identity = HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: "test-build")
         let storage = dataFolder.map { HostStorage.inFolder($0, log: platform.log) } ?? .inMemory
         let adapters = HostAgentAdapters([ClaudeHostAdapter(setup: setup)])
-        let seams = HostEngine.TestSeams(settingsFiles: machine.settingsFiles)
+        let seams = HostEngine.TestSeams(
+            settingsFiles: machine.settingsFiles,
+            connectionsCopy: machine.role == .server ? machine.book : nil
+        )
         assert(machine.connections == nil || machine.role == .server, "Only a server keeps a copy of the connections")
         let engine =
             switch machine.role {
@@ -224,7 +226,7 @@ struct ToolServer {
                     platform: platform,
                     storage: storage,
                     adapters: adapters,
-                    connections: machine.book,
+                    connections: machine.book ?? MemoryConnectionsBook(),
                     automations: machine.automations,
                     seams: seams
                 )
@@ -234,8 +236,7 @@ struct ToolServer {
                     platform: platform,
                     storage: storage,
                     adapters: adapters,
-                    connections: machine.connections,
-                    book: machine.book,
+                    connections: machine.connections ?? ConnectionStore(folder: nil, log: DrakkarLog.silent),
                     automations: machine.automations,
                     seams: seams
                 )
@@ -244,7 +245,6 @@ struct ToolServer {
                     identity: identity,
                     platform: platform,
                     adapters: adapters,
-                    storage: storage,
                     seams: seams
                 )
             }

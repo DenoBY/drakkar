@@ -105,7 +105,7 @@ struct ConnectionsBookContractTests {
         }
 
         var edits: any ConnectionsBookEdits {
-            get throws { try #require(book.edits) }
+            get throws { try #require(book as? any ConnectionsBookEdits) }
         }
 
         func snapshot() async throws -> ConnectionsSnapshot {
@@ -145,7 +145,7 @@ struct ConnectionsBookContractTests {
     @Test("Only the user's Mac changes its connections", arguments: Kind.allCases)
     func changes(_ kind: Kind) async throws {
         let fixture = try await Fixture(kind)
-        #expect((fixture.book.edits != nil) == Kind.changing.contains(kind))
+        #expect((fixture.book is any ConnectionsBookEdits) == Kind.changing.contains(kind))
     }
 
     // MARK: - Changing

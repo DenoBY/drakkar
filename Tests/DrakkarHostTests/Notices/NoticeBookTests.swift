@@ -1,5 +1,6 @@
 import DrakkarModel
 import DrakkarProtocol
+import DrakkarTestSupport
 import Foundation
 import Testing
 
@@ -253,27 +254,25 @@ struct TurnNoticesTests {
         #expect(outcome(.turnEnded(lastMessage: nil, work: nil), subagent: "a") == AgentNotices.Outcome())
     }
 
-    @Test("This Mac's host keeps its journal in its data folder as a server's does; one told not to keeps it in memory")
+    @Test("This Mac's host keeps its journal in its data folder as a server's does")
     func journalOnDisk() async throws {
-        for keeps in [false, true] {
-            let folder = FileManager.default.temporaryDirectory.appending(path: "host-notices-\(UUID().uuidString)")
-            defer { try? FileManager.default.removeItem(at: folder) }
-            let engine = engine(in: folder, keepsNotices: keeps)
-            let session = "11111111-1111-4111-8111-111111111111"
-            _ = await engine.receiveHook(TestHooks.request("UserPromptSubmit", agent: "pane-1", session: session))
-            _ = await engine.receiveHook(TestHooks.request("Stop", agent: "pane-1", session: session))
-            let book = await engine.notices
-            #expect(!book.page(after: nil).notices.isEmpty)
-            let file = folder.appending(path: NoticeBook.fileName).path(percentEncoded: false)
-            #expect(FileManager.default.fileExists(atPath: file) == keeps)
-        }
+        let folder = FileManager.default.temporaryDirectory.appending(path: "host-notices-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let engine = engine(in: folder)
+        let session = "11111111-1111-4111-8111-111111111111"
+        _ = await engine.receiveHook(TestHooks.request("UserPromptSubmit", agent: "pane-1", session: session))
+        _ = await engine.receiveHook(TestHooks.request("Stop", agent: "pane-1", session: session))
+        let book = await engine.notices
+        #expect(!book.page(after: nil).notices.isEmpty)
+        let file = folder.appending(path: NoticeBook.fileName).path(percentEncoded: false)
+        #expect(FileManager.default.fileExists(atPath: file))
     }
 
     @Test("Hooks post an agent's notice once per status: a second Stop posts nothing, work again takes it back")
     func hooksOnTheEngine() async throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: "host-notices-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
-        let engine = engine(in: folder, keepsNotices: false)
+        let engine = engine(in: folder)
         let session = "11111111-1111-4111-8111-111111111111"
         func hook(_ name: String, _ extra: String = "") async {
             _ = await engine.receiveHook(TestHooks.request(name, agent: "pane-1", session: session, extra))
@@ -294,7 +293,7 @@ struct TurnNoticesTests {
         #expect(book.page(after: nil).notices.isEmpty)
     }
 
-    private func engine(in folder: URL, keepsNotices: Bool) -> HostEngine {
+    private func engine(in folder: URL) -> HostEngine {
         let identity = HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: "test-build")
         let platform = InProcessHost.systemPlatform
         let storage = HostStorage.inFolder(folder, log: DrakkarLog.silent)
@@ -302,8 +301,11 @@ struct TurnNoticesTests {
             [ClaudeHostAdapter(folders: InProcessHost.noClaude)],
             registry: AgentRegistry([])
         )
-        return keepsNotices
-            ? HostEngine.userMacForTests(identity: identity, platform: platform, storage: storage, adapters: adapters)
-            : HostEngine.schedulerForTests(identity: identity, platform: platform, adapters: adapters, storage: storage)
+        return HostEngine.userMacForTests(
+            identity: identity,
+            platform: platform,
+            storage: storage,
+            adapters: adapters
+        )
     }
 }
