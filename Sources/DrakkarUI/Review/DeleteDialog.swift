@@ -231,7 +231,7 @@ final class DeleteDialog {
         }
         let icon: NSView =
             if case .agent = child.kind {
-                PathIconView(.worktree, size: ReviewMetrics.forkIcon, color: Theme.Color.textMuted)
+                IconView(.worktree, size: ReviewMetrics.forkIcon, color: Theme.Color.textMuted)
             } else {
                 DeleteDialogParts.icon(.folder)
             }
@@ -517,7 +517,7 @@ final class DeleteDialog {
             ])
         case .agent:
             return InlineRow([
-                (PathIconView(.worktree, size: ReviewMetrics.forkIcon, color: Theme.Color.textMuted), 0),
+                (IconView(.worktree, size: ReviewMetrics.forkIcon, color: Theme.Color.textMuted), 0),
                 (label, DesignTokens.Space.s6),
             ])
         case .external:
@@ -536,7 +536,7 @@ final class DeleteDialog {
 
 /// The yellow box over the plan when a worktree of the removal is in use.
 private final class BusyBanner: FlippedView, DialogBody {
-    private let icon = PathIconView(
+    private let icon = IconView(
         .warning,
         size: ReviewMetrics.dialogIcon,
         color: Theme.Color.statusWaiting

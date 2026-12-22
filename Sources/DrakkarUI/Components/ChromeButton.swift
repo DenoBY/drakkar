@@ -427,7 +427,7 @@ package class ChromeButton: NSControl {
     }
 
     private func drawIcon(_ icon: Icon, in rect: NSRect) {
-        icon.draw(in: rect, color: foreground.nsColor, lineWidth: icon.strokeWidth)
+        icon.draw(in: rect, color: foreground.nsColor)
     }
 
     // MARK: - Mouse
@@ -559,10 +559,6 @@ package final class SplitChromeButton: FlippedView {
     package let main: ChromeButton
     /// The `▾` part: opens the menu with the other choices.
     package let more: ChromeButton
-    /// The space kept free at the right of the `▾` part.
-    package var trailingInset: CGFloat = 0 {
-        didSet { needsLayout = true }
-    }
 
     /// Creates the pair; `onMore` receives the `▾` button to anchor its menu.
     package init(
@@ -589,15 +585,15 @@ package final class SplitChromeButton: FlippedView {
         fatalError("init(coder:) is not supported")
     }
 
-    /// The middle of the `▾` part of a pair `width` wide with `trailingInset`, for a mark in the same column.
-    package static func moreMidX(width: CGFloat, trailingInset: CGFloat) -> CGFloat {
-        width - trailingInset - DesignTokens.Size.control / 2
+    /// The middle of the `▾` part of a pair `width` wide, for a mark in the same column.
+    package static func moreMidX(width: CGFloat) -> CGFloat {
+        width - DesignTokens.Size.control / 2
     }
 
     override package func layout() {
         super.layout()
         let side = DesignTokens.Size.control
-        let moreX = Self.moreMidX(width: bounds.width, trailingInset: trailingInset) - side / 2
+        let moreX = Self.moreMidX(width: bounds.width) - side / 2
         main.frame = NSRect(x: 0, y: 0, width: moreX - DesignTokens.Space.s2, height: bounds.height)
         more.frame = NSRect(x: moreX, y: (bounds.height - side) / 2, width: side, height: side)
     }

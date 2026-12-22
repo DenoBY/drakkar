@@ -26,7 +26,7 @@ struct KitButton: View {
 
     enum Size {
         case regular
-        /// 24 tall in small text, in a row of a list: no fill under the pointer, the pressed surface while `isOpen`.
+        /// 24 tall in small text, in a row of a list: the pressed surface while `isOpen`.
         case small
     }
 
@@ -90,7 +90,7 @@ struct KitButton: View {
         }
     }
 
-    fileprivate func fill(hovering: Bool, pressing: Bool) -> RGBA? {
+    func fill(hovering: Bool, pressing: Bool) -> RGBA? {
         if isFilled, !isEnabled { return Theme.Color.fillDisabled }
         switch style {
         case .primary: return Theme.Color.accent
@@ -98,7 +98,7 @@ struct KitButton: View {
         case .plain: return pressing ? Theme.Color.surfaceSelected : nil
         case .row: return nil
         case .secondary, .destructive:
-            if size == .small { return isOpen ? Theme.Color.surfacePressed : nil }
+            if size == .small, isOpen { return Theme.Color.surfacePressed }
             if isOpen || (isEnabled && (hovering || pressing)) { return Theme.Color.surfaceSelected }
             return highlighted ? Theme.Color.searchMatch : nil
         }
@@ -129,15 +129,14 @@ private struct KitButtonLabel: View {
         HStack(spacing: isRow ? DesignTokens.Space.s10 : DesignTokens.Space.s6) {
             if let icon = button.icon {
                 SettingsIcon(icon)
-                    .icon(size: ButtonMetrics.labelIcon, color: foreground, lineWidth: icon.strokeWidth)
+                    .icon(size: ButtonMetrics.labelIcon, color: foreground)
             }
             title(foreground)
             if button.opensMenu {
                 SettingsIcon(.chevronDown)
                     .icon(
                         size: ButtonMetrics.trailingIcon,
-                        color: Theme.Color.textMuted.color,
-                        lineWidth: Icon.chevronDown.strokeWidth
+                        color: Theme.Color.textMuted.color
                     )
             }
         }
@@ -341,8 +340,7 @@ struct KitCloseButton: View {
             SettingsIcon(.close)
                 .icon(
                     size: StripMetrics.closeIcon,
-                    color: (hovering ? Theme.Color.textPrimary : Theme.Color.textMuted).color,
-                    lineWidth: Icon.close.strokeWidth
+                    color: (hovering ? Theme.Color.textPrimary : Theme.Color.textMuted).color
                 )
                 .frame(width: Self.side, height: Self.side)
                 .background(
@@ -372,7 +370,7 @@ struct KitWarning: View {
         let shape = RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
         HStack(alignment: .firstTextBaseline, spacing: DesignTokens.Space.s8) {
             SettingsIcon(icon)
-                .icon(size: KitWarningMetrics.icon, color: Theme.Color.statusWaiting.color, lineWidth: icon.strokeWidth)
+                .icon(size: KitWarningMetrics.icon, color: Theme.Color.statusWaiting.color)
                 .alignmentGuide(.firstTextBaseline) { $0[.bottom] - KitWarningMetrics.iconDrop }
             Text(text)
                 .font(fonts.body)
@@ -595,7 +593,6 @@ private struct OutputBlock: View {
 /// middle of the area.
 struct KitEmptyState<Actions: View>: View {
     var icon: Icon?
-    var iconLineWidth = Metrics.iconStroke
     var title: String
     var message: String?
     /// The widest the text column gets.
@@ -609,8 +606,7 @@ struct KitEmptyState<Actions: View>: View {
                 SettingsIcon(icon)
                     .icon(
                         size: EmptyStateMetrics.icon,
-                        color: Theme.Color.borderControl.color,
-                        lineWidth: iconLineWidth
+                        color: Theme.Color.borderControl.color
                     )
                     .padding(.bottom, EmptyStateMetrics.iconGap)
             }
@@ -662,12 +658,13 @@ struct SettingsSegment: Identifiable {
 ///
 /// Small, 26 tall, by default: the chosen segment `surface-pressed` in a `surface-terminal` track with a
 /// `border-divider` border, labels as large as the Settings fields'. A row's (`copy | sync`) is the control's own
-/// size 18 with its labels. A choice that can't be picked is grey and still says on hover why.
+/// size 18 with its labels. One not chosen lights quietly under the pointer. A choice that can't be picked is grey and still says on hover why.
 struct KitSegmented: View {
     var options: [SettingsSegment]
     var selected: String
     var size: SegmentedControl.Size = .small
     var pick: (String) -> Void
+    @State private var hoveredOption: String?
     @Environment(\.settingsFonts) private var fonts
 
     /// Settings' small segments take the fields' labels and padding; every other size keeps its own.
@@ -679,6 +676,7 @@ struct KitSegmented: View {
         HStack(spacing: size.gap) {
             ForEach(options) { option in
                 let isOn = option.id == selected
+                let isLit = option.isEnabled && option.id == hoveredOption
                 Button {
                     if option.isEnabled { pick(option.id) }
                 } label: {
@@ -690,7 +688,7 @@ struct KitSegmented: View {
                         Text(option.label)
                             .foregroundStyle(
                                 (option.isEnabled
-                                    ? (isOn ? Theme.Color.textPrimary : size.unchosenText)
+                                    ? (isOn || isLit ? Theme.Color.textPrimary : size.unchosenText)
                                     : Theme.Color.textDisabled)
                                     .color
                             )
@@ -712,9 +710,12 @@ struct KitSegmented: View {
                     .frame(height: size.segmentHeight)
                     .background(
                         RoundedRectangle(cornerRadius: size.segmentRadius)
-                            .fill(isOn ? Theme.Color.surfacePressed.color : Color.clear)
+                            .fill(isOn ? Theme.Color.surfacePressed.color : isLit ? size.hoverFill.color : Color.clear)
                     )
                     .contentShape(Rectangle())
+                }
+                .onHover { inside in
+                    if inside { hoveredOption = option.id } else if isLit { hoveredOption = nil }
                 }
                 // Not `.disabled`: a grey choice still says on hover why it is.
                 .settingsButtonStyle(enabled: option.isEnabled)

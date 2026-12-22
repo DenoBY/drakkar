@@ -185,7 +185,7 @@ struct SettingsFlowsPage: View {
                     icon: .pencil
                 ),
                 SettingsMenuItem(id: "duplicate", label: "Duplicate", key: "⌘D", icon: .copy),
-                SettingsMenuItem(id: "reveal", label: "Reveal in Finder", icon: .flowReveal),
+                SettingsMenuItem(id: "reveal", label: "Reveal in Finder", icon: .reveal),
                 SettingsMenuItem(
                     id: "delete",
                     label: "Delete",
@@ -230,7 +230,7 @@ struct SettingsFlowsPage: View {
                 ),
             ]
         case .folder:
-            return [newFileItem, SettingsMenuItem(id: "reveal", label: "Reveal in Finder", icon: .flowReveal)]
+            return [newFileItem, SettingsMenuItem(id: "reveal", label: "Reveal in Finder", icon: .reveal)]
         case .file(_, let path):
             let isMain = path == FlowFile.skillFileName
             let note = isMain ? "the skill itself" : nil
@@ -245,7 +245,7 @@ struct SettingsFlowsPage: View {
                     icon: .pencil
                 ),
                 SettingsMenuItem(id: "history", label: "History", icon: .history),
-                SettingsMenuItem(id: "reveal", label: "Reveal in Finder", icon: .flowReveal),
+                SettingsMenuItem(id: "reveal", label: "Reveal in Finder", icon: .reveal),
                 SettingsMenuItem(
                     id: "delete",
                     label: "Delete",
@@ -401,7 +401,6 @@ private struct FlowsPageHead: View {
             selected: "",
             width: FlowsSettingsMetrics.flowSelectWidth,
             fieldLabel: AnyView(flowLabel),
-            fieldSpacing: DesignTokens.Space.s6,
             matchesSearch: model.isHighlighted(.flowList) || model.isHighlighted(.flowProjects),
             voiceOverName: SettingsKey.flowList.label,
             voiceOverValue: flow?.name ?? "",
@@ -490,7 +489,7 @@ private struct FlowsPageHead: View {
                 id: "import",
                 label: "Import…",
                 note: "plugin, \(flows.dialect.homeFolder)",
-                icon: .download
+                icon: .update
             )
         )
         guard let flow else { return items }

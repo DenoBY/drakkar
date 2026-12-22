@@ -606,10 +606,12 @@ struct SidebarGridTests {
         #expect(abs(count.frame.minX + inset - (nameEnd + DesignTokens.Space.s8)) < 0.01)
 
         let split = SplitChromeButton("New workspace", onMain: {}, onMore: { _ in })
-        split.trailingInset = SidebarGridMetrics.rightPadding
         split.frame = NSRect(x: 0, y: 0, width: width, height: Metrics.modeRowHeight)
         split.layoutSubtreeIfNeeded()
         let chevron = try #require(header.subviews.compactMap { $0 as? IconView }.first)
+        #expect(split.more.frame.maxX == width)
+        let statusDotMidX = width - SidebarGridMetrics.rightPadding - Metrics.dotMedium / 2
+        #expect(abs(split.more.frame.midX - statusDotMidX) <= 0.5)
         #expect(chevron.icon == .chevronRight)
         #expect(abs(chevron.frame.midX - split.more.frame.midX) < 0.01)
         #expect(chevron.frame.minX > count.frame.maxX)

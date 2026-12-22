@@ -12,8 +12,6 @@ final class PathButton: NSControl {
             case never
         }
 
-        /// The stroke on the icon's grid; `nil` for the icon's own.
-        var lineWidth: CGFloat? = 2
         var fill = Fill.whileHoveredOrPressed
         var fillRadius = CGFloat(DesignTokens.Radius.sm)
         /// The path's colour under the mouse; `nil` keeps ``PathButton/color``.
@@ -30,15 +28,11 @@ final class PathButton: NSControl {
     private var hovering = false
     private var pressing = false
 
-    init(_ icon: Icon, iconSize: CGFloat, look: Look) {
+    init(_ icon: Icon, iconSize: CGFloat, look: Look = Look()) {
         self.icon = icon
         self.iconSize = iconSize
         self.look = look
         super.init(frame: .zero)
-    }
-
-    convenience init(_ icon: Icon, iconSize: CGFloat, lineWidth: CGFloat = 2) {
-        self.init(icon, iconSize: iconSize, look: Look(lineWidth: lineWidth))
     }
 
     @available(*, unavailable)
@@ -71,7 +65,7 @@ final class PathButton: NSControl {
             width: iconSize,
             height: iconSize
         )
-        icon.draw(in: square, color: stroke.nsColor, lineWidth: look.lineWidth ?? icon.strokeWidth)
+        icon.draw(in: square, color: stroke.nsColor)
     }
 
     override func updateTrackingAreas() {

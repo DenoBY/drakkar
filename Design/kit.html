@@ -22,7 +22,7 @@
   :where(.k) input { font: inherit; padding: 0; }
   .k .mono { font-family: var(--font-mono); }
   .k .ic { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-  .k .ic-12 { width: 12px; height: 12px; } .k .ic-14 { width: 14px; height: 14px; } .k .ic-10 { width: 10px; height: 10px; stroke-width: 2.4; }
+  .k .ic-12 { width: 12px; height: 12px; } .k .ic-14 { width: 14px; height: 14px; } .k .ic-10 { width: 10px; height: 10px; }
   .k .claude { width: 12.5px; height: 12.5px; flex: none; fill: var(--claude-mark); }
   .k .grow { flex: 1 1 auto; min-width: 0; }
   .k .ell { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -169,7 +169,8 @@
   .btn.link:hover { color: var(--accent-text-hover); }
   .btn.outline { padding: 0 10px; border: 1px solid var(--border-control); color: var(--text-primary); font-size: var(--text-small-size); }
   .btn.small { height: 24px; padding: 0 9px; border: 1px solid var(--border-control); font-size: var(--text-small-size); }
-  .btn.small.on { background: var(--surface-pressed); }
+  .btn.small:not(:disabled):hover { background: var(--surface-selected); }
+  .btn.small.on, .btn.small.on:hover { background: var(--surface-pressed); }
   .btn.primary:disabled, .btn.danger:disabled { background: var(--fill-disabled); color: var(--text-muted); cursor: default; }
   .btn:disabled:not(.primary):not(.danger) { color: var(--text-disabled); cursor: default; }
   .btn.icon { width: 26px; height: 26px; padding: 0; color: var(--text-muted); }
@@ -201,19 +202,19 @@
   .fnote.err { color: var(--status-error); }
   .check { display: inline-flex; align-items: center; gap: 8px; font-size: var(--text-row-size); color: var(--text-body); }
   .check i { width: 14px; height: 14px; border-radius: var(--radius-xs); border: 1px solid var(--border-control); background: none; display: flex; align-items: center; justify-content: center; }
+  .check i .ic { stroke-width: 3.6; }
   .check.on i { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
   .check.held i { background: var(--fill-disabled); border-color: var(--fill-disabled); color: var(--text-muted); }
   .check.dis { color: var(--text-disabled); }
   .check.filter { gap: 6px; height: 28px; padding: 0 9px; border-radius: var(--radius-sm); border: 1px solid var(--border-control); font-size: var(--text-small-size); }
-  .check.filter i { flex: none; width: 12px; height: 12px; border-radius: var(--radius-2xs); border: 1.5px solid var(--status-idle); }
-  .check.filter i .ic { width: 9px; height: 9px; stroke-width: 3.5; }
   .check.filter .n { font: 400 var(--text-mono-small-size)/16px var(--font-mono); color: var(--text-muted); }
   .check.filter.on { background: var(--surface-pressed); color: var(--text-primary); }
-  .check.filter.on i { border-color: var(--accent); }
   .check.filter.on .n { color: var(--text-body); }
   .seg { display: inline-flex; gap: 2px; height: var(--size-field); padding: 2px; border-radius: var(--radius-md); border: 1px solid var(--border-control); background: var(--surface-terminal); }
   .seg button { padding: 0 12px; border-radius: var(--radius-sm); font-size: var(--text-row-size); color: var(--text-body); }
+  .seg button:hover { background: var(--surface-chrome); color: var(--text-primary); }
   .seg button.on { background: var(--surface-pressed); color: var(--text-primary); }
+  .seg button:disabled { background: none; color: var(--text-disabled); }
   .seg .k { margin-left: 6px; font: 400 var(--text-mono-small-size)/16px var(--font-mono); color: var(--text-muted); }
   .seg.panel { height: 26px; padding: 1px; gap: 1px; border-radius: var(--radius-sm); border-color: var(--border-divider); }
   .seg.panel button { padding: 0 7px; border-radius: calc(var(--radius-sm) - 1px); font-size: var(--text-hint-size); }
@@ -222,12 +223,12 @@
   .seg.review button { padding: 0 10px; font-size: var(--text-small-size); }
   .seg.row { height: auto; padding: 1px; gap: 2px; border-radius: var(--radius-sm); border-color: var(--border-divider); background: none; }
   .seg.row button { height: 18px; padding: 0 7px; border-radius: var(--radius-xs); font-size: var(--text-caption-size); color: var(--text-muted); white-space: nowrap; }
-  .seg.row button.on { color: var(--text-primary); }
+  .seg.row button:hover, .seg.row button.on { color: var(--text-primary); }
   .seg.float { height: 28px; padding: 2px; gap: 2px; border-color: var(--border-control); background: var(--surface-chrome); }
   .seg.float button { display: flex; align-items: center; justify-content: center; height: 22px; padding: 0 7px; border-radius: var(--radius-sm); font-size: var(--text-hint-size); color: var(--text-muted); }
   .seg.float button.icon { width: 26px; padding: 0; }
   .seg.float button.icon .ic { width: 14px; height: 14px; }
-  .seg.float button:hover { background: var(--surface-selected); color: var(--text-primary); }
+  .seg.float button:hover { background: var(--surface-selected-inactive); color: var(--text-primary); }
   .seg.float button.on { background: var(--surface-pressed); color: var(--text-primary); }
   .seg.float button:disabled { background: none; color: var(--text-disabled); }
   .seg.float .pct { align-self: center; width: 46px; text-align: center; font: 400 var(--text-mono-small-size)/16px var(--font-mono); color: var(--text-body); }
@@ -236,13 +237,10 @@
   .radio i { box-sizing: border-box; flex: none; display: flex; align-items: center; justify-content: center; width: 14px; height: 14px; border-radius: var(--radius-full); border: 1px solid var(--border-control); }
   .radio.on i { border-color: var(--accent); }
   .radio.on i::after { content: ""; width: 6px; height: 6px; border-radius: var(--radius-full); background: var(--accent); }
-  .radio.thick.on i { border-width: 4px; }
-  .radio.thick.on i::after { content: none; }
 
   /* ── Spinner (Spinner, SpinnerView): ring border-control, a quarter arc going round ── */
   .spinner { flex: none; width: 12px; height: 12px; fill: none; stroke: var(--border-control); stroke-width: 1.5; overflow: visible; }
   .spinner .arc { stroke: var(--status-working); stroke-linecap: round; transform-origin: 6px 6px; animation: kit-spin 1s linear infinite; }
-  .spinner.flat .arc { stroke-linecap: butt; animation-duration: .8s; }
   .spinner.s11 { width: 11px; height: 11px; }
   .spinner.muted .arc { stroke: var(--text-muted); }
   .spinner.body .arc { stroke: var(--text-body); }
@@ -487,7 +485,7 @@
 </head>
 <body>
 
-<!-- Icons: paths from Sources/DrakkarUI/Components/Icon.swift (24 grid, stroke 1.8); the claude mark is assets/claude-mark.svg.
+<!-- Icons: paths from Sources/DrakkarUI/Components/Icon.swift (24 grid, one stroke of 1.8 on every icon); the claude mark is assets/claude-mark.svg.
      Only the icons the blocks below draw; every other case of Icon is in the Design System README.
      Copy the sprite with the kit and use <svg class="ic"><use href="#i-NAME"/></svg>. -->
 <svg width="0" height="0" style="position: absolute" aria-hidden="true">
@@ -502,35 +500,34 @@
   <symbol id="i-review" viewBox="0 0 24 24"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2zM9 10h6M12 13V7M9 17h6"/></symbol>
   <symbol id="i-branch" viewBox="0 0 24 24"><path d="M6 3v12M21 6a3 3 0 1 1-6 0 3 3 0 0 1 6 0M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0M18 9a9 9 0 0 1-9 9"/></symbol>
   <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 9.5a6 6 0 0 1 12 0c0 4.6 1.3 6.9 2.4 8H3.6C4.7 16.4 6 14.1 6 9.5ZM10 20.6a2.3 2.3 0 0 0 4 0"/></symbol>
-  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" stroke-width="2"/></symbol>
-  <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" stroke-width="2"/></symbol>
-  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" stroke-width="2"/></symbol>
-  <symbol id="i-search" viewBox="0 0 24 24"><path d="M18 11a7 7 0 1 1-14 0 7 7 0 0 1 14 0zm2 9-3.5-3.5" stroke-width="2"/></symbol>
-  <symbol id="i-terminal" viewBox="0 0 24 24"><path d="m5 8 4 4-4 4M12 16h7" stroke-width="2"/></symbol>
-  <symbol id="i-chevron-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" stroke-width="2.4"/></symbol>
-  <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6" stroke-width="2.4"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><path d="M18 11a7 7 0 1 1-14 0 7 7 0 0 1 14 0zm2 9-3.5-3.5"/></symbol>
+  <symbol id="i-terminal" viewBox="0 0 24 24"><path d="m5 8 4 4-4 4M12 16h7"/></symbol>
+  <symbol id="i-chevron-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
   <symbol id="i-split-right" viewBox="0 0 24 24"><path d="M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM12 4v16"/></symbol>
   <symbol id="i-split-down" viewBox="0 0 24 24"><path d="M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM3 12h18"/></symbol>
-  <symbol id="i-expand-all" viewBox="0 0 24 24"><path d="m7 9.5 5-5 5 5M7 14.5l5 5 5-5" stroke-width="2"/></symbol>
-  <symbol id="i-collapse-all" viewBox="0 0 24 24"><path d="m7 4.5 5 5 5-5M7 19.5l5-5 5 5" stroke-width="2"/></symbol>
+  <symbol id="i-expand-all" viewBox="0 0 24 24"><path d="m7 9.5 5-5 5 5M7 14.5l5 5 5-5"/></symbol>
+  <symbol id="i-collapse-all" viewBox="0 0 24 24"><path d="m7 4.5 5 5 5-5M7 19.5l5-5 5 5"/></symbol>
   <symbol id="i-copy" viewBox="0 0 24 24"><path d="M9 9h11v11H9zM5 15H4V4h11v1"/></symbol>
   <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16zM14 6l4 4"/></symbol>
   <symbol id="i-reveal" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></symbol>
   <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></symbol>
   <symbol id="i-lock" viewBox="0 0 24 24"><path d="M7 11V8a5 5 0 0 1 10 0v3M5 11h14v10H5z"/></symbol>
   <symbol id="i-locate" viewBox="0 0 24 24"><path d="M18 12a6 6 0 1 1-12 0 6 6 0 0 1 12 0zM12 2.5V6M12 18v3.5M2.5 12H6M18 12h3.5M12.7 12a.7.7 0 1 1-1.4 0 .7.7 0 0 1 1.4 0z"/></symbol>
-  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0z" stroke-width="2"/></symbol>
-  <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49M14.084 14.158a3 3 0 0 1-4.242-4.242M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143M2 2l20 20" stroke-width="2"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0z"/></symbol>
+  <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49M14.084 14.158a3 3 0 0 1-4.242-4.242M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143M2 2l20 20"/></symbol>
   <symbol id="i-warning" viewBox="0 0 24 24"><path d="M12 4 2.5 20h19zM12 10v4M12 17v.5"/></symbol>
   <symbol id="i-ask" viewBox="0 0 24 24"><path d="M7.5 17H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-6.5l-5 4zM10.3 8.7a1.75 1.75 0 0 1 3.4.7c0 1-1.7 1.1-1.7 1.9M12 13.7v.01"/></symbol>
   <symbol id="i-note" viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/></symbol>
   <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1"/></symbol>
   <symbol id="i-code" viewBox="0 0 24 24"><path d="m8 8-4 4 4 4M16 8l4 4-4 4"/></symbol>
-  <symbol id="i-chevron-up" viewBox="0 0 24 24"><path d="m6 15 6-6 6 6" stroke-width="2.4"/></symbol>
+  <symbol id="i-chevron-up" viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></symbol>
   <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
-  <symbol id="i-tick" viewBox="0 0 24 24"><path d="m5 12 5 5 9-10" stroke-width="2"/></symbol>
-  <symbol id="i-replace" viewBox="0 0 24 24"><path d="M4 7h11a4 4 0 0 1 0 8H8M11 12l-3 3 3 3" stroke-width="2"/></symbol>
-  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0zM12 7v6M12 16.5v.5" stroke-width="2"/></symbol>
+  <symbol id="i-replace" viewBox="0 0 24 24"><path d="M4 7h11a4 4 0 0 1 0 8H8M11 12l-3 3 3 3"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0zM12 7v6M12 16.5v.5"/></symbol>
   <symbol id="i-markdown-editor" viewBox="0 0 24 24"><path d="M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM7 9h10M7 12h10M7 15h6"/></symbol>
   <symbol id="i-preview" viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12zM12 9.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5z"/></symbol>
   <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></symbol>
@@ -542,9 +539,6 @@
   <symbol id="i-plug" viewBox="0 0 24 24"><path d="M9 2v5M15 2v5M6 7h12v4a6 6 0 0 1-12 0zM12 17v5"/></symbol>
   <symbol id="i-globe" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0zM3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></symbol>
   <symbol id="i-server" viewBox="0 0 24 24"><path d="M5 4h14a2 2 0 0 1 2 2v2a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM5 14h14a2 2 0 0 1 2 2v2a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-2a2 2 0 0 1 2-2zM7 7h2M7 17h2"/></symbol>
-  <!-- Second shape, pending a decision: Settings draws its own prompt and code beside #i-terminal and #i-code. -->
-  <symbol id="i-settings-prompt" viewBox="0 0 24 24"><path d="m4 17 6-6-6-6M12 19h8"/></symbol>
-  <symbol id="i-settings-code" viewBox="0 0 24 24"><path d="m8 6-6 6 6 6M16 6l6 6-6 6"/></symbol>
   <symbol id="i-claude" viewBox="0 0 125 125"><path stroke="none" d="M54.375 118.75L56.125 111L58.125 101L59.75 93L61.25 83.125L62.125 79.875L62 79.625L61.375 79.75L53.875 90L42.5 105.375L33.5 114.875L31.375 115.75L27.625 113.875L28 110.375L30.125 107.375L42.5 91.5L50 81.625L54.875 76L54.75 75.25H54.5L21.5 96.75L15.625 97.5L13 95.125L13.375 91.25L14.625 90L24.5 83.125L49.125 69.375L49.5 68.125L49.125 67.5H47.875L43.75 67.25L29.75 66.875L17.625 66.375L5.75 65.75L2.75 65.125L0 61.375L0.25 59.5L2.75 57.875L6.375 58.125L14.25 58.75L26.125 59.5L34.75 60L47.5 61.375H49.5L49.75 60.5L49.125 60L48.625 59.5L36.25 51.25L23 42.5L16 37.375L12.25 34.75L10.375 32.375L9.625 27.125L13 23.375L17.625 23.75L18.75 24L23.375 27.625L33.25 35.25L46.25 44.875L48.125 46.375L49 45.875V45.5L48.125 44.125L41.125 31.375L33.625 18.375L30.25 13L29.375 9.75C29.0417 8.625 28.875 7.375 28.875 6L32.75 0.750006L34.875 0L40.125 0.750006L42.25 2.625L45.5 10L50.625 21.625L58.75 37.375L61.125 42.125L62.375 46.375L62.875 47.75H63.75V47L64.375 38L65.625 27.125L66.875 13.125L67.25 9.125L69.25 4.375L73.125 1.87501L76.125 3.25L78.625 6.875L78.25 9.125L76.875 18.75L73.875 33.875L72 44.125H73.125L74.375 42.75L79.5 36L88.125 25.25L91.875 21L96.375 16.25L99.25 14H104.625L108.5 19.875L106.75 26L101.25 33L96.625 38.875L90 47.75L86 54.875L86.375 55.375H87.25L102.125 52.125L110.25 50.75L119.75 49.125L124.125 51.125L124.625 53.125L122.875 57.375L112.625 59.875L100.625 62.25L82.75 66.5L82.5 66.625L82.75 67L90.75 67.75L94.25 68H102.75L118.5 69.125L122.625 71.875L125 75.125L124.625 77.75L118.25 80.875L109.75 78.875L89.75 74.125L83 72.5H82V73L87.75 78.625L98.125 88L111.25 100.125L111.875 103.125L110.25 105.625L108.5 105.375L97 96.625L92.5 92.75L82.5 84.375H81.875V85.25L84.125 88.625L96.375 107L97 112.625L96.125 114.375L92.875 115.5L89.5 114.875L82.25 104.875L74.875 93.5L68.875 83.375L68.25 83.875L64.625 121.625L63 123.5L59.25 125L56.125 122.625L54.375 118.75Z"/></symbol>
   <symbol id="fti-d-python" viewBox="0 0 24 24"><path fill="#0288d1" d="M9.86 2A2.86 2.86 0 0 0 7 4.86v1.68h4.29c.39 0 .71.57.71.96H4.86A2.86 2.86 0 0 0 2 10.36v3.781a2.86 2.86 0 0 0 2.86 2.86h1.18v-2.68a2.85 2.85 0 0 1 2.85-2.86h5.25c1.58 0 2.86-1.271 2.86-2.851V4.86A2.86 2.86 0 0 0 14.14 2zm-.72 1.61c.4 0 .72.12.72.71s-.32.891-.72.891c-.39 0-.71-.3-.71-.89s.32-.711.71-.711"/><path fill="#fdd835" d="M17.959 7v2.68a2.85 2.85 0 0 1-2.85 2.859H9.86A2.85 2.85 0 0 0 7 15.389v3.75a2.86 2.86 0 0 0 2.86 2.86h4.28A2.86 2.86 0 0 0 17 19.14v-1.68h-4.291c-.39 0-.709-.57-.709-.96h7.14A2.86 2.86 0 0 0 22 13.64V9.86A2.86 2.86 0 0 0 19.14 7zM8.32 11.513l-.004.004.038-.004zm6.54 7.276c.39 0 .71.3.71.89a.71.71 0 0 1-.71.71c-.4 0-.72-.12-.72-.71s.32-.89.72-.89"/></symbol>
 </svg>
@@ -602,7 +596,7 @@
       <div class="wsrow sel"><span class="col"><span class="dot needs"></span></span><span class="grow"><div class="name">fix-reattach</div><div class="note needs">needs you</div></span><span class="chip"><span class="add">+56</span><span class="del">−8</span></span></div>
       <div class="wsrow"><span class="col"><span class="dot working"></span></span><span class="grow"><div class="name">ring-buffer</div><div class="note">working</div></span><span class="chip"><span class="add">+62</span></span></div>
       <div class="wsrow"><span class="col"><span class="dot idle"></span></span><span class="grow"><div class="name">docs-update</div><div class="note">idle</div></span><span class="chip"><span class="add">±0</span></span></div>
-      <div class="newws"><svg class="ic ic-14"><use href="#i-plus"/></svg>New workspace<span class="more" title="New workspace from…"><svg class="ic" style="width: 11px; height: 11px; stroke-width: 2.4"><use href="#i-chevron-down"/></svg></span></div>
+      <div class="newws"><svg class="ic ic-14"><use href="#i-plus"/></svg>New workspace<span class="more" title="New workspace from…"><svg class="ic" style="width: 11px; height: 11px"><use href="#i-chevron-down"/></svg></span></div>
     </aside>
     <main class="work">
       <div class="tabstrip" role="tablist">
@@ -736,7 +730,7 @@
   <!-- ═══════════════════════════════════════════════════════════════ -->
   <section class="kb" id="sidebar-rows">
     <div class="kb-label"><h2>Sidebar rows</h2><span class="id">KIT: sidebar-rows</span></div>
-    <ul class="kb-note"><li>Section label at x 10, count in caption on the right; 12 between sections.</li><li>Place row 44 (the highlight is inset 1 at top and bottom): dot 8 in a 10 column at x 14, text at x 30, name 13 medium <code>text-body</code> (<code>text-primary</code> when selected), second line — the state (needs you in yellow), chip <code>+N −M</code> 24 on the right, a green <code>±0</code> with no changes.</li><li>Tab row 26: icon in a 14 column under the parent's text, name 3 after it, dot 7 at 10 from the right edge, the word <code>text-muted</code> (<code>text-body</code> on the current row) 6 before the dot.</li><li>«+ New workspace» — 32 tall, 4 below; its <code>⌄</code> is 28 square, 10 from the right edge.</li><li>One row is highlighted — the tab in front: the place row only when it has one tab and no tab rows, otherwise that tab's row (<code>surface-selected</code>).</li></ul>
+    <ul class="kb-note"><li>Section label at x 10, count in caption on the right; 12 between sections.</li><li>Place row 44 (the highlight is inset 1 at top and bottom): dot 8 in a 10 column at x 14, text at x 30, name 13 medium <code>text-body</code> (<code>text-primary</code> when selected), second line — the state (needs you in yellow), chip <code>+N −M</code> 24 on the right, a green <code>±0</code> with no changes.</li><li>Tab row 26: icon in a 14 column under the parent's text, name 3 after it, dot 7 at 10 from the right edge, the word <code>text-muted</code> (<code>text-body</code> on the current row) 6 before the dot.</li><li>«+ New workspace» — 32 tall, 4 below; its <code>⌄</code> is 28 square, to the right edge of the rows' highlight, so the arrow stands over the column of the status dots; the chip keeps its 10 from that edge.</li><li>One row is highlighted — the tab in front: the place row only when it has one tab and no tab rows, otherwise that tab's row (<code>surface-selected</code>).</li></ul>
     <div class="spec">
 <!-- KIT: sidebar-rows -->
 <div class="k sidebar" style="height: auto; padding-bottom: 12px">
@@ -747,7 +741,7 @@
   <div class="tabrow sel"><span class="glyph"><svg class="claude"><use href="#i-claude"/></svg></span><span class="grow ell">validate-urls</span><span class="word">needs you</span><span class="dot d7 needs"></span></div>
   <div class="tabrow"><span class="glyph"><svg class="ic ic-12"><use href="#i-terminal"/></svg></span><span class="grow ell">shell</span></div>
   <div class="wsrow"><span class="col"><span class="dot limit"></span></span><span class="grow"><div class="name">migrate-sqlite</div><div class="note">limit · 20:20</div></span><span class="chip"><span class="add">±0</span></span></div>
-  <div class="newws"><svg class="ic ic-14"><use href="#i-plus"/></svg>New workspace<span class="more"><svg class="ic" style="width: 11px; height: 11px; stroke-width: 2.4"><use href="#i-chevron-down"/></svg></span></div>
+  <div class="newws"><svg class="ic ic-14"><use href="#i-plus"/></svg>New workspace<span class="more"><svg class="ic" style="width: 11px; height: 11px"><use href="#i-chevron-down"/></svg></span></div>
 </div>
 <!-- /KIT: sidebar-rows -->
     </div>
@@ -756,7 +750,7 @@
   <!-- ═══════════════════════════════════════════════════════════════ -->
   <section class="kb" id="buttons">
     <div class="kb-label"><h2>Buttons</h2><span class="id">KIT: buttons</span></div>
-    <ul class="kb-note"><li>Height 30, radius 6.</li><li><b>primary</b> — the one main action: <code>accent</code> fill, <code>on-accent</code> text, 600.</li><li><b>secondary</b> — <code>border-control</code> border.</li><li><b>plain</b> — Cancel.</li><li><b>destructive</b> — border and red text (Delete, Stop).</li><li><b>danger</b> — red fill: deleting a workspace or a connection, Rollback; every other delete is destructive.</li><li>Disabled — never by transparency: <code>fill-disabled</code> fill or <code>text-disabled</code> text.</li><li>Shortcuts go in the tooltip and the key hint line, never in the button.</li><li>A secondary button that opens a menu: an icon 14 before the title, a chevron 10 <code>text-muted</code> 6 after it (<code>+ Add ⌄</code>, <code>History ⌄</code>); <code>surface-selected</code> inside the border while its menu is open.</li><li>Settings, Workspace settings and the machine screens (SwiftUI) draw the same button, <code>KitButton</code>.</li><li><b>row</b> — <code>+ New workspace</code> under the sidebar's rows (32) and <code>+ Add file or folder</code> at the end of a list (28, the list's row height): left-aligned across its width, icon 14, 10 to the title 13 <code>accent-text</code>, no fill or border.</li><li>A button that names an agent draws its mark in the agent's colour (<code>Ask ✻ claude to set up</code>, <code>Ask ✻ claude to resolve</code>): <code>ChromeButton.accentsAgentMark</code>, <code>KitButton(accentsAgentMark:)</code>; on a disabled or filled button the mark takes the text's colour.</li><li>Split: <code>⌄</code> opens its menu from itself, right edges aligned; <code>⌄</code> stays lit while its menu is open: on the primary split it darkens, on the bordered one (Review footer, 32) it gets the <code>surface-selected</code> fill inside the border.</li><li><b>small</b> — an action in a list row (<code>Install in terminal</code> in Settings › Languages): height 24, the title 10 from the border's outer edge, <code>text-small</code>, <code>border-control</code>; no fill under the pointer, <code>surface-pressed</code> while its note is shown. <code>KitButton(size: .small)</code>.</li><li>Icon button with a solid mark (▶ after a sound in Settings › Notifications): the icon 11 filled <code>text-muted</code> in the 26 square, muted under the pointer too. <code>SettingsIconButton(isSolid:)</code>.</li></ul>
+    <ul class="kb-note"><li>Height 30, radius 6.</li><li><b>primary</b> — the one main action: <code>accent</code> fill, <code>on-accent</code> text, 600.</li><li><b>secondary</b> — <code>border-control</code> border.</li><li><b>plain</b> — Cancel.</li><li><b>destructive</b> — border and red text (Delete, Stop).</li><li><b>danger</b> — red fill: deleting a workspace or a connection, Rollback; every other delete is destructive.</li><li>Disabled — never by transparency: <code>fill-disabled</code> fill or <code>text-disabled</code> text.</li><li>Shortcuts go in the tooltip and the key hint line, never in the button.</li><li>A secondary button that opens a menu: an icon 14 before the title, a chevron 10 <code>text-muted</code> 6 after it (<code>+ Add ⌄</code>, <code>History ⌄</code>); <code>surface-selected</code> inside the border while its menu is open.</li><li>Settings, Workspace settings and the machine screens (SwiftUI) draw the same button, <code>KitButton</code>.</li><li><b>row</b> — <code>+ New workspace</code> under the sidebar's rows (32) and <code>+ Add file or folder</code> at the end of a list (28, the list's row height): left-aligned across its width, icon 14, 10 to the title 13 <code>accent-text</code>, no fill or border.</li><li>A button that names an agent draws its mark in the agent's colour (<code>Ask ✻ claude to set up</code>, <code>Ask ✻ claude to resolve</code>): <code>ChromeButton.accentsAgentMark</code>, <code>KitButton(accentsAgentMark:)</code>; on a disabled or filled button the mark takes the text's colour.</li><li>Split: <code>⌄</code> opens its menu from itself, right edges aligned; <code>⌄</code> stays lit while its menu is open: on the primary split it darkens, on the bordered one (Review footer, 32) it gets the <code>surface-selected</code> fill inside the border.</li><li><b>small</b> — an action in a list row (<code>Install in terminal</code> in Settings › Languages): height 24, the title 10 from the border's outer edge, <code>text-small</code>, <code>border-control</code>; <code>surface-selected</code> under the pointer, as every bordered button, <code>surface-pressed</code> while its note is shown. <code>KitButton(size: .small)</code>.</li><li>▶ (Run now in Automations, Play after a sound in Notifications) is one outlined icon button: the icon 16, <code>text-muted</code>, <code>text-body</code> on <code>surface-selected</code> under the pointer. <code>SettingsIconButton</code>.</li></ul>
     <div class="spec">
 <!-- KIT: buttons -->
 <div class="k" style="display: flex; flex-direction: column; gap: 18px">
@@ -798,7 +792,7 @@
   <!-- ═══════════════════════════════════════════════════════════════ -->
   <section class="kb" id="fields">
     <div class="kb-label"><h2>Fields</h2><span class="id">KIT: fields</span></div>
-    <ul class="kb-note"><li>Form field 34: <code>surface-terminal</code> fill, <code>border-control</code> border; <code>accent</code> with the keyboard; an error — <code>status-error</code> and a red line under it.</li><li>Names, branches, commands — mono.</li><li>Label above a field — small <code>text-muted</code>.</li><li>A search field opened by ⌘F shows <code>⌘F</code> inside on the right.</li><li>A secret (value, passphrase) is dots with an eye at the right end: icon 16, <code>text-muted</code>, in a 20 button 6 from the border, the text stops 8 before it; a press shows the value as plain text with eye-off and hides it again, the keyboard staying in the field.</li><li>Checkbox 14, radius 4 — <code>accent</code> fill with a dark tick; unchecked has no fill; its label 12.5 <code>text-body</code> 8 after. Held (on, but its set is off) — <code>fill-disabled</code> with a <code>text-muted</code> tick; disabled — the label <code>text-disabled</code>, the reason in the tooltip (<code>Allow it first</code>). SwiftUI draws the same box (<code>KitCheckbox</code>).</li><li>The filters of Sessions draw a second box, pending a decision (<code>.check.filter</code>, <code>Checkbox.drawBox(in:state:look: .sessionsFilter)</code>): 12, radius <code>radius-2xs</code>, border 1.5 <code>status-idle</code>; on — fill and border <code>accent</code> with the <code>tick</code> icon 9 in <code>on-accent</code>. It stands in a 28 toggle with a <code>border-control</code> border, padding 10, 6 to the title 12 and 6 to the count in mono-small; the toggle on is <code>surface-pressed</code>.</li><li>Segments — one <code>SegmentedControl</code> (SwiftUI: <code>KitSegmented</code>) in three heights, the chosen one on <code>surface-pressed</code> with <code>text-primary</code>: large 34 for forms (radius 8, segment 6, <code>border-control</code>, 12.5); medium 30 for Review's header and Add to Backlog (<code>.review</code>: radius 8, segment 6, <code>border-divider</code>, inset 2, 12), the key in mono <code>text-muted</code> after the label, a segment may carry its own colour (Backlog labels, mono 11.5) or a chevron; small 26 for panels (<code>.panel</code>: radius 6, segment 5, <code>border-divider</code>, inset 1, padding 7, 11.5), in Settings with labels 12.5 and padding 10 (<code>.panel.in-settings</code>); row 18 for a choice inside a list's row (<code>.row</code>, <code>copy | sync</code> of Workspace settings: segments 18, radius 6, segment 4, <code>border-divider</code>, inset 1, no fill, padding 7, 11, the unchosen <code>text-muted</code>). A choice that can't be picked is <code>text-disabled</code> and says why in its tooltip.</li><li>Floating group over a file (<code>.float</code>, <code>SegmentedControl.Size.floating</code>): Markdown's Editor | Split | Preview and the picture zoom — track 28 on <code>surface-chrome</code> with a <code>border-control</code> border, radius 8, inset 2; segments 22, radius 6, 2 apart, 11.5 <code>text-muted</code>, an icon segment 26 wide with icon 14 (<code>Segment(icon:named:)</code>); <code>surface-selected</code> under the pointer, the chosen one on <code>surface-pressed</code>, both <code>text-primary</code>. The zoom's percent is mono-small <code>text-body</code> 46 wide, its divider 1×14 <code>border-divider</code> 2 off its neighbours.</li><li>Radio 14 — a ring 1 <code>border-control</code>; chosen — the ring <code>accent</code> and a dot 6 <code>accent</code> (<code>KitRadio</code> in SwiftUI, <code>RadioRing</code> in AppKit, sizes in <code>RadioMetrics</code>). The thick ring (4 <code>accent</code>, no dot; <code>KitRadio(look: .thickRing)</code>) is Add to machine only, pending a decision: don't use it in a draft.</li><li>Dropdown — 28 tall, 260 wide, chevron 10 on the right, <code>accent</code> border while open; its list looks like a menu.</li><li>Switch 28×16: on — <code>accent</code> with a light knob; its sentence 10 after.</li></ul>
+    <ul class="kb-note"><li>Form field 34: <code>surface-terminal</code> fill, <code>border-control</code> border; <code>accent</code> with the keyboard; an error — <code>status-error</code> and a red line under it.</li><li>Names, branches, commands — mono.</li><li>Label above a field — small <code>text-muted</code>.</li><li>A search field opened by ⌘F shows <code>⌘F</code> inside on the right.</li><li>A secret (value, passphrase) is dots with an eye at the right end: icon 16, <code>text-muted</code>, in a 20 button 6 from the border, the text stops 8 before it; a press shows the value as plain text with eye-off and hides it again, the keyboard staying in the field.</li><li>Checkbox 14, radius 4 — <code>accent</code> fill with a dark tick; unchecked has no fill; its label 12.5 <code>text-body</code> 8 after. Held (on, but its set is off) — <code>fill-disabled</code> with a <code>text-muted</code> tick; disabled — the label <code>text-disabled</code>, the reason in the tooltip (<code>Allow it first</code>). SwiftUI draws the same box (<code>KitCheckbox</code>).</li><li>The filters of Sessions (<code>.check.filter</code>) put the same box in a 28 toggle with a <code>border-control</code> border, padding 10, 6 to the title 12 and 6 to the count in mono-small; the toggle on is <code>surface-pressed</code>.</li><li>Segments — one <code>SegmentedControl</code> (SwiftUI: <code>KitSegmented</code>) in three heights, the chosen one on <code>surface-pressed</code> with <code>text-primary</code>: large 34 for forms (radius 8, segment 6, <code>border-control</code>, 12.5); medium 30 for Review's header and Add to Backlog (<code>.review</code>: radius 8, segment 6, <code>border-divider</code>, inset 2, 12), the key in mono <code>text-muted</code> after the label, a segment may carry its own colour (Backlog labels, mono 11.5) or a chevron; small 26 for panels (<code>.panel</code>: radius 6, segment 5, <code>border-divider</code>, inset 1, padding 7, 11.5), in Settings with labels 12.5 and padding 10 (<code>.panel.in-settings</code>); row 18 for a choice inside a list's row (<code>.row</code>, <code>copy | sync</code> of Workspace settings: segments 18, radius 6, segment 4, <code>border-divider</code>, inset 1, no fill, padding 7, 11, the unchosen <code>text-muted</code>). Under the pointer a segment not chosen lights quietly — <code>surface-chrome</code> with <code>text-primary</code> — so it never reads as a second chosen one. A choice that can't be picked is <code>text-disabled</code>, does not light and says why in its tooltip.</li><li>Floating group over a file (<code>.float</code>, <code>SegmentedControl.Size.floating</code>): Markdown's Editor | Split | Preview and the picture zoom — track 28 on <code>surface-chrome</code> with a <code>border-control</code> border, radius 8, inset 2; segments 22, radius 6, 2 apart, 11.5 <code>text-muted</code>, an icon segment 26 wide with icon 14 (<code>Segment(icon:named:)</code>); <code>surface-selected-inactive</code> under the pointer, the chosen one on <code>surface-pressed</code>, both <code>text-primary</code>. The zoom's percent is mono-small <code>text-body</code> 46 wide, its divider 1×14 <code>border-divider</code> 2 off its neighbours.</li><li>Radio 14 — a ring 1 <code>border-control</code>; chosen — the ring <code>accent</code> and a dot 6 <code>accent</code> (<code>KitRadio</code> in SwiftUI, <code>RadioRing</code> in AppKit, sizes in <code>RadioMetrics</code>).</li><li>Dropdown — 28 tall, 260 wide, chevron 10 on the right, <code>accent</code> border while open; its list looks like a menu.</li><li>Switch 28×16: on — <code>accent</code> with a light knob; its sentence 10 after.</li></ul>
     <div class="spec">
 <!-- KIT: fields -->
 <div class="k" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 20px 24px; max-width: 900px">
@@ -813,7 +807,7 @@
     <span class="check"><i></i>Push to origin</span>
     <span class="check held" title="On in the Swift set"><i><svg class="ic ic-12"><use href="#i-check"/></svg></i>Run swift build</span>
     <span class="check dis" title="Allow it first"><i></i>Run swift test</span>
-    <span style="display: flex; gap: 8px" title="Sessions filter only; pending a decision"><span class="check filter"><i></i>Live only<span class="n">3</span></span><span class="check filter on"><i><svg class="ic"><use href="#i-tick"/></svg></i>sdk sessions<span class="n">3</span></span></span>
+    <span style="display: flex; gap: 8px" title="Sessions filters"><span class="check filter"><i></i>Live only<span class="n">3</span></span><span class="check filter on"><i><svg class="ic ic-12"><use href="#i-check"/></svg></i>sdk sessions<span class="n">3</span></span></span>
   </div>
   <div style="display: flex; flex-direction: column; gap: 12px; align-items: flex-start">
     <div class="seg"><button class="on">Editor</button><button>Split</button><button>Preview</button></div>
@@ -828,7 +822,6 @@
   <div style="display: flex; flex-direction: column; gap: 10px">
     <span class="radio on"><i></i>Claude account</span>
     <span class="radio"><i></i>Token from this Mac</span>
-    <span class="radio thick on" title="Add to machine only; pending a decision"><i></i>Clone from origin</span>
   </div>
   <div style="display: flex; flex-direction: column; gap: 10px; align-items: flex-start">
     <button class="select">No project<svg class="ic ic-10"><use href="#i-chevron-down"/></svg></button>
@@ -1093,7 +1086,7 @@
   <!-- ═══════════════════════════════════════════════════════════════ -->
   <section class="kb" id="settings">
     <div class="kb-label"><h2>Settings window</h2><span class="id">KIT: settings</span></div>
-    <ul class="kb-note"><li>A window of its own: «Settings» centred in the title bar.</li><li>Page list on the left, 232 on <code>surface-sidebar</code>: padding 12, search 28 with <code>⌘F</code>, items 32, 2 apart, icon 15, groups split by a gap.</li><li>Page — padding 20 28 28, up to 720 wide: header — title and a muted line up to 640, the page's main choice on the right; groups 24 apart, rows 12 apart.</li><li>Row: label 184 <code>text-muted</code> (5 below the top), 16, the control, a 12 <code>text-muted</code> hint under it up to 560.</li><li>At the bottom — a mono-small status line («Changes apply right away»).</li><li>Settings apply at once, there is no Save button.</li><li>Page icons are cases of <code>Icon</code> (<code>SettingsPage.icon</code>); Terminal and Languages draw a second shape of the prompt and of code (<code>settingsPrompt</code>, <code>settingsCode</code>), pending a decision.</li></ul>
+    <ul class="kb-note"><li>A window of its own: «Settings» centred in the title bar.</li><li>Page list on the left, 232 on <code>surface-sidebar</code>: padding 12, search 28 with <code>⌘F</code>, items 32, 2 apart, icon 15, groups split by a gap.</li><li>Page — padding 20 28 28, up to 720 wide: header — title and a muted line up to 640, the page's main choice on the right; groups 24 apart, rows 12 apart.</li><li>Row: label 184 <code>text-muted</code> (5 below the top), 16, the control, a 12 <code>text-muted</code> hint under it up to 560.</li><li>At the bottom — a mono-small status line («Changes apply right away»).</li><li>Settings apply at once, there is no Save button.</li><li>Page icons are cases of <code>Icon</code> (<code>SettingsPage.icon</code>), the same shapes as in the rest of the app: Terminal <code>terminal</code>, Languages <code>code</code>.</li></ul>
     <div class="spec">
 <!-- KIT: settings -->
 <div class="k settings" style="width: 900px">
@@ -1106,10 +1099,10 @@
       <div class="item"><svg class="ic"><use href="#i-keyboard"/></svg>Keymap</div>
       <div class="item on"><svg class="ic"><use href="#i-bell"/></svg>Notifications</div>
       <div class="gap"></div>
-      <div class="item"><svg class="ic"><use href="#i-settings-prompt"/></svg>Terminal</div>
+      <div class="item"><svg class="ic"><use href="#i-terminal"/></svg>Terminal</div>
       <div class="item"><svg class="ic"><use href="#i-scratch"/></svg>Scratch</div>
       <div class="item"><svg class="ic"><use href="#i-folder"/></svg>Files</div>
-      <div class="item"><svg class="ic"><use href="#i-settings-code"/></svg>Languages</div>
+      <div class="item"><svg class="ic"><use href="#i-code"/></svg>Languages</div>
       <div class="gap"></div>
       <div class="item"><svg class="ic"><use href="#i-asterisk"/></svg>Agents</div>
       <div class="item"><svg class="ic"><use href="#i-flow"/></svg>Flows</div>
@@ -1168,13 +1161,13 @@
   <!-- ═══════════════════════════════════════════════════════════════ -->
   <section class="kb" id="spinner">
     <div class="kb-label"><h2>Spinner</h2><span class="id">KIT: spinner</span></div>
-    <ul class="kb-note"><li>Something is on its way and there is no share to show: a ring 12 with a line 1.5 in <code>border-control</code> and a quarter of it brighter, going round; it stands where a status dot or a step's mark would, centred on the text's line.</li><li>The machine screens and Settings (<code>Spinner</code>, SwiftUI): the arc <code>status-working</code> with round ends, a turn a second.</li><li>The window (<code>SpinnerView(diameter:line:arc:)</code>, AppKit): the arc with flat ends, a turn in 0.8 s, still under Reduce motion; 12 <code>status-working</code> in a machine's banner and loading line, 11 <code>text-muted</code> in the footer of Open file and Find in files, 11 <code>text-body</code> in the file name dialog, 12 <code>text-muted</code> before <code>Searching…</code> in the middle of Find in files.</li><li>The sizes are written once: 12 and 1.5 in <code>SpinnerMetrics</code>, the 11 of the Files footers in <code>FilesMetrics.footerSpinner</code> with <code>spinnerLine</code> 1.5.</li><li>The words beside it end in <code>…</code> and say what is awaited (<code>Loading sessions from dev-1…</code>).</li></ul>
+    <ul class="kb-note"><li>Something is on its way and there is no share to show: a ring 12 with a line 1.5 in <code>border-control</code> and a quarter of it brighter, going round; it stands where a status dot or a step's mark would, centred on the text's line.</li><li>One look everywhere: the arc with round ends, a turn a second (<code>SpinnerMetrics.secondsPerTurn</code>). The machine screens and Settings draw it as <code>Spinner</code> (SwiftUI), the arc <code>status-working</code>.</li><li>The window and the update window draw it as <code>SpinnerView(diameter:line:arc:)</code> (AppKit), still under Reduce motion: 12 <code>status-working</code> in a machine's banner and loading line and before <code>Asking drakkar.run…</code>, 11 <code>text-muted</code> in the footer of Open file and Find in files, 11 <code>text-body</code> in the file name dialog, 12 <code>text-muted</code> before <code>Searching…</code> in the middle of Find in files.</li><li>The sizes are written once: 12 and 1.5 in <code>SpinnerMetrics</code>, the 11 of the Files footers in <code>FilesMetrics.footerSpinner</code> with <code>spinnerLine</code> 1.5.</li><li>The words beside it end in <code>…</code> and say what is awaited (<code>Loading sessions from dev-1…</code>).</li></ul>
     <div class="spec">
 <!-- KIT: spinner -->
 <div class="k" style="display: flex; flex-wrap: wrap; align-items: flex-end; gap: 24px">
   <figure class="v"><span style="display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--text-body)"><svg class="spinner" viewBox="0 0 12 12"><circle cx="6" cy="6" r="5.25"/><path class="arc" d="M11.25 6A5.25 5.25 0 0 1 6 11.25"/></svg>Checking the proxy…</span><figcaption>Spinner</figcaption></figure>
-  <figure class="v"><span style="display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-muted)"><svg class="spinner flat" viewBox="0 0 12 12"><circle cx="6" cy="6" r="5.25"/><path class="arc" d="M9.712 2.288A5.25 5.25 0 0 0 2.288 2.288"/></svg>Loading sessions from dev-1…</span><figcaption>SpinnerView, 12</figcaption></figure>
-  <figure class="v"><span style="display: flex; align-items: center; gap: 6px; font: 400 11px/16px var(--font-mono); color: var(--text-muted)"><svg class="spinner flat s11 muted" viewBox="0 0 12 12"><circle cx="6" cy="6" r="5.25"/><path class="arc" d="M9.712 2.288A5.25 5.25 0 0 0 2.288 2.288"/></svg>Reading files…</span><figcaption>SpinnerView, 11 muted</figcaption></figure>
+  <figure class="v"><span style="display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-muted)"><svg class="spinner" viewBox="0 0 12 12"><circle cx="6" cy="6" r="5.25"/><path class="arc" d="M9.712 2.288A5.25 5.25 0 0 0 2.288 2.288"/></svg>Loading sessions from dev-1…</span><figcaption>SpinnerView, 12</figcaption></figure>
+  <figure class="v"><span style="display: flex; align-items: center; gap: 6px; font: 400 11px/16px var(--font-mono); color: var(--text-muted)"><svg class="spinner s11 muted" viewBox="0 0 12 12"><circle cx="6" cy="6" r="5.25"/><path class="arc" d="M9.712 2.288A5.25 5.25 0 0 0 2.288 2.288"/></svg>Reading files…</span><figcaption>SpinnerView, 11 muted</figcaption></figure>
 </div>
 <!-- /KIT: spinner -->
     </div>

@@ -142,27 +142,17 @@ struct SettingsIconButton: View {
     var isLit = false
     /// False for a button that shows more than a tooltip would under the pointer, as ⓘ's help.
     var hasTooltip = true
-    /// Fills the icon in place of stroking it and keeps it muted under the pointer: ▶ after a sound.
-    var isSolid = false
     var action: () -> Void
     @State private var isHovered = false
 
     private var color: RGBA {
         guard isEnabled else { return Theme.Color.textDisabled }
-        return (isHovered || isLit) && !isSolid ? Theme.Color.textBody : Theme.Color.textMuted
-    }
-
-    @ViewBuilder private var glyph: some View {
-        if isSolid {
-            SettingsIcon(icon).fill(color.color).frame(width: iconSize, height: iconSize)
-        } else {
-            SettingsIcon(icon).icon(size: iconSize, color: color.color, lineWidth: icon.strokeWidth)
-        }
+        return isHovered || isLit ? Theme.Color.textBody : Theme.Color.textMuted
     }
 
     var body: some View {
         Button(action: action) {
-            glyph
+            SettingsIcon(icon).icon(size: iconSize, color: color.color)
                 .frame(width: side, height: side)
                 .background(
                     RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)

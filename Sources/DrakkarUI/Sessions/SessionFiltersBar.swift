@@ -22,11 +22,10 @@ final class SessionFiltersBar: Panel, NSTextFieldDelegate {
         border: Theme.Color.borderControl,
         radius: DesignTokens.Radius.sm
     )
-    private let queryIcon = PathIconView(
+    private let queryIcon = IconView(
         .search,
         size: SessionListMetrics.queryIcon,
-        color: Theme.Color.textMuted,
-        lineWidth: SessionGlyph.lineWidth
+        color: Theme.Color.textMuted
     )
     private let query = PlainField(font: Typography.row, placeholder: "Filter by title or branch")
     private let clear = SessionButton(look: .icon, glyph: .close, glyphSize: SessionListMetrics.clearIcon)
@@ -320,6 +319,13 @@ private final class FilterToggle: Panel {
     enum Mark {
         case checkbox
         case star
+
+        var side: CGFloat {
+            switch self {
+            case .checkbox: Metrics.checkboxSize
+            case .star: SessionListMetrics.toggleStar
+            }
+        }
     }
 
     var onFlip: (() -> Void)?
@@ -363,17 +369,17 @@ private final class FilterToggle: Panel {
         let countWidth = count.map {
             Dims.toggleGap + ceil(("\($0)" as NSString).size(withAttributes: countAttributes).width)
         }
-        let width = Dims.togglePadding * 2 + Dims.toggleBox + Dims.toggleGap + titleWidth + (countWidth ?? 0)
+        let width = Dims.togglePadding * 2 + mark.side + Dims.toggleGap + titleWidth + (countWidth ?? 0)
         return NSSize(width: width, height: Dims.toggleHeight)
     }
 
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
         typealias Dims = SessionListMetrics
-        let side = Dims.toggleBox
+        let side = mark.side
         let box = NSRect(x: Dims.togglePadding, y: (bounds.height - side) / 2, width: side, height: side)
         switch mark {
-        case .checkbox: Checkbox.drawBox(in: box, state: isOn ? .all : .none, look: .sessionsFilter)
+        case .checkbox: Checkbox.drawBox(in: box, state: isOn ? .all : .none)
         case .star: FavouriteStar.draw(in: box, isFavourite: isOn)
         }
         var x = box.maxX + Dims.toggleGap

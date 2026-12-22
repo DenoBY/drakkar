@@ -104,7 +104,7 @@ struct AddToMachineView: View {
         let isOn = model.way == way
         let reason = model.reasonOff(way)
         return HStack(alignment: .top, spacing: DesignTokens.Space.s10) {
-            KitRadio(isOn: isOn, look: .thickRing).padding(.top, DesignTokens.Space.s2)
+            KitRadio(isOn: isOn).padding(.top, DesignTokens.Space.s2)
             VStack(alignment: .leading, spacing: DesignTokens.Space.s2) {
                 HStack(spacing: DesignTokens.Space.s8) {
                     Text(title).font(fonts.font(DesignTokens.Text.button))

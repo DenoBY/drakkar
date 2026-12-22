@@ -163,11 +163,13 @@ extension EnvironmentValues {
 struct SettingsIcon: Shape {
     private let shape: Path
     private let grid: CGFloat
+    private let strokeWidth: CGFloat
 
     @MainActor
     init(_ icon: Icon) {
         shape = Path(icon.path)
         grid = icon.grid
+        strokeWidth = icon.strokeWidth
     }
 
     nonisolated func path(in rect: CGRect) -> Path {
@@ -178,8 +180,8 @@ struct SettingsIcon: Shape {
 
 extension SettingsIcon {
     @MainActor
-    func icon(size: CGFloat, color: Color, lineWidth: CGFloat = Metrics.iconStroke) -> some View {
-        stroke(color, style: StrokeStyle(lineWidth: lineWidth * size / grid, lineCap: .round, lineJoin: .round))
+    func icon(size: CGFloat, color: Color) -> some View {
+        stroke(color, style: StrokeStyle(lineWidth: strokeWidth * size / grid, lineCap: .round, lineJoin: .round))
             .frame(width: size, height: size)
     }
 }
@@ -332,8 +334,7 @@ struct SettingsSearchField: View {
             SettingsIcon(.search)
                 .icon(
                     size: SettingsMetrics.searchIcon,
-                    color: Theme.Color.textMuted.color,
-                    lineWidth: Icon.search.strokeWidth
+                    color: Theme.Color.textMuted.color
                 )
             TextField("", text: $text, prompt: Text(placeholder).foregroundStyle(Theme.Color.textMuted.color))
                 .textFieldStyle(.plain)
@@ -461,7 +462,6 @@ struct SettingsSelect: View {
     /// The closed field's label in `text-muted`, for a choice of nothing, such as an environment's `None`.
     var mutesLabel = false
     var fieldLabel: AnyView?
-    var fieldSpacing: CGFloat = DesignTokens.Space.s8
     var matchesSearch = false
     var voiceOverName: String?
     var voiceOverValue: String?
@@ -504,7 +504,7 @@ struct SettingsSelect: View {
                 isOpen.toggle()
             }
         } label: {
-            HStack(spacing: fieldSpacing) {
+            HStack(spacing: DesignTokens.Space.s8) {
                 if let icon = current?.icon { optionIcon(icon, isEnabled: isEnabled) }
                 if let fieldLabel {
                     fieldLabel
@@ -538,8 +538,7 @@ struct SettingsSelect: View {
                 SettingsIcon(.chevronDown)
                     .icon(
                         size: SettingsMetrics.selectChevron,
-                        color: (isEnabled ? Theme.Color.textMuted : Theme.Color.textDisabled).color,
-                        lineWidth: Icon.chevronDown.strokeWidth
+                        color: (isEnabled ? Theme.Color.textMuted : Theme.Color.textDisabled).color
                     )
             }
             .padding(.horizontal, DesignTokens.Space.s10)
@@ -598,7 +597,7 @@ struct SettingsSelect: View {
                                 SettingsTick(isOn: isOn).frame(width: MenuTick.column)
                                 if let icon = option.icon { optionIcon(icon, isEnabled: option.isEnabled) }
                                 VStack(alignment: .leading, spacing: SettingsMetrics.menuDetailGap) {
-                                    Text(option.label).font(isOn && boldsCurrent ? currentLabelFont : labelFont)
+                                    Text(option.label).font(isOn ? currentLabelFont : labelFont)
                                         .foregroundStyle(
                                             (option.isEnabled ? Theme.Color.textPrimary : Theme.Color.textDisabled)
                                                 .color
@@ -684,20 +683,15 @@ struct SettingsSelect: View {
     }
 
     private var currentLabelFont: Font {
-        // SwiftUI picks the mono face: the app ships no semibold one, and a text style would name a face that only
-        // some Macs have.
-        monoLabels
-            // swiftlint:disable:next font_weight_by_hand - the app ships no SemiBold of the mono font
-            ? fonts.mono.weight(.semibold)
-            : fonts.font(compact ? DesignTokens.Text.button : DesignTokens.Text.bodySemibold)
+        guard boldsCurrent, !monoLabels else { return labelFont }
+        return fonts.font(compact ? DesignTokens.Text.button : DesignTokens.Text.bodySemibold)
     }
 
     private func optionIcon(_ icon: Icon, isEnabled: Bool) -> some View {
         SettingsIcon(icon)
             .icon(
                 size: SettingsMetrics.selectIcon,
-                color: (isEnabled ? Theme.Color.textMuted : Theme.Color.textDisabled).color,
-                lineWidth: icon.strokeWidth
+                color: (isEnabled ? Theme.Color.textMuted : Theme.Color.textDisabled).color
             )
     }
 
@@ -807,7 +801,7 @@ struct SettingsLink: View {
                 Text(title).font(font ?? fonts.small).foregroundStyle(color)
                 if let chevron {
                     SettingsIcon(.chevronDown)
-                        .icon(size: chevron, color: color, lineWidth: Icon.chevronDown.strokeWidth)
+                        .icon(size: chevron, color: color)
                 }
             }
         }

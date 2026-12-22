@@ -21,7 +21,7 @@ package class SegmentTrack: Surface {
     }
 }
 
-/// One segment of a ``SegmentTrack``: raised while chosen, lit under the pointer in a size that lights, grey when it
+/// One segment of a ``SegmentTrack``: raised while chosen, quietly lit under the pointer while not, grey when it
 /// cannot act; the pointing hand, the click and what VoiceOver hears; what stands in it is the subclass's.
 package class SegmentCell: Surface {
     var onPress: (() -> Void)?
@@ -39,8 +39,8 @@ package class SegmentCell: Surface {
     private let chosenFill: RGBA
     private var isHovered = false
 
-    /// A `nil` role keeps the segment out of accessibility; one lit only while its menu is open takes the hover's
-    /// fill as `chosenFill`.
+    /// A `nil` role keeps the segment out of accessibility; one lit only while its menu is open takes the
+    /// fill of a button with an open menu as `chosenFill`.
     init(size: SegmentedControl.Size, role: NSAccessibility.Role?, chosenFill: RGBA = Theme.Color.surfacePressed) {
         self.size = size
         self.role = role
@@ -69,18 +69,16 @@ package class SegmentCell: Surface {
     }
 
     override package func updateTrackingAreas() {
-        if size.hoverFill != nil { resetTrackingArea() }
+        resetTrackingArea()
         super.updateTrackingAreas()
     }
 
     override package func mouseEntered(with event: NSEvent) {
-        guard size.hoverFill != nil else { return super.mouseEntered(with: event) }
         isHovered = true
         restyle()
     }
 
     override package func mouseExited(with event: NSEvent) {
-        guard size.hoverFill != nil else { return super.mouseExited(with: event) }
         isHovered = false
         restyle()
     }

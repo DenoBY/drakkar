@@ -120,9 +120,7 @@ struct NotificationsPage: View {
                 name: "Play",
                 isEnabled: canPlay,
                 side: NoticeTableMetrics.play,
-                iconSize: NoticeTableMetrics.playIcon,
-                hasTooltip: canPlay,
-                isSolid: true
+                hasTooltip: canPlay
             ) { model.play(settings.sound) }
             .accessibilityLabel("\(category.settingsTitle): Play")
         }
@@ -238,7 +236,6 @@ private enum NoticeTableMetrics {
     static let soundHeight: CGFloat = DesignTokens.Size.s26
     static let playGap: CGFloat = DesignTokens.Space.s4
     static let play: CGFloat = DesignTokens.Size.s26
-    static let playIcon = Scale.length(11)
     static let soundLeading: CGFloat = DesignTokens.Space.s2
     static let rowPadding: CGFloat = DesignTokens.Space.s8
     static let switchTop = Scale.length(9)

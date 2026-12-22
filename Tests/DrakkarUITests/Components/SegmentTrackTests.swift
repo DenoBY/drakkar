@@ -69,7 +69,7 @@ struct SegmentTrackTests {
             cells.flatMap(Self.textColors) == [Theme.Color.textMuted, Theme.Color.textPrimary, Theme.Color.textMuted]
         )
         cells[0].mouseEntered(with: try Self.pointer(.mouseEntered))
-        #expect(cells[0].background == Theme.Color.surfaceSelected)
+        #expect(cells[0].background == Theme.Color.surfaceSelectedInactive)
         #expect(Self.textColors(in: cells[0]) == [Theme.Color.textPrimary])
         cells[1].mouseEntered(with: try Self.pointer(.mouseEntered))
         #expect(cells[1].background == Theme.Color.surfacePressed)
@@ -151,10 +151,35 @@ struct SegmentTrackTests {
         #expect(cells.map { $0.isAccessibilityElement() } == [false, false])
         #expect(!cells[0].accessibilityPerformPress())
         cells[0].mouseEntered(with: try Self.pointer(.mouseEntered))
-        #expect(cells[0].background == nil)
+        #expect(cells[0].background == Theme.Color.surfaceChrome)
+        #expect(Self.textColors(in: cells[0]).first == Theme.Color.textPrimary)
+        cells[1].mouseEntered(with: try Self.pointer(.mouseEntered))
+        #expect(cells[1].background == Theme.Color.surfacePressed)
     }
 
-    @Test("Review's project picker lights its one segment with the hover fill while its menu is open")
+    @Test(
+        "A segment not chosen lights one step over its track, a disabled one stays as it is",
+        arguments: [
+            SegmentedControl.Size.large, SegmentedControl.Size.medium, SegmentedControl.Size.small,
+            SegmentedControl.Size.row,
+        ]
+    )
+    func quietHover(size: SegmentedControl.Size) throws {
+        let control = Self.laidOut(
+            SegmentedControl([Segment("copy"), Segment("sync"), Segment("link")], selectedIndex: 0, size: size)
+        )
+        control.setDisabledReason("Not here", at: 2)
+        let cells = Self.cells(in: control)
+        for cell in cells { cell.mouseEntered(with: try Self.pointer(.mouseEntered)) }
+        #expect(cells.map(\.background) == [Theme.Color.surfacePressed, Theme.Color.surfaceChrome, nil])
+        #expect(Self.textColors(in: cells[1]) == [Theme.Color.textPrimary])
+        #expect(Self.textColors(in: cells[2]) == [Theme.Color.textDisabled])
+        cells[1].mouseExited(with: try Self.pointer(.mouseExited))
+        #expect(cells[1].background == nil)
+        #expect(Self.textColors(in: cells[1]) == [size.unchosenText])
+    }
+
+    @Test("Review's project picker fills its one segment as a button with an open menu while its menu is open")
     func projectPicker() {
         let control = ReviewProjectPicker()
         control.show("api")

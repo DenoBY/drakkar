@@ -29,7 +29,30 @@ extension Notice {
             let banner = summary.systemNotification
             return (banner.title, banner.body)
         }
-        let words = self.words
+        let words = source.projectName == nil ? self.words : wordsUnderProject
         return (words.title, words.bannerDetail)
+    }
+
+    private func isFrom(_ project: URL) -> Bool {
+        source.project.map(PathKey.normalized) == PathKey.normalized(project)
+    }
+
+    /// A project of a folder of several repositories keeps its name: the banner's title is the folder's.
+    private var wordsUnderProject: NoticeWords {
+        var words = self.words
+        switch content {
+        case .project(.gitInitialized): words.title = "Initialized git"
+        case .flow: words.author = nil
+        case .workspace(let notice) where isFrom(notice.project):
+            switch notice.kind {
+            case .agentSaved: words = NoticeWords("Workspaces set up")
+            case .notSetUp: words.title = "Workspaces aren’t set up"
+            case .undoFailed: break
+            }
+        case .purgeLeftover(let leftover):
+            words.title = leftover.outcome.prefix(1).uppercased() + leftover.outcome.dropFirst()
+        default: break
+        }
+        return words
     }
 }

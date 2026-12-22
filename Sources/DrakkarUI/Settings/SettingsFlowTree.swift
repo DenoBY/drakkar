@@ -495,8 +495,7 @@ private struct FlowTreeRow: View {
                 SettingsIcon(icon)
                     .icon(
                         size: FlowsSettingsMetrics.chevron,
-                        color: faded(Theme.Color.textMuted).color,
-                        lineWidth: icon.strokeWidth
+                        color: faded(Theme.Color.textMuted).color
                     )
                     .frame(height: height)
                     .contentShape(Rectangle())

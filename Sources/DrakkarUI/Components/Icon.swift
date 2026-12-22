@@ -17,8 +17,6 @@ package enum Icon: Sendable, CaseIterable {
     case locate, expandAll, collapseAll, moveToNewTab, moveToTab, swap, markdownEditor, preview
     case eye, eyeOff, lock, symlink, gear, worktree, unlock, warning, info, noLineBreak, magicWand
     case backlog, label, chevronLeft, chevronUp, bell, scratch, inbox, replace, alert
-    /// The ✓ in the box of a Sessions filter, longer than ``check``.
-    case tick
     case archive, play, stop, question, list, ring
     /// A speech bubble with a question mark: the Ask button of the right rail.
     case ask
@@ -31,9 +29,8 @@ package enum Icon: Sendable, CaseIterable {
     /// What Drakkar keeps of a project: its tabs, Backlog, notes and settings.
     case database
     case sliders, typeface, asterisk, flow, schedule, globe, keyboard
-    case textLines, textSearch, book, person, shieldCheck, flag, plug, circleCheck, box, download, upload, history
+    case textLines, textSearch, book, person, shieldCheck, flag, plug, circleCheck, box, upload, history
     case clock, calendar
-    case settingsPrompt, settingsCode, flowPrompt, flowPlay, flowStop, flowReveal, gitPerson, gitList, gitTag
     case mergeTakeLeft, mergeTakeRight, mergeAppendLeft, mergeAppendRight, mergeIgnore
 
     /// The side of the square the path is drawn on.
@@ -63,21 +60,10 @@ package enum Icon: Sendable, CaseIterable {
         case .plug: "M9 2v5M15 2v5M6 7h12v4a6 6 0 0 1-12 0zM12 17v5"
         case .circleCheck: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM8.5 12.5l2.5 2.5 5-5"
         case .box: "M21 8 12 3 3 8v8l9 5 9-5zM3 8l9 5 9-5M12 13v8"
-        case .download: "M12 3v12M7 10l5 5 5-5M5 21h14"
         case .upload: "M12 15V3M7 8l5-5 5 5M5 21h14"
         case .history: "M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 3"
         case .clock: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2"
         case .calendar: "M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2zM4 10h16M9 2v4M15 2v4"
-        case .settingsPrompt: "m4 17 6-6-6-6M12 19h8"
-        case .settingsCode: "m8 6-6 6 6 6M16 6l6 6-6 6"
-        case .flowPrompt: "m4 7 6 5-6 5M12 19h8"
-        case .flowPlay: "M7 4.5v15l12-7.5z"
-        case .flowStop: "M6 6h12v12H6z"
-        case .flowReveal:
-            "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM12 10v6M9 13l3 3 3-3"
-        case .gitPerson: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0"
-        case .gitList: "M4 6h16M4 12h16M4 18h16"
-        case .gitTag: "M20 12l-8 8-9-9V3h8zM7.5 7.5h.01"
         case .mergeTakeLeft: "M3.5 3.5L7 7L3.5 10.5M7.25 3.5L10.75 7L7.25 10.5"
         case .mergeTakeRight: "M10.5 3.5L7 7L10.5 10.5M6.75 3.5L3.25 7L6.75 10.5"
         case .mergeAppendLeft: "M10 3.5V10.5H3.5M7.75 3.5V8.25H3.5"
@@ -92,12 +78,13 @@ package enum Icon: Sendable, CaseIterable {
         case .chevronRight: "m9 6 6 6-6 6"
         case .chevronLeft: "m15 6-6 6 6 6"
         case .chevronUp: "m6 15 6-6 6 6"
-        case .tick: "m5 12 5 5 9-10"
         case .replace: "M4 7h11a4 4 0 0 1 0 8H8M11 12l-3 3 3 3"
         case .alert: "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0zM12 7v6M12 16.5v.5"
         case .terminal: "m5 8 4 4-4 4M12 16h7"
         case .search: "M18 11a7 7 0 1 1-14 0 7 7 0 0 1 14 0zm2 9-3.5-3.5"
-        case .more: "M5 12h.01M12 12h.01M19 12h.01"
+        case .more:
+            "M5.6 12a.6.6 0 1 1-1.2 0 .6.6 0 0 1 1.2 0zM5 12h.01M12.6 12a.6.6 0 1 1-1.2 0 .6.6 0 0 1 1.2 0zM12 12h.01"
+                + "M19.6 12a.6.6 0 1 1-1.2 0 .6.6 0 0 1 1.2 0zM19 12h.01"
         case .folder: "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"
         case .folderOpen: "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v1M3 7v10a2 2 0 0 0 2 2h12l4-8H8l-3 8"
         case .file: "M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5"
@@ -219,18 +206,8 @@ package enum Icon: Sendable, CaseIterable {
     /// Whether the icon is filled with its stroke colour, its holes cut out.
     package var isSolid: Bool { self == .currentBranchFavourite || self == .magicWand }
 
-    /// Stroke width of the icon on its grid; 0 for a filled shape drawn without a stroke.
-    package var strokeWidth: CGFloat {
-        switch self {
-        case .magicWand: 0
-        case .mergeTakeLeft, .mergeTakeRight, .mergeAppendLeft, .mergeAppendRight, .mergeIgnore: 1.2
-        case .plus, .search, .terminal, .close, .check, .expandAll, .collapseAll, .swap, .eye, .eyeOff: 2
-        case .arrowUp, .arrowDown, .tick, .replace, .alert: 2
-        case .chevronDown, .chevronRight, .chevronLeft, .chevronUp: 2.4
-        case .more, .symlink: 3
-        default: Metrics.iconStroke
-        }
-    }
+    /// Stroke width of the icon on its ``grid``; 0 for a filled shape drawn without a stroke.
+    package var strokeWidth: CGFloat { self == .magicWand ? 0 : Metrics.iconStroke * grid / 24 }
 
     /// The parsed path on the icon's grid, y down.
     package var path: CGPath {
@@ -238,11 +215,10 @@ package enum Icon: Sendable, CaseIterable {
     }
 
     /// Draws the icon centred in `rect` of the current flipped context: `fill` under the path, then the path
-    /// `lineWidth` wide on its grid in `color`; a width of 0 leaves the path unstroked.
+    /// in `color`.
     package func draw(
         in rect: NSRect,
         color: NSColor,
-        lineWidth: CGFloat,
         fill: NSColor? = nil,
         fillRule: CGPathFillRule = .evenOdd
     ) {
@@ -260,10 +236,10 @@ package enum Icon: Sendable, CaseIterable {
             context.setFillColor(fill.cgColor)
             context.fillPath(using: fillRule)
         }
-        guard lineWidth > 0 else { return }
+        guard strokeWidth > 0 else { return }
         context.addPath(path)
         context.setStrokeColor(color.cgColor)
-        context.setLineWidth(lineWidth)
+        context.setLineWidth(strokeWidth)
         context.setLineCap(.round)
         context.setLineJoin(.round)
         context.strokePath()
@@ -317,6 +293,8 @@ package final class IconView: NSView {
         NSSize(width: size, height: size)
     }
 
+    override package var fittingSize: NSSize { intrinsicContentSize }
+
     override package var isFlipped: Bool { true }
 
     override package func hitTest(_ point: NSPoint) -> NSView? { nil }
@@ -330,47 +308,7 @@ package final class IconView: NSView {
         icon.draw(
             in: rect,
             color: color.nsColor,
-            lineWidth: icon.strokeWidth,
             fill: (fill ?? (icon.isSolid ? color : nil))?.nsColor
         )
-    }
-}
-
-/// An ``Icon`` stroked at the width its place asks for and never filled.
-package final class PathIconView: NSView {
-    package var icon: Icon {
-        didSet { needsDisplay = true }
-    }
-    package var color: RGBA {
-        didSet { needsDisplay = true }
-    }
-    private let size: CGFloat
-    private let lineWidth: CGFloat
-
-    package init(_ icon: Icon, size: CGFloat, color: RGBA, lineWidth: CGFloat = Metrics.iconStroke) {
-        self.icon = icon
-        self.color = color
-        self.size = size
-        self.lineWidth = lineWidth
-        super.init(frame: NSRect(x: 0, y: 0, width: size, height: size))
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) is not supported")
-    }
-
-    override package var isFlipped: Bool { true }
-
-    override package var intrinsicContentSize: NSSize {
-        NSSize(width: size, height: size)
-    }
-
-    override package var fittingSize: NSSize { intrinsicContentSize }
-
-    override package func hitTest(_ point: NSPoint) -> NSView? { nil }
-
-    override package func draw(_ dirtyRect: NSRect) {
-        icon.draw(in: bounds, color: color.nsColor, lineWidth: lineWidth)
     }
 }

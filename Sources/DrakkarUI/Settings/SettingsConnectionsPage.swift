@@ -433,8 +433,7 @@ struct SettingsConnectionsPage: View {
             SettingsIcon(chevron)
                 .icon(
                     size: FlowsSettingsMetrics.chevron,
-                    color: Theme.Color.textMuted.color,
-                    lineWidth: chevron.strokeWidth
+                    color: Theme.Color.textMuted.color
                 )
                 .frame(width: FlowsSettingsMetrics.chevron)
             Text(name.uppercased())
@@ -703,18 +702,17 @@ struct ConnectionKindIcon: View {
     var kind: ConnectionKind?
 
     var body: some View {
-        let (icon, lineWidth) = Self.icon(of: kind)
-        SettingsIcon(icon)
-            .icon(size: ConnectionsMetrics.kindIcon, color: Theme.Color.textMuted.color, lineWidth: lineWidth)
+        SettingsIcon(Self.icon(of: kind))
+            .icon(size: ConnectionsMetrics.kindIcon, color: Theme.Color.textMuted.color)
             .frame(width: ConnectionsMetrics.kindIcon, height: ConnectionsMetrics.kindIcon)
             .accessibilityHidden(true)
     }
 
-    private static func icon(of kind: ConnectionKind?) -> (icon: Icon, lineWidth: CGFloat) {
+    private static func icon(of kind: ConnectionKind?) -> Icon {
         switch kind {
-        case .ssh: (.terminal, Icon.terminal.strokeWidth)
-        case .mcpStdio, .mcpHTTP: (.plug, Metrics.iconStroke)
-        case .secret, nil: (.key, Icon.key.strokeWidth)
+        case .ssh: .terminal
+        case .mcpStdio, .mcpHTTP: .plug
+        case .secret, nil: .key
         }
     }
 }

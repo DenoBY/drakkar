@@ -190,8 +190,7 @@ private struct AutomationTreeChevron: View {
             SettingsIcon(icon)
                 .icon(
                     size: FlowsSettingsMetrics.chevron,
-                    color: Theme.Color.textMuted.color,
-                    lineWidth: icon.strokeWidth
+                    color: Theme.Color.textMuted.color
                 )
                 .frame(height: height)
                 .contentShape(Rectangle())

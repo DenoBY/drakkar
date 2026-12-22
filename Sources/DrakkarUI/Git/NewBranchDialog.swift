@@ -251,7 +251,7 @@ private struct BaseRows: Equatable {
 }
 
 private enum BaseLook {
-    static func icon(_ kind: BranchBase.Kind) -> Icon { kind == .tag ? .gitTag : .branch }
+    static func icon(_ kind: BranchBase.Kind) -> Icon { kind == .tag ? .tag : .branch }
 
     static func iconColor(_ kind: BranchBase.Kind) -> RGBA {
         kind == .tag ? Theme.Color.textBody : Theme.Color.statusRemote

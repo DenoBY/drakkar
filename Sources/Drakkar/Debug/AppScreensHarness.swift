@@ -27,7 +27,7 @@ import Foundation
 /// over Strict review: settings-flows-skill (its release-notes skill, SKILL.md open), -skill-file (its
 /// scripts/collect.sh open), -role (Worker), -command (Worker's "when it finishes"), -finish (the
 /// Reviewer's check before finishing), -check (swift test, waiting for Allow), -check-tool (the plan
-/// check before approval), -when (that check's When menu), -hook (PreCompact), -sets (the Swift set),
+/// check before approval), -when (that check's When menu), -hook (PreCompact; -event: its Event menu), -sets (the Swift set),
 /// -set-off (that set off, a line of it selected), -plugin (team-conventions), -plugin-allow (its update
 /// waiting for Allow, expanded), -plugin-item (its commits skill), -unread (its copy with a broken
 /// `plugin.json`), -menu (the flow menu), -add (+ Add with a line of the set selected), -projects
@@ -416,6 +416,9 @@ final class AppScreensHarness {
         if state == "settings-flows-set-off" {
             await turnSwiftOff()
         }
+        if state == "settings-flows-event" {
+            await hookAnEventShownWithoutScrolling()
+        }
         if state == "settings-automations-folder" {
             let shop = folder.url.appending(path: "Projects/shop", directoryHint: .isDirectory)
             for name in ["web", "admin"] {
@@ -541,6 +544,16 @@ final class AppScreensHarness {
         center.hold(.welcome)
     }
 
+    private func hookAnEventShownWithoutScrolling() async {
+        let flows = store.flows
+        guard var line = flows.flow("strict-review")?.line("precompact"), case .rawHook(var hook) = line.kind else {
+            return
+        }
+        hook.event = "PreToolUse"
+        line.kind = .rawHook(hook)
+        try? await flows.saveLine(line, in: "strict-review", approvedByUser: true)
+    }
+
     /// The Swift set of Strict review off, and its swift format line too.
     private func turnSwiftOff() async {
         let flows = store.flows
@@ -572,6 +585,7 @@ final class AppScreensHarness {
         "settings-flows-check-tool": FlowsShot(selection: .line("plan-gate")),
         "settings-flows-when": FlowsShot(selection: .line("plan-gate"), menu: "flows.select.when"),
         "settings-flows-hook": FlowsShot(selection: .line("precompact")),
+        "settings-flows-event": FlowsShot(selection: .line("precompact"), menu: "flows.select.event"),
         "settings-flows-sets": FlowsShot(selection: .set("swift")),
         "settings-flows-set-off": FlowsShot(selection: .line("swift")),
         "settings-flows-plugin": FlowsShot(selection: .plugin("team")),

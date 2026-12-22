@@ -21,7 +21,7 @@ enum SessionListMetrics {
     static let toggleHeight: CGFloat = DesignTokens.Size.s28
     static let togglePadding: CGFloat = DesignTokens.Space.s10
     static let toggleGap: CGFloat = DesignTokens.Space.s6
-    static let toggleBox: CGFloat = 12
+    static let toggleStar: CGFloat = 12
 
     // MARK: - List
 

@@ -56,7 +56,6 @@ enum FilesMetrics {
     static let bannerButtonHeight: CGFloat = DesignTokens.Size.s26
     /// The failed-save banner's icon: 14 points.
     static let bannerIcon: CGFloat = 14
-    static let bannerIconStroke: CGFloat = 2
     /// Delete… confirmation: `width: 440px`.
     static let deleteDialogWidth = Scale.length(440)
     /// The question of Send to, Replace N files on <machine>: `width: 440px`.
@@ -172,8 +171,6 @@ enum FilesMetrics {
     /// The branch icon of the bars over a conflicted file and its comparison of HEAD and incoming:
     /// 13 points.
     static let conflictBarIcon: CGFloat = 13
-    /// Chevrons are stroked 2.4 on the 24 grid.
-    static let chevronStroke: CGFloat = 2.4
     /// Left inset of the panels' rows: `padding: 0 9px 0 14px`.
     static let panelInset: CGFloat = DesignTokens.Space.s14
     /// Status bar: `gap: 18px`.

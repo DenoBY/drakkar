@@ -4,7 +4,6 @@ import DrakkarCore
 enum RadioMetrics {
     static let size: CGFloat = 14
     static let dot: CGFloat = 6
-    static let thickRing: CGFloat = 4
 }
 
 /// The ring of a radio choice with an accent dot when chosen.

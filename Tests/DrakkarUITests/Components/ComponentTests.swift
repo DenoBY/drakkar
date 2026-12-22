@@ -86,6 +86,14 @@ func iconsParse() {
     }
 }
 
+@Test("Every icon is stroked by one line on a 24-point square, whatever its grid; a filled one by none")
+func iconsShareOneStroke() {
+    for icon in Icon.allCases where icon != .magicWand {
+        #expect(abs(icon.strokeWidth * 24 / icon.grid - 1.8) < 0.001, "\(icon)")
+    }
+    #expect(Icon.magicWand.strokeWidth == 0)
+}
+
 @Test("No two icons share a path: a screen takes the icon the set has")
 func iconsDiffer() {
     let shared = Dictionary(grouping: Icon.allCases, by: \.pathData).values.filter { $0.count > 1 }

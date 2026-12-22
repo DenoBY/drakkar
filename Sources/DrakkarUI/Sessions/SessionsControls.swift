@@ -2,12 +2,6 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// The icons of the Sessions mode, stroked at its own width rather than each icon's.
-enum SessionGlyph {
-    /// Stroke of the glyphs on their 24-point grid.
-    static let lineWidth: CGFloat = 2
-}
-
 /// A button of the Sessions screens: 12-point text with an optional icon.
 ///
 /// Sizes vary between the bars (24, 26 and 28 points tall, padding 8 to 14), so the owner sets the
@@ -127,7 +121,7 @@ final class SessionButton: NSControl {
         if let glyph {
             let rect = NSRect(x: x, y: (bounds.height - glyphSize) / 2, width: glyphSize, height: glyphSize)
             let color = look == .icon && isEnabled ? iconColor : textColor
-            glyph.draw(in: rect, color: color.nsColor, lineWidth: SessionGlyph.lineWidth)
+            glyph.draw(in: rect, color: color.nsColor)
             x += glyphSize + (title.isEmpty ? 0 : gap)
         }
         if !title.isEmpty {

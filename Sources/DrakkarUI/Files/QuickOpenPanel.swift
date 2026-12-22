@@ -382,8 +382,7 @@ final class QuickList: FlippedView {
                 let branch = FilesMetrics.pickerIcon - 1
                 Icon.branch.draw(
                     in: NSRect(x: right - branch, y: rect.minY + (row - branch) / 2, width: branch, height: branch),
-                    color: Theme.Color.statusRemote.nsColor,
-                    lineWidth: Icon.branch.strokeWidth
+                    color: Theme.Color.statusRemote.nsColor
                 )
                 right -= branch + DesignTokens.Space.s8
             }

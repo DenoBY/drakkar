@@ -154,8 +154,7 @@ struct SettingsMenu: View {
                     SettingsIcon(.chevronRight)
                         .icon(
                             size: SettingsMenuMetrics.submenuChevron,
-                            color: noteColor(item).color,
-                            lineWidth: Icon.chevronRight.strokeWidth
+                            color: noteColor(item).color
                         )
                 } else if let key = item.key {
                     Text(key)

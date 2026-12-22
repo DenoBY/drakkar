@@ -59,8 +59,7 @@ final class WelcomeOpenButton: NSControl {
         let icon = WelcomeMetrics.primaryIcon
         Icon.folder.draw(
             in: NSRect(x: x, y: (bounds.height - icon) / 2, width: icon, height: icon),
-            color: ink,
-            lineWidth: WelcomeMetrics.primaryStroke
+            color: ink
         )
         x += icon + DesignTokens.Space.s8
         let titleAttributes: [NSAttributedString.Key: Any] = [.font: titleFont, .foregroundColor: ink]
@@ -74,8 +73,7 @@ final class WelcomeOpenButton: NSControl {
             let side = WelcomeMetrics.openChevron
             Icon.chevronDown.draw(
                 in: NSRect(x: x, y: (bounds.height - side) / 2, width: side, height: side),
-                color: ink,
-                lineWidth: WelcomeMetrics.primaryStroke
+                color: ink
             )
             x += side + DesignTokens.Space.s8
         }

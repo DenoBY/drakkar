@@ -29,8 +29,7 @@ struct ConnectionFolderRow: View {
             SettingsIcon(chevron)
                 .icon(
                     size: FlowsSettingsMetrics.chevron,
-                    color: Theme.Color.textMuted.color,
-                    lineWidth: chevron.strokeWidth
+                    color: Theme.Color.textMuted.color
                 )
                 .frame(width: FlowsSettingsMetrics.chevron)
                 .padding(.trailing, ConnectionsMetrics.headerChevronGap)

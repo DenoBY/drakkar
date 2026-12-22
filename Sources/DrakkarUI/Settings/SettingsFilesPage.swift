@@ -100,8 +100,7 @@ struct FilesPage: View {
             SettingsIcon(showsBuiltIns ? .chevronDown : .chevronRight)
                 .icon(
                     size: FilesPageMetrics.chevron,
-                    color: Theme.Color.textMuted.color,
-                    lineWidth: Icon.chevronDown.strokeWidth
+                    color: Theme.Color.textMuted.color
                 )
             Text("Built-in").font(fonts.body).foregroundStyle(Theme.Color.textBody.color)
             Text(summary).font(fonts.small).foregroundStyle(Theme.Color.textMuted.color).lineLimit(1)

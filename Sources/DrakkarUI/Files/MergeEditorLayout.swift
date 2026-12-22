@@ -52,7 +52,7 @@ enum MergeEditorMetrics {
     static let row: CGFloat = FilesMetrics.codeLineHeight
     static let bodyPadding: CGFloat = 4
     /// The rows' buttons, take and ignore in the gutters and `×` of a joined conflict: 18-point squares 2 apart,
-    /// radius 4, an icon on 14 stroked 1.2.
+    /// radius 4, an icon on 14.
     static let rowButton: CGFloat = 18
     static let rowButtonGap: CGFloat = 2
     static let rowIcon: CGFloat = 14

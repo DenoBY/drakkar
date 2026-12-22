@@ -690,7 +690,7 @@ final class ExternalHeader: Surface {
         super.layout()
         typealias Dims = WorktreeRowMetrics
         let height = bounds.height
-        let chevronX = SplitChromeButton.moreMidX(width: bounds.width, trailingInset: SidebarGridMetrics.rightPadding)
+        let chevronX = SplitChromeButton.moreMidX(width: bounds.width)
         chevron.frame = NSRect(
             x: chevronX - Dims.chevronSize / 2,
             y: (height - Dims.chevronSize) / 2,

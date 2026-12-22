@@ -200,14 +200,14 @@ struct SettingsAutomationsPage: View {
         canRunNow: Bool = true,
         isRunning: Bool = false
     ) -> [SettingsMenuItem] {
-        let reveal = SettingsMenuItem(id: "reveal", label: "Reveal in Finder", icon: .flowReveal)
+        let reveal = SettingsMenuItem(id: "reveal", label: "Reveal in Finder", icon: .reveal)
         let newFile = SettingsMenuItem(id: "newFile", label: "New file", icon: .newFile)
         switch target {
         case .automation:
             return [
                 isRunning
-                    ? SettingsMenuItem(id: "stop", label: "Stop", icon: .flowStop)
-                    : SettingsMenuItem(id: "runNow", label: "Run now", isEnabled: canRunNow, icon: .flowPlay),
+                    ? SettingsMenuItem(id: "stop", label: "Stop", icon: .stop)
+                    : SettingsMenuItem(id: "runNow", label: "Run now", isEnabled: canRunNow, icon: .play),
                 SettingsMenuItem(id: "newFile", label: "New file", startsSection: true, icon: .newFile),
                 SettingsMenuItem(id: "newSkill", label: "New skill", icon: .book),
                 SettingsMenuItem(id: "rename", label: "Rename", startsSection: true, icon: .pencil),
@@ -407,7 +407,6 @@ private struct AutomationsPageHead: View {
             selected: "",
             width: AutomationsMetrics.modeSelectWidth,
             fieldLabel: AnyView(modeLabel),
-            fieldSpacing: DesignTokens.Space.s4,
             matchesSearch: model.isHighlighted(.automationMode),
             voiceOverName: SettingsKey.automationMode.label,
             voiceOverValue: automations.mode.title,

@@ -82,8 +82,7 @@ struct KeymapPage: View {
             SettingsIcon(.search)
                 .icon(
                     size: SettingsMetrics.searchIcon,
-                    color: Theme.Color.textMuted.color,
-                    lineWidth: Icon.search.strokeWidth
+                    color: Theme.Color.textMuted.color
                 )
             if let keys {
                 Text(keys).font(fonts.mono).foregroundStyle(Theme.Color.textPrimary.color)
@@ -136,8 +135,7 @@ struct KeymapPage: View {
             SettingsIcon(.close)
                 .icon(
                     size: SettingsMetrics.clearKeysIcon,
-                    color: (isClearHovered ? Theme.Color.textPrimary : Theme.Color.textMuted).color,
-                    lineWidth: Icon.close.strokeWidth
+                    color: (isClearHovered ? Theme.Color.textPrimary : Theme.Color.textMuted).color
                 )
                 .frame(width: SettingsMetrics.clearKeysButton, height: SettingsMetrics.clearKeysButton)
                 .contentShape(Rectangle())

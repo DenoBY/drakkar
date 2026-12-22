@@ -32,7 +32,7 @@ struct GitLogFilterMenus {
     /// The icon of a ref in the Branch popover, as the branch menu marks it: the tag of the current branch,
     /// the starred tag when it is a favourite too, a star for a favourite, else the branch or the tag.
     static func refIcon(isTag: Bool, isCurrent: Bool, favourite: Bool) -> Icon {
-        if isTag { return .gitTag }
+        if isTag { return .tag }
         switch (favourite, isCurrent) {
         case (true, true): return .currentBranchFavourite
         case (true, false): return .star
@@ -53,7 +53,7 @@ struct GitLogFilterMenus {
         var rows: [PopoverRow] = [
             .option(
                 title: "All branches",
-                icon: .gitList,
+                icon: .list,
                 iconColor: Theme.Color.textMuted,
                 note: nil,
                 isOn: menu.isAllBranches
@@ -110,7 +110,7 @@ struct GitLogFilterMenus {
         var rows: [PopoverRow] = []
         if let me = menu.meChoice(query) {
             rows.append(
-                .option(title: "me", icon: .gitPerson, iconColor: Theme.Color.textMuted, note: me.name, isOn: me.isOn) {
+                .option(title: "me", icon: .person, iconColor: Theme.Color.textMuted, note: me.name, isOn: me.isOn) {
                     menu.chooseAuthor(me.name)
                 }
             )
@@ -120,7 +120,7 @@ struct GitLogFilterMenus {
             rows.append(
                 .option(
                     title: author.name,
-                    icon: .gitPerson,
+                    icon: .person,
                     iconColor: Theme.Color.textMuted,
                     note: plural(author.commits ?? 0, "commit"),
                     isOn: author.isOn

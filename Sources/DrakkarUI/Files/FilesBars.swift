@@ -214,11 +214,10 @@ package final class ConflictBanner: Surface {
 /// Autosave makes saving invisible, so a failure must not be: the text exists only in the tab.
 package final class SaveFailedBanner: Surface {
     var onTryAgain: (() -> Void)?
-    private let icon = PathIconView(
+    private let icon = IconView(
         .alert,
         size: FilesMetrics.bannerIcon,
-        color: Theme.Color.statusError,
-        lineWidth: FilesMetrics.bannerIconStroke
+        color: Theme.Color.statusError
     )
     private let message = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textPrimary)
     private let keys = KeyHintLine([KeyHint("⌘S", "try again")])
@@ -279,7 +278,7 @@ package final class SaveFailedBanner: Surface {
 final class ServerPermissionBar: Surface {
     var onStart: (() -> Void)?
     var onNotNow: (() -> Void)?
-    private let icon = PathIconView(
+    private let icon = IconView(
         .warning,
         size: FilesMetrics.bannerIcon,
         color: Theme.Color.statusWaiting
