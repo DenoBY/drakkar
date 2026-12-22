@@ -188,15 +188,17 @@ enum DrakkarHostCommand {
             storage: storage,
             adapters: HostAgentAdapters([agent.adapter]),
             home: URL(filePath: home, directoryHint: .isDirectory),
-            gitAccess: gitAccess(home: home, platform: platform, proxy: { setup.proxy() }),
-            languageServers: languageServers(),
-            connections: connections,
-            automations: automations,
-            ask: askParts(platform: platform, agent: agent),
-            daemon: SchedulingDaemon(daemon: daemon, scheduler: scheduler),
-            flowPlugins: flowPlugins(agent: agent.adapter, log: platform.log),
-            configuration: connectionConfiguration(),
-            retireWait: retireWait()
+            parts: ServerEngineParts(
+                gitAccess: gitAccess(home: home, platform: platform, proxy: { setup.proxy() }),
+                languageServers: languageServers(),
+                connections: connections,
+                automations: automations.map { .kept($0) } ?? .folderRefused,
+                ask: askParts(platform: platform, agent: agent),
+                daemon: SchedulingDaemon(daemon: daemon, scheduler: scheduler),
+                flowPlugins: flowPlugins(agent: agent.adapter, log: platform.log),
+                configuration: connectionConfiguration(),
+                retireWait: retireWait()
+            )
         )
         // The agent's own updater is off: the host keeps its versions current itself.
         // `DRAKKAR_HOST_NO_CLAUDE_UPDATES` keeps the tests' fake agent, with no download.
@@ -443,13 +445,16 @@ enum DrakkarHostCommand {
     /// Where the agents' flow plugins are built: this machine's `support/`, as their hooks name its port.
     ///
     /// - Returns: `nil` when the folder cannot be made, which is logged: the agents then start without plugins.
-    private static func flowPlugins(agent: any HostAgentAdapter, log: DrakkarLog) -> FlowPluginSetup? {
+    private static func flowPlugins(agent: any HostAgentAdapter, log: DrakkarLog)
+        -> ServerFolderPart<FlowPluginSetup>
+    {
         do {
             let support = try HostFolder.ofCurrentUser().machineSupportFolder()
-            return FlowPluginSetup(root: agent.flowPluginRoot(in: URL(filePath: support, directoryHint: .isDirectory)))
+            let root = agent.flowPluginRoot(in: URL(filePath: support, directoryHint: .isDirectory))
+            return .kept(FlowPluginSetup(root: root))
         } catch {
             log.error("The flows' plugins are off: no support folder", error: error)
-            return nil
+            return .folderRefused
         }
     }
 

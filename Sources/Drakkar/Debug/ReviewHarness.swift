@@ -77,13 +77,14 @@ final class ReviewHarness {
         // What a conflict's choice removes goes to a Trash in the demo folder, never the user's.
         let trash = FileFlowStore.trash(into: root.appending(path: "Trash", directoryHint: .isDirectory))
         let homes = SandboxHomes(root: root)
-        let thisMac = AppDelegate.makeThisMac(
-            trash: { _ = try trash($0) },
+        let thisMac = HarnessMac.make(
+            folder: AppSupportFolder(url: root.appending(path: "host", directoryHint: .isDirectory)),
+            trash: trash,
             storage: .inMemory,
             claude: homes.claude,
             home: homes.home,
             ask: AskHarnessSample.parts
-        )
+        ).host
         let git = HostGitClient(client: thisMac.client)
         let claude = root.appending(path: "fake-claude.sh")
         let services = StoreServices(

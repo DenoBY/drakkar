@@ -63,7 +63,6 @@ final class EngineConnections {
     /// sync changes; on the user's Mac `connectionBook.*` of its book, which Settings › Connections changes.
     static func services(
         for role: HostEngine.Role,
-        book: (any ConnectionsBook)?,
         replica: ConnectionStore?,
         processes: any ProcessRunner,
         link: EngineLink
@@ -71,7 +70,7 @@ final class EngineConnections {
         switch role {
         case .server:
             replica.map { [ConnectionService(store: $0, processes: processes, engine: link.narrowed { $0 })] } ?? []
-        case .userMac: book == nil ? [] : [ConnectionBookService(engine: link.narrowed { $0 })]
+        case .userMac: [ConnectionBookService(engine: link.narrowed { $0 })]
         case .scheduler: []
         }
     }

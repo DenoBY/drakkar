@@ -214,7 +214,7 @@ extension HostEngine {
                     engine: engineLink.narrowed { $0 }
                 ),
                 automations: AutomationTools(
-                    parts: given.automations,
+                    automations: given.automations,
                     machine: given.role.machine,
                     engine: engineLink.narrowed { $0 }
                 )
@@ -345,12 +345,11 @@ extension HostEngine {
         if let gitAccess = given.gitAccess { services.append(GitAccessService(access: gitAccess)) }
         services += EngineConnections.services(
             for: given.role,
-            book: given.connections,
             replica: given.replica,
             processes: platform.processes,
             link: machine.engineLink
         )
-        if let automations = given.automations {
+        if let automations = given.automations.parts {
             let trashed = TrashedFiles(places: automations.places, log: automations.log)
             services.append(
                 AutomationService(parts: automations, trashed: trashed, follower: platform.follower, watches: Watches())
@@ -391,7 +390,7 @@ extension HostEngine {
     /// Starts following what the engine's parts tell it, once every part is in place.
     nonisolated func startFollowing(_ given: Given, _ folders: WorkspaceParts, _ machine: SessionParts) {
         let watcher = given.platform.watcher
-        if let automations = given.automations, let watcher {
+        if let automations = given.automations.parts, let watcher {
             followAutomationFiles(automations, watcher: watcher)
         }
         EngineConnections.followCalls(for: self, watcher: watcher)

@@ -57,8 +57,9 @@ final class SessionsHarness {
             realRoot == nil
             ? homes.claude
             : ClaudeFolders(environment: environment, home: NSHomeDirectory())
-        let (thisMac, thisMacHooks) = AppDelegate.makeThisMacEngine(
-            trash: { _ = try trash($0) },
+        let (thisMac, thisMacHooks) = HarnessMac.make(
+            folder: support,
+            trash: trash,
             storage: ThisMacHost.storage(in: support),
             claude: claude,
             home: homes.home

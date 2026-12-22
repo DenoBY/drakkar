@@ -90,7 +90,7 @@ struct AutomationSessionRefusalTests {
     }
 
     @Test func aHostWithoutAutomationsHasNoSessionsOfThem() async throws {
-        let engine = InProcessHost().engine
+        let engine = InProcessHost(role: .scheduler).engine
         await #expect(throws: HostError.refused(.notOnThisMachine)) {
             try await engine.launches.sessions.launch(
                 item: UUID(),

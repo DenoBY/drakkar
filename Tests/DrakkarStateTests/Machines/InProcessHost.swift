@@ -51,10 +51,10 @@ extension LocalHost {
         deleteParts: DeleteParts = DeleteParts(),
         flowCommands: (any ProcessRunner)? = nil,
         flowPlugins: TestFlowPlugins? = nil,
-        automations: AutomationRunnerParts? = nil,
-        ask: AskParts? = nil,
+        automations: AutomationRunnerParts = .idle(),
+        ask: AskParts = .unanswered,
         connections: ConnectionStore? = nil,
-        connectionBook: (any ConnectionsBook)? = nil,
+        connectionBook: (any ConnectionsBook & ConnectionsBookEdits)? = nil,
         claudeSetup: ((any HostPlatform) -> ClaudeSetup)? = nil,
         sleepHold: any SleepHold = FakeSleepHold()
     ) -> LocalHost {
@@ -84,7 +84,8 @@ extension LocalHost {
             turnTimings: turnTimings,
             liveSessions: liveSessions,
             listInventory: listInventory,
-            deleteParts: deleteParts
+            deleteParts: deleteParts,
+            connectionsCopy: connectionBook
         )
         let engine =
             if setup == nil, connections == nil {
@@ -93,10 +94,10 @@ extension LocalHost {
                     platform: platform,
                     storage: storage,
                     adapters: HostAgentAdapters([agent]),
-                    connections: connectionBook,
+                    connections: connectionBook ?? MemoryConnectionsBook(),
                     automations: automations,
                     ask: ask,
-                    flowPlugins: flowPlugins?.setup,
+                    flowPlugins: flowPlugins?.setup ?? .ofItsOwn,
                     flowFold: FlowSlug.folded,
                     seams: seams
                 )
@@ -106,11 +107,10 @@ extension LocalHost {
                     platform: platform,
                     storage: storage,
                     adapters: HostAgentAdapters([agent]),
-                    connections: connections,
-                    book: connectionBook,
+                    connections: connections ?? ConnectionStore(folder: nil, log: DrakkarLog.silent),
                     automations: automations,
                     ask: ask,
-                    flowPlugins: flowPlugins?.setup,
+                    flowPlugins: flowPlugins?.setup ?? .ofItsOwn,
                     seams: seams
                 )
             }

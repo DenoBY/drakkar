@@ -17,8 +17,8 @@ import DrakkarProtocol
 struct AutomationTools {
     static var names: Set<String> { AutomationMCPTools.automationNames }
 
-    let parts: AutomationRunnerParts?
-    var servesAutomations: Bool { parts != nil }
+    let automations: MachineAutomations
+    var parts: AutomationRunnerParts? { automations.parts }
     /// The machine as the guide and a save's answer name it.
     let machine: AutomationToolMachine
     /// The engine, which knows the panes and their agents.

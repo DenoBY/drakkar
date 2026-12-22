@@ -90,10 +90,9 @@ package actor HostEngine {
     nonisolated let launches: AgentLaunches
     /// The families of the tools the engine answers for its agents (`HostEngine+Tools`).
     let tools: EngineTools
-    nonisolated let connectionsBook: (any ConnectionsBook)?
-    nonisolated var servesConnections: Bool { connectionsBook != nil }
-    nonisolated let connectionEdits: (any ConnectionsBookEdits)?
-    nonisolated var editsConnections: Bool { connectionEdits != nil }
+    nonisolated let machineConnections: MachineConnections
+    nonisolated var connectionsBook: (any ConnectionsBook)? { machineConnections.book }
+    nonisolated var connectionEdits: (any ConnectionsBookEdits)? { machineConnections.edits }
     /// The deletes, the staged values and what the clients were last told of the machine's connections.
     let connections: EngineConnections
 
@@ -105,7 +104,7 @@ package actor HostEngine {
         let (storage, seams) = (given.storage, given.seams)
         self.identity = identity
         background = given.background
-        notices = NoticeBook(folder: role.keepsNotices ? storage.folder : nil, log: platform.log)
+        notices = NoticeBook(folder: storage.folder, log: platform.log)
         awake = AwakeKeeper(
             hold: platform.sleepHold,
             lid: platform.lid,
@@ -125,14 +124,13 @@ package actor HostEngine {
         )
         daemon = given.daemon
         configuration = given.configuration
-        connectionsBook = given.connections
-        connectionEdits = given.connectionEdits
+        machineConnections = given.connections
         connections = EngineConnections(undoWindow: seams.connectionUndoWindow)
         self.role = role
         launches = AgentLaunches(
             adapters: adapters,
             files: AgentLaunchFileKeeper(log: platform.log),
-            sessions: AutomationSessions(parts: given.automations, adapters: adapters)
+            sessions: AutomationSessions(parts: given.automations.parts, adapters: adapters)
         )
         self.adapters = adapters
         let turnTimings = seams.turnTimings

@@ -150,7 +150,7 @@ struct FreshLinuxHost: HostUnderTest {
 /// The engine on this system's platform, reached in memory.
 struct InProcessHost: HostUnderTest {
     let engine: HostEngine
-    /// The root of the flow plugins the engine builds, `nil` for none.
+    /// The root of the flow plugins the engine builds, `nil` for one of its own.
     let flowPlugins: URL?
 
     init(
@@ -160,14 +160,14 @@ struct InProcessHost: HostUnderTest {
         claude: ClaudeFolders = Self.noClaude,
         agents: AgentRegistry = AgentRegistry([]),
         connections: ConnectionStore? = nil,
-        book: (any ConnectionsBook)? = nil,
+        book: (any ConnectionsBook & ConnectionsBookEdits)? = nil,
         connectionUndoWindow: Duration = RemovedConnection.undoWindow,
-        automations: AutomationRunnerParts? = nil,
-        ask: AskParts? = nil,
+        automations: AutomationRunnerParts = .idle(),
+        ask: AskParts = .unanswered,
         turnTimings: AgentTurnTimings = AgentTurnTimings(),
         liveSessions: (@Sendable () -> AsyncStream<[AgentPresence]>)? = nil,
         flowPlugins: URL? = nil,
-        languageServers: LanguageServerSetup = Self.languageServers,
+        languageServers: LanguageServerSetup = .ofTheTest,
         deleteParts: DeleteParts = DeleteParts()
     ) {
         self.flowPlugins = flowPlugins
@@ -177,7 +177,8 @@ struct InProcessHost: HostUnderTest {
             turnTimings: turnTimings,
             connectionUndoWindow: connectionUndoWindow,
             liveSessions: liveSessions,
-            deleteParts: deleteParts
+            deleteParts: deleteParts,
+            connectionsCopy: role == .server ? book : nil
         )
         assert(connections == nil || role == .server, "Only a server keeps a copy of the Mac's connections")
         switch role {
@@ -188,10 +189,10 @@ struct InProcessHost: HostUnderTest {
                 storage: storage,
                 adapters: adapters,
                 languageServers: languageServers,
-                connections: book,
+                connections: book ?? MemoryConnectionsBook(),
                 automations: automations,
                 ask: ask,
-                flowPlugins: flowPlugins.map { FlowPluginSetup(root: $0) },
+                flowPlugins: flowPlugins.map { FlowPluginSetup(root: $0) } ?? .ofItsOwn,
                 seams: seams
             )
         case .server:
@@ -201,11 +202,10 @@ struct InProcessHost: HostUnderTest {
                 storage: storage,
                 adapters: adapters,
                 languageServers: languageServers,
-                connections: connections,
-                book: book,
+                connections: connections ?? ConnectionStore(folder: nil, log: DrakkarLog.silent),
                 automations: automations,
                 ask: ask,
-                flowPlugins: flowPlugins.map { FlowPluginSetup(root: $0) },
+                flowPlugins: flowPlugins.map { FlowPluginSetup(root: $0) } ?? .ofItsOwn,
                 seams: seams
             )
         case .scheduler:
@@ -213,7 +213,6 @@ struct InProcessHost: HostUnderTest {
                 identity: identity,
                 platform: platform,
                 adapters: adapters,
-                storage: storage,
                 seams: seams
             )
         }
@@ -224,15 +223,6 @@ struct InProcessHost: HostUnderTest {
 
     func connect() async -> any HostTransport {
         await engine.connectInMemory()
-    }
-
-    /// The setup of a server's host, its indexes in a folder of the test's rather than the user's cache.
-    static var languageServers: LanguageServerSetup {
-        var setup = LanguageServerSetup.plain(environment: TestProcesses.environment)
-        setup.cacheFolder = FileManager.default.temporaryDirectory
-            .appending(path: "drakkar-lsp-\(UUID().uuidString)", directoryHint: .isDirectory)
-            .path(percentEncoded: false)
-        return setup
     }
 
     var disk: any TestDisk { LocalDisk() }

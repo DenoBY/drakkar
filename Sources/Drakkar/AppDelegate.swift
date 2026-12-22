@@ -259,29 +259,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             storage: ThisMacHost.storage(in: folder),
             claude: environment.claudeFolders,
             home: environment.home,
-            languageServers: Self.languageServerSetup(locator),
+            parts: MacEngineParts(
+                languageServers: Self.languageServerSetup(locator),
+                connections: MacConnectionsBook(
+                    services: connections,
+                    folder: folder,
+                    removesLeftValues: folder.isStandard
+                ),
+                automations: MacAutomationParts.make(
+                    folder: folder,
+                    connections: connections.config,
+                    trash: environment.flowTrash,
+                    banners: { _ in },
+                    settings: { [settingsStore] in await settingsStore.load() },
+                    proxyKeychain: environment.proxyKeychain.refusingDialogs(),
+                    headlessClaude: environment.headlessClaude
+                ),
+                ask: MacAskParts.make(
+                    settings: { [settingsStore] in await settingsStore.load() },
+                    proxyKeychain: environment.proxyKeychain.refusingDialogs(),
+                    claude: environment.claudeFolders,
+                    headlessClaude: environment.headlessClaude
+                ),
+                flowPlugins: Self.flowPluginSetup(in: folder.url),
+                // The ids of the lines and sets its windows' agents add, as the windows name them.
+                flowFold: FlowSlug.folded
+            ),
             // From the start: this Mac's agents keep it awake before the windows send the setting.
-            keepAwake: keepAwake,
-            connections: MacConnectionsBook(
-                services: connections,
-                folder: folder,
-                removesLeftValues: folder.isStandard
-            ),
-            automations: MacAutomationParts.make(
-                folder: folder,
-                connections: connections.config,
-                trash: environment.flowTrash,
-                banners: { _ in },
-                settings: { [settingsStore] in await settingsStore.load() },
-                proxyKeychain: environment.proxyKeychain.refusingDialogs(),
-                headlessClaude: environment.headlessClaude
-            ),
-            ask: MacAskParts.make(
-                settings: { [settingsStore] in await settingsStore.load() },
-                proxyKeychain: environment.proxyKeychain.refusingDialogs(),
-                claude: environment.claudeFolders,
-                headlessClaude: environment.headlessClaude
-            )
+            keepAwake: keepAwake
         )
         thisMacEngine = thisMacHooks.engine
         let thisMacGit = HostGitClient(client: thisMac.client)
@@ -931,46 +936,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     ///   - storage: Where the host keeps the projects' backlogs, Review's notes and preferences.
     ///   - claude: The folder of Claude Code whose sessions and running processes the host reads.
     ///   - home: The home folder the agents' rules of where their copies live start from.
-    ///   - languageServers: Where the host finds the editors' language servers.
-    ///   - ask: What answers questions about the code of this Mac's copies; `nil` for none.
-    /// - Returns: The host, for ``AppStore``.
-    static func makeThisMac(
-        hostId: HostID = HostID(rawValue: UUID().uuidString),
-        build: String = build,
-        trash: @escaping DarwinPlatform.Trash,
-        storage: HostStorage,
-        claude: ClaudeFolders,
-        home: URL,
-        languageServers: LanguageServerSetup = languageServerSetup(.standard()),
-        ask: AskParts? = nil
-    ) -> LocalHost {
-        makeThisMacEngine(
-            hostId: hostId,
-            build: build,
-            trash: trash,
-            storage: storage,
-            claude: claude,
-            home: home,
-            languageServers: languageServers,
-            ask: ask
-        ).host
-    }
-
-    /// This Mac's host: its engine runs in the app on the macOS platform and is reached in memory.
-    ///
-    /// - Parameters:
-    ///   - hostId: This Mac's id, the same on every launch of the app (`machines.json`); a harness's own otherwise.
-    ///   - build: The app's build, which the host runs too.
-    ///   - trash: Where the host's git moves what a conflict's choice removes: the Finder's Trash, or a
-    ///     scenario's own.
-    ///   - storage: Where the host keeps the projects' backlogs, Review's notes and preferences.
-    ///   - claude: The folder of Claude Code whose sessions and running processes the host reads.
-    ///   - home: The home folder the agents' rules of where their copies live start from.
-    ///   - languageServers: Where the host finds the editors' language servers.
+    ///   - parts: What this Mac has beyond every host.
     ///   - keepAwake: The user's setting: keep this Mac awake while its agents and automation runs work.
-    ///   - connections: The connections its agents reach; `nil` for none.
-    ///   - automations: The automations whose files the host serves; `nil` for none.
-    ///   - ask: What answers questions about the code of this Mac's copies; `nil` for none.
     /// - Returns: The host, for ``AppStore``, and the receiver of its agents' hooks, for the hook server.
     static func makeThisMacEngine(
         hostId: HostID = HostID(rawValue: UUID().uuidString),
@@ -979,31 +946,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         storage: HostStorage,
         claude: ClaudeFolders,
         home: URL,
-        languageServers: LanguageServerSetup = languageServerSetup(.standard()),
-        keepAwake: Bool = false,
-        connections: (any ConnectionsBook)? = nil,
-        automations: AutomationRunnerParts? = nil,
-        ask: AskParts? = nil
+        parts: MacEngineParts,
+        keepAwake: Bool = false
     ) -> (host: LocalHost, hooks: EngineHooks) {
         let identity = HostEngine.Identity(hostId: hostId, build: build, version: version)
-        let platform = DarwinPlatform(processes: SystemProcessRunner(), trash: trash, lid: MacLidState())
-        let agent = ClaudeHostAdapter(folders: claude)
         let engine = HostEngine.userMac(
             identity: identity,
-            platform: platform,
+            platform: DarwinPlatform(processes: SystemProcessRunner(), trash: trash, lid: MacLidState()),
             storage: storage,
-            adapters: HostAgentAdapters([agent]),
+            adapters: HostAgentAdapters([ClaudeHostAdapter(folders: claude)]),
             home: home,
-            languageServers: languageServers,
-            connections: connections,
-            automations: automations,
-            ask: ask,
-            // In the app's data folder, the projects' folders named by the app's FlowSlug, as its windows name them.
-            flowPlugins: storage.folder.map {
-                FlowPluginSetup(root: agent.flowPluginRoot(in: $0), name: ClaudeFlowPlugins.folderName)
-            },
-            // The ids of the lines and sets its windows' agents add, as the windows name them.
-            flowFold: FlowSlug.folded,
+            parts: parts,
             keepAwake: keepAwake
         )
         engine.background.follow { await engine.followLid() }
@@ -1013,6 +966,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             connect: { await engine.connectInMemory() }
         )
         return (host, EngineHooks(engine: engine))
+    }
+
+    /// Where this Mac's agents' flow plugins are built: in the data folder `folder`, the projects' folders named by the
+    /// app's FlowSlug, as its windows name them.
+    static func flowPluginSetup(in folder: URL) -> FlowPluginSetup {
+        FlowPluginSetup(root: ClaudeFlowPlugin.root(in: folder), name: ClaudeFlowPlugins.folderName)
     }
 
     /// Where this Mac's host finds the editors' language servers: the user's shell `PATH` and the folders a Dock

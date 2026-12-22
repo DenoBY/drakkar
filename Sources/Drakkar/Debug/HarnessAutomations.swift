@@ -26,21 +26,14 @@ enum HarnessAutomations {
         connections: ConnectionServices,
         trash: @escaping AutomationTrash
     ) -> HostClient {
-        let parts = MacAutomationParts.make(
+        let host = HarnessMac.make(
             folder: folder,
-            connections: connections.config,
             trash: trash,
-            banners: { _ in },
-            settings: { Settings() },
-            headlessClaude: HeadlessClaude(locator: { _ in MissingClaude() }, searchesPath: false)
-        )
-        let host = AppDelegate.makeThisMacEngine(
-            trash: { _ = try trash($0) },
             storage: .inMemory,
             claude: ClaudeFolders(root: folder.url.appending(path: "claude", directoryHint: .isDirectory)),
             home: folder.url,
             connections: MacConnectionsBook(services: connections, folder: folder, removesLeftValues: false),
-            automations: parts
+            automations: HarnessMac.automations(in: folder, connections: connections, trash: trash)
         ).host
         hosts.withLock { $0.append(host) }
         // Its calls wait for this first connection.
