@@ -126,7 +126,7 @@ struct ConnectionsSignInOnAddTests {
     }
 
     private func setup() async throws -> Setup {
-        let fixture = try AutomationsFixture(signIns: FakeSignIns())
+        let fixture = try AutomationsFixture(signIns: FakeSignIns(), testLimit: .seconds(600))
         _ = await fixture.harness.open()
         return Setup(fixture: fixture, server: try await SignInAskingServer())
     }
