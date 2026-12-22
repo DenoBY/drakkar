@@ -250,7 +250,7 @@ enum ConnectionCallScenario {
             try s.requireTyping(into: pane, in: window)
             // Typing before the shell's prompt may be lost.
             try s.check(
-                s.app.pool.foregroundOfFocusedPane(in: project) == .prompt,
+                s.app.pool.foregrounds.ofFocusedPane(in: project) == .prompt,
                 "the shell at its prompt",
                 got: "the shell still starting"
             )
@@ -277,7 +277,7 @@ enum ConnectionCallScenario {
             s.user.type("/exit\n", in: window)
         } expect: {
             try s.check(
-                s.app.pool.foregroundOfFocusedPane(in: project) == .prompt,
+                s.app.pool.foregrounds.ofFocusedPane(in: project) == .prompt,
                 "the shell back at its prompt",
                 got: "still running"
             )

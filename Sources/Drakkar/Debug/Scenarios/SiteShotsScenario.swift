@@ -1547,7 +1547,7 @@ enum SiteShotsScenario {
             let screen = try s.ui.screen(of: shell)
             try s.check(screen.contains("➜"), "the shell at its prompt", got: "still starting: \(s.tail(screen))")
             try s.check(
-                s.app.pool.foregroundOfFocusedPane(in: site.project) == .prompt,
+                s.app.pool.foregrounds.ofFocusedPane(in: site.project) == .prompt,
                 "the shell at its prompt",
                 got: "a program in front"
             )

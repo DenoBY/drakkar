@@ -659,7 +659,7 @@ package final class TabStripView: Surface {
     /// × on a tab and Close tab: asks first when its agent is busy or programs run in it, a server's as its host tells.
     private func close(_ tab: TabModel) {
         guard let project else { return }
-        pool.closeTab(tab, in: project)
+        pool.foregrounds.closeTab(tab, in: project)
     }
 
     /// Wires the button of a tab of another place of the project's tab, `store`: a click shows that place with the
@@ -685,7 +685,7 @@ package final class TabStripView: Surface {
         }
         button.onClose = { [weak self, weak store] in
             guard let self, let store else { return }
-            self.pool.closeTab(tab, in: store) { [weak self, weak store] in
+            self.pool.foregrounds.closeTab(tab, in: store) { [weak self, weak store] in
                 // The window asks the questions of the place it shows.
                 guard let store, store.dialog != nil else { return }
                 self?.project?.showPlace(store)
@@ -749,7 +749,7 @@ package final class TabStripView: Surface {
         }
         let programs =
             project.tabState.askBeforeClosingRunningPane
-            ? project.tabState.runningPrograms(in: tab, foregrounds: pool.foregrounds(in: [tab])) : nil
+            ? project.tabState.runningPrograms(in: tab, foregrounds: pool.foregrounds.known(in: [tab])) : nil
         let closeHint =
             if tab.isBusy {
                 "Asks first: its agent is busy"
@@ -770,7 +770,7 @@ package final class TabStripView: Surface {
         }
         let others = MenuItem("Close other tabs", icon: .closeOthers) { [weak self] in
             guard let self, let project = self.project else { return }
-            self.pool.closeOtherTabs(than: tab, in: project)
+            self.pool.foregrounds.closeOtherTabs(than: tab, in: project)
         }
         let entries: [MenuEntry] =
             [

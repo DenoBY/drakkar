@@ -21,6 +21,10 @@ enum ProjectSwitchFocusScenario {
             "Sources/DrakkarUI/Window/ProjectWindowController.swift",
             "Sources/DrakkarUI/Window/ProjectView.swift",
             "Sources/DrakkarUI/Window/TitleBarView.swift",
+            "Sources/DrakkarUI/Window/BranchButton.swift",
+            "Sources/DrakkarUI/Window/BranchMenu.swift",
+            "Sources/DrakkarUI/Window/NotificationsBell.swift",
+            "Sources/DrakkarUI/Window/ProjectTabButton.swift",
             "Sources/DrakkarUI/Components/TabDragging.swift",
             "Sources/DrakkarUI/Tabs/WorkspacesArea.swift",
             "Sources/DrakkarUI/Tabs/TabContentView.swift",
@@ -128,7 +132,7 @@ enum ProjectSwitchFocusScenario {
             try requireKeyboard(in: project, window: window, s: s)
             // The shell marks its prompt (OSC 133) once its startup files ran: typing before that may be lost.
             try s.check(
-                s.app.pool.foregroundOfFocusedPane(in: project) == .prompt,
+                s.app.pool.foregrounds.ofFocusedPane(in: project) == .prompt,
                 "the shell at its prompt",
                 got: "the shell still starting"
             )

@@ -19,6 +19,11 @@ enum SplitCloseScenario {
             "Sources/DrakkarUI/Dialogs/RunningPrograms.swift",
             "Sources/DrakkarUI/Components/Dialog.swift",
             "Sources/DrakkarUI/Components/PopupMenu.swift",
+            "Sources/DrakkarUI/Components/MenuItem.swift",
+            "Sources/DrakkarUI/Components/MenuOutline.swift",
+            "Sources/DrakkarUI/Components/MenuParts.swift",
+            "Sources/DrakkarUI/Components/MenuRowView.swift",
+            "Sources/DrakkarUI/Components/MenuSearchRow.swift",
             "Sources/DrakkarServices/Process/ShellIntegration.swift",
             "Sources/DrakkarHost/Claude/AgentFiles/ClaudeShim.swift",
             "Sources/Drakkar/ThisMacHost.swift",
@@ -67,7 +72,7 @@ enum SplitCloseScenario {
             try s.requireTyping(into: pane, in: window)
             // The shell marks its prompt (OSC 133) once its startup files ran: typing before that may be lost.
             try s.check(
-                s.app.pool.foregroundOfFocusedPane(in: project) == .prompt,
+                s.app.pool.foregrounds.ofFocusedPane(in: project) == .prompt,
                 "the shell at its prompt",
                 got: "the shell still starting"
             )
@@ -97,7 +102,7 @@ enum SplitCloseScenario {
             }
             try s.check(screen.contains("shell-in-42"), "zsh, HOME and HISTFILE under the root", got: s.tail(screen))
             try s.check(
-                s.app.pool.foregroundOfFocusedPane(in: project) == .prompt,
+                s.app.pool.foregrounds.ofFocusedPane(in: project) == .prompt,
                 "the shell back at its prompt",
                 got: "still running"
             )
@@ -113,7 +118,7 @@ enum SplitCloseScenario {
                 got: s.tail(screen)
             )
             try s.check(
-                s.app.pool.foregroundOfFocusedPane(in: project) == .prompt,
+                s.app.pool.foregrounds.ofFocusedPane(in: project) == .prompt,
                 "the shell back at its prompt",
                 got: "still running"
             )
@@ -123,7 +128,7 @@ enum SplitCloseScenario {
         try await s.step("Type sleep 300 in the shell") {
             s.user.type("sleep 300\n", in: window)
         } expect: {
-            guard case .program(let pid?) = s.app.pool.foregroundOfFocusedPane(in: project) else {
+            guard case .program(let pid?) = s.app.pool.foregrounds.ofFocusedPane(in: project) else {
                 throw ScenarioCheckFailure(
                     expected: "a program in front of the shell",
                     actual: s.tail(try s.ui.screen(of: shellPane))

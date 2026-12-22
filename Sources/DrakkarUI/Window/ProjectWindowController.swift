@@ -145,7 +145,7 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
     /// Such as `npm run dev`; a program whose command line is unknown is left out.
     package func runningPrograms(of project: ProjectStore) -> [String] {
         let tabs = project.tabs
-        let foregrounds = pool.foregrounds(in: tabs)
+        let foregrounds = pool.foregrounds.known(in: tabs)
         return tabs.compactMap { project.tabState.runningPrograms(in: $0, foregrounds: foregrounds) }.flatMap(\.names)
     }
 
@@ -535,7 +535,7 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
     /// Closes the focused pane, or its tab when it is the last, or the file tab in front (⌘W).
     @objc package func closePane(_ sender: Any?) {
         guard let project, project.viewState.mode == .workspaces else { return }
-        pool.closeFocusedPane(in: project)
+        pool.foregrounds.closeFocusedPane(in: project)
     }
 
     /// Opens the last closed tab again (⇧⌘T).

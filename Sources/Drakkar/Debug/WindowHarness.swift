@@ -90,7 +90,7 @@ final class WindowHarness {
         let claude = URL(filePath: environment["DRAKKAR_FAKE_CLAUDE"] ?? "/usr/bin/true")
         let homes = SandboxHomes(root: root)
         let trash = FileFlowStore.trash(into: root.appending(path: "Trash", directoryHint: .isDirectory))
-        let thisMac = AppDelegate.makeThisMac(
+        let thisMac = ThisMacEngine.makeHost(
             trash: { _ = try trash($0) },
             storage: .inMemory,
             claude: homes.claude,
@@ -1387,7 +1387,7 @@ final class WindowHarness {
                 pool.existingTerminal(for: pane.id)?.sendText(command, submit: true)
                 await settle(1.5)
             }
-            let foreground = pool.foregroundOfFocusedPane(in: project)
+            let foreground = pool.foregrounds.ofFocusedPane(in: project)
             project.tabState.requestCloseFocusedPane(foreground)
             let closed = project.tab(id: tab.id) == nil
             let dialog = String(describing: project.dialog)

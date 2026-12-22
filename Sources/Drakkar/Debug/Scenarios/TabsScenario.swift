@@ -24,6 +24,11 @@ enum TabsScenario {
         covers: ScenarioPaths(
             "Sources/DrakkarTerminal/",
             "Sources/DrakkarUI/Components/PopupMenu.swift",
+            "Sources/DrakkarUI/Components/MenuItem.swift",
+            "Sources/DrakkarUI/Components/MenuOutline.swift",
+            "Sources/DrakkarUI/Components/MenuParts.swift",
+            "Sources/DrakkarUI/Components/MenuRowView.swift",
+            "Sources/DrakkarUI/Components/MenuSearchRow.swift",
             "Sources/DrakkarUI/Components/Dialog.swift",
             "Sources/DrakkarUI/Dialogs/ProjectDialogs.swift",
             "Sources/DrakkarUI/Dialogs/RunningPrograms.swift",
@@ -70,7 +75,7 @@ enum TabsScenario {
         try await s.step("Type sleep 300 in the first tab") {
             s.user.type("sleep 300\n", in: window)
         } expect: {
-            guard case .program(let pid?) = s.app.pool.foregroundOfFocusedPane(in: project) else {
+            guard case .program(let pid?) = s.app.pool.foregrounds.ofFocusedPane(in: project) else {
                 throw ScenarioCheckFailure(expected: "a program in front of the shell", actual: "the prompt")
             }
             let command = s.disk.commandLine(of: pid)
@@ -162,7 +167,7 @@ enum TabsScenario {
             try s.check(tab.primaryKind == .shell, "a shell tab", got: "a \(tab.primaryKind) tab")
             try s.check(project.activeTabID == tab.id, "\(renamed) in front", got: "another tab")
             try s.check(
-                s.app.pool.foregroundOfFocusedPane(in: project) == .prompt,
+                s.app.pool.foregrounds.ofFocusedPane(in: project) == .prompt,
                 "its shell at the prompt",
                 got: "the shell still starting"
             )
@@ -410,7 +415,7 @@ enum TabsScenario {
         try s.requireTyping(into: pane, in: window)
         // The shell marks its prompt (OSC 133) once its startup files ran: typing before that may be lost.
         try s.check(
-            s.app.pool.foregroundOfFocusedPane(in: project) == .prompt,
+            s.app.pool.foregrounds.ofFocusedPane(in: project) == .prompt,
             "the shell at its prompt",
             got: "the shell still starting"
         )
