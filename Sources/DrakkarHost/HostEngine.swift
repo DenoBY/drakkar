@@ -97,10 +97,7 @@ package actor HostEngine {
     var workWaits = WorkspaceWorkWaits()
     /// Checks and runs the Deletes the machine's agents ask for of their own workspaces.
     let deleter: WorkspaceDeleter
-    /// The Deletes waiting for the end of their agents' turns, and what clients told of them.
-    var deletes = EngineDeletes()
-    /// The engine's checks of the agents' merged children (``mergedChildren(_:)``).
-    var mergeChecks = EngineMergedChildren()
+    let removals: EngineRemovals
     /// Makes the workspaces of the machine's projects.
     let maker: DiskWorkspaceMaker
     let creations: WorkspaceCreations
@@ -112,8 +109,6 @@ package actor HostEngine {
     let backlogFiles: ProjectFileStore<BacklogFile>
     /// How long the engine waits, and how often it checks, for the agents' turns.
     let turnTimings: AgentTurnTimings
-    /// The wait of a Delete for the clients to retire the tabs of its folders, by default ``HostEngine/retireWait``.
-    let retireWait: RetireWait
     /// The machine the engine serves (``Role``).
     let role: Role
     /// The files each agent starts with when `agent.run` launches it, from the daemon once its hooks listen.
@@ -234,7 +229,9 @@ package actor HostEngine {
         self.daemon = daemon
         self.configuration = configuration
         self.turnTimings = turnTimings
-        self.retireWait = RetireWait(duration: retireWait, after: deleteParts.afterRetireWait)
+        removals = EngineRemovals(
+            retireWait: RetireWait(duration: retireWait, after: deleteParts.afterRetireWait)
+        )
         automationParts = automations
         connectionsBook = connections
         assert(connectionReplica == nil || role == .server, "Only a server keeps a copy of the Mac's connections")
@@ -448,7 +445,15 @@ package actor HostEngine {
             answerReport(id, incoming.message, on: client.connection)
             return
         }
-        if answersDeleteWord(id, method, incoming.message, of: client.origin, on: client.connection) { return }
+        let answered = removals.answersDeleteWord(
+            id,
+            method,
+            incoming.message,
+            of: client.origin,
+            connection: client.connection,
+            on: self
+        )
+        if answered { return }
         switch method.prefix(while: { $0 != "." }) {
         case "events": answerEvents(id, method, incoming.message, from: key)
         case "notices": answerNotices(id, method, incoming.message, on: client.connection)
@@ -979,7 +984,7 @@ package actor HostEngine {
         // Its dialogs are gone, and a Delete waits for its answer no more, once no other connection of it is left: the
         // end of one it replaced may come after the next one's handshake.
         if !clients.values.contains(where: { $0.origin == client.origin }) {
-            deleteClientGone(client.origin)
+            removals.deleteClientGone(client.origin)
             tools.settings.clientGone(client.origin, on: self)
             tools.applies.clientGone(client.origin, on: self)
         }

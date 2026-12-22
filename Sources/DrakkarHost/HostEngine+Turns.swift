@@ -95,8 +95,11 @@ extension HostEngine {
         }
         startWaits(of: agentID, change, startsSession: event.startsSession)
         if Self.changesCount(from: change.before, to: change.after) { scheduleCount() }
-        if Self.goesIdle(from: change.before, to: change.after) { scheduleMergedChildren(after: agentID) }
-        follow(change.after.deferredDeleteStep(after: event, outcome: outcome), ofDeferredDeleteOf: agentID)
+        if Self.goesIdle(from: change.before, to: change.after) {
+            removals.scheduleMergedChildren(after: agentID, on: self)
+        }
+        let step = change.after.deferredDeleteStep(after: event, outcome: outcome)
+        removals.follow(step, ofDeferredDeleteOf: agentID, on: self)
         return change.before.displayStatus
     }
 
@@ -111,7 +114,7 @@ extension HostEngine {
     }
 
     /// True when a change of a turn from `before` to `after` leaves the agent neither working nor waiting: it may have
-    /// merged a child, or be the agent of one merged before (``scheduleMergedChildren(after:)``).
+    /// merged a child, or be the agent of one merged before (``EngineRemovals/scheduleMergedChildren(after:on:)``).
     static func goesIdle(from before: AgentTurn, to after: AgentTurn) -> Bool {
         before.displayStatus.isBusy && !after.displayStatus.isBusy
     }
@@ -130,8 +133,8 @@ extension HostEngine {
     /// or started again.
     private func followProcess(of agentID: String, after fact: AgentTurnFact) {
         switch fact {
-        case .exited, .launched: dropDeferredDelete(of: agentID, tells: true)
-        case .retired: dropDeferredDelete(of: agentID, tells: false)
+        case .exited, .launched: removals.dropDeferredDelete(of: agentID, tells: true, on: self)
+        case .retired: removals.dropDeferredDelete(of: agentID, tells: false, on: self)
         default: break
         }
     }
@@ -187,8 +190,10 @@ extension HostEngine {
         // A launch makes its pane an agent pane, which the count reads too.
         let launch = if case .launched = fact { true } else { false }
         if launch || Self.changesCount(from: change.before, to: change.after) { scheduleCount() }
-        if Self.goesIdle(from: change.before, to: change.after) { scheduleMergedChildren(after: agentID) }
-        follow(step, ofDeferredDeleteOf: agentID)
+        if Self.goesIdle(from: change.before, to: change.after) {
+            removals.scheduleMergedChildren(after: agentID, on: self)
+        }
+        removals.follow(step, ofDeferredDeleteOf: agentID, on: self)
         followProcess(of: agentID, after: fact)
         // What the engine found, such as a wake that never came, ends a turn as an event would; what a client told it
         // saw itself, as its launch. The release by the workspaces the agent created is no news: each of them told of

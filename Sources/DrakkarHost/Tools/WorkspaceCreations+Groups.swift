@@ -763,7 +763,7 @@ extension WorkspaceCreations {
         let folderKey = PathKey.normalized(group.folder)
         // Before the first await: a second Add of the same project, or one into a workspace being merged or deleted,
         // is refused here.
-        if engine.deletes.removing.contains(folderKey) {
+        if engine.removals.removing.contains(folderKey) {
             return refuse("\(name) is being merged or deleted. Try again when that is done.")
         }
         let adding = folderKey + "\n" + PathKey.normalized(root.path)

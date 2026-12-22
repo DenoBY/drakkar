@@ -78,7 +78,7 @@ extension HostEngine {
             delete: merge.delete,
             undoSeconds: merge.undoSeconds
         )
-        let done = await self.merge(params, origin: ask.origin)
+        let done = await removals.merge(params, origin: ask.origin, on: self)
         if let facts = done.facts { report.target = facts.into.branch }
         Self.take(done, into: &report)
         report.deletesByItself = AgentMerge.deletesByItself(
@@ -108,7 +108,7 @@ extension HostEngine {
                 change: .groupMerged(GroupMergeDone(refusal: refusal.reason, hold: refusal.hold))
             )
         }
-        if let refusal = stop(target, folders: Self.folders(of: record), ask) { return refuse(refusal) }
+        if let refusal = stop(target, folders: EngineRemovals.folders(of: record), ask) { return refuse(refusal) }
         guard ask.facts.workspace == target.key, let merge = ask.facts.merge,
             case .group(let request) = merge.request,
             request.delete.group == record.id, request.delete.caller == ask.agentID, request.delete.copy == nil
@@ -121,7 +121,7 @@ extension HostEngine {
             delete: merge.delete,
             undoSeconds: merge.undoSeconds
         )
-        let done = await groupMerge(params, origin: ask.origin)
+        let done = await removals.groupMerge(params, origin: ask.origin, on: self)
         var result = GroupMergeResult(
             workspace: target.name,
             projects: done.projects,
@@ -172,7 +172,7 @@ extension HostEngine {
     ///   - ask: How the agent asks; its own turn keeps nothing.
     /// - Returns: The refusal, in the agent's words.
     private func stop(_ target: AgentMergeTarget, folders: Set<String>, _ ask: AgentMergeAsk) -> DeleteRefusal? {
-        if let open = dialog(at: target.key) { return DeleteRefusal(.openDialog(open), of: target.name) }
+        if let open = removals.dialog(at: target.key) { return DeleteRefusal(.openDialog(open), of: target.name) }
         let busy = busyStatuses(in: folders, besides: ask.agentID)
         if !busy.isEmpty { return DeleteRefusal(.busy(busy), of: target.name) }
         return ask.facts.hold?.refusal(of: target.name)

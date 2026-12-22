@@ -57,7 +57,7 @@ extension HostEngine {
         else { return refuse(DeleteRefusal(reason: ask.missing)) }
         // Deleting its own folder now would end the call: it goes once the caller's turn ends.
         if own {
-            let answer = await delete(params.request)
+            let answer = await removals.delete(params.request, on: self)
             switch answer {
             case .deferred(let keptBranch):
                 report.outcome = .deletesAfterTurn
@@ -71,7 +71,7 @@ extension HostEngine {
                 change: .deferred(answer)
             )
         }
-        let done = await deleteNow(params, origin: ask.origin)
+        let done = await removals.deleteNow(params, origin: ask.origin, on: self)
         Self.take(done, into: &report)
         return AgentToolAnswer(
             text: report.answer(undo: EngineTrash.undoWindow),
@@ -93,11 +93,12 @@ extension HostEngine {
                 change: .groupDeleted(GroupDeleteDone(outcome: .kept(refusal)))
             )
         }
-        if let refusal = await stop(target, folders: Self.folders(of: record), ask) { return refuse(refusal) }
+        let folders = EngineRemovals.folders(of: record)
+        if let refusal = await stop(target, folders: folders, ask) { return refuse(refusal) }
         guard ask.facts.workspace == target.key, case .group(let params)? = ask.facts.delete,
             params.request.group == record.id, params.request.caller == ask.agentID, params.request.copy == nil
         else { return refuse(DeleteRefusal(reason: ask.missing)) }
-        let done = await groupDelete(params, origin: ask.origin)
+        let done = await removals.groupDelete(params, origin: ask.origin, on: self)
         let report = Self.report(of: done, named: target.name)
         return AgentToolAnswer(
             text: report.answer(undo: EngineTrash.undoWindow),
@@ -119,7 +120,7 @@ extension HostEngine {
     {
         let name = target.name
         let hold = ask.facts.hold
-        if let open = dialog(at: target.key) { return DeleteRefusal(.openDialog(open), of: name) }
+        if let open = removals.dialog(at: target.key) { return DeleteRefusal(.openDialog(open), of: name) }
         let busy = busyStatuses(in: folders, besides: ask.agentID)
         if !busy.isEmpty { return DeleteRefusal(.busy(busy), of: name) }
         // Review busy keeps a workspace of several repositories before what runs in it, as the window does.

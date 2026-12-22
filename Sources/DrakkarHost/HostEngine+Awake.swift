@@ -28,7 +28,7 @@ extension HostEngine {
         turns.forget(key)
         scratchAgents.removeValue(forKey: key)
         // Its pane closed: a Delete waiting for the end of its turn goes with it, without a word.
-        dropDeferredDelete(of: key, tells: false)
+        removals.dropDeferredDelete(of: key, tells: false, on: self)
         endReportWait(of: key)
         workWaits.wokenByReports.remove(key)
         workWaits.answeringUser.remove(key)

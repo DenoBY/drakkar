@@ -304,7 +304,7 @@ extension SettingsTools {
         if row?.busy == .creating || (!byWindow && engine.editScopes.creatingKeys().contains(key)) {
             return WorkspaceSettingsWords.stillCreating(id)
         }
-        if row?.busy == .deleting || engine.deletes.removing.contains(key) {
+        if row?.busy == .deleting || engine.removals.removing.contains(key) {
             return WorkspaceSettingsWords.beingDeleted(id)
         }
         if row?.setup == .running { return WorkspaceSettingsWords.groupAlreadyRunning(id, full: false) }

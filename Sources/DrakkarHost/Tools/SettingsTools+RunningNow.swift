@@ -44,7 +44,7 @@ extension SettingsTools {
     /// What runs in the workspaces of the machine now.
     func runningNow(on engine: isolated HostEngine) async -> RunningNow {
         let groups = await engine.groups.load()
-        var now = RunningNow(removing: engine.deletes.removing, creating: engine.editScopes.creatingKeys())
+        var now = RunningNow(removing: engine.removals.removing, creating: engine.editScopes.creatingKeys())
         for (key, run) in runs.byClients { now.note(run.script == .fullSetup ? .fullSetup : .command, at: key) }
         for (key, run) in runs.running { now.note(run.isFull ? .fullSetup : .command, at: key) }
         for told in runs.toldRunning.values {

@@ -111,7 +111,7 @@ extension HostEngine {
     {
         var facts = WorkspaceChangeFacts(workspace: workspace.key)
         if let group = workspace.group {
-            let told = await groupDeleteTold(of: group).group
+            let told = await removals.groupDeleteTold(of: group, on: self).group
             // A refusal names a folder a target is checked out in by its folder's name.
             let request = GroupMergeRequest(
                 delete: GroupDeleteRequest(group: group.id, caller: caller, told: told),
@@ -197,7 +197,7 @@ extension HostEngine {
     {
         var facts = WorkspaceChangeFacts(workspace: workspace.key)
         if let group = workspace.group {
-            let told = await groupDeleteTold(of: group).group
+            let told = await removals.groupDeleteTold(of: group, on: self).group
             let request = GroupDeleteRequest(group: group.id, caller: caller, told: told)
             facts.delete = .group(GroupDeleteParams(request: request, id: UUID()))
         } else if workspace.isWorkspace, let request = await deleteRequest(of: workspace, in: project, caller: caller) {
@@ -224,9 +224,10 @@ extension HostEngine {
     /// Deletes the trial workspace of several repositories of `try_workspace_setup` as an agent's Delete of another
     /// workspace does; what came of it, for the answer.
     func deleteTrialGroup(_ record: WorkspaceGroup, named name: String, agentID: String) async -> String {
-        let told = await groupDeleteTold(of: record).group
+        let told = await removals.groupDeleteTold(of: record, on: self).group
         let request = GroupDeleteRequest(group: record.id, caller: agentID, told: told)
-        let done = await groupDelete(GroupDeleteParams(request: request, id: UUID()), origin: "")
+        let params = GroupDeleteParams(request: request, id: UUID())
+        let done = await removals.groupDelete(params, origin: "", on: self)
         return Self.trialDeleted(done, named: name)
     }
 
@@ -255,7 +256,8 @@ extension HostEngine {
             let report = AgentDelete(outcome: .refused(Self.notLaidOut(project)), workspace: trial.name)
             return report.answer(undo: EngineTrash.undoWindow)
         }
-        let done = await deleteNow(WorkspaceDeleteParams(request: request, id: UUID()), origin: "")
+        let params = WorkspaceDeleteParams(request: request, id: UUID())
+        let done = await removals.deleteNow(params, origin: "", on: self)
         return Self.trialDeleted(done, named: trial.name)
     }
 

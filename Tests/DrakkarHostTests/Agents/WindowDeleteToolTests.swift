@@ -169,7 +169,7 @@ struct WindowDeleteToolTests {
         let own = await fixture.delete(fixture.facts(caller: "pane-ws"), as: "pane-ws")
         #expect(!own.isError && own.text == "\(fixture.name) is deleted with its branch when this turn ends.")
         #expect(own.change == .deferred(.deferred(keptBranch: nil)))
-        #expect(await fixture.server.engine.deletes.deferred["pane-ws"] != nil)
+        #expect(await fixture.server.engine.isolated { $0.removals.deferred["pane-ws"] != nil })
 
         let facts = fixture.facts(caller: "pane-main")
         let deleted = await fixture.delete(facts)
