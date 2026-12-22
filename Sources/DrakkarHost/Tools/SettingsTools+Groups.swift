@@ -247,9 +247,8 @@ extension SettingsTools {
                 )
             }
             guard group.member(of: root.path) != nil else {
-                return .failure(
-                    WorkspaceToolRefusal(message: WorkspaceSettingsWords.notInWorkspace(root.name, of: id, projects: names))
-                )
+                let message = WorkspaceSettingsWords.notInWorkspace(root.name, of: id, projects: names)
+                return .failure(WorkspaceToolRefusal(message: message))
             }
             chosen = [root]
         }
@@ -278,7 +277,8 @@ extension SettingsTools {
             )
         }
         guard !targets.isEmpty else {
-            return .failure(WorkspaceToolRefusal(message: WorkspaceSettingsWords.nothingToRunInGroup(id, command: command)))
+            let message = WorkspaceSettingsWords.nothingToRunInGroup(id, command: command)
+            return .failure(WorkspaceToolRefusal(message: message))
         }
         return .success(targets)
     }
@@ -312,8 +312,9 @@ extension SettingsTools {
         if let running = byWindow ? runs.running[key] : runningSetups()[key] {
             return WorkspaceSettingsWords.groupAlreadyRunning(id, full: running.isFull)
         }
+        let waiting = engine.creations.starts.waiting
         if row?.setup == .waitingForApproval
-            || group.members.contains(where: { engine.creations.starts.waiting[PathKey.normalized($0.worktree)] != nil })
+            || group.members.contains(where: { waiting[PathKey.normalized($0.worktree)] != nil })
         {
             return WorkspaceSettingsWords.waitsForAnswer(id)
         }

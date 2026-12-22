@@ -261,6 +261,7 @@ final class WorkspaceCreations {
     ///   - project: The caller's project.
     ///   - byWindow: True when this Mac's window made them, by the preferences this Mac's host keeps; else by those
     ///     the Mac told.
+    ///   - engine: The engine that answers.
     /// - Returns: The answer the agent reads; an error when no workspace was made.
     func creationAnswer(
         _ entries: [JSONValue],

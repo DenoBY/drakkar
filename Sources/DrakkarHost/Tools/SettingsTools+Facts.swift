@@ -98,6 +98,7 @@ extension SettingsTools {
     ///   - sync: The synced lines.
     ///   - copied: The copied lines whose files git sees are asked of.
     ///   - marked: The lines an agent saved while git saw them: those git still sees wait for the user's Allow.
+    ///   - engine: The engine that answers.
     /// - Returns: The facts; when git cannot tell, no line may be synced and none is visible to git.
     func copyListFacts(
         of project: SettingsProject,

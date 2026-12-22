@@ -327,7 +327,9 @@ extension SettingsTools {
                 return .failure(refusal)
             }
         }
-        guard !target.isMain else { return .failure(WorkspaceToolRefusal(message: WorkspaceSettingsWords.mainRunsNoSetup)) }
+        guard !target.isMain else {
+            return .failure(WorkspaceToolRefusal(message: WorkspaceSettingsWords.mainRunsNoSetup))
+        }
         guard caller.isMain || target.key == caller.key else {
             return .failure(WorkspaceToolRefusal(message: WorkspaceSettingsWords.onlyOwn(caller.name)))
         }

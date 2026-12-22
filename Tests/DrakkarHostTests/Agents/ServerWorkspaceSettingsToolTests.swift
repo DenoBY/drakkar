@@ -176,9 +176,10 @@ struct ServerWorkspaceSettingsToolTests {
         try await Self.approve(on: server)
         _ = await server.create(#"[{"task":"Fix it.","name":"fix-it"}]"#)
         // The new workspace's setup runs on the engine, for its agent: a client's Stop ends it there.
-        let key = try #require(await eventuallyRead { await server.engine.isolated { $0.tools.settings.runningSetups() }.keys.first })
+        let running = { await server.engine.isolated { $0.tools.settings.runningSetups() } }
+        let key = try #require(await eventuallyRead { await running().keys.first })
         _ = try await server.client.call(.agentSetupStop, AgentSetupStopParams(workspace: key))
-        #expect(await eventually { await server.engine.isolated { $0.tools.settings.runningSetups() }.isEmpty })
+        #expect(await eventually { await running().isEmpty })
         await server.finish()
     }
 
