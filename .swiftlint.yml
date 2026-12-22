@@ -295,7 +295,6 @@ custom_rules:
     severity: error
   process_environment:
     included: "Sources/.*\\.swift"
-    excluded: "Sources/DrakkarHostLinux/Log/LogFollower\\.swift"
     regex: "\\b(setenv|unsetenv|putenv)\\s*\\("
     excluded_match_kinds:
       - comment
@@ -669,11 +668,6 @@ custom_rules:
   # knows the agent of its pane, call, turn or files and does not pass it.
   default_agent_fallback:
     included: "Sources/.*\\.swift"
-    excluded:
-      # The host's one fallback: a pane or a call that no launch and no event told it the agent of.
-      - "Sources/DrakkarHost/Agents/AgentTurns\\.swift"
-      # An automation deleted during its run names no agent for the sessions the run left.
-      - "Sources/DrakkarHost/Automations/AutomationRunEnd\\.swift"
     regex: "\\?\\?\\s*(AgentKind)?\\.defaultAgent\\b|:\\s*AgentKind\\s*=\\s*(AgentKind)?\\.defaultAgent\\s*[,)]"
     excluded_match_kinds: [comment, doccomment, string]
     message: "The agent of a pane, a call, a turn or a file is the one it names (turns.kind(of:), pane.kind, automation.agent); .defaultAgent is only for a place nothing chose the agent in, and is passed by the caller, not as a fallback or a default argument"

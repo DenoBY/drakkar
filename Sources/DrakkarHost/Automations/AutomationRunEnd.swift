@@ -267,6 +267,7 @@ struct AutomationRunEnd: Sendable {
     private func prune(_ run: AutomationRun, context: AutomationRunContext, outcome: AutomationRunOutcome) async {
         let gone = cleaner.prune(run.automationID)
         guard !gone.isEmpty else { return }
+        // swiftlint:disable:next default_agent_fallback - an automation deleted during its run names no agent
         let agent = parts.agents[outcome.automation?.agent ?? .defaultAgent]
         let environment = outcome.environment ?? ProcessInfo.processInfo.environment
         for session in gone {
