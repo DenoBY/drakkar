@@ -416,6 +416,9 @@ final class AppScreensHarness {
         if state == "settings-flows-set-off" {
             await turnSwiftOff()
         }
+        if state == "settings-flows-event" {
+            await hookAnEventShownWithoutScrolling()
+        }
         if state == "settings-automations-folder" {
             let shop = folder.url.appending(path: "Projects/shop", directoryHint: .isDirectory)
             for name in ["web", "admin"] {
@@ -539,6 +542,16 @@ final class AppScreensHarness {
             center.post(content, category: nil, from: source, in: .welcome)
         }
         center.hold(.welcome)
+    }
+
+    private func hookAnEventShownWithoutScrolling() async {
+        let flows = store.flows
+        guard var line = flows.flow("strict-review")?.line("precompact"), case .rawHook(var hook) = line.kind else {
+            return
+        }
+        hook.event = "PreToolUse"
+        line.kind = .rawHook(hook)
+        try? await flows.saveLine(line, in: "strict-review", approvedByUser: true)
     }
 
     /// The Swift set of Strict review off, and its swift format line too.
