@@ -111,14 +111,14 @@ final class RemoteScreensHarness {
     }
 
     /// Gives the window its machines.
-    func install(in hooks: WindowHooks) {
-        hooks.machines = marks
-        hooks.machineSheets = sheets
-        hooks.machineBell = bell
+    func add(to parts: inout WindowParts) {
+        parts.machines = marks
+        parts.machineSheets = sheets
+        parts.machineBell = bell
         guard state.hasPrefix("remote-sessions") else { return }
         let sessions = SessionsMode()
         sessions.machines = marks
-        hooks.sessions = sessions
+        parts.sessions = sessions
         held.append(sessions)
     }
 

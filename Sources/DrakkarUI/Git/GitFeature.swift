@@ -6,7 +6,7 @@ import DrakkarState
 /// The Git screens: Commit, the branch menu's actions and the Git log panel, whose commits open in Review and whose
 /// commits' files open in tabs of their own.
 ///
-/// The composition root creates one and installs it into the window hooks; each project gets
+/// The composition root creates one and installs it as ``WindowParts/git``; each project gets
 /// its own scenarios and log model, made when first needed.
 @MainActor
 package final class GitFeature {
@@ -14,32 +14,34 @@ package final class GitFeature {
     /// How long a dialog waits for what it reads before it opens still reading.
     private let dialogGrace: Duration
     private var projects: [ObjectIdentifier: ProjectGit] = [:]
-    /// What runs after a commit or pushes a workspace; set by ``install(in:)``.
-    weak var hooks: WindowHooks?
+    /// What runs after a commit or pushes a workspace.
+    private(set) weak var hooks: WindowHooks?
 
     /// Creates the feature on the services the stores need beyond the project's `GitClient`.
     ///
     /// - Parameters:
     ///   - services: What the stores need beyond the project's `GitClient`.
+    ///   - hooks: The window's other parts, such as Review.
     ///   - dialogGrace: How long a dialog that reads what it shows waits for it before it opens still reading.
-    package init(services: GitScreenServices, dialogGrace: Duration = DialogOpening.grace) {
+    package init(services: GitScreenServices, hooks: WindowHooks, dialogGrace: Duration = DialogOpening.grace) {
         self.services = services
+        self.hooks = hooks
         self.dialogGrace = dialogGrace
     }
 
-    /// Performs the window's Git actions and draws the tabs of commits' files.
-    package func install(in hooks: WindowHooks) {
-        self.hooks = hooks
-        hooks.git = self
-        hooks.tabContent[CommitFileTab.kind] = { [weak self] project, tab in
-            guard case .custom(let content) = tab.content, let file = CommitFileTab(content) else {
-                return NSView()
+    /// The views of the tabs of commits' files.
+    package var tabContent: [String: (ProjectStore, TabModel) -> NSView] {
+        [
+            CommitFileTab.kind: { [weak self] project, tab in
+                guard case .custom(let content) = tab.content, let file = CommitFileTab(content) else {
+                    return NSView()
+                }
+                return CommitDiffTabView(file, tab: tab, project: project) { [weak self, weak project] commit, file in
+                    guard let project else { return }
+                    self?.openInReview(project, commit: commit, path: file.path, parent: file.parent)
+                }
             }
-            return CommitDiffTabView(file, tab: tab, project: project) { [weak self, weak project] commit, file in
-                guard let project else { return }
-                self?.openInReview(project, commit: commit, path: file.path, parent: file.parent)
-            }
-        }
+        ]
     }
 
     // MARK: - Per project

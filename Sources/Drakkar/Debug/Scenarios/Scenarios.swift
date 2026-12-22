@@ -212,6 +212,7 @@ enum Scenarios {
         "Sources/DrakkarUI/Components/FieldSurface.swift",
         "Sources/DrakkarUI/Window/WindowCoordinator.swift",
         "Sources/DrakkarUI/Window/WindowHooks.swift",
+        "Sources/DrakkarUI/Window/WindowParts.swift",
         "Sources/DrakkarUI/Window/WindowActions.swift",
         "Sources/DrakkarUI/Window/ProjectWindowController.swift",
         "Sources/DrakkarUI/Window/ProjectView.swift",

@@ -123,19 +123,25 @@ final class WindowHarness {
         pool = TerminalPool(app: terminalApp, store: store, files: LocalMacFiles())
         let hooks = WindowHooks()
         backlog = BacklogMode(hooks: hooks)
-        hooks.backlog = backlog
         remote = state.hasPrefix("remote") ? RemoteScreensHarness(state: state) : nil
-        remote?.install(in: hooks)
         places = state.hasPrefix("nw-machines") ? HarnessProjectPlaces(state: state) : nil
-        hooks.places = places
         if state == "multi-branch" || state == "multi-log" {
-            let feature = GitFeature(services: GitScreenServices(details: DemoGitDetails(), files: DemoFileReader()))
-            feature.install(in: hooks)
-            gitFeature = feature
+            gitFeature = GitFeature(
+                services: GitScreenServices(details: DemoGitDetails(), files: DemoFileReader()),
+                hooks: hooks
+            )
         } else {
             gitFeature = nil
         }
         coordinator = WindowCoordinator(store: store, pool: pool, hooks: hooks, projectList: welcome)
+        var parts = WindowParts.none
+        parts.backlog = backlog
+        parts.places = places
+        parts.git = gitFeature
+        parts.tabContent = gitFeature?.tabContent ?? [:]
+        parts.windows = coordinator
+        remote?.add(to: &parts)
+        hooks.install(parts)
     }
 
     /// The files git neither tracks nor ignores in `state`, until Ignore on this Mac.
@@ -2077,9 +2083,7 @@ private actor DemoWorktrees: WorktreeManager {
     }
 
     func nextFreeName(in project: URL, layout: WorktreeLayout, excluding: Set<String>) async throws -> String {
-        var number = 4 + created.count
-        while excluding.contains("ws-\(number)") { number += 1 }
-        return "ws-\(number)"
+        NumberedName.numbered("ws", from: 4 + created.count, isTaken: excluding.contains)
     }
 
     func setup(
@@ -2107,9 +2111,7 @@ private actor DemoWorktrees: WorktreeManager {
     }
 
     func nextFreeGroupName(in options: GroupWorkspaceOptions, excluding: Set<String>) async throws -> String {
-        var number = 4 + createdGroups.count
-        while excluding.contains("ws-\(number)") { number += 1 }
-        return "ws-\(number)"
+        NumberedName.numbered("ws", from: 4 + createdGroups.count, isTaken: excluding.contains)
     }
 
     /// Makes the folder and a folder per chosen project, as git would, without running anything.

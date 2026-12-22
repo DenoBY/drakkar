@@ -17,6 +17,7 @@ struct BranchActionsMenuTests {
     private struct Fixture {
         let bench: BenchProject
         let feature: GitFeature
+        let hooks = WindowHooks()
         var project: ProjectStore { bench.store }
 
         init() async throws {
@@ -28,7 +29,8 @@ struct BranchActionsMenuTests {
             let held = bench.base.appending(path: "held", directoryHint: .isDirectory)
             try await bench.run(["worktree", "add", "-q", "-b", "feature/held", held.path])
             feature = GitFeature(
-                services: GitScreenServices(details: bench.git, files: DiskFiles(runner: SystemProcessRunner()))
+                services: GitScreenServices(details: bench.git, files: DiskFiles(runner: SystemProcessRunner())),
+                hooks: hooks
             )
             await bench.store.refreshRepository()
             await bench.store.refreshGit()
@@ -137,10 +139,10 @@ struct BranchActionsMenuTests {
     func diffWith() async throws {
         let fixture = try await Fixture()
         defer { fixture.bench.remove() }
-        let hooks = WindowHooks()
-        fixture.feature.hooks = hooks
         let review = ReviewSpy()
-        hooks.review = review
+        var parts = WindowParts.none
+        parts.review = review
+        fixture.hooks.install(parts)
         let ref = fixture.ref("feature/a")
         let log = fixture.feature.log(of: fixture.project)
 
@@ -350,11 +352,12 @@ struct BranchActionsMenuTests {
     func workspaceRow() async throws {
         let fixture = try await Fixture()
         defer { fixture.bench.remove() }
-        let hooks = WindowHooks()
-        fixture.feature.install(in: hooks)
+        var parts = WindowParts.none
+        parts.git = fixture.feature
+        fixture.hooks.install(parts)
         let refs = [fixture.ref("main", isCurrent: true), fixture.ref("feature/held")]
 
-        let rows = Self.items(BranchMenu.entries(for: fixture.project, refs: refs, hooks: hooks))
+        let rows = Self.items(BranchMenu.entries(for: fixture.project, refs: refs, hooks: fixture.hooks))
 
         let row = try #require(rows.first { $0.searchText == "feature/held" })
         #expect(row.isEnabled)
