@@ -93,7 +93,8 @@ private struct PageRig {
                 app: app,
                 updates: AppUpdates(updater: NoUpdates(), currentVersion: "0.1.0", app: app),
                 languages: LanguageServersStore(scanner: NoLanguageServers()),
-                settingsPath: "settings.json"
+                settingsPath: "settings.json",
+                actions: .quiet()
             )
         )
         slug = try await app.automations.create(Automation(id: UUID(), name: "Logs"), prompt: "Read.").slug

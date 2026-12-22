@@ -25,6 +25,7 @@ enum FullSetupScenario {
         covers: ScenarioPaths(
             "Sources/DrakkarState/Project/Setup/WorkspaceSetups+FullSetup.swift",
             "Sources/DrakkarState/Project/Setup/WorkspaceSetups.swift",
+            "Sources/DrakkarState/Project/Setup/SetupQuestionCommands.swift",
             "Sources/DrakkarUI/WorkspaceSettings/SetupStrip.swift",
             "Sources/DrakkarUI/WorkspaceSettings/RunSetupDialog.swift",
             "Sources/DrakkarState/Agents/WorkspaceSettingsToolBroker+Run.swift",

@@ -25,7 +25,7 @@ final class SessionScreen: Panel, TranscriptViewDelegate, NSTextFieldDelegate {
         style: DesignTokens.Text.small,
         wordColor: Theme.Color.textMuted
     )
-    private let findButton = SessionButton("Find", glyph: SessionGlyph.search)
+    private let findButton = SessionButton("Find", glyph: .search)
     private let expandButton = SessionButton("Unfold all")
     private let forkButton = SessionButton("Fork", padding: SessionScreenMetrics.forkPadding)
     private let continueButton = SessionButton("Continue", look: .accent, padding: SessionScreenMetrics.continuePadding)
@@ -35,17 +35,22 @@ final class SessionScreen: Panel, TranscriptViewDelegate, NSTextFieldDelegate {
         border: Theme.Color.accent,
         radius: DesignTokens.Radius.sm
     )
-    private let findIcon = GlyphView(SessionGlyph.search, color: Theme.Color.textMuted)
+    private let findIcon = PathIconView(
+        .search,
+        size: SessionListMetrics.queryIcon,
+        color: Theme.Color.textMuted,
+        lineWidth: SessionGlyph.lineWidth
+    )
     private let findField = PlainField(font: Typography.monoRow, placeholder: "Find")
     private let matchLabel = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textBody)
     private let previousMatch = SessionButton(
         look: .icon,
-        glyph: SessionGlyph.chevronUp,
+        glyph: .chevronUp,
         glyphSize: SessionScreenMetrics.arrowIcon
     )
     private let nextMatch = SessionButton(
         look: .icon,
-        glyph: SessionGlyph.chevronDown,
+        glyph: .chevronDown,
         glyphSize: SessionScreenMetrics.arrowIcon
     )
     private let findHint = TextLabel(
@@ -55,7 +60,7 @@ final class SessionScreen: Panel, TranscriptViewDelegate, NSTextFieldDelegate {
     )
     private let closeFind = SessionButton(
         look: .icon,
-        glyph: SessionGlyph.close,
+        glyph: .close,
         glyphSize: SessionScreenMetrics.closeIcon
     )
     private let transcript: TranscriptView
@@ -567,7 +572,7 @@ private final class BackLink: PressControl {
             width: Dims.backChevron,
             height: Dims.backChevron
         )
-        SessionGlyph.draw(SessionGlyph.chevronLeft, in: chevron, color: color)
+        Icon.chevronLeft.draw(in: chevron, color: color, lineWidth: SessionGlyph.lineWidth)
         let size = (title as NSString).size(withAttributes: attributes)
         (title as NSString).draw(
             at: NSPoint(x: chevron.maxX + Dims.backGap, y: (bounds.height - size.height) / 2),

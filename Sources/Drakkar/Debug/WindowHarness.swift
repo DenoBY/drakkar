@@ -725,7 +725,9 @@ final class WindowHarness {
         window: NSWindow
     ) async {
         if state == "nw-machines-only" {
-            controller.newWorkspace(filledWith: NewWorkspaceRequest(branchType: "feature", base: "feature/login"))
+            controller.newWorkspace(
+                filledWith: NewWorkspaceRequest(branchType: "feature", base: "feature/login", agent: .defaultAgent)
+            )
         } else {
             controller.newWorkspaceWithOptions(nil)
         }

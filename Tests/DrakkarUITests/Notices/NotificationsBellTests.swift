@@ -514,7 +514,7 @@ extension BellFixture {
 
     /// Posts `claude finished` of the tab of `source` into the history.
     func postFinished(from source: NoticeSource) {
-        let state = AgentStateNotice(kind: .finished, place: "drakkar", body: "Finished")
+        let state = AgentStateNotice(kind: .finished, agent: .claude, place: "drakkar", body: "Finished")
         center.post(.agent(state), category: .finished, from: source, in: nil)
     }
 

@@ -1,20 +1,9 @@
 import AppKit
 import DrakkarCore
 
-/// Icons of the tree and the editor that the shared icon set does not have, as SVG paths on 24 points.
-enum FilesIcon {
-    static let arrowUp = "M12 19V5M6 11l6-6 6 6"
-    static let arrowDown = "M12 5v14M6 13l6 6 6-6"
-    static let chevronUp = "m6 15 6-6 6 6"
-    static let chevronDown = "m6 9 6 6 6-6"
-    static let replace = "M4 7h11a4 4 0 0 1 0 8H8M11 12l-3 3 3 3"
-    /// The circled `!` of the failed-save banner.
-    static let alert = "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0zM12 7v6M12 16.5v.5"
-}
-
 /// A small square button that strokes an SVG path, by default filled while hovered or pressed.
 final class PathButton: NSControl {
-    /// How the button draws besides its path and size; the default fits a path on 24 points.
+    /// How the button draws besides its icon and size.
     struct Look {
         /// When the rounded square behind the path is filled.
         enum Fill {
@@ -23,17 +12,8 @@ final class PathButton: NSControl {
             case never
         }
 
-        /// How thick the path is stroked.
-        enum Stroke {
-            /// In the path's own units, scaled with it.
-            case viewBox(CGFloat)
-            /// In points, whatever the scale.
-            case points(CGFloat)
-        }
-
-        /// The side of the square the path is drawn on.
-        var viewBox: CGFloat = 24
-        var stroke = Stroke.viewBox(2)
+        /// The stroke on the icon's grid; `nil` for the icon's own.
+        var lineWidth: CGFloat? = 2
         var fill = Fill.whileHoveredOrPressed
         var fillRadius = CGFloat(DesignTokens.Radius.sm)
         /// The path's colour under the mouse; `nil` keeps ``PathButton/color``.
@@ -44,21 +24,21 @@ final class PathButton: NSControl {
     var color: RGBA = Theme.Color.textBody {
         didSet { needsDisplay = true }
     }
-    private let path: CGPath
+    private let icon: Icon
     private let iconSize: CGFloat
     private let look: Look
     private var hovering = false
     private var pressing = false
 
-    init(path data: String, iconSize: CGFloat, look: Look) {
-        path = SVGPath.path(data)
+    init(_ icon: Icon, iconSize: CGFloat, look: Look) {
+        self.icon = icon
         self.iconSize = iconSize
         self.look = look
         super.init(frame: .zero)
     }
 
-    convenience init(path data: String, iconSize: CGFloat, lineWidth: CGFloat = 2) {
-        self.init(path: data, iconSize: iconSize, look: Look(stroke: .viewBox(lineWidth)))
+    convenience init(_ icon: Icon, iconSize: CGFloat, lineWidth: CGFloat = 2) {
+        self.init(icon, iconSize: iconSize, look: Look(lineWidth: lineWidth))
     }
 
     @available(*, unavailable)
@@ -79,27 +59,19 @@ final class PathButton: NSControl {
             Theme.Color.surfaceSelected.nsColor.setFill()
             NSBezierPath(roundedRect: bounds, xRadius: look.fillRadius, yRadius: look.fillRadius).fill()
         }
-        guard let context = NSGraphicsContext.current?.cgContext else { return }
-        let scale = iconSize / look.viewBox
         let stroke: RGBA
         if !isEnabled {
             stroke = Theme.Color.textDisabled
         } else {
             stroke = hovering ? look.hoverColor ?? color : color
         }
-        context.saveGState()
-        context.translateBy(x: (bounds.width - iconSize) / 2, y: (bounds.height - iconSize) / 2)
-        context.scaleBy(x: scale, y: scale)
-        context.addPath(path)
-        context.setStrokeColor(stroke.nsColor.cgColor)
-        switch look.stroke {
-        case .viewBox(let width): context.setLineWidth(width)
-        case .points(let width): context.setLineWidth(width / scale)
-        }
-        context.setLineCap(.round)
-        context.setLineJoin(.round)
-        context.strokePath()
-        context.restoreGState()
+        let square = NSRect(
+            x: (bounds.width - iconSize) / 2,
+            y: (bounds.height - iconSize) / 2,
+            width: iconSize,
+            height: iconSize
+        )
+        icon.draw(in: square, color: stroke.nsColor, lineWidth: look.lineWidth ?? icon.strokeWidth)
     }
 
     override func updateTrackingAreas() {
@@ -248,23 +220,5 @@ extension SyntaxLanguage {
             "css": "CSS", "dotenv": ".env",
         ]
         return names[name] ?? name.prefix(1).uppercased() + name.dropFirst()
-    }
-}
-
-extension Icon {
-    /// Strokes the icon into `rect` of the current flipped context, as ``IconView`` does.
-    func draw(in rect: NSRect, color: RGBA) {
-        guard let context = NSGraphicsContext.current?.cgContext else { return }
-        let scale = min(rect.width, rect.height) / 24
-        context.saveGState()
-        context.translateBy(x: rect.minX, y: rect.minY)
-        context.scaleBy(x: scale, y: scale)
-        context.addPath(path)
-        context.setStrokeColor(color.nsColor.cgColor)
-        context.setLineWidth(strokeWidth)
-        context.setLineCap(.round)
-        context.setLineJoin(.round)
-        context.strokePath()
-        context.restoreGState()
     }
 }

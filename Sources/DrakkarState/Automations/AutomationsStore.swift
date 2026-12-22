@@ -40,6 +40,10 @@ extension AutomationEntry {
         if case .waitsForAllow = status { return .waiting(wasOn: isEnabled) }
         return isEnabled ? .on : .off
     }
+
+    package var runsAgent: AgentKind {
+        automation?.agent ?? .defaultAgent
+    }
 }
 
 /// The automations as the app sees them, and the one place that changes them.
@@ -206,7 +210,7 @@ package final class AutomationsStore {
     /// Returns the agent that wrote an Inbox item: its automation's, or the default one when the automation is
     /// gone.
     package func agent(of item: InboxItem) -> AgentKind {
-        entry(id: item.automationID)?.automation?.agent ?? .defaultAgent
+        entry(id: item.automationID)?.runsAgent ?? .defaultAgent
     }
 
     /// Returns what the end of a failed run's output says for a person, line by line.

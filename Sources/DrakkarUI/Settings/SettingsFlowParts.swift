@@ -135,54 +135,32 @@ enum FlowMenu {
     static func select(_ row: String) -> String { "flows.select." + row }
 }
 
-/// Line icons of Settings › Flows on the 24-point grid.
 enum FlowIcon {
-    static let rule = "M5 6h14M5 10h14M5 14h14M5 18h9"
-    static let ruleWhenFits = "M5 6h14M5 10h14M5 14h6M5 18h4M16.5 13.5a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM18.7 19.2l2 2"
-    static let skill = "M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5zM4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"
-    static let role = "M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0"
-    static let toolCheck = "M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6zM9 12l2 2 4-4"
-    static let finishCheck = "M5 21V4h11l-2 4 2 4H5"
-    static let message = "m4 7 6 5-6 5M12 19h8"
-    static let hook = "M9 2v5M15 2v5M6 7h12v4a6 6 0 0 1-12 0zM12 17v5"
-    static let roleDone = "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM8.5 12.5l2.5 2.5 5-5"
-    static let plugin = "M21 8 12 3 3 8v8l9 5 9-5zM3 8l9 5 9-5M12 13v8"
-    static let importing = "M12 3v12M7 10l5 5 5-5M5 21h14"
-    static let exporting = "M12 15V3M7 8l5-5 5 5M5 21h14"
-    static let history = "M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 3"
-    static let runNow = "M7 4.5v15l12-7.5z"
-    /// A square: Stop.
-    static let stop = "M6 6h12v12H6z"
-    /// A folder with an arrow into it: Reveal in Finder.
-    static let reveal = "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM12 10v6M9 13l3 3 3-3"
-
-    /// The icon of a line by its kind.
-    static func of(_ line: FlowLine) -> String {
+    static func of(_ line: FlowLine) -> Icon {
         switch line.kind {
-        case .rule: rule
-        case .ruleWhenFits: ruleWhenFits
-        case .skill: skill
-        case .role: role
-        case .roleDone: roleDone
-        case .messageCommand: message
-        case .toolCheck: toolCheck
-        case .finishCheck: finishCheck
-        case .rawHook: hook
-        case .plugin: plugin
+        case .rule: .textLines
+        case .ruleWhenFits: .textSearch
+        case .skill: .book
+        case .role: .person
+        case .roleDone: .circleCheck
+        case .messageCommand: .flowPrompt
+        case .toolCheck: .shieldCheck
+        case .finishCheck: .flag
+        case .rawHook: .plug
+        case .plugin: .box
         }
     }
 
-    /// The icon of a plugin's entry.
-    static func of(_ entry: FlowPluginEntry) -> String {
+    static func of(_ entry: FlowPluginEntry) -> Icon {
         switch entry.kind {
-        case .skill: skill
-        case .role: role
-        case .hook: hook
+        case .skill: .book
+        case .role: .person
+        case .hook: .plug
         }
     }
 
     /// The icon + Add shows for a kind of line.
-    static func of(_ addition: FlowAddition) -> String {
+    static func of(_ addition: FlowAddition) -> Icon {
         of(FlowsPage.empty(addition, id: "icon"))
     }
 }
@@ -197,18 +175,6 @@ extension KitCheckbox {
             offHelp: waitingHelp,
             toggle: toggle
         )
-    }
-}
-
-/// The ▾ of a menu button or select.
-struct FlowChevronDown: View {
-    var body: some View {
-        SettingsIcon(data: Icon.chevronDown.pathData)
-            .icon(
-                size: FlowsSettingsMetrics.chevron,
-                color: Theme.Color.textMuted.color,
-                lineWidth: Icon.chevronDown.strokeWidth
-            )
     }
 }
 
@@ -468,7 +434,7 @@ struct FlowFileIcon: View {
     var body: some View {
         Group {
             if isExecutable {
-                SettingsIcon(data: Icon.terminal.pathData)
+                SettingsIcon(.terminal)
                     .icon(
                         size: lineIcon,
                         color: Theme.Color.textMuted.color,
@@ -477,7 +443,7 @@ struct FlowFileIcon: View {
             } else if let type = FileType.of(path), let image = FileIcon.image(type, scale: 2) {
                 Image(nsImage: image).resizable()
             } else {
-                SettingsIcon(data: Icon.file.pathData).icon(size: lineIcon, color: Theme.Color.textMuted.color)
+                SettingsIcon(.file).icon(size: lineIcon, color: Theme.Color.textMuted.color)
             }
         }
         .frame(width: FlowsSettingsMetrics.fileIcon, height: FlowsSettingsMetrics.fileIcon)

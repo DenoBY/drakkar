@@ -20,12 +20,14 @@ extension Backlogs {
     /// - Parameters:
     ///   - change: What the agent did.
     ///   - items: The tasks it did it to.
+    ///   - agent: The agent.
     ///   - tab: The agent's tab.
     ///   - project: The project of `tab`.
     func noteBacklog(
         _ change: BacklogNotice.Change,
         of items: [BacklogNotice.Item],
-        by tab: TabModel,
+        by agent: AgentKind,
+        tab: TabModel,
         in project: ProjectStore
     ) {
         guard !items.isEmpty else { return }
@@ -41,7 +43,7 @@ extension Backlogs {
         noticeCenter.post(
             .backlog(notice),
             category: .projectChanged,
-            from: project.noticeSource(of: tab),
+            from: project.noticeSource(of: tab, agent: agent),
             in: delegate?.noticeWindow(for: project),
             actionsLastUntil: change == .deleted ? now + BacklogNotice.undoWindow : nil
         )

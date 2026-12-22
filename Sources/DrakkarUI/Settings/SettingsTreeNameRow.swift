@@ -49,7 +49,7 @@ struct SettingsTreeNameRow: View {
 
     @ViewBuilder private var icon: some View {
         if isFolder {
-            SettingsIcon(data: Icon.folder.pathData)
+            SettingsIcon(.folder)
                 .icon(size: FilesMetrics.treeIcon, color: Theme.Color.textMuted.color)
         } else {
             FlowFileIcon(

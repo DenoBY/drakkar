@@ -37,7 +37,7 @@ struct SetupFixBlock: View {
             if let why = requirement.why {
                 MachineText.spans(
                     [
-                        .init(text: why.lead, color: Theme.Color.textBody, font: fonts.field.weight(.semibold)),
+                        .init(text: why.lead, color: Theme.Color.textBody, font: fonts.font(DesignTokens.Text.button)),
                         .init(text: " " + why.text, color: Theme.Color.textMuted),
                     ],
                     font: fonts.field
@@ -138,18 +138,10 @@ struct SetupSignInWays: View {
     private func option(_ method: ClaudeSignInMethod) -> some View {
         let isOn = model.method == method
         return HStack(alignment: .top, spacing: DesignTokens.Space.s10) {
-            ZStack {
-                Circle().strokeBorder((isOn ? Theme.Color.accent : Theme.Color.borderControl).color)
-                if isOn {
-                    Circle().fill(Theme.Color.accent.color)
-                        .frame(width: MachineSetupMetrics.radioDot, height: MachineSetupMetrics.radioDot)
-                }
-            }
-            .frame(width: MachineSetupMetrics.radio, height: MachineSetupMetrics.radio)
-            .padding(.top, DesignTokens.Space.s2)
+            KitRadio(isOn: isOn).padding(.top, DesignTokens.Space.s2)
             VStack(alignment: .leading, spacing: DesignTokens.Space.s2) {
                 HStack(spacing: DesignTokens.Space.s8) {
-                    Text(method.title).font(fonts.field).fontWeight(.semibold)
+                    Text(method.title).font(fonts.font(DesignTokens.Text.button))
                         .foregroundStyle((isOn ? Theme.Color.textPrimary : Theme.Color.textBody).color)
                     if method == .account {
                         Text("recommended").font(fonts.font(DesignTokens.Text.caption)).foregroundStyle(

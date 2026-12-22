@@ -10,9 +10,10 @@ extension NoticePresenter {
     func updateFace(_ update: UpdateNotice, of notice: Notice, inHistory: Bool) -> NoticeFace {
         let updates = store.appNotices.updates
         let whatsNew = whatsNewLink(update.offer)
+        let words = notice.words
         switch update.kind {
         case .ready:
-            var face = NoticeFace(mark: .dot(.done), title: update.title)
+            var face = NoticeFace(mark: .dot(.done), words)
             let restart = open("Restart now", of: notice) { [store, weak window] in
                 guard let updates else { return }
                 UpdateRestart.confirm(store: store, updates: updates, in: window)
@@ -27,13 +28,13 @@ extension NoticePresenter {
             }
             return face
         case .available:
-            var face = NoticeFace(mark: .dot(.done), title: update.title)
+            var face = NoticeFace(mark: .dot(.done), words)
             showChanges(of: update, in: &face)
             let install = open("Install…", of: notice) { updates?.showWindow() }
             face.links = links([install, whatsNew], of: notice, inHistory)
             return face
         case .downloadFailed:
-            var face = NoticeFace(mark: .dot(.error), title: update.title, text: update.detail)
+            var face = NoticeFace(mark: .dot(.error), words)
             let retry = open("Retry", of: notice) { updates?.retry() }
             face.links = links([retry], of: notice, inHistory)
             return face
@@ -42,7 +43,6 @@ extension NoticePresenter {
 
     /// The release's first change on one line, `+1 more` after it.
     private func showChanges(of update: UpdateNotice, in face: inout NoticeFace) {
-        face.text = update.detail
         face.textLines = 1
         face.textMore = update.moreChanges > 0 ? "+\(update.moreChanges) more" : nil
     }

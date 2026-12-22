@@ -32,8 +32,6 @@ enum MachineSetupMetrics {
     static let taskLoadingHeight = Scale.length(160)
     /// A project's row in Add a project to.
     static let projectRowHeight: CGFloat = DesignTokens.Size.s44
-    static let radio: CGFloat = 14
-    static let radioDot: CGFloat = 6
 }
 
 /// The setup card of a server after it is connected.
@@ -115,10 +113,7 @@ struct MachineSetupView: View {
         Group {
             switch verdict {
             case .met: MachineIcon(icon: .check, color: Theme.Color.statusDone, size: MachineMetrics.mark)
-            case .warning:
-                Text("!").font(fonts.field).fontWeight(.bold).foregroundStyle(
-                    Theme.Color.statusWaiting.color
-                )
+            case .warning: KitAlertMark()
             case .blocking: MachineIcon(icon: .close, color: Theme.Color.statusError, size: MachineMetrics.mark)
             }
         }
@@ -272,7 +267,7 @@ struct MachineSetupView: View {
             MachineIcon(icon: .folder, color: Theme.Color.textMuted).padding(.top, DesignTokens.Space.s2)
             VStack(alignment: .leading, spacing: DesignTokens.Space.s2) {
                 HStack(spacing: DesignTokens.Space.s8) {
-                    Text(choice.name).font(fonts.field).fontWeight(.semibold)
+                    Text(choice.name).font(fonts.font(DesignTokens.Text.button))
                         .foregroundStyle((isOn ? Theme.Color.textPrimary : Theme.Color.textBody).color)
                     Text(choice.origin).font(fonts.monoSmall).foregroundStyle(Theme.Color.textMuted.color)
                 }
@@ -300,7 +295,7 @@ struct MachineSetupView: View {
         return HStack(alignment: .top, spacing: DesignTokens.Space.s10) {
             MachineIcon(icon: .folder, color: Theme.Color.textMuted).padding(.top, DesignTokens.Space.s2)
             VStack(alignment: .leading, spacing: DesignTokens.Space.s2) {
-                Text("Another project or folder…").font(fonts.field).fontWeight(.semibold)
+                Text("Another project or folder…").font(fonts.font(DesignTokens.Text.button))
                     .foregroundStyle((isOn ? Theme.Color.textPrimary : Theme.Color.textBody).color)
                 Text("Pick from Welcome, or a folder already on the server.").font(fonts.small)
                     .foregroundStyle(Theme.Color.textMuted.color)
@@ -335,8 +330,7 @@ struct MachineSetupView: View {
                 HStack(spacing: DesignTokens.Space.s10) {
                     Group {
                         if line.warns {
-                            Text("!").font(fonts.field).fontWeight(.bold)
-                                .foregroundStyle(Theme.Color.statusWaiting.color)
+                            KitAlertMark()
                         } else if let icon = line.icon {
                             MachineIcon(icon: icon)
                         } else {

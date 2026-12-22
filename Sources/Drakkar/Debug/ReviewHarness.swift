@@ -160,6 +160,10 @@ final class ReviewHarness {
     }
 
     private func build() async {
+        guard !ReviewGroupSample.states.contains(state) else {
+            await ReviewGroupSample.show(state, root: root, store: store, center: center, review: review)
+            return
+        }
         do {
             try await makeRepository()
         } catch {

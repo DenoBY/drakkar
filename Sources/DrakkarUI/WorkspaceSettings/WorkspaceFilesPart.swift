@@ -419,7 +419,7 @@ struct WorkspaceFilesPart: View {
         let font = fonts.font(DesignTokens.Text.hint)
         let machines = machines
         return HStack(spacing: DesignTokens.Space.s6) {
-            SettingsIcon(data: Icon.warning.pathData)
+            SettingsIcon(.warning)
                 .icon(size: WorkspaceSettingsMetrics.visibleIcon, color: Theme.Color.statusWaiting.color)
             Text(WorkspaceSettingsForm.visibleToGitWarning(row))
                 .foregroundStyle(Theme.Color.statusWaiting.color)
@@ -445,7 +445,7 @@ struct WorkspaceFilesPart: View {
         let font = fonts.font(DesignTokens.Text.hint)
         let form = form
         return HStack(spacing: DesignTokens.Space.s6) {
-            SettingsIcon(data: Icon.warning.pathData)
+            SettingsIcon(.warning)
                 .icon(size: WorkspaceSettingsMetrics.visibleIcon, color: Theme.Color.statusWaiting.color)
             Text(WorkspaceSettingsForm.askedWarning)
                 .foregroundStyle(Theme.Color.statusWaiting.color)

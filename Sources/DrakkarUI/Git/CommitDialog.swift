@@ -33,7 +33,6 @@ private enum CommitMetrics {
     /// The note under Amend: `margin: -2px 0 0 22px`, a 7-point dot 5 down, 18-point lines.
     static let noteIndent: CGFloat = DesignTokens.Space.s22
     static let noteLift: CGFloat = DesignTokens.Space.s2
-    static let noteDot: CGFloat = 7
     static let noteDotTop: CGFloat = DesignTokens.Space.s5
     static let errorTop: CGFloat = DesignTokens.Space.s6
 }
@@ -284,7 +283,7 @@ private final class CommitBody: FlippedView, DialogBody, NSTextViewDelegate {
     private let messageScroll = ChromeScrollView()
     private let messageView = NSTextView()
     private let amend: Checkbox?
-    private let noteDot = StatusDotView(.done, diameter: CommitMetrics.noteDot)
+    private let noteDot = StatusDotView(.done, diameter: Metrics.dotMedium)
     private let note = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted).wraps()
     private let error = GitErrorView()
     private var loop: ObservationLoop?
@@ -633,12 +632,12 @@ private final class CommitBody: FlippedView, DialogBody, NSTextViewDelegate {
             noteDot.frame = NSRect(
                 x: noteX,
                 y: y + CommitMetrics.noteDotTop,
-                width: CommitMetrics.noteDot,
-                height: CommitMetrics.noteDot
+                width: Metrics.dotMedium,
+                height: Metrics.dotMedium
             )
             let height = note.fittingHeight(width: noteWidth)
             note.frame = NSRect(
-                x: noteX + CommitMetrics.noteDot + DesignTokens.Space.s8,
+                x: noteX + Metrics.dotMedium + DesignTokens.Space.s8,
                 y: y,
                 width: noteWidth,
                 height: height

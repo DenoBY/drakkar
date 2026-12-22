@@ -123,6 +123,32 @@ struct RunSetupIntroTests {
         #expect(RunSetupDialog.file(of: approval.projects[0]) == "xyz-backend/.drakkar/workspace/workspace.json")
     }
 
+    @Test("Both questions end with one note, naming the project or each project")
+    func rememberedNote() {
+        #expect(
+            RunSetupDialog.rememberedNote(for: "shop").stringValue
+                == "Remembered for shop. Ask again when the commands or the files in .drakkar/workspace/ change."
+        )
+        #expect(
+            RunSetupDialog.rememberedNote(for: "each project").stringValue
+                == "Remembered for each project. Ask again when the commands or the files in .drakkar/workspace/ change."
+        )
+    }
+
+    @Test("Both questions are one card: ↵ runs, Esc skips")
+    func questionCard() {
+        var answers: [String] = []
+        let dialog = RunSetupDialog.question(
+            accessory: RunSetupDialog.accessoryLabel("shop · ws-1"),
+            body: SetupDialogBody([RunSetupDialog.rememberedNote(for: "shop")]),
+            onRun: { answers.append("run") },
+            onSkip: { answers.append("skip") }
+        )
+        dialog.onDefault?()
+        dialog.onCancel?()
+        #expect(answers == ["run", "skip"])
+    }
+
     @Test("A folder's workspace with an agent's commands among them names no file for them")
     func groupAgentNamesNoFile() {
         let approval = GroupSetupApproval(

@@ -22,9 +22,14 @@ final class SessionFiltersBar: Panel, NSTextFieldDelegate {
         border: Theme.Color.borderControl,
         radius: DesignTokens.Radius.sm
     )
-    private let queryIcon = GlyphView(SessionGlyph.search, color: Theme.Color.textMuted)
+    private let queryIcon = PathIconView(
+        .search,
+        size: SessionListMetrics.queryIcon,
+        color: Theme.Color.textMuted,
+        lineWidth: SessionGlyph.lineWidth
+    )
     private let query = PlainField(font: Typography.row, placeholder: "Filter by title or branch")
-    private let clear = SessionButton(look: .icon, glyph: SessionGlyph.close, glyphSize: SessionListMetrics.clearIcon)
+    private let clear = SessionButton(look: .icon, glyph: .close, glyphSize: SessionListMetrics.clearIcon)
     private let queryKey = TextLabel("⌘F", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
     private let branch = FilterChip(name: "Branch")
     private var branchMenu: PopupMenu?
@@ -308,38 +313,6 @@ final class SessionFiltersBar: Panel, NSTextFieldDelegate {
     }
 }
 
-/// An SVG icon of ``SessionGlyph`` at a fixed colour.
-final class GlyphView: NSView {
-    var data: String {
-        didSet { needsDisplay = true }
-    }
-    var color: RGBA {
-        didSet { needsDisplay = true }
-    }
-    var lineWidth = SessionGlyph.lineWidth {
-        didSet { needsDisplay = true }
-    }
-
-    init(_ data: String, color: RGBA) {
-        self.data = data
-        self.color = color
-        super.init(frame: .zero)
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) is not supported")
-    }
-
-    override var isFlipped: Bool { true }
-
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
-
-    override func draw(_ dirtyRect: NSRect) {
-        SessionGlyph.draw(data, in: bounds, color: color.nsColor, width: lineWidth)
-    }
-}
-
 /// A toggle button with a checkbox or a star and a count: `☐ Live only 3`, `☆ Favourites 3`; no count before the
 /// list is read.
 private final class FilterToggle: Panel {
@@ -400,7 +373,7 @@ private final class FilterToggle: Panel {
         let side = Dims.toggleBox
         let box = NSRect(x: Dims.togglePadding, y: (bounds.height - side) / 2, width: side, height: side)
         switch mark {
-        case .checkbox: drawCheckbox(in: box)
+        case .checkbox: Checkbox.drawBox(in: box, isOn: isOn, look: .sessionsFilter)
         case .star: FavouriteStar.draw(in: box, isFavourite: isOn)
         }
         var x = box.maxX + Dims.toggleGap
@@ -414,31 +387,6 @@ private final class FilterToggle: Panel {
         let countText = "\(count)" as NSString
         let countSize = countText.size(withAttributes: countAttributes)
         countText.draw(at: NSPoint(x: x, y: (bounds.height - countSize.height) / 2), withAttributes: countAttributes)
-    }
-
-    private func drawCheckbox(in box: NSRect) {
-        typealias Dims = SessionListMetrics
-        let inset = Dims.toggleBoxBorder / 2
-        let shape = NSBezierPath(
-            roundedRect: box.insetBy(dx: inset, dy: inset),
-            xRadius: Dims.toggleBoxRadius,
-            yRadius: Dims.toggleBoxRadius
-        )
-        if isOn {
-            Theme.Color.accent.nsColor.setFill()
-            shape.fill()
-        }
-        (isOn ? Theme.Color.accent : Theme.Color.statusIdle).nsColor.setStroke()
-        shape.lineWidth = Dims.toggleBoxBorder
-        shape.stroke()
-        if isOn {
-            SessionGlyph.draw(
-                SessionGlyph.tick,
-                in: box.insetBy(dx: Dims.tickInset, dy: Dims.tickInset),
-                color: Theme.Color.onAccent.nsColor,
-                width: Dims.tickStroke
-            )
-        }
     }
 
     override func resetCursorRects() {

@@ -39,3 +39,11 @@ final class QuietSetting: MachineSetting {
     func addProject(_ name: String) {}
     func close() {}
 }
+
+extension SettingsAppActions {
+    /// The actions of a Settings window with no project window beside it; `playSound` hears the sounds.
+    @MainActor
+    static func quiet(playSound: @escaping (NotificationSound) -> Void = { _ in }) -> SettingsAppActions {
+        SettingsAppActions(installInTerminal: { _ in nil }, showInstallPane: {}, playSound: playSound)
+    }
+}

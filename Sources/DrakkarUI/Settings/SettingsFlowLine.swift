@@ -96,7 +96,7 @@ struct FlowPane: View {
 
 /// The head of the right side: the icon, the name edited in place, and the About under it.
 struct FlowPaneHead: View {
-    var icon: String
+    var icon: Icon
     var name: String
     var namePlaceholder: String
     var about = ""
@@ -113,7 +113,7 @@ struct FlowPaneHead: View {
     var body: some View {
         VStack(alignment: .leading, spacing: FlowsSettingsMetrics.aboutTop) {
             HStack(alignment: .fieldCenter, spacing: DesignTokens.Space.s8) {
-                SettingsIcon(data: icon).icon(size: FlowsSettingsMetrics.kindIcon, color: Theme.Color.textMuted.color)
+                SettingsIcon(icon).icon(size: FlowsSettingsMetrics.kindIcon, color: Theme.Color.textMuted.color)
                 if isReadOnly {
                     Text(name)
                         .font(fonts.title)

@@ -26,7 +26,7 @@ struct ConnectionFolderRow: View {
     var body: some View {
         let chevron = isExpanded ? Icon.chevronDown : Icon.chevronRight
         HStack(spacing: 0) {
-            SettingsIcon(data: chevron.pathData)
+            SettingsIcon(chevron)
                 .icon(
                     size: FlowsSettingsMetrics.chevron,
                     color: Theme.Color.textMuted.color,
@@ -80,7 +80,7 @@ struct ConnectionFolderRow: View {
         }
         .opacity(isLifted ? PaneDragMetrics.fadedAlpha : 1)
         .contentShape(Rectangle())
-        .pointerStyle(.link)
+        .clickablePointer()
         .connectionDragSource(.folder(name), handlers: drag, click: pick)
         .overlay {
             GeometryReader { geometry in

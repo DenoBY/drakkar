@@ -298,10 +298,7 @@ enum ReviewType {
     static var mono12: NSFont { DesignTokens.Text.monoLabel.nsFont }
     /// Semibold 12.5 of folder names.
     static var folder: NSFont { DesignTokens.Text.button.nsFont }
-    /// Semibold mono 13 of a folder name in a dialog title: `Delete 3 files in daemon?`.
-    static var monoTitle: NSFont {
-        NSFontManager.shared.convert(Typography.monoRow, toHaveTrait: .boldFontMask)
-    }
+    static var monoTitle: NSFont { DesignTokens.Text.monoRowBold.nsFont }
     /// Mono 11.5 of the lines before a range note: `L47–49`.
     static var noteLines: NSFont { DesignTokens.Text.monoHint.nsFont }
 }

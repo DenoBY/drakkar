@@ -76,13 +76,23 @@ func labelTracking() {
     #expect(body.stringValue == "Body")
 }
 
-@Test("Every icon parses to a path inside the 24-point grid")
+@Test("Every icon parses to a path inside its grid")
 func iconsParse() {
     for icon in Icon.allCases {
         let box = icon.path.boundingBoxOfPath
+        let grid = icon.grid
         #expect(!box.isEmpty || box.width > 0 || box.height > 0, "\(icon)")
-        #expect(box.minX >= 0 && box.maxX <= 24 && box.minY >= 0 && box.maxY <= 24, "\(icon)")
+        #expect(box.minX >= 0 && box.maxX <= grid && box.minY >= 0 && box.maxY <= grid, "\(icon)")
     }
+}
+
+@Test("No two icons share a path: a screen takes the icon the set has")
+func iconsDiffer() {
+    let shared = Dictionary(grouping: Icon.allCases, by: \.pathData).values.filter { $0.count > 1 }
+    #expect(
+        shared.map { $0.map { "\($0)" }.sorted() } == [["currentBranch", "label"]],
+        "only the tag of the current branch and a Backlog label are one shape under two meanings"
+    )
 }
 
 @Test("Statuses map to the dots of the design: red errors, yellow needs you, ring for idle")

@@ -435,6 +435,112 @@ custom_rules:
     excluded_match_kinds: [comment, doccomment]
     message: "A tick, a status dot or a red box in SwiftUI is the kit's (SettingsTick, StatusDot, ProblemBox in Components/SwiftUIKit.swift)"
     severity: error
+  own_segment:
+    included: "Sources/DrakkarUI/.*\\.swift"
+    excluded: "Sources/DrakkarUI/(Components|Theme)/.*"
+    regex: "(\\bclass\\s+\\w*Segment\\w*\\s*:\\s*(Surface|NSView|NSControl|FlippedView)\\b|\\bsegmentRadius\\b)"
+    excluded_match_kinds: [comment, doccomment]
+    message: "A segment is SegmentCell in a SegmentTrack, a row of choices is SegmentedControl (Components/SegmentCell.swift, Controls.swift); do not draw the track or the segment again"
+    severity: error
+  radio_by_hand:
+    included: "Sources/DrakkarUI/.*\\.swift"
+    excluded: "Sources/DrakkarUI/(Components|Theme)/.*"
+    regex: "(\\bCircle\\(\\)\\s*\\.strokeBorder\\([^)]*\\bborderControl\\b|\\bNSBezierPath\\(ovalIn:[^\\n]*\\n[^\\n]*\\bborderControl\\b|\\bstatic (let|var) radio\\w*\\s*[:=])"
+    excluded_match_kinds: [comment, doccomment]
+    message: "A radio ring is the kit's (KitRadio in SwiftUI, RadioRing in AppKit; sizes in RadioMetrics)"
+    severity: error
+  # A control's frame drawn by hand around the label of a settings button: words alone or a select's row of parts.
+  button_by_hand:
+    included: "Sources/DrakkarUI/.*\\.swift"
+    excluded: "Sources/DrakkarUI/(Components|Theme)/.*"
+    regex: "\\.strokeBorder\\([^\\n]*\\bborderControl\\b[^\\n]*\\n(?:\\s*[.)][^\\n]*\\n){0,3}?\\s*\\}\\s*\\n\\s*\\.settingsButtonStyle\\("
+    excluded_match_kinds: [comment, doccomment]
+    message: "A button or a select with a frame is the kit's (KitButton in Components/SwiftUIKit.swift; in a list row — size: .small; SettingsSelect in Settings/SettingsControls.swift)"
+    severity: error
+  settings_switch_literal:
+    included: "Sources/DrakkarUI/Settings/.*\\.swift"
+    excluded: "Sources/DrakkarUI/Settings/SettingsMachinesPage\\.swift"
+    regex: "\\bSettingsSwitch\\(\\s*text:\\s*\""
+    excluded_match_kinds: [comment, doccomment]
+    message: "A switch of a settings page takes its sentence from the catalog (SettingsKey.x.switchSentence), so the search finds it"
+    severity: error
+  icon_path_literal:
+    included: "Sources/(DrakkarUI|Drakkar)/.*\\.swift"
+    # Icon holds the interface icons; the others are pictures of their own: the agents' marks, the file types' icons
+    # and the app's own mark.
+    excluded: "Sources/DrakkarUI/(Components/(Icon|AgentMark)\\.swift|Components/FileIcons/.*|App/AppChrome\\.swift)"
+    regex: "\"[Mm] ?-?[0-9.]+[ ,]-?[0-9.]+[^\"]*[A-Za-z][^\"]*\"|\\bSVGPath\\.path\\("
+    excluded_match_kinds: [comment, doccomment]
+    message: "An icon's path lives in Components/Icon.swift as a case of Icon; a view takes the Icon (IconView, PathIconView, PathButton, SettingsIcon), not path data"
+    severity: error
+  icon_path_data:
+    included: "Sources/(DrakkarUI|Drakkar)/.*\\.swift"
+    # Ask's page is HTML: its file icon is an <svg> with the path in text.
+    excluded: "Sources/DrakkarUI/(Components/Icon\\.swift|Ask/AskPage\\.swift)"
+    regex: "\\.pathData\\b"
+    excluded_match_kinds: [comment, doccomment]
+    message: "Pass the Icon itself: SettingsIcon(_:), PathIconView, PathButton and Icon.draw(in:) take it; path data as a string is only for a page's HTML"
+    severity: error
+  icon_painter_copy:
+    included: "Sources/(DrakkarUI|Drakkar)/.*\\.swift"
+    regex: "\\baddPath\\([^)]*\\b(icon|glyph)\\w*\\.path\\b"
+    excluded_match_kinds: [comment, doccomment]
+    message: "An Icon is stroked by Icon.draw(in:color:lineWidth:fill:) (IconView, PathIconView, PathButton): do not write another painter"
+    severity: error
+  icon_extension:
+    included: "Sources/(DrakkarUI|Drakkar)/.*\\.swift"
+    excluded: "Sources/DrakkarUI/Components/Icon\\.swift"
+    regex: "^extension Icon\\b"
+    message: "What an Icon can do lives with it in Components/Icon.swift: an extension elsewhere grows a second painter or a second set of paths"
+    severity: error
+  font_weight_by_hand:
+    included: "Sources/DrakkarUI/.*\\.swift"
+    # Bold and italic of a font the user chose or the text brings (transcript, code, the words of a problem) have
+    # no style to name; the current item of a SwiftUI menu in mono is semibold, a face the app does not ship.
+    excluded: "Sources/DrakkarUI/(Transcript/TranscriptStyle|Files/SyntaxAttributes|Inbox/InboxProblemCard|Settings/SettingsControls)\\.swift"
+    regex: "(\\.fontWeight\\(|\\.bold\\(\\)|\\.weight\\(\\.[a-zA-Z]+\\)|\\.boldFontMask\\b)"
+    excluded_match_kinds: [comment, doccomment]
+    message: "A weight over a font is a text style in Design/tokens.json (row-bold, body-bold, mono-body-bold…): fonts.font(<style>) in SwiftUI, <style>.nsFont in AppKit"
+    severity: error
+  font_mixed_by_hand:
+    included: "Sources/(DrakkarUI|Drakkar|DrakkarTerminal)/.*\\.swift"
+    # Theme makes the fonts of the styles; Metrics gives a style's size digits of one width; AgentMark falls back to
+    # the system font for text that names none; Settings lists and shows the font the user picks for the terminal.
+    excluded: "Sources/DrakkarUI/(Theme/.*|Components/(Metrics|AgentMark)\\.swift|Settings/(SettingsPages|SettingsModel)\\.swift)"
+    regex: "(\\.withSize\\(|\\bNSFont\\((descriptor|name):|\\b(systemFont|monospacedSystemFont|monospacedDigitSystemFont)\\(ofSize:|\\bFont\\.system\\()"
+    excluded_match_kinds: [comment, doccomment]
+    message: "A font is a text style (DesignTokens.Text.<style>.nsFont, fonts.font(<style>)); a new size or weight is a new style in Design/tokens.json"
+    severity: error
+  alert_mark_by_hand:
+    included: "Sources/DrakkarUI/.*\\.swift"
+    excluded: "Sources/DrakkarUI/Components/KitAlertMark\\.swift"
+    regex: "\\bText\\(\"!\"\\)"
+    excluded_match_kinds: [comment, doccomment]
+    message: "The ! of a warning in SwiftUI is KitAlertMark (Components/KitAlertMark.swift)"
+    severity: error
+  pointer_by_hand:
+    included: "Sources/DrakkarUI/.*\\.swift"
+    # Where settingsButtonStyle and clickablePointer set it.
+    excluded: "Sources/DrakkarUI/Settings/SettingsControls\\.swift"
+    regex: "\\.pointerStyle\\([^)\\n]*\\.link\\b"
+    excluded_match_kinds: [comment, doccomment]
+    message: "The pointing hand in SwiftUI is settingsButtonStyle(enabled:) or clickablePointer(enabled:): they take it away under a disabled container"
+    severity: error
+  spinner_metrics_copy:
+    included: "Sources/DrakkarUI/.*\\.swift"
+    # The spinner of a Files footer is 11 across, a size of its own.
+    excluded: "Sources/DrakkarUI/Files/FilesMetrics\\.swift"
+    regex: "\\bstatic\\s+let\\s+spinner\\w*\\s*(:\\s*CGFloat)?\\s*=\\s*(Scale\\.length\\()?[0-9.]"
+    excluded_match_kinds: [comment, doccomment]
+    message: "A spinner's diameter and line are SpinnerMetrics (Components/SpinnerView.swift), in Files — FilesMetrics.footerSpinner and spinnerLine"
+    severity: error
+  # The names are the view-side state there is: a pointer, an open menu, a key being recorded.
+  view_observable:
+    included: "Sources/DrakkarUI/.*\\.swift"
+    regex: "@Observable\\b(?:\\s+@\\w+(?:\\([^)\\n]*\\))?)*\\s+(?:(?:package|public|internal|fileprivate|private|final)\\s+)*class\\s+(?!(?:SettingsModel|ConnectionsPagePointer|FlowsPageUI|AutomationsPageUI|ShortcutRecorder|InfoPopoverTrigger)\\b)\\w+"
+    excluded_match_kinds: [comment, doccomment]
+    message: "Decisions and the state of a scenario live in DrakkarState (architecture skill, «Паттерн UI»); an @Observable of DrakkarUI holds only what the view itself knows (pointer, open menu) and is named in this rule"
+    severity: error
   window_title_case:
     included: "Sources/DrakkarUI/.*\\.swift"
     regex: "(\\b(MenuItem|menuItem|KitButton|ChromeButton)\\(|\\b(label|title):)\\s*\"[A-Z][a-z]+( [^\"\\s\\\\]+)*? (?!(Review|Finder|Inbox|Git|Mac|This|System|Trash|Welcome|JSON|Meta|Claude|Drakkar|Keymap|Settings|Scratch|Backlog|Sessions|Workspaces|Files|Ask|SSH|MCP|GitHub|Terminal|Markdown|Docker|Linux|Keychain|Agents|Automations|Connections|Flows|Proxy|Machines|General|Appearance|Languages)\\b)[A-Z][a-z]+"
@@ -561,21 +667,24 @@ custom_rules:
       - "Sources/DrakkarProtocol/Agents/AgentSetupCall\\.swift"
       # A workspace with no agent tab open and no agent run before moves with the default one.
       - "Sources/DrakkarMachineLink/WorkspaceMoveRunner\\.swift"
-      # The window's fallbacks from before the rule, each still to be told its agent or kept with its reason; a
-      # file that loses its last one leaves the list.
+      # The window's own fallbacks, each a place nothing chose the agent in; a file that loses its last one leaves
+      # the list.
+      # The hook server lost while no agent runs: the notice speaks of the default one.
       - "Sources/DrakkarState/App/HookListening\\.swift"
+      # An automation deleted, or one whose automation.json cannot be read, names no agent for its runs and items.
       - "Sources/DrakkarState/Automations/AutomationsStore\\.swift"
-      - "Sources/DrakkarState/Notices/(AppNotices|HostNoticeRelay)\\.swift"
-      - "Sources/DrakkarState/Project/Creation/(NewWorkspaceRequest|WorkspaceCreation\\+Children)\\.swift"
+      # Created workspaces shown by a tab with no agent pane left; a server's notice without its agent; a burst or
+      # a backlog change of a source that names none (NoticeSource.changesAgent, the one place for both).
+      - "Sources/DrakkarState/Notices/(AppNotices|HostNoticeRelay|NoticeWords)\\.swift"
+      # A workspace no tab ran in yet, or gone by now, has no last agent: its setup waits for the default one, a
+      # click on its row and Resume start it.
       - "Sources/DrakkarState/Project/Setup/WorkspaceSetups(\\+(FullSetup|Groups|Run))?\\.swift"
       - "Sources/DrakkarState/Project/Tabs/ProjectTabs\\+(Open|RowMenu)\\.swift"
-      - "Sources/DrakkarState/Scratch/ScratchStore\\.swift"
-      - "Sources/DrakkarUI/Ask/AskPanelView\\.swift"
+      # The close dialog of a tab whose agent pane went meanwhile.
       - "Sources/DrakkarUI/Dialogs/ProjectDialogs\\.swift"
-      - "Sources/DrakkarUI/Notices/NoticePresenter\\.swift"
-      - "Sources/DrakkarUI/Review/(ReviewFooter|ReviewView\\+Notes)\\.swift"
-      - "Sources/DrakkarUI/Scratch/ScratchWindowController\\.swift"
-      - "Sources/DrakkarUI/Settings/SettingsAutomationRuns\\.swift"
+      # A note of a workspace no agent runs in, and Send to … of a copy whose parent has no agent tab, name the
+      # agent that would take them.
+      - "Sources/DrakkarUI/Review/ReviewView\\+Notes\\.swift"
       - "Sources/DrakkarUI/Workspaces/WorkspacesSidebar\\+Worktrees\\.swift"
     regex: "\\?\\?\\s*(AgentKind)?\\.defaultAgent\\b|:\\s*AgentKind\\s*=\\s*(AgentKind)?\\.defaultAgent\\s*[,)]"
     excluded_match_kinds: [comment, doccomment, string]

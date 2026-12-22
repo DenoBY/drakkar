@@ -44,26 +44,44 @@ package enum SettingsPage: String, CaseIterable, Sendable, Identifiable {
         }
     }
 
-    /// Icon path of the list item.
-    var icon: String {
+    var icon: Icon {
         switch self {
-        case .general: "M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"
-        case .appearance: "M4 7V4h16v3M9 20h6M12 4v16"
-        case .terminal: "m4 17 6-6-6-6M12 19h8"
-        case .agents: "M12 3v18M3 12h18M5.6 5.6l12.8 12.8M18.4 5.6 5.6 18.4"
-        case .scratch: Icon.scratch.pathData
-        case .notifications:
-            "M6 9.5a6 6 0 0 1 12 0c0 4.6 1.3 6.9 2.4 8H3.6C4.7 16.4 6 14.1 6 9.5ZM10 20.6a2.3 2.3 0 0 0 4 0"
-        case .flows: "M5 3v6a3 3 0 0 0 3 3h8a3 3 0 0 1 3 3v6M5 21v-4M19 3v4M3 9h4M17 15h4"
-        case .automations: "M21 12a9 9 0 1 1-3-6.7M21 3v5h-5M12 7.5V12l3 2"
-        case .connections: FlowIcon.hook
-        case .machines: Icon.server.pathData
-        case .proxy: "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0zM3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"
-        case .git: "M6 3v12M21 6a3 3 0 1 1-6 0 3 3 0 0 1 6 0M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0M18 9a9 9 0 0 1-9 9"
-        case .files: Icon.folder.pathData
-        case .languages: "m8 6-6 6 6 6M16 6l6 6-6 6"
-        case .keymap: "M3 6h18v12H3zM7 10h.01M11 10h.01M15 10h.01M7 14h10"
+        case .general: .sliders
+        case .appearance: .typeface
+        case .terminal: .settingsPrompt
+        case .agents: .asterisk
+        case .scratch: .scratch
+        case .notifications: .bell
+        case .flows: .flow
+        case .automations: .schedule
+        case .connections: .plug
+        case .machines: .server
+        case .proxy: .globe
+        case .git: .branch
+        case .files: .folder
+        case .languages: .settingsCode
+        case .keymap: .keyboard
         }
+    }
+}
+
+package struct SettingsAppActions {
+    /// Install in terminal: types a command in the frontmost project window and returns that
+    /// project's name; `nil` when no project is open.
+    package var installInTerminal: (String) -> String?
+    /// Brings the pane of the last Install in terminal to the front.
+    package var showInstallPane: () -> Void
+    /// Plays a notification sound once, as Settings › Notifications does when one is picked.
+    package var playSound: (NotificationSound) -> Void
+
+    package init(
+        installInTerminal: @escaping (String) -> String?,
+        showInstallPane: @escaping () -> Void,
+        playSound: @escaping (NotificationSound) -> Void
+    ) {
+        self.installInTerminal = installInTerminal
+        self.showInstallPane = showInstallPane
+        self.playSound = playSound
     }
 }
 
@@ -130,11 +148,7 @@ package final class SettingsModel {
     @ObservationIgnored let loginShell: String
     /// Settings › Languages.
     @ObservationIgnored package let languages: LanguageServersStore
-    /// Install in terminal: types a command in the frontmost project window and returns that
-    /// project's name; `nil` when no project is open.
-    @ObservationIgnored package var installInTerminal: ((String) -> String?)?
-    /// Brings the pane of the last Install in terminal to the front.
-    @ObservationIgnored package var showInstallPane: (() -> Void)?
+    @ObservationIgnored private let actions: SettingsAppActions
     /// The `flows/` folder, for Reveal in Finder on Settings › Flows.
     @ObservationIgnored package var flowsFolder: URL?
     /// The `automations/` folder, for the status bar of Settings › Automations.
@@ -144,8 +158,6 @@ package final class SettingsModel {
         /// it as is.
         @ObservationIgnored package var shownPath: ((String) -> String)?
     #endif
-    /// Plays a notification sound once, as Settings › Notifications does when one is picked.
-    @ObservationIgnored package var playSound: ((NotificationSound) -> Void)?
     /// What Settings › Flows shows: the flow, the open line, the dialogs.
     package let flowsPage: FlowsPageState
     /// What Settings › Connections shows: the connection picked, what was typed, the dialogs.
@@ -164,8 +176,16 @@ package final class SettingsModel {
     ///   - updates: The app's updates, for Settings › General.
     ///   - languages: The language servers, for Settings › Languages.
     ///   - settingsPath: The settings file, shown at the bottom.
-    package init(app: AppStore, updates: AppUpdates, languages: LanguageServersStore, settingsPath: String) {
+    ///   - actions: What the window asks of the rest of the app.
+    package init(
+        app: AppStore,
+        updates: AppUpdates,
+        languages: LanguageServersStore,
+        settingsPath: String,
+        actions: SettingsAppActions
+    ) {
         self.app = app
+        self.actions = actions
         agentProxy = app.agentProxy
         flowsPage = FlowsPageState(reservedNames: app.flows.reservedNames, dialect: app.flows.dialect)
         catalog = SettingsCatalog.entries(flows: app.flows.dialect)
@@ -229,7 +249,11 @@ package final class SettingsModel {
     /// Gives notifications of `category` the sound and plays it once, so the user hears what they picked.
     func useSound(_ sound: NotificationSound, for category: NoticeCategory) {
         update { $0.notifications[category].sound = sound }
-        playSound?(sound)
+        play(sound)
+    }
+
+    func play(_ sound: NotificationSound) {
+        actions.playSound(sound)
     }
 
     /// Adds the user's sound file to the choices of every category and gives it to `category`.
@@ -240,7 +264,7 @@ package final class SettingsModel {
             if !settings.notifications.soundFiles.contains(path) { settings.notifications.soundFiles.append(path) }
             settings.notifications[category].sound = sound
         }
-        playSound?(sound)
+        play(sound)
     }
 
     // MARK: - Search
@@ -322,8 +346,12 @@ package final class SettingsModel {
 
     /// Types the install command of a missing server in the frontmost project, not run.
     func installInTerminal(_ listing: LanguageServerListing) {
-        guard let command = listing.installCommand, let project = installInTerminal?(command) else { return }
+        guard let command = listing.installCommand, let project = actions.installInTerminal(command) else { return }
         languages.installing = LanguageServersStore.InstallNote(language: listing.language, project: project)
+    }
+
+    func showInstallPane() {
+        actions.showInstallPane()
     }
 
     /// Opens the user's `lsp.json` in the default editor, creating it with an empty list first; a file that could

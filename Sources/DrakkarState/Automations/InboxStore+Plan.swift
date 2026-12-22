@@ -455,7 +455,8 @@ extension ProjectStore {
                 task: prompt,
                 name: attempt == 1 ? base : "\(base)-\(attempt)",
                 base: .main,
-                projects: projects
+                projects: projects,
+                agent: .defaultAgent
             )
             let results = await creations.newChildWorkspaces(
                 parent: main,

@@ -98,6 +98,12 @@ package struct NoticeFace {
         self.text = text
     }
 
+    package init(mark: NoticeMark, _ words: NoticeWords) {
+        self.init(mark: mark, title: words.title, text: words.text)
+        code = words.code
+        alert = words.alert
+    }
+
     /// The links that run something, without the notes.
     package var actions: [NoticeAction] {
         links.compactMap { item in

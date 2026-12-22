@@ -21,6 +21,13 @@ package enum ConnectionKeyChoice: Sendable, Hashable {
     /// A file in `~/.ssh`, by the path a connection keeps.
     case file(String)
     case pasted
+
+    package var serverKey: SSHServer.Key {
+        switch self {
+        case .file(let path): .file(path)
+        case .pasted: .stored
+        }
+    }
 }
 
 /// What Add connection opens with: empty for the user; a screen of its states fills it in.

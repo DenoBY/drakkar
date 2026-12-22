@@ -15,8 +15,6 @@ enum ButtonMetrics {
     static let trailingIcon: CGFloat = 10
     /// The icon of an ``ChromeButton/Style/icon`` button.
     static let iconButtonIcon: CGFloat = 16
-    /// Icons are drawn on a 24-point grid.
-    static let iconGrid: CGFloat = 24
 }
 
 /// A button drawn in the Drakkar style.
@@ -429,18 +427,7 @@ package class ChromeButton: NSControl {
     }
 
     private func drawIcon(_ icon: Icon, in rect: NSRect) {
-        guard let context = NSGraphicsContext.current?.cgContext else { return }
-        let scale = rect.width / ButtonMetrics.iconGrid
-        context.saveGState()
-        context.translateBy(x: rect.minX, y: rect.minY)
-        context.scaleBy(x: scale, y: scale)
-        context.addPath(icon.path)
-        context.setStrokeColor(foreground.nsColor.cgColor)
-        context.setLineWidth(icon.strokeWidth)
-        context.setLineCap(.round)
-        context.setLineJoin(.round)
-        context.strokePath()
-        context.restoreGState()
+        icon.draw(in: rect, color: foreground.nsColor, lineWidth: icon.strokeWidth)
     }
 
     // MARK: - Mouse

@@ -11,6 +11,7 @@ import Observation
 @MainActor
 @Observable
 package final class AskStore {
+    package static let newConversationAgent = AgentKind.defaultAgent
     /// Every conversation of the place's copies, finished ones too, in the order they began.
     package private(set) var conversations: [AskConversation] = []
     /// True once the conversations kept from the last launch are in, or their host could not be asked.
@@ -189,7 +190,7 @@ package final class AskStore {
             let id = Self.newSessionID()
             conversation = AskConversation(
                 sessionID: id,
-                agent: .defaultAgent,
+                agent: Self.newConversationAgent,
                 copy: copy.path(percentEncoded: false),
                 title: Self.title(of: question),
                 isStarted: false,

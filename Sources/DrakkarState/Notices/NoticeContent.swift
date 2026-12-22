@@ -34,6 +34,7 @@ package struct AgentStateNotice: Sendable, Hashable {
     }
 
     package var kind: Kind
+    package var agent: AgentKind
     /// The project and tab, the title of the macOS banner.
     package var place: String
     /// What the agent asks, did or created.
@@ -41,8 +42,9 @@ package struct AgentStateNotice: Sendable, Hashable {
     /// What the agent asks, for a notice of an agent that needs the user.
     package var ask: AgentAsk?
 
-    package init(kind: Kind, place: String, body: String, ask: AgentAsk? = nil) {
+    package init(kind: Kind, agent: AgentKind, place: String, body: String, ask: AgentAsk? = nil) {
         self.kind = kind
+        self.agent = agent
         self.place = place
         self.body = body
         self.ask = ask
@@ -95,7 +97,7 @@ package struct NoticeBurst: Sendable, Hashable {
 
 /// What a notice tells, kind by kind, with the data its actions need.
 ///
-/// It holds values only: the UI turns it into words and runs its actions.
+/// It holds values only: ``NoticeWords`` says them, the UI gives them a look and runs their actions.
 package enum NoticeContent: Sendable, Hashable {
     /// An agent needs the user, finished, failed, or created workspaces.
     case agent(AgentStateNotice)

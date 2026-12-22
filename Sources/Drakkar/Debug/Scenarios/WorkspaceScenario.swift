@@ -249,9 +249,10 @@ enum WorkspaceScenario {
         let agentMade = "order-history"
         let agentDeleted = "order-export"
         try await s.prepare("The claude in your branch asks Drakkar for workspaces \(agentMade) and \(agentDeleted)") {
+            let agent = try s.found(claude, "the claude pane of your branch").kind
             let requests = [
-                ChildWorkspaceRequest(task: "Show the order history", name: agentMade, type: "feature"),
-                ChildWorkspaceRequest(task: "Export the orders", name: agentDeleted, type: "feature"),
+                ChildWorkspaceRequest(task: "Show the order history", name: agentMade, type: "feature", agent: agent),
+                ChildWorkspaceRequest(task: "Export the orders", name: agentDeleted, type: "feature", agent: agent),
             ]
             let results = await project.creations.newChildWorkspaces(
                 parent: project.main,

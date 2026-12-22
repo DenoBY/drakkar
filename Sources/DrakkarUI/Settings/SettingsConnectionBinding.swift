@@ -316,8 +316,7 @@ struct ConnectionFolderPane: View {
         VStack(spacing: 0) {
             HStack(spacing: 0) {
                 Text("Folder ")
-                    .font(fonts.title)
-                    .fontWeight(.regular)
+                    .font(fonts.font(DesignTokens.Text.titleRegular))
                     .foregroundStyle(Theme.Color.textMuted.color)
                 Text(folder).font(fonts.title).foregroundStyle(Theme.Color.textPrimary.color)
                 Spacer(minLength: 0)

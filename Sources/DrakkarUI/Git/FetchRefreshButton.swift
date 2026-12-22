@@ -61,8 +61,6 @@ private final class TurningIconView: NSView {
     private static let period = 1.0
     private static let reducedPeriod = 3.0
     private static let animationKey = "turn"
-    /// The grid ``Icon`` paths are drawn on.
-    private static let iconGrid: CGFloat = 24
     private let shape = CAShapeLayer()
     private let icon: Icon
 
@@ -103,7 +101,7 @@ private final class TurningIconView: NSView {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         shape.frame = bounds
-        let scale = bounds.width / Self.iconGrid
+        let scale = bounds.width / icon.grid
         // The icon's grid is y-down; the layer's is y-up.
         var flip = CGAffineTransform(translationX: 0, y: bounds.height).scaledBy(x: scale, y: -scale)
         shape.path = icon.path.copy(using: &flip)

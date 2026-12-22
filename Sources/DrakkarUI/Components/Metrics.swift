@@ -144,17 +144,9 @@ package enum Typography {
     /// Primary buttons (12.5 pt, semibold).
     package static var button: NSFont { DesignTokens.Text.button.nsFont }
     /// Agent glyphs (`✻`, `❯`) next to names.
-    package static var glyph: NSFont { DesignTokens.Text.body.resized(to: DesignTokens.Text.heading.size) }
+    package static var glyph: NSFont { DesignTokens.Text.bodyLarge.nsFont }
     /// The large agent glyph above an empty state.
     package static var bigGlyph: NSFont { DesignTokens.Text.glyphLarge.nsFont }
     /// Mono text of the in-app terminal and code (13 pt), at its own size.
     package static var mono: NSFont { DesignTokens.Text.terminal.nsFont }
-}
-
-extension TextStyle {
-    /// The font of this style at another size, keeping family and weight.
-    package func resized(to size: Double) -> NSFont {
-        let base = nsFont
-        return NSFont(descriptor: base.fontDescriptor, size: size) ?? base
-    }
 }

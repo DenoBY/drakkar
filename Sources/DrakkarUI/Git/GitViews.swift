@@ -15,11 +15,6 @@ enum GitMetrics {
     static let fileRow: CGFloat = DesignTokens.Size.s28
     /// The tick box of file lists, drawn like the form checkbox.
     static let tickBox: CGFloat = 14
-    /// Tick inside the box, as fractions of the box (the form checkbox's tick).
-    static let tickStart = CGPoint(x: 0.25, y: 0.52)
-    static let tickCorner = CGPoint(x: 0.43, y: 0.32)
-    static let tickEnd = CGPoint(x: 0.76, y: 0.70)
-    static let tickWidth: CGFloat = 1.8
     /// The dash of a partly checked group.
     static let dashInset: CGFloat = 0.27
 }
@@ -378,14 +373,14 @@ final class GitTickBox: NSView {
             NSPoint(x: rect.minX + rect.width * fraction.x, y: rect.minY + rect.height * (1 - fraction.y))
         }
         if state == .all {
-            mark.move(to: point(GitMetrics.tickStart))
-            mark.line(to: point(GitMetrics.tickCorner))
-            mark.line(to: point(GitMetrics.tickEnd))
+            mark.move(to: point(ControlMetrics.tickStart))
+            mark.line(to: point(ControlMetrics.tickCorner))
+            mark.line(to: point(ControlMetrics.tickEnd))
         } else {
             mark.move(to: NSPoint(x: rect.minX + rect.width * GitMetrics.dashInset, y: rect.midY))
             mark.line(to: NSPoint(x: rect.minX + rect.width * (1 - GitMetrics.dashInset), y: rect.midY))
         }
-        mark.lineWidth = GitMetrics.tickWidth
+        mark.lineWidth = ControlMetrics.tickWidth
         mark.lineCapStyle = .round
         mark.lineJoinStyle = .round
         Theme.Color.onAccent.nsColor.setStroke()

@@ -95,13 +95,27 @@ final class ConnectionsDialogs {
         { [store] in ConnectionNaming(snapshot: store.snapshot) }
     }
 
+    private func form(
+        _ draft: ConnectionAddDraft,
+        changesKeyOf connection: String?,
+        naming: @escaping () -> ConnectionNaming
+    ) -> ConnectionAddForm {
+        ConnectionAddForm(
+            draft: draft,
+            changesKeyOf: connection,
+            naming: naming,
+            test: { [store] draft in await store.test(draft) },
+            trust: { [actions] key, server in actions.trust(key, of: server) }
+        )
+    }
+
     private func showAdd(_ draft: ConnectionAddDraft, _ dialog: ConnectionsDialog) {
         let folder = draft.folder
-        let body = ConnectionAddBody(draft: draft) { [store] in
-            ConnectionNaming(snapshot: store.snapshot, folder: folder)
-        }
-        body.onTest = { [store] draft in await store.test(draft) }
-        body.onTrust = { [actions] key, server in actions.trust(key, of: server) }
+        let body = ConnectionAddBody(
+            form: form(draft, changesKeyOf: nil) { [store] in
+                ConnectionNaming(snapshot: store.snapshot, folder: folder)
+            }
+        )
         presentForm(
             dialog,
             FormLook(title: "Add connection", width: ConnectionDialogMetrics.addWidth, actionWord: "add"),
@@ -122,7 +136,7 @@ final class ConnectionsDialogs {
         case .file(let path): draft.key = .file(path)
         case .stored: draft.key = .pasted
         }
-        let body = ConnectionAddBody(draft: draft, changesKeyOf: connection, naming: naming)
+        let body = ConnectionAddBody(form: form(draft, changesKeyOf: connection, naming: naming))
         presentForm(
             dialog,
             FormLook(title: "Change key", width: ConnectionDialogMetrics.formWidth, actionWord: "save"),
@@ -243,7 +257,8 @@ final class ConnectionsDialogs {
     ) {
         guard let window else { return }
         let cancel = ChromeButton("Cancel", style: .plain)
-        let action = ChromeButton(body.buttonTitle, style: .primary)
+        let form = body.form
+        let action = ChromeButton(form.buttonTitle, style: .primary)
         let view = DialogView(
             title: look.title,
             width: look.width,
@@ -254,8 +269,8 @@ final class ConnectionsDialogs {
         let dismiss: () -> Void = { [weak self] in self?.finish(dialog) }
         let submit = DialogSubmit()
         let confirm: () -> Void = { [weak self, weak body] in
-            guard let self, let body, body.canConfirm, !submit.isRunning else { return }
-            let input = body.input
+            guard let self, let body, form.canConfirm, !submit.isRunning else { return }
+            let input = form.input
             Task { [weak self, weak body] in
                 switch await submit.run(failing: { () async throws(AutomationActionError) in try await run(input) }) {
                 case .done:
@@ -267,12 +282,12 @@ final class ConnectionsDialogs {
                 }
             }
         }
-        body.onChange = { [weak view, weak body, weak action] in
-            guard let body, let action else { return }
-            view?.requiresCommandForDefault = body.isMultiLine
-            action.isEnabled = body.canConfirm
-            if action.title != body.buttonTitle {
-                action.title = body.buttonTitle
+        body.onChange = { [weak view, weak action] in
+            guard let action else { return }
+            view?.requiresCommandForDefault = form.isMultiLine
+            action.isEnabled = form.canConfirm
+            if action.title != form.buttonTitle {
+                action.title = form.buttonTitle
                 view?.needsLayout = true
             }
         }
@@ -283,8 +298,8 @@ final class ConnectionsDialogs {
         action.onPress = confirm
         view.onCancel = dismiss
         view.onDefault = confirm
-        view.requiresCommandForDefault = body.isMultiLine
-        action.isEnabled = body.canConfirm
+        view.requiresCommandForDefault = form.isMultiLine
+        action.isEnabled = form.canConfirm
         let focus = body.focusView
         shown = Shown(dialog: dialog, view: view, focus: focus)
         view.show(in: window, focus: focus)
@@ -370,7 +385,7 @@ final class ConnectionsDialogs {
             finish(dialog)
             return
         }
-        let address = ConnectionsPage.address(of: question.server)
+        let address = question.server.address()
         let shownKey = "\(question.key.typeName) \(question.key.fingerprint)"
         var parts: [NSView] = []
         if let was = question.was {

@@ -49,7 +49,7 @@ struct MachineNoticeTests {
         #expect(quiet.category == .finished)
         let words = MachineNotice.away(waiting).words
         #expect(words.title == "While this Mac was away")
-        #expect(words.detail == "2 events on your servers; 1 agent waits for an answer.")
+        #expect(words.detail == "2 events on HardBox since 12:03 · 1 agent waits for an answer")
         // The bell's row of the summary counts it until the history is opened.
         #expect(!NoticeContent.machine(.away(quiet)).awaitsReaction)
     }

@@ -139,8 +139,7 @@ struct MoveSheetView<Model: MoveSheetModel>: View {
                     case .done: MachineIcon(icon: .check, color: Theme.Color.statusDone, size: MachineMetrics.mark)
                     case .running: Spinner()
                     case .waiting: Text("·").font(fonts.field).foregroundStyle(Theme.Color.textMuted.color)
-                    case .interrupted:
-                        Text("!").font(fonts.field).fontWeight(.bold).foregroundStyle(Theme.Color.statusWaiting.color)
+                    case .interrupted: KitAlertMark()
                     case .failed: MachineIcon(icon: .close, color: Theme.Color.statusError, size: MachineMetrics.mark)
                     case .asking: StatusDot(style: .waiting)
                     }

@@ -14,12 +14,7 @@ private enum FileNameDialogMetrics {
     static let explanationIndent = Metrics.checkboxSize + DesignTokens.Space.s8
     /// How far the folder of New file reaches into the title row.
     static let folderMaxWidth = Scale.length(200)
-    static let spinnerDiameter = Scale.length(11)
-    static let spinnerLine = Scale.length(1.5)
-    static var titleName: NSFont {
-        let font = DesignTokens.Text.monoBody.nsFont
-        return NSFontManager.shared.convert(font, toHaveTrait: .boldFontMask)
-    }
+    static var titleName: NSFont { DesignTokens.Text.monoBodyBold.nsFont }
     static var problemName: NSFont { DesignTokens.Text.monoHint.nsFont }
 }
 
@@ -109,8 +104,8 @@ private final class FileNameBody: FlippedView, DialogBody, NSTextFieldDelegate {
     private let field: FieldBox
     private let problemLine = BranchNameProblemLine()
     private let spinner = SpinnerView(
-        diameter: FileNameDialogMetrics.spinnerDiameter,
-        line: FileNameDialogMetrics.spinnerLine,
+        diameter: FilesMetrics.footerSpinner,
+        line: FilesMetrics.spinnerLine,
         arc: Theme.Color.textBody
     )
     private let updating = TextLabel(

@@ -12,8 +12,13 @@ struct ConnectionAddFormTests {
     /// The SSH form in a window, the key chosen from the menu.
     private func sshForm() throws -> (ConnectionAddBody, NSWindow) {
         let body = ConnectionAddBody(
-            draft: ConnectionAddDraft(mode: .ssh, key: .file("~/.ssh/id_rsa")),
-            naming: { ConnectionNaming() }
+            form: ConnectionAddForm(
+                draft: ConnectionAddDraft(mode: .ssh, key: .file("~/.ssh/id_rsa")),
+                changesKeyOf: nil,
+                naming: { ConnectionNaming() },
+                test: { _ in ConnectionsStore.DraftResult(state: .running) },
+                trust: { _, _ in nil }
+            )
         )
         let window = Bench.window(with: body, size: NSSize(width: 560, height: 360))
         Bench.settle(window)
@@ -68,8 +73,8 @@ struct ConnectionAddFormTests {
         editor.setMarkedText(" is", selectedRange: NSRange(location: 0, length: 0), replacementRange: NSRange())
         #expect(editor.hasMarkedText())
 
-        #expect(body.canConfirm)
-        let input = body.input
+        #expect(body.form.canConfirm)
+        let input = body.form.input
         #expect(input.user == "j.novak")
         #expect(input.port == 2222)
         let connection = try Connection.ssh(
