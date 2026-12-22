@@ -118,8 +118,6 @@ package protocol GitLogProject: AnyObject {
     func repositoryFolder(of name: String?) -> URL?
     /// Returns the store that reads the repository `name` of a folder of several; the project's own for `nil`.
     func repositoryStore(named name: String?) -> ProjectStore?
-    /// Shows `notice` in the project's window; `nil` takes the shown one away.
-    func show(gitLogNotice notice: ProjectNotice?)
 }
 
 extension ProjectStore: GitLogProject {
@@ -127,17 +125,22 @@ extension ProjectStore: GitLogProject {
         guard let name else { return self }
         return rootRepositories.first { $0.project.name == name }?.store
     }
-
-    package func show(gitLogNotice notice: ProjectNotice?) {
-        self.notice = notice
-    }
 }
+
+/// The notice of the project, which the Git log sets from inside State only: a view never writes it.
+@MainActor
+protocol GitLogNoticeSlot: AnyObject {
+    var notice: ProjectNotice? { get set }
+}
+
+extension ProjectStore: GitLogNoticeSlot {}
 
 /// The Git log panel ⌘9: branches, commits with the graph, the files of the selected commit.
 @Observable
 package final class GitLogStore {
     /// The project; weak, so a closed project is freed while its panel model is still kept.
     package private(set) weak var project: (any GitLogProject)?
+    @ObservationIgnored private weak var noticeSlot: (any GitLogNoticeSlot)?
     package var filters = LogFilters() {
         didSet {
             guard filters != oldValue else { return }
@@ -229,7 +232,12 @@ package final class GitLogStore {
     /// Creates the panel's model; ``reload()`` fills it.
     package init(project: any GitLogProject, services: GitScreenServices) {
         self.project = project
+        noticeSlot = project as? any GitLogNoticeSlot
         madeWith = services
+    }
+
+    func show(gitLogNotice notice: ProjectNotice?) {
+        noticeSlot?.notice = notice
     }
 
     /// The selected commit.
@@ -654,9 +662,9 @@ package final class GitLogStore {
     /// Undoes the merge or rebase stopped in the main checkout, after the user confirmed it; a refusal
     /// shows as the project's notice, as the panel has no place of its own for it.
     package func abortOperation(_ operation: GitOperation) async {
-        guard let project, let stopped = repository(of: operation) else { return }
+        guard project != nil, let stopped = repository(of: operation) else { return }
         if let failure = await stopped.gitState.abortOperation(operation, in: stopped.main) {
-            project.show(
+            show(
                 gitLogNotice: .failure(
                     title: "\(OperationText.capitalized(operation.kind.noun)) not aborted",
                     detail: failure
@@ -669,9 +677,9 @@ package final class GitLogStore {
     /// Finishes the merge stopped in the main checkout, or replays the rest of its rebase; a refusal
     /// shows as the project's notice.
     package func continueOperation(_ operation: GitOperation) async {
-        guard let project, let stopped = repository(of: operation) else { return }
+        guard project != nil, let stopped = repository(of: operation) else { return }
         if let failure = await stopped.gitState.continueOperation(operation, in: stopped.main) {
-            project.show(
+            show(
                 gitLogNotice: .failure(
                     title: operation.isRebase
                         ? "Rebase not continued" : "\(OperationText.capitalized(operation.kind.noun)) not finished",
@@ -685,9 +693,9 @@ package final class GitLogStore {
     /// Leaves out the commit the rebase stopped in the main checkout is replaying, after the user confirmed
     /// it; a refusal shows as the project's notice.
     package func skipOperation(_ operation: GitOperation) async {
-        guard let project, let stopped = repository(of: operation) else { return }
+        guard project != nil, let stopped = repository(of: operation) else { return }
         if let failure = await stopped.gitState.skipOperation(operation, in: stopped.main) {
-            project.show(gitLogNotice: .failure(title: "Rebase not skipped", detail: failure))
+            show(gitLogNotice: .failure(title: "Rebase not skipped", detail: failure))
         }
         await reload()
     }

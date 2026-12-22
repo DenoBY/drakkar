@@ -15,7 +15,7 @@ extension GitLogStore {
         isFetching = true
         defer { isFetching = false }
         // The last failure cleared first, so a failure like it is shown again; another notice stays.
-        if case .fetchFailed = project.notice { project.show(gitLogNotice: nil) }
+        if case .fetchFailed = project.notice { show(gitLogNotice: nil) }
         var lines: [String] = []
         for name in projectOrder {
             guard let store = store(of: name), store.repository.isGit else { continue }
@@ -32,8 +32,8 @@ extension GitLogStore {
         }
         await reload()
         // Re-check after await: the project may have closed meanwhile.
-        guard !lines.isEmpty, let project = self.project else { return }
-        project.show(gitLogNotice: .fetchFailed(lines: lines))
+        guard !lines.isEmpty, self.project != nil else { return }
+        show(gitLogNotice: .fetchFailed(lines: lines))
     }
 
     /// The lines of `Fetch failed` for an error of `git fetch --all`: one per remote git could not fetch, or one

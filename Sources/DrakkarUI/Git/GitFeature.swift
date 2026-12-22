@@ -309,7 +309,7 @@ package final class GitFeature {
     /// (``branchEntries(_:ref:in:)``), or Delete N branches alone for several.
     ///
     /// - Parameters:
-    ///   - log: The Git log panel's store, which deletes the branches.
+    ///   - log: The Git log panel's store, which plans the deletion.
     ///   - keys: The branches picked, the one right-clicked among them.
     ///   - branch: The branch right-clicked.
     ///   - owner: Its repository's store.

@@ -693,7 +693,7 @@ custom_rules:
   # A view of Git may read `actions` (its flags, the last Update choice) and name itself as its `dialogs`.
   git_scenario_in_view:
     included: "Sources/DrakkarUI/Git/.*\\.swift"
-    regex: "\\bactions\\.(?!dialogs\\b|updateMode\\b|is[A-Z])\\w+\\s*(\\(|=[^=])|\\bNoticeMessage\\(|\\.(gitAction|projectsReport|branchesDeleted|branchesRestored|branchRenamed)\\("
+    regex: "\\bactions\\.(?!dialogs\\b|updateMode\\b|is[A-Z])\\w+\\s*(\\(|=[^=])|\\bactions\\.is[A-Z]\\w*\\s*=[^=]|\\bNoticeMessage\\(|\\.(gitAction|projectsReport|branchesDeleted|branchesRestored|branchRenamed)\\("
     excluded_match_kinds: [comment, doccomment, string]
     message: "What git work starts, what comes after it and what its notice says is a scenario of GitFlow in DrakkarState (architecture skill, «Паттерн UI»): a view of Git shows a GitDialog and calls the flow"
     severity: error
