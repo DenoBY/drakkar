@@ -43,10 +43,16 @@ final class TrashKeeper {
         var undoEnds: ContinuousClock.Instant?
         /// The host of the server whose Delete it is, which keeps it there; `nil` for this Mac's.
         var server: HostWorkspaceDeletes?
+        var order = 0
 
         /// The folders Undo brings back: the trashed worktrees and the folder of a workspace of several repositories.
         var folders: [URL] {
             records.map(\.original) + (group.map { [$0.folder] } ?? [])
+        }
+
+        func keepsWorkspace(at path: String) -> Bool {
+            group.map { PathKey.normalized($0.folder) == path } == true
+                || records.contains { PathKey.normalized($0.originalPath) == path }
         }
     }
 
@@ -60,6 +66,7 @@ final class TrashKeeper {
     /// The host whose keeper of the trash keeps and purges what this Mac's Deletes trashed.
     private let host: HostWorkspaceDeletes
     private var batches: [UUID: Batch] = [:]
+    private var batchesKnown = 0
     /// The record files of entries whose failed teardown runs again or which are erased anyway.
     private var retrying: Set<URL> = []
     private var sweeper: Task<Void, Never>?
@@ -123,7 +130,7 @@ final class TrashKeeper {
         server: HostWorkspaceDeletes? = nil
     ) {
         guard !records.isEmpty else { return }
-        var kept = batches[batch] ?? Batch(records: [])
+        var kept = batches[batch] ?? newBatch()
         kept.records += records
         kept.group = kept.group ?? group
         kept.server = kept.server ?? server
@@ -132,6 +139,11 @@ final class TrashKeeper {
             kept.undoEnds = .now + undo
         }
         batches[batch] = kept
+    }
+
+    private func newBatch() -> Batch {
+        defer { batchesKnown += 1 }
+        return Batch(records: [], order: batchesKnown)
     }
 
     /// Ends the Undo of `batch` once `wait` is over, as the host starts its purge.
@@ -163,12 +175,14 @@ final class TrashKeeper {
 
     /// Returns true while a Delete of the workspace at the normalized `path` is kept here, its Undo running or not.
     func keepsWorkspace(at path: String) -> Bool {
-        let held = { (record: TrashedWorktree) in
-            PathKey.normalized(record.originalPath) == path
-        }
-        return batches.values.contains { kept in
-            kept.group.map { PathKey.normalized($0.folder) == path } == true || kept.records.contains(where: held)
-        }
+        batches.values.contains { $0.keepsWorkspace(at: path) }
+    }
+
+    /// Returns true while a Delete kept here after `batch` holds the workspace at the normalized `path`; false when
+    /// `batch` is not kept here.
+    func keepsWorkspace(at path: String, after batch: UUID) -> Bool {
+        guard let order = batches[batch]?.order else { return false }
+        return batches.values.contains { $0.order > order && $0.keepsWorkspace(at: path) }
     }
 
     /// A worktree a Delete kept here put in the trash that still holds a branch.

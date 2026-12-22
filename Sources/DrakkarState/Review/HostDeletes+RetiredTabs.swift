@@ -25,11 +25,18 @@ extension HostDeletes {
             // Re-check after await: another restore may have opened them meanwhile, which took them, or the project
             // may have closed.
             guard !store.isClosed else { continue }
+            present = present.filter { !isTakenByLaterRemoval($0, than: batch, in: store) }
             store.tabState.restoreRetiredTabs(batch: batch, at: present)
             store.tabState.forgetLostRetired(of: batch, in: asked.subtracting(present)) {
                 workspaceTrash.trash.bringsBack($0, of: batch)
             }
         }
+    }
+
+    // A tab opened in a folder a later Delete takes outlives the folder and keeps its row, as when that Delete started
+    // while the Undo of `batch` still ran.
+    private func isTakenByLaterRemoval(_ key: String, than batch: UUID, in store: ProjectStore) -> Bool {
+        store.removals.removesFolder(around: key) || workspaceTrash.trash.keepsWorkspace(at: key, after: batch)
     }
 
     /// Forgets the tabs the removal `batch` closed: its Undo is over.

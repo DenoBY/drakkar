@@ -253,6 +253,36 @@ struct RetiredTabsTests {
         #expect(!project.tabs.flatMap(\.orderedPanes).contains { $0.id == fixture.agent.id })
     }
 
+    @Test("Undo opens no tab in a folder a Delete started meanwhile is taking")
+    func undoOpensNothingWhereADeleteRuns() async throws {
+        let fixture = try await fixture()
+        let project = fixture.project
+        let folder = fixture.workspace.path
+        let undo = try await delete(fixture)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        project.removals.removingWorktrees.insert(PathKey.normalized(folder))
+
+        await fixture.disk.app.deletes.restoreRetiredTabs(batch: undo.batch, in: [folder])
+        #expect(!project.tabs.flatMap(\.orderedPanes).contains { $0.id == fixture.agent.id })
+        #expect(project.tabs(for: fixture.workspace).isEmpty)
+    }
+
+    @Test("Undo opens no tab in a folder a later Delete put in the trash meanwhile")
+    func undoOpensNothingWhereALaterDeleteWent() async throws {
+        let fixture = try await fixture()
+        let project = fixture.project
+        let folder = fixture.workspace.path
+        let branch = try #require(fixture.workspace.branch)
+        let undo = try await delete(fixture)
+        let trash = fixture.disk.app.workspaceTrash.trash
+        let record = try #require(trash.holding(branch: branch, in: fixture.disk.repo())?.record)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        trash.keepElsewhere([record], batch: UUID())
+
+        await fixture.disk.app.deletes.restoreRetiredTabs(batch: undo.batch, in: [folder])
+        #expect(!project.tabs.flatMap(\.orderedPanes).contains { $0.id == fixture.agent.id })
+    }
+
     @Test("A removal that put nothing in the trash keeps no tab for an Undo it does not offer")
     func removalWithoutTrashKeepsNoTabs() async throws {
         let fixture = try await fixture()

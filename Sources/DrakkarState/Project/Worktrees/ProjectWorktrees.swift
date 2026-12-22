@@ -421,7 +421,8 @@ extension ProjectWorktrees {
     ///
     /// A name saved for a folder that is gone would pass to the next workspace made there. Names under
     /// another workspaces folder (Settings changed) are kept for when it comes back, and so are those of
-    /// workspaces in the trash, for their Undo. With `purged`, the folders the trash purged, wherever they are, only
+    /// workspaces in the trash, for their Undo, and of those a Delete is removing, which the trash takes once the
+    /// window shows how it ended. With `purged`, the folders the trash purged, wherever they are, only
     /// their names go; without it, those of every folder under the workspaces folders.
     func forgetGoneNames(_ savedNames: [String: String], keeping present: Set<String>, purged: Set<String>? = nil) {
         let isCandidate: (String) -> Bool
@@ -439,6 +440,7 @@ extension ProjectWorktrees {
         let trash = app?.trash
         let gone = savedNames.keys.filter { key in
             isCandidate(key) && !present.contains(key) && trash?.keepsWorkspace(at: key) != true
+                && !removals.removesFolder(around: key)
         }
         guard !gone.isEmpty else { return }
         updatePreferences { entry in

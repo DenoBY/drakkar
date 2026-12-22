@@ -74,6 +74,23 @@ struct WorkspaceNameReuseTests {
         #expect(savedName(of: folder, in: disk, root: root.project.root) == "blocks-constructor")
     }
 
+    @Test("A listing while its Delete runs keeps the name of a renamed workspace of several repositories")
+    func listingDuringDeleteKeepsName() async throws {
+        let (disk, root) = try await plainRoot()
+        await root.creations.newWorkspace(groupRequest(disk, name: "blocks"))
+        let model = try groupModel(in: root)
+        let folder = model.path
+        root.tabState.rename(model, to: "blocks-constructor")
+        let key = PathKey.normalized(folder)
+        root.removals.removingWorktrees.insert(key)
+        root.tabState.retireTabs(at: [key], batch: UUID())
+
+        let recordForgottenBeforeTheAnswer: [WorkspaceGroup] = []
+        root.listGroups(recordForgottenBeforeTheAnswer, present: [:])
+        #expect(!root.workspaces.contains { $0 === model })
+        #expect(savedName(of: folder, in: disk, root: root.project.root) == "blocks-constructor")
+    }
+
     @Test("A new workspace of several repositories after a purged one takes another folder, not its name")
     func groupNameNotInherited() async throws {
         let (disk, root) = try await plainRoot()
