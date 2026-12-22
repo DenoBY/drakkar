@@ -302,7 +302,7 @@ extension ReviewGroupFinish {
             }
         }
         // The host keeps the record of what stayed, or forgot it.
-        await app.deletes.workspaceGroups.reload()
+        await app.groupCopies.reload()
         // The members first: the root makes records from the markers they list.
         for store in project.memberProjects + [project] { await store.refreshGit() }
         await project.groupFinishRecords.syncGroupModels(listed: nil)

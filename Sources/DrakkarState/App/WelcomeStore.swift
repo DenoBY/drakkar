@@ -151,7 +151,7 @@ package final class WelcomeStore {
 
     /// Folders found in the agent's sessions that are not in the list yet, newest first.
     package var found: [FoundProject] {
-        let scratchFolder = PathKey.normalized(app.scratch.defaultFolder)
+        let scratchFolder = PathKey.normalized(app.scratchDefaultFolder)
         return scanned.filter { candidate in
             let key = PathKey.normalized(candidate.folder)
             // Home, the root and Scratch's own folder are where an agent runs for quick questions, not projects.
@@ -180,7 +180,7 @@ package final class WelcomeStore {
             tell(Self.goneNotice(folder))
             return
         }
-        if let refusal = app.trashOfWelcome.purgeRefusal(at: folder, on: nil) {
+        if let refusal = app.purgeRefusals.purgeRefusal(at: folder, on: nil) {
             tell(Self.words(of: refusal, folder))
             return
         }
@@ -205,7 +205,7 @@ package final class WelcomeStore {
             tell(Self.goneNotice(folder))
             return nil
         }
-        if let refusal = app.trashOfWelcome.purgeRefusal(at: folder, on: nil) {
+        if let refusal = app.purgeRefusals.purgeRefusal(at: folder, on: nil) {
             tell(Self.words(of: refusal, folder))
             return nil
         }
@@ -448,15 +448,14 @@ package final class WelcomeStore {
 }
 
 @MainActor
-protocol WelcomeApp: AnyObject {
+protocol WelcomeApp: ProjectPurgesApp {
     var knownProjects: KnownProjects { get }
     var machines: MachineStore { get }
     var noticeCenter: NoticeCenter { get }
-    var scratch: ScratchStore { get }
+    var scratchDefaultFolder: URL { get }
     var agents: AgentRegistry { get }
     var windowsOfWelcome: any WelcomeWindows { get }
     var placesOfWelcome: any WelcomeServerPlaces { get }
-    var trashOfWelcome: any WelcomeTrash { get }
     func locateAgent(_ kind: AgentKind) async -> AgentCheck
     func useAgent(_ kind: AgentKind, at path: String) async
     func folderExists(_ url: URL) async -> Bool
@@ -467,7 +466,7 @@ protocol WelcomeApp: AnyObject {
 extension AppStore: WelcomeApp {
     var windowsOfWelcome: any WelcomeWindows { appWindows }
     var placesOfWelcome: any WelcomeServerPlaces { serverPlaces }
-    var trashOfWelcome: any WelcomeTrash { projectTrash }
+    var scratchDefaultFolder: URL { scratch.defaultFolder }
 }
 
 @MainActor
@@ -485,10 +484,3 @@ protocol WelcomeServerPlaces: AnyObject {
 }
 
 extension ServerPlaces: WelcomeServerPlaces {}
-
-@MainActor
-protocol WelcomeTrash: AnyObject {
-    func purgeRefusal(at root: URL, on machine: HostID?) -> ServerFolderRefusal?
-}
-
-extension ProjectTrash: WelcomeTrash {}

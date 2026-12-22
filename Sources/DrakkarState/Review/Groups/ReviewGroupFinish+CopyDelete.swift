@@ -82,14 +82,14 @@ extension ReviewGroupFinish {
         let name = row.name
         let key = PathKey.normalized(folder)
         // Clean up and the removal on a subagent's stop take the copy as a whole too: one of them at a time.
-        guard app.deletes.workspaceGroups.removingGroupCopies.insert(key).inserted else {
+        guard app.groupCopies.removingGroupCopies.insert(key).inserted else {
             notice = ReviewFinish.busyNotice(row, "not deleted")
             return
         }
         isRunning = true
         defer {
             isRunning = false
-            app.deletes.workspaceGroups.removingGroupCopies.remove(key)
+            app.groupCopies.removingGroupCopies.remove(key)
         }
         if let hold = project.groupRemovals.removalHold(
             of: row,

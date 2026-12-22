@@ -23,7 +23,7 @@ extension InboxStore {
     /// item's server for a server's, once the window opened it.
     private func store(for id: UUID, in project: ProjectStore) async throws(InboxActionError) -> ProjectStore {
         guard let host = itemMachines[id] else { return project }
-        let machine = app?.machinesApp.machines.serverName(of: host) ?? "the server"
+        let machine = app?.machines.serverName(of: host) ?? "the server"
         guard app?.knownProjectsList.placePath(ofProjectAt: project.project.root, on: host) != nil else {
             throw .refused(reason: "\(project.project.name) isn't on \(machine).")
         }
@@ -274,8 +274,9 @@ extension InboxStore {
         // Its Delete tells of itself when it ends; Undo can still bring the folder back; a row with a missing
         // folder stays until the user forgets it.
         if app.trash.keepsWorkspace(at: key) { return false }
+        if app.isFinishingByUser(key, inProjectAt: rootURL) { return false }
         return !app.windowsOfInbox.stores(at: rootURL).contains { store in
-            store.removals.finishingByUser.contains(key) || store.copies.contains { PathKey.normalized($0.path) == key }
+            store.copies.contains { PathKey.normalized($0.path) == key }
         }
     }
 
@@ -293,11 +294,12 @@ extension InboxStore {
         let rootURL = URL(filePath: root, directoryHint: .isDirectory)
         guard let app, let store = app.windowsOfInbox.project(at: rootURL) else { return }
         bringForward(store)
-        store.viewState.mode = .workspaces
+        app.screen(of: store).mode = .workspaces
+        let tabs = app.tabs(of: store)
         if let workspace = store.workspace(at: URL(filePath: path, directoryHint: .isDirectory)),
-            let tab = store.tabState.tab(for: workspace)
+            let tab = tabs.tab(for: workspace)
         {
-            store.tabState.activate(tab)
+            tabs.activate(tab)
         }
     }
 
@@ -328,23 +330,27 @@ extension InboxStore {
                 throw Self.beingErased(root, in: app)
             }
             // Another click may be opening it: with its tabs not placed yet, a live pane would look closed.
-            await store.tabState.untilOpened()
+            await app.tabs(of: store).untilOpened()
             // Re-check after await: the project may have closed, and the point moved to another session.
             guard !store.isClosed else { return }
             let now = self.item(id).flatMap { try? point(index, of: $0).taken } ?? taken
             if let pane = livePane(of: now), let tab = store.tab(of: pane) {
                 bringForward(store)
                 tab.focusedPaneID = pane.id
-                store.tabState.activate(tab)
+                app.tabs(of: store).activate(tab)
             } else if now.link(hasLivePane: false) == .session {
-                try await showSession(of: now, in: store)
+                try await showSession(of: now, in: store, app: app)
             } else {
-                try await showWorkspace(of: now, in: store)
+                try await showWorkspace(of: now, in: store, app: app)
             }
         }
     }
 
-    private func showSession(of taken: InboxPlanPoint.Taken, in store: ProjectStore) async throws(InboxActionError) {
+    private func showSession(
+        of taken: InboxPlanPoint.Taken,
+        in store: ProjectStore,
+        app: any InboxApp
+    ) async throws(InboxActionError) {
         guard let session = taken.sessionID else { throw .refused(reason: "This agent's session isn't known.") }
         // The list holds what this lists; a session it won't hold would leave another row looking selected.
         let sessions = await store.services.sessions.sessions(in: store.sessionScope)
@@ -354,14 +360,18 @@ extension InboxStore {
         // Re-check after await: the project may have closed.
         guard !store.isClosed else { return }
         bringForward(store)
-        store.viewState.showSession(session)
+        app.screen(of: store).showSession(session)
     }
 
-    private func showWorkspace(of taken: InboxPlanPoint.Taken, in store: ProjectStore) async throws(InboxActionError) {
+    private func showWorkspace(
+        of taken: InboxPlanPoint.Taken,
+        in store: ProjectStore,
+        app: any InboxApp
+    ) async throws(InboxActionError) {
         var workspace: WorkspaceModel?
         if let path = taken.workspacePath {
             let folder = URL(filePath: path, directoryHint: .isDirectory)
-            guard await app?.folderExists(folder) == true else {
+            guard await app.folderExists(folder) == true else {
                 throw folderAway(of: taken.workspace ?? folder.lastPathComponent, at: path)
             }
             // Re-check after await: the project may have closed.
@@ -369,16 +379,17 @@ extension InboxStore {
             workspace = store.workspace(at: folder)
         }
         bringForward(store)
-        if let tab = workspace.flatMap(store.tabState.tab(for:)) {
-            store.tabState.activate(tab)
+        let tabs = app.tabs(of: store)
+        if let tab = workspace.flatMap(tabs.tab(for:)) {
+            tabs.activate(tab)
         } else {
-            store.viewState.show(.workspaces)
+            app.screen(of: store).show(.workspaces)
         }
     }
 
     private func bringForward(_ store: ProjectStore) {
         guard let app else { return }
-        for project in app.windowsOfInbox.projects { project.viewState.closeInbox() }
+        app.closeInboxScreens()
         app.windowsOfInbox.select(store, keepsInbox: false)
     }
 
@@ -389,7 +400,7 @@ extension InboxStore {
     /// Why the project at `root` did not open: it is being moved to the Trash.
     private static func beingErased(_ root: URL, in app: any InboxApp) -> InboxActionError {
         let refusal =
-            app.purgesOfInbox.purgeRefusal(at: root, on: nil)
+            app.purgeRefusals.purgeRefusal(at: root, on: nil)
             ?? .beingErased(project: root.lastPathComponent, server: nil)
         return .refused(reason: WelcomeStore.words(of: refusal, root) + ".")
     }

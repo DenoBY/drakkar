@@ -5,22 +5,24 @@ import DrakkarServices
 import Foundation
 
 @MainActor
-protocol InboxApp: NoticePostingApp, KnownProjectsApp {
+protocol InboxApp: NoticePostingApp, KnownProjectsApp, MachineCachesApp, ProjectPurgesApp {
     var settings: Settings { get }
     var services: StoreServices { get }
-    var machinesApp: any ProjectMachinesApp { get }
     var trash: TrashKeeper { get }
     var placeStores: [ProjectStore] { get }
     var windowsOfInbox: any InboxWindows { get }
     var automationsOfInbox: any InboxAutomations { get }
     var connectionsOfInbox: any InboxConnections { get }
     var backlogsOfInbox: any InboxBacklogs { get }
-    var purgesOfInbox: any InboxProjectPurges { get }
     func placeStore(at path: String, on host: HostID) -> ProjectStore?
     func open(_ folder: URL, in window: WindowModel?, focus: Bool) async -> ProjectStore?
     func folderExists(_ url: URL) async -> Bool
     func canShowInbox() async -> Bool
     func reloadAutomations(on host: HostID?) async
+    func isFinishingByUser(_ workspaceKey: String, inProjectAt root: URL) -> Bool
+    func closeInboxScreens()
+    func tabs(of project: ProjectStore) -> any InboxProjectTabs
+    func screen(of project: ProjectStore) -> any InboxProjectScreen
 }
 
 extension AppStore: InboxApp {
@@ -28,8 +30,40 @@ extension AppStore: InboxApp {
     var automationsOfInbox: any InboxAutomations { automations }
     var connectionsOfInbox: any InboxConnections { connections }
     var backlogsOfInbox: any InboxBacklogs { backlogs }
-    var purgesOfInbox: any InboxProjectPurges { projectTrash }
+
+    func isFinishingByUser(_ workspaceKey: String, inProjectAt root: URL) -> Bool {
+        appWindows.stores(at: root).contains { $0.removals.finishingByUser.contains(workspaceKey) }
+    }
+
+    func closeInboxScreens() {
+        for project in appWindows.projects { project.viewState.closeInbox() }
+    }
+
+    func tabs(of project: ProjectStore) -> any InboxProjectTabs { project.tabState }
+    func screen(of project: ProjectStore) -> any InboxProjectScreen { project.viewState }
 }
+
+@MainActor
+protocol InboxProjectTabs: AnyObject {
+    var waitsForSavedTabs: Bool { get }
+    func untilOpened() async
+    func tab(for workspace: WorkspaceModel) -> TabModel?
+    func activate(_ tab: TabModel)
+    func removePane(_ pane: PaneModel, from tab: TabModel)
+    func close(_ tab: TabModel, answer: CloseAnswer)
+    func keepsRetiredPane(_ id: UUID) -> Bool
+}
+
+extension ProjectTabs: InboxProjectTabs {}
+
+@MainActor
+protocol InboxProjectScreen: AnyObject {
+    var mode: WorkMode { get set }
+    func show(_ mode: WorkMode)
+    func showSession(_ id: String)
+}
+
+extension ProjectViewState: InboxProjectScreen {}
 
 @MainActor
 protocol InboxPanesApp: NoticePostingApp {
@@ -48,7 +82,6 @@ extension AppStore: InboxPanesApp {
 @MainActor
 protocol InboxWindows: AnyObject {
     var isActive: Bool { get }
-    var projects: [ProjectStore] { get }
     func project(at root: URL) -> ProjectStore?
     func projectOrMember(at root: URL) -> ProjectStore?
     func stores(at root: URL) -> [ProjectStore]
@@ -84,13 +117,6 @@ protocol InboxBacklogs: AnyObject {
 }
 
 extension Backlogs: InboxBacklogs {}
-
-@MainActor
-protocol InboxProjectPurges: AnyObject {
-    func purgeRefusal(at root: URL, on machine: HostID?) -> ServerFolderRefusal?
-}
-
-extension ProjectTrash: InboxProjectPurges {}
 
 @MainActor
 protocol InboxServerAgents: AnyObject {

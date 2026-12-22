@@ -206,7 +206,7 @@ extension ReviewFinish {
     /// It writes also over a version an agent wrote, as Save of the question on closing a project does; the files are
     /// then uncommitted files there, which Undo brings back. A file not written stays listed with why.
     package func saveUnsavedFiles() async {
-        guard case .delete(let facts) = dialog, !isRunning, let files = project?.files else { return }
+        guard case .delete(let facts) = dialog, !isRunning, let files = project?.unsavedDocuments else { return }
         let generation = dialogGeneration
         let listed = Set(facts.unsavedFiles.map(\.id))
         let documents = files.tabs.filter { listed.contains($0.id) }

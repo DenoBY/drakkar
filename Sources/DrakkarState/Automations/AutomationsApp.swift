@@ -3,7 +3,8 @@ import DrakkarServices
 import Foundation
 
 @MainActor
-protocol AutomationNoticesApp: NoticePostingApp {
+protocol AutomationNoticesApp: AnyObject {
+    var noticeCenter: NoticeCenter { get }
     var settingsOrAppNoticeWindow: NoticeWindow? { get }
 }
 
@@ -14,10 +15,9 @@ extension AppStore: AutomationNoticesApp {
 }
 
 @MainActor
-protocol AutomationsApp: AutomationNoticesApp {
+protocol AutomationsApp: AutomationNoticesApp, MachineCachesApp {
     var inboxOfAutomations: any AutomationsInbox { get }
     var connectionsOfAutomations: any AutomationsConnections { get }
-    var machinesApp: any ProjectMachinesApp { get }
     var services: StoreServices { get }
 }
 

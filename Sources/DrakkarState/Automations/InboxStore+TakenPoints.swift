@@ -65,8 +65,8 @@ extension InboxStore {
         }
         guard let pane = agentPane(of: taken, in: workspace, of: project) else {
             // Its tab closed with its folder, and the removal's Undo or stop may open it again.
-            if let id = taken.paneID, project.tabState.keepsRetiredPane(id) { return taken }
-            return withoutPane(taken, in: workspace, of: project)
+            if let id = taken.paneID, app.tabs(of: project).keepsRetiredPane(id) { return taken }
+            return withoutPane(taken, in: workspace, of: project, app: app)
         }
         followed.paneID = pane.id
         if let session = pane.sessionID { followed.sessionID = session }
@@ -78,8 +78,7 @@ extension InboxStore {
     private func isBeingDeleted(_ folder: URL, root: URL?, app: any InboxApp) -> Bool {
         let key = PathKey.normalized(folder)
         if app.trash.keepsWorkspace(at: key) { return true }
-        return root.map { app.windowsOfInbox.stores(at: $0).contains { $0.removals.finishingByUser.contains(key) } }
-            ?? false
+        return root.map { app.isFinishingByUser(key, inProjectAt: $0) } ?? false
     }
 
     /// The pane that has the agent of `taken` now, `nil` when none does or its project is not open.
@@ -119,10 +118,11 @@ extension InboxStore {
     private func withoutPane(
         _ taken: InboxPlanPoint.Taken,
         in workspace: WorkspaceModel?,
-        of project: ProjectStore
+        of project: ProjectStore,
+        app: any InboxApp
     ) -> InboxPlanPoint.Taken? {
         // Its tab may still come back.
-        guard !project.tabState.waitsForSavedTabs else { return taken }
+        guard !app.tabs(of: project).waitsForSavedTabs else { return taken }
         // Merged is known only to a check after a restart, and a point freed before it ends can't be Done.
         if workspace != nil, project.removals.mergeCheckTask != nil { return taken }
         var followed = taken

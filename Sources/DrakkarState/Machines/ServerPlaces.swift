@@ -417,3 +417,13 @@ extension ServerPlaces: MachineStoreDelegate {
 }
 
 extension ServerPlaces: ProjectMachinesApp {}
+
+@MainActor
+protocol MachineCachesApp: AnyObject {
+    var machines: MachineStore { get }
+    func keepCacheSoon(of id: HostID)
+}
+
+extension AppStore: MachineCachesApp {
+    func keepCacheSoon(of id: HostID) { serverPlaces.keepCacheSoon(of: id) }
+}

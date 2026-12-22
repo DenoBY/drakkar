@@ -141,9 +141,7 @@ extension ReviewFinish {
             member.busy.contains { if case .setup = $0 { true } else { false } }
         }
         for member in running {
-            for store in app?.allStores ?? [] {
-                await store.setups.stopSetup(at: member.path)
-            }
+            await app?.stopSetup(at: member.path)
         }
     }
 

@@ -5,24 +5,36 @@ import DrakkarServices
 import Foundation
 
 @MainActor
-protocol DrakkarToolsApp: AnyObject {
-    func toolList(forAgent agentID: String) async -> AgentToolList
-    func listedTools(forAgent agentID: String) async throws -> AgentToolList
+protocol ToolCallersApp: AnyObject {
     func toolCaller(ofAgent agentID: String) -> AgentToolCaller?
-    func answerConnectionTool(_ tool: String, arguments: [String: JSONValue], agentID: String) async -> MCPToolResult
 }
 
-extension AppStore: DrakkarToolsApp {}
+extension AppStore: ToolCallersApp {}
 
 @MainActor
-protocol AgentToolsApp: AnyObject {
-    func place(ofAgent agentID: String) -> AppStore.AgentPlace?
+protocol HostToolsApp: AnyObject {
     func runInHost(
         _ tool: String,
         arguments: [String: JSONValue],
         agentID: String,
         context: ToolContext
     ) async -> Result<AgentToolAnswer, HostError>
+}
+
+extension AppStore: HostToolsApp {}
+
+@MainActor
+protocol DrakkarToolsApp: ToolCallersApp {
+    func toolList(forAgent agentID: String) async -> AgentToolList
+    func listedTools(forAgent agentID: String) async throws -> AgentToolList
+    func answerConnectionTool(_ tool: String, arguments: [String: JSONValue], agentID: String) async -> MCPToolResult
+}
+
+extension AppStore: DrakkarToolsApp {}
+
+@MainActor
+protocol AgentToolsApp: HostToolsApp {
+    func place(ofAgent agentID: String) -> AppStore.AgentPlace?
     func reportApplied(
         _ applied: WorkspaceToolApplied,
         of tool: String,

@@ -128,7 +128,7 @@ extension ReviewFinish {
         let answer: AgentToolAnswer
         do throws(HostError) {
             // The host reads the Review dialogs open now, not those the window told before the user closed one.
-            await app.deletes.agentPlacements.sent()
+            await app.toldDialogs.sent()
             answer = try await ask(facts)
         } catch {
             return await lost(error, call, asked: asked, asksDelete: facts.merge != nil)

@@ -71,7 +71,7 @@ extension ReviewFinish {
         let answer: AgentToolAnswer
         do throws(HostError) {
             // The host reads the Review dialogs open now, not those the window told before the user closed one.
-            await app.deletes.agentPlacements.sent()
+            await app.toldDialogs.sent()
             // Cancelled while it waited: the call never goes out.
             guard !Task.isCancelled else { throw .cancelled }
             answer = try await ask(facts)

@@ -14,10 +14,8 @@ package protocol HostNoticeRelayDelegate: AnyObject {
 }
 
 @MainActor
-protocol HostNoticeRelayApp: NoticePostingApp {
+protocol HostNoticeRelayApp: NoticePostingApp, MachineCachesApp {
     var services: StoreServices { get }
-    var machines: MachineStore { get }
-    var machinesApp: any ProjectMachinesApp { get }
     var windowsApp: any ProjectWindowsApp { get }
     var agentsOfNotices: any HostNoticeAgents { get }
     var agentNotices: any HostNoticeAgentNotices { get }
@@ -176,7 +174,7 @@ package final class HostNoticeRelay {
         var cache = app.machines.caches[host] ?? MachineCache()
         cache.notices = NoticePlace(journal: position.journal, seq: position.seq)
         app.machines.caches[host] = cache
-        app.machinesApp.keepCacheSoon(of: host)
+        app.keepCacheSoon(of: host)
     }
 
     // MARK: - From the hosts

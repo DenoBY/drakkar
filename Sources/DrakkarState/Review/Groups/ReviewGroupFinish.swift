@@ -76,9 +76,8 @@ protocol ReviewGroupRemovals: ReviewFinishRemovals {
 extension WorkspaceRemovals: ReviewGroupRemovals {}
 
 @MainActor
-protocol ReviewGroupAgentFiles: AnyObject {
+protocol ReviewGroupAgentFiles: ReviewCarryShown {
     func groupCopy(of copy: WorkspaceModel) -> GroupCopy?
-    func showCarry(_ carry: AgentFilesCarry, of folder: URL, name: String, base: URL, byUser: Bool)
 }
 
 extension AgentCopies: ReviewGroupAgentFiles {}
@@ -92,20 +91,25 @@ protocol ReviewGroupFinishRecords: ReviewGroupRecords {
 extension WorkspaceGroups: ReviewGroupFinishRecords {}
 
 @MainActor
-protocol ReviewWorkspaceTabs: AnyObject {
-    func tab(for workspace: WorkspaceModel) -> TabModel?
-}
-
-extension ProjectTabs: ReviewWorkspaceTabs {}
-
-@MainActor
 protocol ReviewGroupFinishApp: RemovalContextApp {
     var deletes: HostDeletes { get }
     var trash: TrashKeeper { get }
     var preferencesFlush: any ReviewPreferencesFlush { get }
+    var toldDialogs: any ReviewToldDialogs { get }
+    var groupCopies: any ReviewGroupCopies { get }
 }
 
-extension AppStore: ReviewGroupFinishApp {}
+extension AppStore: ReviewGroupFinishApp {
+    var groupCopies: any ReviewGroupCopies { workspaceGroups }
+}
+
+@MainActor
+protocol ReviewGroupCopies: AnyObject {
+    var removingGroupCopies: Set<String> { get set }
+    func reload() async
+}
+
+extension AppWorkspaceGroups: ReviewGroupCopies {}
 
 /// The ways a workspace of a folder of several repositories ends from Review: Merge, Push and Delete of all its
 /// projects, by the user or by an agent's tool, run on this Mac's host project by project.

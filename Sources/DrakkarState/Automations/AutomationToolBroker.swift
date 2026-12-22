@@ -180,14 +180,7 @@ final class AutomationToolBroker {
 }
 
 @MainActor
-protocol AutomationToolApp: AnyObject {
-    func toolCaller(ofAgent agentID: String) -> AgentToolCaller?
-    func runInHost(
-        _ tool: String,
-        arguments: [String: JSONValue],
-        agentID: String,
-        context: ToolContext
-    ) async -> Result<AgentToolAnswer, HostError>
+protocol AutomationToolApp: ToolCallersApp, HostToolsApp {
     var toolProjects: [ListedProject] { get }
     var automations: AutomationsStore { get }
     var inboxOfAutomations: any AutomationsInbox { get }

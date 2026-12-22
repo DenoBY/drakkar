@@ -118,6 +118,8 @@ package final class FilesStore {
         return [project.model.main] + project.model.workspaces
     }
 
+    package var mainPath: URL? { project?.model.main.path }
+
     /// The name of a copy: the branch of the checkout, a workspace's name.
     package func name(of copy: URL) -> String {
         guard let project else { return copy.lastPathComponent }

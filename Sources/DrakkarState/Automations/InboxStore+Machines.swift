@@ -175,12 +175,12 @@ extension InboxStore {
 
     /// Keeps what was read of a server's Inbox, for while it does not answer.
     private func keep(_ items: [InboxItem], of host: HostID) {
-        guard let machines = app?.machinesApp else { return }
-        var cache = machines.machines.caches[host] ?? MachineCache()
+        guard let app else { return }
+        var cache = app.machines.caches[host] ?? MachineCache()
         guard cache.inbox != items else { return }
         cache.inbox = items
-        machines.machines.caches[host] = cache
-        machines.keepCacheSoon(of: host)
+        app.machines.caches[host] = cache
+        app.keepCacheSoon(of: host)
     }
 
     /// Brings this Mac's items and the servers' into one list: each machine's newest first, the machines' by time.

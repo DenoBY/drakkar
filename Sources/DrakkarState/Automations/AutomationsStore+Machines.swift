@@ -242,12 +242,12 @@ extension AutomationsStore {
 
     /// Keeps what was read of a server's automations, for while it does not answer.
     private func keep(_ read: [AutomationEntry], of host: HostID) {
-        guard let machines = app?.machinesApp else { return }
-        var cache = machines.machines.caches[host] ?? MachineCache()
+        guard let app else { return }
+        var cache = app.machines.caches[host] ?? MachineCache()
         guard cache.automations != read else { return }
         cache.automations = read
-        machines.machines.caches[host] = cache
-        machines.keepCacheSoon(of: host)
+        app.machines.caches[host] = cache
+        app.keepCacheSoon(of: host)
     }
 
     /// Brings this Mac's rows and the servers' into one list: this Mac's first, then each server's by its name.

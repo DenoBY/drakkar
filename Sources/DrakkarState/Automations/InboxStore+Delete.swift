@@ -231,9 +231,9 @@ extension InboxStore {
                 endingTasks[id] = nil
                 // Only the agent stops: terminals the user split beside it stay, as when its pane is closed.
                 if tab.orderedPanes.count > 1 {
-                    project.tabState.removePane(agent, from: tab)
+                    app.tabs(of: project).removePane(agent, from: tab)
                 } else {
-                    project.tabState.close(tab, answer: .stop)
+                    app.tabs(of: project).close(tab, answer: .stop)
                 }
             } else {
                 // A setup that waits for Allow, or failed: nothing that comes later may start the agent of a deleted task.

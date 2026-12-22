@@ -326,7 +326,7 @@ extension InboxStore {
         let local =
             server.map { app.knownProjectsList.projectRoot(ofPlaceAt: root, on: $0) }
             ?? URL(filePath: root, directoryHint: .isDirectory)
-        guard let local, let refusal = app.purgesOfInbox.purgeRefusal(at: local, on: nil) else {
+        guard let local, let refusal = app.purgeRefusals.purgeRefusal(at: local, on: nil) else {
             return Self.offlineBlock.reason
         }
         return WelcomeStore.words(of: refusal, local) + "."

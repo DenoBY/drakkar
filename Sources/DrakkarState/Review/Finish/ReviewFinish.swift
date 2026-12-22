@@ -56,7 +56,7 @@ protocol ReviewFinishProject: AnyObject {
     func renameRefusal(of workspace: WorkspaceModel) -> BranchRenameRefusal?
     func groupMembers(of workspace: WorkspaceModel) -> [GroupMember]
     func removalContext(base: String) -> RemovalContext
-    var files: FilesStore? { get }
+    var unsavedDocuments: (any ReviewUnsavedDocuments)? { get }
     var finishRemovals: any ReviewFinishRemovals { get }
     var finishAgentFiles: any ReviewFinishAgentFiles { get }
     var finishTabs: any ReviewFinishTabs { get }
@@ -70,6 +70,7 @@ protocol ReviewFinishProject: AnyObject {
 }
 
 extension ProjectStore: ReviewFinishProject {
+    var unsavedDocuments: (any ReviewUnsavedDocuments)? { files }
     var finishRemovals: any ReviewFinishRemovals { removals }
     var finishAgentFiles: any ReviewFinishAgentFiles { agentCopies }
     var finishTabs: any ReviewFinishTabs { tabState }
@@ -89,6 +90,15 @@ extension ProjectStore: ReviewFinishProject {
 }
 
 @MainActor
+protocol ReviewUnsavedDocuments: AnyObject {
+    var tabs: [EditorDocument] { get }
+    var unsavedTabs: [EditorDocument] { get }
+    func saveOverDisk(_ documents: [EditorDocument]) async
+}
+
+extension FilesStore: ReviewUnsavedDocuments {}
+
+@MainActor
 protocol ReviewFinishRemovals: ReviewFinishClaims {
     var removingWorktrees: Set<String> { get set }
     func noteRemoval(_ result: RemovalResult)
@@ -97,8 +107,12 @@ protocol ReviewFinishRemovals: ReviewFinishClaims {
 extension WorkspaceRemovals: ReviewFinishRemovals {}
 
 @MainActor
-protocol ReviewFinishAgentFiles: AnyObject {
+protocol ReviewCarryShown: AnyObject {
     func showCarry(_ carry: AgentFilesCarry, of folder: URL, name: String, base: URL, byUser: Bool)
+}
+
+@MainActor
+protocol ReviewFinishAgentFiles: ReviewCarryShown {
     func agentFilesBaseName(of copy: WorkspaceModel) -> String?
     @discardableResult
     func syncAgentFiles(of copy: WorkspaceModel) async -> [AgentFileConflict]
@@ -108,8 +122,12 @@ protocol ReviewFinishAgentFiles: AnyObject {
 extension AgentCopies: ReviewFinishAgentFiles {}
 
 @MainActor
-protocol ReviewFinishTabs: AnyObject {
+protocol ReviewWorkspaceTabs: AnyObject {
     func tab(for workspace: WorkspaceModel) -> TabModel?
+}
+
+@MainActor
+protocol ReviewFinishTabs: ReviewWorkspaceTabs {
     func unsavedFiles(at keys: Set<String>, nested: Bool) -> [UnsavedFile]
     func runningPrograms(in tab: TabModel, foregrounds: [UUID: PaneForeground]) -> TabPrograms?
 }
@@ -152,15 +170,30 @@ protocol ReviewFinishApp: AnyObject {
     var commandKeys: CommandKeys { get }
     var services: StoreServices { get }
     var agentTokens: Set<String> { get }
-    var allStores: [ProjectStore] { get }
     var preferencesFlush: any ReviewPreferencesFlush { get }
+    var toldDialogs: any ReviewToldDialogs { get }
+    func stopSetup(at path: URL) async
     func undoDelete(_ batch: UUID) async -> [RestoreFailure]?
 }
 
 extension AppStore: ReviewFinishApp {
     var commandKeys: CommandKeys { appSettings.commandKeys }
     var preferencesFlush: any ReviewPreferencesFlush { preferences }
+    var toldDialogs: any ReviewToldDialogs { agentRuns.agentPlacements }
+
+    func stopSetup(at path: URL) async {
+        for store in allStores {
+            await store.setups.stopSetup(at: path)
+        }
+    }
 }
+
+@MainActor
+protocol ReviewToldDialogs: AnyObject {
+    func sent() async
+}
+
+extension AgentPlacements: ReviewToldDialogs {}
 
 @MainActor
 protocol ReviewPreferencesFlush: AnyObject {

@@ -15,7 +15,7 @@ enum FileTabLook {
     /// The text after the file's name: its place, or nothing for a file of this Mac's main checkout, whose branch the
     /// title bar names already.
     static func copyName(of document: EditorDocument, in store: FilesStore) -> String {
-        store.serverName != nil || document.copy != store.copies.first?.path ? place(of: document, in: store) : ""
+        store.serverName != nil || document.copy != store.mainPath ? place(of: document, in: store) : ""
     }
 
     /// The tooltip of a file's tab: its place and path, and for unsaved edits when they get saved.

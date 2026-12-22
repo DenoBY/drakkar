@@ -64,14 +64,7 @@ final class FlowToolBroker {
 }
 
 @MainActor
-protocol FlowToolApp: AnyObject {
-    func toolCaller(ofAgent agentID: String) -> AgentToolCaller?
-    func runInHost(
-        _ tool: String,
-        arguments: [String: JSONValue],
-        agentID: String,
-        context: ToolContext
-    ) async -> Result<AgentToolAnswer, HostError>
+protocol FlowToolApp: ToolCallersApp, HostToolsApp {
     var flows: FlowsStore { get }
 }
 
